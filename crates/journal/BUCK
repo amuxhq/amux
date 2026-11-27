@@ -1,9 +1,6 @@
-load("//build:rust.bzl", "TESTING", "amux_rust_library", "amux_rust_test")
+load("//build:rust.bzl", "TESTING", "amux_rust_library", "amux_rust_test", "cargo_deps")
 
-DEPS = [
-    "//crates/wire:wire",
-    "//third-party/rust:prost",
-]
+DEPS = cargo_deps()
 
 TEST_DEPS = [
     "//crates/journal:journal",
@@ -13,7 +10,6 @@ TEST_DEPS = [
 FEATURES = select({"DEFAULT": [], TESTING: ["synthetic"]})
 
 amux_rust_library(
-    version = "0.1.0",
     deps = DEPS,
     features = FEATURES,
     test_deps = TEST_DEPS,
@@ -21,7 +17,6 @@ amux_rust_library(
 
 amux_rust_test(
     name = "integration",
-    version = "0.1.0",
     deps = DEPS + TEST_DEPS,
     features = FEATURES,
 )

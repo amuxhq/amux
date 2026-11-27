@@ -1,8 +1,6 @@
-load("//build:rust.bzl", "DEBUG_TOOLS", "amux_rust_library")
+load("//build:rust.bzl", "DEBUG_TOOLS", "amux_rust_library", "cargo_deps")
 
-DEPS = [
-    "//crates/app-bridge:app-bridge",
-]
+DEPS = cargo_deps()
 
 TEST_DEPS = [
     "//crates/analytics:analytics",
@@ -23,7 +21,6 @@ TEST_DEPS = [
 FEATURES = ["default"] + DEBUG_TOOLS
 
 amux_rust_library(
-    version = "0.2.0",
     deps = DEPS,
     features = FEATURES,
     test_deps = TEST_DEPS,

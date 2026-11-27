@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
-"""Check that each crate's BUCK file says what its Cargo.toml says.
+"""Keep Buck2's description of each crate with its Cargo.toml.
 
-Cargo still builds the workspace (CI, rust-analyzer, `cargo` by hand), so a
-crate's manifest and its BUCK file describe the same crate twice and are
-kept in step by hand (build/rust.bzl). This fails when they disagree on:
+Cargo still builds the workspace (CI's checks, rust-analyzer, `cargo` by
+hand) and reindeer reads the manifests for the third-party crates, so a
+crate's Cargo.toml is where its version and dependencies are written.
+Buck2 reads them from build/crates.bzl, which this writes from Cargo's
+metadata: for each crate its version, its [dependencies] (those under a
+`[target.'cfg(..)']` table by their condition, the optional ones by the
+features that turn them on) and its [dev-dependencies]. build/rust.bzl
+turns that into each library's `deps` and holds what a test or binary
+names to it.
 
-- the crate's targets: its library, each [[bin]], [[example]] and [[test]];
-- its dependencies, by name: [dependencies] against the library's (or, for
-  a crate without one, its binaries') `deps`, and [dev-dependencies]
-  against what its unit and integration tests add to those between them.
-  Cargo gives every test of a crate all its [dev-dependencies]; here each
-  test binary takes only the ones it uses, so a change to a crate only the
-  integration tests use doesn't rebuild the unit tests. A dependency in
-  any branch of a `select` counts, as a platform-specific or optional one
-  does in Cargo.
+    parity.py --write    write build/crates.bzl (`just buckify`)
+    parity.py            fail when it is not what the manifests say, or when
+                         a Cargo target (the library, a [[bin]], [[example]]
+                         or [[test]]) has no Buck2 target
 
     parity.py [--metadata cargo-metadata.json] [--buck buck-targets.json]
 
-With no arguments it asks Buck2 for both: //:cargo-metadata, Cargo's view
+With neither file it asks Buck2 for both: //:cargo-metadata, Cargo's view
 from a Linux worker (scripts/cargo_metadata.py, which asks this machine's
 Cargo when no worker is in reach), and `buck2 uquery`.
 """
@@ -54,7 +55,7 @@ def buck_targets(path: str | None) -> dict:
                 "uquery",
                 "kind('^rust_(library|binary)$', //crates/...)",
                 "--output-attribute",
-                "^(deps|name|buck.type)$",
+                "^(name|buck.type)$",
                 "--json",
             ],
             cwd=ROOT,
@@ -64,35 +65,70 @@ def buck_targets(path: str | None) -> dict:
     )
 
 
-def labels(value) -> set[str]:
-    """Every label in a `deps` value, through any `select`s and `+`s."""
-    found: set[str] = set()
-    if isinstance(value, str):
-        found.add(value)
-    elif isinstance(value, list):
-        for item in value:
-            found |= labels(item)
-    elif isinstance(value, dict):
-        for item in value.values():
-            found |= labels(item)
-    return found
+GENERATED = ROOT / "build/crates.bzl"
+HEADER = """\
+# Generated from each crate's Cargo.toml by `just buckify`
+# (build/checks/parity.py). Do not edit: change the manifest and run it
+# again. `just parity`, in premerge, fails when this file is behind.
+#
+# For each crate: its version; `deps`, its [dependencies] on every
+# platform; `when`, those under a `[target.'cfg(..)']` table, by the
+# condition; `optional`, the optional ones each feature turns on; and
+# `dev`, its [dev-dependencies]. build/rust.bzl's `cargo_deps` reads it.
+"""
 
 
-def crate_of(label: str) -> str | None:
-    """The Cargo name a dependency label stands for."""
-    target = label.split("//", 1)[-1]
-    package, _, name = target.partition(":")
-    if package == "third-party/rust":
-        return name
-    if package.startswith("crates/"):
-        return name
-    return None
+def label(dependency: dict) -> str:
+    """The Buck2 target a Cargo dependency is."""
+    if dependency.get("path"):
+        return f"//crates/{Path(dependency['path']).name}:{dependency['name']}"
+    return f"//third-party/rust:{dependency['name']}"
+
+
+def crate_table(package: dict) -> dict:
+    """What build/crates.bzl says of one crate."""
+    normal = [d for d in package["dependencies"] if d["kind"] is None]
+    optional = {d.get("rename") or d["name"]: label(d) for d in normal if d["optional"]}
+    if targeted := [d["name"] for d in normal if d["optional"] and d["target"]]:
+        raise SystemExit(f"{package['name']}: {targeted} are optional and platform-specific, which parity.py can't write")
+    when: dict[str, list[str]] = {}
+    for dependency in normal:
+        if dependency["target"]:
+            when.setdefault(dependency["target"], []).append(label(dependency))
+    # Each feature closed over the crate's feature table: the optional
+    # dependencies it turns on, itself or through a feature it names.
+    turns_on: dict[str, list[str]] = {}
+    for feature in package["features"]:
+        seen, items, on = set(), [feature], set()
+        while items:
+            item = items.pop()
+            name = item.removeprefix("dep:").split("/")[0].rstrip("?")
+            if (item.startswith("dep:") or ("/" in item and "?/" not in item)) and name in optional:
+                on.add(optional[name])
+            elif "/" not in item and item not in seen:
+                seen.add(item)
+                items.extend(package["features"].get(item, []))
+        if on:
+            turns_on[feature] = sorted(on)
+    return {
+        "version": package["version"],
+        "deps": sorted(label(d) for d in normal if not d["optional"] and not d["target"]),
+        "when": {condition: sorted(labels) for condition, labels in sorted(when.items())},
+        "optional": turns_on,
+        "dev": sorted({label(d) for d in package["dependencies"] if d["kind"] == "dev"}),
+    }
+
+
+def generated(packages: dict[str, dict]) -> str:
+    table = {name: crate_table(package) for name, package in sorted(packages.items())}
+    return HEADER + "CRATES = " + json.dumps(table, indent=4, ensure_ascii=False) + "\n"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--metadata")
     parser.add_argument("--buck")
+    parser.add_argument("--write", action="store_true")
     args = parser.parse_args()
 
     metadata = cargo_metadata(args.metadata)
@@ -104,6 +140,13 @@ def main() -> int:
         for p in metadata["packages"]
         if p["id"] in members and Path(p["manifest_path"]).parent.parent == ROOT / "crates"
     }
+
+    table = generated(packages)
+    if args.write:
+        if not GENERATED.exists() or GENERATED.read_text() != table:
+            GENERATED.write_text(table)
+            print(f"wrote {GENERATED.relative_to(ROOT)}")
+        return 0
 
     rules: dict[str, dict[str, dict]] = {}
     for label, attributes in buck_targets(args.buck).items():
@@ -119,11 +162,9 @@ def main() -> int:
             failures.append(f"{name}: no BUCK targets (crates/{name}/BUCK)")
             continue
 
-        has_lib = False
         for target in package["targets"]:
             kinds = set(target["kind"])
             if kinds & {"lib", "rlib", "staticlib", "cdylib", "proc-macro"}:
-                has_lib = True
                 wanted = name
             elif kinds & {"bin", "example"}:
                 # A binary named after its crate's library takes `-bin`.
@@ -139,37 +180,8 @@ def main() -> int:
             if wanted not in crate_rules:
                 failures.append(f"{name}: Cargo's {'/'.join(sorted(kinds))} target {target['name']} has no BUCK target :{wanted}")
 
-        def cargo_deps(kind):
-            return {d["name"] for d in package["dependencies"] if d["kind"] == kind}
-
-        main = crate_rules.get(name) if has_lib else None
-        if main is None:
-            binaries = [r for n, r in crate_rules.items() if r.get("buck.type", "").endswith("rust_binary") and not n.endswith("-binary")]
-            main = binaries[0] if binaries else None
-        if main is not None:
-            buck_normal = {c for c in map(crate_of, labels(main.get("deps", []))) if c and c != name}
-            if (want := cargo_deps(None)) != buck_normal:
-                if missing := want - buck_normal:
-                    failures.append(f"{name}: [dependencies] has {sorted(missing)}, which BUCK's deps lack")
-                if extra := buck_normal - want:
-                    failures.append(f"{name}: BUCK's deps have {sorted(extra)}, which [dependencies] lacks")
-
-        tests = [
-            crate_rules[target["name"] + "-binary"]
-            for target in package["targets"]
-            if "test" in target["kind"] and target["name"] + "-binary" in crate_rules
-        ]
-        if "unit-binary" in crate_rules:
-            tests.append(crate_rules["unit-binary"])
-        if tests and main is not None:
-            buck_dev = {c for test in tests for c in map(crate_of, labels(test.get("deps", []))) if c and c != name} - {
-                c for c in map(crate_of, labels(main.get("deps", []))) if c
-            }
-            want = cargo_deps("dev") - cargo_deps(None) - {name}
-            if missing := want - buck_dev:
-                failures.append(f"{name}: [dev-dependencies] has {sorted(missing)}, which none of its tests' deps have")
-            if extra := buck_dev - want:
-                failures.append(f"{name}: its tests' deps have {sorted(extra)}, which [dev-dependencies] lacks")
+    if not GENERATED.exists() or GENERATED.read_text() != table:
+        failures.append("build/crates.bzl is not what the crates' Cargo.toml files say: run `just buckify`")
 
     if failures:
         print("BUCK and Cargo disagree:")

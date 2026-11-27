@@ -1,14 +1,6 @@
-load("//build:rust.bzl", "amux_rust_binary", "amux_rust_test")
+load("//build:rust.bzl", "amux_rust_binary", "amux_rust_test", "cargo_deps")
 
-DEPS = [
-    "//crates/os:os",
-    "//crates/source-tree:source-tree",
-    "//crates/release:release",
-    "//third-party/rust:protoc-bin-vendored",
-    "//third-party/rust:semver",
-    "//third-party/rust:serde_json",
-    "//third-party/rust:tonic-prost-build",
-]
+DEPS = cargo_deps()
 
 TEST_DEPS = [
     "//third-party/rust:tempfile",
@@ -16,7 +8,6 @@ TEST_DEPS = [
 
 amux_rust_binary(
     name = "xtask",
-    version = "0.1.0",
     crate_root = "src/main.rs",
     deps = DEPS,
     tool = True,
@@ -28,7 +19,6 @@ amux_rust_binary(
 
 amux_rust_test(
     name = "integration",
-    version = "0.1.0",
     deps = DEPS + TEST_DEPS,
     run_env = {
         "CARGO_BIN_EXE_xtask": "$(location :xtask)",

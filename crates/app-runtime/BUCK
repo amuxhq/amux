@@ -1,15 +1,8 @@
-load("//build:rust.bzl", "TESTING", "amux_rust_library", "amux_rust_test")
+load("//build:rust.bzl", "TESTING", "amux_rust_library", "amux_rust_test", "cargo_deps")
 
-DEPS = [
-    "//crates/client:client",
-    "//crates/ui-runtime:ui-runtime",
-    "//crates/ui-state:ui-state",
-    "//crates/ui-view:ui-view",
-    "//crates/wire:wire",
-    "//third-party/rust:prost",
-    "//third-party/rust:serde",
-    "//third-party/rust:tokio",
-] + select({"DEFAULT": [], TESTING: ["//third-party/rust:schemars"]})
+FEATURES = ["default"] + select({"DEFAULT": [], TESTING: ["schema"]})
+
+DEPS = cargo_deps(FEATURES)
 
 TEST_DEPS = [
     "//crates/models:models",
@@ -19,10 +12,7 @@ TEST_DEPS = [
     "//third-party/rust:tonic",
 ]
 
-FEATURES = ["default"] + select({"DEFAULT": [], TESTING: ["schema"]})
-
 amux_rust_library(
-    version = "0.2.0",
     deps = DEPS,
     features = FEATURES,
     test_deps = TEST_DEPS,
@@ -31,7 +21,6 @@ amux_rust_library(
 
 amux_rust_test(
     name = "integration",
-    version = "0.2.0",
     deps = DEPS + TEST_DEPS,
     features = FEATURES,
     binaries = True,

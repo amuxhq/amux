@@ -210,8 +210,9 @@ test-tui:
 lint *ARGS:
     {{bounded}} 3600 scripts/py build/checks/clippy.py "$@"
 
-# Fail when a crate's BUCK file and its Cargo.toml disagree on its targets
-# or dependencies (build/checks/parity.py).
+# Fail when build/crates.bzl, where Buck2 reads each crate's version and
+# dependencies, is not what the Cargo.toml files say, or a Cargo target
+# has no Buck2 target (build/checks/parity.py).
 parity:
     {{bounded}} 300 scripts/py build/checks/parity.py
 
@@ -220,11 +221,13 @@ parity:
 shipping-check:
     {{bounded}} 600 scripts/py build/checks/shipping.py
 
-# Regenerate third-party/rust/BUCK from Cargo.toml and Cargo.lock with
-# reindeer, after a dependency changes, then check every crate's BUCK still
-# agrees with its manifest.
+# After a dependency or a crate's version changes in a Cargo.toml:
+# regenerate third-party/rust/BUCK from the manifests and Cargo.lock with
+# reindeer, and build/crates.bzl, the workspace's own crates' versions and
+# dependencies, from the manifests; then check both.
 buckify:
     {{bounded}} 600 sh -c '"$(scripts/py scripts/buck-tools.py path reindeer)" buckify'
+    {{bounded}} 300 scripts/py build/checks/parity.py --write
     "{{just_executable()}}" parity
 
 # Format all Rust sources with the pinned nightly toolchain.

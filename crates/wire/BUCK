@@ -1,31 +1,19 @@
-load("//build:rust.bzl", "TESTING", "amux_rust_library")
+load("//build:rust.bzl", "TESTING", "amux_rust_library", "cargo_deps")
 
 # gRPC (tonic) is on everywhere but the browser's wasm build, which talks to
 # the daemon over the extension's message port instead. The JSON schemas
 # are for tests and the schema dumps only.
+FEATURES = select({
+    "DEFAULT": ["default", "grpc"],
+    "prelude//os:none": [],
+}) + select({
+    "DEFAULT": [],
+    TESTING: ["schema"],
+})
+
 amux_rust_library(
-    version = "0.1.0",
-    deps = [
-        "//third-party/rust:base64",
-        "//third-party/rust:prost",
-        "//third-party/rust:prost-types",
-        "//third-party/rust:serde",
-        "//third-party/rust:tracing",
-        "//third-party/rust:uuid",
-    ] + select({
-        "DEFAULT": ["//third-party/rust:tonic", "//third-party/rust:tonic-prost"],
-        "prelude//os:none": [],
-    }) + select({
-        "DEFAULT": [],
-        TESTING: ["//third-party/rust:schemars"],
-    }),
-    features = select({
-        "DEFAULT": ["default", "grpc"],
-        "prelude//os:none": [],
-    }) + select({
-        "DEFAULT": [],
-        TESTING: ["schema"],
-    }),
+    deps = cargo_deps(FEATURES),
+    features = FEATURES,
 )
 
 # What xtask generates from the schemas (the Rust and the descriptor set),

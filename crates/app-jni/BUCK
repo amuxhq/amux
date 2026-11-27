@@ -1,15 +1,10 @@
-load("//build:rust.bzl", "DEBUG_TOOLS", "amux_rust_library")
+load("//build:rust.bzl", "DEBUG_TOOLS", "amux_rust_library", "cargo_deps")
 
-DEPS = [
-    "//crates/app-bridge:app-bridge",
-    "//third-party/rust:jni",
-    "//third-party/rust:libc",
-]
+DEPS = cargo_deps()
 
 FEATURES = ["default"] + DEBUG_TOOLS
 
 amux_rust_library(
-    version = "0.2.0",
     deps = DEPS,
     features = FEATURES,
     # Cargo builds a cdylib for Android; Buck has the library's shared

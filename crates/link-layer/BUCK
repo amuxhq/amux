@@ -1,41 +1,10 @@
-load("//build:rust.bzl", "TESTING", "amux_rust_library")
+load("//build:rust.bzl", "TESTING", "amux_rust_library", "cargo_deps")
 
-DEPS = [
-    "//crates/agent-dir:agent-dir",
-    "//crates/analytics:analytics",
-    "//crates/core-ring:core-ring",
-    "//crates/daemon-core:daemon-core",
-    "//crates/os:os",
-    "//crates/path-core:path-core",
-    "//crates/relay-core:relay-core",
-    "//crates/socket-core:socket-core",
-    "//crates/wire:wire",
-    "//third-party/rust:async-trait",
-    "//third-party/rust:base64",
-    "//third-party/rust:bytes",
-    "//third-party/rust:futures-util",
-    "//third-party/rust:hyper-util",
-    "//third-party/rust:jiff",
-    "//third-party/rust:prost",
-    "//third-party/rust:quinn",
-    "//third-party/rust:rcgen",
-    "//third-party/rust:reqwest",
-    "//third-party/rust:ring",
-    "//third-party/rust:rustls",
-    "//third-party/rust:serde",
-    "//third-party/rust:serde_json",
-    "//third-party/rust:socket2",
-    "//third-party/rust:thiserror",
-    "//third-party/rust:tokio",
-    "//third-party/rust:tokio-rustls",
-    "//third-party/rust:tokio-util",
-    "//third-party/rust:tonic",
-    "//third-party/rust:tower",
-    "//third-party/rust:tracing",
-    "//third-party/rust:uuid",
-    "//third-party/rust:webpki-roots",
-    "//third-party/rust:zstd",
-] + select({"DEFAULT": ["//third-party/rust:if-addrs", "//third-party/rust:mdns-sd"], "prelude//os:iphoneos": [], "prelude//os:android": []}) + select({"DEFAULT": ["//third-party/rust:libc"], "prelude//os:windows": [], "prelude//os:none": []}) + select({"DEFAULT": [], "prelude//os:windows": ["//third-party/rust:windows-sys"]}) + select({"DEFAULT": [], TESTING: ["//third-party/rust:tracing-subscriber"]})
+# What other crates' tests borrow (an endpoint on a socket of its own, the
+# link log as the process writes it).
+FEATURES = select({"DEFAULT": [], TESTING: ["testing"]})
+
+DEPS = cargo_deps(FEATURES)
 
 TEST_DEPS = [
     "//crates/provider-fakes:provider-fakes",
@@ -45,11 +14,8 @@ TEST_DEPS = [
 ]
 
 amux_rust_library(
-    version = "0.0.0",
     deps = DEPS,
-    # What other crates' tests borrow (an endpoint on a socket of its own,
-    # the link log as the process writes it).
-    features = select({"DEFAULT": [], TESTING: ["testing"]}),
+    features = FEATURES,
     test_deps = TEST_DEPS,
     test_srcs = native.glob(["tests/fixtures/discovery/**"]),
     # The SSH dial's test starts the stand-in program.

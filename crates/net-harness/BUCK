@@ -1,41 +1,6 @@
-load("//build:rust.bzl", "amux_rust_library", "amux_rust_test")
+load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps")
 
-DEPS = [
-    "//crates/agent-dir:agent-dir",
-    "//crates/client:client",
-    "//crates/daemon-core:daemon-core",
-    "//crates/journal:journal",
-    "//crates/node:node",
-    "//crates/os:os",
-    "//crates/patience:patience",
-    "//crates/provider-fakes:provider-fakes",
-    "//crates/release:release",
-    "//crates/settings:settings",
-    "//crates/store:store",
-    "//crates/wire:wire",
-    "//third-party/rust:bytes",
-    "//third-party/rust:futures-util",
-    "//third-party/rust:http-body-util",
-    "//third-party/rust:hyper",
-    "//third-party/rust:hyper-util",
-    "//third-party/rust:jiff",
-    "//third-party/rust:prost",
-    "//third-party/rust:quinn",
-    "//third-party/rust:rcgen",
-    "//third-party/rust:rustls",
-    "//third-party/rust:serde",
-    "//third-party/rust:serde_json",
-    "//third-party/rust:tempfile",
-    "//third-party/rust:thiserror",
-    "//third-party/rust:tokio",
-    "//third-party/rust:toml",
-    "//third-party/rust:tonic",
-    "//third-party/rust:tower",
-    "//third-party/rust:tracing",
-    "//third-party/rust:tracing-subscriber",
-    "//third-party/rust:uuid",
-    "//third-party/rust:zstd",
-]
+DEPS = cargo_deps()
 
 # What only the specifications use: the clients they watch a net through.
 TEST_DEPS = [
@@ -49,7 +14,6 @@ TEST_DEPS = [
 ]
 
 amux_rust_library(
-    version = "0.1.0",
     # The SSH stand-in beside the sources, which src/ssh.rs compiles in.
     srcs = glob(["src/**"]) + ["stand-in/ssh"],
     tool = True,
@@ -60,7 +24,6 @@ amux_rust_library(
 
 amux_rust_test(
     name = "integration",
-    version = "0.1.0",
     deps = DEPS + TEST_DEPS,
     resources = ["//crates/interpret:fixtures"],
     binaries = True,

@@ -1,31 +1,9 @@
-load("//build:rust.bzl", "amux_rust_binary", "amux_rust_library", "amux_rust_test")
+load("//build:rust.bzl", "amux_rust_binary", "amux_rust_library", "amux_rust_test", "cargo_deps")
 load("//build:checks.bzl", "amux_check")
 
-DEPS = [
-    "//crates/net-harness:net-harness",
-    "//crates/source-tree:source-tree",
-    "//crates/agent-dir:agent-dir",
-    "//crates/node:node",
-    "//crates/os:os",
-    "//crates/provider-fakes:provider-fakes",
-    "//crates/shot:shot",
-    "//crates/tui:tui",
-    "//third-party/rust:anyhow",
-    "//third-party/rust:base64",
-    "//third-party/rust:clap",
-    "//third-party/rust:jiff",
-    "//third-party/rust:regex",
-    "//third-party/rust:serde",
-    "//third-party/rust:serde_json",
-    "//third-party/rust:tempfile",
-    "//third-party/rust:tokio",
-    "//third-party/rust:tracing-subscriber",
-    "//third-party/rust:unicode-width",
-    "//third-party/rust:uuid",
-]
+DEPS = cargo_deps()
 
 amux_rust_library(
-    version = "0.1.0",
     tool = True,
     deps = DEPS,
     include = {"//:qa/FINDING.md": "qa/FINDING.md"},
@@ -35,7 +13,6 @@ amux_rust_library(
 
 amux_rust_binary(
     name = "testnet",
-    version = "0.1.0",
     crate_root = "src/bin/testnet.rs",
     deps = DEPS,
     tool = True,
@@ -43,7 +20,6 @@ amux_rust_binary(
 
 amux_rust_test(
     name = "integration",
-    version = "0.1.0",
     deps = DEPS,
     run_env = {
         "CARGO_BIN_EXE_testnet": "$(location :testnet-bin)",

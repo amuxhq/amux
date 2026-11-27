@@ -1,9 +1,13 @@
 """Macros for the workspace's own Rust crates (docs/BUILD.md, "Rust").
 
-Each crate's BUCK file sits beside its Cargo.toml and says the same things
-in Buck's terms: its library, binaries and tests, their dependencies and
-features. The two are kept in step by hand; the parity check
-(//build/checks:parity) fails when they disagree.
+Each crate's BUCK file sits beside its Cargo.toml and names its targets in
+Buck's terms: its library, binaries and tests, and their features. The
+crate's version and dependencies are written once, in the Cargo.toml:
+`just buckify` writes them to build/crates.bzl, `cargo_deps()` here reads
+a crate's [dependencies] from it, and what a test or binary adds by hand
+must be in the manifest too, or the BUCK file fails to load. The parity
+check (build/checks/parity.py) fails when build/crates.bzl is behind the
+manifests or a Cargo target has no Buck2 target.
 
 Naming: a crate's library target has the crate's own name
 (`//crates/wire:wire`), its unit tests are `:unit`, each integration test
@@ -36,6 +40,7 @@ load("@prelude//tests:re_utils.bzl", "get_re_executors_from_props")
 load("//build/platforms:defs.bzl", "EXEC_RUNS_TARGET", "MODES", "TARGETS", "host_platform")
 load("@toolchains//:nix.bzl", "NixToolchainInfo")
 load(":cargo.bzl", "amux_cargo_package")
+load(":crates.bzl", "CRATES")
 
 # Cargo.toml's [profile.dev.package.*]: crates the model checker runs
 # through, optimised in every build (`rustc_flags = OPTIMISED`).
@@ -347,6 +352,79 @@ def _test(name, env, run_env, labels, timeouts, whole_worker = False, harness = 
 def _crate_name() -> str:
     return native.package_name().split("/")[-1]
 
+def _cargo() -> dict:
+    """What this package's Cargo.toml says (build/crates.bzl)."""
+    crate = _crate_name()
+    if crate not in CRATES:
+        fail("build/crates.bzl has no crate {}: run `just buckify`".format(crate))
+    return CRATES[crate]
+
+# Cargo's target conditions (`[target.'cfg(..)'.dependencies]`) in Buck2's
+# terms: whether most platforms meet the condition, and the ones that are
+# the exception. A manifest that writes a condition not listed here fails
+# to load until it is added.
+_NOT_UNIX = ["prelude//os:windows", "prelude//os:none"]
+_PHONES = ["prelude//os:iphoneos", "prelude//os:android"]
+_WHEN = {
+    "cfg(unix)": (True, _NOT_UNIX),
+    "cfg(windows)": (False, ["prelude//os:windows"]),
+    'cfg(not(any(target_os = "ios", target_os = "android")))': (True, _PHONES),
+    'cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))': (True, _NOT_UNIX + _PHONES),
+}
+
+def _mapped(value, function):
+    """`function` over a list, or over every branch of a `select`."""
+    return function(value) if type(value) == type([]) else select_map(value, function)
+
+def cargo_deps(features = None):
+    """This crate's [dependencies], as its Cargo.toml gives them
+    (build/crates.bzl): the ones every platform takes, each
+    `[target.'cfg(..)']` table's for the platforms that meet its
+    condition, and each optional one for the `features` that turn it on.
+    A crate with optional dependencies passes the features it is built
+    with, a list or a `select`."""
+    crate = _cargo()
+    deps = list(crate["deps"])
+    for condition, labels in crate["when"].items():
+        if condition not in _WHEN:
+            fail("{}: build/rust.bzl's _WHEN has no entry for Cargo's {}".format(_crate_name(), condition))
+        met, exceptions = _WHEN[condition]
+        deps = deps + select({"DEFAULT": labels if met else []} | {platform: [] if met else labels for platform in exceptions})
+    optional = crate["optional"]
+    if optional:
+        if features == None:
+            fail("{} has optional dependencies: cargo_deps(FEATURES) says which are on".format(_crate_name()))
+
+        def on(names):
+            labels = []
+            for name in names:
+                for label in optional.get(name, []):
+                    if label not in labels:
+                        labels.append(label)
+            return labels
+
+        deps = deps + _mapped(features, on)
+    return deps
+
+def _in_manifest(deps):
+    """Fails the load when `deps`, what a BUCK file gives a target, names a
+    crate the Cargo.toml beside it doesn't: Cargo builds the same target
+    from the manifest alone."""
+    name = _crate_name()
+    crate = _cargo()
+    known = {label: True for label in crate["deps"] + crate["dev"]}
+    for labels in list(crate["when"].values()) + list(crate["optional"].values()):
+        known.update({label: True for label in labels})
+    own = "//crates/{}:".format(name)
+
+    def check(labels):
+        for label in labels:
+            if (label.startswith("//crates/") or label.startswith("//third-party/rust:")) and label not in known and not label.startswith(own):
+                fail("crates/{}/BUCK names {}, which its Cargo.toml lacks: add it there and run `just buckify`".format(name, label))
+        return labels
+
+    _mapped(deps, check)
+
 def _tree(name, files, include):
     """The `srcs_filegroup` of target `name` (a crate's library and binary
     may share a name, so it carries the kind too): `files` of this package,
@@ -375,7 +453,6 @@ def _package_files():
     return native.glob(["**"], exclude = ["BUCK"])
 
 def amux_rust_library(
-        version,
         deps = [],
         features = [],
         srcs = None,
@@ -399,8 +476,9 @@ def amux_rust_library(
         **kwargs):
     """A crate's library, and its unit tests unless `unit_tests = False`.
 
-    `deps` are Cargo's [dependencies]; `test_deps` its [dev-dependencies]
-    (added to the unit tests; integration tests list their own).
+    `deps` are Cargo's [dependencies] (`cargo_deps()`); `test_deps` the
+    [dev-dependencies] the unit tests use (integration tests list their
+    own). The version is the manifest's.
     `binaries = True` when the unit tests start amux, `"fakes"` when only
     the fake providers and `"agent"` when those and the agent's stand-in
     for amux (the groups above). `srcs`
@@ -412,6 +490,8 @@ def amux_rust_library(
     """
     amux_cargo_package()
     crate = _crate_name()
+    version = _cargo()["version"]
+    _in_manifest(deps + test_deps)
     package = native.package_name()
     files = srcs if srcs != None else native.glob(["src/**"])
     common = dict(
@@ -454,7 +534,6 @@ def amux_rust_library(
 
 def amux_rust_test(
         name,
-        version,
         crate_root = None,
         srcs = None,
         include = {},
@@ -490,6 +569,8 @@ def amux_rust_test(
     adds, the `filters` that select its tests (build/test-runner.py's) and
     its `labels`."""
     crate = _crate_name()
+    version = _cargo()["version"]
+    _in_manifest(deps)
     package = native.package_name()
     _rust_files()
     _test(
@@ -514,7 +595,6 @@ def amux_rust_test(
 
 def amux_rust_binary(
         name,
-        version,
         crate_root,
         srcs = None,
         include = {},
@@ -544,6 +624,8 @@ def amux_rust_binary(
     `test_deps`, `test_resources` and `binaries` as a library's."""
     amux_cargo_package()
     crate = _crate_name()
+    version = _cargo()["version"]
+    _in_manifest(deps + test_deps)
     package = native.package_name()
     _rust_files()
     if srcs == None:

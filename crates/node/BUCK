@@ -1,52 +1,6 @@
-load("//build:rust.bzl", "amux_rust_library", "amux_rust_test")
+load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps")
 
-DEPS = [
-    "//crates/agent-dir:agent-dir",
-    "//crates/analytics:analytics",
-    "//crates/attachments:attachments",
-    "//crates/core-ring:core-ring",
-    "//crates/daemon-core:daemon-core",
-    "//crates/git-facts:git-facts",
-    "//crates/highlight:highlight",
-    "//crates/journal:journal",
-    "//crates/link-layer:link-layer",
-    "//crates/log-file:log-file",
-    "//crates/os:os",
-    "//crates/redaction:redaction",
-    "//crates/release:release",
-    "//crates/settings:settings",
-    "//crates/store:store",
-    "//crates/supervisor-core:supervisor-core",
-    "//crates/wire:wire",
-    "//third-party/rust:async-trait",
-    "//third-party/rust:base64",
-    "//third-party/rust:bytes",
-    "//third-party/rust:futures-util",
-    "//third-party/rust:hpke",
-    "//third-party/rust:http-body",
-    "//third-party/rust:hyper-util",
-    "//third-party/rust:jiff",
-    "//third-party/rust:prost",
-    "//third-party/rust:quinn",
-    "//third-party/rust:rcgen",
-    "//third-party/rust:reqwest",
-    "//third-party/rust:ring",
-    "//third-party/rust:rustls",
-    "//third-party/rust:semver",
-    "//third-party/rust:serde",
-    "//third-party/rust:serde_json",
-    "//third-party/rust:sha2",
-    "//third-party/rust:thiserror",
-    "//third-party/rust:tokio",
-    "//third-party/rust:tokio-rustls",
-    "//third-party/rust:toml",
-    "//third-party/rust:toml_edit",
-    "//third-party/rust:tonic",
-    "//third-party/rust:tower",
-    "//third-party/rust:tracing",
-    "//third-party/rust:uuid",
-    "//third-party/rust:zstd",
-] + select({"DEFAULT": [], "prelude//os:macos": ["//third-party/rust:wt"], "prelude//os:linux": ["//third-party/rust:wt"]}) + select({"DEFAULT": ["//third-party/rust:libc"], "prelude//os:windows": [], "prelude//os:none": []}) + select({"DEFAULT": [], "prelude//os:windows": ["//third-party/rust:windows-sys"]})
+DEPS = cargo_deps()
 
 TEST_DEPS = [
     "//crates/source-tree:source-tree",
@@ -67,7 +21,6 @@ INTEGRATION_TEST_DEPS = [
 ]
 
 amux_rust_library(
-    version = "0.10.3",
     deps = DEPS,
     test_deps = TEST_DEPS,
     test_resources = ["//apps/apple/Packages/AmuxPush:sealed-pushes"],
@@ -78,7 +31,6 @@ amux_rust_library(
 
 amux_rust_test(
     name = "integration",
-    version = "0.10.3",
     deps = DEPS + TEST_DEPS + INTEGRATION_TEST_DEPS,
     binaries = True,
     # Four cases at a time everywhere, Windows too, where the default is

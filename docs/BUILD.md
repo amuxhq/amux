@@ -85,17 +85,23 @@ with Buck2 ([the iPhone app](IOS.md#builds)), and so do the command-line
 release binaries ([Release](RELEASE.md)). CI's Linux gate and Windows job
 run through Buck2 on the build host ([CI](CI.md#the-linux-gate)).
 
-Each crate describes itself twice, so the two stay in step by hand:
+A crate's version and dependencies are written once, in its `Cargo.toml`,
+and Buck2 reads them from there:
 
-- A crate's `BUCK` file, beside its `Cargo.toml`, declares its library,
-  binaries and tests with the macros in
-  [`build/rust.bzl`](../build/rust.bzl). `just parity` fails when a crate's
-  `BUCK` and `Cargo.toml` disagree on its targets or dependencies; `just
-  premerge` runs it. Two things a `BUCK` file says more finely than Cargo
+- `just buckify` writes them to
+  [`build/crates.bzl`](../build/crates.bzl), and a crate's `BUCK` file,
+  beside its `Cargo.toml`, declares its library, binaries and tests with
+  the macros in [`build/rust.bzl`](../build/rust.bzl), whose `cargo_deps()`
+  is the manifest's `[dependencies]`: a platform-specific one for the
+  platforms that meet its condition, an optional one for the features that
+  turn it on. So a new dependency is a line in the `Cargo.toml` and `just
+  buckify`; `just parity`, which `just premerge` runs, fails when the
+  generated file is behind a manifest or a Cargo target has no Buck2
+  target. Two things a `BUCK` file says more finely than Cargo
   can, because a test's declared inputs decide when it is built and run
   again. Each test binary lists only the `[dev-dependencies]` it uses, so
   a crate only the integration tests take doesn't rebuild the unit tests
-  (parity holds the tests' lists, taken together, to Cargo's). And a test
+  (a `BUCK` file that names a crate its manifest lacks fails to load). And a test
   that starts built binaries names the smallest directory of them it
   needs: all of them (`binaries = True`), the fake providers alone
   (`"fakes"`), or those and the agent's stand-in for amux (`"agent"`), so
@@ -678,9 +684,9 @@ The recipes a build or change usually needs:
 | `just test-build` | Compiles every test target without running it |
 | `just goldens` | Re-records the goldens in the checkout |
 | `just lint` | Clippy on every target, warnings denied |
-| `just parity` | Fails when a crate's `BUCK` and `Cargo.toml` disagree |
+| `just parity` | Fails when `build/crates.bzl` is behind a crate's `Cargo.toml`, or a Cargo target has no Buck2 target |
 | `just shipping-check` | Fails when a test-only crate or test feature reaches the desktop binary, the extension's WebAssembly or a phone's bridge as they ship, when a provider or agent host reaches a phone's bridge, or when the Android bundle depends on a debug or test-support library |
-| `just buckify` | Regenerates `third-party/rust/BUCK` after a dependency changes |
+| `just buckify` | Regenerates `third-party/rust/BUCK` and `build/crates.bzl` after a dependency or a crate's version changes |
 | `just cargo-test` | The workspace tests under Cargo and nextest, as CI's macOS and Windows jobs run them |
 | `just fmt`, `just fmt-check` | Format, or check formatting, with the pinned nightly |
 | `just protobuf` | Regenerates the committed protobuf output |

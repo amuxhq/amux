@@ -70,10 +70,12 @@ mod android 'apps/android/justfile'
 mod browser 'js/extension/justfile'
 
 # The tree's own amux, at .wt/build/amux, which wt's `amux` wrapper in
-# .wt/bin runs (.wt.toml); the path holds whatever Buck2 configuration built it.
-# Build the desktop product binary.
+# .wt/bin runs (.wt.toml). It is the build the tests start, test features
+# and all, so a tree that has run its tests has it already and a change
+# compiles each crate once for both; what ships is built by `just release`.
+# Build this tree's amux, as the tests build it.
 build:
-    mkdir -p .wt/build && {{bounded}} 900 {{buck2}} build //crates/amux:amux --out .wt/build/amux
+    mkdir -p .wt/build && {{bounded}} 900 {{buck2}} build //crates/amux:amux --target-platforms root//build/platforms:{{host_platform}}-testing-dev --out .wt/build/amux
 
 # Check every workspace library and binary, and build every test.
 check:
@@ -84,6 +86,8 @@ check:
 # as Arm64 (docs/BUILD.md, "A Windows development machine").
 # AMUX_WINDOWS_PLATFORM names either (`windows`, `windows-arm64`) instead.
 windows_platform := env("AMUX_WINDOWS_PLATFORM", if os() == "windows" { `scripts/py -c "import platform; print('windows-arm64' if platform.machine().lower() in ('arm64', 'aarch64') else 'windows')"` } else { "windows" })
+# This machine's target, as build/platforms names it.
+host_platform := if os() == "windows" { windows_platform } else { os() }
 
 # Compile and link every workspace library, binary and test for Windows,
 # on a Linux worker with the Windows toolchain (nix/windows.nix), from any
@@ -113,7 +117,7 @@ apple-build:
     iphone=$(query ios-sim) && mac=$(query macos) || exit 1
     build() { scripts/rerun-on-cache-timeout.sh "{{bounded}} 3600 {{buck2}} build --materializations none --target-platforms root//build/platforms:$1 $2"; }
     build ios-sim-shipping-dev "$(echo $iphone)" & first=$!
-    build macos-shipping-dev "$(echo $mac)" & second=$!
+    build macos-testing-dev "$(echo $mac)" & second=$!
     status=0
     wait $first || status=1
     wait $second || status=1

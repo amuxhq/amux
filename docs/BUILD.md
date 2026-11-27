@@ -182,6 +182,16 @@ purpose is what keeps test code out of what ships:
   `qualification`, `shot`, `replay-support`): nothing shipping can depend
   on them.
 
+A crate with a test feature, and every crate above it, compiles once per
+purpose, so development builds one purpose: the tree's own amux (`just
+build`) and the bridge under the Mac app's tests are **testing** builds,
+the ones the tests start, and a change compiles each crate once for the
+tests and for them. The test features only add items, so that amux
+behaves as the one that ships. Shipping builds are the releases, the
+phones' bridges and the extension, and `just lint` checks every library
+as a shipping build, so code that compiles only with a test feature on
+fails before a release finds it.
+
 Nothing in a platform says which product a build is for. The command line
 and the client apps link different crates, not different builds of one, so
 a crate they share is configured once and compiled once for both. Keep it
@@ -659,7 +669,7 @@ The recipes a build or change usually needs:
 
 | Recipe | What it runs |
 | --- | --- |
-| `just build` | The desktop binary, at `.wt/build/amux` |
+| `just build` | This tree's amux, built as the tests build it, at `.wt/build/amux` |
 | `just check` | Builds every workspace library, binary and test |
 | `just full-debug` | The desktop binary under the `full-debug` profile |
 | `just release-check` | The shipping binary under `release`, then the release policy check (see [Release](RELEASE.md)) |

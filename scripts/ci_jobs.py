@@ -492,7 +492,7 @@ def graph_check(linux: list[str], android: list[str]) -> int:
     linux_compiled = compiled(linux, "root//build/platforms:linux-testing-dev") | (compiled(android, None) if android else set())
     apps = [
         ("iphone", "ios-sim", "root//build/platforms:ios-sim-shipping-dev"),
-        ("mac-app", "macos", "root//build/platforms:macos-shipping-dev"),
+        ("mac-app", "macos", "root//build/platforms:macos-testing-dev"),
     ]
     problems = []
     for key, platform_name, platform in apps:

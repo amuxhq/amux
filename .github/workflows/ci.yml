@@ -618,7 +618,7 @@ jobs:
       JOB_NAME: Mac app
       JOB_CAS_GIB: "6"
       JOB_RUN: >-
-        scripts/buck2 test --build-default-info --target-platforms root//build/platforms:macos-shipping-dev
+        scripts/buck2 test --build-default-info --target-platforms root//build/platforms:macos-testing-dev
         $(scripts/buck2 uquery "attrregexfilter(default_target_platform, macos, //apps/apple/...)")
     steps: *macos-steps
 

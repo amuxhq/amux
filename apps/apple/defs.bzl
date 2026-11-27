@@ -22,10 +22,11 @@ def bridge(what):
         "prelude//os:macos": select({
             "DEFAULT": (what, "//build/platforms:macos-shipping-phone-dev"),
             "root//build/constraints:release": (what, "//build/platforms:macos-shipping-release"),
-            # CI's Mac app job (--target-platforms macos-shipping-dev):
-            # the bridge unoptimised, so its Rust is one graph with the
-            # development workspace the app's tests start.
-            "root//build/constraints:dev": (what, "//build/platforms:macos-shipping-dev"),
+            # CI's Mac app job (--target-platforms macos-testing-dev): the
+            # bridge unoptimised and with test features, which is how the
+            # amux the app's tests start is built, so the Rust under both
+            # compiles once.
+            "root//build/constraints:dev": (what, "//build/platforms:macos-testing-dev"),
         }),
         "prelude//os:iphoneos": select({
             "DEFAULT": select({

@@ -469,11 +469,11 @@ pub async fn served_to(
         Some(agent) => {
             // As the tools socket's entry states the agent: from its row.
             let row = runtime.agent(agent).await.ok();
-            let (name, incarnation, level) = row.map_or_else(
-                || (String::new(), 1, wire::PermissionLevel::Unspecified),
+            let (name, incarnation, provider, permission) = row.map_or_else(
+                || (String::new(), 1, String::new(), None),
                 |row| {
-                    let level = row.settings().permission_level();
-                    (row.name, row.incarnation, level)
+                    let permission = row.settings().permission.clone();
+                    (row.name, row.incarnation, row.provider, permission)
                 },
             );
             served_as(
@@ -484,7 +484,8 @@ pub async fn served_to(
                     agent,
                     name,
                     incarnation,
-                    level,
+                    provider,
+                    permission,
                 },
             )
         }

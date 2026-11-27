@@ -115,10 +115,9 @@ Agent can offer pickers. For an ACP agent, asking must leave nothing behind in t
   (`ModelListing` in [`interpret::acp`](../crates/interpret/src/acp/mod.rs)): Grok lists its models and commands in
   `initialize`'s `_meta`; Antigravity and OpenCode list them only in a session, so the helper runs their own listing
   commands instead, `agy models` (a line per model and effort, `gemini-3.8-flash-low`, read back into the model and
-  its efforts) and `opencode models` (a model id per line), and adds the modes amux knows each has (`wire::levels`).
-  The modes amux knows to be permissions are listed among the catalogue's permissions, each at its level on amux's
-  scale, and set with `SetPermission`; the rest, and every mode of an agent a person added, are modes, set with
-  `SetMode`.
+  its efforts) and `opencode models` (a model id per line), and adds the modes amux knows each has (`wire::permissions`).
+  The modes amux knows to be permissions are listed among the catalogue's permissions, and set with
+  `SetPermission`; the rest, and every mode of an agent a person added, are modes, set with `SetMode`.
 - What the helper cannot list comes from the agent's most recent conversation on that host: each conversation
   publishes its catalogue, and [`node::offers`](../crates/node/src/offers.rs) keeps the newest (`Learned`). For an
   agent a person added that is everything; for the built-ins it is the commands Antigravity and OpenCode say only

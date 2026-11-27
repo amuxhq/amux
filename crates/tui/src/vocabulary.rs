@@ -3804,7 +3804,6 @@ fn running(
                 model: Some(model.to_owned()),
                 effort: effort.map(str::to_owned),
                 permission: permission.map(str::to_owned),
-                permission_level: 0,
                 mode: mode.map(str::to_owned),
             }),
             ..wire::AgentStatus::NONE

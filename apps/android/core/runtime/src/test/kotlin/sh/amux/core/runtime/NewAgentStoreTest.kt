@@ -74,7 +74,6 @@ class NewAgentStoreTest {
                 neverAsks = false,
                 settable = true,
                 models = emptyList(),
-                level = 0,
             ),
             OfferedPermission(
                 value = "auto",
@@ -83,7 +82,6 @@ class NewAgentStoreTest {
                 neverAsks = false,
                 settable = true,
                 models = listOf("gpt-6-astra"),
-                level = 0,
             ),
             OfferedPermission(
                 value = "locked",
@@ -92,7 +90,6 @@ class NewAgentStoreTest {
                 neverAsks = false,
                 settable = false,
                 models = emptyList(),
-                level = 0,
             ),
         ),
         modes = listOf(
@@ -123,7 +120,6 @@ class NewAgentStoreTest {
                 neverAsks = false,
                 settable = true,
                 models = emptyList(),
-                level = 0,
             ),
         ),
         modes = emptyList(),

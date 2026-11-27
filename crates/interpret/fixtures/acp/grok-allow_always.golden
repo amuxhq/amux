@@ -13,7 +13,7 @@ effect session "01a1fa69-1fe4-72c0-869b-3aa1ef455276"
 effect catalogue 1ee2ee4d models=[grok-4.7{xhigh/high/medium/low},grok-4.7-build-fast{xhigh/high/medium/low},grok-4.6{xhigh/high/medium/low},grok-4.5{xhigh/high/medium/low}] commands=63 permissions=[] modes=[]
 item boundary:1 boundary final at=418 text="" BOUNDARY_KIND_STARTED
 snapshot catalogue 1ee2ee4d
-snapshot settings model=grok-4.7 effort=high permission=? level=? mode=?
+snapshot settings model=grok-4.7 effort=high permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=418 conversation=01a1fa69-1fe4-72c0-869b-3aa1ef455276 model_name="Grok 4.7" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 34 recorded 33: input p1-1
 effect write "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"model\",\"sessionId\":\"01a1fa69-1fe4-72c0-869b-3aa1ef455276\",\"value\":\"grok-4.7-build-fast\"}}"
@@ -23,13 +23,13 @@ snapshot IDLE queue=[] working_on=- at=522 conversation=01a1fa69-1fe4-72c0-869b-
 ## 53 recorded 52: fact Rpc method=_x.ai/mcp/server_status
 snapshot IDLE queue=[] working_on=- at=524 conversation=01a1fa69-1fe4-72c0-869b-3aa1ef455276 model_name="Grok 4.7" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH]
 ## 55 recorded 54: fact Rpc "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-snapshot settings model=grok-4.7-build-fast effort=high permission=? level=? mode=?
+snapshot settings model=grok-4.7-build-fast effort=high permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=545 conversation=01a1fa69-1fe4-72c0-869b-3aa1ef455276 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH]
 ## 57 recorded 56: input p1-2
 effect write "{\"id\":\"amux-set-2\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"reasoning_effort\",\"sessionId\":\"01a1fa69-1fe4-72c0-869b-3aa1ef455276\",\"value\":\"low\"}}"
 effect reply p1-2 accepted
 ## 59 recorded 58: fact Rpc "{\"id\":\"amux-set-2\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-snapshot settings model=grok-4.7-build-fast effort=low permission=? level=? mode=?
+snapshot settings model=grok-4.7-build-fast effort=low permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=598 conversation=01a1fa69-1fe4-72c0-869b-3aa1ef455276 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH]
 ## 63 recorded 62: input p1-3
 effect reply p1-3 accepted

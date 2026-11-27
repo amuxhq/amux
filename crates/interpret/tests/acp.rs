@@ -828,18 +828,12 @@ fn a_built_in_agents_known_modes_are_its_permissions() {
         ),
     );
     let catalogue = published_catalogue(&opened.effects).expect("a catalogue");
-    let permissions: Vec<(&str, wire::PermissionLevel)> = catalogue
+    let permissions: Vec<&str> = catalogue
         .permissions
         .iter()
-        .map(|permission| (permission.value.as_str(), permission.level()))
+        .map(|permission| permission.value.as_str())
         .collect();
-    assert_eq!(
-        permissions,
-        [
-            ("plan", wire::PermissionLevel::ReadOnly),
-            ("default", wire::PermissionLevel::Ask),
-        ]
-    );
+    assert_eq!(permissions, ["plan", "default"]);
     let modes: Vec<&str> = catalogue
         .modes
         .iter()
@@ -859,7 +853,6 @@ fn a_built_in_agents_known_modes_are_its_permissions() {
     );
     let settings = applied.step.snapshot.as_ref().unwrap().settings().clone();
     assert_eq!(settings.permission.as_deref(), Some("plan"));
-    assert_eq!(settings.permission_level(), wire::PermissionLevel::ReadOnly);
     assert_eq!(settings.mode, None);
 
     let asked = Acp::step(
@@ -899,7 +892,6 @@ fn a_built_in_agents_known_modes_are_its_permissions() {
     );
     let settings = permitted.step.snapshot.as_ref().unwrap().settings().clone();
     assert_eq!(settings.permission.as_deref(), Some("default"));
-    assert_eq!(settings.permission_level(), wire::PermissionLevel::Ask);
     assert_eq!(settings.mode, None);
 }
 
@@ -1300,24 +1292,18 @@ fn agy_models_output_lists_antigravitys_models() {
     );
     // The modes amux knows it has are its permissions.
     assert!(copy.modes.is_empty());
-    let permissions: Vec<(&str, bool, wire::PermissionLevel)> = copy
+    let permissions: Vec<(&str, bool)> = copy
         .permissions
         .iter()
-        .map(|permission| {
-            (
-                permission.value.as_str(),
-                permission.normal,
-                permission.level(),
-            )
-        })
+        .map(|permission| (permission.value.as_str(), permission.normal))
         .collect();
     assert_eq!(
         permissions,
         [
-            ("plan", false, wire::PermissionLevel::ReadOnly),
-            ("default", false, wire::PermissionLevel::Ask),
-            ("accept-edits", false, wire::PermissionLevel::Auto),
-            ("auto", false, wire::PermissionLevel::Auto),
+            ("plan", false),
+            ("default", false),
+            ("accept-edits", false),
+            ("auto", false),
         ]
     );
 }
@@ -1341,24 +1327,12 @@ fn opencode_models_output_lists_its_models() {
     assert!(copy.models.iter().all(|model| model.efforts.is_empty()));
     // The modes amux knows it has are its permissions.
     assert!(copy.modes.is_empty());
-    let permissions: Vec<(&str, bool, wire::PermissionLevel)> = copy
+    let permissions: Vec<(&str, bool)> = copy
         .permissions
         .iter()
-        .map(|permission| {
-            (
-                permission.value.as_str(),
-                permission.normal,
-                permission.level(),
-            )
-        })
+        .map(|permission| (permission.value.as_str(), permission.normal))
         .collect();
-    assert_eq!(
-        permissions,
-        [
-            ("plan", false, wire::PermissionLevel::ReadOnly),
-            ("build", false, wire::PermissionLevel::Full),
-        ]
-    );
+    assert_eq!(permissions, [("plan", false), ("build", false),]);
     assert!(copy.commands.is_empty());
     // An agent amux knows no modes of lists its models alone.
     let added = interpret::acp::listed_catalogue("my-agent", "m1\n");

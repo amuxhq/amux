@@ -753,23 +753,20 @@ impl State {
     /// Terminal Claude reports no sign-in.
     fn report(&mut self) {
         let provider = &self.provider;
-        self.shared.report(
-            wire::agents::CLAUDE,
-            crate::shared::Report {
-                model: provider.model.as_deref(),
-                effort: provider.effort.as_deref(),
-                permission: provider.permission_mode.as_deref(),
-                mode: None,
-                // Terminal Claude lists no models of its own to name it from.
-                model_name: provider
-                    .model
-                    .as_deref()
-                    .filter(|model| !model.is_empty())
-                    .map(crate::claude_common::tidy_model),
-                sign_in: None,
-                conversation: provider.session.as_deref(),
-            },
-        );
+        self.shared.report(crate::shared::Report {
+            model: provider.model.as_deref(),
+            effort: provider.effort.as_deref(),
+            permission: provider.permission_mode.as_deref(),
+            mode: None,
+            // Terminal Claude lists no models of its own to name it from.
+            model_name: provider
+                .model
+                .as_deref()
+                .filter(|model| !model.is_empty())
+                .map(crate::claude_common::tidy_model),
+            sign_in: None,
+            conversation: provider.session.as_deref(),
+        });
     }
 
     fn body(&self) -> Vec<u8> {

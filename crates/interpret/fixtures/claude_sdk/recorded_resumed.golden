@@ -3,11 +3,11 @@ snapshot capabilities stops_job resumable sends_now images files passes_unknown_
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
-effect catalogue b0d70fe8 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue b0d70fe8
+effect catalogue 142bb415 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,plan,auto] modes=[]
+snapshot catalogue 142bb415
 snapshot IDLE queue=[] working_on=- at=1793424141215 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 4 recorded 3: fact Stream type=control_response
-snapshot settings model=claude-haiku-5-5 effort=high permission=? level=? mode=?
+snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=1793424141221 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 6 recorded 5: input 0xb020901a329a4aeb82fb28c089afec4d
 effect reply 0xb020901a329a4aeb82fb28c089afec4d accepted
@@ -17,7 +17,7 @@ item b020901a-329a-4aeb-82fb-28c089afec4d prompt final input=0xb020901a329a4aeb8
 snapshot WORKING queue=[] working_on=- at=1793424141276 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=178d0847-9c1d-4413-85f0-c9f3572bb381
 item boundary:1 boundary final at=1793424141463 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-haiku-5-5 effort=high permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=?
 snapshot WORKING queue=[] working_on=- at=1793424141463 conversation=1c7bb24b-9cb4-4b58-95ae-cd203ccae5a2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=9a00faa3-3dae-41de-8372-db22829c4afa
 item 9a00faa3-3dae-41de-8372-db22829c4afa status final at=1793424141466 text="" SDK_STATUS_UNSPECIFIED requesting

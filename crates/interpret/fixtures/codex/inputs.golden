@@ -9,7 +9,7 @@ item prompt:7031 prompt final input=p1 at=1800000000000 text="Start."
 effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}"
 effect write "{\"id\":\"amux-skills\",\"method\":\"skills/list\",\"params\":{}}"
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7031\",\"input\":[{\"text\":\"Start.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
-snapshot settings model=gpt-5.6-luna effort=? permission=default level=ask mode=?
+snapshot settings model=gpt-5.6-luna effort=? permission=default mode=?
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 3 fact {"channel":"rpc","json":{"id":"amux-1","result":{"turn":{"id":"turn-1"}}}}
 ## 4 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-1","status":"inProgress"}}}}
@@ -35,19 +35,19 @@ snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_na
 effect reply w2 rejected:NOT_QUEUED
 ## 13 input {"id":"c1","model":{"model":"gpt-5.6"}}
 effect reply c1 accepted
-snapshot settings model=gpt-5.6 effort=? permission=default level=ask mode=?
+snapshot settings model=gpt-5.6 effort=? permission=default mode=?
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 14 input {"effort":{"effort":"high"},"id":"c2"}
 effect reply c2 accepted
-snapshot settings model=gpt-5.6 effort=high permission=default level=ask mode=?
+snapshot settings model=gpt-5.6 effort=high permission=default mode=?
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 15 input {"id":"c3","permission":{"value":"auto"}}
 effect reply c3 accepted
-snapshot settings model=gpt-5.6 effort=high permission=auto level=auto mode=?
+snapshot settings model=gpt-5.6 effort=high permission=auto mode=?
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 16 input {"id":"c4","mode":{"value":"plan"}}
 effect reply c4 accepted
-snapshot settings model=gpt-5.6 effort=high permission=auto level=auto mode=plan
+snapshot settings model=gpt-5.6 effort=high permission=auto mode=plan
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 17 input {"id":"c5","permission":{"value":"on-request/workspace-write"}}
 effect reply c5 rejected:UNSUPPORTED
@@ -68,7 +68,7 @@ item error:rpc:amux-4 error final at=1800000000000 text="" request "model gpt-5.
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 22 input {"id":"c4","model":{}}
 effect reply c4 accepted
-snapshot settings model=gpt-5.6-luna effort=high permission=auto level=auto mode=plan
+snapshot settings model=gpt-5.6-luna effort=high permission=auto mode=plan
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 23 input {"id":"p4","prompt":{"text":"Try again."}}
 effect reply p4 accepted

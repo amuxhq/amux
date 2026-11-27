@@ -38,13 +38,14 @@ pub(crate) enum Caller {
     /// clients.
     Person { at: At, surface: Surface },
     /// An agent, of this host or of a paired one, with what its own host
-    /// states of it as the call leaves: its name, the incarnation calling
-    /// and its permission level.
+    /// states of it as the call leaves: its name, the incarnation calling,
+    /// the provider it runs and its permission by that provider's value.
     Agent {
         agent: AgentRef,
         name: String,
         incarnation: u32,
-        level: wire::PermissionLevel,
+        provider: String,
+        permission: Option<String>,
     },
 }
 
@@ -82,23 +83,23 @@ impl Caller {
         agent: AgentId,
         name: impl Into<String>,
         incarnation: u32,
-        level: wire::PermissionLevel,
+        provider: impl Into<String>,
+        permission: Option<String>,
     ) -> Self {
         Self::Agent {
             agent: AgentRef { host, agent },
             name: name.into(),
             incarnation,
-            level,
+            provider: provider.into(),
+            permission,
         }
     }
 
-    /// What a calling agent's host stated of it: the incarnation calling
-    /// and its permission level. None for a person.
-    pub(crate) fn stated(&self) -> Option<(u32, wire::PermissionLevel)> {
+    /// The incarnation a calling agent's host stated is calling. None for
+    /// a person.
+    pub(crate) fn incarnation(&self) -> Option<u32> {
         match self {
-            Self::Agent {
-                incarnation, level, ..
-            } => Some((*incarnation, *level)),
+            Self::Agent { incarnation, .. } => Some(*incarnation),
             Self::Person { .. } => None,
         }
     }
@@ -118,12 +119,14 @@ impl Caller {
                 agent,
                 name,
                 incarnation,
-                level,
+                provider,
+                permission,
             } if agent.host == own => wire::Caller::agent(
                 agent.agent.as_bytes().to_vec(),
                 name.clone(),
                 *incarnation,
-                *level,
+                provider.clone(),
+                permission.clone(),
             ),
             _ => return None,
         };
@@ -154,9 +157,10 @@ impl Caller {
                     host: peer,
                     agent: crate::grpc::agent_id(&agent.agent_id)?,
                 },
-                level: agent.permission_level(),
                 name: agent.name,
                 incarnation: agent.incarnation,
+                provider: agent.provider,
+                permission: agent.permission,
             },
             // A header naming no one does not read (Caller::from_header).
             None => unreachable!("a read caller header names someone"),
@@ -337,7 +341,8 @@ mod tests {
                 AgentId::from_bytes([2; 16]),
                 "coder",
                 1,
-                wire::PermissionLevel::Auto,
+                "claude",
+                Some("auto".into()),
             ),
         ] {
             let header = caller.header(here);
@@ -365,17 +370,17 @@ mod tests {
                 surface: Surface::Ios,
             }
         );
-        let coder =
-            Caller::agent_of(laptop, agent, "coder", 3, wire::PermissionLevel::Ask).header(laptop);
+        let coder = Caller::agent_of(laptop, agent, "coder", 3, "claude", Some("default".into()))
+            .header(laptop);
         assert_eq!(
             on_link(laptop, coder.clone()).unwrap(),
-            Caller::agent_of(laptop, agent, "coder", 3, wire::PermissionLevel::Ask)
+            Caller::agent_of(laptop, agent, "coder", 3, "claude", Some("default".into()))
         );
         // The same header on another host's link names that host's agent:
         // nothing in it can name a host.
         assert_eq!(
             on_link(desk, coder).unwrap(),
-            Caller::agent_of(desk, agent, "coder", 3, wire::PermissionLevel::Ask)
+            Caller::agent_of(desk, agent, "coder", 3, "claude", Some("default".into()))
         );
     }
 
@@ -394,7 +399,8 @@ mod tests {
             None
         );
         assert_eq!(
-            Caller::agent_of(desk, agent, "coder", 3, wire::PermissionLevel::Ask).header(laptop),
+            Caller::agent_of(desk, agent, "coder", 3, "claude", Some("default".into()))
+                .header(laptop),
             None
         );
     }
@@ -403,7 +409,7 @@ mod tests {
     fn a_header_that_does_not_read_or_names_a_short_id_is_refused() {
         let peer = host(1);
         let short =
-            wire::Caller::agent(vec![3; 4], "coder", 1, wire::PermissionLevel::Auto).to_header();
+            wire::Caller::agent(vec![3; 4], "coder", 1, "claude", Some("auto".into())).to_header();
         for header in ["not base64!".to_owned(), String::new(), short] {
             let refused = on_link(peer, Some(header.clone()));
             assert_eq!(

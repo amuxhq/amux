@@ -2,16 +2,16 @@
 snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks model=command:/model effort=command:/effort permission=step mode=-
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"agent","json":{"type":"launch"}}
-effect catalogue 9d924e4e models=[] commands=0 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue 9d924e4e
+effect catalogue cd96cd29 models=[] commands=0 permissions=[default,acceptEdits,plan,auto] modes=[]
+snapshot catalogue cd96cd29
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 3 recorded 1: fact Hook hook_event_name=SessionStart
 effect follow "<TRANSCRIPT_1>"
 item boundary:1 boundary final at=1793453244964 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-haiku-5-5 effort=? permission=? level=? mode=?
+snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=1793453244964 conversation=6d134c35-31a5-46dd-bbfb-460fa6bd1d33 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 5 recorded 3: fact Hook hook_event_name=UserPromptSubmit
-snapshot settings model=claude-haiku-5-5 effort=? permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=? permission=default mode=?
 snapshot IDLE queue=[] working_on=- at=1793453245478 conversation=6d134c35-31a5-46dd-bbfb-460fa6bd1d33 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 13 recorded 11: fact Transcript type=user uuid=724c96f8-7f43-4196-bb9a-ad73fbc675ec
 item 724c96f8-7f43-4196-bb9a-ad73fbc675ec prompt final at=1793453245637 text="Use Bash to run exactly: python3 -c 'import time; time.sleep(15)'; echo S1. Then use Bash to run exactly: python3 -c 'import time; time.sleep(5)'; echo S2. Then reply exactly DONE plus any extra words the user asked for."
@@ -20,7 +20,7 @@ snapshot WORKING queue=[] working_on=- at=1793453245637 conversation=6d134c35-31
 snapshot WORKING queue=[] working_on=- at=1793453246421 conversation=6d134c35-31a5-46dd-bbfb-460fa6bd1d33 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[] running=toolu_0114UaPgea2NVsciuNrx2WbU Bash since=1793453246421
 ## 46 recorded 44: fact Transcript type=assistant uuid=3f07f2de-2e7e-48c7-8450-452bb0a99b1d
 item toolu_0114UaPgea2NVsciuNrx2WbU tool final at=1793453246571 text="" Bash TOOL_STATE_RUNNING input=shell:"python3 -c 'import time; time.sleep(15)'; echo S1"
-snapshot settings model=claude-haiku-5-5 effort=medium permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=?
 snapshot WORKING queue=[] working_on=- at=1793453246586 conversation=6d134c35-31a5-46dd-bbfb-460fa6bd1d33 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=35670/? tasks=? active=[] usage=? servers=[] running=toolu_0114UaPgea2NVsciuNrx2WbU Bash since=1793453246421
 ## 52 recorded 50: fact Hook hook_event_name=PostToolUse tool_use_id=toolu_0114UaPgea2NVsciuNrx2WbU
 snapshot WORKING queue=[] working_on=- at=1793453261688 conversation=6d134c35-31a5-46dd-bbfb-460fa6bd1d33 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=35670/? tasks=? active=[] usage=? servers=[]

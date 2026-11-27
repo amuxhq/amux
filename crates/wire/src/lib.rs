@@ -186,7 +186,7 @@ pub mod codex;
 mod entry;
 mod error;
 mod host_name;
-pub mod levels;
+pub mod permissions;
 #[cfg(test)]
 mod pinned;
 mod said;
@@ -379,7 +379,6 @@ impl AgentSettings {
         model: None,
         effort: None,
         permission: None,
-        permission_level: 0,
         mode: None,
     };
 

@@ -222,7 +222,7 @@ fn session_less(meta: Meta) -> Catalogue {
 /// What agent `agent` offers by what its listing command printed
 /// ([`ModelListing::Command`]): its models, read as the agent prints them
 /// ([`Printed`]), and the modes amux knows the agent has, which are its
-/// permissions, at their levels, with none called normal, since which one a
+/// permissions, with none called normal, since which one a
 /// session starts in is the person's own setting. A line that is not a
 /// model (a warning the program printed) is passed over.
 pub fn listed_catalogue(agent: &str, printed: &str) -> Catalogue {
@@ -241,9 +241,9 @@ pub fn listed_catalogue(agent: &str, printed: &str) -> Catalogue {
             })
             .collect(),
     };
-    let permissions = wire::levels::acp_modes(agent)
+    let permissions = wire::permissions::acp_modes(agent)
         .iter()
-        .map(|(value, _)| super::offered_permission(agent, value, value, false))
+        .map(|known| super::offered_permission(known.value, known.value, false))
         .collect();
     Catalogue {
         models,

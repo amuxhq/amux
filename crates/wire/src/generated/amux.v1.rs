@@ -1106,15 +1106,12 @@ pub struct AgentSettings {
     pub model: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag = "2")]
     pub effort: ::core::option::Option<::prost::alloc::string::String>,
-    /// A permission the catalogue lists: how much the agent may do without
-    /// asking. Never a mode.
+    /// A permission the catalogue lists, by the provider's own value: how
+    /// much the agent may do without asking. Never a mode. In a create from
+    /// an agent starting a subagent, the permission it asks for, one of the
+    /// child provider's own; absent, the same as the calling agent's.
     #[prost(string, optional, tag = "3")]
     pub permission: ::core::option::Option<::prost::alloc::string::String>,
-    /// Where the permission sits on amux's scale; unspecified when it has no
-    /// level. In a create, what a calling agent asks for in place of a
-    /// permission.
-    #[prost(enumeration = "PermissionLevel", tag = "4")]
-    pub permission_level: i32,
     /// A mode the catalogue lists: how the agent works (Codex's plan), apart
     /// from how much it may do.
     #[prost(string, optional, tag = "5")]
@@ -1903,53 +1900,6 @@ impl ::prost::Name for Lagged {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.Lagged".into()
-    }
-}
-/// How much an agent may do without asking, on one scale for every
-/// provider, narrowest first. Each provider's permissions (an ACP agent's
-/// modes) map onto it in its catalogue. An agent starting a subagent may
-/// give it its own level or a narrower one, never a wider one; an agent
-/// whose own level is not known may give read-only only.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum PermissionLevel {
-    /// Not known, or not on the scale.
-    Unspecified = 0,
-    /// Reads and plans; changes nothing (Claude's plan, Codex's read-only).
-    ReadOnly = 1,
-    /// Asks before it edits or runs anything (Claude's and Codex's default).
-    Ask = 2,
-    /// Edits and runs commands in its workspace without asking, within its
-    /// provider's own checks (Claude's acceptEdits and auto, Codex's auto).
-    Auto = 3,
-    /// Does anything without asking (Claude's bypassPermissions, Codex's
-    /// full-access).
-    Full = 4,
-}
-impl PermissionLevel {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "PERMISSION_LEVEL_UNSPECIFIED",
-            Self::ReadOnly => "PERMISSION_LEVEL_READ_ONLY",
-            Self::Ask => "PERMISSION_LEVEL_ASK",
-            Self::Auto => "PERMISSION_LEVEL_AUTO",
-            Self::Full => "PERMISSION_LEVEL_FULL",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "PERMISSION_LEVEL_UNSPECIFIED" => Some(Self::Unspecified),
-            "PERMISSION_LEVEL_READ_ONLY" => Some(Self::ReadOnly),
-            "PERMISSION_LEVEL_ASK" => Some(Self::Ask),
-            "PERMISSION_LEVEL_AUTO" => Some(Self::Auto),
-            "PERMISSION_LEVEL_FULL" => Some(Self::Full),
-            _ => None,
-        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -2975,10 +2925,6 @@ pub struct OfferedPermission {
     /// Empty: every model. Otherwise only these.
     #[prost(string, repeated, tag = "6")]
     pub models: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    /// Where it sits on amux's scale, written by the interpreter like
-    /// display_name; unspecified for a value with no level.
-    #[prost(enumeration = "PermissionLevel", tag = "7")]
-    pub level: i32,
 }
 impl ::prost::Name for OfferedPermission {
     const NAME: &'static str = "OfferedPermission";
@@ -5553,10 +5499,14 @@ pub struct AgentCaller {
     /// child has heard from, and the child's reports are for it.
     #[prost(uint32, tag = "3")]
     pub incarnation: u32,
-    /// The caller's own permission level: what caps a subagent it starts.
-    /// Unspecified when its permission has no level amux knows.
-    #[prost(enumeration = "PermissionLevel", tag = "4")]
-    pub permission_level: i32,
+    /// The provider it runs, by its id (`claude`, `codex`, an ACP agent's).
+    #[prost(string, tag = "5")]
+    pub provider: ::prost::alloc::string::String,
+    /// Its permission as its provider names it, as its row last reported it:
+    /// what a subagent it starts is held to, and what one of the same
+    /// provider gets when none is asked for. Absent while not known.
+    #[prost(string, optional, tag = "6")]
+    pub permission: ::core::option::Option<::prost::alloc::string::String>,
 }
 impl ::prost::Name for AgentCaller {
     const NAME: &'static str = "AgentCaller";

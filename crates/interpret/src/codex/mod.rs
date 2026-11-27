@@ -501,10 +501,6 @@ fn new_agent_defaults(
     wire::AgentSettings {
         model,
         effort,
-        permission_level: permission
-            .as_deref()
-            .map_or(wire::PermissionLevel::Unspecified, wire::levels::codex)
-            as i32,
         permission,
         mode: None,
     }
@@ -541,7 +537,6 @@ fn offered_permissions() -> Vec<OfferedPermission> {
             never_asks: named.never_asks,
             settable: true,
             models: Vec::new(),
-            level: wire::levels::codex(named.value) as i32,
         })
         .collect()
 }
@@ -787,25 +782,22 @@ impl State {
             .collaboration
             .as_deref()
             .filter(|mode| MODES.iter().any(|(value, _)| value == mode));
-        self.shared.report(
-            wire::agents::CODEX,
-            crate::shared::Report {
-                model: self.model.as_deref(),
-                effort: self.effort.as_deref(),
-                permission: self.permission_value(),
-                mode,
-                // Codex's models are offered by their ids, so the one
-                // chosen is the one whose value is the id.
-                model_name: crate::shared::model_name(
-                    self.model.as_deref(),
-                    None,
-                    &self.models,
-                    tidy_model,
-                ),
-                sign_in: self.sign_in.clone(),
-                conversation: self.thread_id.as_deref(),
-            },
-        );
+        self.shared.report(crate::shared::Report {
+            model: self.model.as_deref(),
+            effort: self.effort.as_deref(),
+            permission: self.permission_value(),
+            mode,
+            // Codex's models are offered by their ids, so the one
+            // chosen is the one whose value is the id.
+            model_name: crate::shared::model_name(
+                self.model.as_deref(),
+                None,
+                &self.models,
+                tidy_model,
+            ),
+            sign_in: self.sign_in.clone(),
+            conversation: self.thread_id.as_deref(),
+        });
     }
 
     fn body(&self) -> Vec<u8> {

@@ -3,7 +3,7 @@ snapshot capabilities stops_job resumable sends_now images files passes_unknown_
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"stream","json":{"claude_code_version":"2.1.282","model":"claude-opus-5-5","permissionMode":"default","session_id":"s1","subtype":"init","type":"system","uuid":"init-s1"}}
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-opus-5-5 effort=? permission=default level=ask mode=?
+snapshot settings model=claude-opus-5-5 effort=? permission=default mode=?
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 input {"id":"p1","prompt":{"text":"ask me"}}
 effect reply p1 accepted
@@ -31,7 +31,7 @@ notice ask req-2 plan "" why="" more=0
 effect write "{\"response\":{\"request_id\":\"req-2\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"plan\":\"# Plan\\n- edit\"},\"updatedPermissions\":[{\"destination\":\"session\",\"mode\":\"acceptEdits\",\"type\":\"setMode\"}]},\"subtype\":\"success\"},\"type\":\"control_response\"}"
 effect reply a2 accepted
 item t2 plan final at=1800000000000 text="# Plan\n- edit" PLAN_VERDICT_APPROVED_SWITCHING to=acceptEdits
-snapshot settings model=claude-opus-5-5 effort=? permission=acceptEdits level=auto mode=?
+snapshot settings model=claude-opus-5-5 effort=? permission=acceptEdits mode=?
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 10 fact {"channel":"stream","json":{"message":{"content":[{"id":"t3","input":{"plan":"# Plan\n- edit"},"name":"ExitPlanMode","type":"tool_use"}],"id":"m3","model":"claude-opus-5-5","role":"assistant"},"type":"assistant","uuid":"m3"}}
 item t3 plan final at=1800000000000 text="# Plan\n- edit" PLAN_VERDICT_UNDECIDED
@@ -42,7 +42,7 @@ notice ask req-3 plan "" why="" more=0
 effect write "{\"response\":{\"request_id\":\"req-3\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"plan\":\"# Plan\\n- edit\"},\"updatedPermissions\":[{\"destination\":\"session\",\"mode\":\"default\",\"type\":\"setMode\"}]},\"subtype\":\"success\"},\"type\":\"control_response\"}"
 effect reply a3 accepted
 item t3 plan final at=1800000000000 text="# Plan\n- edit" PLAN_VERDICT_APPROVED
-snapshot settings model=claude-opus-5-5 effort=? permission=default level=ask mode=?
+snapshot settings model=claude-opus-5-5 effort=? permission=default mode=?
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 13 fact {"channel":"stream","json":{"message":{"content":[{"id":"t4","input":{"plan":"# Plan\n- edit"},"name":"ExitPlanMode","type":"tool_use"}],"id":"m4","model":"claude-opus-5-5","role":"assistant"},"type":"assistant","uuid":"m4"}}
 item t4 plan final at=1800000000000 text="# Plan\n- edit" PLAN_VERDICT_UNDECIDED

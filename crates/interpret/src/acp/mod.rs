@@ -233,7 +233,7 @@ pub enum ModelListing {
     Initialize,
     /// The agent's program, run with `args` in place of its ACP ones,
     /// prints its models as `printed` says, and its modes are the ones amux
-    /// knows it has ([`wire::levels::acp_modes`]). Antigravity and OpenCode
+    /// knows it has ([`wire::permissions::acp_modes`]). Antigravity and OpenCode
     /// list models only in a session's answer, and asking that way leaves
     /// something behind each time: OpenCode keeps every session it opens,
     /// prompted or not, as a "New session" in its history; Antigravity lists
@@ -592,8 +592,8 @@ fn offered_models(choices: &[Choice]) -> Vec<OfferedModel> {
 /// The models, permissions and modes a session of `agent` with these
 /// choices offers: what its conversation publishes. `normal` is the mode the
 /// agent's sessions start in, its own default. Of its modes, those amux
-/// knows are permissions ([`wire::levels::acp_modes`]) are listed as
-/// permissions, at their levels; every other is a mode.
+/// knows are permissions ([`wire::permissions::acp_modes`]) are listed as
+/// permissions; every other is a mode.
 fn session_catalogue(agent: &str, choices: &[Choice], normal: Option<&str>) -> Catalogue {
     let values = choices
         .iter()
@@ -608,7 +608,6 @@ fn session_catalogue(agent: &str, choices: &[Choice], normal: Option<&str>) -> C
             .into_iter()
             .map(|value| {
                 offered_permission(
-                    agent,
                     &value.value,
                     &value.name,
                     normal == Some(value.value.as_str()),
@@ -629,21 +628,16 @@ fn session_catalogue(agent: &str, choices: &[Choice], normal: Option<&str>) -> C
 }
 
 /// Whether `mode`, one of `agent`'s modes, is a permission: one amux knows
-/// the level of.
+/// it to be.
 fn is_permission(agent: &str, mode: &str) -> bool {
-    wire::levels::acp_mode(agent, mode) != wire::PermissionLevel::Unspecified
+    wire::permissions::is_acp_permission(agent, mode)
 }
 
 /// One of `agent`'s modes that is a permission, as its catalogue lists it.
 /// It is set through the same ACP call as any mode. None is said to act
 /// without asking: what even the widest does is the person's own agent
 /// config's to say.
-fn offered_permission(
-    agent: &str,
-    value: &str,
-    display_name: &str,
-    normal: bool,
-) -> wire::OfferedPermission {
+fn offered_permission(value: &str, display_name: &str, normal: bool) -> wire::OfferedPermission {
     wire::OfferedPermission {
         value: value.to_owned(),
         display_name: display_name.to_owned(),
@@ -651,7 +645,6 @@ fn offered_permission(
         never_asks: false,
         settable: true,
         models: Vec::new(),
-        level: wire::levels::acp_mode(agent, value) as i32,
     }
 }
 
@@ -1009,18 +1002,15 @@ impl State {
         );
         let sign_in = self.sign_in.clone();
         let conversation = self.session_id.clone();
-        self.shared.report(
-            &self.agent.clone(),
-            crate::shared::Report {
-                model: model.as_deref(),
-                effort: effort.as_deref(),
-                permission: permission.as_deref(),
-                mode: mode.as_deref(),
-                model_name,
-                sign_in,
-                conversation: conversation.as_deref(),
-            },
-        );
+        self.shared.report(crate::shared::Report {
+            model: model.as_deref(),
+            effort: effort.as_deref(),
+            permission: permission.as_deref(),
+            mode: mode.as_deref(),
+            model_name,
+            sign_in,
+            conversation: conversation.as_deref(),
+        });
     }
 
     fn body(&self) -> Vec<u8> {

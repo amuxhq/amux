@@ -13,19 +13,19 @@ effect session "01a1fa68-e4c4-7f40-b2e5-5520add38215"
 effect catalogue 1ee2ee4d models=[grok-4.7{xhigh/high/medium/low},grok-4.7-build-fast{xhigh/high/medium/low},grok-4.6{xhigh/high/medium/low},grok-4.5{xhigh/high/medium/low}] commands=63 permissions=[] modes=[]
 item boundary:1 boundary final at=422 text="" BOUNDARY_KIND_STARTED
 snapshot catalogue 1ee2ee4d
-snapshot settings model=grok-4.7 effort=high permission=? level=? mode=?
+snapshot settings model=grok-4.7 effort=high permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=422 conversation=01a1fa68-e4c4-7f40-b2e5-5520add38215 model_name="Grok 4.7" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 39 recorded 38: input p1-1
 effect write "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"model\",\"sessionId\":\"01a1fa68-e4c4-7f40-b2e5-5520add38215\",\"value\":\"grok-4.7-build-fast\"}}"
 effect reply p1-1 accepted
 ## 56 recorded 55: fact Rpc "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-snapshot settings model=grok-4.7-build-fast effort=high permission=? level=? mode=?
+snapshot settings model=grok-4.7-build-fast effort=high permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=507 conversation=01a1fa68-e4c4-7f40-b2e5-5520add38215 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 58 recorded 57: input p1-2
 effect write "{\"id\":\"amux-set-2\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"reasoning_effort\",\"sessionId\":\"01a1fa68-e4c4-7f40-b2e5-5520add38215\",\"value\":\"low\"}}"
 effect reply p1-2 accepted
 ## 60 recorded 59: fact Rpc "{\"id\":\"amux-set-2\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-snapshot settings model=grok-4.7-build-fast effort=low permission=? level=? mode=?
+snapshot settings model=grok-4.7-build-fast effort=low permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=511 conversation=01a1fa68-e4c4-7f40-b2e5-5520add38215 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 63 recorded 62: input p1-3
 effect reply p1-3 accepted

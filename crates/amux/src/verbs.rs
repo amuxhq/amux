@@ -362,7 +362,6 @@ pub async fn create(client: &Client, host: &[u8], create: Create) -> Result<()> 
         model: model.clone(),
         effort: effort.clone(),
         permission,
-        permission_level: 0,
         mode,
     };
     let (provider, kind, settings) = match &create.agent {

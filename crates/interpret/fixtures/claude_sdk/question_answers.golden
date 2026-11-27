@@ -3,7 +3,7 @@ snapshot capabilities stops_job resumable sends_now images files passes_unknown_
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"stream","json":{"claude_code_version":"2.1.283","model":"claude-sonnet-5","permissionMode":"default","session_id":"s1","subtype":"init","type":"system","uuid":"init-s1"}}
 item boundary:1 boundary final at=0 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-sonnet-5 effort=? permission=default level=ask mode=?
+snapshot settings model=claude-sonnet-5 effort=? permission=default mode=?
 snapshot IDLE queue=[] working_on=- at=0 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 input {"id":"p1","prompt":{"text":"ask me three things"}}
 effect reply p1 accepted

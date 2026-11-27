@@ -1026,21 +1026,15 @@ impl<A: OpenAsk> Shared<A> {
 
     /// Says on the snapshot's envelope what every kind says of its session
     /// the same way: its model, effort, permission and mode by its
-    /// catalogue's values, the permission's level by its provider's table,
-    /// the model's name as a person reads it, its sign-in and the
+    /// catalogue's values, the model's name as a person reads it, its sign-in and the
     /// provider's id for its conversation.
-    pub fn report(&mut self, provider: &str, said: Report<'_>) {
+    pub fn report(&mut self, said: Report<'_>) {
         let known =
             |value: Option<&str>| value.filter(|value| !value.is_empty()).map(str::to_owned);
         let settings = wire::AgentSettings {
             model: known(said.model),
             effort: known(said.effort),
             permission: known(said.permission),
-            permission_level: said
-                .permission
-                .map_or(wire::PermissionLevel::Unspecified, |permission| {
-                    wire::levels::of(provider, permission)
-                }) as i32,
             mode: known(said.mode),
         };
         self.reported = Reported {

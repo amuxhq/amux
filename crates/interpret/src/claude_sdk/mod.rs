@@ -369,10 +369,6 @@ pub fn host_catalogue(
             wire::AgentSettings {
                 model: applied.and_then(|applied| applied.model.clone()),
                 effort: applied.and_then(|applied| applied.effort.clone()),
-                permission_level: permission
-                    .as_deref()
-                    .map_or(wire::PermissionLevel::Unspecified, wire::levels::claude)
-                    as i32,
                 permission,
                 mode: None,
             }
@@ -522,18 +518,15 @@ impl State {
             &self.models,
             crate::claude_common::tidy_model,
         );
-        self.shared.report(
-            wire::agents::CLAUDE,
-            crate::shared::Report {
-                model: self.model.as_deref(),
-                effort: self.effort.as_deref(),
-                permission: self.permission_mode.as_deref(),
-                mode: None,
-                model_name,
-                sign_in: self.sign_in.clone(),
-                conversation: self.session.as_deref(),
-            },
-        );
+        self.shared.report(crate::shared::Report {
+            model: self.model.as_deref(),
+            effort: self.effort.as_deref(),
+            permission: self.permission_mode.as_deref(),
+            mode: None,
+            model_name,
+            sign_in: self.sign_in.clone(),
+            conversation: self.session.as_deref(),
+        });
     }
 
     fn body(&self) -> Vec<u8> {

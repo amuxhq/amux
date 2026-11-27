@@ -216,7 +216,7 @@ snapshot body does not compile until someone decides what its unknown is.
 amux's own tools are recognised in the provider's record, never drawn as tool
 calls: a `set_working_on` call sets `working_on` in the next snapshot, and a
 `message_agent` call becomes the agent message it sent. Each snapshot's envelope carries the agent's status, its
-settings among them (model, effort, permission and its level, mode), which
+settings among them (model, effort, permission and mode), which
 the daemon copies onto the inventory row whole.
 
 ## Checkpoints

@@ -1209,8 +1209,17 @@ impl ProfileRuntime {
         // What an agent asked for its subagent, settled against its own
         // row and this host's offers ([`crate::delegation`]).
         let delegated = match caller {
-            Caller::Agent { agent, level, .. } => {
-                Some(self.delegate(&mut request, *agent, *level).await?)
+            Caller::Agent {
+                agent,
+                provider,
+                permission,
+                ..
+            } => {
+                let parent = crate::delegation::Parent {
+                    provider,
+                    permission: permission.as_deref(),
+                };
+                Some(self.delegate(&mut request, *agent, parent).await?)
             }
             Caller::Person { .. } => {
                 person_picks(&request)?;
@@ -1328,7 +1337,7 @@ impl ProfileRuntime {
             spec,
             // The calling agent is the parent: the incarnation its host
             // stated is the one the child first hears from.
-            parent_incarnation: caller.stated().map_or(0, |(incarnation, _)| incarnation),
+            parent_incarnation: caller.incarnation().unwrap_or(0),
         };
         let mut created = self
             .registry_row(id, ClientRequest::CreateAgent(Box::new(create)))
@@ -2584,19 +2593,12 @@ fn reopens(snapshot: Option<&wire::Snapshot>) -> bool {
 }
 
 /// Refuses what only an agent starting a subagent asks: a person has no
-/// conversation to fork, and picks the provider's own permission rather
-/// than a level to be capped.
+/// conversation to fork.
 fn person_picks(request: &wire::CreateAgentRequest) -> Result<(), RegistryError> {
     if request.fork {
         return Err(RegistryError::ForAgents(
             "fork copies the calling agent's conversation, and a person's create has none; \
              leave fork unset",
-        ));
-    }
-    if request.settings().permission_level() != wire::PermissionLevel::Unspecified {
-        return Err(RegistryError::ForAgents(
-            "permission_level is for an agent starting a subagent; a person names the \
-             provider's own permission in the config",
         ));
     }
     Ok(())
@@ -2610,7 +2612,6 @@ fn last_settings(snapshot: Option<&wire::Snapshot>, kind: Kind) -> wire::AgentSe
     let mut settings = snapshot
         .map(|snapshot| snapshot.settings().clone())
         .unwrap_or_default();
-    settings.permission_level = 0;
     if kind == Kind::Acp {
         settings.permission = None;
         settings.mode = None;

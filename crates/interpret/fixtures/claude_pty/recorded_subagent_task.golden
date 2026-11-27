@@ -2,23 +2,23 @@
 snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks model=command:/model effort=command:/effort permission=step mode=-
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"agent","json":{"type":"launch"}}
-effect catalogue 9d924e4e models=[] commands=0 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue 9d924e4e
+effect catalogue cd96cd29 models=[] commands=0 permissions=[default,acceptEdits,plan,auto] modes=[]
+snapshot catalogue cd96cd29
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 3 recorded 1: fact Hook hook_event_name=SessionStart
 effect follow "<TRANSCRIPT_1>"
 item boundary:1 boundary final at=1793452991160 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-haiku-5-5 effort=? permission=? level=? mode=?
+snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=1793452991160 conversation=5780c041-6b1c-4d1c-87f1-a5be766d9765 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 5 recorded 3: fact Hook hook_event_name=UserPromptSubmit
-snapshot settings model=claude-haiku-5-5 effort=? permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=? permission=default mode=?
 snapshot IDLE queue=[] working_on=- at=1793452991719 conversation=5780c041-6b1c-4d1c-87f1-a5be766d9765 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 14 recorded 12: fact Transcript type=user uuid=1fb42be9-7de5-4130-93ab-2f141ad4a481
 item 1fb42be9-7de5-4130-93ab-2f141ad4a481 prompt final at=1793452991945 text="Delegate to the `counter` subagent, then reply with exactly what it said."
 snapshot WORKING queue=[] working_on=- at=1793452991945 conversation=5780c041-6b1c-4d1c-87f1-a5be766d9765 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 46 recorded 44: fact Transcript type=assistant uuid=d819cfbb-e23e-4063-a211-f9b4f3972980
 item toolu_01Q8zwfYAnrWZY75jncoudw8 tool final at=1793452992972 text="" Agent TOOL_STATE_RUNNING started=1793452992972 input=subagent:"Run counter subagent"
-snapshot settings model=claude-haiku-5-5 effort=medium permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=?
 snapshot WORKING queue=[] working_on=- at=1793452992897 conversation=5780c041-6b1c-4d1c-87f1-a5be766d9765 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=35623/? tasks=? active=[] usage=? servers=[]
 ## 48 recorded 46: fact Transcript type=user uuid=584d73c4-6bcd-42ce-a418-fcdc98b9158c
 item toolu_01Q8zwfYAnrWZY75jncoudw8 tool final at=1793452992972 text="" Agent TOOL_STATE_RUNNING background started=1793452992972 input=subagent:"Run counter subagent"

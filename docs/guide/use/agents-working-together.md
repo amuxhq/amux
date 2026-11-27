@@ -63,15 +63,19 @@ yourself.
 To start a subagent on another device, the agent needs a folder on that
 device. If it doesn't know one, it asks you.
 
-A subagent never gets more permission than the agent that started it. By
-default it gets the same, and the agent can ask for less, such as read-only
-for a review; asking for more is refused. Permission here is one scale for
-every kind of agent, from read-only through asking you, to working on its
-own, to full access, and amux picks the matching setting in Claude, Codex or
-Antigravity. An agent whose own permission amux can't place on that scale
-starts its subagents read-only. An agent that has no such settings at all,
-such as Grok or one you added yourself, can only be started as a subagent by
-an agent with full access. You can still change a subagent's permission
+A subagent never gets more permission than the agent that started it. An
+agent asks for a subagent's permission in that agent program's own terms,
+such as Claude's `plan`, `acceptEdits` or `auto`, or Codex's `read-only` or
+`full-access`, and that's what you see on the subagent. By default it gets
+the same as the agent that started it: a Claude agent in `auto` starts a
+Claude subagent in `auto`. A subagent of a different program gets the
+closest of that program's settings that doesn't let it do more. The agent
+can ask for less, such as `plan` for a review; asking for more is refused.
+An agent whose own permission amux doesn't know starts its subagents in a
+setting that changes nothing. An agent that has no permission settings
+amux knows, such as Grok or one you added yourself, can only be started as
+a subagent by an agent that may do anything without asking, such as Claude
+in `bypassPermissions`. You can still change a subagent's permission
 yourself afterwards. The model and effort an agent picks for a subagent
 apply to that subagent only, and never change the defaults you've chosen.
 

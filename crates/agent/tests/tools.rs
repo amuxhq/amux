@@ -232,7 +232,6 @@ impl HostService for Fleet {
                 .map(|named| wire::OfferedPermission {
                     value: named.value.into(),
                     settable: true,
-                    level: wire::levels::codex(named.value) as i32,
                     ..Default::default()
                 })
                 .collect(),
@@ -279,7 +278,7 @@ impl AgentService for Fleet {
         let mut made = row(&request.agent_id, &host, &name);
         made.cwd = request.cwd.clone();
         // The settings a host fits a start's picks to: here, what was
-        // asked, the level as the permission.
+        // asked.
         if request.provider == wire::agents::CODEX {
             made.kind = Kind::Codex as i32;
             made.provider = request.provider.clone();
@@ -287,8 +286,7 @@ impl AgentService for Fleet {
             made.status_mut().settings = Some(wire::AgentSettings {
                 model: asked.model.clone(),
                 effort: asked.effort.clone(),
-                permission: None,
-                permission_level: asked.permission_level,
+                permission: asked.permission.clone(),
                 mode: None,
             });
         }
@@ -525,7 +523,6 @@ fn fleet() -> Fleet {
         model: Some("claude-haiku-5-5".into()),
         effort: Some("low".into()),
         permission: Some("acceptEdits".into()),
-        permission_level: wire::PermissionLevel::Auto as i32,
         mode: None,
     });
     status.git = Some(wire::Git {
@@ -774,7 +771,7 @@ async fn agents_lists_the_fleet_read_to_caught_up_and_marks_you() {
         json!({ "agents": [
             { "name": "lead", "id": interpret::to_hex(&ME), "provider": "claude", "host": "laptop",
               "live": true, "phase": "working", "working_on": "Splitting the parser", "you": true,
-              "model": "claude-haiku-5-5", "effort": "low", "permission": "auto",
+              "model": "claude-haiku-5-5", "effort": "low", "permission": "acceptEdits",
               "branch": "parser" },
             { "name": "reviewer", "id": interpret::to_hex(&REVIEWER), "provider": "codex",
               "host": "Studio", "live": true, "phase": "idle",
@@ -792,30 +789,40 @@ async fn hosts_lists_trusted_hosts_and_this_one() {
     let mut mcp = Mcp::start().await;
     let _daemon = Daemon::listen(&mcp.dir, fleet());
     let listed = mcp.ok("list_hosts", json!({})).await;
-    // Each agent's permission levels come from its catalogue where its
-    // host could be asked, else from what amux knows the provider always
-    // offers; its models only from a catalogue. The away host is not
-    // asked.
-    let claude =
-        json!({ "id": "claude", "forks": false, "permissions": ["read-only", "ask", "auto"] });
+    // Each agent's permissions, by its own values with how each behaves,
+    // come from its catalogue where its host could be asked, else from
+    // what amux knows the provider always offers; its models only from a
+    // catalogue. The away host is not asked.
+    let permissions = |provider: &str, values: &[&str]| -> serde_json::Value {
+        values
+            .iter()
+            .map(|value| {
+                json!({ "value": value, "does": wire::permissions::does(provider, value).unwrap() })
+            })
+            .collect()
+    };
+    let codex = permissions("codex", &["read-only", "default", "auto", "full-access"]);
+    let claude = json!({ "id": "claude", "forks": false,
+                         "permissions": permissions("claude", &["plan", "default", "acceptEdits"]) });
     assert_eq!(
         listed,
         json!({ "hosts": [
             { "name": "laptop", "presence": "online", "this_host": true,
               "agents": [
                 claude,
-                { "id": "codex", "forks": false, "permissions": ["read-only", "ask", "auto", "full"],
+                { "id": "codex", "forks": false, "permissions": codex,
                   "models": [{ "model": "gpt-6-luna", "efforts": ["low", "high"], "default_effort": "low" }],
                   "default_model": "gpt-6-luna" },
-                { "id": "opencode", "forks": false, "permissions": ["read-only", "full"] },
+                { "id": "opencode", "forks": false,
+                  "permissions": permissions("opencode", &["plan", "build"]) },
               ] },
             { "name": "Studio", "presence": "away",
               "agents": [
                 claude,
-                { "id": "codex", "forks": false, "permissions": ["read-only", "ask", "auto", "full"] },
+                { "id": "codex", "forks": false, "permissions": codex },
               ] },
           ],
-          "your_permission": "auto" })
+          "your_permission": "acceptEdits" })
     );
 }
 
@@ -883,11 +890,11 @@ async fn send_says_plainly_when_the_name_or_the_delivery_fails() {
 }
 
 /// A start carries the mind, authority and isolation the parent chose: its
-/// model and effort in the provider's config, the permission as a level,
-/// a new workspace and a fork. The answer says what the host fitted them
-/// to, the branch a new workspace is on, and that the parent waits for no
-/// report. A permission that is no level is refused before anything is
-/// asked.
+/// model, effort and permission in the provider's config, the permission by
+/// the provider's own value, a new workspace and a fork. The answer says
+/// what the host fitted them to, the branch a new workspace is on, and that
+/// the parent waits for no report. Which permissions a provider has is the
+/// child's host's to say, so any value is carried there as asked.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_carries_the_mind_authority_and_isolation_it_chose() {
     let mut mcp = Mcp::start().await;
@@ -914,7 +921,7 @@ async fn a_start_carries_the_mind_authority_and_isolation_it_chose() {
         &wire::AgentSettings {
             model: Some("gpt-6-luna".into()),
             effort: Some("high".into()),
-            permission_level: wire::PermissionLevel::ReadOnly as i32,
+            permission: Some("read-only".into()),
             ..Default::default()
         }
     );
@@ -926,20 +933,18 @@ async fn a_start_carries_the_mind_authority_and_isolation_it_chose() {
     assert_eq!(spawned["forked"], true);
     assert_eq!(spawned["provider"], "codex");
 
-    let asked_before = fleet.calls().len();
+    mcp.ok(
+        "start_subagent",
+        json!({ "agent": "codex", "task": "x", "permission": "bypassPermissions" }),
+    )
+    .await;
+    let calls = fleet.calls();
+    let Some(Call::Create(_, asked)) = calls.last() else {
+        panic!("a create, got {calls:?}");
+    };
     assert_eq!(
-        mcp.refused(
-            "start_subagent",
-            json!({ "agent": "codex", "task": "x", "permission": "bypass" })
-        )
-        .await,
-        "no permission \"bypass\"; use read-only, ask, auto or full"
-    );
-    assert!(
-        !fleet.calls()[asked_before..]
-            .iter()
-            .any(|call| matches!(call, Call::Create(..))),
-        "nothing was created"
+        asked.settings().permission.as_deref(),
+        Some("bypassPermissions")
     );
 }
 
@@ -993,23 +998,14 @@ async fn spawn_places_the_child_by_host_name_defaulting_to_the_parents_host() {
         )
         .await;
     let calls = fleet.calls();
-    // A named host may hold no copy of the parent's row yet, so the start
-    // names the parent's own level, read from the fleet.
-    let [
-        _,
-        Call::ResolveHost(name),
-        Call::Inventory,
-        Call::Create(addressed, there),
-    ] = calls.as_slice()
-    else {
-        panic!("the host resolved, the parent's level read, then a second create, got {calls:?}");
+    // The start names no permission: the parent's host states the parent's
+    // own on the call, and the child's host settles it from that.
+    let [_, Call::ResolveHost(name), Call::Create(addressed, there)] = calls.as_slice() else {
+        panic!("the host resolved, then a second create, got {calls:?}");
     };
     assert_eq!(name, "studio");
     assert_eq!(*addressed, to(STUDIO), "the create goes to the host's id");
-    assert_eq!(
-        there.settings().permission_level(),
-        wire::PermissionLevel::Auto
-    );
+    assert_eq!(there.settings().permission, None);
     assert_eq!(there.cwd, "~/src/app");
     assert_eq!(
         (there.provider.as_str(), there.kind()),
@@ -1691,12 +1687,7 @@ async fn a_sub_agent_stays_for_a_child_it_spawned_on_another_host() {
     )
     .await;
     let calls = fleet.calls();
-    let [
-        Call::ResolveHost(_),
-        Call::Inventory,
-        Call::Create(addressed, _),
-    ] = calls.as_slice()
-    else {
+    let [Call::ResolveHost(_), Call::Create(addressed, _)] = calls.as_slice() else {
         panic!("the host resolved, then the create, got {calls:?}");
     };
     assert_eq!(*addressed, to(STUDIO));
@@ -1715,10 +1706,7 @@ async fn a_sub_agent_whose_spawn_was_refused_finishes_at_its_turns_end() {
             .await;
     let calls = fleet.calls();
     assert!(
-        matches!(
-            calls.as_slice(),
-            [Call::ResolveHost(_), Call::Inventory, Call::Create(..)]
-        ),
+        matches!(calls.as_slice(), [Call::ResolveHost(_), Call::Create(..)]),
         "{calls:?}"
     );
     assert_eq!(agent.exit().await, ExitCause::Finished);

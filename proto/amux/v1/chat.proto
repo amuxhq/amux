@@ -410,9 +410,10 @@ message OfferedPermission {
   bool settable = 5;
   // Empty: every model. Otherwise only these.
   repeated string models = 6;
-  // Where it sits on amux's scale, written by the interpreter like
-  // display_name; unspecified for a value with no level.
-  PermissionLevel level = 7;
+  // Once where the value sat on a permission scale shared by every
+  // provider.
+  reserved 7;
+  reserved "level";
 }
 
 message OfferedMode {

@@ -2215,11 +2215,10 @@ fn render_part<'a, I: Interpreter>(
         let label = carried.settings.map_or("none".to_owned(), |settings| {
             let or_unknown = |value: &Option<String>| value.clone().unwrap_or_else(|| "?".into());
             format!(
-                "model={} effort={} permission={} level={} mode={}",
+                "model={} effort={} permission={} mode={}",
                 or_unknown(&settings.model),
                 or_unknown(&settings.effort),
                 or_unknown(&settings.permission),
-                settings.permission_level().word().unwrap_or("?"),
                 or_unknown(&settings.mode),
             )
         });

@@ -65,7 +65,6 @@ pub fn carry(previous: &AgentSpec, latest: &AgentSettings) -> Resolved {
         model: latest.model.clone().or(started.model),
         effort: latest.effort.clone().or(started.effort),
         permission: latest.permission.clone().or(started.permission),
-        permission_level: 0,
         mode: latest.mode.clone().or(started.mode),
     };
     resolve(previous.kind(), &previous.provider, &settings, &args)
@@ -98,10 +97,7 @@ fn without_settings(args: &[String], settings: &AgentSettings) -> Vec<String> {
 /// turn the interpreter starts; an ACP agent takes its settings in its
 /// session, from the interpreter, never as arguments.
 pub fn resolve(kind: Kind, provider: &str, settings: &AgentSettings, args: &[String]) -> Resolved {
-    let settings = AgentSettings {
-        permission_level: 0,
-        ..settings.clone()
-    };
+    let settings = settings.clone();
     let provider_args = match kind {
         Kind::ClaudePty | Kind::ClaudeSdk => {
             let mut args = args.to_vec();
@@ -473,7 +469,6 @@ mod tests {
             model: model.map(str::to_owned),
             effort: effort.map(str::to_owned),
             permission: permission.map(str::to_owned),
-            permission_level: 0,
             mode: mode.map(str::to_owned),
         }
     }

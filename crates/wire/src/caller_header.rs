@@ -5,7 +5,7 @@ use base64::Engine as _;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use prost::Message as _;
 
-use crate::amux::v1::{AgentCaller, Caller, PermissionLevel, Person, caller};
+use crate::amux::v1::{AgentCaller, Caller, Person, caller};
 
 /// gRPC writes a binary header's value in base64 and lets a sender pad it
 /// or not, so a reader takes either.
@@ -49,20 +49,23 @@ impl Caller {
         }
     }
 
-    /// One of the carrying host's agents, its incarnation and permission
-    /// level as that host's own row has them.
+    /// One of the carrying host's agents, its incarnation, provider and
+    /// permission (its provider's own value) as that host's own row has
+    /// them.
     pub fn agent(
         agent_id: impl Into<Vec<u8>>,
         name: impl Into<String>,
         incarnation: u32,
-        permission_level: PermissionLevel,
+        provider: impl Into<String>,
+        permission: Option<String>,
     ) -> Self {
         Self {
             of: Some(caller::Of::Agent(AgentCaller {
                 agent_id: agent_id.into(),
                 name: name.into(),
                 incarnation,
-                permission_level: permission_level as i32,
+                provider: provider.into(),
+                permission,
             })),
         }
     }
@@ -95,7 +98,7 @@ mod tests {
     fn a_caller_round_trips_through_its_header() {
         for caller in [
             Caller::person("ios"),
-            Caller::agent([7; 16], "coder", 1, PermissionLevel::Auto),
+            Caller::agent([7; 16], "coder", 1, "claude", Some("auto".into())),
         ] {
             let header = caller.to_header();
             assert!(
@@ -109,9 +112,9 @@ mod tests {
     /// gRPC lets a sender pad a binary header's base64 or not.
     #[test]
     fn a_padded_header_reads_too() {
-        // 26 bytes encoded (no incarnation or level, which proto3 leaves
-        // out at zero), which base64 pads.
-        let caller = Caller::agent([7; 16], "code", 0, PermissionLevel::Unspecified);
+        // 26 bytes encoded (no incarnation, provider or permission, which
+        // proto3 leaves out when zero or absent), which base64 pads.
+        let caller = Caller::agent([7; 16], "code", 0, "", None);
         let padded = base64::engine::general_purpose::STANDARD.encode(caller.encode_to_vec());
         assert!(padded.ends_with('='));
         assert_eq!(Caller::from_header(padded.as_bytes()), Ok(caller));

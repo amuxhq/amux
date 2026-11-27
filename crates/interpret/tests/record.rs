@@ -430,7 +430,6 @@ fn a_record_keeps_a_setting_only_in_the_providers_own_form() {
                 permission: Some(format!("{MARKER}Permission")),
                 mode: Some("plan".into()),
                 effort: Some("high".into()),
-                ..wire::AgentSettings::default()
             }),
             ..wire::EffectiveConfig::default()
         }),

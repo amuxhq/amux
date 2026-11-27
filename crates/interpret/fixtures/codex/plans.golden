@@ -5,7 +5,7 @@ snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_na
 effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}"
 effect write "{\"id\":\"amux-skills\",\"method\":\"skills/list\",\"params\":{}}"
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=gpt-5.6-luna effort=? permission=default level=ask mode=plan
+snapshot settings model=gpt-5.6-luna effort=? permission=default mode=plan
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 2 input {"id":"p1","prompt":{"text":"Plan the colour change."}}
 effect reply p1 accepted
@@ -33,7 +33,7 @@ effect reply a1 accepted
 effect write "{\"id\":\"amux-2\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"6131\",\"collaborationMode\":{\"mode\":\"default\",\"settings\":{\"developer_instructions\":null,\"model\":\"gpt-5.6-luna\",\"reasoning_effort\":null}},\"input\":[{\"text\":\"Implement the plan.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
 item turn-1-plan plan final at=1800000000000 text="## Write the colour\n\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n" PLAN_VERDICT_APPROVED
 item prompt:6131 prompt final input=a1 at=1800000000000 text="Implement the plan."
-snapshot settings model=gpt-5.6-luna effort=? permission=default level=ask mode=default
+snapshot settings model=gpt-5.6-luna effort=? permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 12 fact {"channel":"rpc","json":{"id":"amux-2","result":{"turn":{"id":"turn-2"}}}}
 ## 13 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-2","status":"inProgress"}}}}
@@ -44,7 +44,7 @@ snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name=
 turn_end 2 last=-
 ## 16 input {"id":"m1","mode":{"value":"plan"}}
 effect reply m1 accepted
-snapshot settings model=gpt-5.6-luna effort=? permission=default level=ask mode=plan
+snapshot settings model=gpt-5.6-luna effort=? permission=default mode=plan
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 17 input {"id":"p2","prompt":{"text":"Plan the README too."}}
 effect reply p2 accepted

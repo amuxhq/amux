@@ -178,7 +178,6 @@ fn picked(
         effort: effort.map(Into::into),
         permission: permission.map(Into::into),
         mode: mode.map(Into::into),
-        ..wire::AgentSettings::default()
     }
 }
 

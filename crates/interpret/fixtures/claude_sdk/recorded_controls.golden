@@ -3,11 +3,11 @@ snapshot capabilities stops_job resumable sends_now images files passes_unknown_
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
-effect catalogue b0d70fe8 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue b0d70fe8
+effect catalogue 142bb415 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,plan,auto] modes=[]
+snapshot catalogue 142bb415
 snapshot IDLE queue=[] working_on=- at=1793425113356 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 4 recorded 3: fact Stream type=control_response
-snapshot settings model=claude-haiku-5-5 effort=high permission=? level=? mode=?
+snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=1793425113365 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 6 recorded 5: input stdin-3
 effect write "{\"request\":{\"mode\":\"acceptEdits\",\"subtype\":\"set_permission_mode\"},\"request_id\":\"amux-2\",\"type\":\"control_request\"}"
@@ -22,15 +22,15 @@ item boundary:1 boundary final at=1793425113413 text="" BOUNDARY_KIND_STARTED
 item e90017cc-3a7e-4c71-9977-a61998050ba0 prompt final input=0xe90017cc3a7e4c719977a61998050ba0 at=1793425113413 text="Use your Write tool to create a file named notes.txt in the current directory containing the single word pong. Then reply with the single word done."
 snapshot WORKING queue=[] working_on=- at=1793425113413 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 12 recorded 11: fact Stream type=control_response
-snapshot settings model=claude-haiku-5-5 effort=high permission=acceptEdits level=auto mode=?
+snapshot settings model=claude-haiku-5-5 effort=high permission=acceptEdits mode=?
 snapshot WORKING queue=[] working_on=- at=1793425113671 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 15 recorded 14: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-4\",\"type\":\"control_request\"}"
-snapshot settings model=sonnet effort=high permission=acceptEdits level=auto mode=?
+snapshot settings model=sonnet effort=high permission=acceptEdits mode=?
 snapshot WORKING queue=[] working_on=- at=1793425113676 conversation=? model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 23 recorded 22: fact Stream type=system subtype=init uuid=16985341-ddf0-45e9-a62b-3ca20c896da3
 item boundary:1 boundary final at=1793425113716 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-sonnet-5-5 effort=high permission=acceptEdits level=auto mode=?
+snapshot settings model=claude-sonnet-5-5 effort=high permission=acceptEdits mode=?
 snapshot WORKING queue=[] working_on=- at=1793425113716 conversation=5cbfdf0e-8354-45fd-b255-fcb00f517384 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 25 recorded 24: fact Stream type=system subtype=status uuid=f8ab13a7-5960-44ab-9039-010dae9febe9
 item f8ab13a7-5960-44ab-9039-010dae9febe9 status final at=1793425113718 text="" SDK_STATUS_UNSPECIFIED requesting

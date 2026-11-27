@@ -83,13 +83,10 @@ impl<const FORGET: bool> State<FORGET> {
     }
 
     fn report(&mut self) {
-        self.shared.report(
-            wire::agents::CLAUDE,
-            crate::shared::Report {
-                model: self.model.as_deref(),
-                ..Default::default()
-            },
-        );
+        self.shared.report(crate::shared::Report {
+            model: self.model.as_deref(),
+            ..Default::default()
+        });
     }
 
     fn body(&self) -> Vec<u8> {

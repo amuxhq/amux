@@ -355,7 +355,14 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn an_agent_is_answered_only_about_its_own_children() {
         let host = Host::start().await;
-        let lead = Caller::agent_of(host.here, host.lead, "lead", 1, wire::PermissionLevel::Auto);
+        let lead = Caller::agent_of(
+            host.here,
+            host.lead,
+            "lead",
+            1,
+            "claude",
+            Some("auto".into()),
+        );
         assert_eq!(host.answers(host.coder, &lead).await, Ok(()));
         for (agent, why) in [
             (host.other, "no one's child"),
@@ -373,7 +380,8 @@ mod tests {
             host.coder,
             "coder",
             1,
-            wire::PermissionLevel::Auto,
+            "claude",
+            Some("auto".into()),
         );
         assert_eq!(
             host.answers(host.lead, &coder).await,
@@ -395,7 +403,8 @@ mod tests {
             host.remote,
             "remote",
             1,
-            wire::PermissionLevel::Auto,
+            "claude",
+            Some("auto".into()),
         );
         assert_eq!(host.answers(host.helper, &remote).await, Ok(()));
         assert_eq!(
@@ -407,7 +416,8 @@ mod tests {
             host.lead,
             "lead",
             1,
-            wire::PermissionLevel::Auto,
+            "claude",
+            Some("auto".into()),
         );
         assert_eq!(
             host.answers(host.coder, &lead_elsewhere).await,
@@ -421,7 +431,14 @@ mod tests {
         let host = Host::start().await;
         for caller in [
             Caller::person_here(Surface::Terminal),
-            Caller::agent_of(host.here, host.lead, "lead", 1, wire::PermissionLevel::Auto),
+            Caller::agent_of(
+                host.here,
+                host.lead,
+                "lead",
+                1,
+                "claude",
+                Some("auto".into()),
+            ),
         ] {
             let changes = host.changes(host.away, &caller).await.unwrap_err();
             let preview = host.preview(host.away, &caller).await.unwrap_err();

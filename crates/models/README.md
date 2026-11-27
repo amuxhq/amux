@@ -448,6 +448,6 @@ A walk is reproducible: one seed walks one schedule on every run, and
 another seed walks another (the switch's `one_seed_walks_one_schedule`).
 
 Run the models at their CI bounds with `just test-crate models`, one with
-`just suite protocol-models <model>::` (each model is a module of the
-crate's integration test binary), and both bounds, as the nightly does,
+`scripts/buck2 run //crates/models:integration -- ^<model>::` (each model is a module
+of the crate's integration test binary), and both bounds, as the nightly does,
 with `just models-nightly [model..]`.

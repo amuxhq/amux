@@ -1531,7 +1531,7 @@ After re-recording, run the corpus checks and review the diffs:
 ```sh
 just test-crate claude-protocol
 just test-crate provider-fakes
-just suite codex-protocol
+just test //crates/codex-protocol:
 INTERPRET_UPDATE_GOLDENS=1 just test-crate interpret   # then review the golden diff
 ```
 
@@ -1569,7 +1569,7 @@ kind's [`subagents` fixture](../crates/interpret/fixtures/core/subagents.json)
 shows both.
 
 ```sh
-just suite interpreter-emissions
+just test //crates/interpret:
 ```
 
 ## The coverage test
@@ -1596,7 +1596,7 @@ golden line must match. The test enforces that:
 
 A change to what a kind can show is therefore a change to `vocabulary.toml`,
 to the kind's bodies and to a golden, together. Run it on its own with
-`just suite interpreter-emissions coverage::`.
+`scripts/buck2 run //crates/interpret:integration -- ^coverage::`.
 
 ## Adding or changing an interpreter
 

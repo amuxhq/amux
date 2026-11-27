@@ -199,8 +199,8 @@ cargo_output(
 
 # `cargo metadata --no-deps`: each member's targets, features and
 # dependencies as Cargo sees them, with `@ROOT@` for the checkout's root.
-# The dependency policy reads it here, and the parity check and the test
-# catalogue's check, which stay scripts, read it built.
+# The dependency policy reads it here, and the parity check, which stays a
+# script, reads it built.
 cargo_output(
     name = "cargo-metadata",
     command = ["sh", "$(location //build:checks/cargo.sh)", "metadata", "$(location :cargo-layout)"],
@@ -264,7 +264,7 @@ amux_check(
 # The cores' sources: no lock, spawn or await.
 amux_check(
     name = "cores-check",
-    command = ["python3", "scripts/cores-check.py", "--sources"],
+    command = ["python3", "scripts/cores-check.py"],
     srcs = ["scripts/cores-check.py"],
     deps = ["//crates/{}:files".format(core) for core in _CORES],
 )
@@ -292,20 +292,6 @@ amux_check(
     deps = ["//build:platform-check", "//build:tracked"] + ["//crates/{}:rust-files".format(crate) for crate in _CRATES],
 )
 
-# The cores' dependency graphs, on every target: no tokio. `cargo tree`
-# over the fetched registry, so it reruns when a manifest or the lockfile
-# changes (or the day's registry does), not when a core's code does.
-amux_check(
-    name = "cores-graph-check",
-    command = [
-        "sh", "$(location //build:checks/cargo.sh)", "run", "$(location :cargo-layout)", "$(location :cargo-registry)",
-        "python3", "scripts/cores-check.py", "--graph",
-    ],
-    srcs = ["scripts/cores-check.py"],
-    deps = [":cargo-layout", ":cargo-registry", "//build:checks/cargo.sh"],
-    linux_only = True,
-)
-
 # rustfmt over every member's Rust files, with the dated nightly
 # (nix/toolchain.nix's `cargo-nightly`).
 amux_check(
@@ -315,11 +301,12 @@ amux_check(
     linux_only = True,
 )
 
-# Which crate may depend on which, from Cargo's metadata.
+# Which crate may depend on which, from Cargo's metadata, and that no
+# state-machine core links the async runtime, from it and the lockfile.
 amux_check(
     name = "dependency-policy",
     command = ["python3", "scripts/check-dependency-policy.py", "--metadata", "$(location :cargo-metadata)"],
-    srcs = ["scripts/check-dependency-policy.py"],
+    srcs = ["scripts/check-dependency-policy.py", "Cargo.lock"],
     deps = [":cargo-metadata"],
     linux_only = True,
 )
@@ -423,7 +410,6 @@ amux_script_tests(
         "release": {"srcs": [".gitignore"], "deps": ["//apps/apple:release-files"]},
         "store_check": {"deps": ["//crates/store:src/schema.rs"]},
         "test_runner": {"deps": ["//build:test-runner"]},
-        "tests_catalog": {"srcs": ["tests/catalog.toml"], "deps": ["//crates/net-harness:suites", "//crates/simnet:suites", "//crates/testnet:suites"]},
         "timing": {"deps": ["//build:timing"]},
         "typed_provider_check": {"deps": ["//crates/agent:files", "//crates/interpret:files"]},
     },

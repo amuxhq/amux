@@ -52,12 +52,11 @@ else, and no production crate may depend on test support.
 `app-embedded`, `app-bridge`, `app-ffi` and `app-jni` host the runtime in
 process and are the deliberate exception to "no UI crate links the daemon".
 
-What ships on a phone is checked from the other end too. `just ios
-graph-check` walks `cargo tree -p app-ffi` for the iOS simulator target and
-`just android graph-check` walks `cargo tree -p app-jni` for
-`aarch64-linux-android`; both fail if `pty-host`, `agent`, `interpret`,
-`claude-protocol`, `codex-protocol`, `schemars`, `testnet`, `qualification` or
-`replay-support` appears, with and without the driving tools. `just mobile-check`
+What ships on a phone is checked from the other end too. `just
+shipping-check` asks Buck2 for the graph of `app-ffi` and of `app-jni`, as
+each ships and as a driven build carries it, and fails if `pty-host`,
+`agent`, `interpret`, `claude-protocol`, `codex-protocol`, `schemars` or a
+crate that exists for tests appears. `just mobile-check`
 checks `node`, `client`, `ui-state`, `ui-runtime`, `app-runtime`,
 `app-embedded` and `app-bridge` for the iOS device and simulator targets, and
 `just android check` checks the same graph plus `app-jni` for Android.

@@ -494,18 +494,19 @@ _script_test = rule(
     } | re_test_common.test_args(),
 )
 
-def script_test(name, script, args = [], resources = [], shell = False, visibility = ["PUBLIC"]):
+def script_test(name, script, args = [], resources = [], shell = False, labels = [], visibility = ["PUBLIC"]):
     """A check run on a Linux worker: `script`, by the Linux toolchain's
     Python (or `sh` with `shell = True`), with `args` (`$(location ...)` of
     what the build made) and `resources` present at their paths in the
-    checkout, passing when it exits 0."""
+    checkout, passing when it exits 0. `labels` are added to the label
+    every Linux-only target carries."""
     _script_test(
         name = name,
         script = script,
         args = args,
         resources = resources,
         shell = shell,
-        labels = LINUX_ONLY,
+        labels = LINUX_ONLY + labels,
         default_target_platform = PLATFORM,
         target_compatible_with = LINUX_WORKERS,
         exec_compatible_with = LINUX_EXEC,

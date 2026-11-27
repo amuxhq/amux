@@ -69,7 +69,7 @@ Stories that need any of those run on the real net only.
 
 `simnet::modes::run_story(topology, real, simulated)` runs a story on the net `TESTNET_MODE` names: `real` (or
 nothing) once, `simulated` under each seed, a few by default, `TESTNET_SEEDS=N` for N of them, `TESTNET_SEED=N` for
-exactly one. `just sim` runs every story the catalogue gives a simulated mode, and `just sim --seeds N` walks N seeds
+exactly one. `just sim` runs every story of the `simnet` crate on the simulated net, and `just sim --seeds N` walks N seeds
 per story, as the nightly does with thousands; see [Testing](TESTING.md#two-modes-of-the-many-daemons-harness).
 
 ## Topologies
@@ -743,10 +743,11 @@ watch` the terminal pane. Every environment is real throughout, so a QA run may 
 ## The harness's own tests
 
 ```sh
-just suite testnet-harness                 # topology validation, clock, waits, faults, growth, process hosts, the door
-just suite testnet-ctl                     # testnet ctl end to end: up, hosts, a link, a fake agent, a shot, a capture, down
-just suite many-daemon-protocol-spec       # the spec_* suites but spec_links
-just suite link-stories                    # spec_links
+scripts/buck2 run //crates/net-harness:integration -- ^harness::      # topology validation, clock, waits, faults, growth, process hosts
+scripts/buck2 run //crates/testnet:integration -- ^serve::          # the door, through `testnet serve`
+scripts/buck2 run //crates/testnet:integration -- ^ctl::            # testnet ctl end to end: up, hosts, a link, a fake agent, a shot, a capture, down
+just test //crates/net-harness:integration                         # every spec_* suite
+scripts/buck2 run //crates/net-harness:integration -- ^spec_links::   # one of them
 ```
 
 The `spec_*` suites (modules of testnet's integration test binary) are the many-daemon specifications: pairing, trust, discovery, routing, relay carriers,

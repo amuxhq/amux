@@ -33,17 +33,6 @@ check:
 lint:
     {{bounded}} 900 {{buck2}} test //apps/android:feature-lint //apps/android:strings-lint //apps/android:test-waits-lint
 
-# The driving tools are the one deliberate exception, checked below with
-# them enabled.
-#
-# Prove the JNI bridge graph carries no provider, host or test crate onto the phone.
-graph-check:
-    mkdir -p target/android
-    {{bounded}} 300 cargo tree --locked -p app-jni --target aarch64-linux-android -e normal --prefix none --format "{p}" > target/android/graph-shipping.txt
-    ! grep -E "^(pty-host|agent|interpret|claude-protocol|codex-protocol|schemars|net-harness|simnet|testnet|qualification|replay-support) v" target/android/graph-shipping.txt
-    {{bounded}} 300 cargo tree --locked -p app-jni --features debug-tools --target aarch64-linux-android -e normal --prefix none --format "{p}" > target/android/graph-driving.txt
-    ! grep -E "^(pty-host|agent|interpret|claude-protocol|codex-protocol|schemars) v" target/android/graph-driving.txt
-
 # Boot and pin the Android emulator AVD (`amux-android-1`).
 emulator *ARGS:
     {{bounded}} 600 {{python}} -B apps/android/tools/android-emulator.py "$@"
@@ -63,9 +52,11 @@ journey *ARGS:
     export AMUX_ANDROID_APK TESTNET_BINARIES
     exec {{bounded}} 2400 "$testnet" journey android "$@"
 
-# Run all JVM and Android Robolectric unit test suites, the accessibility audit and scope-audit among them.
+# The audit of the built release bundle is left to `just android
+# scope-audit` and `just android release`.
+# Run all JVM and Android Robolectric unit test suites, the accessibility audit among them.
 unit *ARGS:
-    {{bounded}} 3600 {{buck2}} test //apps/android/... "$@"
+    {{bounded}} 3600 {{buck2}} test //apps/android/... --exclude release "$@"
 
 # Run the automated Compose accessibility audit across every registered story.
 accessibility *ARGS:
@@ -110,10 +101,9 @@ status:
     {{bounded}} 120 {{python}} -B apps/android/tools/android-deploy.py status
 
 # Run the full Android verification gate in deterministic order. `unit`
-# runs the accessibility audit and scope-audit with the rest of the tests.
+# runs the accessibility audit with the rest of the tests.
 verify:
     just android lint
-    just android graph-check
     just android script-tests
     just android unit
     just android storybook fleet.busy

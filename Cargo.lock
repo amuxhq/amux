@@ -5963,7 +5963,6 @@ dependencies = [
  "prost-types",
  "schemars",
  "serde",
- "source-tree",
  "tonic",
  "tonic-prost",
  "tracing",

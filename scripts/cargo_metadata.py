@@ -1,7 +1,7 @@
 """Cargo's metadata of the workspace's members (`cargo metadata --no-deps`).
 
 For the checks that stay scripts and compare something with Cargo's view of
-the crates (build/checks/parity.py, `tests-catalog.py check`). With a Linux
+the crates (build/checks/parity.py). With a Linux
 worker in reach it is //:cargo-metadata, which the worker's Cargo writes
 (build/cargo.bzl), so the machine running the check needs no Rust toolchain
 of its own: CI's Linux gate has none. Without one, this machine's Cargo is

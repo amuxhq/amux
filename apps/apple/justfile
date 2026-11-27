@@ -45,17 +45,6 @@ lint:
     {{just_executable()}} test //apps/apple/Tools: --include ios-lint
     {{just_executable()}} test //crates/ios-tools:unit
 
-# Prove the bridge graph carries no provider, agent host or test
-# infrastructure onto the phone. The driving tools are the one deliberate
-# exception and are checked separately with them enabled.
-# Prove the bridge graph carries no provider, host or test crate.
-graph-check:
-    mkdir -p target/ios
-    {{bounded}} 300 cargo tree --locked -p app-ffi --target aarch64-apple-ios-sim -e normal --prefix none --format "{p}" > target/ios/graph-shipping.txt
-    ! grep -E "^(pty-host|agent|interpret|claude-protocol|codex-protocol|schemars|net-harness|simnet|testnet|qualification|replay-support) v" target/ios/graph-shipping.txt
-    {{bounded}} 300 cargo tree --locked -p app-ffi --features debug-tools --target aarch64-apple-ios-sim -e normal --prefix none --format "{p}" > target/ios/graph-driving.txt
-    ! grep -E "^(pty-host|agent|interpret|claude-protocol|codex-protocol|schemars) v" target/ios/graph-driving.txt
-
 # The pinned devices every capture and measurement runs on. Creating them is
 # idempotent; they are left booted because every later recipe needs them up.
 #

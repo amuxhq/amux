@@ -3,8 +3,10 @@
 
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_LOCAL = {
@@ -170,6 +172,11 @@ CORES_ALLOWED_LOCAL = {
     "supervisor-core": {"core-ring", "release"},
     "workspace-core": set(),
 }
+# What no core may link, itself or through any crate it is built from: the
+# async runtime and its own crates, so nothing a core calls can await or
+# spawn for it. The ring the cores record their inputs in is held to it too.
+RUNTIME = re.compile(r"^tokio(-[\w-]+)?$")
+RUNTIME_FREE = [*CORES_ALLOWED_LOCAL, "core-ring"]
 # The UI library and the clients built on it reach the daemon only through
 # the client seam: none of them may link, directly or through another crate,
 # the daemon, its store, the interpreters or a provider. The phone bridge
@@ -276,6 +283,62 @@ def local_edges(package: dict[str, object]) -> set[str]:
     }
 
 
+def runtime_under(core: str, packages: dict[str, dict], lock: dict[str, list[str]]) -> list[str]:
+    """The runtime crates a build of `core` alone would link, each with the
+    crate that brings it in.
+
+    Workspace crates are followed with the features that build asks of
+    them, so a crate that keeps the runtime behind a feature the core
+    leaves off (wire's `grpc`) is not counted. Third-party crates are
+    followed through Cargo.lock, which lists every dependency any feature
+    could turn on: stricter than the build, never laxer.
+    """
+    asked: dict[str, set[str]] = {core: {"default"}}
+    brought: dict[str, str] = {}
+    frontier = [core]
+    while frontier:
+        name = frontier.pop()
+        package = packages[name]
+        # Close what was asked over the crate's feature table: its optional
+        # dependencies that are on, and the features passed to each.
+        on, optional, passed = set(), set(), {}
+        items = list(asked[name])
+        while items:
+            item = items.pop()
+            if item.startswith("dep:"):
+                optional.add(item.removeprefix("dep:"))
+            elif "/" in item:
+                dependency, feature = item.split("/", 1)
+                if not dependency.endswith("?"):
+                    optional.add(dependency)
+                passed.setdefault(dependency.rstrip("?"), set()).add(feature)
+            elif item not in on:
+                on.add(item)
+                items.extend(package["features"].get(item, []))
+        for dependency in package["dependencies"]:
+            key = dependency.get("rename") or dependency["name"]
+            if dependency["kind"] is not None or (dependency["optional"] and key not in optional):
+                continue
+            if dependency.get("path") is None:
+                brought.setdefault(dependency["name"], name)
+                continue
+            want = set(dependency["features"]) | passed.get(key, set())
+            if dependency["uses_default_features"]:
+                want.add("default")
+            local = dependency["name"]
+            if local not in asked or not want <= asked[local]:
+                asked.setdefault(local, set()).update(want)
+                frontier.append(local)
+    frontier = list(brought)
+    while frontier:
+        name = frontier.pop()
+        for dependency in lock.get(name, []):
+            if dependency not in brought:
+                brought[dependency] = name
+                frontier.append(dependency)
+    return sorted(f"{name} (through {through})" for name, through in brought.items() if RUNTIME.match(name))
+
+
 def main() -> int:
     # `--metadata FILE` reads Cargo's metadata from FILE, as the Buck2 check
     # (//:dependency-policy) does; without it, Cargo is asked.
@@ -312,6 +375,16 @@ def main() -> int:
             failures.append(f"missing required workspace package {name}")
         elif extra := local_edges(package) - allowed:
             failures.append(f"{name}: a core depends on {sorted(extra)}, outside {sorted(allowed)}")
+
+    # Cargo.lock by crate name, every version of a name taken together.
+    lock: dict[str, list[str]] = {}
+    for entry in tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]:
+        lock.setdefault(entry["name"], []).extend(
+            dependency.split(" ")[0] for dependency in entry.get("dependencies", [])
+        )
+    for name in RUNTIME_FREE:
+        if name in packages and (runtime := runtime_under(name, packages, lock)):
+            failures.append(f"{name}: a core would link {', '.join(runtime)}")
 
     for name, allowed in PURE_EXTERNAL.items():
         package = packages.get(name)

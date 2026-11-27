@@ -17,6 +17,8 @@ pub mod identity;
 pub mod link;
 pub mod net_error;
 pub mod pairing;
+#[cfg(test)]
+mod pinned;
 pub mod platform;
 mod profile_core;
 pub mod resource_limits;

@@ -34,9 +34,6 @@ PY = [sys.executable] if os.name == "nt" else [str(ROOT / "scripts/py")]
 # (`fmt-check`, `shear`, `deny` and the like), so this machine needs no
 # Rust toolchain for any of it.
 SCRIPTS = [
-    # The suite catalogue against every crate's targets (//:cargo-metadata),
-    # every just recipe and every path the catalogue names.
-    "tests-check",
     # Each crate's BUCK against its Cargo.toml: a query of Buck2's graph.
     "parity",
     # What ships carries no test crate or feature: a query of the configured graph.

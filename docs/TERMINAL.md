@@ -752,7 +752,7 @@ only with all of its callers:
 | Raw attach, the CLI and the binary against real daemons | `crates/amux/tests/` | `just test-crate amux` |
 | Journeys through the real terminal client: deciding asks and plans, the queue, sending, the composer's states, starting and managing agents, attachments and review, reaching hosts, recovering, reporting a problem, a first run set up from pairing to the first agent | `journeys/`, `crates/testnet/src/journey` | `just journey terminal <name>` |
 
-[TESTING.md](TESTING.md) places these in the suite catalogue.
+[TESTING.md](TESTING.md) says how each is run.
 
 ## Storybook
 

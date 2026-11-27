@@ -486,10 +486,10 @@ script run over exactly the files its target declares
 ([`build/checks.bzl`](../build/checks.bzl)):
 
 - in the root [`BUCK`](../BUCK) file: `docs-check`, `store-check`,
-  `proto-compat`, `cores-check` (the sources half), `platform-check`,
+  `proto-compat`, `cores-check`, `platform-check`,
   `typed-provider-check`, `client-kind-check`, `codegen-check`, the checks
   that run Cargo
-  (`fmt-check`, `dependency-policy`, `shear`, `cores-graph-check` and
+  (`fmt-check`, `dependency-policy`, `shear` and
   `deny`, below), and the unit tests of the repository's scripts, one test
   per file (`//:script-tests-land_queue`);
 - beside the apps' scripts: the Apple apps' writing lints and their recipe
@@ -552,7 +552,6 @@ each run in the checkout with its output kept and printed when it fails:
 
 | Check | Why it isn't a Buck2 test |
 | --- | --- |
-| `tests-check` | It checks the suite catalogue against every `just` recipe and every path the catalogue names, so its inputs would be the whole checkout; Cargo's view of every crate's targets it reads from `//:cargo-metadata` |
 | `parity`, `shipping-check`, `ci-jobs-check` | Queries of Buck2's own graph (`uquery`, `cquery`), which no action of that graph can make; `parity` reads Cargo's side from `//:cargo-metadata` |
 | `lint` | Clippy is Buck2 actions, cached like the tests, but a build of each target's clippy output, which `buck2 test` doesn't build, so it is a `buck2 build` beside the test run |
 | `lint-linux` | On Windows only: `just lint` for Linux's build, on a Linux worker. Windows' own lint leaves out every `cfg(unix)` item, so a warning only Linux's build has would otherwise reach the land; with no Linux worker in reach it is skipped and named |
@@ -597,12 +596,11 @@ checker, so the machine running `just premerge` needs no Rust of its own
   platform, fetched as a Cargo home (`cargo fetch`): the one action that
   reaches the network, again when the lockfile, a manifest or the day
   changes, since crates.io's index also says which releases were yanked.
-  `shear`, `cores-graph-check` (`cargo tree` of each state-machine core:
-  no tokio) and `deny` read it offline;
+  `shear` and `deny` read it offline;
 - `//:cargo-metadata` is `cargo metadata --no-deps` over the layout, with
-  `@ROOT@` for the checkout's root. `dependency-policy` reads it as a
-  test, and `parity` and `tests-check`, which stay scripts, build it and
-  read it ([`scripts/cargo_metadata.py`](../scripts/cargo_metadata.py);
+  `@ROOT@` for the checkout's root. `dependency-policy` reads it, with
+  the lockfile, as a test, and `parity`, which stays a script, builds it and
+  reads it ([`scripts/cargo_metadata.py`](../scripts/cargo_metadata.py);
   with no Linux worker in reach they ask this machine's Cargo instead).
 
 A new workspace member goes into the root `BUCK` file's list beside them
@@ -671,7 +669,7 @@ The recipes a build or change usually needs:
 | `just goldens` | Re-records the goldens in the checkout |
 | `just lint` | Clippy on every target, warnings denied |
 | `just parity` | Fails when a crate's `BUCK` and `Cargo.toml` disagree |
-| `just shipping-check` | Fails when a test-only crate or test feature reaches the desktop binary or the extension's WebAssembly as they ship |
+| `just shipping-check` | Fails when a test-only crate or test feature reaches the desktop binary, the extension's WebAssembly or a phone's bridge as they ship, when a provider or agent host reaches a phone's bridge, or when the Android bundle depends on a debug or test-support library |
 | `just buckify` | Regenerates `third-party/rust/BUCK` after a dependency changes |
 | `just cargo-test` | The workspace tests under Cargo and nextest, as CI's macOS and Windows jobs run them |
 | `just fmt`, `just fmt-check` | Format, or check formatting, with the pinned nightly |
@@ -681,7 +679,6 @@ The recipes a build or change usually needs:
 | `just mobile-check` | Check the provider-free client graph for iOS |
 | `just android check` | Build the JNI bridge for Android, as it ships and as a driving build carries it |
 | `just android lint` | Check Android writing rules and the string inventory |
-| `just android graph-check` | Prove the `app-jni` graph carries no provider, host, schema, or test crate |
 | `just android unit` | Build the host JNI library and run all Android JVM and Robolectric unit suites |
 | `just android build` | Build the Android JNI library and debug APK |
 | `just android storybook` | Render the headless Robolectric/Roborazzi PNG gallery into `target/android/storybook/index.html` |
@@ -693,8 +690,8 @@ The recipes a build or change usually needs:
 | `just premerge` | Every check and test before a change reaches main; see [CI](CI.md) |
 | `just land "<message>"` | Merges this tree's HEAD onto main, runs `just premerge` on the merge and pushes it |
 
-[Testing](TESTING.md) covers the test recipes (`suite`, `test-tui`,
-`spec`, `journey`, `live`, `perf`, `tests-list`) in detail.
+[Testing](TESTING.md) covers the test recipes (`test-tui`,
+`spec`, `journey`, `live`, `perf`) in detail.
 
 ## Generated code
 

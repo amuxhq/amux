@@ -26,9 +26,6 @@ amux_rust_library(
         "DEFAULT": [],
         TESTING: ["schema"],
     }),
-    test_deps = ["//crates/source-tree:source-tree"],
-    # The pinned-strings test reads these crates' sources.
-    test_resources = ["//crates/daemon-core:files", "//crates/link-layer:files", "//crates/node:files"],
 )
 
 # What xtask generates from the schemas (the Rust and the descriptor set),

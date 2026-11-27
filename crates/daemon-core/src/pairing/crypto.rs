@@ -322,4 +322,17 @@ mod tests {
         let first = entropy.draw().unwrap();
         assert_ne!(entropy.draw().unwrap(), first);
     }
+
+    /// Released builds pair with these labels, which no protobuf schema
+    /// holds: changing one leaves every older build unable to pair with
+    /// this one (`crates/wire/src/pinned.rs`).
+    #[test]
+    fn the_pairing_labels_have_not_changed() {
+        assert_eq!(PAIRING_HKDF_SALT, b"amux-pair-spake2-v1");
+        assert_eq!(PAIR_CONFIRM_A, b"amux-pair-confirm-A");
+        assert_eq!(PAIR_CONFIRM_B, b"amux-pair-confirm-B");
+        assert_eq!(PAIR_ID_AAD, b"amux-pair-id");
+        assert_eq!(AEAD_A_TO_B_INFO, "aead/A→B".as_bytes());
+        assert_eq!(AEAD_B_TO_A_INFO, "aead/B→A".as_bytes());
+    }
 }

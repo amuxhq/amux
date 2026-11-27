@@ -872,9 +872,11 @@ workspace crates, and ignores dev-dependencies. Its rules:
    any chain of dependencies.
 4. **A core reaches no runtime.** Each state-machine core's edges stay
    within its listed set, an upper bound rather than an exact list, so a
-   core takes in its machines one at a time. `just cores-check` adds what
-   the dependency graph cannot say: no core, and not the ring they record
-   into, has tokio anywhere in its graph on any target, and none of their
+   core takes in its machines one at a time. No core, and not the ring
+   they record into, links tokio, itself or through a crate it is built
+   from: the same policy follows each core's crates with the features the
+   core asks of them, and third-party crates through the lockfile. `just
+   cores-check` adds what a dependency graph cannot say: none of their
    sources holds a lock, spawns a task or awaits.
 5. **Every dependency comes from crates.io, but rustls and wt.** The sources
    table in `deny.toml` holds it, and CI checks it: rustls may come from git

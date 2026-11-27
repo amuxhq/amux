@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Walk the testnet's simulated stories by seed.
 
-Runs every test target of every suite the test catalogue declares a
-simulated mode for, under TESTNET_MODE=simulated: a few seeds per story by
+Runs the `simnet` crate's tests, which are the stories that run on the
+simulated net, under TESTNET_MODE=simulated: a few seeds per story by
 default, `--seeds N` for N of them, `--seed N` for exactly one (how a
 failing seed is reproduced). Names after the options narrow the run to the
 stories whose test names contain them.
@@ -15,29 +15,17 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tomllib
-
-import suites as selections
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CATALOG = ROOT / "tests" / "catalog.toml"
 SIMULATED = "simulated"
-
-
-def simulated_suites() -> list[dict[str, object]]:
-    """Every suite of the catalogue with a simulated mode."""
-    with CATALOG.open("rb") as source:
-        suites = tomllib.load(source)["suite"]
-    return [suite for suite in suites if SIMULATED in suite.get("modes", [])]
+# The crate whose tests are the simulated net's stories and its own tests
+# (//crates/simnet:simulated is the same selection under Buck2).
+STORIES = "simnet"
 
 
 def walk(seed: int | None, seeds: int | None, filters: list[str]) -> int:
     """Runs the simulated stories; returns nextest's exit status."""
-    suites = simulated_suites()
-    if not suites:
-        print("no suite in tests/catalog.toml declares a simulated mode", file=sys.stderr)
-        return 1
     env = dict(os.environ, TESTNET_MODE=SIMULATED)
     env.pop("TESTNET_SEED", None)
     env.pop("TESTNET_SEEDS", None)
@@ -49,7 +37,7 @@ def walk(seed: int | None, seeds: int | None, filters: list[str]) -> int:
     # reuse its build: naming the package instead unifies the dependencies'
     # features differently and rebuilds every workspace crate beneath it.
     command = ["cargo", "nextest", "run", "--locked", "--no-fail-fast", "--workspace"]
-    command += ["-E", " | ".join(selections.filterset(selector) for suite in suites for selector in suite["cargo"])]
+    command += ["-E", f"package({STORIES})"]
     # Each story's output whole as it ends, unindented, so its walked line
     # reads as the story printed it; the stories still run side by side.
     command += ["--success-output", "immediate", "--failure-output", "immediate", "--no-output-indent"]

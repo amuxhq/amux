@@ -1,4 +1,4 @@
-load("//build:rust.bzl", "amux_files", "amux_rust_library", "amux_rust_test")
+load("//build:rust.bzl", "amux_rust_library", "amux_rust_test")
 
 DEPS = [
     "//crates/agent-dir:agent-dir",
@@ -73,11 +73,4 @@ amux_rust_test(
         "DEFAULT": 8,
         "prelude//os:windows": 2,
     })},
-)
-
-# The integration binary's suites, which the suite catalogue's tests hold
-# to tests/catalog.toml (the root BUCK's script tests).
-amux_files(
-    name = "suites",
-    srcs = glob(["tests/**/*.rs"]) + ["BUCK"],
 )

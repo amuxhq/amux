@@ -134,14 +134,15 @@ test-windows *ARGS:
 # //: //js:` for the repository's and the JavaScript's checks, which read
 # what build/checks/inputs.py writes first); the live provider lanes are left
 # out (`just live`), and so are the `nightly` tests, the protocol models,
-# which the nightly workflow runs (`just models-nightly`), unless a target
-# names them. With no Linux worker in reach, the `linux-only` tests are
+# which the nightly workflow runs (`just models-nightly`), and the `release`
+# tests, which read a built release (`just android scope-audit`), unless a
+# target names them. With no Linux worker in reach, the `linux-only` tests are
 # skipped, and the run ends by naming them. The Android app's tests are among
 # them (every Android target is linux-only). A target this machine can't run
 # is skipped even when named (the terminal journeys on Windows).
 # Run the workspace's and the Android app's tests through Buck2.
 test *ARGS:
-    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/... //apps/android/...; scripts/py build/checks/inputs.py "$@"; status=0; {{bounded}} 3600 {{buck2}} test "$@" --exclude live --exclude nightly --skip-incompatible-targets -- --timeout 3600 || status=$?; scripts/py scripts/buck-config.py skipped "$@"; exit $status
+    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/... //apps/android/...; scripts/py build/checks/inputs.py "$@"; status=0; {{bounded}} 3600 {{buck2}} test "$@" --exclude live --exclude nightly --exclude release --skip-incompatible-targets -- --timeout 3600 || status=$?; scripts/py scripts/buck-config.py skipped "$@"; exit $status
 
 # The repository's checks (the root BUCK file, and the apps' script tests and
 # lints beside their scripts) and the JavaScript's (js/BUCK) as Buck2 tests,
@@ -372,10 +373,10 @@ miri *ARGS:
 sanitize KIND *CRATES:
     {{bounded}} 2400 scripts/py scripts/sanitize.py --cargo "{{nightly_cargo}}" "$@"
 
-# Fail when any state-machine core's dependency graph contains tokio, or any
-# core source contains a lock, a spawned task, an async fn or an await.
+# That no core links tokio is the dependency policy's (`just dependency-policy`).
+# Fail when any state-machine core's source contains a lock, a spawned task, an async fn or an await.
 cores-check:
-    "{{just_executable()}}" test //:cores-check //:cores-graph-check
+    "{{just_executable()}}" test //:cores-check
 
 # A desktop-platform conditional (`cfg(unix)`, `cfg(windows)`, a desktop
 # `target_os`, `std::os::unix`, `libc::`, ...) belongs in the homes named for
@@ -411,25 +412,6 @@ deny:
 shear:
     "{{just_executable()}}" test //:shear
 
-# `just suite desktop-cli-system` runs exactly the Cargo tests that suite of
-# tests/catalog.toml lists, on `just test`'s build; anything after the
-# name goes to nextest (a test-name filter, `--no-capture`). The bound is the
-# protocol models' at their CI bounds, one after another on a four-core machine.
-# Run one catalogued suite's Cargo tests.
-suite NAME *ARGS:
-    {{bounded}} 2400 scripts/py -B scripts/tests-catalog.py run "$@"
-
-# Print the suite catalogue with its boundaries, lanes and focused recipes.
-tests-list:
-    scripts/py -B scripts/tests-catalog.py list
-
-# Validate every catalogued recipe, target, feature, manifest and baseline.
-# A script, not a Buck2 check: it asks just about every recipe and looks
-# for every path the catalogue names; Cargo's view of every crate's targets
-# it reads from //:cargo-metadata (scripts/cargo_metadata.py).
-tests-check:
-    {{bounded}} 120 scripts/py -B scripts/tests-catalog.py check
-
 # The unit tests of the repository's own scripts, as Buck2 checks, one per
 # test file (the root BUCK). The phone's scripts have theirs in `just ios
 # script-tests` and `just android script-tests`.
@@ -445,9 +427,8 @@ script-tests:
 models-nightly *MODELS: nextest
     if [ "${1-}" = -- ]; then shift; fi; models='[a-z_]+'; [ $# -eq 0 ] || models=$(echo "$*" | tr ' ' '|'); {{bounded}} 20700 cargo nextest run --locked --cargo-profile models -p models --profile nightly --run-ignored all --no-capture -E "binary_id(models::integration) & test(/^($models)::/)"
 
-# Walk the testnet's simulated stories by seed: every suite tests/catalog.toml
-# declares a simulated mode for, under TESTNET_MODE=simulated, a few seeds per
-# story. `--seed N` reruns one seed (a failure prints its command), `--seeds N`
+# Walk the testnet's simulated stories by seed: the simnet crate's tests,
+# under TESTNET_MODE=simulated, a few seeds per story. `--seed N` reruns one seed (a failure prints its command), `--seeds N`
 # walks N, and names after them narrow the run to matching stories.
 sim *ARGS: nextest
     if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 1200 scripts/py scripts/sim.py "$@"

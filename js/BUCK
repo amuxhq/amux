@@ -39,8 +39,8 @@ _NODE = select({
 _CORE = "//crates/browser-core:browser-core[shared]"
 
 _WASM = select({
-    "DEFAULT": {"AMUX_BROWSER_CORE": (_CORE, "root//build/platforms:wasm-app-shipping-wasm")},
-    "prelude//os:linux": {"AMUX_BROWSER_CORE": (_CORE, "root//build/platforms:wasm-app-shipping-wasm-on-linux")},
+    "DEFAULT": {"AMUX_BROWSER_CORE": (_CORE, "root//build/platforms:wasm-shipping-wasm")},
+    "prelude//os:linux": {"AMUX_BROWSER_CORE": (_CORE, "root//build/platforms:wasm-shipping-wasm-on-linux")},
 })
 
 js_action(

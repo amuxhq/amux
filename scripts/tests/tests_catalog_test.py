@@ -19,10 +19,10 @@ SPEC.loader.exec_module(catalog)
 # The checked-in catalogue against the whole tree is `just tests-check`,
 # which premerge runs in the checkout: it asks Cargo and just about every
 # crate and recipe. These tests run as a Buck2 check over the catalogue and
-# testnet's suites alone (the root BUCK).
+# the net crates' suites alone (the root BUCK).
 class TestsCatalogTest(unittest.TestCase):
     def test_a_suite_recipe_runs_its_own_suite(self):
-        selectors = [{"package": "testnet", "modules": ["spec_links"]}]
+        selectors = [{"package": "net-harness", "modules": ["spec_links"]}]
         errors = []
         catalog.validate_cargo_recipe("links", "just suite links", selectors, errors)
         catalog.validate_cargo_recipe("links", "just suite stories", selectors, errors)
@@ -50,7 +50,7 @@ class TestsCatalogTest(unittest.TestCase):
         )
 
     def test_the_integration_binary_s_suites_are_its_modules_that_hold_tests(self):
-        modules = suites.integration_modules(ROOT / "crates" / "testnet")
+        modules = suites.integration_modules(ROOT / "crates" / "net-harness")
 
         self.assertIn("spec_links", modules)
         self.assertNotIn("support", modules)
@@ -58,8 +58,8 @@ class TestsCatalogTest(unittest.TestCase):
 
     def test_the_simulated_run_walks_exactly_the_simulated_suites(self):
         suites = [
-            {"name": "both", "modes": ["real", "simulated"], "cargo": [{"package": "testnet", "modules": ["harness", "seeds"]}]},
-            {"name": "real", "modes": ["real"], "cargo": [{"package": "testnet", "modules": ["links"]}]},
+            {"name": "both", "modes": ["real", "simulated"], "cargo": [{"package": "simnet", "modules": ["harness", "seeds"]}]},
+            {"name": "real", "modes": ["real"], "cargo": [{"package": "net-harness", "modules": ["links"]}]},
         ]
         buck = (
             "amux_rust_test(\n"
@@ -75,18 +75,18 @@ class TestsCatalogTest(unittest.TestCase):
         self.assertEqual(
             catalog.validate_simulated_run(suites, buck),
             [
-                "seeds runs on the simulated net but crates/testnet/BUCK's simulated run leaves it out",
-                "crates/testnet/BUCK's simulated run names retired, which no suite runs on the simulated net",
+                "seeds runs on the simulated net but crates/simnet/BUCK's simulated run leaves it out",
+                "crates/simnet/BUCK's simulated run names retired, which no suite runs on the simulated net",
             ],
         )
         self.assertEqual(
             catalog.validate_simulated_run(suites, "amux_rust_test(\n)\n"),
-            ["crates/testnet/BUCK has no simulated run with filters"],
+            ["crates/simnet/BUCK has no simulated run with filters"],
         )
 
     def test_the_real_simulated_run_matches_the_catalogue(self):
         self.assertEqual(
-            catalog.validate_simulated_run(catalog.load_catalog(), catalog.TESTNET_BUCK.read_text()), []
+            catalog.validate_simulated_run(catalog.load_catalog(), catalog.SIMULATED_BUCK.read_text()), []
         )
 
     def test_every_suite_of_testnet_stories_declares_its_modes(self):

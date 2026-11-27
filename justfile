@@ -90,7 +90,7 @@ windows_platform := env("AMUX_WINDOWS_PLATFORM", if os() == "windows" { `scripts
 # machine; nothing comes back but the result. CI's Windows job runs its
 # tests from these builds.
 check-windows:
-    {{bounded}} 3600 {{buck2}} build //crates/... --target-platforms root//build/platforms:{{windows_platform}}-cli-testing-dev --materializations none
+    {{bounded}} 3600 {{buck2}} build //crates/... --target-platforms root//build/platforms:{{windows_platform}}-testing-dev --materializations none
 
 # Compile every Swift module of the iPhone app and the Mac app, their
 # packages' and their test bundles', in the configurations CI's two Apple
@@ -112,8 +112,8 @@ apple-build:
     query() { {{buck2}} uquery "kind(_swift_library, attrregexfilter(default_target_platform, $1, //apps/apple/...))"; }
     iphone=$(query ios-sim) && mac=$(query macos) || exit 1
     build() { scripts/rerun-on-cache-timeout.sh "{{bounded}} 3600 {{buck2}} build --materializations none --target-platforms root//build/platforms:$1 $2"; }
-    build ios-sim-app-shipping-dev "$(echo $iphone)" & first=$!
-    build macos-app-shipping-dev "$(echo $mac)" & second=$!
+    build ios-sim-shipping-dev "$(echo $iphone)" & first=$!
+    build macos-shipping-dev "$(echo $mac)" & second=$!
     status=0
     wait $first || status=1
     wait $second || status=1
@@ -126,7 +126,7 @@ apple-build:
 # nightly's), the simulated stories, the linux-only tests and the live lanes.
 # Run the workspace's tests for Windows on a Windows worker.
 test-windows *ARGS:
-    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/...; {{bounded}} 3600 {{buck2}} test "$@" --target-platforms root//build/platforms:{{windows_platform}}-cli-testing-dev --exclude live --exclude nightly --exclude linux-only --exclude journey --skip-incompatible-targets -- --timeout 3600
+    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/...; {{bounded}} 3600 {{buck2}} test "$@" --target-platforms root//build/platforms:{{windows_platform}}-testing-dev --exclude live --exclude nightly --exclude linux-only --exclude journey --skip-incompatible-targets -- --timeout 3600
 
 # Every test runs in a process of its own (build/test-runner.py), and a
 # passing result is cached in NativeLink, so only tests whose inputs changed
@@ -200,7 +200,7 @@ test-tui:
 # Lint every workspace target with warnings denied: clippy over each of the
 # workspace's own libraries, binaries and tests (build/checks/clippy.py),
 # the live tests and perf binaries among them. Arguments go to `buck2 build`:
-# `just lint --target-platforms root//build/platforms:linux-cli-testing-dev`
+# `just lint --target-platforms root//build/platforms:linux-testing-dev`
 # lints Linux's build from Windows, as `just premerge` does there.
 lint *ARGS:
     {{bounded}} 3600 scripts/py build/checks/clippy.py "$@"
@@ -571,7 +571,7 @@ merge-main:
 # report shows when it ends, or when the test is stopped at its bound
 # (inside the recipe's, so what it printed is kept).
 live *ARGS:
-    set -e; if [ "${1-}" = -- ]; then shift; fi; if [ $# -eq 0 ]; then for kind in claude_pty claude_sdk codex acp; do echo "live $kind: not_run (no scenario selected)"; done; exit 0; fi; kind=$1; shift; case "$kind" in claude_pty|claude_sdk|codex|acp) ;; *) echo "live: unknown kind $kind; known: claude_pty, claude_sdk, codex, acp" >&2; exit 2 ;; esac; if [ "{{os()}}" = windows ]; then passed=; for arg in "$@"; do passed="$passed --test-arg $arg"; done; {{bounded}} 3600 {{buck2}} test "//crates/qualification:${kind}_live" --target-platforms root//build/platforms:{{windows_platform}}-cli-testing-dev -- --timeout 3300 "--test-arg=--checkout=$(pwd -W)" $passed; else {{bounded}} 3600 {{buck2}} run "//crates/qualification:${kind}_live" -- "$@"; fi
+    set -e; if [ "${1-}" = -- ]; then shift; fi; if [ $# -eq 0 ]; then for kind in claude_pty claude_sdk codex acp; do echo "live $kind: not_run (no scenario selected)"; done; exit 0; fi; kind=$1; shift; case "$kind" in claude_pty|claude_sdk|codex|acp) ;; *) echo "live: unknown kind $kind; known: claude_pty, claude_sdk, codex, acp" >&2; exit 2 ;; esac; if [ "{{os()}}" = windows ]; then passed=; for arg in "$@"; do passed="$passed --test-arg $arg"; done; {{bounded}} 3600 {{buck2}} test "//crates/qualification:${kind}_live" --target-platforms root//build/platforms:{{windows_platform}}-testing-dev -- --timeout 3300 "--test-arg=--checkout=$(pwd -W)" $passed; else {{bounded}} 3600 {{buck2}} run "//crates/qualification:${kind}_live" -- "$@"; fi
 
 # Waves of Sonnet testers, each on a test network of its own with real
 # Claude and Codex agents, keeping evidence of what they find (docs/QA.md).

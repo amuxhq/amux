@@ -11,23 +11,24 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use daemon_core::payload::CarrierKind;
 use futures_util::{Stream, StreamExt, stream};
+use link_layer::auth::jwt::JwtValidator;
+use link_layer::link::accounts::Accounts;
+use link_layer::link::framed::{FramedKind, FramedPath};
+use link_layer::link::quic::{stream_carrier_kind, stream_path};
+use link_layer::link::relaying::Relaying;
+use link_layer::link::run::{AuthenticatedLinkUser, LinkTokenAuthenticator};
+use link_layer::link::socket::{LinkSocket, Path, PathId};
+use link_layer::link::{LinkCtx, LinkEndpoint, QuicCarrier, run_link};
+use link_layer::resource_limits::{Admitted, HandshakeAdmission};
+use link_layer::routing::{Capabilities, LiveLocalHost, local_host};
+use link_layer::transport::tcp_incoming;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{RwLock, Semaphore, mpsc, oneshot};
+use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 use uuid::Uuid;
 
-use crate::auth::jwt::JwtValidator;
-use crate::link::framed::{FramedKind, FramedPath};
-use crate::link::quic::{stream_carrier_kind, stream_path};
-use crate::link::relaying::Relaying;
-use crate::link::run::{AuthenticatedLinkUser, LinkTokenAuthenticator};
-use crate::link::socket::{LinkSocket, Path, PathId};
-use crate::link::{LinkCtx, LinkEndpoint, QuicCarrier, run_link};
-use crate::resource_limits::{Admitted, HandshakeAdmission};
-use crate::routing::{Capabilities, LinkRegistry, LiveLocalHost, local_host};
-use crate::transport::tcp_incoming;
 use crate::{Clock, HostId};
 
 const CLOUD_TLS_HANDSHAKE_CONCURRENCY: usize = 128;
@@ -109,72 +110,6 @@ struct CloudLinkServerInner {
     admission: HandshakeAdmission,
 }
 
-/// The accounts a relay serves. A link accepted here joins its account's
-/// registry once its Hello's token names the account; until then it is in
-/// `unclaimed`, which no link is ever registered in.
-pub(crate) struct Accounts {
-    users: RwLock<HashMap<Uuid, RelayUser>>,
-    relaying: Arc<Relaying>,
-    unclaimed: Arc<LinkRegistry>,
-}
-
-impl Accounts {
-    /// The registry of `user`'s links, and where a stream one of its hosts
-    /// opens to the relay itself goes.
-    pub(crate) async fn account(
-        &self,
-        user: Uuid,
-    ) -> (Arc<LinkRegistry>, mpsc::Sender<crate::link::InboundStream>) {
-        let parts =
-            |account: &RelayUser| (account.links.clone(), account.incoming_streams_tx.clone());
-        if let Some(account) = self.users.read().await.get(&user) {
-            return parts(account);
-        }
-        let mut users = self.users.write().await;
-        parts(
-            users
-                .entry(user)
-                .or_insert_with(|| RelayUser::new(self.relaying.clone(), user)),
-        )
-    }
-
-    async fn links_of(&self, user: Uuid) -> Option<Arc<LinkRegistry>> {
-        Some(self.users.read().await.get(&user)?.links.clone())
-    }
-}
-
-/// One account's side of the relay: the links its hosts hold here and the
-/// adjacency they advertise to each other. Accounts never see each other.
-struct RelayUser {
-    links: Arc<LinkRegistry>,
-    incoming_streams_tx: mpsc::Sender<crate::link::InboundStream>,
-    drain: JoinHandle<()>,
-}
-
-impl Drop for RelayUser {
-    fn drop(&mut self) {
-        self.drain.abort();
-    }
-}
-
-impl RelayUser {
-    fn new(relaying: Arc<Relaying>, user_id: Uuid) -> Self {
-        let links = Arc::new(LinkRegistry::relayed(
-            relaying,
-            relay_core::UserId(user_id.into_bytes()),
-        ));
-        let (incoming_streams_tx, mut incoming) = mpsc::channel(64);
-        // A stream addressed to the relay itself has nothing to reach: the
-        // relay serves no calls of its own.
-        let drain = tokio::spawn(async move { while incoming.recv().await.is_some() {} });
-        Self {
-            links,
-            incoming_streams_tx,
-            drain,
-        }
-    }
-}
-
 impl CloudLinkServer {
     /// A relay writing the dumps its core asks for into `reports`. A relay
     /// in production always has one; a test that never reads a dump passes
@@ -185,21 +120,18 @@ impl CloudLinkServer {
         let local_host = LiveLocalHost::new(local_host(
             identity.host_id,
             wire::HostName::lossy(&identity.name).as_str(),
+            crate::version(),
             Capabilities { cloud_relay: true },
             false,
         ));
         let relaying = Relaying::new(identity.host_id);
         if let Some(reports) = reports {
-            relaying.report_to(reports, analytics::Analytics::off());
+            relaying.report_to(crate::window::relay_reports(
+                reports,
+                analytics::Analytics::off(),
+            ));
         }
-        let accounts = Arc::new(Accounts {
-            users: RwLock::new(HashMap::new()),
-            unclaimed: Arc::new(LinkRegistry::relayed(
-                relaying.clone(),
-                relay_core::UserId::default(),
-            )),
-            relaying: relaying.clone(),
-        });
+        let accounts = Arc::new(Accounts::new(relaying.clone()));
         Self {
             inner: Arc::new(CloudLinkServerInner {
                 relaying,
@@ -405,7 +337,7 @@ impl CloudLinkServer {
             .expect("set before the relay serves")
             .admission = HandshakeAdmission::with_limits(
             rate,
-            crate::resource_limits::QUIC_HANDSHAKE_CONCURRENCY,
+            link_layer::resource_limits::QUIC_HANDSHAKE_CONCURRENCY,
         );
         self
     }
@@ -413,7 +345,7 @@ impl CloudLinkServer {
     /// What the relay's forwarder has done with the packets hosts sent it
     /// to forward, once it serves UDP.
     #[doc(hidden)]
-    pub fn forward_counts(&self) -> Option<crate::link::forwarder::Counts> {
+    pub fn forward_counts(&self) -> Option<link_layer::link::forwarder::Counts> {
         self.inner.relaying.forward_counts()
     }
 
@@ -431,7 +363,7 @@ impl CloudLinkServer {
 
     fn accepting_link_ctx(&self) -> LinkCtx {
         let inner = &self.inner;
-        LinkCtx::new_live(inner.local_host.clone(), inner.accounts.unclaimed.clone())
+        LinkCtx::new_live(inner.local_host.clone(), inner.accounts.unclaimed().clone())
             .with_token_authenticator(inner.identity.authenticator.clone())
             .joining(inner.accounts.clone())
             .with_clock(inner.identity.clock.clone())
@@ -449,14 +381,7 @@ impl CloudLinkServer {
     }
 
     pub async fn send_link_close_to_all(&self, reason: wire::LinkCloseReason) {
-        let links = {
-            let users = self.inner.accounts.users.read().await;
-            users
-                .values()
-                .map(|user| user.links.clone())
-                .collect::<Vec<_>>()
-        };
-        for links in links {
+        for links in self.inner.accounts.all_links().await {
             links.send_link_close_to_all(reason).await;
         }
     }
@@ -588,14 +513,15 @@ mod tests {
     use std::time::SystemTime;
 
     use agent_dir::SystemClock;
+    use link_layer::link::run::{
+        LinkConnectorAuth, LinkConnectorToken, LinkConnectorTokenRefresher, spawn_connector,
+    };
+    use link_layer::link::socket::LinkId;
+    use link_layer::routing::LinkRegistry;
     use tokio::sync::watch;
 
     use super::*;
     use crate::Tier;
-    use crate::link::run::{
-        LinkConnectorAuth, LinkConnectorToken, LinkConnectorTokenRefresher, spawn_connector,
-    };
-    use crate::link::socket::LinkId;
 
     const NAME: &str = "relay.test";
 
@@ -640,7 +566,7 @@ mod tests {
     }
 
     async fn relay() -> Running {
-        relay_limited(crate::resource_limits::QUIC_HANDSHAKE_RATE_LIMIT).await
+        relay_limited(link_layer::resource_limits::QUIC_HANDSHAKE_RATE_LIMIT).await
     }
 
     /// A relay taking `rate` handshakes a window from each source.
@@ -648,19 +574,19 @@ mod tests {
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec![NAME.to_owned()]).unwrap();
         let der = rustls::pki_types::CertificateDer::from(cert.der().to_vec());
-        let quic = crate::transport::relay_quic_server_config_from_der(
+        let quic = link_layer::transport::relay_quic_server_config_from_der(
             vec![der.clone()],
             rustls::pki_types::PrivateKeyDer::Pkcs8(rustls::pki_types::PrivatePkcs8KeyDer::from(
                 signing_key.serialize_der(),
             )),
-            &crate::link::resumption::SessionTickets::in_memory(
-                crate::link::resumption::RELAY_TICKETS,
+            &link_layer::link::resumption::SessionTickets::in_memory(
+                link_layer::link::resumption::RELAY_TICKETS,
             ),
         )
         .unwrap();
         let mut roots = rustls::RootCertStore::empty();
         roots.add(der).unwrap();
-        let client = crate::transport::relay_quic_client_config_with_roots(roots).unwrap();
+        let client = link_layer::transport::relay_quic_client_config_with_roots(roots).unwrap();
         let server = CloudLinkServer::new(
             RelayIdentity {
                 host_id: HostId::new_v4(),
@@ -701,7 +627,13 @@ mod tests {
         carrier: Arc<QuicCarrier>,
         token: &str,
     ) -> (JoinHandle<Result<(), tonic::Status>>, watch::Sender<bool>) {
-        let host = local_host(id, "test-host", Capabilities { cloud_relay: false }, true);
+        let host = local_host(
+            id,
+            "test-host",
+            crate::version(),
+            Capabilities { cloud_relay: false },
+            true,
+        );
         let ctx = LinkCtx::new_live(LiveLocalHost::new(host), registry);
         let auth = LinkConnectorAuth::new(
             LinkConnectorToken {
@@ -745,7 +677,7 @@ mod tests {
         let far = HostId::new_v4();
         let tcp = tokio::net::TcpStream::connect(relay.tcp).await.unwrap();
         let stream =
-            crate::link::framed::StreamEndpoint::new(tcp, FramedKind::RelayTcp, None).unwrap();
+            link_layer::link::framed::StreamEndpoint::new(tcp, FramedKind::RelayTcp, None).unwrap();
         let carrier = Arc::new(
             QuicCarrier::connect_over_stream(stream, relay.client.clone(), NAME)
                 .await
@@ -757,9 +689,11 @@ mod tests {
         // probe is sent again until the far host's link is there.
         let through = LinkId(1);
         let via = endpoint.socket.stand_in_at(udp_addr);
-        endpoint
-            .socket
-            .add_forwarding(through, via, crate::link::link_log::PathKind::RelayUdp);
+        endpoint.socket.add_forwarding(
+            through,
+            via,
+            link_layer::link::link_log::PathKind::RelayUdp,
+        );
         let mut answers = endpoint.socket.probe_answers();
         let mut answered = None;
         for nonce in 0..50 {
@@ -815,7 +749,7 @@ mod tests {
             endpoint.socket.add_forwarding(
                 LinkId(1),
                 via,
-                crate::link::link_log::PathKind::RelayUdp,
+                link_layer::link::link_log::PathKind::RelayUdp,
             );
             hosts.push((id, endpoint));
         }
@@ -894,7 +828,7 @@ mod tests {
             .connect_to(
                 relay.client.clone(),
                 udp_addr,
-                crate::link::validation::Server::Relay(NAME.to_owned()),
+                link_layer::link::validation::Server::Relay(NAME.to_owned()),
                 NAME,
             )
             .unwrap()
@@ -1042,8 +976,9 @@ mod tests {
     /// What the relay tells a host of where it sees it, read off the
     /// host's own control stream.
     mod addresses {
+        use link_layer::link::{read_message, write_message};
+
         use super::*;
-        use crate::link::{read_message, write_message};
 
         /// A host's raw link to the relay, as `token`: the relay's answer
         /// to its Hello and the control stream after it.
@@ -1054,8 +989,8 @@ mod tests {
         ) -> (
             Arc<QuicCarrier>,
             wire::Hello,
-            crate::link::ControlSink,
-            crate::link::ControlSource,
+            link_layer::link::ControlSink,
+            link_layer::link::ControlSource,
         ) {
             let carrier = Arc::new(
                 QuicCarrier::connect_relay_with_config(
@@ -1068,14 +1003,21 @@ mod tests {
                 .unwrap(),
             );
             let (mut sink, mut source) = carrier.control();
-            let host = local_host(HostId::new_v4(), "test-host", Capabilities::default(), true);
+            let host = local_host(
+                HostId::new_v4(),
+                "test-host",
+                crate::version(),
+                Capabilities::default(),
+                true,
+            );
             write_message(
                 &mut sink,
                 &wire::LinkMessage {
                     body: Some(wire::link_message::Body::Hello(wire::Hello {
-                        host: Some(crate::routing::host_to_wire(&host)),
+                        host: Some(link_layer::routing::host_to_wire(&host)),
                         auth_token: Some(token.to_owned()),
-                        runtime_instance_id: crate::routing::RuntimeInstance::random().to_wire(),
+                        runtime_instance_id: link_layer::routing::RuntimeInstance::random()
+                            .to_wire(),
                         ..Default::default()
                     })),
                 },
@@ -1093,7 +1035,7 @@ mod tests {
 
         /// The next ObservedAddress the relay sends within `patience`.
         async fn observed(
-            source: &mut crate::link::ControlSource,
+            source: &mut link_layer::link::ControlSource,
             patience: Duration,
         ) -> Option<String> {
             tokio::time::timeout(patience, async {
@@ -1112,7 +1054,7 @@ mod tests {
         }
 
         /// The host moves to a new port, and says so by sending from it.
-        async fn move_host(endpoint: &LinkEndpoint, sink: &mut crate::link::ControlSink) {
+        async fn move_host(endpoint: &LinkEndpoint, sink: &mut link_layer::link::ControlSink) {
             endpoint
                 .rebind(
                     LinkSocket::on_udp(std::net::UdpSocket::bind("127.0.0.1:0").unwrap()).unwrap(),
@@ -1187,7 +1129,7 @@ mod tests {
         for _ in 0..2 {
             let tcp = TcpStream::connect(relay.tcp).await.unwrap();
             hosts.push(
-                crate::link::relay_host::RelayHost::connect(
+                crate::relay_host::RelayHost::connect(
                     tcp,
                     relay.client.clone(),
                     NAME,

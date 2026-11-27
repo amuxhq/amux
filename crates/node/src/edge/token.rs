@@ -13,10 +13,9 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+use link_layer::identity::atomic_replace_private;
+use link_layer::link::run::LinkConnectorToken;
 use serde::{Deserialize, Serialize};
-
-use crate::identity::atomic_replace_private;
-use crate::link::run::LinkConnectorToken;
 
 pub const RELAY_TOKEN_FILE: &str = "relay-token";
 

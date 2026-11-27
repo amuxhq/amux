@@ -16,7 +16,10 @@ chat shows. There is one per agent kind, in
 The two Claude kinds write the same item and snapshot messages and share
 everything about drawing a call, a boundary and an agent message
 ([`claude_common`](../crates/interpret/src/claude_common.rs)); they differ
-in how they read their provider and how an answer reaches it.
+in how they read their provider and how an answer reaches it. No kind's
+interpreter takes anything from another kind's module: the one-line
+renderings every kind's goldens print are in
+[`describe`](../crates/interpret/src/describe.rs).
 
 The interpreters are the only place provider facts are read, and, with the
 client's thin per-kind layer, the only code that decodes an item or snapshot

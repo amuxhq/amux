@@ -23,9 +23,6 @@ bytes = { workspace = true }
 jiff = { workspace = true }
 core-ring = { workspace = true }
 daemon-core = { workspace = true }
-relay-core = { workspace = true }
-path-core = { workspace = true }
-socket-core = { workspace = true }
 futures-util = { workspace = true }
 hyper-util = { workspace = true }
 http-body = { workspace = true }
@@ -35,14 +32,12 @@ release = { workspace = true }
 supervisor-core = { workspace = true }
 ring = { workspace = true }
 rustls = { workspace = true }
-socket2 = { workspace = true }
 tokio-rustls = { workspace = true }
-tokio-util = { workspace = true }
 tower = { workspace = true }
-webpki-roots = { workspace = true }
 hpke = { workspace = true }
 redaction = { workspace = true }
 journal = { workspace = true }
+link-layer = { workspace = true }
 prost = { workspace = true }
 reqwest = { workspace = true }
 semver = { workspace = true }
@@ -69,14 +64,11 @@ libc = { workspace = true }
 [target.'cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))'.dependencies]
 wt = { workspace = true }
 
-[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
-if-addrs = { workspace = true }
-mdns-sd = "0.21"
-
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true }
 
 [dev-dependencies]
+link-layer = { workspace = true, features = ["testing"] }
 source-tree = { workspace = true }
 interpret = { workspace = true }
 release = { workspace = true, features = ["test-key"] }

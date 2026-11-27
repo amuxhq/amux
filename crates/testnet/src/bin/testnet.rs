@@ -14,7 +14,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context as _, Result};
 use clap::{Parser, Subcommand};
-use testnet::Topology;
+use net_harness::Topology;
 
 #[derive(Parser)]
 #[command(name = "testnet", about = "The many-daemons harness")]
@@ -107,7 +107,7 @@ async fn serve() -> Result<()> {
         });
         tracing_subscriber::registry()
             .with(printed)
-            .with(testnet::link_log::layer())
+            .with(net_harness::link_log::layer())
             .init();
     }
     let Command::Serve {
@@ -123,16 +123,16 @@ async fn serve() -> Result<()> {
         unreachable!("ctl and journey are dispatched before parsing");
     };
     let topology = Topology::load(&topology)?;
-    let options = testnet::NetOptions {
-        clock: testnet::ClockMode::Wall,
+    let options = net_harness::NetOptions {
+        clock: net_harness::ClockMode::Wall,
         root_in,
         gated_lan,
         facts_ring_mib,
         recordings,
         client_ip,
-        ..testnet::NetOptions::default()
+        ..net_harness::NetOptions::default()
     };
-    let mut served = testnet::door::serve_with(topology, control, options)
+    let mut served = net_harness::door::serve_with(topology, control, options)
         .await
         .context("serving the topology")?;
     println!("{}", serde_json::to_string(&served.readiness)?);

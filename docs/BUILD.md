@@ -91,7 +91,15 @@ Each crate describes itself twice, so the two stay in step by hand:
   binaries and tests with the macros in
   [`build/rust.bzl`](../build/rust.bzl). `just parity` fails when a crate's
   `BUCK` and `Cargo.toml` disagree on its targets or dependencies; `just
-  premerge` runs it.
+  premerge` runs it. Two things a `BUCK` file says more finely than Cargo
+  can, because a test's declared inputs decide when it is built and run
+  again. Each test binary lists only the `[dev-dependencies]` it uses, so
+  a crate only the integration tests take doesn't rebuild the unit tests
+  (parity holds the tests' lists, taken together, to Cargo's). And a test
+  that starts built binaries names the smallest directory of them it
+  needs: all of them (`binaries = True`), the fake providers alone
+  (`"fakes"`), or those and the agent's stand-in for amux (`"agent"`), so
+  a test that starts no amux isn't run again when amux changes.
 - [`third-party/rust/BUCK`](../third-party/rust/BUCK) is generated from
   `Cargo.toml` and `Cargo.lock` by reindeer: run `just buckify` after a
   dependency changes. reindeer reads no `[dev-dependencies]`, so a crate
@@ -162,30 +170,39 @@ Rejected, and why:
 ### Configurations
 
 A target is built for a target platform named
-`<target>-<product>-<purpose>-<mode>` ([`build/platforms`](../build/platforms)):
-`macos-cli-shipping-dev` is a development build of the desktop product for
-this Mac. The purpose is what keeps test code out of what ships:
+`<target>-<purpose>-<mode>` ([`build/platforms`](../build/platforms)):
+`macos-shipping-dev` is a development build, as it ships, for this Mac. The
+purpose is what keeps test code out of what ships:
 
-- **shipping** builds a crate with only the features its product has.
+- **shipping** builds a crate with only the features it ships with.
 - **testing** turns on the test features (`release/test-key`,
   `store/explore`, `tui/fixtures` and the rest). Every test builds this
-  way, and so do the crates that only tests and tools use (`testnet`,
-  `provider-fakes`, `models`, `qualification`, `shot`, `replay-support`):
-  nothing shipping can depend on them.
+  way, and so do the crates that only tests and tools use (`net-harness`,
+  `simnet`, `testnet`, `provider-fakes`, `provider-script`, `models`,
+  `qualification`, `shot`, `replay-support`): nothing shipping can depend
+  on them.
 
-Product and purpose decide only the workspace's own crates' features, so a
-third-party crate is always built as `<target>-cli-shipping-<mode>`,
+Nothing in a platform says which product a build is for. The command line
+and the client apps link different crates, not different builds of one, so
+a crate they share is configured once and compiled once for both. Keep it
+so: what one product alone needs of a shared crate (an argument parser's
+derive on a setting) belongs in that product's crate, not behind a feature
+of the shared one, which would need a configuration of its own and compile
+every crate under it twice.
+
+The purpose decides only the workspace's own crates' features, so a
+third-party crate is always built as `<target>-shipping-<mode>`,
 whichever configuration reaches it, build tools included
 ([`build/third_party.bzl`](../build/third_party.bzl)): each is compiled
 once per target and mode. A fixup can't make a third-party crate differ by
-product or purpose.
+purpose.
 
 The mode is the profile: `dev`, `release`, `full-debug`, `phone-dev`,
 `wasm` and `models`, with the flags the profiles below give Cargo, set in
 [`build/toolchains`](../build/toolchains). `--target-platforms` picks
 another configuration: the browser extension's WebAssembly is
 `//crates/browser-core:browser-core[shared]` built for
-`wasm-app-shipping-wasm`.
+`wasm-shipping-wasm`.
 
 ### The build cache
 
@@ -350,8 +367,8 @@ just check-windows    # every library, binary and test, for Windows
 AMUX_WINDOWS_PLATFORM=windows-arm64 just check-windows    # for Windows on Arm
 ```
 
-builds the whole workspace for `windows-cli-testing-dev` (on a Windows on
-Arm machine, `windows-arm64-cli-testing-dev`) and downloads nothing. It needs a Linux worker in reach. A crate's C, which reindeer's
+builds the whole workspace for `windows-testing-dev` (on a Windows on
+Arm machine, `windows-arm64-testing-dev`) and downloads nothing. It needs a Linux worker in reach. A crate's C, which reindeer's
 fixups compile for Windows, is compiled against the C runtime as a DLL
 (`/MD`), as Rust's own Windows code and the `cc` crate's builds link it;
 `windows-targets` links the Windows API with `raw-dylib`

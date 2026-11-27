@@ -2,8 +2,11 @@
 
 *For developers writing tests that span several hosts, and for anyone driving a real client against a served test network.*
 
-TestNet (`crates/testnet`) starts a declared network of amux hosts, breaks it in controlled ways and observes the
-consequences. The same network runs inside a Rust test, where the test holds a `Net` and calls its verbs, or in
+TestNet starts a declared network of amux hosts, breaks it in controlled ways and observes the
+consequences. It is three crates, each above the last: the harness (`crates/net-harness`: the `Net` a test holds,
+its verbs and observations, and the many-daemon specifications as its tests), the simulated net (`crates/simnet`,
+[two modes](#two-modes)), and the `testnet` command with its control verbs and journeys (`crates/testnet`). A test
+that only needs a net to talk to takes the harness alone, and is not rebuilt when a journey or a model changes. The same network runs inside a Rust test, where the test holds a `Net` and calls its verbs, or in
 its own process as `testnet serve`, where a driver sends the same verbs over a control socket. `testnet ctl`
 drives a served net one shell command at a time, for a person or an agent exploring by hand. Terminal and phone
 journeys, the phone's accessibility audit, the flood performance workload and [QA](QA.md) all run on it. How it fits among
@@ -40,7 +43,7 @@ binary is missing there.
 ## Two modes
 
 Everything above describes the real net. The same topology can also start as a simulated net (`SimNet`,
-`crates/testnet/src/sim`), and a story written against the `World` trait (`crates/testnet/src/world.rs`) runs
+`crates/simnet/src`), and a story written against the `World` trait (`crates/net-harness/src/world.rs`) runs
 unchanged on either:
 
 | | Real | Simulated |
@@ -57,14 +60,14 @@ The simulated net is the composed-net model of `crates/models` walked by seed: t
 actions, so the checker and the simulator explore one definition. After every step it checks each core's own
 invariants and every store's after a write, so a broken invariant fails the seed where it broke, not where a story
 later noticed. One seed is one schedule: the same seed gives the same trace on every run. `SimNet::ring` records the
-choices a run made, `SimNet::replay` replays any prefix of them, and `testnet::sim::shrink` looks for a shorter
+choices a run made, `SimNet::replay` replays any prefix of them, and `simnet::shrink` looks for a shorter
 failing run, first among other seeds, then by cutting the ring.
 
 What a simulated net does not have it refuses at start rather than pretending: the relay, the LAN and discovery,
 process and supervised hosts, real providers, repositories, and agents of a kind other than headless Claude.
 Stories that need any of those run on the real net only.
 
-`testnet::modes::run_story(topology, real, simulated)` runs a story on the net `TESTNET_MODE` names: `real` (or
+`simnet::modes::run_story(topology, real, simulated)` runs a story on the net `TESTNET_MODE` names: `real` (or
 nothing) once, `simulated` under each seed, a few by default, `TESTNET_SEEDS=N` for N of them, `TESTNET_SEED=N` for
 exactly one. `just sim` runs every story the catalogue gives a simulated mode, and `just sim --seeds N` walks N seeds
 per story, as the nightly does with thousands; see [Testing](TESTING.md#two-modes-of-the-many-daemons-harness).
@@ -363,7 +366,7 @@ A host reaches a peer over SSH by running `amux internal ssh-link --profile <id>
 (a profile's id is its host's), and carrying the link over that
 process's stdio into the far daemon's link socket (`link.sock` in its profile directory), where the pinned QUIC
 handshake admits only a paired key. Every in-process host serves its link socket. The net puts a stand-in `ssh`
-(`crates/testnet/stand-in/ssh`) first on its process's PATH, which process hosts inherit; no real SSH runs. A target
+(`crates/net-harness/stand-in/ssh`) first on its process's PATH, which process hosts inherit; no real SSH runs. A target
 is a host's directory, which `ssh_target(host)` answers: the stand-in runs amux's command through a shell, as sshd
 would, with the far host's own `amux` against its own installation (`ssh-path/amux`, `fake-provider` running the
 far host's binary with `--config`) first on that shell's PATH, so `amux internal ssh-link` joins

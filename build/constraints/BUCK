@@ -21,30 +21,10 @@ constraint_value(
 
 # What a build is for, which decides the features of the workspace's own
 # crates. Cargo unifies features per build: `cargo build -p amux` turns on
-# what amux's graph asks for, `cargo build -p app-ffi` what the bridge's
-# does, and `cargo test` adds what dev-dependencies ask for. A Buck target
-# has one feature list per configuration, so the build's purpose is a
-# constraint and each crate selects its features on it.
+# what amux's graph asks for, and `cargo test` adds what dev-dependencies
+# ask for. A Buck target has one feature list per configuration, so the
+# build's purpose is a constraint and each crate selects its features on it.
 #
-#   cli      the desktop product: amux, the daemon, the relay.
-#   app      a client app's bridge: app-ffi, app-jni, browser-core.
-constraint_setting(
-    name = "product",
-    visibility = ["PUBLIC"],
-)
-
-constraint_value(
-    name = "cli",
-    constraint_setting = ":product",
-    visibility = ["PUBLIC"],
-)
-
-constraint_value(
-    name = "app",
-    constraint_setting = ":product",
-    visibility = ["PUBLIC"],
-)
-
 # Tests, test harnesses and build tools. Turns on the features only
 # dev-dependencies and test infrastructure ask for: release's test key,
 # journal's synthetic records, store's exploration hooks and the like.

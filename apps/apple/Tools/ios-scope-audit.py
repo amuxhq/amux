@@ -20,8 +20,8 @@ import tomllib
 
 OUTPUT = Path("target/ios/scope-audit")
 TARGET = "//apps/apple:Amux"
-SIMULATOR_PLATFORM = "//build/platforms:ios-sim-app-shipping-release"
-DEVICE_PLATFORM = "//build/platforms:ios-app-shipping-release"
+SIMULATOR_PLATFORM = "//build/platforms:ios-sim-shipping-release"
+DEVICE_PLATFORM = "//build/platforms:ios-shipping-release"
 # The platforms a binary of this app may be built for, as `vtool` names them
 # from its LC_BUILD_VERSION: a phone and its simulator. Mac Catalyst, visionOS
 # and the rest are other platforms, so a binary built for any of them names

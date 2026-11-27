@@ -6,9 +6,9 @@
 use std::time::Duration;
 
 use client::{Client, Surface, SystemClock};
+use net_harness::{AgentDecl, FakeKind, Net, Topology};
 use provider_fakes::script::Step;
 use support::until_within;
-use testnet::{AgentDecl, FakeKind, Net, Topology};
 use ui_runtime::{Fleet, Session, Window};
 use ui_state::{Connection, InputState};
 

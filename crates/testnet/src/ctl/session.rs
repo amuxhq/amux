@@ -464,14 +464,14 @@ fn serving(pid: u32, net_dir: &Path) -> bool {
 
 /// Kills every agent process still holding the lock of an agent directory
 /// of the net whose root is `root`, where its teardown looks for them
-/// ([`crate::net::agent_dirs_of_net`]), and what each started that it can
+/// ([`net_harness::agent_dirs_of_net`]), and what each started that it can
 /// find ([`os::process::descendants`]).
 fn kill_agents_of(root: &Path) {
-    for dir in crate::net::agent_dirs_of_net(root) {
+    for dir in net_harness::agent_dirs_of_net(root) {
         if !os::lock::FileLock::held(&dir.join(agent_dir::LOCK)).unwrap_or(false) {
             continue;
         }
-        if let Ok(agent) = crate::Net::agent_process_in(&dir) {
+        if let Ok(agent) = net_harness::Net::agent_process_in(&dir) {
             let census = os::process::descendants(agent.pid());
             let _ = agent.kill();
             os::process::kill_descendants(&census);
@@ -702,7 +702,7 @@ mod tests {
         std::fs::write(&path, r#"{"hosts": [{"name": "studio"}]}"#).unwrap();
         let read = read_topology(&path).unwrap();
         assert_eq!(read, json!({"hosts": [{"name": "studio"}]}));
-        let topology: crate::Topology = serde_json::from_value(read).unwrap();
+        let topology: net_harness::Topology = serde_json::from_value(read).unwrap();
         assert!(topology.agents.is_empty());
     }
 

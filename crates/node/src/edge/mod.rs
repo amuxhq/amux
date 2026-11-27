@@ -35,7 +35,22 @@ use account::Binding;
 pub(crate) use account::{Account, AccountCredentials};
 pub use cloud::UDP_BLOCKED_MEMORY;
 use futures_util::stream;
-pub(crate) use relay_server::Accounts;
+use link_layer::ProfileCore as _;
+use link_layer::auth::CredentialProvider;
+use link_layer::discovery::{Advertisement, Discovery, FoundHosts, local_pairing_addrs};
+use link_layer::dispatcher::TunnelDispatcher;
+use link_layer::identity::{DeviceIdentity, IdentityError};
+use link_layer::link::framed::{FramedKind, StreamEndpoint};
+use link_layer::link::paths::PathDriver;
+use link_layer::link::quic::DEVICE_SERVER_NAME;
+use link_layer::link::resumption::{HOST_TICKETS, SessionTickets, TICKETS_DIR};
+use link_layer::link::socket::{Datagrams, LinkSocket};
+use link_layer::link::{
+    ChannelPool, LinkCtx, LinkEndpoint, QuicCarrier, run_link, serve_inbound_streams,
+};
+use link_layer::routing::{Capabilities, LinkRegistry, LiveLocalHost, LiveRoute, local_host};
+use link_layer::transport::BoxedGrpcIo;
+use link_layer::trust::SharedTrustStore;
 pub use relay_server::{CloudLinkServer, JwtCloudLinkAuthenticator, RelayIdentity, RelayServing};
 pub use status::{Cloud, Relay, RelayCarrier};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
@@ -44,28 +59,13 @@ use tokio::task::JoinHandle;
 
 use self::cloud::{CloudLink, CloudTransport, establish_cloud_link};
 use self::status::RuntimeStatus;
-use crate::auth::CredentialProvider;
 use crate::connection::ConnectionManager;
 use crate::daemon::stop_step;
-use crate::discovery::{Advertisement, Discovery, FoundHosts, local_pairing_addrs};
-use crate::dispatcher::TunnelDispatcher;
 use crate::driver::CoreLinks;
-use crate::identity::{DeviceIdentity, IdentityError};
-use crate::link::framed::{FramedKind, StreamEndpoint};
-use crate::link::paths::PathDriver;
-use crate::link::quic::DEVICE_SERVER_NAME;
-use crate::link::resumption::{HOST_TICKETS, SessionTickets, TICKETS_DIR};
-use crate::link::socket::{Datagrams, LinkSocket};
-use crate::link::{
-    ChannelPool, LinkCtx, LinkEndpoint, QuicCarrier, run_link, serve_inbound_streams,
-};
-use crate::routing::{Capabilities, LinkRegistry, LiveLocalHost, LiveRoute, local_host};
 use crate::runtime::ProfileRuntime;
 use crate::services::{
     ConnectorParts, LocalPairingIdentity, PairingService, ReachabilityLinkConnector,
 };
-use crate::transport::BoxedGrpcIo;
-use crate::trust::SharedTrustStore;
 use crate::{Clock, HostId};
 
 /// How long a peer has to finish its TLS handshake inside a stream.
@@ -125,7 +125,7 @@ pub struct EdgeOptions {
     /// unset, the system's are read.
     pub interfaces: Option<Vec<std::net::IpAddr>>,
     /// How this host's links notice a silent peer.
-    pub liveness: crate::identity::LinkLiveness,
+    pub liveness: link_layer::identity::LinkLiveness,
     /// The OAuth client a sign-in ticket a paired host hands this device is
     /// redeemed under: the daemon's own, or the phone's.
     pub sign_in_client: String,
@@ -139,13 +139,13 @@ pub type DiscoveryFactory = Arc<dyn Fn() -> Result<Arc<dyn Discovery>, String> +
 /// swap in a scripted stand-in with `AMUX_TEST_DISCOVERY_MODE`.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub fn mdns_discovery() -> DiscoveryFactory {
-    let shared = crate::discovery::MdnsShared::default();
+    let shared = link_layer::discovery::MdnsShared::default();
     Arc::new(move || {
         #[cfg(debug_assertions)]
         match std::env::var("AMUX_TEST_DISCOVERY_MODE").as_deref() {
             Ok("scripted" | "disabled") => {
                 return Ok(
-                    Arc::new(crate::discovery::ScriptedDiscovery::new()) as Arc<dyn Discovery>
+                    Arc::new(link_layer::discovery::ScriptedDiscovery::new()) as Arc<dyn Discovery>
                 );
             }
             Ok("mdns") | Err(std::env::VarError::NotPresent) => {}
@@ -182,7 +182,7 @@ impl Default for EdgeOptions {
         Self {
             host_name: "amux".to_owned(),
             // What this platform hosts; a phone says it runs none.
-            kinds: crate::routing::local_kinds(),
+            kinds: link_layer::routing::local_kinds(),
             lan: None,
             discovery: None,
             discovery_scope: String::new(),
@@ -192,7 +192,7 @@ impl Default for EdgeOptions {
             cloud: CloudOptions::default(),
             interfaces: None,
             liveness: Default::default(),
-            sign_in_client: crate::auth::oauth::CLI_CLIENT_ID.to_owned(),
+            sign_in_client: link_layer::auth::oauth::CLI_CLIENT_ID.to_owned(),
         }
     }
 }
@@ -236,7 +236,7 @@ fn own_listed(lan: Option<SocketAddr>, interfaces: Option<&[std::net::IpAddr]>) 
     };
     // A socket bound to IPv4 alone answers on no IPv6 address.
     let ips = ips.into_iter().filter(|ip| lan.is_ipv6() || ip.is_ipv4());
-    crate::routing::listed_addrs(ips, lan.port())
+    link_layer::routing::listed_addrs(ips, lan.port())
 }
 
 /// Overrides for the cloud link, for tests that stand in for the cloud.
@@ -299,8 +299,8 @@ pub struct Edge {
     local_host: LiveLocalHost,
     channels: Arc<ChannelPool>,
     connections: Arc<ConnectionManager>,
-    incoming_streams_tx: mpsc::Sender<crate::link::InboundStream>,
-    pair_mode: Arc<crate::driver::pairing::PairWindow>,
+    incoming_streams_tx: mpsc::Sender<link_layer::link::InboundStream>,
+    pair_mode: Arc<link_layer::pairing::PairWindow>,
     reachability: ReachabilityLinkConnector,
     discovery: Arc<dyn Discovery>,
     /// What this host advertises on the local network, when it does: said
@@ -355,7 +355,8 @@ impl Edge {
         // An embedder's name (a phone's, the system's) is made a host name
         // here rather than refused, so a host always starts.
         let host_name = wire::HostName::lossy(&options.host_name).into_string();
-        let mut identity = crate::identity::load_or_create_device_identity_in(dir, live.profile())?;
+        let mut identity =
+            link_layer::identity::load_or_create_device_identity_in(dir, live.profile())?;
         identity.liveness = options.liveness;
         // The core holds the trust store; the edge reads it as the core
         // publishes it.
@@ -371,20 +372,24 @@ impl Edge {
         let local_host = LiveLocalHost::new(local_host(
             identity.host_id,
             &host_name,
+            crate::version(),
             Capabilities { cloud_relay: false },
             signed_in,
         ));
+        let core = CoreLinks::new(runtime.clone());
         let links = Arc::new(LinkRegistry::for_core(
             local_host.id(),
-            CoreLinks::new(runtime.clone()),
+            Arc::new(core.clone()),
         ));
         // The daemon forwards between its own links with a relay core of
         // its own, whose dumps go where the profile's do.
-        links
-            .relaying()
-            .report_to(live.reports.clone(), live.analytics().clone());
+        links.relaying().report_to(crate::window::relay_reports(
+            live.reports.clone(),
+            live.analytics().clone(),
+        ));
         let channels = Arc::new(ChannelPool::new(links));
-        let connections = ConnectionManager::new(channels.clone(), analytics.clone());
+        let connections =
+            ConnectionManager::new(channels.clone(), analytics.clone(), Some(core.clone()));
         let (incoming_streams_tx, incoming_streams_rx) = mpsc::channel(64);
         let (trusted_tx, trusted_rx) = mpsc::channel(64);
         let (pairing_tx, pairing_rx) = mpsc::channel(64);
@@ -480,9 +485,7 @@ impl Edge {
         );
         channels.link_registry().drive_paths(&paths);
         tasks.push(driving);
-        if let Some(core) = channels.link_registry().core().cloned() {
-            tasks.push(seed_addresses(core, &paths));
-        }
+        tasks.push(seed_addresses(core.clone(), &paths));
 
         let platform = options
             .discovery
@@ -496,7 +499,7 @@ impl Edge {
         // dialled as one this edge found itself would be.
         let handed = platform.is_none();
         let discovery: Arc<dyn Discovery> =
-            platform.unwrap_or_else(|| Arc::new(crate::discovery::ScriptedDiscovery::new()));
+            platform.unwrap_or_else(|| Arc::new(link_layer::discovery::ScriptedDiscovery::new()));
         let found = Arc::new(FoundHosts::default());
         let first_flights = Arc::new(first_flight::FirstFlights::default());
         let reachability = ReachabilityLinkConnector::new(ConnectorParts {
@@ -677,7 +680,7 @@ impl Edge {
     /// What a QR invitation names to dial: the LAN listener's port and, for
     /// a listener on every interface, at most one home and one Tailscale
     /// address of the machine's (see
-    /// [`crate::pairing::qr::invitation_addrs`]). A listener bound to one
+    /// [`link_layer::pairing::qr::invitation_addrs`]). A listener bound to one
     /// IPv4 address answers there alone, so that address is named whatever
     /// it is: a test network's hosts and a driven phone listen on loopback,
     /// and two of them pair by the link. Port 0 without a listener.
@@ -686,9 +689,9 @@ impl Edge {
             return (0, Vec::new());
         };
         let addrs = match lan.ip() {
-            ip if ip.is_unspecified() => crate::pairing::qr::invitation_addrs(
+            ip if ip.is_unspecified() => link_layer::pairing::qr::invitation_addrs(
                 &local_pairing_addrs(lan.port()),
-                crate::discovery::default_route_ipv4(),
+                link_layer::discovery::default_route_ipv4(),
             ),
             std::net::IpAddr::V4(ip) => vec![ip],
             std::net::IpAddr::V6(_) => Vec::new(),
@@ -767,8 +770,11 @@ impl Edge {
 
     /// Clients of a trusted host's agent and session services, over whichever route
     /// reaches it: a direct link, or the relay.
-    pub async fn peer(&self, host: HostId) -> Result<crate::PeerClient, crate::link::ChannelError> {
-        Ok(crate::link::peer_client(self.channel(host).await?))
+    pub async fn peer(
+        &self,
+        host: HostId,
+    ) -> Result<crate::PeerClient, link_layer::link::ChannelError> {
+        Ok(link_layer::link::peer_client(self.channel(host).await?))
     }
 
     /// The answers the first flights brought, for the calls the core makes
@@ -788,7 +794,7 @@ impl Edge {
     pub async fn channel(
         &self,
         host: HostId,
-    ) -> Result<tonic::transport::Channel, crate::link::ChannelError> {
+    ) -> Result<tonic::transport::Channel, link_layer::link::ChannelError> {
         self.connections.channel_to(host).await
     }
 
@@ -798,9 +804,9 @@ impl Edge {
     pub async fn session_peer(
         &self,
         host: HostId,
-    ) -> Result<crate::PeerClient, crate::link::ChannelError> {
+    ) -> Result<crate::PeerClient, link_layer::link::ChannelError> {
         let channel = self.connections.session_channel_to(host).await?;
-        Ok(crate::link::peer_client(channel))
+        Ok(link_layer::link::peer_client(channel))
     }
 
     /// Why the last dial to a host failed, until a route to it comes up.
@@ -980,10 +986,12 @@ impl Edge {
     /// A bearer for the account service, for a client that calls it on the
     /// account's behalf. The refresh token stays here: it may be single use,
     /// so only this process ever spends it.
-    pub async fn access_token(&self) -> Result<crate::auth::AccessToken, crate::auth::AuthError> {
+    pub async fn access_token(
+        &self,
+    ) -> Result<link_layer::auth::AccessToken, link_layer::auth::AuthError> {
         match self.credentials() {
             Some(credentials) => credentials.access_token().await,
-            None => Err(crate::auth::AuthError::Unauthenticated),
+            None => Err(link_layer::auth::AuthError::Unauthenticated),
         }
     }
 
@@ -1137,7 +1145,7 @@ impl Edge {
         tokio::spawn(async move {
             match QuicCarrier::connect_over_stream(connecting, client, DEVICE_SERVER_NAME).await {
                 Ok(carrier) => {
-                    let _ = crate::link::run::spawn_connector(connect_ctx, Arc::new(carrier));
+                    let _ = link_layer::link::run::spawn_connector(connect_ctx, Arc::new(carrier));
                 }
                 Err(error) => tracing::warn!(%error, "an in-process link failed its handshake"),
             }
@@ -1155,7 +1163,7 @@ impl Edge {
         &self,
         addr: SocketAddr,
     ) -> Result<tonic::transport::Channel, String> {
-        crate::transport::pairing_quic_channel(&self.quic_endpoint, addr)
+        link_layer::transport::pairing_quic_channel(&self.quic_endpoint, addr)
             .await
             .map(|dial| dial.channel)
             .map_err(|error| error.to_string())

@@ -21,5 +21,4 @@ amux_rust_library(
     version = "0.2.0",
     deps = DEPS,
     features = FEATURES,
-    product = "app",
 )

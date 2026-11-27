@@ -8,15 +8,15 @@
 /// Each file with the lines it must hold, exactly.
 const PINNED: &[(&str, &[&str])] = &[
     (
-        "crates/node/src/identity.rs",
+        "crates/link-layer/src/identity.rs",
         &[r#"pub const QUIC_ALPN: &[u8] = b"amux/1";"#],
     ),
     (
-        "crates/node/src/dispatcher.rs",
-        &[r#"pub(crate) const NO_PAIRING_WINDOW: &[u8] = b"no pairing window is open";"#],
+        "crates/link-layer/src/dispatcher.rs",
+        &[r#"pub const NO_PAIRING_WINDOW: &[u8] = b"no pairing window is open";"#],
     ),
     (
-        "crates/node/src/discovery/mod.rs",
+        "crates/link-layer/src/discovery/mod.rs",
         &[r#"pub const SERVICE_TYPE: &str = "_amux._udp.local.";"#],
     ),
     (

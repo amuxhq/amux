@@ -11,8 +11,8 @@ use app_runtime::values::{
 };
 use app_runtime::{AppRuntime, Chat, Wake};
 use client::SystemClock;
+use net_harness::{AgentDecl, FakeKind, Net, Topology};
 use provider_fakes::script::{Ask, Question, Step, Tool, ToolClass};
-use testnet::{AgentDecl, FakeKind, Net, Topology};
 use tokio::sync::mpsc;
 use ui_state::{AgentKey, InputState, PhaseView, Refusal};
 use ui_view::{
@@ -985,17 +985,17 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
     let script = provider_fakes::script::Script {
         steps: vec![text("hello from the fake agent"), Step::TurnEnd],
         acp: provider_fakes::script::AcpAgent {
-            name: testnet::FAKE_ACP_AGENT.into(),
+            name: net_harness::FAKE_ACP_AGENT.into(),
             resume: true,
             image: false,
             ..Default::default()
         },
         ..Default::default()
     };
-    let net = Net::start(Topology::new().host_decl(testnet::HostDecl {
+    let net = Net::start(Topology::new().host_decl(net_harness::HostDecl {
         name: "desk".into(),
         script: Some(script),
-        ..testnet::HostDecl::default()
+        ..net_harness::HostDecl::default()
     }))
     .await
     .unwrap();
@@ -1008,7 +1008,7 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
                 .into_iter()
                 .filter(|host| host.host_id == desk)
                 .flat_map(|host| host.providers)
-                .find(|offer| offer.provider == testnet::FAKE_ACP_AGENT);
+                .find(|offer| offer.provider == net_harness::FAKE_ACP_AGENT);
             if let Some(listed) = listed {
                 return listed;
             }
@@ -1028,12 +1028,12 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
         .flat_map(|host| host.providers)
         .map(|offer| offer.provider)
         .collect();
-    assert_eq!(ids, ["claude", "codex", testnet::FAKE_ACP_AGENT]);
+    assert_eq!(ids, ["claude", "codex", net_harness::FAKE_ACP_AGENT]);
 
     let created = runtime
         .create_agent(&NewAgent {
             host_id: desk.clone(),
-            provider: testnet::FAKE_ACP_AGENT.into(),
+            provider: net_harness::FAKE_ACP_AGENT.into(),
             cwd: net.host("desk").unwrap().work.display().to_string(),
             name: "helper".into(),
             model: None,
@@ -1063,7 +1063,7 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
     })
     .await;
     let frame = chat.frame();
-    assert_eq!(frame.provider.provider, testnet::FAKE_ACP_AGENT);
+    assert_eq!(frame.provider.provider, net_harness::FAKE_ACP_AGENT);
     assert_eq!(frame.provider.name, "Fake ACP Agent");
     assert!(frame.capabilities.resumable, "{:?}", frame.capabilities);
     assert!(!frame.capabilities.attachable, "{:?}", frame.capabilities);

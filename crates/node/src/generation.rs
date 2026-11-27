@@ -99,5 +99,5 @@ impl Generation {
 
 /// This boot of the machine: changes at every reboot and at nothing else.
 pub fn boot_id() -> io::Result<String> {
-    crate::platform::boot_id()
+    link_layer::platform::boot_id()
 }

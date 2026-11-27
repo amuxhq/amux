@@ -8,8 +8,12 @@ kept in step by hand (build/rust.bzl). This fails when they disagree on:
 - the crate's targets: its library, each [[bin]], [[example]] and [[test]];
 - its dependencies, by name: [dependencies] against the library's (or, for
   a crate without one, its binaries') `deps`, and [dev-dependencies]
-  against what its unit tests add to those. A dependency in any branch of
-  a `select` counts, as a platform-specific or optional one does in Cargo.
+  against what its unit and integration tests add to those between them.
+  Cargo gives every test of a crate all its [dev-dependencies]; here each
+  test binary takes only the ones it uses, so a change to a crate only the
+  integration tests use doesn't rebuild the unit tests. A dependency in
+  any branch of a `select` counts, as a platform-specific or optional one
+  does in Cargo.
 
     parity.py [--metadata cargo-metadata.json] [--buck buck-targets.json]
 
@@ -150,16 +154,22 @@ def main() -> int:
                 if extra := buck_normal - want:
                     failures.append(f"{name}: BUCK's deps have {sorted(extra)}, which [dependencies] lacks")
 
-        unit = crate_rules.get("unit-binary")
-        if unit is not None and main is not None:
-            buck_dev = {c for c in map(crate_of, labels(unit.get("deps", []))) if c} - {
+        tests = [
+            crate_rules[target["name"] + "-binary"]
+            for target in package["targets"]
+            if "test" in target["kind"] and target["name"] + "-binary" in crate_rules
+        ]
+        if "unit-binary" in crate_rules:
+            tests.append(crate_rules["unit-binary"])
+        if tests and main is not None:
+            buck_dev = {c for test in tests for c in map(crate_of, labels(test.get("deps", []))) if c and c != name} - {
                 c for c in map(crate_of, labels(main.get("deps", []))) if c
             }
-            want = cargo_deps("dev") - cargo_deps(None)
+            want = cargo_deps("dev") - cargo_deps(None) - {name}
             if missing := want - buck_dev:
-                failures.append(f"{name}: [dev-dependencies] has {sorted(missing)}, which the unit tests' deps lack")
+                failures.append(f"{name}: [dev-dependencies] has {sorted(missing)}, which none of its tests' deps have")
             if extra := buck_dev - want:
-                failures.append(f"{name}: the unit tests' deps have {sorted(extra)}, which [dev-dependencies] lacks")
+                failures.append(f"{name}: its tests' deps have {sorted(extra)}, which [dev-dependencies] lacks")
 
     if failures:
         print("BUCK and Cargo disagree:")

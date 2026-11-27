@@ -70,7 +70,7 @@ amux_rust_test(
         "CARGO_BIN_EXE_amux": "$(location :amux)",
     },
     link_library = False,
-    include = {"//crates/node:test_signing_key": "crates/node/src/auth/test_signing_key.rs"},
+    include = {"//crates/link-layer:test_signing_key": "crates/link-layer/src/auth/test_signing_key.rs"},
     # install.ps1, which windows_install runs as a person's `irm | iex` does.
     resources = ["//:install-scripts"],
     binaries = True,

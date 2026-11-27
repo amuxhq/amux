@@ -509,7 +509,7 @@ pub(crate) async fn redeem_and_bind(
     let host = edge.host_id().simple().to_string();
     let client = edge.sign_in_client.clone();
     let refresh_token =
-        crate::auth::oauth::redeem_sign_in_ticket(&cloud_url, &client, &ticket, &host)
+        link_layer::auth::oauth::redeem_sign_in_ticket(&cloud_url, &client, &ticket, &host)
             .await
             .map_err(|error| Status::permission_denied(error.to_string()))?;
     registry

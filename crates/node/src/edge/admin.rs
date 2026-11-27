@@ -13,6 +13,9 @@ use daemon_core::pairing::{
 };
 use daemon_core::payload::{CallError, ClientRequest, Response};
 use daemon_core::trust::{TrustChange, TrustChanged, TrustError};
+use link_layer::auth::AccessToken;
+use link_layer::pairing::PAIR_MODE_TTL;
+use link_layer::trust::{Reachability, TrustEntry, TrustStore};
 use tonic::Status;
 use uuid::Uuid;
 use wire::start_pairing_request::Method;
@@ -24,12 +27,9 @@ use wire::{
 use super::Edge;
 use super::account::AccountRecord;
 use crate::HostId;
-use crate::auth::AccessToken;
 use crate::driver::pairing::{self, status as pairing_status};
-use crate::pairing::PAIR_MODE_TTL;
 use crate::runtime::ProfileRuntime;
 use crate::services::LocalPairingIdentity;
-use crate::trust::{Reachability, TrustEntry, TrustStore};
 
 const QR_SECRET_LEN: usize = daemon_core::pairing::QR_SECRET_LEN;
 /// A demo window is a standing shared secret; bound how long any window
@@ -188,13 +188,13 @@ impl Edge {
                     Status::internal(format!("the core opened a {}-byte QR secret", qr.len()))
                 })?;
                 let (port, addrs) = self.invitation_reach();
-                let invitation = crate::pairing::qr::QrPairingPayload {
+                let invitation = link_layer::pairing::qr::QrPairingPayload {
                     host_id: self.host_id(),
                     secret,
                     port,
                     addrs,
                 };
-                crate::pairing::qr::qr_link(&self.pairing_page_cloud(), &invitation)
+                link_layer::pairing::qr::qr_link(&self.pairing_page_cloud(), &invitation)
             }
             None => String::new(),
         };
@@ -398,7 +398,7 @@ impl Edge {
             && let Some(host) = requested_host
         {
             for (forwarder, relay) in plan.forwarders.iter().copied() {
-                let forwarder = crate::routing::host_from_core(forwarder);
+                let forwarder = link_layer::routing::host_from_core(forwarder);
                 let channel = match self
                     .connections
                     .pairing_channel_through(
@@ -409,7 +409,7 @@ impl Edge {
                     .await
                 {
                     Ok(channel) => channel,
-                    Err(crate::link::ChannelError::Refused(
+                    Err(link_layer::link::ChannelError::Refused(
                         wire::ForwardRefusal::PaymentRequired,
                     )) => {
                         unpaid = true;
@@ -454,7 +454,7 @@ impl Edge {
             );
             crate::grpc::status(wire::Error::because(
                 wire::ErrorReason::HostUnreachable,
-                crate::link::ChannelError::NoPairingRoute.to_string(),
+                link_layer::link::ChannelError::NoPairingRoute.to_string(),
             ))
         })?;
         Ok(wire::PendingPair {
@@ -628,18 +628,21 @@ struct PairingDials {
     dials: futures_util::stream::FuturesUnordered<
         futures_util::future::BoxFuture<
             'static,
-            (usize, Result<crate::transport::PairingQuic, DialMiss>),
+            (usize, Result<link_layer::transport::PairingQuic, DialMiss>),
         >,
     >,
     addrs: Vec<(SocketAddr, bool)>,
     /// What each dial came to, until it is handed out: none while it runs.
-    ended: Vec<Option<Result<crate::transport::PairingQuic, DialMiss>>>,
+    ended: Vec<Option<Result<link_layer::transport::PairingQuic, DialMiss>>>,
     handed: Vec<bool>,
     preferred_until: tokio::time::Instant,
 }
 
 impl PairingDials {
-    fn start(endpoint: &crate::link::LinkEndpoint, plan: &daemon_core::reach::PairingDial) -> Self {
+    fn start(
+        endpoint: &link_layer::link::LinkEndpoint,
+        plan: &daemon_core::reach::PairingDial,
+    ) -> Self {
         let deadline = Duration::from_millis(plan.deadline_ms);
         let dials = plan
             .addrs
@@ -650,12 +653,12 @@ impl PairingDials {
                 Box::pin(async move {
                     let dial = match tokio::time::timeout(
                         deadline,
-                        crate::transport::pairing_quic_channel(&endpoint, addr),
+                        link_layer::transport::pairing_quic_channel(&endpoint, addr),
                     )
                     .await
                     {
                         Ok(Ok(dial)) => Ok(dial),
-                        Ok(Err(crate::transport::TransportError::NoPairingWindow)) => {
+                        Ok(Err(link_layer::transport::TransportError::NoPairingWindow)) => {
                             Err(DialMiss::NoPairingWindow)
                         }
                         Ok(Err(error)) => Err(DialMiss::Unreachable(error.to_string())),
@@ -682,7 +685,7 @@ impl PairingDials {
     ) -> Option<(
         SocketAddr,
         bool,
-        Result<crate::transport::PairingQuic, DialMiss>,
+        Result<link_layer::transport::PairingQuic, DialMiss>,
     )> {
         use futures_util::StreamExt as _;
         loop {

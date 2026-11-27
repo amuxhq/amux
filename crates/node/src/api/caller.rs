@@ -17,6 +17,7 @@ use std::convert::Infallible;
 use std::task::{Context, Poll};
 
 use futures_util::future::Either;
+use link_layer::transport::{BoxedGrpcAuth, BoxedGrpcConnectInfo};
 use tonic::body::Body;
 use tonic::codegen::http;
 use tonic::server::NamedService;
@@ -25,7 +26,6 @@ use tower::Service;
 use wire::ErrorCode;
 
 use crate::grpc::{status, wire_error};
-use crate::transport::{BoxedGrpcAuth, BoxedGrpcConnectInfo};
 use crate::{AgentId, HostId};
 
 /// Which client a person is using.

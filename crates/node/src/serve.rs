@@ -5,11 +5,11 @@
 
 use daemon_core::payload::{CallError, PeerRead, Response, Status};
 pub use daemon_core::serve::MAX_PAGE;
+use link_layer::routing::core_host;
 use store::{AgentKey, StoreError};
 use wire::{Agent, ErrorCode, GetItemRequest, Item, ListItemsRequest, ListItemsResponse};
 
 use crate::driver::{Answers, Ask, Delivered};
-use crate::routing::core_host;
 use crate::runtime::{ProfileRuntime, to_wire};
 
 #[derive(Debug, thiserror::Error)]

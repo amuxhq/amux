@@ -45,7 +45,7 @@ amux_rust_library(
     deps = DEPS,
     test_deps = TEST_DEPS,
     test_resources = ["//crates/interpret:fixtures"],
-    binaries = True,
+    binaries = "agent",
 )
 
 amux_rust_binary(
@@ -61,5 +61,5 @@ amux_rust_test(
     version = "0.1.0",
     deps = DEPS + TEST_DEPS,
     resources = ["//crates/interpret:fixtures"],
-    binaries = True,
+    binaries = "agent",
 )

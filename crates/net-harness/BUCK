@@ -1,0 +1,83 @@
+load("//build:rust.bzl", "amux_files", "amux_rust_library", "amux_rust_test")
+
+DEPS = [
+    "//crates/agent-dir:agent-dir",
+    "//crates/client:client",
+    "//crates/daemon-core:daemon-core",
+    "//crates/journal:journal",
+    "//crates/node:node",
+    "//crates/os:os",
+    "//crates/patience:patience",
+    "//crates/provider-fakes:provider-fakes",
+    "//crates/release:release",
+    "//crates/settings:settings",
+    "//crates/store:store",
+    "//crates/wire:wire",
+    "//third-party/rust:bytes",
+    "//third-party/rust:futures-util",
+    "//third-party/rust:http-body-util",
+    "//third-party/rust:hyper",
+    "//third-party/rust:hyper-util",
+    "//third-party/rust:jiff",
+    "//third-party/rust:prost",
+    "//third-party/rust:quinn",
+    "//third-party/rust:rcgen",
+    "//third-party/rust:rustls",
+    "//third-party/rust:serde",
+    "//third-party/rust:serde_json",
+    "//third-party/rust:tempfile",
+    "//third-party/rust:thiserror",
+    "//third-party/rust:tokio",
+    "//third-party/rust:toml",
+    "//third-party/rust:tonic",
+    "//third-party/rust:tower",
+    "//third-party/rust:tracing",
+    "//third-party/rust:tracing-subscriber",
+    "//third-party/rust:uuid",
+    "//third-party/rust:zstd",
+]
+
+# What only the specifications use: the clients they watch a net through.
+TEST_DEPS = [
+    "//crates/analytics:analytics",
+    "//crates/app-runtime:app-runtime",
+    "//crates/interpret:interpret",
+    "//crates/ui-runtime:ui-runtime",
+    "//crates/ui-state:ui-state",
+    "//crates/ui-view:ui-view",
+    "//third-party/rust:base64",
+]
+
+amux_rust_library(
+    version = "0.1.0",
+    # The SSH stand-in beside the sources, which src/ssh.rs compiles in.
+    srcs = glob(["src/**"]) + ["stand-in/ssh"],
+    tool = True,
+    deps = DEPS,
+    test_resources = ["//crates/interpret:fixtures"],
+    binaries = True,
+)
+
+amux_rust_test(
+    name = "integration",
+    version = "0.1.0",
+    deps = DEPS + TEST_DEPS,
+    resources = ["//crates/interpret:fixtures"],
+    binaries = True,
+    # Eight cases at a time (Windows keeps its two). This is the workspace's
+    # longest test target, some 180 link stories that each spend most of
+    # their time waiting on the net, and it builds last, above node and
+    # the harness: at four it ran alone for minutes at the end of every run
+    # after a change to a crate below it.
+    timeouts = {"threads": select({
+        "DEFAULT": 8,
+        "prelude//os:windows": 2,
+    })},
+)
+
+# The integration binary's suites, which the suite catalogue's tests hold
+# to tests/catalog.toml (the root BUCK's script tests).
+amux_files(
+    name = "suites",
+    srcs = glob(["tests/**/*.rs"]) + ["BUCK"],
+)

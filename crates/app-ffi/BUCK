@@ -10,7 +10,7 @@ TEST_DEPS = [
     "//crates/client:client",
     "//crates/node:node",
     "//crates/provider-fakes:provider-fakes",
-    "//crates/testnet:testnet",
+    "//crates/net-harness:net-harness",
     "//crates/ui-code:ui-code",
     "//crates/wire:wire",
     "//third-party/rust:libc",
@@ -27,7 +27,6 @@ amux_rust_library(
     deps = DEPS,
     features = FEATURES,
     test_deps = TEST_DEPS,
-    product = "app",
     # Cargo builds only a staticlib; Buck has it as the library's
     # [static_pic] subtarget, which the phone's build takes.
     # The unit tests read the C header, which Cargo's build.rs writes into

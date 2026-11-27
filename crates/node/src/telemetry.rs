@@ -325,12 +325,12 @@ impl ProfileRuntime {
     }
 }
 
-pub(crate) fn route(via: crate::routing::LiveRoute) -> Option<Route> {
+pub(crate) fn route(via: link_layer::routing::LiveRoute) -> Option<Route> {
     match via {
-        crate::routing::LiveRoute::Direct => Some(Route::Direct),
-        crate::routing::LiveRoute::Relay => Some(Route::Relay),
-        crate::routing::LiveRoute::Ssh => Some(Route::Ssh),
-        crate::routing::LiveRoute::Offline => None,
+        link_layer::routing::LiveRoute::Direct => Some(Route::Direct),
+        link_layer::routing::LiveRoute::Relay => Some(Route::Relay),
+        link_layer::routing::LiveRoute::Ssh => Some(Route::Ssh),
+        link_layer::routing::LiveRoute::Offline => None,
     }
 }
 

@@ -44,8 +44,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 
-pub use daemon_core::payload::{ForwardRefusal, Source};
-pub use daemon_core::{Check, DumpReason, LinkId, StepBudget, Violation};
+pub use core_ring::{Check, DumpReason, LinkId, Source, StepBudget, Violation};
+pub use wire::ForwardRefusal;
 
 /// How long the link stays on a path that keeps working before it may move
 /// to a better one, so two working paths never trade the link back and
@@ -295,7 +295,7 @@ impl Paths {
     /// One input in, outputs appended. Ends by checking the invariants; a
     /// violation appends [`Output::Dump`], as does a step over its budget.
     pub fn step(&mut self, input: Input, out: &mut Vec<Output>) {
-        let started = daemon_core::StepStart::now();
+        let started = core_ring::StepStart::now();
         self.switched = None;
         match input {
             Input::Candidate { addr, source } => self.candidate(addr, source, out),
@@ -349,7 +349,7 @@ impl Paths {
         self.arm(out);
         let checked = self.check_step_invariants();
         out.extend(
-            daemon_core::finish_step(started, self.budget, 0, None, checked)
+            core_ring::finish_step(started, self.budget, 0, None, checked)
                 .map(|reason| Output::Dump { reason }),
         );
     }

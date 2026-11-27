@@ -66,7 +66,7 @@ PROFILES = Path.home() / "Library/Developer/Xcode/UserData/Provisioning Profiles
 # signature names this Mac's certificate and an installed profile, which are
 # not inputs a build can declare (build/apple/sign.py).
 TARGET = "//apps/apple:Amux"
-PLATFORM = "//build/platforms:ios-app-shipping-release"
+PLATFORM = "//build/platforms:ios-shipping-release"
 SIGN = Path("build/apple/sign.py")
 SCOPE_AUDIT = Path("apps/apple/Tools/ios-scope-audit.py")
 # The certificate type an App Store build is signed with. A full identity name

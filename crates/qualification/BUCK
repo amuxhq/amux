@@ -6,7 +6,7 @@ DEPS = [
     "//crates/provider-fakes:provider-fakes",
     "//crates/pty-host:pty-host",
     "//crates/redaction:redaction",
-    "//crates/testnet:testnet",
+    "//crates/net-harness:net-harness",
     "//crates/wire:wire",
     "//third-party/rust:anyhow",
     "//third-party/rust:futures-util",

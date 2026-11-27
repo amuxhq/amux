@@ -10,19 +10,8 @@ use ratatui::style::Style;
 use ratatui::text::Line;
 use unicode_segmentation::UnicodeSegmentation as _;
 
+pub use crate::text::Join;
 use crate::text::str_width;
-
-/// How a drawn line continues the one before it when copied.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Join {
-    /// A line of its own.
-    #[default]
-    New,
-    /// The same paragraph, wrapped where a space was.
-    Space,
-    /// The same word or code line, cut at the edge.
-    Tight,
-}
 
 /// The columns of a drawn line that hold its words, and how it continues
 /// the line before. Margins, rails and a message's time fall outside them.

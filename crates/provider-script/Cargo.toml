@@ -1,0 +1,16 @@
+[package]
+name = "provider-script"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "The authored script a fake provider plays, as types: what the model says, calls, asks and when it stops"
+publish = false
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

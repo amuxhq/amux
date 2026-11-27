@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use net_harness::door::Control;
 use serde_json::{Value, json};
 
 use super::common::*;
@@ -20,7 +21,6 @@ use super::{
 };
 use crate::ctl::phone::copy_dir;
 use crate::ctl::session::pin_in;
-use crate::door::Control;
 
 type Tell = fn(&mut TerminalJourney) -> Proved;
 

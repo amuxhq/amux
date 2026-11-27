@@ -47,6 +47,7 @@ use daemon_core::{
     Output, Recorded, Retain, Retained, Settings, ShellWork, StartOptions, TimerId,
 };
 pub(crate) use feed::{Feed, WeakFeed};
+use link_layer::routing::host_from_core;
 pub(crate) use links::{CoreLinks, Wanted};
 pub use stepped::Cores;
 use store::Sqlite;
@@ -56,7 +57,6 @@ use tokio::task::AbortHandle;
 use wire::{GetItemRequest, ListItemsRequest};
 
 use crate::install::{CORE_RING, STORE, write_durably};
-use crate::routing::host_from_core;
 use crate::runtime::ProfileRuntime;
 
 /// How the reason of a dump the core asked for begins.
@@ -181,9 +181,9 @@ pub(crate) struct Driver {
     /// The core as held for stepping, once started.
     slot: std::sync::OnceLock<Arc<stepped::Slot>>,
     /// The trust store as the core last published it.
-    trust: crate::trust::SharedTrustStore,
+    trust: link_layer::trust::SharedTrustStore,
     /// The pairing window as the core last said.
-    window: Arc<pairing::PairWindow>,
+    window: Arc<link_layer::pairing::PairWindow>,
     /// The pairing streams the driver carries for the core.
     pairings: Arc<pairing::Carriers>,
     /// Ends once the core is gone, its store and ring closed.
@@ -217,7 +217,7 @@ impl Driver {
         let calls = Arc::new(CallTable::default());
         let reports = Arc::new(Mutex::new(VecDeque::new()));
         let outgoing = Outgoing::default();
-        let window = Arc::new(pairing::PairWindow::default());
+        let window = Arc::new(link_layer::pairing::PairWindow::default());
         let pairings = Arc::new(pairing::Carriers::default());
         let daemon = Daemon::new(store, options);
         let trust = Arc::new(std::sync::RwLock::new(daemon.trust().clone()));
@@ -575,8 +575,8 @@ pub(crate) struct CoreThread {
     /// The jobs under way that a restart waits for, published as the
     /// runtime's `busy` once each turn is done.
     holding: std::collections::BTreeSet<JobId>,
-    trust: crate::trust::SharedTrustStore,
-    window: Arc<pairing::PairWindow>,
+    trust: link_layer::trust::SharedTrustStore,
+    window: Arc<link_layer::pairing::PairWindow>,
     pairings: Arc<pairing::Carriers>,
     /// Dropped after every other field, so whoever waits on it finds the
     /// store and the ring closed.
@@ -1154,7 +1154,7 @@ impl CoreThread {
                 // count reads the same across kinds of check.
                 let now = runtime.clock_now().max(0) as u64;
                 let check = reason.check().map_or("", |check| check.id).to_owned();
-                let core = crate::reports::Core::Daemon;
+                let core = analytics::CheckCore::Daemon;
                 if let Some(held_back) = self.counted.admit(DumpKind::check(&reason), now) {
                     runtime.check_failed(core, &check, held_back);
                 }
@@ -1163,7 +1163,7 @@ impl CoreThread {
                 };
                 runtime.dump_unasked(
                     admitted.reason,
-                    crate::reports::check_id(core, &check),
+                    analytics::check_id(core, &check),
                     "the daemon core",
                 );
             }

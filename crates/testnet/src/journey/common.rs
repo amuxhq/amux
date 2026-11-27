@@ -6,10 +6,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use net_harness::door::Control;
 use serde_json::{Value, json};
 
 use super::{items, prompts, quoted};
-use crate::door::Control;
 
 pub(crate) fn ids(agents: &[Value]) -> BTreeSet<String> {
     agents.iter().map(|agent| text(&agent["id"])).collect()

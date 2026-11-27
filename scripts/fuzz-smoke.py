@@ -43,8 +43,8 @@ PROVIDER_LINES = {
     "redact_text": [*CLAUDE_CAPTURES, *CODEX_CAPTURES],
 }
 WHOLE_FILES = {
-    "journal_frame": ("crates/node/tests/fixtures", "journal"),
-    "journal_reader": ("crates/node/tests/fixtures", "journal"),
+    "journal_frame": ("crates/link-layer/tests/fixtures", "journal"),
+    "journal_reader": ("crates/link-layer/tests/fixtures", "journal"),
 }
 TARGETS = [*PROVIDER_LINES, *WHOLE_FILES]
 SEEDS_PER_TARGET = 500

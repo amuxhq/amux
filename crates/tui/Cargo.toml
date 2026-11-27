@@ -61,7 +61,7 @@ interpret = { workspace = true }
 node = { workspace = true }
 prost = { workspace = true }
 provider-fakes = { workspace = true }
-testnet = { workspace = true }
+net-harness = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tonic = { workspace = true }
 tower = { workspace = true }

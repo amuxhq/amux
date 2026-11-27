@@ -16,7 +16,7 @@ TEST_DEPS = [
     "//crates/installer:installer",
     "//crates/provider-fakes:provider-fakes",
     "//crates/replay-support:replay-support",
-    "//crates/testnet:testnet",
+    "//crates/net-harness:net-harness",
     "//third-party/rust:serde_json",
     "//third-party/rust:tonic",
     "//third-party/rust:tower",

@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use analytics::{CheckCore, Token as _};
 use prost::Message;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -54,32 +55,6 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 const RETRIES: u32 = 2;
 const BACKOFF: Duration = Duration::from_secs(5);
 
-/// Which part of amux a check belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Core {
-    Daemon,
-    Agent,
-    Relay,
-    Path,
-    Transcript,
-}
-
-impl Core {
-    fn analytics(self) -> analytics::CheckCore {
-        match self {
-            Core::Daemon => analytics::CheckCore::Daemon,
-            Core::Agent => analytics::CheckCore::Agent,
-            Core::Relay => analytics::CheckCore::Relay,
-            Core::Path => analytics::CheckCore::Path,
-            Core::Transcript => analytics::CheckCore::Transcript,
-        }
-    }
-
-    fn name(self) -> &'static str {
-        analytics::Token::as_str(self.analytics())
-    }
-}
-
 /// Whether the installation sends its automatic dumps, asked before each
 /// one so turning it off stops a running daemon at once.
 #[derive(Clone, Default)]
@@ -99,42 +74,6 @@ impl AutoReports {
     fn on(&self) -> bool {
         self.0.as_ref().is_some_and(|gate| gate())
     }
-}
-
-/// The id a check is reported by: its own, or `<core>.over_budget` for a
-/// step over its budget, which `check` names by being empty.
-pub(crate) fn check_id(core: Core, check: &str) -> String {
-    if check.is_empty() {
-        format!("{}.over_budget", core.name())
-    } else {
-        check.to_owned()
-    }
-}
-
-/// Records the usage event for a check that broke and that the dump limit
-/// let through. `check` is empty for a step over its budget.
-pub(crate) fn check_failed(
-    analytics: &analytics::Analytics,
-    core: Core,
-    check: &str,
-    held_back: u64,
-) {
-    let cause = if check.is_empty() {
-        analytics::CheckCause::OverBudget
-    } else {
-        analytics::CheckCause::Invariant
-    };
-    let id = check_id(core, check);
-    let Some(check) = analytics::CheckId::new(&id) else {
-        tracing::warn!(check = %id, "a check's id is not a token; not recorded");
-        return;
-    };
-    analytics.record(analytics::Event::CheckFailed {
-        core: core.analytics(),
-        check,
-        cause,
-        held_back: u32::try_from(held_back).unwrap_or(u32::MAX),
-    });
 }
 
 /// Why a report was not sent.
@@ -182,8 +121,8 @@ impl ReportError {
 
 impl ProfileRuntime {
     /// Records `check_failed` on this profile.
-    pub(crate) fn check_failed(&self, core: Core, check: &str, held_back: u64) {
-        check_failed(self.analytics(), core, check, held_back);
+    pub(crate) fn check_failed(&self, core: CheckCore, check: &str, held_back: u64) {
+        self.analytics().check_failed(core, check, held_back);
     }
 
     /// Sends an automatic dump a check asked for, off the caller, when the
@@ -197,7 +136,7 @@ impl ProfileRuntime {
             "kind": "automatic",
             "build": crate::version(),
             "created_at_ms": self.clock_now(),
-            "core": core_of_check(&request.check).name(),
+            "core": core_of_check(&request.check).as_str(),
             "check": request.check,
             "reason": redaction::redact_for_this_machine(&request.reason),
             "parts": {
@@ -418,13 +357,13 @@ impl ProfileRuntime {
 }
 
 /// Which core a check belongs to, by the core its id names first.
-pub(crate) fn core_of_check(check: &str) -> Core {
+pub(crate) fn core_of_check(check: &str) -> CheckCore {
     match check.split('.').next() {
-        Some("agent") => Core::Agent,
-        Some("transcript") => Core::Transcript,
-        Some("relay") => Core::Relay,
-        Some("path") => Core::Path,
-        _ => Core::Daemon,
+        Some("agent") => CheckCore::Agent,
+        Some("transcript") => CheckCore::Transcript,
+        Some("relay") => CheckCore::Relay,
+        Some("path") => CheckCore::Path,
+        _ => CheckCore::Daemon,
     }
 }
 
@@ -534,23 +473,5 @@ mod tests {
         let receipt = receipt(r#"{"id":"r1","received_at":"2026-10-27T10:00:00Z"}"#);
         assert_eq!(receipt.id, "r1");
         assert_eq!(receipt.received_at_ms, 1_793_095_200_000);
-    }
-
-    #[test]
-    fn an_over_budget_step_is_named_by_its_core() {
-        let recording = analytics::Recording::new();
-        let analytics = analytics::Analytics::new(Uuid::nil(), recording.clone());
-        check_failed(&analytics, Core::Path, "", 4);
-        check_failed(&analytics, Core::Daemon, "daemon.generation_fell", 0);
-        check_failed(&analytics, Core::Agent, "Not An Id", 0);
-        let ids: Vec<_> = recording
-            .named("check_failed")
-            .into_iter()
-            .map(|event| event.properties()["check"].clone())
-            .collect();
-        assert_eq!(
-            ids,
-            [json!("path.over_budget"), json!("daemon.generation_fell")]
-        );
     }
 }

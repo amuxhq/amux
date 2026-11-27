@@ -448,21 +448,21 @@ fn a_daemons_log_names_no_other_host() {
         .build()
         .unwrap();
     runtime.block_on(async {
-        let mut net = testnet::Net::start_with(
-            testnet::Topology::new(),
-            testnet::NetOptions {
-                clock: testnet::ClockMode::Wall,
-                ..testnet::NetOptions::default()
+        let mut net = net_harness::Net::start_with(
+            net_harness::Topology::new(),
+            net_harness::NetOptions {
+                clock: net_harness::ClockMode::Wall,
+                ..net_harness::NetOptions::default()
             },
         )
         .await
         .unwrap();
         for name in [format!("box-{BOX}"), format!("desk-{DESK}")] {
-            net.add_host(testnet::HostDecl {
+            net.add_host(net_harness::HostDecl {
                 name,
                 lan: true,
                 process: true,
-                ..testnet::HostDecl::default()
+                ..net_harness::HostDecl::default()
             })
             .await
             .unwrap();

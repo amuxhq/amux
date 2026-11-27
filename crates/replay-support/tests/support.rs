@@ -9,10 +9,10 @@ use std::path::Path;
 
 use daemon_core::payload::ClientRequest;
 use daemon_core::{CallId, Daemon, Input, Recorded, StartOptions};
+use net_harness::{AgentDecl, Net, Topology};
 use prost::Message as _;
 use provider_fakes::script::Step;
 use store::{AgentKey, AgentRow, Sqlite};
-use testnet::{AgentDecl, Net, Topology};
 use ui_state::{Connection, Msg, SessionState};
 use wire::dump::{ClientSessionEvents, ClientTraced, client_traced};
 use wire::{SessionEvent, session_event};
@@ -176,7 +176,7 @@ pub fn with_git() -> (Dumped, Vec<String>) {
         net.send("worker", "second question").await.unwrap();
         net.turn_ended("worker", 2).await.unwrap();
         let runtime = net.runtime("desk").unwrap();
-        testnet::until("the row's git facts", || async {
+        net_harness::until("the row's git facts", || async {
             let on_branch = runtime
                 .read_store(|store| {
                     store.agents().unwrap().iter().any(|row| {

@@ -24,7 +24,7 @@ DEPS = [
 ]
 
 TEST_DEPS = [
-    "//crates/testnet:testnet",
+    "//crates/net-harness:net-harness",
     "//third-party/rust:postcard",
     "//third-party/rust:tokio",
     "//third-party/rust:uuid",

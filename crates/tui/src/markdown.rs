@@ -19,8 +19,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use ui_view::{InlineRun, Markdown, ProseBlock, ProseItem, TableAlign};
 
-use crate::chat::selection::Join;
-use crate::text::{clip_to_width, str_width};
+use crate::text::{Join, clip_to_width, str_width};
 use crate::theme::Theme;
 
 /// One drawn line: its spans, and the links on it by column.

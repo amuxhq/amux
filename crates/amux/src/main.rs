@@ -75,7 +75,7 @@ enum Command {
         agent: String,
         /// Open it in this interface instead of the configured one.
         #[arg(long = "in", value_name = "INTERFACE")]
-        interface: Option<settings::ChatInSetting>,
+        interface: Option<verbs::Interface>,
     },
     /// List the agents, children beneath their parent.
     Ls,
@@ -100,7 +100,7 @@ enum Command {
         worktree: bool,
         /// Chat with it in this interface instead of the configured one.
         #[arg(long = "in", value_name = "INTERFACE")]
-        interface: Option<settings::ChatInSetting>,
+        interface: Option<verbs::Interface>,
         /// Its model; the device's default otherwise.
         #[arg(long)]
         model: Option<String>,
@@ -514,7 +514,7 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                 }
             }
             Command::Attach { agent, interface } => {
-                ui::attach(&config, profile, &agent, interface).await
+                ui::attach(&config, profile, &agent, interface.map(Into::into)).await
             }
             Command::Pair {
                 target,
@@ -616,7 +616,7 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                             &selected.id,
                             verbs::Create {
                                 agent,
-                                interface,
+                                interface: interface.map(Into::into),
                                 name,
                                 cwd,
                                 worktree,

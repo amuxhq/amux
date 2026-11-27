@@ -15,7 +15,7 @@ DEPS = [
 TEST_DEPS = [
     "//crates/patience:patience",
     "//crates/provider-fakes:provider-fakes",
-    "//crates/testnet:testnet",
+    "//crates/net-harness:net-harness",
     "//third-party/rust:tempfile",
     "//third-party/rust:tokio",
 ]

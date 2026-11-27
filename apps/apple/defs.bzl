@@ -12,30 +12,30 @@ load("//apps/apple:version.bzl", "BUILD_NUMBER", "MARKETING_VERSION")
 load("//build:apple.bzl", "apple_binary", "apple_bundle", "apple_xctest", "swift_library")
 
 # The configurations the apps are built in (build/platforms/BUCK).
-SIMULATOR = "root//build/platforms:ios-sim-app-shipping-phone-dev"
-MAC = "root//build/platforms:macos-app-shipping-phone-dev"
+SIMULATOR = "root//build/platforms:ios-sim-shipping-phone-dev"
+MAC = "root//build/platforms:macos-shipping-phone-dev"
 
 def bridge(what):
     """`what`, a target of the Rust bridge, configured as the app it is
     linked into needs it: for that app's platform, in the bridge's mode."""
     return select({
         "prelude//os:macos": select({
-            "DEFAULT": (what, "//build/platforms:macos-app-shipping-phone-dev"),
-            "root//build/constraints:release": (what, "//build/platforms:macos-app-shipping-release"),
-            # CI's Mac app job (--target-platforms macos-app-shipping-dev):
+            "DEFAULT": (what, "//build/platforms:macos-shipping-phone-dev"),
+            "root//build/constraints:release": (what, "//build/platforms:macos-shipping-release"),
+            # CI's Mac app job (--target-platforms macos-shipping-dev):
             # the bridge unoptimised, so its Rust is one graph with the
             # development workspace the app's tests start.
-            "root//build/constraints:dev": (what, "//build/platforms:macos-app-shipping-dev"),
+            "root//build/constraints:dev": (what, "//build/platforms:macos-shipping-dev"),
         }),
         "prelude//os:iphoneos": select({
             "DEFAULT": select({
-                "DEFAULT": (what, "//build/platforms:ios-app-shipping-phone-dev"),
-                "root//build/constraints:release": (what, "//build/platforms:ios-app-shipping-release"),
+                "DEFAULT": (what, "//build/platforms:ios-shipping-phone-dev"),
+                "root//build/constraints:release": (what, "//build/platforms:ios-shipping-release"),
             }),
             "root//build/constraints:simulator": select({
-                "DEFAULT": (what, "//build/platforms:ios-sim-app-shipping-phone-dev"),
-                "root//build/constraints:release": (what, "//build/platforms:ios-sim-app-shipping-release"),
-                "root//build/constraints:dev": (what, "//build/platforms:ios-sim-app-shipping-dev"),
+                "DEFAULT": (what, "//build/platforms:ios-sim-shipping-phone-dev"),
+                "root//build/constraints:release": (what, "//build/platforms:ios-sim-shipping-release"),
+                "root//build/constraints:dev": (what, "//build/platforms:ios-sim-shipping-dev"),
             }),
         }),
     })

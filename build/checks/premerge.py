@@ -62,7 +62,7 @@ WINDOWS = "check-windows"
 # Linux's build has would pass here and fail the land. A Mac or a Linux
 # machine lints as it always has, since Linux's or its own build there holds
 # the Unix code. Skipped with no Linux worker in reach, as check-windows is.
-LINUX_LINT = ("lint-linux", ["lint", "--target-platforms", "root//build/platforms:linux-cli-testing-dev"])
+LINUX_LINT = ("lint-linux", ["lint", "--target-platforms", "root//build/platforms:linux-testing-dev"])
 
 # Every Swift module of the iPhone app and the Mac app, their packages and
 # their test bundles, compiled but not linked or run (`just apple-build`):

@@ -593,7 +593,7 @@ fn open(
     } else {
         theme.word()
     };
-    let text = crate::net::with_settings(&text, &format!("[ui]\ntheme = {chosen:?}\n"))?;
+    let text = net_harness::with_settings(&text, &format!("[ui]\ntheme = {chosen:?}\n"))?;
     let pane_config = folder.net_dir().join(format!("pane-{name}.toml"));
     std::fs::write(&pane_config, text).map_err(|error| error.to_string())?;
     let work = PathBuf::from(entry["dir"].as_str().unwrap_or_default()).join("work");

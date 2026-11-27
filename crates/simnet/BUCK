@@ -1,0 +1,57 @@
+load("//build:rust.bzl", "amux_files", "amux_rust_library", "amux_rust_test")
+
+DEPS = [
+    "//crates/net-harness:net-harness",
+    "//crates/source-tree:source-tree",
+    "//crates/daemon-core:daemon-core",
+    "//crates/interpret:interpret",
+    "//crates/models:models",
+    "//crates/node:node",
+    "//crates/provider-fakes:provider-fakes",
+    "//crates/store:store",
+    "//crates/wire:wire",
+    "//third-party/rust:futures-util",
+    "//third-party/rust:prost",
+    "//third-party/rust:tempfile",
+    "//third-party/rust:uuid",
+]
+
+TEST_DEPS = [
+    "//third-party/rust:tokio",
+    "//third-party/rust:tonic",
+]
+
+amux_rust_library(
+    version = "0.1.0",
+    tool = True,
+    deps = DEPS,
+)
+
+# The stories written against the harness's `World`, on the real net, and
+# again on the simulated one.
+amux_rust_test(
+    name = "integration",
+    version = "0.1.0",
+    deps = DEPS + TEST_DEPS,
+    resources = ["//crates/interpret:fixtures"],
+    binaries = True,
+    runs = {
+        # The stories that also run on the simulated net (`modes` in
+        # tests/catalog.toml), there: every core in one process, walked by
+        # a few seeds each. A failure prints the seed and the `just sim
+        # --seed` that reruns it.
+        "simulated": {
+            "env": {"TESTNET_MODE": "simulated"},
+            "filters": ["^family_stories::", "^harness_stories::", "^replication_stories::", "^sim_harness::", "^sim_seeds::"],
+            "labels": ["simulated"],
+        },
+    },
+)
+
+# The integration binary's suites and this file's simulated run, which the
+# suite catalogue's tests hold to tests/catalog.toml (the root BUCK's
+# script tests).
+amux_files(
+    name = "suites",
+    srcs = glob(["tests/**/*.rs"]) + ["BUCK"],
+)

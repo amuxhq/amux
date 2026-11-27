@@ -52,7 +52,7 @@ lint:
 graph-check:
     mkdir -p target/ios
     {{bounded}} 300 cargo tree --locked -p app-ffi --target aarch64-apple-ios-sim -e normal --prefix none --format "{p}" > target/ios/graph-shipping.txt
-    ! grep -E "^(pty-host|agent|interpret|claude-protocol|codex-protocol|schemars|testnet|qualification|replay-support) v" target/ios/graph-shipping.txt
+    ! grep -E "^(pty-host|agent|interpret|claude-protocol|codex-protocol|schemars|net-harness|simnet|testnet|qualification|replay-support) v" target/ios/graph-shipping.txt
     {{bounded}} 300 cargo tree --locked -p app-ffi --features debug-tools --target aarch64-apple-ios-sim -e normal --prefix none --format "{p}" > target/ios/graph-driving.txt
     ! grep -E "^(pty-host|agent|interpret|claude-protocol|codex-protocol|schemars) v" target/ios/graph-driving.txt
 

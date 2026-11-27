@@ -9,8 +9,8 @@
 //! (`testnet journey perf`) says what is measured over each part and
 //! against which budget.
 
+use net_harness::{AgentDecl, HostDecl, Topology};
 use provider_fakes::script::{Outcome, Script, Step, Tool, ToolClass};
-use testnet::{AgentDecl, HostDecl, Topology};
 
 /// The machines the phone pairs with, every one with a LAN listener.
 const HOSTS: [&str; 3] = ["desk", "laptop", "studio"];

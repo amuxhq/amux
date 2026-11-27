@@ -1,0 +1,73 @@
+load("//build:rust.bzl", "TESTING", "amux_rust_library")
+
+DEPS = [
+    "//crates/agent-dir:agent-dir",
+    "//crates/analytics:analytics",
+    "//crates/core-ring:core-ring",
+    "//crates/daemon-core:daemon-core",
+    "//crates/os:os",
+    "//crates/path-core:path-core",
+    "//crates/relay-core:relay-core",
+    "//crates/socket-core:socket-core",
+    "//crates/wire:wire",
+    "//third-party/rust:async-trait",
+    "//third-party/rust:base64",
+    "//third-party/rust:bytes",
+    "//third-party/rust:futures-util",
+    "//third-party/rust:hyper-util",
+    "//third-party/rust:jiff",
+    "//third-party/rust:prost",
+    "//third-party/rust:quinn",
+    "//third-party/rust:rcgen",
+    "//third-party/rust:reqwest",
+    "//third-party/rust:ring",
+    "//third-party/rust:rustls",
+    "//third-party/rust:serde",
+    "//third-party/rust:serde_json",
+    "//third-party/rust:socket2",
+    "//third-party/rust:thiserror",
+    "//third-party/rust:tokio",
+    "//third-party/rust:tokio-rustls",
+    "//third-party/rust:tokio-util",
+    "//third-party/rust:tonic",
+    "//third-party/rust:tower",
+    "//third-party/rust:tracing",
+    "//third-party/rust:uuid",
+    "//third-party/rust:webpki-roots",
+    "//third-party/rust:zstd",
+] + select({"DEFAULT": ["//third-party/rust:if-addrs", "//third-party/rust:mdns-sd"], "prelude//os:iphoneos": [], "prelude//os:android": []}) + select({"DEFAULT": ["//third-party/rust:libc"], "prelude//os:windows": [], "prelude//os:none": []}) + select({"DEFAULT": [], "prelude//os:windows": ["//third-party/rust:windows-sys"]}) + select({"DEFAULT": [], TESTING: ["//third-party/rust:tracing-subscriber"]})
+
+TEST_DEPS = [
+    "//crates/provider-fakes:provider-fakes",
+    "//crates/source-tree:source-tree",
+    "//third-party/rust:tempfile",
+    "//third-party/rust:tracing-subscriber",
+]
+
+amux_rust_library(
+    version = "0.0.0",
+    deps = DEPS,
+    # What other crates' tests borrow (an endpoint on a socket of its own,
+    # the link log as the process writes it).
+    features = select({"DEFAULT": [], TESTING: ["testing"]}),
+    test_deps = TEST_DEPS,
+    test_srcs = native.glob(["tests/fixtures/discovery/**"]),
+    # The SSH dial's test starts the stand-in program.
+    binaries = "fakes",
+)
+
+# The test signing key, which the amux binary's relay test includes.
+export_file(
+    name = "test_signing_key",
+    src = "src/auth/test_signing_key.rs",
+    mode = "reference",
+    visibility = ["PUBLIC"],
+)
+
+# The record a Mac advertises, which the phone's parser is held to too
+# (apps/apple/Packages/AmuxCore's tests).
+export_file(
+    name = "tests/fixtures/discovery/advertisement.json",
+    mode = "reference",
+    visibility = ["PUBLIC"],
+)

@@ -1481,7 +1481,9 @@ impl ProfileRuntime {
             .map_or_else(|| "this device".to_owned(), |edge| edge.host_name());
         let runs: Vec<Kind> = self
             .edge()
-            .map_or_else(crate::routing::local_kinds, |edge| edge.kinds().to_vec());
+            .map_or_else(link_layer::routing::local_kinds, |edge| {
+                edge.kinds().to_vec()
+            });
         if runs.is_empty() {
             return Err(RegistryError::KindNotRun {
                 host,

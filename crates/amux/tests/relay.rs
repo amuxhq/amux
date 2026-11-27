@@ -29,7 +29,7 @@ use crate::support;
 
 /// The id the stand-in cloud's key set names its signing key by.
 const KID: &str = "relay-test-key";
-include!("../../node/src/auth/test_signing_key.rs");
+include!("../../link-layer/src/auth/test_signing_key.rs");
 /// The name the relay's certificate is issued to and tokens are minted for.
 const RELAY_HOST: &str = "localhost";
 const REFRESH: &str = "refresh-alice";

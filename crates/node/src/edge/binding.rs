@@ -1,8 +1,7 @@
 //! The cloud an account lives in, and who the account is.
 
+use link_layer::auth::AccessToken;
 use serde::{Deserialize, Serialize};
-
-use crate::auth::AccessToken;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]

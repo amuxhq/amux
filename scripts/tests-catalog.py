@@ -37,9 +37,15 @@ BOUNDARIES = {
 }
 TIMES = {"driven", "real", "none"}
 LANES = {"fast", "system", "journey", "qualification", "tool", "nightly"}
-# The nets a testnet story runs on: production daemons on loopback, or every
+# The nets a story runs on: production daemons on loopback, or every
 # core in one process walked by seed (`just sim` runs the simulated ones).
 MODES = {"real", "simulated"}
+# The crates whose integration suites run nets: the harness's own
+# specifications, the stories that also run simulated, and the control
+# commands above them.
+NET_PACKAGES = {"net-harness", "simnet", "testnet"}
+# The crate whose stories also run on the simulated net.
+SIMULATED_PACKAGE = "simnet"
 REQUIRED = {
     "name",
     "contract",
@@ -55,7 +61,7 @@ REQUIRED = {
     "evidence",
     "update",
 }
-TESTNET_BUCK = ROOT / "crates" / "testnet" / "BUCK"
+SIMULATED_BUCK = ROOT / "crates" / SIMULATED_PACKAGE / "BUCK"
 SIMULATED = "simulated"
 PERF_BASELINE_ROOTS = (
     ROOT / "perf" / "baselines" / "desktop",
@@ -158,10 +164,10 @@ def validate_cargo_recipe(label: str, command: str, selectors: list[dict[str, An
 
 
 def runs_testnet_stories(suite: dict[str, Any]) -> bool:
-    """Whether the suite's tests run nets: a testnet test target in a suite
-    whose time moves."""
+    """Whether the suite's tests run nets: a test target of one of the net
+    crates in a suite whose time moves."""
     return suite.get("time") != "none" and any(
-        selector.get("package") == "testnet" and "modules" in selector
+        selector.get("package") in NET_PACKAGES and "modules" in selector
         for selector in suite.get("cargo", [])
     )
 
@@ -374,7 +380,7 @@ def validate(suites: list[dict[str, Any]]) -> tuple[list[str], set[tuple[str, st
     for baseline in sorted(discovered_baselines - set(catalog_baselines)):
         errors.append(f"performance baseline {baseline} is not listed")
 
-    errors.extend(validate_simulated_run(suites, TESTNET_BUCK.read_text()))
+    errors.extend(validate_simulated_run(suites, SIMULATED_BUCK.read_text()))
 
     listed = set(catalog_cargo) | {
         (package, "test", f"{selections.INTEGRATION}::{module}") for package, module in catalog_modules
@@ -383,8 +389,8 @@ def validate(suites: list[dict[str, Any]]) -> tuple[list[str], set[tuple[str, st
 
 
 def simulated_filters(text: str) -> set[str] | None:
-    """The suites testnet's `simulated` test target runs: the modules its
-    filters select (`"^module::"`), from crates/testnet/BUCK."""
+    """The suites simnet's `simulated` test target runs: the modules its
+    filters select (`"^module::"`), from crates/simnet/BUCK."""
     run = re.search(r'"simulated": \{(.*?)\n        \},', text, re.DOTALL)
     if run is None:
         return None
@@ -395,7 +401,7 @@ def simulated_filters(text: str) -> set[str] | None:
 
 
 def validate_simulated_run(suites: list[dict[str, Any]], buck: str) -> list[str]:
-    """`just test` walks the simulated stories as //crates/testnet:simulated,
+    """`just test` walks the simulated stories as //crates/simnet:simulated,
     whose filters name the suites by hand: they are every module of the
     suites that declare a simulated mode, and nothing else."""
     modules = {
@@ -403,18 +409,18 @@ def validate_simulated_run(suites: list[dict[str, Any]], buck: str) -> list[str]
         for suite in suites
         if SIMULATED in suite.get("modes", [])
         for selector in suite.get("cargo", [])
-        if selector.get("package") == "testnet"
+        if selector.get("package") == SIMULATED_PACKAGE
         for module in selector.get("modules", [])
     }
     run = simulated_filters(buck)
     if run is None:
-        return [f"{TESTNET_BUCK.relative_to(ROOT)} has no simulated run with filters"]
+        return [f"{SIMULATED_BUCK.relative_to(ROOT)} has no simulated run with filters"]
     errors = [
-        f"{module} runs on the simulated net but {TESTNET_BUCK.relative_to(ROOT)}'s simulated run leaves it out"
+        f"{module} runs on the simulated net but {SIMULATED_BUCK.relative_to(ROOT)}'s simulated run leaves it out"
         for module in sorted(modules - run)
     ]
     errors.extend(
-        f"{TESTNET_BUCK.relative_to(ROOT)}'s simulated run names {module}, which no suite runs on the simulated net"
+        f"{SIMULATED_BUCK.relative_to(ROOT)}'s simulated run names {module}, which no suite runs on the simulated net"
         for module in sorted(run - modules)
     )
     return errors

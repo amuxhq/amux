@@ -238,6 +238,25 @@ fn listed_state(agent: &Agent, hosts: &[HostEntry], host_name: &str) -> String {
     }
 }
 
+/// What `--in` takes: the interface an agent is chatted with in, by the
+/// words `ui.chat_in` is set with. The command line's own type, so the
+/// settings crate, which the phone's bridge links too, carries no argument
+/// parser.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Interface {
+    Amux,
+    Native,
+}
+
+impl From<Interface> for ChatInSetting {
+    fn from(interface: Interface) -> Self {
+        match interface {
+            Interface::Amux => ChatInSetting::Amux,
+            Interface::Native => ChatInSetting::Native,
+        }
+    }
+}
+
 /// The agents a person chooses between: Claude, Codex, or another agent
 /// the host offers, by its id (`antigravity`, `opencode`, `grok`, or one
 /// added to the host's config).

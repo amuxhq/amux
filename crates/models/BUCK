@@ -11,7 +11,7 @@ DEPS = [
     "//crates/interpret:interpret",
     "//crates/journal:journal",
     "//crates/path-core:path-core",
-    "//crates/provider-fakes:provider-fakes",
+    "//crates/provider-script:provider-script",
     "//crates/relay-core:relay-core",
     "//crates/release:release",
     "//crates/socket-core:socket-core",

@@ -34,7 +34,7 @@ Each catalogued suite names one boundary.
 | Interpreter | Each provider event yields one step: keyed items, appends and a snapshot, with no hidden IO or clock; checkpoints resume from any prefix. | `crates/interpret/tests`, `crates/attachments` |
 | Provider adapter | Real provider bytes and hooks reach the interpreter, commands produce the right provider writes, and captures join the corpus sanitized and inventoried. Terminal Claude's cases run on Unix only: Windows does not host it (see [Windows, as a stated cost](ARCHITECTURE.md#windows-as-a-stated-cost)). | `crates/agent/tests`, `crates/qualification` (the probes and their recordings), `crates/provider-fakes` |
 | Single daemon | Ingest commits a step's items, snapshot and cursor together, assigns revisions, pages and subscribes without loss, and reclaims only what was ingested. | `crates/journal`, `crates/store`, `crates/node/tests` |
-| Many daemons | Discovery, trust, routing, relay, replication, inventory, families and blobs hold across production runtimes under faults. | `crates/testnet/tests` |
+| Many daemons | Discovery, trust, routing, relay, replication, inventory, families and blobs hold across production runtimes under faults. | `crates/net-harness/tests`, `crates/simnet/tests` |
 | Client model | `update(state, msg)` gives the same state under any arrival order; inputs reach a settled, rejected or uncertain state. | `crates/ui-state/tests/spec` |
 | Store, effects, bridge | Runtimes and the embedded owner reach the right service; Swift and Kotlin decode and apply the Rust view and command contract. | `crates/ui-runtime`, `crates/app-runtime`, `crates/app-embedded`, `crates/app-bridge`, `crates/app-jni`, `crates/client`, Swift and Kotlin unit suites |
 | Views | Each view is a pure function of session state; row ids are item keys and never move. | `crates/ui-view/tests` |
@@ -268,7 +268,7 @@ the net's root, so another installation kept in a workspace is never taken for t
 C ABI's pointer checks (`just miri`) and the sanitizers run under `cargo test`.
 
 The runner sets `AMUX_TEST_RUNNER=1` for every test. On Windows, test support that starts amux processes (the
-`amux` suites' `support::amux_binary`, and `testnet::Net::start`, the tests' net) calls
+`amux` suites' `support::amux_binary`, and `net_harness::Net::start`, the tests' net) calls
 `os::testing::require_test_runner` and refuses to run without it: run by hand on a desktop, those processes would
 open windows there, where Buck runs tests in a non-interactive task. The test net's shared start
 (`Net::start_with`) and its process hosts do not, since `testnet serve` and `testnet ctl up` start them for a person

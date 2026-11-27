@@ -42,7 +42,7 @@ pub fn caption(fleet: &FleetState, entry: &HostEntry, local_host: &[u8]) -> Stri
         Reach::Offline(Offline::SignedOut) => parts.push("this device is signed out".into()),
         // Why it is away comes before any old error from dialing it
         // directly, which is not the reason.
-        Reach::Away => parts.push(crate::chat::FREE_PLAN_AWAY.into()),
+        Reach::Away => parts.push(crate::words::FREE_PLAN_AWAY.into()),
         // Signing in matters only for reaching a host through the relay.
         Reach::Online(RouteKind::Relay) | Reach::Offline(Offline::Plain)
             if entry.account_signed_in() == Some(false) =>

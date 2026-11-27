@@ -13,7 +13,6 @@
 mod activation;
 pub mod agents;
 mod api;
-mod auth;
 mod awake;
 mod blobs;
 mod carry;
@@ -21,8 +20,6 @@ mod changes;
 mod connection;
 mod daemon;
 mod delegation;
-pub mod discovery;
-mod dispatcher;
 mod driver;
 mod dump;
 mod edge;
@@ -34,31 +31,25 @@ mod host_settings;
 pub use host_settings::{SettingsOptions, claude_kind};
 pub use offers::own_kinds;
 mod hosts;
-mod identity;
 mod install;
-mod link;
 mod names;
-mod net_error;
 mod offers;
 mod onboarding;
 mod outbox;
-mod pairing;
 mod peer_calls;
 mod plain_paths;
-mod platform;
 mod profile_admin;
 mod profiles;
 mod reach;
 mod registry;
 mod relay;
+mod relay_host;
 pub mod release;
 mod replicas;
 mod reports;
 mod repositories;
-mod resource_limits;
 mod retention;
 mod reviews;
-mod routing;
 mod runtime;
 mod seal;
 mod serve;
@@ -68,14 +59,11 @@ mod suggestions;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub mod supervisor;
 mod telemetry;
-mod transport;
-mod trust;
 mod window;
 mod workspaces;
 
 pub use activation::{ActivationError, ActivationPipe, InheritedPipe, PIPE_ENV, PREPARED};
 pub use api::Owner;
-pub use auth::oauth::CLI_CLIENT_ID;
 pub use blobs::BlobError;
 pub use daemon::{
     Daemon, RESTART_DEBOUNCE, RESTART_SETTLE_WITHIN, RestartWanted, STOP_TARGET, StartError,
@@ -100,21 +88,27 @@ pub use edge::{
 };
 pub use generation::{Generation, boot_id};
 pub use grpc::{SURFACE_HEADER, status};
-pub use identity::LinkLiveness;
 pub use install::{
     AGENTS, CORE_RING, GENERATION, INSTALLATION_LOCK, LockError, PROFILES, REPLICAS, REPORTS,
     STORE, write_durably,
 };
-pub use link::{Cursor, PeerClient, TRUST_REVOKED, forwarder, framed, link_log, paths, socket};
+pub use link_layer::auth::oauth::CLI_CLIENT_ID;
+pub use link_layer::identity::LinkLiveness;
+pub use link_layer::link::{
+    Cursor, PeerClient, TRUST_REVOKED, forwarder, framed, link_log, paths, socket,
+};
+pub use link_layer::pairing::qr::{QrPairingError, QrPairingPayload, parse_pair_link, qr_link};
+#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
+pub use link_layer::pairing::ssh::relay_stdio_to_unix_socket;
+pub use link_layer::pairing::ssh::{
+    exchange_over_ssh, read_ssh_identity, ssh_stdio, write_ssh_identity,
+};
+pub use link_layer::platform::firewall;
+pub use link_layer::routing::local_kinds;
 pub use offers::{CatalogueError, HostCatalogue, PROVIDERS};
 pub use outbox::{
     DrainReport, HttpSender, NoopSender, Push, PushCloud, PushFuture, PushRecipient, PushSender,
 };
-pub use pairing::qr::{QrPairingError, QrPairingPayload, parse_pair_link, qr_link};
-#[cfg(not(windows))] // out of scope on Windows: SSH with a Windows far end
-pub use pairing::ssh::relay_stdio_to_unix_socket;
-pub use pairing::ssh::{exchange_over_ssh, read_ssh_identity, ssh_stdio, write_ssh_identity};
-pub use platform::firewall;
 pub use profile_admin::ProfileAdmin;
 pub use profiles::{PROFILE_SOCKET, ProfileId, create_profile, create_profile_as, profile_dir};
 pub use registry::{ProfileRefusal, ProfileState, Registry, SignIn};
@@ -122,7 +116,6 @@ pub use relay::RelayError;
 pub use replicas::SourcePolicy;
 pub use reports::{AutoReports, DUMP_ARCHIVE, NotSent, REPORT_SCHEMA, archive};
 pub use retention::Retention;
-pub use routing::local_kinds;
 pub use runtime::{
     AGENT_LOG, AgentId, DUMPS_FINISH_WITHIN, INGEST_BATCH, KEPT_SEGMENTS, Launch, Profile,
     ProfileRuntime, RegistryError, Stopped, locked, to_wire,
@@ -136,19 +129,19 @@ pub use workspaces::WORKTREES;
 #[doc(hidden)]
 pub mod harness {
     pub use agent_dir::SystemClock;
-
-    pub use crate::api::testing::{Calling, InMemory, Served, served_as};
-    pub use crate::auth::claims::Tier;
-    pub use crate::discovery::{Advertisement, Discovery, DiscoveryEvent, ScriptedDiscovery};
-    pub use crate::identity::{device_key_path, load_or_create_device_identity_in};
-    pub use crate::link::ByteStream;
-    pub use crate::link::relay_host::RelayHost;
-    pub use crate::link::run::{AuthenticatedLinkUser, LinkTokenAuthenticator};
-    pub use crate::reviews::files::files_highlighted;
-    pub use crate::routing::LiveRoute;
-    pub use crate::transport::{
+    pub use link_layer::auth::claims::Tier;
+    pub use link_layer::discovery::{Advertisement, Discovery, DiscoveryEvent, ScriptedDiscovery};
+    pub use link_layer::identity::{device_key_path, load_or_create_device_identity_in};
+    pub use link_layer::link::ByteStream;
+    pub use link_layer::link::run::{AuthenticatedLinkUser, LinkTokenAuthenticator};
+    pub use link_layer::routing::LiveRoute;
+    pub use link_layer::transport::{
         relay_quic_client_config_with_roots, relay_quic_server_config_from_der,
     };
+
+    pub use crate::api::testing::{Calling, InMemory, Served, served_as};
+    pub use crate::relay_host::RelayHost;
+    pub use crate::reviews::files::files_highlighted;
 
     /// Writes the account file of a profile that signed in at `service` as
     /// `subject` and has signed out since, as this build writes one: a
@@ -171,15 +164,13 @@ pub mod harness {
     }
 }
 
-/// A host's id: one per profile, the identity its peers pin.
-pub type HostId = uuid::Uuid;
-
 pub use agent_dir::Clock;
-pub use auth::AuthError;
-pub use auth::claims::Tier;
-pub use link::client_tickets::CLIENT_TICKETS_DIR;
-pub use link::resumption::{RELAY_TICKETS, SessionTickets, TICKETS_DIR};
-pub use link::validation::CLIENT_TOKENS_DIR;
+pub use link_layer::auth::AuthError;
+pub use link_layer::auth::claims::Tier;
+pub use link_layer::link::client_tickets::CLIENT_TICKETS_DIR;
+pub use link_layer::link::resumption::{RELAY_TICKETS, SessionTickets, TICKETS_DIR};
+pub use link_layer::link::validation::CLIENT_TOKENS_DIR;
+pub use link_layer::transport::{create_tls_acceptor, relay_quic_server_config};
+pub use link_layer::{HostId, discovery};
 /// This binary's version, as stamped: the one it writes into every spec.
 pub use release::version;
-pub use transport::{create_tls_acceptor, relay_quic_server_config};

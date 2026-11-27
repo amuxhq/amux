@@ -7,7 +7,7 @@ tests. The prelude's Java, Kotlin and Android toolchains build them
 (build/toolchains/BUCK), every action on a Linux worker.
 
 Configuration: the Kotlin and Android code is built in one configuration,
-`linux-app-shipping-dev`, wherever it ends up. The prelude's own build
+`linux-shipping-dev`, wherever it ends up. The prelude's own build
 tools are built in the same configuration as what they build, and choose
 their dex toolchain by OS: under an Android OS they would dex themselves
 with the d8 they are building. JVM bytecode doesn't depend on the target,
@@ -27,7 +27,7 @@ load("//build:rust.bzl", "amux_files")
 load("@prelude//decls:toolchains_common.bzl", "toolchains_common")
 load("@prelude//java:java_toolchain.bzl", "JavaToolchainInfo")
 
-PLATFORM = "root//build/platforms:linux-app-shipping-dev"
+PLATFORM = "root//build/platforms:linux-shipping-dev"
 
 # Labels and compatibility for a target that runs only on a Linux worker
 # (build/rust.bzl's `linux_only`).
@@ -251,11 +251,11 @@ def amux_robolectric_test(
 # tools; shipping builds are `release` without them (build/rust.bzl's
 # DEBUG_TOOLS follows the mode).
 _JNI_PLATFORMS = {
-    "android-arm64-phone-dev": "root//build/platforms:android-arm64-app-shipping-phone-dev",
-    "android-arm64-release": "root//build/platforms:android-arm64-app-shipping-release",
-    "android-x86_64-phone-dev": "root//build/platforms:android-x86_64-app-shipping-phone-dev",
-    "android-x86_64-release": "root//build/platforms:android-x86_64-app-shipping-release",
-    "host-phone-dev": "root//build/platforms:linux-app-shipping-phone-dev",
+    "android-arm64-phone-dev": "root//build/platforms:android-arm64-shipping-phone-dev",
+    "android-arm64-release": "root//build/platforms:android-arm64-shipping-release",
+    "android-x86_64-phone-dev": "root//build/platforms:android-x86_64-shipping-phone-dev",
+    "android-x86_64-release": "root//build/platforms:android-x86_64-shipping-release",
+    "host-phone-dev": "root//build/platforms:linux-shipping-phone-dev",
 }
 
 def _jni_transition_impl(platform: PlatformInfo, refs: struct, attrs: struct) -> PlatformInfo:

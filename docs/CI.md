@@ -349,8 +349,8 @@ anywhere, and model names narrow it.
 
 The testnet's stories that the test catalogue declares a simulated mode for
 (`modes` in [`tests/catalog.toml`](../tests/catalog.toml)) run twice: on
-the real net in `//crates/testnet:integration`, then on the simulated net
-in `//crates/testnet:simulated`, the same test binary under
+the real net in `//crates/simnet:integration`, then on the simulated net
+in `//crates/simnet:simulated`, the same test binary under
 `TESTNET_MODE=simulated` with its filters naming those suites, every core
 in one process, a few seeds per story. `just tests-check` fails when the
 filters and the catalogue disagree. A failing seed is printed with the
@@ -443,7 +443,7 @@ of a second of work, and uploading a 190 MB test binary to it took five
 minutes, which the test waited for.
 
 Both app jobs build in `dev`, the bridge unoptimised (`--target-platforms
-…-app-shipping-dev`, which `bridge()` in `apps/apple/defs.bzl` follows),
+…-shipping-dev`, which `bridge()` in `apps/apple/defs.bzl` follows),
 where a developer's builds use `phone-dev`: the bridge's Rust then shares
 the development workspace's third-party graph, and a cold build of it
 takes about half as long. The debug tools are in both. Release builds are

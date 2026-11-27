@@ -597,10 +597,10 @@ target platform picks the configuration:
 
 | Platform | Configuration |
 | --- | --- |
-| `//build/platforms:ios-sim-app-shipping-phone-dev` | Debug, the default: the driving tools compiled in (`AMUX_DEBUG_TOOLS`) and the bridge built with them |
-| `//build/platforms:ios-sim-app-shipping-measured` | Measured: optimised Swift, the same bridge |
-| `//build/platforms:ios-sim-app-shipping-release` | Release: no `Amux/Debug/`, no `AmuxTestSupport`, the shipping bridge |
-| `//build/platforms:ios-app-shipping-...` | The same three for a phone |
+| `//build/platforms:ios-sim-shipping-phone-dev` | Debug, the default: the driving tools compiled in (`AMUX_DEBUG_TOOLS`) and the bridge built with them |
+| `//build/platforms:ios-sim-shipping-measured` | Measured: optimised Swift, the same bridge |
+| `//build/platforms:ios-sim-shipping-release` | Release: no `Amux/Debug/`, no `AmuxTestSupport`, the shipping bridge |
+| `//build/platforms:ios-shipping-...` | The same three for a phone |
 
 A build for a phone comes out of Buck2 unsigned, since a signature names a
 certificate in this Mac's keychain, which no build can declare as an input;

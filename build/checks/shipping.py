@@ -26,12 +26,15 @@ BUCK2 = (["sh"] if os.name == "nt" else []) + [str(ROOT / "scripts/buck2")]
 
 # Each product as it ships: its root target and its configuration.
 PRODUCTS = {
-    "the desktop binary": ("//crates/amux:amux", "macos-cli-shipping-release"),
-    "the browser extension's WebAssembly": ("//crates/browser-core:browser-core", "wasm-app-shipping-wasm"),
+    "the desktop binary": ("//crates/amux:amux", "macos-shipping-release"),
+    "the browser extension's WebAssembly": ("//crates/browser-core:browser-core", "wasm-shipping-wasm"),
 }
 
 # The crates only tests and tools use.
-TEST_CRATES = {"models", "patience", "provider-fakes", "fake-amux", "qualification", "replay-support", "shot", "testnet", "source-tree"}
+TEST_CRATES = {
+    "models", "net-harness", "patience", "provider-fakes", "provider-script", "fake-amux", "qualification",
+    "replay-support", "shot", "simnet", "testnet", "source-tree",
+}
 
 # Each workspace crate's features that exist for tests and tools.
 TEST_FEATURES = {"debug-tools", "explore", "fixtures", "schema", "synthetic", "test-key", "testing", "testkind"}

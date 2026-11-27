@@ -90,15 +90,34 @@ pub(crate) struct Parent<'a> {
     pub(crate) permission: Option<&'a str>,
 }
 
+/// What a subagent's provider offers to start it on here.
+#[derive(Clone, Copy)]
+struct Offers<'a> {
+    /// What it offers on the subagent's model.
+    offered: &'a [Offered],
+    /// What it offers on any model, with the models each is limited to.
+    any_model: &'a [Offered],
+    /// The subagent's model, where this host names it.
+    model: Option<&'a str>,
+    /// Whether these came from a catalogue.
+    listed: bool,
+}
+
 /// The permission a subagent of `child` starts on: the one `asked`, or,
 /// left out, the same as its parent's. That is the parent's own for a child
 /// of the parent's provider, else the widest `child` offers that reaches no
 /// further. A wider one than the parent's is refused, naming the parent's
 /// and the widest the child may have.
 ///
-/// `offered` is what `child` offers here; `listed` says it came from a
-/// catalogue, and without one any permission amux knows `child` has may be
-/// asked for, or copied from a parent of the same provider. A parent whose
+/// Where a child of the parent's provider cannot have the parent's own (its
+/// model does not take it, or this host does not offer it), a start that
+/// names none is refused rather than given a narrower one, which would
+/// leave the child asking a person for what its parent does unasked; the
+/// parent picks a model that takes it, or names a narrower one itself.
+///
+/// Without a catalogue (`Offers::listed` false), any permission amux knows
+/// `child` has may be asked for, or copied from a parent of the same
+/// provider. A parent whose
 /// own permission is not known or has no place gets a child that changes
 /// nothing, and may ask for nothing wider. A provider none of whose
 /// permissions has a place (Grok, an ACP agent a person added) cannot be
@@ -108,10 +127,15 @@ fn permission(
     child: &str,
     asked: Option<&str>,
     parent: Parent<'_>,
-    offered: &[Offered],
-    listed: bool,
+    offers: Offers<'_>,
     host: &str,
 ) -> Result<Option<String>, RegistryError> {
+    let Offers {
+        offered,
+        any_model,
+        model,
+        listed,
+    } = offers;
     let placed = |value: &str| reach(child, value);
     let takes = |value: &str| {
         offered.iter().any(|offered| offered.value == value)
@@ -215,7 +239,17 @@ fn permission(
         },
         // The same provider's own permission is the same as the parent's,
         // with nothing to translate.
-        None if child == parent.provider && takes(mine) => Ok(Some(mine.to_owned())),
+        None if child == parent.provider => match takes(mine) {
+            true => Ok(Some(mine.to_owned())),
+            false => Err(refused(not_the_same(
+                child,
+                mine,
+                any_model,
+                model,
+                &values(most),
+                host,
+            ))),
+        },
         None if none_placed => match most {
             Reach::Unrestricted => Ok(None),
             _ => Err(not_yours(format!(
@@ -231,6 +265,50 @@ fn permission(
                 list(&every)
             ))
         }),
+    }
+}
+
+/// Why a subagent of the parent's own provider cannot start on `mine`, the
+/// parent's permission, when none is named: the models that take it where
+/// only some do, else that this host does not offer it; and the narrower
+/// ones, `narrower`, the parent may name instead.
+fn not_the_same(
+    child: &str,
+    mine: &str,
+    any_model: &[Offered],
+    model: Option<&str>,
+    narrower: &[&str],
+    host: &str,
+) -> String {
+    let only_on = any_model
+        .iter()
+        .find(|offered| offered.value == mine)
+        .map(|offered| &offered.models)
+        .filter(|models| !models.is_empty());
+    let why = match (only_on, model) {
+        (Some(models), Some(model)) => {
+            let models: Vec<&str> = models.iter().map(String::as_str).collect();
+            format!(
+                "your own permission, {mine}, cannot be given to a {child} subagent on {model}: \
+                 {child} on {host} offers {mine} only on {}; name one of those models",
+                list(&models)
+            )
+        }
+        _ => format!(
+            "your own permission, {mine}, cannot be given to a {child} subagent: {child} on \
+             {host} does not offer it"
+        ),
+    };
+    match narrower {
+        [] => format!("{why}; it offers no narrower permission"),
+        _ if only_on.is_some() && model.is_some() => format!(
+            "{why}, or ask for a narrower permission by name: {}",
+            list(narrower)
+        ),
+        _ => format!(
+            "{why}; ask for a narrower permission by name: {}",
+            list(narrower)
+        ),
     }
 }
 
@@ -365,15 +443,14 @@ pub(crate) fn fit(
             }
         })
         .collect();
-    let from_catalogue = catalogue.is_some_and(|catalogue| !catalogue.permissions.is_empty());
-    *asked = permission(
-        &provider,
-        asked.as_deref(),
-        parent,
-        &offered,
-        from_catalogue,
-        host,
-    )?;
+    let any_model = wire::permissions::offered(&provider, catalogue);
+    let offers = Offers {
+        offered: &offered,
+        any_model: &any_model,
+        model: entry.map(|entry| entry.value.as_str()),
+        listed: catalogue.is_some_and(|catalogue| !catalogue.permissions.is_empty()),
+    };
+    *asked = permission(&provider, asked.as_deref(), parent, offers, host)?;
     let defaults = catalogue.and_then(|catalogue| catalogue.new_agent.as_ref());
     // Left out, the effort is the new-agent one where the model takes it,
     // named for the same reason; else the provider's default for the model.
@@ -839,19 +916,58 @@ mod tests {
                 .as_deref(),
             Some("default")
         );
-        // A model that does not take auto is not started in it: the
-        // widest Claude permission that does no more is.
+        // A model that does not take auto is not started in it, and not
+        // in a narrower one either, which would ask a person for what the
+        // parent does unasked: the start is refused, naming the models
+        // that take it and the narrower ones to name instead.
+        let refused = started(
+            "claude",
+            Some("haiku"),
+            None,
+            parent("claude", "auto"),
+            Some(&claude),
+        )
+        .unwrap_err();
+        assert!(matches!(refused, RegistryError::Delegation(_)), "{refused}");
+        assert!(
+            refused.to_string().contains(
+                "your own permission, auto, cannot be given to a claude subagent on haiku: \
+                 claude on laptop offers auto only on sonnet or claude-sonnet-5; name one of \
+                 those models, or ask for a narrower permission by name: default, acceptEdits \
+                 or plan"
+            ),
+            "{refused}"
+        );
+        // Named, a narrower one is what it starts on.
         assert_eq!(
             started(
                 "claude",
                 Some("haiku"),
-                None,
+                Some("acceptEdits"),
                 parent("claude", "auto"),
                 Some(&claude)
             )
             .unwrap()
             .as_deref(),
             Some("acceptEdits")
+        );
+        // A host that does not offer the parent's own refuses it too.
+        let refused = started(
+            "claude",
+            None,
+            None,
+            parent("claude", "bypassPermissions"),
+            Some(&offering(&["default", "plan"])),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            refused.contains(
+                "your own permission, bypassPermissions, cannot be given to a claude subagent: \
+                 claude on laptop does not offer it; ask for a narrower permission by name: \
+                 default or plan"
+            ),
+            "{refused}"
         );
     }
 

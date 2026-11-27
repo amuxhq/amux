@@ -1218,17 +1218,19 @@ for an agent here and for one of a paired host.
   - `settings.permission` is one of the child provider's own permissions,
     which this host's catalogue for the provider must offer (refused
     naming the ones it does). Left absent it is the same as the parent's:
-    for a child of the parent's own provider, the parent's own permission;
-    for another, the widest the provider offers that does no more. A wider
-    one than the parent's is refused with `PERMISSION_DENIED`, naming the
-    parent's and the widest the child may have. The parent's provider and
-    permission are the ones the caller header states, and this host
-    compares them with its own ordering. A parent whose permission is not
-    known or cannot be compared gets a child that changes nothing, and may
-    ask for nothing wider. A provider with no permission that can be
-    compared (Grok, an ACP agent a person added) is refused with
-    `PERMISSION_DENIED` unless the parent may do anything, and then starts
-    on its own default. `settings.mode` and `args` are refused with
+    for a child of the parent's own provider, the parent's own permission,
+    refused with `FAILED_PRECONDITION` where the child's model or this host
+    does not offer it, naming the models that take it and the narrower
+    ones to name instead; for another, the widest the provider offers that
+    does no more. A wider one than the parent's is refused with
+    `PERMISSION_DENIED`, naming the parent's and the widest the child may
+    have. The parent's provider and permission are the ones the caller
+    header states, and this host compares them with its own ordering. A
+    parent whose permission is not known or cannot be compared gets a child
+    that changes nothing, and may ask for nothing wider. A provider with no
+    permission that can be compared (Grok, an ACP agent a person added) is
+    refused with `PERMISSION_DENIED` unless the parent may do anything, and
+    then starts on its own default. `settings.mode` and `args` are refused with
     `PERMISSION_DENIED`: they are the person's to choose.
   - `new_workspace` is taken as from a person.
   - `fork` starts the child from a copy of the caller's own conversation,

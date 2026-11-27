@@ -147,8 +147,10 @@ permissions), can run on another paired host, and outlives your turn. It works i
 directory on this host unless you give a cwd; on another host, give a folder there, and ask the \
 person which one if you do not know one. Choose its model and effort for the work. Its \
 permission is one of its own provider's, as list_hosts lists them (claude's are plan, default, \
-acceptEdits, auto and bypassPermissions); left out, it is yours for your own provider, else the \
-widest of its own that does no more than yours, and it is never wider than yours. \
+acceptEdits, auto and bypassPermissions); left out, it is yours for your own provider (the \
+start is refused if its model or host does not offer yours: pick a model that takes it, or name \
+a narrower one), else the widest of its own that does no more than yours. It is never wider \
+than yours. \
 new_workspace starts it in a new git worktree on a branch named after it. fork starts it from a \
 copy of your conversation so far, with task as its next message: only for the same provider \
 as yours, on this host. When it finishes, its last message arrives as a new message in the \
@@ -1284,7 +1286,7 @@ fn definitions() -> Value {
             "cwd": { "type": "string", "description": "A path on the host the child runs on; required when that is another host." },
             "model": { "type": "string", "description": "A model the agent offers on that host, as list_hosts names it; the host's default when omitted." },
             "effort": { "type": "string", "description": "An effort the model takes, as list_hosts names it; the host's default when omitted." },
-            "permission": { "type": "string", "description": "How much it may do without asking: one of the agent's own permissions, as list_hosts names them. When omitted, yours for your own provider, else the widest that does no more than yours; never wider than yours." },
+            "permission": { "type": "string", "description": "How much it may do without asking: one of the agent's own permissions, as list_hosts names them. When omitted, yours for your own provider (refused if its model or host does not offer yours), else the widest that does no more than yours; never wider than yours." },
             "new_workspace": { "type": "boolean", "description": "Start it in a new git worktree of cwd's repository, on a branch named after it." },
             "fork": { "type": "boolean", "description": "Start it from a copy of your conversation, with task as its next message. Only for your own provider, on this host." },
           }), &["agent", "task"]) },

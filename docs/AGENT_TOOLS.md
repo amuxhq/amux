@@ -238,11 +238,20 @@ What a parent may choose is kept in three kinds, because they differ:
   (below) gets a child that changes nothing, `plan` or `read-only`, and may
   ask for nothing wider: any other default could exceed it. A permission
   the catalogue offers only on some models (Claude's `auto`) is offered to a
-  child only on one of them; where the parent's own is not offered, the
-  child gets the widest that does no more. The ceiling binds only the
-  parent's request: the person can change the child's permission
-  afterwards. A top-level agent still takes its default from the provider's
-  own config. Provider arguments and a mode are refused from an agent.
+  child only on one of them. A child of the parent's own provider that
+  names no permission and cannot have the parent's (its model does not take
+  it, or its host does not offer it) is refused with `FAILED_PRECONDITION`,
+  not started on a narrower one, which would leave it asking a person for
+  what its parent does unasked: the refusal names the models that take the
+  parent's permission where only some do, and the narrower ones the parent
+  may name instead (`your own permission, auto, cannot be given to a claude
+  subagent on haiku: claude on laptop offers auto only on sonnet; name one
+  of those models, or ask for a narrower permission by name: default,
+  acceptEdits or plan`). A narrower one named is started on. The ceiling
+  binds only the parent's request: the person can change the child's
+  permission afterwards. A top-level agent still takes its default from the
+  provider's own config. Provider arguments and a mode are refused from an
+  agent.
 - **Isolation.** `new_workspace` starts the child in a new worktree of its
   folder's repository, on a branch named after the child, exactly as
   `CreateAgentRequest.new_workspace` does for a person

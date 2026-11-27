@@ -68,7 +68,10 @@ agent asks for a subagent's permission in that agent program's own terms,
 such as Claude's `plan`, `acceptEdits` or `auto`, or Codex's `read-only` or
 `full-access`, and that's what you see on the subagent. By default it gets
 the same as the agent that started it: a Claude agent in `auto` starts a
-Claude subagent in `auto`. A subagent of a different program gets the
+Claude subagent in `auto`. If the subagent can't have that setting, say
+because the model chosen for it doesn't offer `auto`, it isn't started: the
+agent is told which models offer it, and can pick one of those or ask for
+a narrower setting by name. A subagent of a different program gets the
 closest of that program's settings that doesn't let it do more. The agent
 can ask for less, such as `plan` for a review; asking for more is refused.
 An agent whose own permission amux doesn't know starts its subagents in a

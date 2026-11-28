@@ -70,10 +70,12 @@ mod android 'apps/android/justfile'
 mod browser 'js/extension/justfile'
 
 # The tree's own amux, at .wt/build/amux, which wt's `amux` wrapper in
-# .wt/bin runs (.wt.toml); the path holds whatever Buck2 configuration built it.
-# Build the desktop product binary.
+# .wt/bin runs (.wt.toml). It is the build the tests start, test features
+# and all, so a tree that has run its tests has it already and a change
+# compiles each crate once for both; what ships is built by `just release`.
+# Build this tree's amux, as the tests build it.
 build:
-    mkdir -p .wt/build && {{bounded}} 900 {{buck2}} build //crates/amux:amux --out .wt/build/amux
+    mkdir -p .wt/build && {{bounded}} 900 {{buck2}} build //crates/amux:amux --target-platforms root//build/platforms:{{host_platform}}-testing-dev --out .wt/build/amux
 
 # Check every workspace library and binary, and build every test.
 check:
@@ -84,13 +86,15 @@ check:
 # as Arm64 (docs/BUILD.md, "A Windows development machine").
 # AMUX_WINDOWS_PLATFORM names either (`windows`, `windows-arm64`) instead.
 windows_platform := env("AMUX_WINDOWS_PLATFORM", if os() == "windows" { `scripts/py -c "import platform; print('windows-arm64' if platform.machine().lower() in ('arm64', 'aarch64') else 'windows')"` } else { "windows" })
+# This machine's target, as build/platforms names it.
+host_platform := if os() == "windows" { windows_platform } else { os() }
 
 # Compile and link every workspace library, binary and test for Windows,
 # on a Linux worker with the Windows toolchain (nix/windows.nix), from any
 # machine; nothing comes back but the result. CI's Windows job runs its
 # tests from these builds.
 check-windows:
-    {{bounded}} 3600 {{buck2}} build //crates/... --target-platforms root//build/platforms:{{windows_platform}}-cli-testing-dev --materializations none
+    {{bounded}} 3600 {{buck2}} build //crates/... --target-platforms root//build/platforms:{{windows_platform}}-testing-dev --materializations none
 
 # Compile every Swift module of the iPhone app and the Mac app, their
 # packages' and their test bundles', in the configurations CI's two Apple
@@ -112,8 +116,8 @@ apple-build:
     query() { {{buck2}} uquery "kind(_swift_library, attrregexfilter(default_target_platform, $1, //apps/apple/...))"; }
     iphone=$(query ios-sim) && mac=$(query macos) || exit 1
     build() { scripts/rerun-on-cache-timeout.sh "{{bounded}} 3600 {{buck2}} build --materializations none --target-platforms root//build/platforms:$1 $2"; }
-    build ios-sim-app-shipping-dev "$(echo $iphone)" & first=$!
-    build macos-app-shipping-dev "$(echo $mac)" & second=$!
+    build ios-sim-shipping-dev "$(echo $iphone)" & first=$!
+    build macos-testing-dev "$(echo $mac)" & second=$!
     status=0
     wait $first || status=1
     wait $second || status=1
@@ -126,7 +130,7 @@ apple-build:
 # nightly's), the simulated stories, the linux-only tests and the live lanes.
 # Run the workspace's tests for Windows on a Windows worker.
 test-windows *ARGS:
-    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/...; {{bounded}} 3600 {{buck2}} test "$@" --target-platforms root//build/platforms:{{windows_platform}}-cli-testing-dev --exclude live --exclude nightly --exclude linux-only --exclude journey --skip-incompatible-targets -- --timeout 3600
+    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/...; {{bounded}} 3600 {{buck2}} test "$@" --target-platforms root//build/platforms:{{windows_platform}}-testing-dev --exclude live --exclude nightly --exclude linux-only --exclude journey --skip-incompatible-targets -- --timeout 3600
 
 # Every test runs in a process of its own (build/test-runner.py), and a
 # passing result is cached in NativeLink, so only tests whose inputs changed
@@ -134,14 +138,15 @@ test-windows *ARGS:
 # //: //js:` for the repository's and the JavaScript's checks, which read
 # what build/checks/inputs.py writes first); the live provider lanes are left
 # out (`just live`), and so are the `nightly` tests, the protocol models,
-# which the nightly workflow runs (`just models-nightly`), unless a target
-# names them. With no Linux worker in reach, the `linux-only` tests are
+# which the nightly workflow runs (`just models-nightly`), and the `release`
+# tests, which read a built release (`just android scope-audit`), unless a
+# target names them. With no Linux worker in reach, the `linux-only` tests are
 # skipped, and the run ends by naming them. The Android app's tests are among
 # them (every Android target is linux-only). A target this machine can't run
 # is skipped even when named (the terminal journeys on Windows).
 # Run the workspace's and the Android app's tests through Buck2.
 test *ARGS:
-    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/... //apps/android/...; scripts/py build/checks/inputs.py "$@"; status=0; {{bounded}} 3600 {{buck2}} test "$@" --exclude live --exclude nightly --skip-incompatible-targets -- --timeout 3600 || status=$?; scripts/py scripts/buck-config.py skipped "$@"; exit $status
+    if [ "${1-}" = -- ]; then shift; fi; [ $# -gt 0 ] || set -- //crates/... //apps/android/...; scripts/py build/checks/inputs.py "$@"; status=0; {{bounded}} 3600 {{buck2}} test "$@" --exclude live --exclude nightly --exclude release --skip-incompatible-targets -- --timeout 3600 || status=$?; scripts/py scripts/buck-config.py skipped "$@"; exit $status
 
 # The repository's checks (the root BUCK file, and the apps' script tests and
 # lints beside their scripts) and the JavaScript's (js/BUCK) as Buck2 tests,
@@ -200,13 +205,14 @@ test-tui:
 # Lint every workspace target with warnings denied: clippy over each of the
 # workspace's own libraries, binaries and tests (build/checks/clippy.py),
 # the live tests and perf binaries among them. Arguments go to `buck2 build`:
-# `just lint --target-platforms root//build/platforms:linux-cli-testing-dev`
+# `just lint --target-platforms root//build/platforms:linux-testing-dev`
 # lints Linux's build from Windows, as `just premerge` does there.
 lint *ARGS:
     {{bounded}} 3600 scripts/py build/checks/clippy.py "$@"
 
-# Fail when a crate's BUCK file and its Cargo.toml disagree on its targets
-# or dependencies (build/checks/parity.py).
+# Fail when build/crates.bzl, where Buck2 reads each crate's version and
+# dependencies, is not what the Cargo.toml files say, or a Cargo target
+# has no Buck2 target (build/checks/parity.py).
 parity:
     {{bounded}} 300 scripts/py build/checks/parity.py
 
@@ -215,11 +221,13 @@ parity:
 shipping-check:
     {{bounded}} 600 scripts/py build/checks/shipping.py
 
-# Regenerate third-party/rust/BUCK from Cargo.toml and Cargo.lock with
-# reindeer, after a dependency changes, then check every crate's BUCK still
-# agrees with its manifest.
+# After a dependency or a crate's version changes in a Cargo.toml:
+# regenerate third-party/rust/BUCK from the manifests and Cargo.lock with
+# reindeer, and build/crates.bzl, the workspace's own crates' versions and
+# dependencies, from the manifests; then check both.
 buckify:
     {{bounded}} 600 sh -c '"$(scripts/py scripts/buck-tools.py path reindeer)" buckify'
+    {{bounded}} 300 scripts/py build/checks/parity.py --write
     "{{just_executable()}}" parity
 
 # Format all Rust sources with the pinned nightly toolchain.
@@ -372,10 +380,10 @@ miri *ARGS:
 sanitize KIND *CRATES:
     {{bounded}} 2400 scripts/py scripts/sanitize.py --cargo "{{nightly_cargo}}" "$@"
 
-# Fail when any state-machine core's dependency graph contains tokio, or any
-# core source contains a lock, a spawned task, an async fn or an await.
+# That no core links tokio is the dependency policy's (`just dependency-policy`).
+# Fail when any state-machine core's source contains a lock, a spawned task, an async fn or an await.
 cores-check:
-    "{{just_executable()}}" test //:cores-check //:cores-graph-check
+    "{{just_executable()}}" test //:cores-check
 
 # A desktop-platform conditional (`cfg(unix)`, `cfg(windows)`, a desktop
 # `target_os`, `std::os::unix`, `libc::`, ...) belongs in the homes named for
@@ -411,25 +419,6 @@ deny:
 shear:
     "{{just_executable()}}" test //:shear
 
-# `just suite desktop-cli-system` runs exactly the Cargo tests that suite of
-# tests/catalog.toml lists, on `just test`'s build; anything after the
-# name goes to nextest (a test-name filter, `--no-capture`). The bound is the
-# protocol models' at their CI bounds, one after another on a four-core machine.
-# Run one catalogued suite's Cargo tests.
-suite NAME *ARGS:
-    {{bounded}} 2400 scripts/py -B scripts/tests-catalog.py run "$@"
-
-# Print the suite catalogue with its boundaries, lanes and focused recipes.
-tests-list:
-    scripts/py -B scripts/tests-catalog.py list
-
-# Validate every catalogued recipe, target, feature, manifest and baseline.
-# A script, not a Buck2 check: it asks just about every recipe and looks
-# for every path the catalogue names; Cargo's view of every crate's targets
-# it reads from //:cargo-metadata (scripts/cargo_metadata.py).
-tests-check:
-    {{bounded}} 120 scripts/py -B scripts/tests-catalog.py check
-
 # The unit tests of the repository's own scripts, as Buck2 checks, one per
 # test file (the root BUCK). The phone's scripts have theirs in `just ios
 # script-tests` and `just android script-tests`.
@@ -445,9 +434,8 @@ script-tests:
 models-nightly *MODELS: nextest
     if [ "${1-}" = -- ]; then shift; fi; models='[a-z_]+'; [ $# -eq 0 ] || models=$(echo "$*" | tr ' ' '|'); {{bounded}} 20700 cargo nextest run --locked --cargo-profile models -p models --profile nightly --run-ignored all --no-capture -E "binary_id(models::integration) & test(/^($models)::/)"
 
-# Walk the testnet's simulated stories by seed: every suite tests/catalog.toml
-# declares a simulated mode for, under TESTNET_MODE=simulated, a few seeds per
-# story. `--seed N` reruns one seed (a failure prints its command), `--seeds N`
+# Walk the testnet's simulated stories by seed: the simnet crate's tests,
+# under TESTNET_MODE=simulated, a few seeds per story. `--seed N` reruns one seed (a failure prints its command), `--seeds N`
 # walks N, and names after them narrow the run to matching stories.
 sim *ARGS: nextest
     if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 1200 scripts/py scripts/sim.py "$@"
@@ -571,7 +559,7 @@ merge-main:
 # report shows when it ends, or when the test is stopped at its bound
 # (inside the recipe's, so what it printed is kept).
 live *ARGS:
-    set -e; if [ "${1-}" = -- ]; then shift; fi; if [ $# -eq 0 ]; then for kind in claude_pty claude_sdk codex acp; do echo "live $kind: not_run (no scenario selected)"; done; exit 0; fi; kind=$1; shift; case "$kind" in claude_pty|claude_sdk|codex|acp) ;; *) echo "live: unknown kind $kind; known: claude_pty, claude_sdk, codex, acp" >&2; exit 2 ;; esac; if [ "{{os()}}" = windows ]; then passed=; for arg in "$@"; do passed="$passed --test-arg $arg"; done; {{bounded}} 3600 {{buck2}} test "//crates/qualification:${kind}_live" --target-platforms root//build/platforms:{{windows_platform}}-cli-testing-dev -- --timeout 3300 "--test-arg=--checkout=$(pwd -W)" $passed; else {{bounded}} 3600 {{buck2}} run "//crates/qualification:${kind}_live" -- "$@"; fi
+    set -e; if [ "${1-}" = -- ]; then shift; fi; if [ $# -eq 0 ]; then for kind in claude_pty claude_sdk codex acp; do echo "live $kind: not_run (no scenario selected)"; done; exit 0; fi; kind=$1; shift; case "$kind" in claude_pty|claude_sdk|codex|acp) ;; *) echo "live: unknown kind $kind; known: claude_pty, claude_sdk, codex, acp" >&2; exit 2 ;; esac; if [ "{{os()}}" = windows ]; then passed=; for arg in "$@"; do passed="$passed --test-arg $arg"; done; {{bounded}} 3600 {{buck2}} test "//crates/qualification:${kind}_live" --target-platforms root//build/platforms:{{windows_platform}}-testing-dev -- --timeout 3300 "--test-arg=--checkout=$(pwd -W)" $passed; else {{bounded}} 3600 {{buck2}} run "//crates/qualification:${kind}_live" -- "$@"; fi
 
 # Waves of Sonnet testers, each on a test network of its own with real
 # Claude and Codex agents, keeping evidence of what they find (docs/QA.md).

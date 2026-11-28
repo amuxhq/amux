@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use net_harness::TierDecl;
+use net_harness::door::Control;
 use serde_json::{Value, json};
 
 use super::common::*;
@@ -20,8 +22,6 @@ use super::phone::{
 use super::{
     Proved, items, negative_control, never_sent, phase, prompts, quoted, reflected_once, root,
 };
-use crate::TierDecl;
-use crate::door::Control;
 
 pub(crate) type Tell<D> = fn(&mut D) -> Proved;
 

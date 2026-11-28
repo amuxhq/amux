@@ -271,6 +271,7 @@ dependencies = [
  "client",
  "futures-util",
  "log-file",
+ "net-harness",
  "node",
  "os",
  "patience",
@@ -278,7 +279,6 @@ dependencies = [
  "settings",
  "sha2",
  "tempfile",
- "testnet",
  "thiserror 2.0.20",
  "tokio",
  "tonic",
@@ -300,12 +300,12 @@ dependencies = [
  "cbindgen",
  "client",
  "libc",
+ "net-harness",
  "node",
  "provider-fakes",
  "serde",
  "serde_json",
  "tempfile",
- "testnet",
  "tokio",
  "ui-code",
  "wire",
@@ -326,12 +326,12 @@ version = "0.2.0"
 dependencies = [
  "client",
  "models",
+ "net-harness",
  "prost",
  "provider-fakes",
  "schemars",
  "serde",
  "serde_json",
- "testnet",
  "tokio",
  "tonic",
  "ui-runtime",
@@ -806,11 +806,11 @@ dependencies = [
  "agent-dir",
  "futures-util",
  "hyper-util",
+ "net-harness",
  "patience",
  "prost",
  "provider-fakes",
  "tempfile",
- "testnet",
  "thiserror 2.0.20",
  "tokio",
  "tonic",
@@ -2380,6 +2380,54 @@ dependencies = [
 ]
 
 [[package]]
+name = "link-layer"
+version = "0.0.0"
+dependencies = [
+ "agent-dir",
+ "analytics",
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "core-ring",
+ "daemon-core",
+ "futures-util",
+ "hyper-util",
+ "if-addrs",
+ "jiff",
+ "libc",
+ "mdns-sd",
+ "os",
+ "path-core",
+ "prost",
+ "provider-fakes",
+ "quinn",
+ "rcgen",
+ "relay-core",
+ "reqwest",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "socket-core",
+ "socket2",
+ "source-tree",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tonic",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "webpki-roots",
+ "windows-sys 0.61.2",
+ "wire",
+ "zstd",
+]
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2531,7 +2579,7 @@ dependencies = [
  "journal",
  "path-core",
  "prost",
- "provider-fakes",
+ "provider-script",
  "relay-core",
  "release",
  "rusqlite",
@@ -2564,6 +2612,53 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1d87ecb2933e8aeadb3e3a02b828fed80a7528047e68b4f424523a0981a3a084"
 
 [[package]]
+name = "net-harness"
+version = "0.1.0"
+dependencies = [
+ "agent-dir",
+ "analytics",
+ "app-runtime",
+ "base64 0.22.1",
+ "bytes",
+ "client",
+ "daemon-core",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "interpret",
+ "jiff",
+ "journal",
+ "node",
+ "os",
+ "patience",
+ "prost",
+ "provider-fakes",
+ "quinn",
+ "rcgen",
+ "release",
+ "rustls",
+ "serde",
+ "serde_json",
+ "settings",
+ "store",
+ "tempfile",
+ "thiserror 2.0.20",
+ "tokio",
+ "toml",
+ "tonic",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "ui-runtime",
+ "ui-state",
+ "ui-view",
+ "uuid",
+ "wire",
+ "zstd",
+]
+
+[[package]]
 name = "nix"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2593,22 +2688,19 @@ dependencies = [
  "hpke",
  "http-body",
  "hyper-util",
- "if-addrs",
  "interpret",
  "jiff",
  "journal",
  "libc",
+ "link-layer",
  "log-file",
- "mdns-sd",
  "os",
- "path-core",
  "patience",
  "prost",
  "provider-fakes",
  "quinn",
  "rcgen",
  "redaction",
- "relay-core",
  "release",
  "replay-support",
  "reqwest",
@@ -2619,8 +2711,6 @@ dependencies = [
  "serde_json",
  "settings",
  "sha2",
- "socket-core",
- "socket2",
  "source-tree",
  "store",
  "supervisor-core",
@@ -2628,7 +2718,6 @@ dependencies = [
  "thiserror 2.0.20",
  "tokio",
  "tokio-rustls",
- "tokio-util",
  "toml",
  "toml_edit",
  "tonic",
@@ -2637,7 +2726,6 @@ dependencies = [
  "tracing-subscriber",
  "ui-view",
  "uuid",
- "webpki-roots",
  "windows-sys 0.61.2",
  "wire",
  "wt",
@@ -2920,7 +3008,8 @@ dependencies = [
 name = "path-core"
 version = "0.1.0"
 dependencies = [
- "daemon-core",
+ "core-ring",
+ "wire",
 ]
 
 [[package]]
@@ -3257,6 +3346,7 @@ dependencies = [
  "libc",
  "os",
  "patience",
+ "provider-script",
  "pty-host",
  "serde",
  "serde_json",
@@ -3267,6 +3357,16 @@ dependencies = [
  "tokio-tungstenite",
  "uuid",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "provider-script"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.20",
+ "tokio",
 ]
 
 [[package]]
@@ -3327,6 +3427,7 @@ dependencies = [
  "interpret",
  "jiff",
  "libc",
+ "net-harness",
  "node",
  "os",
  "prost",
@@ -3342,7 +3443,6 @@ dependencies = [
  "sha2",
  "source-tree",
  "tempfile",
- "testnet",
  "thiserror 2.0.20",
  "tokio",
  "tokio-rustls",
@@ -3740,8 +3840,9 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 name = "relay-core"
 version = "0.1.0"
 dependencies = [
- "daemon-core",
+ "core-ring",
  "serde",
+ "wire",
 ]
 
 [[package]]
@@ -3767,6 +3868,7 @@ dependencies = [
  "jiff",
  "journal",
  "models",
+ "net-harness",
  "postcard",
  "prost",
  "prost-types",
@@ -3778,7 +3880,6 @@ dependencies = [
  "store",
  "supervisor-core",
  "tempfile",
- "testnet",
  "thiserror 2.0.20",
  "tokio",
  "ui-state",
@@ -4115,7 +4216,6 @@ dependencies = [
 name = "settings"
 version = "0.1.0"
 dependencies = [
- "clap",
  "os",
  "serde",
  "serde_ignored",
@@ -4244,6 +4344,27 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
+
+[[package]]
+name = "simnet"
+version = "0.1.0"
+dependencies = [
+ "daemon-core",
+ "futures-util",
+ "interpret",
+ "models",
+ "net-harness",
+ "node",
+ "prost",
+ "provider-fakes",
+ "source-tree",
+ "store",
+ "tempfile",
+ "tokio",
+ "tonic",
+ "uuid",
+ "wire",
+]
 
 [[package]]
 name = "slab"
@@ -4471,54 +4592,25 @@ name = "testnet"
 version = "0.1.0"
 dependencies = [
  "agent-dir",
- "analytics",
  "anyhow",
- "app-runtime",
  "base64 0.22.1",
- "bytes",
  "clap",
- "client",
- "daemon-core",
- "futures-util",
- "http-body-util",
- "hyper",
- "hyper-util",
- "interpret",
  "jiff",
- "journal",
- "models",
+ "net-harness",
  "node",
  "os",
- "patience",
- "prost",
  "provider-fakes",
- "quinn",
- "rcgen",
  "regex",
- "release",
- "rustls",
  "serde",
  "serde_json",
- "settings",
  "shot",
  "source-tree",
- "store",
  "tempfile",
- "thiserror 2.0.20",
  "tokio",
- "toml",
- "tonic",
- "tower",
- "tracing",
  "tracing-subscriber",
  "tui",
- "ui-runtime",
- "ui-state",
- "ui-view",
  "unicode-width 0.2.2",
  "uuid",
- "wire",
- "zstd",
 ]
 
 [[package]]
@@ -5170,6 +5262,7 @@ dependencies = [
  "interpret",
  "jiff",
  "libc",
+ "net-harness",
  "node",
  "os",
  "png",
@@ -5186,7 +5279,6 @@ dependencies = [
  "signal-hook",
  "source-tree",
  "tempfile",
- "testnet",
  "tokio",
  "tonic",
  "tower",
@@ -5238,11 +5330,11 @@ dependencies = [
  "client",
  "futures-util",
  "installer",
+ "net-harness",
  "prost",
  "provider-fakes",
  "replay-support",
  "serde_json",
- "testnet",
  "thiserror 2.0.20",
  "tokio",
  "tonic",
@@ -5871,7 +5963,6 @@ dependencies = [
  "prost-types",
  "schemars",
  "serde",
- "source-tree",
  "tonic",
  "tonic-prost",
  "tracing",

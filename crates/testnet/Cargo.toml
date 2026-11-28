@@ -3,7 +3,7 @@ name = "testnet"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "The many-daemons harness: topologies of production runtimes, faults, observations and the served door"
+description = "Driving a served net from outside: the testnet command, its control verbs and the client journeys"
 publish = false
 autotests = false
 
@@ -12,57 +12,26 @@ name = "testnet"
 path = "src/bin/testnet.rs"
 
 [dependencies]
-source-tree = { workspace = true }
 agent-dir = { workspace = true }
 anyhow = { workspace = true }
 base64 = { workspace = true }
-bytes = { workspace = true }
-jiff = { workspace = true }
 clap = { workspace = true }
-client = { workspace = true }
-daemon-core = { workspace = true }
-futures-util = { workspace = true }
-http-body-util = { workspace = true }
-hyper = { workspace = true }
-hyper-util = { workspace = true }
-interpret = { workspace = true, features = ["testkind"] }
-journal = { workspace = true, features = ["synthetic"] }
-models = { workspace = true }
+net-harness = { workspace = true }
+jiff = { workspace = true }
 node = { workspace = true }
 os = { workspace = true, features = ["async"] }
-patience = { workspace = true }
-prost = { workspace = true }
 provider-fakes = { workspace = true }
-quinn = { workspace = true }
-release = { workspace = true, features = ["test-key"] }
-rcgen = { workspace = true }
 regex = "1"
-rustls = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-settings = { workspace = true }
 shot = { path = "../shot" }
-store = { workspace = true }
+source-tree = { workspace = true }
 tempfile = { workspace = true }
-thiserror = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
-tonic = { workspace = true }
-tower = { workspace = true }
-tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
-toml = { workspace = true }
 tui = { workspace = true }
 unicode-width = "0.2"
 uuid = { workspace = true, features = ["v4"] }
-wire = { workspace = true, features = ["grpc"] }
-zstd = { workspace = true }
-
-[dev-dependencies]
-analytics = { workspace = true }
-app-runtime = { workspace = true }
-ui-runtime = { workspace = true }
-ui-state = { workspace = true }
-ui-view = { workspace = true }
 
 [[test]]
 name = "integration"

@@ -14,10 +14,10 @@ use app_runtime::values::{
 use app_runtime::{AppRuntime, Wake};
 use client::{Surface, SystemClock};
 use futures_util::StreamExt as _;
+use net_harness::{AgentDecl, FakeKind, HostDecl, Net, Relay, Topology};
 use node::SourcePolicy;
 use patience::{PATIENCE, until};
 use provider_fakes::script::Step;
-use testnet::{AgentDecl, FakeKind, HostDecl, Net, Relay, Topology};
 use ui_state::{AgentKey, Connection};
 use ui_view::FleetCard;
 use wire::{Empty, StartPairingRequest, start_pairing_request};
@@ -549,12 +549,12 @@ async fn a_phone_keeps_the_workspace_a_desks_row_says() {
             files: [("site/README.md".to_owned(), "# The site\n".to_owned())].into(),
             ..HostDecl::default()
         }),
-        testnet::NetOptions {
+        net_harness::NetOptions {
             launch: Some(Arc::new(|_: &str, launch: &mut node::Launch| {
                 launch.experiments =
                     settings::experiments::Enabled::of(&[&settings::experiments::WORKSPACES]);
             })),
-            ..testnet::NetOptions::default()
+            ..net_harness::NetOptions::default()
         },
     )
     .await

@@ -3,8 +3,10 @@
 
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_LOCAL = {
@@ -66,7 +68,15 @@ ALLOWED_LOCAL = {
     # wire descriptors and redacts free text without touching interpret.
     # highlight for the language of each file an agent changed, named by the
     # same rule the clients colour it by.
-    "node": {"agent-dir", "analytics", "attachments", "core-ring", "daemon-core", "git-facts", "highlight", "journal", "log-file", "os", "path-core", "redaction", "relay-core", "release", "settings", "socket-core", "store", "supervisor-core", "wire"},
+    "node": {"agent-dir", "analytics", "attachments", "core-ring", "daemon-core", "git-facts", "highlight", "journal", "link-layer", "log-file", "os", "redaction", "release", "settings", "store", "supervisor-core", "wire"},
+    # How a host reaches its peers: links, what carries them, routing,
+    # discovery and the device identity. It drives the forwarding and path
+    # cores and tells the profile's core through a trait the daemon
+    # implements, so it has no store, settings, journal or agent in its
+    # graph, and a change to the daemon above it does not rebuild it.
+    # agent-dir for the clock and the local socket; analytics to count a
+    # check that broke.
+    "link-layer": {"agent-dir", "analytics", "core-ring", "daemon-core", "os", "path-core", "relay-core", "socket-core", "wire"},
     # exe-resource in the build script, for amux.exe's manifest and version.
     "amux": {"agent", "agent-dir", "analytics", "client", "exe-resource", "log-file", "node", "os", "settings", "tui", "wire"},
     # amux-launch, Windows' login item: it starts amux supervise and reads
@@ -144,22 +154,29 @@ ALLOWED_LOCAL = {
 # edges are what each core may use, a ceiling rather than an exact list,
 # since each core takes in its machines one at a time. The daemon's holds the
 # store, reads journals, speaks the message types and records its inputs in
-# the ring; the relay's is built from the daemon's link and routing state;
+# the ring; the relay's and the path machine's name hosts and links and
+# report dumps as the daemon's does, through the ring's crate, which holds
+# what the cores share, and take the forwarding refusal from the message
+# types, so a change to the daemon's core rebuilds neither;
 # the agent's wraps the interpreter; the supervisor's reads release
 # manifests and version stamps and shares the cores' step budget and dump
-# reasons from the ring's crate; the path machine names links and reports
-# dumps as the daemon's does; the link socket's routing core names links and
+# reasons from the ring's crate; the link socket's routing core names links and
 # paths as the path machine does; the workspace lifecycle needs nothing, so
 # the daemon core composes it and its model drives it alone.
 CORES_ALLOWED_LOCAL = {
     "daemon-core": {"core-ring", "journal", "store", "wire", "workspace-core"},
-    "relay-core": {"daemon-core"},
-    "path-core": {"daemon-core"},
+    "relay-core": {"core-ring", "wire"},
+    "path-core": {"core-ring", "wire"},
     "socket-core": {"path-core"},
     "agent-core": {"core-ring", "interpret", "journal", "wire"},
     "supervisor-core": {"core-ring", "release"},
     "workspace-core": set(),
 }
+# What no core may link, itself or through any crate it is built from: the
+# async runtime and its own crates, so nothing a core calls can await or
+# spawn for it. The ring the cores record their inputs in is held to it too.
+RUNTIME = re.compile(r"^tokio(-[\w-]+)?$")
+RUNTIME_FREE = [*CORES_ALLOWED_LOCAL, "core-ring"]
 # The UI library and the clients built on it reach the daemon only through
 # the client seam: none of them may link, directly or through another crate,
 # the daemon, its store, the interpreters or a provider. The phone bridge
@@ -178,41 +195,59 @@ PURE_EXTERNAL = {
 }
 TEST_SUPPORT = {
     "patience",
+    "net-harness",
+    "simnet",
     "testnet",
     "qualification",
     "provider-fakes",
+    "provider-script",
     "fake-amux",
     "shot",
     "models",
     "replay-support",
 }
 SUPPORT_ALLOWED_LOCAL = {
-    # The many-daemons harness: real daemons in process, real agents on the
-    # fake providers, synthetic journals, and the production boundaries.
     # The one wait and its failure, shared by every test crate; the harness
     # builds its stream and cursor waits on it.
     "patience": set(),
-    # The harness also signs release manifests with the test key for its
-    # supervised hosts, and draws the terminal client's screens through shot.
-    # Its simulated mode holds every daemon and agent core in one process,
-    # the agents on the test kind's interpreter. Each host's daemon starts
-    # from its own config file, read as the amux binary reads it. It acts
-    # on hosts through the client library, as a person's client and an
-    # agent's tools do.
+    # The many-daemons harness: real daemons in process, real agents on the
+    # fake providers, synthetic journals, and the production boundaries.
+    # It signs release manifests with the test key for its supervised
+    # hosts. Each host's daemon starts from its own config file, read as
+    # the amux binary reads it. It acts on hosts through the client
+    # library, as a person's client and an agent's tools do. It is the
+    # harness alone, so a test that only needs a net links no client and
+    # no model: what drives a net from outside is the two crates below.
+    "net-harness": {
+        "agent-dir", "client", "daemon-core", "journal", "node", "os", "patience", "provider-fakes",
+        "release", "settings", "store", "wire",
+    },
+    # The simulated net: every daemon and agent core of a topology in one
+    # process, the agents on the test kind's interpreter, walked by seed
+    # over the composed-net model, under the harness's verbs.
+    "simnet": {
+        "daemon-core", "interpret", "models", "net-harness", "node", "provider-fakes", "source-tree",
+        "store", "wire",
+    },
+    # The testnet command: the control verbs and the client journeys, which
+    # drive a served net from outside, the terminal client in tmux and its
+    # screens drawn through shot.
     "testnet": {
-        "agent-dir", "client", "daemon-core", "interpret", "journal", "models", "node", "os", "patience",
-        "provider-fakes", "release", "settings", "shot", "source-tree", "store", "tui", "wire",
+        "agent-dir", "net-harness", "node", "os", "provider-fakes", "shot", "source-tree", "tui",
     },
     # Qualification owns environment-dependent provider and performance
     # checks while reusing the network harness rather than shipping it. Its
     # two probes stand in for the providers in the live lane: terminal
     # Claude's runs on a pseudo-terminal of its own, and both sanitize what
     # they record before it joins a corpus.
-    "qualification": {"node", "provider-fakes", "pty-host", "redaction", "source-tree", "testnet", "wire"},
+    "qualification": {"net-harness", "node", "provider-fakes", "pty-host", "redaction", "source-tree", "wire"},
     # The fake providers speak each protocol from its recordings, and check
     # what they compose against the protocol crates' types. They never use
     # the host crates, so a host bug cannot hide behind shared host code.
-    "provider-fakes": {"acp-protocol", "claude-protocol", "codex-protocol", "os", "pty-host"},
+    "provider-fakes": {"acp-protocol", "claude-protocol", "codex-protocol", "os", "provider-script", "pty-host"},
+    # The script a fake plays, as types: below the fakes, so the models,
+    # which only write scripts, are not rebuilt when a fake's engine changes.
+    "provider-script": set(),
     # A stand-in amux binary that runs the real supervisor, so the
     # supervisor tests exec and roll back the shipped code; os for the
     # OS's stop, as amux hears it.
@@ -237,7 +272,7 @@ SUPPORT_ALLOWED_LOCAL = {
     # The protocol's properties, explored over the real code: the store, the
     # journal and the message types, each state-machine core, and the
     # clients' session state.
-    "models": {"agent-core", "daemon-core", "interpret", "journal", "path-core", "provider-fakes", "relay-core", "release", "socket-core", "store", "supervisor-core", "ui-state", "wire", "workspace-core"},
+    "models": {"agent-core", "daemon-core", "interpret", "journal", "path-core", "provider-script", "relay-core", "release", "socket-core", "store", "supervisor-core", "ui-state", "wire", "workspace-core"},
 }
 
 def local_edges(package: dict[str, object]) -> set[str]:
@@ -246,6 +281,62 @@ def local_edges(package: dict[str, object]) -> set[str]:
         for dependency in package["dependencies"]
         if dependency.get("path") is not None and dependency["kind"] != "dev"
     }
+
+
+def runtime_under(core: str, packages: dict[str, dict], lock: dict[str, list[str]]) -> list[str]:
+    """The runtime crates a build of `core` alone would link, each with the
+    crate that brings it in.
+
+    Workspace crates are followed with the features that build asks of
+    them, so a crate that keeps the runtime behind a feature the core
+    leaves off (wire's `grpc`) is not counted. Third-party crates are
+    followed through Cargo.lock, which lists every dependency any feature
+    could turn on: stricter than the build, never laxer.
+    """
+    asked: dict[str, set[str]] = {core: {"default"}}
+    brought: dict[str, str] = {}
+    frontier = [core]
+    while frontier:
+        name = frontier.pop()
+        package = packages[name]
+        # Close what was asked over the crate's feature table: its optional
+        # dependencies that are on, and the features passed to each.
+        on, optional, passed = set(), set(), {}
+        items = list(asked[name])
+        while items:
+            item = items.pop()
+            if item.startswith("dep:"):
+                optional.add(item.removeprefix("dep:"))
+            elif "/" in item:
+                dependency, feature = item.split("/", 1)
+                if not dependency.endswith("?"):
+                    optional.add(dependency)
+                passed.setdefault(dependency.rstrip("?"), set()).add(feature)
+            elif item not in on:
+                on.add(item)
+                items.extend(package["features"].get(item, []))
+        for dependency in package["dependencies"]:
+            key = dependency.get("rename") or dependency["name"]
+            if dependency["kind"] is not None or (dependency["optional"] and key not in optional):
+                continue
+            if dependency.get("path") is None:
+                brought.setdefault(dependency["name"], name)
+                continue
+            want = set(dependency["features"]) | passed.get(key, set())
+            if dependency["uses_default_features"]:
+                want.add("default")
+            local = dependency["name"]
+            if local not in asked or not want <= asked[local]:
+                asked.setdefault(local, set()).update(want)
+                frontier.append(local)
+    frontier = list(brought)
+    while frontier:
+        name = frontier.pop()
+        for dependency in lock.get(name, []):
+            if dependency not in brought:
+                brought[dependency] = name
+                frontier.append(dependency)
+    return sorted(f"{name} (through {through})" for name, through in brought.items() if RUNTIME.match(name))
 
 
 def main() -> int:
@@ -284,6 +375,16 @@ def main() -> int:
             failures.append(f"missing required workspace package {name}")
         elif extra := local_edges(package) - allowed:
             failures.append(f"{name}: a core depends on {sorted(extra)}, outside {sorted(allowed)}")
+
+    # Cargo.lock by crate name, every version of a name taken together.
+    lock: dict[str, list[str]] = {}
+    for entry in tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]:
+        lock.setdefault(entry["name"], []).extend(
+            dependency.split(" ")[0] for dependency in entry.get("dependencies", [])
+        )
+    for name in RUNTIME_FREE:
+        if name in packages and (runtime := runtime_under(name, packages, lock)):
+            failures.append(f"{name}: a core would link {', '.join(runtime)}")
 
     for name, allowed in PURE_EXTERNAL.items():
         package = packages.get(name)

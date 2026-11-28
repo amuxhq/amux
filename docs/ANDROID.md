@@ -320,7 +320,6 @@ the device recipes, which install what the build host built from the cache.
 ```sh
 just android check         # the JNI bridge for Android, shipping and driving
 just android lint          # feature, test-wait and string/copy checks
-just android graph-check   # prove app-jni carries no provider, host, schema or test crate
 just android unit          # every Android test target (buck2 test //apps/android/...)
 just android build         # the debug APK, printing its path
 ```
@@ -368,11 +367,11 @@ Use the cheapest check that catches the regression:
 | Layer | What it holds | Recipe |
 | --- | --- | --- |
 | Lints & scripts | Feature purity, no test sleeps, copy/strings inventory and tool script tests | `just android lint`, `just android script-tests` |
-| Graph check | `app-jni` carries no provider, host, schema or test crate on Android | `just android graph-check` |
+| Shipping check | `app-jni` carries no provider, host, schema or test crate, as it ships and as a driven build carries it, and the Play bundle depends on no debug or test-support library: a query of Buck2's graph, in premerge | `just shipping-check` |
 | Unit suites | Pure JVM (`:core:words`, `:push`), real host-JNI bridge (`:core:runtime`), Robolectric Compose (`:design`, `:features`, `:shell`, `:app`, which includes the accessibility audit) and `:test-support`; Robolectric runs offline with its Android framework jar a declared input | `just android unit` |
 | Headless storybook | Robolectric + Roborazzi PNG gallery (light and dark) with a geometry report of alignment near-misses per story at `target/android/storybook/index.html` for visual inspection — never a pixel-diff CI gate; also interactive via debug `StorybookActivity` | `just android storybook` |
 | Accessibility audit | Robolectric Compose semantics sweep verifying TalkBack names, unclipped horizontal bounds, ≥ 48 dp touch targets, headings and static WCAG contrast tokens across every registered story (`AccessibilityAuditTest`); also part of `unit` | `just android accessibility` |
-| Release scope audit | Reads the bundle's R8 `mapping.txt` to prove no `DoorServer`, `StorybookActivity` or `:test-support` class survived (the DEX holds only R8's new names), and checks its `libamux_app.so` for `debug-tools` symbols and static SQLite (`//apps/android/app:scope-audit`, also part of `unit`) | `just android scope-audit` |
+| Release scope audit | Reads the bundle's R8 `mapping.txt` to prove no `DoorServer`, `StorybookActivity` or `:test-support` class survived (the DEX holds only R8's new names), and checks its `libamux_app.so` for `debug-tools` symbols and static SQLite (`//apps/android/app:scope-audit`). It reads the built bundle, so `just android release` runs it and `unit` and premerge leave it out | `just android scope-audit` |
 | Release launch | On the minified release APK, in the app's process on an emulator or phone: the runtime starts, takes the step that lists its profiles, answers an act, and the bridge's refusal arrives as `BridgeException` (`ReleaseLaunchTest`), which is what proves the R8 rules. The test APK is compiled against the app's source names, so `release-smoke-rules.pro` keeps the names it calls | `just android release-smoke` |
 | Journeys | Real daemons and relay (`testnet journey android`) driving the debug APK on the pinned AVD (`amux-android-1`) through `DoorServer`, asserting backend state and geometry goldens under `journeys/goldens/android/<story>/` | `just android journey` |
 | Full verifier | In order: lint, graph check, script tests, unit suites (with the accessibility audit and the scope audit), one storybook story, release launch, journeys | `just android verify` |

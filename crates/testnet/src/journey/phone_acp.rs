@@ -8,6 +8,7 @@
 //! agent, which the net offers as an agent a person added in config, under
 //! the name "Fake ACP Agent"; each host's script plays one story.
 
+use net_harness::FAKE_ACP_AGENT;
 use serde_json::{Value, json};
 
 use super::common::*;
@@ -17,7 +18,6 @@ use super::phone_stories::{
     choice, open_settled, pair_by_code, photograph_running, queued, reopen, replies, send,
 };
 use super::{Proved, negative_control, never_sent, phase, quoted, reflected_once};
-use crate::FAKE_ACP_AGENT;
 
 /// The name the net's hosts give the fake ACP agent, as a person who added
 /// it to their config would.

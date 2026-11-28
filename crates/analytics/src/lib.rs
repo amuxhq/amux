@@ -84,6 +84,28 @@ impl Analytics {
         }
     }
 
+    /// Records that one of amux's checks broke and that the dump limit let
+    /// it through. `check` is empty for a step over its budget; `held_back`
+    /// counts those like it that were not reported since the last.
+    pub fn check_failed(&self, core: CheckCore, check: &str, held_back: u64) {
+        let cause = if check.is_empty() {
+            CheckCause::OverBudget
+        } else {
+            CheckCause::Invariant
+        };
+        let id = check_id(core, check);
+        let Some(check) = CheckId::new(&id) else {
+            tracing::warn!(check = %id, "a check's id is not a token; not recorded");
+            return;
+        };
+        self.record(Event::CheckFailed {
+            core,
+            check,
+            cause,
+            held_back: u32::try_from(held_back).unwrap_or(u32::MAX),
+        });
+    }
+
     /// Records the event unless one of the same name was recorded within
     /// `period`: for what can repeat faster than it means anything new.
     pub fn record_at_most_every(&self, period: Duration, event: Event) {
@@ -138,6 +160,16 @@ impl Sink for Recording {
     }
 }
 
+/// The id a check is reported by: its own, or `<core>.over_budget` for a
+/// step over its budget, which `check` names by being empty.
+pub fn check_id(core: CheckCore, check: &str) -> String {
+    if check.is_empty() {
+        format!("{}.over_budget", Token::as_str(core))
+    } else {
+        check.to_owned()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -145,6 +177,24 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn an_over_budget_step_is_named_by_its_core() {
+        let recording = Recording::new();
+        let analytics = Analytics::new(HostId::nil(), recording.clone());
+        analytics.check_failed(CheckCore::Path, "", 4);
+        analytics.check_failed(CheckCore::Daemon, "daemon.generation_fell", 0);
+        analytics.check_failed(CheckCore::Agent, "Not An Id", 0);
+        let ids: Vec<_> = recording
+            .named("check_failed")
+            .into_iter()
+            .map(|event| event.properties()["check"].clone())
+            .collect();
+        assert_eq!(
+            ids,
+            [json!("path.over_budget"), json!("daemon.generation_fell")]
+        );
+    }
 
     #[test]
     fn throttled_events_are_kept_at_most_once_per_period() {

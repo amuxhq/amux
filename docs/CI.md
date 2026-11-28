@@ -347,13 +347,11 @@ anywhere, and model names narrow it.
 
 ### Simulated stories
 
-The testnet's stories that the test catalogue declares a simulated mode for
-(`modes` in [`tests/catalog.toml`](../tests/catalog.toml)) run twice: on
-the real net in `//crates/testnet:integration`, then on the simulated net
-in `//crates/testnet:simulated`, the same test binary under
-`TESTNET_MODE=simulated` with its filters naming those suites, every core
-in one process, a few seeds per story. `just tests-check` fails when the
-filters and the catalogue disagree. A failing seed is printed with the
+The `simnet` crate's stories run twice: on
+the real net in `//crates/simnet:integration`, then on the simulated net
+in `//crates/simnet:simulated`, the same test binary under
+`TESTNET_MODE=simulated`, every core
+in one process, a few seeds per story. A failing seed is printed with the
 `just sim --seed N <story>` that reruns it under Cargo. The nightly walks
 2000 seeds per story the same way (`scripts/sim.py --seeds
 2000`, under a bound of its own). A story walks its seeds inside one test,
@@ -443,7 +441,7 @@ of a second of work, and uploading a 190 MB test binary to it took five
 minutes, which the test waited for.
 
 Both app jobs build in `dev`, the bridge unoptimised (`--target-platforms
-…-app-shipping-dev`, which `bridge()` in `apps/apple/defs.bzl` follows),
+…-shipping-dev`, which `bridge()` in `apps/apple/defs.bzl` follows),
 where a developer's builds use `phone-dev`: the bridge's Rust then shares
 the development workspace's third-party graph, and a cold build of it
 takes about half as long. The debug tools are in both. Release builds are
@@ -503,7 +501,7 @@ skipped.
 
 `just ios verify` is the whole sequence a developer runs before pushing a
 phone change: the workspace's `fmt-check`, `lint` and `test` (which runs
-the spec suites), then `just ios gate` (lint, script tests, graph check,
+the spec suites), then `just ios gate` (lint, script tests,
 simulator, one build of the app and every suite, the unit suites), then
 the captures (`test-store-ios`, `ios journey`, `ios accessibility`), then
 the shipping stage (`ios scope-audit`). A failing `simulator golden` or
@@ -550,10 +548,9 @@ witness, and a new one is a design question, not a default.
 
 ## Lanes
 
-Each suite in [`tests/catalog.toml`](../tests/catalog.toml) names a lane:
-when and where it runs. `just tests-list` prints the catalogue, and `just
-tests-check` (in CI) fails if a suite names a recipe, Cargo target, feature,
-journey or baseline that does not exist.
+Each suite runs in one lane: when and where it runs. A test target's Buck2
+labels (`live`, `nightly`, `journey`, `linux-only`) are what keep it out of
+the lanes it does not belong to.
 
 | Lane | What it holds | Where it runs |
 | --- | --- | --- |
@@ -581,7 +578,7 @@ extension's checks and its npm audit, the repository's checks, deny among
 them, the scripts' unit tests and the phone apps' lints. Each runs only when
 something it reads changed since it last passed, in this tree or any other on
 the machine. The few checks that stay scripts, because they read the whole
-checkout or query the build graph itself (`tests-check`, `parity`,
+checkout or query the build graph itself (`parity`,
 `shipping-check` and `ci-jobs-check`), Clippy, the build of every Windows
 binary (`check-windows`) and, on a Mac, the compile of the Apple apps'
 Swift (`apple-build`), each a Buck2 build of its own, run at the same time
@@ -626,19 +623,18 @@ The checks, by the recipe that runs each alone:
 | `codegen-check` | The committed protobuf output matches the schemas (`//:codegen-check`) |
 | `proto-compat` | The schemas pass buf's lint, and `amux.v1` still reads what the latest release from 0.11.0 wrote; with a ref, what that ref wrote ([`buf.yaml`](../buf.yaml)) |
 | `store-check` | Every store migration the latest release from 0.11.0 shipped is unchanged, and the ones added since only add: no table or column is gone or changed type, and any new column is one an existing store can take; with a ref, against that ref ([`scripts/store-check.py`](../scripts/store-check.py)) |
-| `dependency-policy` | Production and test-infrastructure dependency boundaries ([`scripts/check-dependency-policy.py`](../scripts/check-dependency-policy.py)) |
+| `dependency-policy` | Production and test-infrastructure dependency boundaries, and no state-machine core nor the `core-ring` they record inputs in linking tokio ([`scripts/check-dependency-policy.py`](../scripts/check-dependency-policy.py)) |
 | `deny` | No dependency has an open security advisory or is a yanked release, every licence is one [`deny.toml`](../deny.toml) allows, and every crate comes from crates.io or the rustls patch; each advisory it sets aside says why it does not reach amux. A Buck2 test (`//:deny`) on the day's snapshots of the advisory database and crates.io's index, run on a Linux worker ([Repository checks](BUILD.md#repository-checks)) |
 | `shear` | Every dependency a manifest lists is used by that crate's code; one only the code cannot show, such as a crate named only to pass on a feature, is listed in that crate's manifest as one to skip, with why |
-| `cores-check` | No state-machine core (`daemon-core`, `relay-core`, `agent-core`, `supervisor-core`) nor the `core-ring` they record inputs in has tokio in its dependency graph on any target, and none of their sources holds a lock, spawns a task or awaits ([`scripts/cores-check.py`](../scripts/cores-check.py)) |
+| `cores-check` | No state-machine core (`daemon-core`, `relay-core`, `agent-core`, `supervisor-core`) nor the `core-ring` they record inputs in holds a lock, spawns a task or awaits in its sources ([`scripts/cores-check.py`](../scripts/cores-check.py)) |
 | `platform-check` | Desktop-platform conditionals (`cfg(unix)`, `cfg(windows)`, a desktop `target_os`, `std::os::unix`, `libc::`, ...) appear only in the homes named for platform code, with no allowlist, and no test is ignored on Windows; a test compiled out on Windows names the feature Windows leaves out, or what only one OS has ([Holding a test back on Windows](TESTING.md#holding-a-test-back-on-windows), [`build/checks/platform_check.py`](../build/checks/platform_check.py)) |
 | `typed-provider-check` | The interpreters, the agent's provider handshake and Claude's messaging socket read and write provider messages only through the protocol crates: no `json!`, field looked up by name or untyped `Value` outside the listed tool payloads ([`scripts/typed-provider-check.py`](../scripts/typed-provider-check.py)) |
 | `client-kind-check` | The client crates (ui-state, ui-view, ui-runtime, tui, app-runtime, browser-core) decide nothing by an agent's `Kind` or by a provider id written out (Claude's, Codex's or a built-in ACP agent's, read from `wire::agents::BUILT_INS`), outside the listed places, each with its reason; a listed place that matches nothing fails too ([`scripts/client-kind-check.py`](../scripts/client-kind-check.py)) |
 | `docs-check` | Every link, image and heading anchor under `docs/` resolves, every figure is referenced and standalone, and `docs/README.md` lists every page once ([`scripts/docs-check.py`](../scripts/docs-check.py)) |
-| `tests-check` | The suite catalogue names only things that exist |
 | `script-tests` | The unit tests of the repository's own scripts, one Buck2 test per test file |
 | `browser audit` | No known vulnerability in the npm packages the browser extension ships, as the npm registry says that day (`//js:audit`) |
-| `shipping-check` | No crate that exists for tests and no test feature is in the desktop binary's or the browser extension's graph as they ship ([`build/checks/shipping.py`](../build/checks/shipping.py)) |
-| `parity` | Every crate's `BUCK` file and `Cargo.toml` agree on its targets and dependencies ([`build/checks/parity.py`](../build/checks/parity.py)) |
+| `shipping-check` | No crate that exists for tests and no test feature is in the graph of the desktop binary, the browser extension or a phone's bridge as they ship; no phone's bridge links a provider, an agent host or the schema generator; and the Android bundle depends on no debug or test-support library ([`build/checks/shipping.py`](../build/checks/shipping.py)) |
+| `parity` | `build/crates.bzl`, where Buck2 reads every crate's version and dependencies, is what the `Cargo.toml` files say, and every Cargo target has a Buck2 target ([`build/checks/parity.py`](../build/checks/parity.py)) |
 | `check-windows` | Every workspace library, binary and test compiles and links for Windows, on a Linux worker with the Windows toolchain (`--materializations none`: nothing comes back); skipped, and named, with no Linux worker in reach |
 | `apple-build` | Every Swift module of the iPhone app, the Mac app, their packages and their test bundles compiles, in the configurations CI's Apple jobs build, with nothing linked or run (`--materializations none`: nothing comes back); linking, bundling, assets, strings and Info.plist stay with CI's Apple jobs; on a Mac only, skipped and named elsewhere |
 | `ci-jobs-check` | What the Apple apps' build graphs read that no Linux target compiles is inside their territory in [`build/ci-jobs.toml`](../build/ci-jobs.toml) ([Which jobs a change runs](#which-jobs-a-change-runs)); on a Mac only |

@@ -26,7 +26,7 @@ impl ProfileRuntime {
     /// makes this way, and never leaves.
     pub(crate) async fn call_peer_service(&self, host: HostId, request: PeerRequest) -> Answer {
         let mut client = match self.reach(host).await {
-            Ok(channel) => crate::link::peer_client(channel),
+            Ok(channel) => link_layer::link::peer_client(channel),
             Err(unreached) => return Answer::Failed(not_sent(unreached)),
         };
         let call = async {
@@ -75,7 +75,7 @@ impl ProfileRuntime {
         hash: &[u8],
     ) -> Result<Vec<u8>, BlobError> {
         let mut client = match self.reach(host).await {
-            Ok(channel) => crate::link::peer_client(channel),
+            Ok(channel) => link_layer::link::peer_client(channel),
             Err(unreached) => {
                 return Err(BlobError::Unreached(unreached.error(&self.host_name(host))));
             }
@@ -111,7 +111,7 @@ fn not_sent(unreached: Unreached) -> PeerFailure {
 /// on it before its answer was lost. A method the host has no handler for
 /// is a host on another build.
 fn failure(status: &Status) -> PeerFailure {
-    if let Some(error) = crate::net_error::from_status(status) {
+    if let Some(error) = link_layer::net_error::from_status(status) {
         return PeerFailure::Refused(error);
     }
     match status.code() {

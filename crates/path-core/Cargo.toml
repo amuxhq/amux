@@ -7,7 +7,8 @@ description = "Which path a link's packets take, as one function of its state an
 publish = false
 
 [dependencies]
-daemon-core = { workspace = true }
+core-ring = { workspace = true }
+wire = { workspace = true }
 
 [lints]
 workspace = true

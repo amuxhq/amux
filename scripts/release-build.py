@@ -60,7 +60,7 @@ def main() -> int:
     exe = ".exe" if os_name == "windows" else ""
     env = dict(os.environ, AMUX_LOCAL_BUILD="1")
     common = [
-        "--target-platforms", f"root//build/platforms:{os_name}-cli-shipping-release",
+        "--target-platforms", f"root//build/platforms:{os_name}-shipping-release",
         "--local-only", "--no-remote-cache",
         "-c", f"amux.release_public_keys={os.environ.get('AMUX_RELEASE_PUBLIC_KEYS', '')}",
     ]

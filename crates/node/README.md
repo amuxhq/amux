@@ -12,6 +12,13 @@ outputs each step asks for, and serves the calls clients and paired hosts
 make. The cores never lock, spawn, await or read the world; node does all
 four, and this page says where and why.
 
+The links themselves are the `link-layer` crate (`crates/link-layer`): the
+modules below under `link/`, `routing/`, `transport/`, `discovery/`,
+`pairing/` and `auth/`, and `dispatcher.rs`, `identity.rs` and
+`resource_limits.rs`, are its files. node gives it the profile's core as a
+trait it implements (`driver/links.rs`) and stays its only driver, so its
+policy, tasks and locks are listed here with node's own.
+
 The boundary rule is the architecture's
 ([the mental model](../../docs/ARCHITECTURE.md#the-mental-model)): anything
 whose interleaving with a core's state can matter is in the core; deadlines,
@@ -65,7 +72,7 @@ task here.
 | `link/run.rs` | Per link: running it; per inbound stream: delivering it here or piping it on | A link lives as long as its carrier; a stream waits on its handshake or pipe. |
 | `link/channels.rs` | The inbound stream loop and one per inbound stream | Awaits streams and their handshakes. |
 | `routing/link_registry.rs` | Waiting for room on a full link output queue | Backpressure from a synchronous caller. |
-| `dispatcher.rs`, `edge/relay_server.rs` | Accept loops (QUIC, TCP) and one per accepted connection; the relay's drain of streams addressed to itself | Each awaits accepts, a TLS handshake under its deadline, or a link's life. |
+| `dispatcher.rs`, `edge/relay_server.rs`, `link/accounts.rs` | Accept loops (QUIC, TCP) and one per accepted connection; the relay's drain of streams addressed to itself | Each awaits accepts, a TLS handshake under its deadline, or a link's life. |
 | `edge/mod.rs` | The SSH link socket's accept loop and its links; an in-process loopback link; the pairing service; following the account's plan | Each awaits a socket, a server or a watch. |
 | `edge/peer.rs`, `grpc.rs`, `front_door.rs` | The link's, the client sockets' and the front door's gRPC servers | Servers await connections for their lifetime. |
 | `edge/cloud.rs` | The relay attempt's task; the losing QUIC dial after TCP won | A network dial and the link it runs; the losing dial is still in flight. |
@@ -91,7 +98,7 @@ slots shared between the tasks above.
 | `link/relaying.rs` | `Relaying`: the forwarding core and its forwarder's links | A relay shares one forwarding core across every account and every link task steps it; its step budget is 1 ms, so a short lock is cheaper than a thread to queue on, and a lapse reaches the pair table in the same step. |
 | `routing/link_registry.rs` | `state`, the live links | Link tasks register and remove them; channel openers, relaying and closing read them. |
 | `link/channels.rs` | Cached channels, one opener lock per channel key, each channel's cancellation, the test hooks for held bulk answers and refused peers | Concurrent calls share a channel and wait on one opener; the core's route drops cancel what ran on a route. |
-| `link/quic.rs`, `link/relay_host.rs` | The inbound stream receiver; the control stream halves | A carrier is shared, so its receiver is awaited and its control stream taken once through `&self`. |
+| `link/quic.rs`, `relay_host.rs` | The inbound stream receiver; the control stream halves | A carrier is shared, so its receiver is awaited and its control stream taken once through `&self`. |
 | `link/run.rs` | An accepted link's authenticated user; the establishment signal; the entitlement refresh receiver | The link's reauthentication writes what admission and the expiry timer read; the signal is taken once by whichever side ends first; the refresh receiver passes from one cloud link run to the next. |
 | `transport/io.rs`, `transport/single_io.rs` | Live trusted connections per peer; the one stream handed to tonic | Accepts register and drops remove connections while trust changes close them; tonic takes the stream from its own task. |
 | `runtime.rs` | `launch`, `agents`, `background`, `recent`, `join_hook`, `replicas` (source policy, open sources, when each replica was last read), `replica_blobs` | Settings and live agent handles read and written from gRPC handlers, the core thread and tasks; replica files and their recency are the driver's, handed to the core's retention as an input. |

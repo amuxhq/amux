@@ -489,10 +489,10 @@ def graph_check(linux: list[str], android: list[str]) -> int:
         targets = f"set({' '.join(patterns)})"
         return query(f"inputs(deps({targets}) - kind('{data}', deps({targets})))", platform)
 
-    linux_compiled = compiled(linux, "root//build/platforms:linux-cli-testing-dev") | (compiled(android, None) if android else set())
+    linux_compiled = compiled(linux, "root//build/platforms:linux-testing-dev") | (compiled(android, None) if android else set())
     apps = [
-        ("iphone", "ios-sim", "root//build/platforms:ios-sim-app-shipping-dev"),
-        ("mac-app", "macos", "root//build/platforms:macos-app-shipping-dev"),
+        ("iphone", "ios-sim", "root//build/platforms:ios-sim-shipping-dev"),
+        ("mac-app", "macos", "root//build/platforms:macos-testing-dev"),
     ]
     problems = []
     for key, platform_name, platform in apps:

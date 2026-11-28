@@ -281,7 +281,7 @@ class TheRealTableTest(unittest.TestCase):
             "crates/os/src/process/windows/wait.rs",
             "crates/os/src/testing/desktop/windows.rs",
             "crates/agent-dir/src/local_socket/windows.rs",
-            "crates/node/src/platform/windows.rs",
+            "crates/link-layer/src/platform/windows.rs",
             "crates/node/src/supervisor/login/windows.rs",
             "crates/node/src/supervisor/keep_awake/windows.rs",
             "crates/tui/src/platform/windows.rs",
@@ -304,7 +304,7 @@ class TheRealTableTest(unittest.TestCase):
 
     def test_a_module_for_macos_alone_runs_the_macos_tests_and_journeys(self):
         for path in [
-            "crates/node/src/platform/macos.rs",
+            "crates/link-layer/src/platform/macos.rs",
             "crates/node/src/supervisor/login/macos.rs",
             "crates/node/src/supervisor/keep_awake/macos.rs",
             "crates/qualification/src/platform/unix/macos.rs",
@@ -314,7 +314,7 @@ class TheRealTableTest(unittest.TestCase):
 
     def test_a_module_for_linux_alone_is_the_linux_gates(self):
         for path in [
-            "crates/node/src/platform/linux.rs",
+            "crates/link-layer/src/platform/linux.rs",
             "crates/node/src/supervisor/login/linux.rs",
             "crates/qualification/src/platform/unix/linux.rs",
         ]:

@@ -187,7 +187,7 @@ words.
 | The interpreter, recording by recording, and the rules no recording shows | `crates/interpret/tests/acp.rs`, `crates/interpret/fixtures/acp/` |
 | A scripted agent built only from recorded shapes, with flags for an agent that cannot reopen a session, one signed out until a file exists, the three mid-turn behaviours and more | `fake-acp` in [`provider-fakes`](../crates/provider-fakes/src/acp.rs) |
 | The agent process hosting it | `crates/agent/tests`, against `fake-acp` |
-| Across hosts: created and driven from a paired host, its offers read there | `crates/testnet/tests/spec_acp.rs` |
+| Across hosts: created and driven from a paired host, its offers read there | `crates/net-harness/tests/spec_acp.rs` |
 | The terminal app end to end: create from config, permissions, interrupt, queue, an agent that ends for good, sign-in | the `acp-*` terminal journeys ([Testing](TESTING.md#journeys)), on `journeys/topologies/terminal-acp.json`, whose host adds its agents in its own config |
 | The real agents, scenario by scenario | `just live acp <agent> <scenario>` ([Testing](TESTING.md#lanes), qualification lane) |
 

@@ -78,7 +78,7 @@ _amux_check = rule(
 # Whether a Linux worker is in reach (scripts/buck-config.py writes it).
 _LINUX = read_root_config("amux", "linux", "true") == "true"
 
-LINUX_PLATFORM = "root//build/platforms:linux-cli-testing-dev"
+LINUX_PLATFORM = "root//build/platforms:linux-testing-dev"
 
 def check_platform(linux_only = False) -> str:
     """The configuration a check, or the JavaScript's targets, build in:

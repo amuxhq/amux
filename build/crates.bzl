@@ -1,0 +1,1358 @@
+# Generated from each crate's Cargo.toml by `just buckify`
+# (build/checks/parity.py). Do not edit: change the manifest and run it
+# again. `just parity`, in premerge, fails when this file is behind.
+#
+# For each crate: its version; `deps`, its [dependencies] on every
+# platform; `when`, those under a `[target.'cfg(..)']` table, by the
+# condition; `optional`, the optional ones each feature turns on; and
+# `dev`, its [dev-dependencies]. build/rust.bzl's `cargo_deps` reads it.
+CRATES = {
+    "acp-protocol": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/source-tree:source-tree"
+        ]
+    },
+    "agent": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/acp-protocol:acp-protocol",
+            "//crates/agent-core:agent-core",
+            "//crates/agent-dir:agent-dir",
+            "//crates/attachments:attachments",
+            "//crates/claude-protocol:claude-protocol",
+            "//crates/codex-protocol:codex-protocol",
+            "//crates/core-ring:core-ring",
+            "//crates/git-facts:git-facts",
+            "//crates/interpret:interpret",
+            "//crates/journal:journal",
+            "//crates/log-file:log-file",
+            "//crates/os:os",
+            "//crates/pty-host:pty-host",
+            "//crates/wire:wire",
+            "//third-party/rust:anyhow",
+            "//third-party/rust:base64",
+            "//third-party/rust:hyper-util",
+            "//third-party/rust:notify",
+            "//third-party/rust:prost",
+            "//third-party/rust:semver",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:sha2",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tonic",
+            "//third-party/rust:tower",
+            "//third-party/rust:url",
+            "//third-party/rust:uuid",
+            "//third-party/rust:zstd"
+        ],
+        "when": {
+            "cfg(unix)": [
+                "//third-party/rust:futures-util",
+                "//third-party/rust:tokio-tungstenite"
+            ]
+        },
+        "optional": {},
+        "dev": [
+            "//crates/patience:patience",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/source-tree:source-tree",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tokio"
+        ]
+    },
+    "agent-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/core-ring:core-ring",
+            "//crates/interpret:interpret",
+            "//crates/wire:wire",
+            "//third-party/rust:serde_json"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/interpret:interpret"
+        ]
+    },
+    "agent-dir": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/os:os",
+            "//crates/wire:wire",
+            "//third-party/rust:prost",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tracing"
+        ],
+        "when": {
+            "cfg(unix)": [
+                "//third-party/rust:libc"
+            ],
+            "cfg(windows)": [
+                "//third-party/rust:windows-sys"
+            ]
+        },
+        "optional": {},
+        "dev": [
+            "//third-party/rust:tempfile"
+        ]
+    },
+    "amux": {
+        "version": "0.10.3",
+        "deps": [
+            "//crates/agent-dir:agent-dir",
+            "//crates/agent:agent",
+            "//crates/analytics:analytics",
+            "//crates/client:client",
+            "//crates/log-file:log-file",
+            "//crates/node:node",
+            "//crates/os:os",
+            "//crates/settings:settings",
+            "//crates/tui:tui",
+            "//crates/wire:wire",
+            "//third-party/rust:anyhow",
+            "//third-party/rust:base64",
+            "//third-party/rust:bytes",
+            "//third-party/rust:clap",
+            "//third-party/rust:crossterm",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:hyper-util",
+            "//third-party/rust:semver",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_ignored",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tokio",
+            "//third-party/rust:toml",
+            "//third-party/rust:toml_edit",
+            "//third-party/rust:tonic",
+            "//third-party/rust:tower",
+            "//third-party/rust:tracing",
+            "//third-party/rust:tracing-subscriber",
+            "//third-party/rust:uuid",
+            "//third-party/rust:vt100"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/agent:agent",
+            "//crates/exe-resource:exe-resource",
+            "//crates/journal:journal",
+            "//crates/patience:patience",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/pty-host:pty-host",
+            "//crates/release:release",
+            "//crates/source-tree:source-tree",
+            "//crates/wire:wire",
+            "//third-party/rust:http-body-util",
+            "//third-party/rust:hyper",
+            "//third-party/rust:libc",
+            "//third-party/rust:prost",
+            "//third-party/rust:rcgen",
+            "//third-party/rust:ring",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tokio",
+            "//third-party/rust:uuid"
+        ]
+    },
+    "analytics": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/os:os",
+            "//third-party/rust:async-trait",
+            "//third-party/rust:jiff",
+            "//third-party/rust:reqwest",
+            "//third-party/rust:semver",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tracing",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/source-tree:source-tree",
+            "//third-party/rust:tokio"
+        ]
+    },
+    "app-bridge": {
+        "version": "0.2.0",
+        "deps": [
+            "//crates/app-embedded:app-embedded",
+            "//crates/app-runtime:app-runtime",
+            "//crates/client:client",
+            "//crates/node:node",
+            "//crates/ui-code:ui-code",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//crates/wire:wire",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tokio"
+        ],
+        "when": {
+            "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
+                "//crates/installer:installer"
+            ]
+        },
+        "optional": {},
+        "dev": []
+    },
+    "app-embedded": {
+        "version": "0.2.0",
+        "deps": [
+            "//crates/analytics:analytics",
+            "//crates/app-runtime:app-runtime",
+            "//crates/client:client",
+            "//crates/log-file:log-file",
+            "//crates/node:node",
+            "//crates/os:os",
+            "//crates/wire:wire",
+            "//third-party/rust:sha2",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tonic",
+            "//third-party/rust:tracing-subscriber",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/net-harness:net-harness",
+            "//crates/patience:patience",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/settings:settings",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tracing"
+        ]
+    },
+    "app-ffi": {
+        "version": "0.2.0",
+        "deps": [
+            "//crates/app-bridge:app-bridge"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/analytics:analytics",
+            "//crates/app-runtime:app-runtime",
+            "//crates/client:client",
+            "//crates/net-harness:net-harness",
+            "//crates/node:node",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/ui-code:ui-code",
+            "//crates/wire:wire",
+            "//third-party/rust:libc",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tokio"
+        ]
+    },
+    "app-jni": {
+        "version": "0.2.0",
+        "deps": [
+            "//crates/app-bridge:app-bridge",
+            "//third-party/rust:jni",
+            "//third-party/rust:libc"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "app-runtime": {
+        "version": "0.2.0",
+        "deps": [
+            "//crates/client:client",
+            "//crates/ui-runtime:ui-runtime",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//crates/wire:wire",
+            "//third-party/rust:prost",
+            "//third-party/rust:serde",
+            "//third-party/rust:tokio"
+        ],
+        "when": {},
+        "optional": {
+            "schema": [
+                "//third-party/rust:schemars"
+            ]
+        },
+        "dev": [
+            "//crates/models:models",
+            "//crates/net-harness:net-harness",
+            "//crates/provider-fakes:provider-fakes",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tonic"
+        ]
+    },
+    "attachments": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/wire:wire"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "browser-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/attachments:attachments",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//crates/wire:wire",
+            "//third-party/rust:base64",
+            "//third-party/rust:prost",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "claude-protocol": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/source-tree:source-tree"
+        ]
+    },
+    "client": {
+        "version": "0.2.0",
+        "deps": [
+            "//crates/agent-dir:agent-dir",
+            "//crates/wire:wire",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:hyper-util",
+            "//third-party/rust:prost",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tonic",
+            "//third-party/rust:tower",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/net-harness:net-harness",
+            "//crates/patience:patience",
+            "//crates/provider-fakes:provider-fakes",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tokio"
+        ]
+    },
+    "codex-protocol": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/source-tree:source-tree"
+        ]
+    },
+    "core-ring": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/journal:journal",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//third-party/rust:tempfile"
+        ]
+    },
+    "daemon-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/core-ring:core-ring",
+            "//crates/journal:journal",
+            "//crates/store:store",
+            "//crates/wire:wire",
+            "//crates/workspace-core:workspace-core",
+            "//third-party/rust:curve25519-dalek",
+            "//third-party/rust:postcard",
+            "//third-party/rust:prost",
+            "//third-party/rust:ring",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tracing",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/journal:journal",
+            "//crates/store:store",
+            "//third-party/rust:tempfile"
+        ]
+    },
+    "exe-resource": {
+        "version": "0.1.0",
+        "deps": [],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "fake-amux": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/agent-dir:agent-dir",
+            "//crates/node:node",
+            "//crates/os:os",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tracing-subscriber"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "git-facts": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/os:os",
+            "//third-party/rust:sha2",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tokio"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/os:os"
+        ]
+    },
+    "highlight": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:tree-sitter",
+            "//third-party/rust:tree-sitter-bash",
+            "//third-party/rust:tree-sitter-c",
+            "//third-party/rust:tree-sitter-cpp",
+            "//third-party/rust:tree-sitter-css",
+            "//third-party/rust:tree-sitter-go",
+            "//third-party/rust:tree-sitter-highlight",
+            "//third-party/rust:tree-sitter-html",
+            "//third-party/rust:tree-sitter-java",
+            "//third-party/rust:tree-sitter-javascript",
+            "//third-party/rust:tree-sitter-json",
+            "//third-party/rust:tree-sitter-language",
+            "//third-party/rust:tree-sitter-md",
+            "//third-party/rust:tree-sitter-python",
+            "//third-party/rust:tree-sitter-rust",
+            "//third-party/rust:tree-sitter-swift",
+            "//third-party/rust:tree-sitter-toml-ng",
+            "//third-party/rust:tree-sitter-typescript",
+            "//third-party/rust:tree-sitter-yaml"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "installer": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/agent-dir:agent-dir",
+            "//crates/os:os",
+            "//crates/release:release",
+            "//crates/settings:settings",
+            "//third-party/rust:reqwest",
+            "//third-party/rust:semver",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:sha2",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tokio"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/release:release",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tokio"
+        ]
+    },
+    "interpret": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/acp-protocol:acp-protocol",
+            "//crates/attachments:attachments",
+            "//crates/claude-protocol:claude-protocol",
+            "//crates/codex-protocol:codex-protocol",
+            "//crates/core-ring:core-ring",
+            "//crates/preview:preview",
+            "//crates/redaction:redaction",
+            "//crates/wire:wire",
+            "//third-party/rust:base64",
+            "//third-party/rust:jiff",
+            "//third-party/rust:prost",
+            "//third-party/rust:prost-types",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:sha2",
+            "//third-party/rust:shell-words",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/source-tree:source-tree",
+            "//third-party/rust:toml"
+        ]
+    },
+    "ios-tools": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/app-runtime:app-runtime",
+            "//crates/source-tree:source-tree",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//crates/wire:wire",
+            "//third-party/rust:cbindgen",
+            "//third-party/rust:schemars",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//third-party/rust:tempfile"
+        ]
+    },
+    "journal": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/wire:wire",
+            "//third-party/rust:prost"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/journal:journal",
+            "//third-party/rust:tempfile"
+        ]
+    },
+    "launch": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/os:os"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "link-layer": {
+        "version": "0.0.0",
+        "deps": [
+            "//crates/agent-dir:agent-dir",
+            "//crates/analytics:analytics",
+            "//crates/core-ring:core-ring",
+            "//crates/daemon-core:daemon-core",
+            "//crates/os:os",
+            "//crates/path-core:path-core",
+            "//crates/relay-core:relay-core",
+            "//crates/socket-core:socket-core",
+            "//crates/wire:wire",
+            "//third-party/rust:async-trait",
+            "//third-party/rust:base64",
+            "//third-party/rust:bytes",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:hyper-util",
+            "//third-party/rust:jiff",
+            "//third-party/rust:prost",
+            "//third-party/rust:quinn",
+            "//third-party/rust:rcgen",
+            "//third-party/rust:reqwest",
+            "//third-party/rust:ring",
+            "//third-party/rust:rustls",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:socket2",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tokio-rustls",
+            "//third-party/rust:tokio-util",
+            "//third-party/rust:tonic",
+            "//third-party/rust:tower",
+            "//third-party/rust:tracing",
+            "//third-party/rust:uuid",
+            "//third-party/rust:webpki-roots",
+            "//third-party/rust:zstd"
+        ],
+        "when": {
+            "cfg(not(any(target_os = \"ios\", target_os = \"android\")))": [
+                "//third-party/rust:if-addrs",
+                "//third-party/rust:mdns-sd"
+            ],
+            "cfg(unix)": [
+                "//third-party/rust:libc"
+            ],
+            "cfg(windows)": [
+                "//third-party/rust:windows-sys"
+            ]
+        },
+        "optional": {
+            "testing": [
+                "//third-party/rust:tracing-subscriber"
+            ]
+        },
+        "dev": [
+            "//crates/os:os",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/source-tree:source-tree",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tracing-subscriber"
+        ]
+    },
+    "log-file": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/os:os"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//third-party/rust:tempfile"
+        ]
+    },
+    "models": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/agent-core:agent-core",
+            "//crates/daemon-core:daemon-core",
+            "//crates/interpret:interpret",
+            "//crates/journal:journal",
+            "//crates/path-core:path-core",
+            "//crates/provider-script:provider-script",
+            "//crates/relay-core:relay-core",
+            "//crates/release:release",
+            "//crates/socket-core:socket-core",
+            "//crates/store:store",
+            "//crates/supervisor-core:supervisor-core",
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire",
+            "//crates/workspace-core:workspace-core",
+            "//third-party/rust:prost",
+            "//third-party/rust:rusqlite",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:stateright",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "net-harness": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/agent-dir:agent-dir",
+            "//crates/client:client",
+            "//crates/daemon-core:daemon-core",
+            "//crates/journal:journal",
+            "//crates/node:node",
+            "//crates/os:os",
+            "//crates/patience:patience",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/release:release",
+            "//crates/settings:settings",
+            "//crates/store:store",
+            "//crates/wire:wire",
+            "//third-party/rust:bytes",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:http-body-util",
+            "//third-party/rust:hyper",
+            "//third-party/rust:hyper-util",
+            "//third-party/rust:jiff",
+            "//third-party/rust:prost",
+            "//third-party/rust:quinn",
+            "//third-party/rust:rcgen",
+            "//third-party/rust:rustls",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tokio",
+            "//third-party/rust:toml",
+            "//third-party/rust:tonic",
+            "//third-party/rust:tower",
+            "//third-party/rust:tracing",
+            "//third-party/rust:tracing-subscriber",
+            "//third-party/rust:uuid",
+            "//third-party/rust:zstd"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/analytics:analytics",
+            "//crates/app-runtime:app-runtime",
+            "//crates/interpret:interpret",
+            "//crates/ui-runtime:ui-runtime",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//third-party/rust:base64"
+        ]
+    },
+    "node": {
+        "version": "0.10.3",
+        "deps": [
+            "//crates/agent-dir:agent-dir",
+            "//crates/analytics:analytics",
+            "//crates/attachments:attachments",
+            "//crates/core-ring:core-ring",
+            "//crates/daemon-core:daemon-core",
+            "//crates/git-facts:git-facts",
+            "//crates/highlight:highlight",
+            "//crates/journal:journal",
+            "//crates/link-layer:link-layer",
+            "//crates/log-file:log-file",
+            "//crates/os:os",
+            "//crates/redaction:redaction",
+            "//crates/release:release",
+            "//crates/settings:settings",
+            "//crates/store:store",
+            "//crates/supervisor-core:supervisor-core",
+            "//crates/wire:wire",
+            "//third-party/rust:async-trait",
+            "//third-party/rust:base64",
+            "//third-party/rust:bytes",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:hpke",
+            "//third-party/rust:http-body",
+            "//third-party/rust:hyper-util",
+            "//third-party/rust:jiff",
+            "//third-party/rust:prost",
+            "//third-party/rust:quinn",
+            "//third-party/rust:rcgen",
+            "//third-party/rust:reqwest",
+            "//third-party/rust:ring",
+            "//third-party/rust:rustls",
+            "//third-party/rust:semver",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:sha2",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tokio-rustls",
+            "//third-party/rust:toml",
+            "//third-party/rust:toml_edit",
+            "//third-party/rust:tonic",
+            "//third-party/rust:tower",
+            "//third-party/rust:tracing",
+            "//third-party/rust:uuid",
+            "//third-party/rust:zstd"
+        ],
+        "when": {
+            "cfg(all(unix, not(any(target_os = \"ios\", target_os = \"android\"))))": [
+                "//third-party/rust:wt"
+            ],
+            "cfg(unix)": [
+                "//third-party/rust:libc"
+            ],
+            "cfg(windows)": [
+                "//third-party/rust:windows-sys"
+            ]
+        },
+        "optional": {},
+        "dev": [
+            "//crates/interpret:interpret",
+            "//crates/journal:journal",
+            "//crates/link-layer:link-layer",
+            "//crates/patience:patience",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/release:release",
+            "//crates/replay-support:replay-support",
+            "//crates/source-tree:source-tree",
+            "//crates/ui-view:ui-view",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tracing-subscriber"
+        ]
+    },
+    "os": {
+        "version": "0.1.0",
+        "deps": [],
+        "when": {
+            "cfg(unix)": [
+                "//third-party/rust:libc"
+            ],
+            "cfg(windows)": [
+                "//third-party/rust:windows-sys"
+            ]
+        },
+        "optional": {
+            "async": [
+                "//third-party/rust:tokio"
+            ]
+        },
+        "dev": [
+            "//third-party/rust:portable-pty",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tokio"
+        ]
+    },
+    "path-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/core-ring:core-ring",
+            "//crates/wire:wire"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "patience": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tokio"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//third-party/rust:tokio"
+        ]
+    },
+    "preview": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/attachments:attachments",
+            "//crates/wire:wire",
+            "//third-party/rust:pulldown-cmark"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "provider-fakes": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/acp-protocol:acp-protocol",
+            "//crates/claude-protocol:claude-protocol",
+            "//crates/codex-protocol:codex-protocol",
+            "//crates/os:os",
+            "//crates/provider-script:provider-script",
+            "//crates/pty-host:pty-host",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:jiff",
+            "//third-party/rust:libc",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tokio-tungstenite",
+            "//third-party/rust:uuid"
+        ],
+        "when": {
+            "cfg(windows)": [
+                "//third-party/rust:windows-sys"
+            ]
+        },
+        "optional": {},
+        "dev": [
+            "//crates/patience:patience",
+            "//crates/source-tree:source-tree"
+        ]
+    },
+    "provider-script": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tokio"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "pty-host": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:anyhow",
+            "//third-party/rust:bytes",
+            "//third-party/rust:libc",
+            "//third-party/rust:portable-pty",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tokio"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "qualification": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/net-harness:net-harness",
+            "//crates/node:node",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/pty-host:pty-host",
+            "//crates/redaction:redaction",
+            "//crates/source-tree:source-tree",
+            "//crates/wire:wire",
+            "//third-party/rust:anyhow",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:jiff",
+            "//third-party/rust:quinn",
+            "//third-party/rust:rcgen",
+            "//third-party/rust:rustls",
+            "//third-party/rust:semver",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:sha2",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tokio-rustls",
+            "//third-party/rust:tonic",
+            "//third-party/rust:uuid"
+        ],
+        "when": {
+            "cfg(unix)": [
+                "//third-party/rust:libc",
+                "//third-party/rust:tokio-tungstenite"
+            ],
+            "cfg(windows)": [
+                "//third-party/rust:windows-sys"
+            ]
+        },
+        "optional": {},
+        "dev": [
+            "//crates/agent-dir:agent-dir",
+            "//crates/attachments:attachments",
+            "//crates/client:client",
+            "//crates/interpret:interpret",
+            "//crates/os:os",
+            "//crates/ui-state:ui-state",
+            "//third-party/rust:bytes",
+            "//third-party/rust:hyper-util",
+            "//third-party/rust:prost",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tower",
+            "//third-party/rust:unicode-width",
+            "//third-party/rust:vt100"
+        ]
+    },
+    "redaction": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/wire:wire",
+            "//third-party/rust:gethostname",
+            "//third-party/rust:prost",
+            "//third-party/rust:prost-types",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:unicode-width"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "relay-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/core-ring:core-ring",
+            "//crates/wire:wire",
+            "//third-party/rust:serde"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "release": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:base64",
+            "//third-party/rust:ring",
+            "//third-party/rust:semver",
+            "//third-party/rust:serde",
+            "//third-party/rust:sha2",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "replay-support": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/core-ring:core-ring",
+            "//crates/daemon-core:daemon-core",
+            "//crates/interpret:interpret",
+            "//crates/journal:journal",
+            "//crates/models:models",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/relay-core:relay-core",
+            "//crates/source-tree:source-tree",
+            "//crates/store:store",
+            "//crates/supervisor-core:supervisor-core",
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire",
+            "//third-party/rust:jiff",
+            "//third-party/rust:prost",
+            "//third-party/rust:prost-types",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:zstd"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/net-harness:net-harness",
+            "//third-party/rust:postcard",
+            "//third-party/rust:tokio",
+            "//third-party/rust:uuid"
+        ]
+    },
+    "settings": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/os:os",
+            "//crates/wire:wire",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_ignored",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:toml",
+            "//third-party/rust:toml_edit"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//third-party/rust:tempfile"
+        ]
+    },
+    "shot": {
+        "version": "0.4.0",
+        "deps": [
+            "//crates/interpret:interpret",
+            "//crates/os:os",
+            "//crates/settings:settings",
+            "//crates/source-tree:source-tree",
+            "//crates/tui:tui",
+            "//crates/ui-code:ui-code",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//crates/wire:wire",
+            "//third-party/rust:clap",
+            "//third-party/rust:crossterm",
+            "//third-party/rust:fontdue",
+            "//third-party/rust:png",
+            "//third-party/rust:ratatui",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:thiserror"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "simnet": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/daemon-core:daemon-core",
+            "//crates/interpret:interpret",
+            "//crates/models:models",
+            "//crates/net-harness:net-harness",
+            "//crates/node:node",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/source-tree:source-tree",
+            "//crates/store:store",
+            "//crates/wire:wire",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:prost",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//third-party/rust:tokio",
+            "//third-party/rust:tonic"
+        ]
+    },
+    "socket-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/path-core:path-core",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "source-tree": {
+        "version": "0.1.0",
+        "deps": [],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "store": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/wire:wire",
+            "//third-party/rust:prost",
+            "//third-party/rust:rusqlite",
+            "//third-party/rust:thiserror"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/source-tree:source-tree",
+            "//crates/store:store",
+            "//third-party/rust:tempfile"
+        ]
+    },
+    "supervisor-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/core-ring:core-ring",
+            "//crates/release:release",
+            "//third-party/rust:semver",
+            "//third-party/rust:serde",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "testnet": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/agent-dir:agent-dir",
+            "//crates/net-harness:net-harness",
+            "//crates/node:node",
+            "//crates/os:os",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/shot:shot",
+            "//crates/source-tree:source-tree",
+            "//crates/tui:tui",
+            "//third-party/rust:anyhow",
+            "//third-party/rust:base64",
+            "//third-party/rust:clap",
+            "//third-party/rust:jiff",
+            "//third-party/rust:regex",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tracing-subscriber",
+            "//third-party/rust:unicode-width",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "tui": {
+        "version": "0.5.0",
+        "deps": [
+            "//crates/attachments:attachments",
+            "//crates/client:client",
+            "//crates/os:os",
+            "//crates/settings:settings",
+            "//crates/ui-code:ui-code",
+            "//crates/ui-runtime:ui-runtime",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//crates/wire:wire",
+            "//third-party/rust:anyhow",
+            "//third-party/rust:arboard",
+            "//third-party/rust:base64",
+            "//third-party/rust:crossterm",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:image",
+            "//third-party/rust:jiff",
+            "//third-party/rust:png",
+            "//third-party/rust:prost",
+            "//third-party/rust:pulldown-cmark",
+            "//third-party/rust:qrcode",
+            "//third-party/rust:ratatui",
+            "//third-party/rust:ratatui-image",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:sha2",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tokio",
+            "//third-party/rust:unicode-segmentation",
+            "//third-party/rust:unicode-width"
+        ],
+        "when": {
+            "cfg(unix)": [
+                "//third-party/rust:libc",
+                "//third-party/rust:signal-hook"
+            ],
+            "cfg(windows)": [
+                "//third-party/rust:windows-sys"
+            ]
+        },
+        "optional": {},
+        "dev": [
+            "//crates/interpret:interpret",
+            "//crates/net-harness:net-harness",
+            "//crates/node:node",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/source-tree:source-tree",
+            "//third-party/rust:prost",
+            "//third-party/rust:tokio",
+            "//third-party/rust:tonic",
+            "//third-party/rust:tower"
+        ]
+    },
+    "ui-code": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/highlight:highlight",
+            "//crates/ui-view:ui-view"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "ui-runtime": {
+        "version": "0.5.0",
+        "deps": [
+            "//crates/client:client",
+            "//crates/ui-state:ui-state",
+            "//crates/ui-view:ui-view",
+            "//crates/wire:wire",
+            "//third-party/rust:futures-util",
+            "//third-party/rust:prost",
+            "//third-party/rust:thiserror",
+            "//third-party/rust:tokio",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/installer:installer",
+            "//crates/net-harness:net-harness",
+            "//crates/provider-fakes:provider-fakes",
+            "//crates/replay-support:replay-support",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tonic",
+            "//third-party/rust:tower"
+        ]
+    },
+    "ui-state": {
+        "version": "0.5.0",
+        "deps": [
+            "//crates/wire:wire",
+            "//third-party/rust:prost",
+            "//third-party/rust:serde"
+        ],
+        "when": {},
+        "optional": {
+            "schema": [
+                "//third-party/rust:schemars"
+            ]
+        },
+        "dev": [
+            "//third-party/rust:proptest",
+            "//third-party/rust:serde_json"
+        ]
+    },
+    "ui-view": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/attachments:attachments",
+            "//crates/preview:preview",
+            "//crates/ui-state:ui-state",
+            "//crates/wire:wire",
+            "//third-party/rust:pulldown-cmark",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json"
+        ],
+        "when": {},
+        "optional": {
+            "schema": [
+                "//third-party/rust:schemars"
+            ]
+        },
+        "dev": [
+            "//crates/interpret:interpret",
+            "//crates/source-tree:source-tree",
+            "//third-party/rust:proptest",
+            "//third-party/rust:prost"
+        ]
+    },
+    "wire": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:base64",
+            "//third-party/rust:prost",
+            "//third-party/rust:prost-types",
+            "//third-party/rust:serde",
+            "//third-party/rust:tracing",
+            "//third-party/rust:uuid"
+        ],
+        "when": {},
+        "optional": {
+            "default": [
+                "//third-party/rust:tonic",
+                "//third-party/rust:tonic-prost"
+            ],
+            "grpc": [
+                "//third-party/rust:tonic",
+                "//third-party/rust:tonic-prost"
+            ],
+            "schema": [
+                "//third-party/rust:schemars"
+            ]
+        },
+        "dev": []
+    },
+    "workspace-core": {
+        "version": "0.1.0",
+        "deps": [
+            "//third-party/rust:serde"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
+    "xtask": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/os:os",
+            "//crates/release:release",
+            "//crates/source-tree:source-tree",
+            "//third-party/rust:protoc-bin-vendored",
+            "//third-party/rust:semver",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tonic-prost-build"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": [
+            "//crates/os:os",
+            "//third-party/rust:tempfile"
+        ]
+    }
+}

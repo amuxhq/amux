@@ -8,29 +8,37 @@
 use std::sync::Arc;
 
 use daemon_core::Input;
+use link_layer::ProfileCore as _;
+use link_layer::link::{ChannelClass, ChannelError, ChannelKey, ChannelPool};
+use link_layer::routing::{LinkCloseRequest, LiveRoute, Route, core_host, host_from_core};
 use tonic::transport::Channel;
 
 use crate::HostId;
 use crate::driver::CoreLinks;
-use crate::link::{ChannelClass, ChannelError, ChannelKey, ChannelPool};
-use crate::routing::{LinkCloseRequest, LiveRoute, Route, core_host, host_from_core};
 
 pub struct ConnectionManager {
     channels: Arc<ChannelPool>,
     analytics: analytics::Analytics,
+    /// The profile's core, when the links are a profile's.
+    core: Option<CoreLinks>,
 }
 
 impl ConnectionManager {
-    pub(crate) fn new(channels: Arc<ChannelPool>, analytics: analytics::Analytics) -> Arc<Self> {
+    pub(crate) fn new(
+        channels: Arc<ChannelPool>,
+        analytics: analytics::Analytics,
+        core: Option<CoreLinks>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             channels,
             analytics,
+            core,
         })
     }
 
     /// The profile's core, when the links are a profile's.
-    fn core(&self) -> Option<CoreLinks> {
-        self.channels.link_registry().core().cloned()
+    pub(crate) fn core(&self) -> Option<CoreLinks> {
+        self.core.clone()
     }
 
     /// Tells the profile's core what happened, when the links are a
@@ -174,15 +182,17 @@ impl ConnectionManager {
     /// address it is dialled at: the core writes it, and dials the host
     /// there if it has no link.
     pub(crate) fn remember_direct_addr(&self, peer: HostId, addr: std::net::SocketAddr) {
-        self.report(Input::ChangeTrust(crate::trust::TrustChange::DirectAddrs {
-            host: peer,
-            addrs: vec![addr],
-        }));
+        self.report(Input::ChangeTrust(
+            link_layer::trust::TrustChange::DirectAddrs {
+                host: peer,
+                addrs: vec![addr],
+            },
+        ));
     }
 
     /// Every machine discovery holds in this profile's scope now, newest
     /// first: the host set lists those not paired as candidates.
-    pub(crate) fn candidates(&self, found: Vec<crate::discovery::Advertisement>) {
+    pub(crate) fn candidates(&self, found: Vec<link_layer::discovery::Advertisement>) {
         self.report(Input::Candidates {
             found: found
                 .into_iter()

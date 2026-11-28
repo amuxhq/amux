@@ -11,12 +11,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use link_layer::auth::oauth::{self, OAuthError};
+use link_layer::auth::{AccessToken, AuthError, CredentialProvider};
+use link_layer::identity::atomic_replace_private;
 use serde::{Deserialize, Serialize};
 
 use super::binding::CloudServiceId;
-use crate::auth::oauth::{self, OAuthError};
-use crate::auth::{AccessToken, AuthError, CredentialProvider};
-use crate::identity::atomic_replace_private;
 use crate::registry::{ProfileRefusal, SignIn};
 
 pub const ACCOUNT_FILE: &str = "account";
@@ -511,7 +511,7 @@ async fn place(
         email: info.email,
         picture: info.picture,
         bound_at_ms: existing.as_ref().map_or_else(
-            || crate::link::run::system_time_ms(SystemTime::now()),
+            || link_layer::link::run::system_time_ms(SystemTime::now()),
             |record| record.bound_at_ms,
         ),
         refresh_token: Some(refresh),

@@ -1,22 +1,6 @@
-load("//build:rust.bzl", "TEST_BINARIES", "amux_binaries", "amux_rust_binary", "amux_rust_library", "amux_rust_test")
+load("//build:rust.bzl", "AGENT_BINARIES", "FAKE_BINARIES", "TEST_BINARIES", "amux_binaries", "amux_rust_binary", "amux_rust_library", "amux_rust_test", "cargo_deps")
 
-DEPS = [
-    "//crates/acp-protocol:acp-protocol",
-    "//crates/claude-protocol:claude-protocol",
-    "//crates/codex-protocol:codex-protocol",
-    "//crates/os:os",
-    "//crates/pty-host:pty-host",
-    "//third-party/rust:futures-util",
-    "//third-party/rust:jiff",
-    "//third-party/rust:libc",
-    "//third-party/rust:serde",
-    "//third-party/rust:serde_json",
-    "//third-party/rust:tempfile",
-    "//third-party/rust:thiserror",
-    "//third-party/rust:tokio",
-    "//third-party/rust:tokio-tungstenite",
-    "//third-party/rust:uuid",
-] + select({"DEFAULT": [], "prelude//os:windows": ["//third-party/rust:windows-sys"]})
+DEPS = cargo_deps()
 
 TEST_DEPS = [
     "//crates/source-tree:source-tree",
@@ -24,17 +8,15 @@ TEST_DEPS = [
 ]
 
 amux_rust_library(
-    version = "0.1.0",
     tool = True,
     deps = DEPS,
     test_deps = TEST_DEPS,
     test_resources = ["//crates/interpret:fixtures"],
-    binaries = True,
+    binaries = "fakes",
 )
 
 amux_rust_binary(
     name = "fake-acp",
-    version = "0.1.0",
     crate_root = "src/bin/fake_acp.rs",
     deps = DEPS,
     tool = True,
@@ -42,7 +24,6 @@ amux_rust_binary(
 
 amux_rust_binary(
     name = "fake-claude-pty",
-    version = "0.1.0",
     crate_root = "src/bin/fake_claude_pty.rs",
     deps = DEPS,
     tool = True,
@@ -50,7 +31,6 @@ amux_rust_binary(
 
 amux_rust_binary(
     name = "fake-claude-sdk",
-    version = "0.1.0",
     crate_root = "src/bin/fake_claude_sdk.rs",
     deps = DEPS,
     tool = True,
@@ -58,7 +38,6 @@ amux_rust_binary(
 
 amux_rust_binary(
     name = "fake-provider",
-    version = "0.1.0",
     crate_root = "src/bin/fake_provider.rs",
     deps = DEPS,
     tool = True,
@@ -66,7 +45,6 @@ amux_rust_binary(
 
 amux_rust_binary(
     name = "fake-codex",
-    version = "0.1.0",
     crate_root = "src/bin/fake_codex.rs",
     deps = DEPS,
     tool = True,
@@ -74,7 +52,6 @@ amux_rust_binary(
 
 amux_rust_test(
     name = "integration",
-    version = "0.1.0",
     deps = DEPS + TEST_DEPS,
     run_env = {
         "CARGO_BIN_EXE_fake-acp": "$(location :fake-acp)",
@@ -84,11 +61,24 @@ amux_rust_test(
         "CARGO_BIN_EXE_fake-provider": "$(location :fake-provider)",
     },
     resources = ["//crates/interpret:fixtures", "//:journeys"],
-    binaries = True,
+    binaries = "fakes",
 )
 
 amux_binaries(
     name = "binaries",
     binaries = TEST_BINARIES,
+    visibility = ["PUBLIC"],
+)
+
+# The smaller directories, for a test that starts no amux (build/rust.bzl).
+amux_binaries(
+    name = "fake-binaries",
+    binaries = FAKE_BINARIES,
+    visibility = ["PUBLIC"],
+)
+
+amux_binaries(
+    name = "agent-binaries",
+    binaries = AGENT_BINARIES,
     visibility = ["PUBLIC"],
 )

@@ -172,7 +172,7 @@ impl ProfileRuntime {
         if request.automatic {
             // A client's check has no analytics of its own to count it.
             let core = crate::reports::core_of_check(&request.check);
-            if core == crate::reports::Core::Transcript {
+            if core == analytics::CheckCore::Transcript {
                 self.check_failed(core, &request.check, 0);
             }
             self.send_automatic(&bundle, &request);
@@ -249,7 +249,7 @@ impl ProfileRuntime {
         };
         // What this host held back across its agents, and what the agent's
         // own limit held back before asking.
-        let core = crate::reports::Core::Agent;
+        let core = analytics::CheckCore::Agent;
         self.check_failed(core, &check, held_back + u64::from(asked.held_back));
         if check.is_empty() {
             tracing::debug!(agent = %id, reason = %asked.reason, "counted, not dumped");
@@ -261,7 +261,7 @@ impl ProfileRuntime {
         );
         self.dump_unasked_with(
             reason,
-            crate::reports::check_id(core, &check),
+            analytics::check_id(core, &check),
             "an agent's core",
             (!asked.record.is_empty()).then_some(Asked {
                 agent: id,
@@ -308,7 +308,7 @@ impl ProfileRuntime {
         let core_first = !request.check.is_empty()
             && !matches!(
                 crate::reports::core_of_check(&request.check),
-                crate::reports::Core::Agent | crate::reports::Core::Transcript
+                analytics::CheckCore::Agent | analytics::CheckCore::Transcript
             );
         let mut core = None;
         if core_first {

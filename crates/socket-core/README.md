@@ -13,7 +13,7 @@ which path a transmit goes out on, which paths a dial goes out on, what a
 dial's first flight has sent so far and where it must go again once an
 arrival or a forwarding link moves the peer. A transmit or an arrival goes
 in with the time, and what to send where comes out; the node's link socket
-([`link/socket.rs`](../node/src/link/socket.rs)) does the sending and holds
+([`link/socket.rs`](../link-layer/src/link/socket.rs)) does the sending and holds
 the byte streams, and the [socket model](../models/README.md#the-link-socket)
 explores these same decisions over a world of its own. The crate also reads
 and writes the socket's own datagrams: the forwarding header, probes and

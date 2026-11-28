@@ -52,12 +52,11 @@ else, and no production crate may depend on test support.
 `app-embedded`, `app-bridge`, `app-ffi` and `app-jni` host the runtime in
 process and are the deliberate exception to "no UI crate links the daemon".
 
-What ships on a phone is checked from the other end too. `just ios
-graph-check` walks `cargo tree -p app-ffi` for the iOS simulator target and
-`just android graph-check` walks `cargo tree -p app-jni` for
-`aarch64-linux-android`; both fail if `pty-host`, `agent`, `interpret`,
-`claude-protocol`, `codex-protocol`, `schemars`, `testnet`, `qualification` or
-`replay-support` appears, with and without the driving tools. `just mobile-check`
+What ships on a phone is checked from the other end too. `just
+shipping-check` asks Buck2 for the graph of `app-ffi` and of `app-jni`, as
+each ships and as a driven build carries it, and fails if `pty-host`,
+`agent`, `interpret`, `claude-protocol`, `codex-protocol`, `schemars` or a
+crate that exists for tests appears. `just mobile-check`
 checks `node`, `client`, `ui-state`, `ui-runtime`, `app-runtime`,
 `app-embedded` and `app-bridge` for the iOS device and simulator targets, and
 `just android check` checks the same graph plus `app-jni` for Android.
@@ -151,7 +150,7 @@ out profiles by id, and every per-profile call names the profile it is for.
   defaults to none on both mobile targets.
 
 On Android, SELinux denies `link(2)` (`fs::hard_link`) on `app_data_file` for
-untrusted apps. When `crates/node/src/identity.rs` publishes a new `device.key`
+untrusted apps. When `crates/link-layer/src/identity.rs` publishes a new `device.key`
 on Android, it therefore uses `renameat2(RENAME_NOREPLACE)` instead of a hard
 link to keep atomic create-without-overwrite semantics, falling back to an
 OS-managed `flock(LOCK_EX)` lockfile check-and-rename on kernels or filesystems
@@ -190,7 +189,7 @@ injection point:
   `NativeBridge.version` reports `+debug-tools` when the feature is on, and the
   apps' scope audits and measured runs check it.
 
-The machines on the other side of every test are the `testnet` crate: real
+The machines on the other side of every test are the `net-harness` crate: real
 daemons, one relay and a stand-in account service, driven in process by Rust
 specs or out of process by `testnet serve`. See [the testnet page](TESTNET.md).
 

@@ -390,10 +390,10 @@ jobs:
       # store is about a fifth of this.
       JOB_CAS_GIB: "6"
       JOB_BUILD: >-
-        scripts/buck2 build --materializations none --target-platforms root//build/platforms:ios-sim-app-shipping-dev
+        scripts/buck2 build --materializations none --target-platforms root//build/platforms:ios-sim-shipping-dev
         $(scripts/buck2 uquery "attrregexfilter(default_target_platform, ios-sim, //apps/apple/...)")
       JOB_RUN: >-
-        scripts/buck2 test --build-default-info --target-platforms root//build/platforms:ios-sim-app-shipping-dev
+        scripts/buck2 test --build-default-info --target-platforms root//build/platforms:ios-sim-shipping-dev
         $(scripts/buck2 uquery "attrregexfilter(default_target_platform, ios-sim, //apps/apple/...)")
         --exclude mac
     steps: &macos-steps
@@ -618,7 +618,7 @@ jobs:
       JOB_NAME: Mac app
       JOB_CAS_GIB: "6"
       JOB_RUN: >-
-        scripts/buck2 test --build-default-info --target-platforms root//build/platforms:macos-app-shipping-dev
+        scripts/buck2 test --build-default-info --target-platforms root//build/platforms:macos-testing-dev
         $(scripts/buck2 uquery "attrregexfilter(default_target_platform, macos, //apps/apple/...)")
     steps: *macos-steps
 

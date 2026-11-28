@@ -7,7 +7,7 @@ tests. The prelude's Java, Kotlin and Android toolchains build them
 (build/toolchains/BUCK), every action on a Linux worker.
 
 Configuration: the Kotlin and Android code is built in one configuration,
-`linux-app-shipping-dev`, wherever it ends up. The prelude's own build
+`linux-shipping-dev`, wherever it ends up. The prelude's own build
 tools are built in the same configuration as what they build, and choose
 their dex toolchain by OS: under an Android OS they would dex themselves
 with the d8 they are building. JVM bytecode doesn't depend on the target,
@@ -27,7 +27,7 @@ load("//build:rust.bzl", "amux_files")
 load("@prelude//decls:toolchains_common.bzl", "toolchains_common")
 load("@prelude//java:java_toolchain.bzl", "JavaToolchainInfo")
 
-PLATFORM = "root//build/platforms:linux-app-shipping-dev"
+PLATFORM = "root//build/platforms:linux-shipping-dev"
 
 # Labels and compatibility for a target that runs only on a Linux worker
 # (build/rust.bzl's `linux_only`).
@@ -251,11 +251,11 @@ def amux_robolectric_test(
 # tools; shipping builds are `release` without them (build/rust.bzl's
 # DEBUG_TOOLS follows the mode).
 _JNI_PLATFORMS = {
-    "android-arm64-phone-dev": "root//build/platforms:android-arm64-app-shipping-phone-dev",
-    "android-arm64-release": "root//build/platforms:android-arm64-app-shipping-release",
-    "android-x86_64-phone-dev": "root//build/platforms:android-x86_64-app-shipping-phone-dev",
-    "android-x86_64-release": "root//build/platforms:android-x86_64-app-shipping-release",
-    "host-phone-dev": "root//build/platforms:linux-app-shipping-phone-dev",
+    "android-arm64-phone-dev": "root//build/platforms:android-arm64-shipping-phone-dev",
+    "android-arm64-release": "root//build/platforms:android-arm64-shipping-release",
+    "android-x86_64-phone-dev": "root//build/platforms:android-x86_64-shipping-phone-dev",
+    "android-x86_64-release": "root//build/platforms:android-x86_64-shipping-release",
+    "host-phone-dev": "root//build/platforms:linux-shipping-phone-dev",
 }
 
 def _jni_transition_impl(platform: PlatformInfo, refs: struct, attrs: struct) -> PlatformInfo:
@@ -494,18 +494,19 @@ _script_test = rule(
     } | re_test_common.test_args(),
 )
 
-def script_test(name, script, args = [], resources = [], shell = False, visibility = ["PUBLIC"]):
+def script_test(name, script, args = [], resources = [], shell = False, labels = [], visibility = ["PUBLIC"]):
     """A check run on a Linux worker: `script`, by the Linux toolchain's
     Python (or `sh` with `shell = True`), with `args` (`$(location ...)` of
     what the build made) and `resources` present at their paths in the
-    checkout, passing when it exits 0."""
+    checkout, passing when it exits 0. `labels` are added to the label
+    every Linux-only target carries."""
     _script_test(
         name = name,
         script = script,
         args = args,
         resources = resources,
         shell = shell,
-        labels = LINUX_ONLY,
+        labels = LINUX_ONLY + labels,
         default_target_platform = PLATFORM,
         target_compatible_with = LINUX_WORKERS,
         exec_compatible_with = LINUX_EXEC,

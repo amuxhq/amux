@@ -6,11 +6,11 @@
 use std::sync::Weak;
 
 use futures_util::stream;
+use link_layer::transport::BoxedGrpcIo;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::runtime::ProfileRuntime;
-use crate::transport::BoxedGrpcIo;
 
 /// Serves what a link serves to paired hosts on `incoming`, until
 /// shutdown.

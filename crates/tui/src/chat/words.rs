@@ -12,6 +12,7 @@ use super::{boxed_composer, hint_line, marked_edge_in};
 use crate::editor::Editor;
 use crate::text::{self, push};
 use crate::theme::Theme;
+use crate::words::FREE_PLAN_AWAY;
 
 /// Why a slash command was not sent: the agent does not run it, and what it
 /// does run.
@@ -337,10 +338,6 @@ fn sign_in_steps(who: &str, hint: &str) -> Vec<(String, bool)> {
         .map(|(at, part)| (part.to_owned(), at % 2 == 1))
         .collect()
 }
-
-/// Why a host is away when its daemon lists it so: the relay alone sees
-/// it, and on the free plan the relay opens no connection between hosts.
-pub(crate) const FREE_PLAN_AWAY: &str = "relayed connections need Pro";
 
 /// Why the composer cannot send while the link to the agent's host is
 /// down, for the box's edge; None when it can.

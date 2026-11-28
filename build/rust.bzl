@@ -1,9 +1,13 @@
 """Macros for the workspace's own Rust crates (docs/BUILD.md, "Rust").
 
-Each crate's BUCK file sits beside its Cargo.toml and says the same things
-in Buck's terms: its library, binaries and tests, their dependencies and
-features. The two are kept in step by hand; the parity check
-(//build/checks:parity) fails when they disagree.
+Each crate's BUCK file sits beside its Cargo.toml and names its targets in
+Buck's terms: its library, binaries and tests, and their features. The
+crate's version and dependencies are written once, in the Cargo.toml:
+`just buckify` writes them to build/crates.bzl, `cargo_deps()` here reads
+a crate's [dependencies] from it, and what a test or binary adds by hand
+must be in the manifest too, or the BUCK file fails to load. The parity
+check (build/checks/parity.py) fails when build/crates.bzl is behind the
+manifests or a Cargo target has no Buck2 target.
 
 Naming: a crate's library target has the crate's own name
 (`//crates/wire:wire`), its unit tests are `:unit`, each integration test
@@ -36,13 +40,13 @@ load("@prelude//tests:re_utils.bzl", "get_re_executors_from_props")
 load("//build/platforms:defs.bzl", "EXEC_RUNS_TARGET", "MODES", "TARGETS", "host_platform")
 load("@toolchains//:nix.bzl", "NixToolchainInfo")
 load(":cargo.bzl", "amux_cargo_package")
+load(":crates.bzl", "CRATES")
 
 # Cargo.toml's [profile.dev.package.*]: crates the model checker runs
 # through, optimised in every build (`rustc_flags = OPTIMISED`).
 OPTIMISED = ["-Copt-level=3"]
 
 TESTING = "root//build/constraints:testing"
-APP = "root//build/constraints:app"
 
 # The phone bridges' in-app debug tools: in every build but a release.
 DEBUG_TOOLS = select({
@@ -107,37 +111,34 @@ def _binaries_impl(ctx: AnalysisContext) -> list[Provider]:
 
 _PLATFORMS = "root//build/platforms:"
 
-# The binaries a test starts are a development build of the desktop
-# product with test features, for the system the test runs on. That is
-# exactly the configuration of a desktop test (`macos-cli-testing-dev`), so
-# they take that configuration's name, and a crate both a test and the
-# binaries link compiles once. As execution dependencies they had the
-# execution platform's (`exec-macos`), whose constraints are the same but
-# whose output paths are not, so the whole workspace compiled twice for
-# every test run, three times with the phone bridge's `app` tests.
+# The binaries a test starts are a development build with test features,
+# for the system the test runs on. That is exactly the configuration of a
+# test (`macos-testing-dev`), so they take that configuration's name, and a
+# crate both a test and the binaries link compiles once. As execution
+# dependencies they had the execution platform's (`exec-macos`), whose
+# constraints are the same but whose output paths are not, so the whole
+# workspace compiled twice for every test run.
 _TEST_BINARIES_PLATFORM = {
-    _PLATFORMS + "{}-{}-{}-{}".format(target, product, purpose, mode): _PLATFORMS + "{}-cli-testing-dev".format(target)
+    _PLATFORMS + "{}-{}-{}".format(target, purpose, mode): _PLATFORMS + "{}-testing-dev".format(target)
     for target in TARGETS
-    for product in ["cli", "app"]
     for purpose in ["shipping", "testing"]
     for mode in MODES
 }
 
 def _test_binaries_platform_impl(platform: PlatformInfo, refs: struct) -> PlatformInfo:
     constraints = dict(platform.configuration.constraints)
-    for value in [refs.cli[ConstraintValueInfo], refs.testing[ConstraintValueInfo], refs.dev[ConstraintValueInfo]]:
+    for value in [refs.testing[ConstraintValueInfo], refs.dev[ConstraintValueInfo]]:
         constraints[value.setting.label] = value
     if constraints == platform.configuration.constraints:
         return platform
     return PlatformInfo(
-        label = _TEST_BINARIES_PLATFORM.get(platform.label, platform.label + "-cli-testing-dev"),
+        label = _TEST_BINARIES_PLATFORM.get(platform.label, platform.label + "-testing-dev"),
         configuration = ConfigurationInfo(constraints = constraints, values = platform.configuration.values),
     )
 
 _test_binaries_platform = transition(
     impl = _test_binaries_platform_impl,
     refs = {
-        "cli": "root//build/constraints:cli",
         "dev": "root//build/constraints:dev",
         "testing": TESTING,
     },
@@ -146,7 +147,7 @@ _test_binaries_platform = transition(
 # The binaries the integration suites start, in one directory, as
 # scripts/test-binaries.sh builds them for nextest: provider-fakes'
 # `binaries` module finds them through TESTNET_BINARIES. They are built for
-# the system the test runs on, as the desktop product with test features,
+# the system the test runs on, with test features,
 # whatever the test itself builds as:
 # for a Linux test, Linux, and for a Windows test, Windows, wherever the
 # build was started.
@@ -175,8 +176,28 @@ TEST_BINARIES = {
     "fake-provider": "//crates/provider-fakes:fake-provider",
 }
 
-# What a test that starts those binaries runs with (`binaries = True`).
-_BINARIES_ENV = {"TESTNET_BINARIES": "$(location //crates/provider-fakes:binaries)"}
+# A test's inputs are the binaries it starts, so a test that starts only
+# some of them names a smaller directory and is not run again when the
+# others change: the fake providers alone (`binaries = "fakes"`), which are
+# built from the protocol crates and none of the product, or those and the
+# agent's stand-in for the amux binary at the install path
+# (`binaries = "agent"`). A test given a smaller directory than it needs
+# fails on the missing binary's path.
+FAKE_BINARIES = {name: target for name, target in TEST_BINARIES.items() if target.startswith("//crates/provider-fakes:")}
+AGENT_BINARIES = FAKE_BINARIES | {"examples/amux_stand_in": TEST_BINARIES["examples/amux_stand_in"]}
+
+_BINARIES_TARGETS = {
+    True: "binaries",
+    "agent": "agent-binaries",
+    "fakes": "fake-binaries",
+}
+
+def _binaries_env(binaries) -> dict:
+    """What a test that starts those binaries runs with: the directory of
+    all of them (`binaries = True`) or of the group it names."""
+    if not binaries:
+        return {}
+    return {"TESTNET_BINARIES": "$(location //crates/provider-fakes:{})".format(_BINARIES_TARGETS[binaries])}
 
 # `env KEY=VALUE... COMMAND...` in Python: the leading words with an `=` in
 # them set the environment, and the rest is the command, whose exit status
@@ -279,19 +300,19 @@ _amux_test = rule(
     } | re_test_common.test_args(),
 )
 
-def _test(name, env, run_env, labels, product, timeouts, whole_worker = False, harness = True, linux_only = False, runs = {}, **binary):
+def _test(name, env, run_env, labels, timeouts, whole_worker = False, harness = True, linux_only = False, runs = {}, **binary):
     """A test binary `name` built from `binary` (rust_binary's attributes),
     run by the test runner with `run_env` and the compile-time `env`, as
     the prelude's rust_test runs with both. Each of `runs` is another test
     target running the same binary: its name to a dict of the `env` it adds
     and the `filters` that select its tests."""
     rustc_flags = (["--test"] if harness else []) + binary.pop("rustc_flags", [])
-    platform = host_platform(product = product, purpose = "testing")
+    platform = host_platform(purpose = "testing")
     compatible = []
     if linux_only:
         # Built and run for Linux from any machine, so a Mac sends it to
         # the build host's worker; skipped when no Linux worker is in reach.
-        platform = "root//build/platforms:linux-{}-testing-dev".format(product)
+        platform = "root//build/platforms:linux-testing-dev"
         compatible = ["root//build/constraints:linux-workers"]
         labels = labels + ["linux-only"]
     native.rust_binary(
@@ -331,6 +352,79 @@ def _test(name, env, run_env, labels, product, timeouts, whole_worker = False, h
 def _crate_name() -> str:
     return native.package_name().split("/")[-1]
 
+def _cargo() -> dict:
+    """What this package's Cargo.toml says (build/crates.bzl)."""
+    crate = _crate_name()
+    if crate not in CRATES:
+        fail("build/crates.bzl has no crate {}: run `just buckify`".format(crate))
+    return CRATES[crate]
+
+# Cargo's target conditions (`[target.'cfg(..)'.dependencies]`) in Buck2's
+# terms: whether most platforms meet the condition, and the ones that are
+# the exception. A manifest that writes a condition not listed here fails
+# to load until it is added.
+_NOT_UNIX = ["prelude//os:windows", "prelude//os:none"]
+_PHONES = ["prelude//os:iphoneos", "prelude//os:android"]
+_WHEN = {
+    "cfg(unix)": (True, _NOT_UNIX),
+    "cfg(windows)": (False, ["prelude//os:windows"]),
+    'cfg(not(any(target_os = "ios", target_os = "android")))': (True, _PHONES),
+    'cfg(all(unix, not(any(target_os = "ios", target_os = "android"))))': (True, _NOT_UNIX + _PHONES),
+}
+
+def _mapped(value, function):
+    """`function` over a list, or over every branch of a `select`."""
+    return function(value) if type(value) == type([]) else select_map(value, function)
+
+def cargo_deps(features = None):
+    """This crate's [dependencies], as its Cargo.toml gives them
+    (build/crates.bzl): the ones every platform takes, each
+    `[target.'cfg(..)']` table's for the platforms that meet its
+    condition, and each optional one for the `features` that turn it on.
+    A crate with optional dependencies passes the features it is built
+    with, a list or a `select`."""
+    crate = _cargo()
+    deps = list(crate["deps"])
+    for condition, labels in crate["when"].items():
+        if condition not in _WHEN:
+            fail("{}: build/rust.bzl's _WHEN has no entry for Cargo's {}".format(_crate_name(), condition))
+        met, exceptions = _WHEN[condition]
+        deps = deps + select({"DEFAULT": labels if met else []} | {platform: [] if met else labels for platform in exceptions})
+    optional = crate["optional"]
+    if optional:
+        if features == None:
+            fail("{} has optional dependencies: cargo_deps(FEATURES) says which are on".format(_crate_name()))
+
+        def on(names):
+            labels = []
+            for name in names:
+                for label in optional.get(name, []):
+                    if label not in labels:
+                        labels.append(label)
+            return labels
+
+        deps = deps + _mapped(features, on)
+    return deps
+
+def _in_manifest(deps):
+    """Fails the load when `deps`, what a BUCK file gives a target, names a
+    crate the Cargo.toml beside it doesn't: Cargo builds the same target
+    from the manifest alone."""
+    name = _crate_name()
+    crate = _cargo()
+    known = {label: True for label in crate["deps"] + crate["dev"]}
+    for labels in list(crate["when"].values()) + list(crate["optional"].values()):
+        known.update({label: True for label in labels})
+    own = "//crates/{}:".format(name)
+
+    def check(labels):
+        for label in labels:
+            if (label.startswith("//crates/") or label.startswith("//third-party/rust:")) and label not in known and not label.startswith(own):
+                fail("crates/{}/BUCK names {}, which its Cargo.toml lacks: add it there and run `just buckify`".format(name, label))
+        return labels
+
+    _mapped(deps, check)
+
 def _tree(name, files, include):
     """The `srcs_filegroup` of target `name` (a crate's library and binary
     may share a name, so it carries the kind too): `files` of this package,
@@ -359,7 +453,6 @@ def _package_files():
     return native.glob(["**"], exclude = ["BUCK"])
 
 def amux_rust_library(
-        version,
         deps = [],
         features = [],
         srcs = None,
@@ -379,24 +472,26 @@ def amux_rust_library(
         test_whole_worker = False,
         unit_tests = True,
         tool = False,
-        product = "cli",
         visibility = ["PUBLIC"],
         **kwargs):
     """A crate's library, and its unit tests unless `unit_tests = False`.
 
-    `deps` are Cargo's [dependencies]; `test_deps` its [dev-dependencies]
-    (added to the unit tests; integration tests list their own).
-    `binaries = True` when the unit tests start amux or a fake provider. `srcs`
+    `deps` are Cargo's [dependencies] (`cargo_deps()`); `test_deps` the
+    [dev-dependencies] the unit tests use (integration tests list their
+    own). The version is the manifest's.
+    `binaries = True` when the unit tests start amux, `"fakes"` when only
+    the fake providers and `"agent"` when those and the agent's stand-in
+    for amux (the groups above). `srcs`
     defaults to everything under src/; `test_srcs` adds this package's files
     the unit tests include at compile time, `test_env` what they compile
-    with and `test_run_env` what they run with. `product` is the
-    configuration the library builds in by default: "app" for the client
-    bridges. Its unit tests build as the desktop product.
+    with and `test_run_env` what they run with.
     `tool = True` for a test harness's or build tool's library, which
     builds with test features on, as its binaries do.
     """
     amux_cargo_package()
     crate = _crate_name()
+    version = _cargo()["version"]
+    _in_manifest(deps + test_deps)
     package = native.package_name()
     files = srcs if srcs != None else native.glob(["src/**"])
     common = dict(
@@ -415,7 +510,7 @@ def amux_rust_library(
         deps = deps,
         proc_macro = proc_macro,
         env = _env(crate, version, env),
-        default_target_platform = host_platform(product = product, purpose = "testing" if tool else "shipping"),
+        default_target_platform = host_platform(purpose = "testing" if tool else "shipping"),
         visibility = visibility,
         **(common | kwargs)
     )
@@ -423,13 +518,8 @@ def amux_rust_library(
         _test(
             name = "unit",
             env = _env(crate, version, env | test_env),
-            run_env = test_run_env | (_BINARIES_ENV if binaries else {}),
+            run_env = test_run_env | _binaries_env(binaries),
             labels = [],
-            # As the desktop product, whatever the library ships as: the
-            # app product differs only in settings' clap, and testing the
-            # client bridges as the app compiled their whole dependency
-            # graph a second time (95 crates, 992 s of a cold macOS run).
-            product = "cli",
             timeouts = test_timeouts,
             whole_worker = test_whole_worker,
             srcs_filegroup = _tree("unit.test", files + test_srcs, include | test_include),
@@ -444,7 +534,6 @@ def amux_rust_library(
 
 def amux_rust_test(
         name,
-        version,
         crate_root = None,
         srcs = None,
         include = {},
@@ -453,7 +542,6 @@ def amux_rust_test(
         env = {},
         run_env = {},
         resources = [],
-        product = "cli",
         labels = [],
         link_library = True,
         binaries = False,
@@ -468,8 +556,8 @@ def amux_rust_test(
     tests/<name>.rs and the modules beside it. `run_env` is set when it
     runs (`CARGO_BIN_EXE_<bin>` for each of the crate's binaries);
     `resources` adds other packages' files to the crate's own.
-    `link_library = False` in a crate with no library; `binaries = True`
-    when it starts amux or a fake provider. `timeouts` overrides the
+    `link_library = False` in a crate with no library; `binaries` as a
+    library's, for the binaries it starts. `timeouts` overrides the
     runner's `slow`, `terminate_after` and `threads`; `whole_worker = True`
     reserves every core of the worker for a test that uses them all.
     `harness = False` for Cargo's `harness = false`: a test with its own
@@ -481,15 +569,16 @@ def amux_rust_test(
     adds, the `filters` that select its tests (build/test-runner.py's) and
     its `labels`."""
     crate = _crate_name()
+    version = _cargo()["version"]
+    _in_manifest(deps)
     package = native.package_name()
     _rust_files()
     _test(
         name = name,
         harness = harness,
         env = _env(crate, version, env),
-        run_env = run_env | (_BINARIES_ENV if binaries else {}),
+        run_env = run_env | _binaries_env(binaries),
         labels = labels,
-        product = product,
         timeouts = timeouts,
         whole_worker = whole_worker,
         linux_only = linux_only,
@@ -506,7 +595,6 @@ def amux_rust_test(
 
 def amux_rust_binary(
         name,
-        version,
         crate_root,
         srcs = None,
         include = {},
@@ -515,7 +603,6 @@ def amux_rust_binary(
         env = {},
         tool = False,
         link_library = True,
-        product = "cli",
         unit_tests = False,
         test_deps = [],
         test_resources = [],
@@ -529,7 +616,7 @@ def amux_rust_binary(
     crates/exe-resource writes for it (`:<name>-resource`), as its build
     script links them under Cargo. `tool = True` for test
     harnesses and build tools, which build with test features on; the
-    product's binaries build as they ship. `link_library = False` for a
+    binaries amux ships build as they ship. `link_library = False` for a
     binary in a crate with no library. A binary named after its crate's
     library is the target `<name>-bin`, since the library has the name.
     `unit_tests = True` for a binary with tests of its own, which Cargo
@@ -537,6 +624,8 @@ def amux_rust_binary(
     `test_deps`, `test_resources` and `binaries` as a library's."""
     amux_cargo_package()
     crate = _crate_name()
+    version = _cargo()["version"]
+    _in_manifest(deps + test_deps)
     package = native.package_name()
     _rust_files()
     if srcs == None:
@@ -563,7 +652,7 @@ def amux_rust_binary(
         deps = ([":" + crate] if link_library else []) + deps,
         features = features,
         env = _env(crate, version, env),
-        default_target_platform = host_platform(product = product, purpose = "testing" if tool else "shipping"),
+        default_target_platform = host_platform(purpose = "testing" if tool else "shipping"),
         visibility = visibility,
         **kwargs
     )
@@ -571,10 +660,9 @@ def amux_rust_binary(
         _test(
             name = name + "-unit",
             env = _env(crate, version, env),
-            run_env = _BINARIES_ENV if binaries else {},
+            run_env = _binaries_env(binaries),
             labels = [],
-            product = product,
-            timeouts = {},
+                timeouts = {},
             crate = name.replace("-", "_"),
             crate_root = package + "/" + crate_root,
             srcs_filegroup = _tree(name + ".unit", srcs, include),

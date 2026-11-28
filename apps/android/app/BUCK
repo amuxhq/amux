@@ -264,9 +264,15 @@ script_test(
 
 # No debug or test code ships, nor a dynamically linked SQLite: R8's
 # mapping and the bridge's symbols in the bundle, checked
-# (apps/android/tools/android-scope-audit.py says how).
+# (apps/android/tools/android-scope-audit.py says how). It reads the built
+# bundle, so it is a `release` test: `just android release` and `just
+# android scope-audit` run it, and a routine test run leaves it out. What a
+# change can break without touching the release build, a debug or test
+# target among the bundle's dependencies, the shipping check reads from the
+# graph on every change (build/checks/shipping.py).
 script_test(
     name = "scope-audit",
+    labels = ["release"],
     script = "//apps/android/tools:android-scope-audit.py",
     args = [
         "--apk",

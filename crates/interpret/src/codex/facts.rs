@@ -38,7 +38,7 @@ use super::{
     RESUME_REQUEST, Request, State, Streamed, WorkState, ask_key, client_message_id,
     elicitation_response, item_body, work_ask, work_complete,
 };
-use crate::claude_common::compact_json;
+use crate::describe::compact_json;
 use crate::shared::{Output, json_as_written, patch_first_change};
 use crate::{
     AMUX_TOOL_SERVER, Channel, Effect, Emit, Fact, ItemDraft, SendOutcome, ask_item, is_send_tool,

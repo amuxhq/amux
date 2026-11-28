@@ -15,7 +15,7 @@ journal = { workspace = true }
 path-core = { workspace = true }
 socket-core = { workspace = true }
 prost = { workspace = true }
-provider-fakes = { workspace = true }
+provider-script = { workspace = true }
 relay-core = { workspace = true }
 release = { workspace = true }
 rusqlite = { workspace = true }

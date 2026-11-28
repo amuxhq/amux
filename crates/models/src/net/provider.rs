@@ -16,7 +16,7 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use interpret::{Channel, Effect, Fact};
-use provider_fakes::script::{Ask, Step, ToolClass};
+use provider_script::{Ask, Step, ToolClass};
 use serde_json::{Value, json};
 
 /// What the provider has said that the agent has not yet read: a fact, as

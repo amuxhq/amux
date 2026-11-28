@@ -1,10 +1,9 @@
-load("//build:rust.bzl", "amux_rust_binary")
+load("//build:rust.bzl", "amux_rust_binary", "cargo_deps")
 
 amux_rust_binary(
     name = "amux-launch",
-    version = "0.1.0",
     crate_root = "src/main.rs",
-    deps = ["//crates/os:os"],
+    deps = cargo_deps(),
     link_library = False,
     unit_tests = True,
     # Its manifest and version information on Windows, as build.rs links

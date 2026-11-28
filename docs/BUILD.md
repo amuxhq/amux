@@ -85,13 +85,27 @@ with Buck2 ([the iPhone app](IOS.md#builds)), and so do the command-line
 release binaries ([Release](RELEASE.md)). CI's Linux gate and Windows job
 run through Buck2 on the build host ([CI](CI.md#the-linux-gate)).
 
-Each crate describes itself twice, so the two stay in step by hand:
+A crate's version and dependencies are written once, in its `Cargo.toml`,
+and Buck2 reads them from there:
 
-- A crate's `BUCK` file, beside its `Cargo.toml`, declares its library,
-  binaries and tests with the macros in
-  [`build/rust.bzl`](../build/rust.bzl). `just parity` fails when a crate's
-  `BUCK` and `Cargo.toml` disagree on its targets or dependencies; `just
-  premerge` runs it.
+- `just buckify` writes them to
+  [`build/crates.bzl`](../build/crates.bzl), and a crate's `BUCK` file,
+  beside its `Cargo.toml`, declares its library, binaries and tests with
+  the macros in [`build/rust.bzl`](../build/rust.bzl), whose `cargo_deps()`
+  is the manifest's `[dependencies]`: a platform-specific one for the
+  platforms that meet its condition, an optional one for the features that
+  turn it on. So a new dependency is a line in the `Cargo.toml` and `just
+  buckify`; `just parity`, which `just premerge` runs, fails when the
+  generated file is behind a manifest or a Cargo target has no Buck2
+  target. Two things a `BUCK` file says more finely than Cargo
+  can, because a test's declared inputs decide when it is built and run
+  again. Each test binary lists only the `[dev-dependencies]` it uses, so
+  a crate only the integration tests take doesn't rebuild the unit tests
+  (a `BUCK` file that names a crate its manifest lacks fails to load). And a test
+  that starts built binaries names the smallest directory of them it
+  needs: all of them (`binaries = True`), the fake providers alone
+  (`"fakes"`), or those and the agent's stand-in for amux (`"agent"`), so
+  a test that starts no amux isn't run again when amux changes.
 - [`third-party/rust/BUCK`](../third-party/rust/BUCK) is generated from
   `Cargo.toml` and `Cargo.lock` by reindeer: run `just buckify` after a
   dependency changes. reindeer reads no `[dev-dependencies]`, so a crate
@@ -162,30 +176,49 @@ Rejected, and why:
 ### Configurations
 
 A target is built for a target platform named
-`<target>-<product>-<purpose>-<mode>` ([`build/platforms`](../build/platforms)):
-`macos-cli-shipping-dev` is a development build of the desktop product for
-this Mac. The purpose is what keeps test code out of what ships:
+`<target>-<purpose>-<mode>` ([`build/platforms`](../build/platforms)):
+`macos-shipping-dev` is a development build, as it ships, for this Mac. The
+purpose is what keeps test code out of what ships:
 
-- **shipping** builds a crate with only the features its product has.
+- **shipping** builds a crate with only the features it ships with.
 - **testing** turns on the test features (`release/test-key`,
   `store/explore`, `tui/fixtures` and the rest). Every test builds this
-  way, and so do the crates that only tests and tools use (`testnet`,
-  `provider-fakes`, `models`, `qualification`, `shot`, `replay-support`):
-  nothing shipping can depend on them.
+  way, and so do the crates that only tests and tools use (`net-harness`,
+  `simnet`, `testnet`, `provider-fakes`, `provider-script`, `models`,
+  `qualification`, `shot`, `replay-support`): nothing shipping can depend
+  on them.
 
-Product and purpose decide only the workspace's own crates' features, so a
-third-party crate is always built as `<target>-cli-shipping-<mode>`,
+A crate with a test feature, and every crate above it, compiles once per
+purpose, so development builds one purpose: the tree's own amux (`just
+build`) and the bridge under the Mac app's tests are **testing** builds,
+the ones the tests start, and a change compiles each crate once for the
+tests and for them. The test features only add items, so that amux
+behaves as the one that ships. Shipping builds are the releases, the
+phones' bridges and the extension, and `just lint` checks every library
+as a shipping build, so code that compiles only with a test feature on
+fails before a release finds it.
+
+Nothing in a platform says which product a build is for. The command line
+and the client apps link different crates, not different builds of one, so
+a crate they share is configured once and compiled once for both. Keep it
+so: what one product alone needs of a shared crate (an argument parser's
+derive on a setting) belongs in that product's crate, not behind a feature
+of the shared one, which would need a configuration of its own and compile
+every crate under it twice.
+
+The purpose decides only the workspace's own crates' features, so a
+third-party crate is always built as `<target>-shipping-<mode>`,
 whichever configuration reaches it, build tools included
 ([`build/third_party.bzl`](../build/third_party.bzl)): each is compiled
 once per target and mode. A fixup can't make a third-party crate differ by
-product or purpose.
+purpose.
 
 The mode is the profile: `dev`, `release`, `full-debug`, `phone-dev`,
 `wasm` and `models`, with the flags the profiles below give Cargo, set in
 [`build/toolchains`](../build/toolchains). `--target-platforms` picks
 another configuration: the browser extension's WebAssembly is
 `//crates/browser-core:browser-core[shared]` built for
-`wasm-app-shipping-wasm`.
+`wasm-shipping-wasm`.
 
 ### The build cache
 
@@ -350,8 +383,8 @@ just check-windows    # every library, binary and test, for Windows
 AMUX_WINDOWS_PLATFORM=windows-arm64 just check-windows    # for Windows on Arm
 ```
 
-builds the whole workspace for `windows-cli-testing-dev` (on a Windows on
-Arm machine, `windows-arm64-cli-testing-dev`) and downloads nothing. It needs a Linux worker in reach. A crate's C, which reindeer's
+builds the whole workspace for `windows-testing-dev` (on a Windows on
+Arm machine, `windows-arm64-testing-dev`) and downloads nothing. It needs a Linux worker in reach. A crate's C, which reindeer's
 fixups compile for Windows, is compiled against the C runtime as a DLL
 (`/MD`), as Rust's own Windows code and the `cc` crate's builds link it;
 `windows-targets` links the Windows API with `raw-dylib`
@@ -469,10 +502,10 @@ script run over exactly the files its target declares
 ([`build/checks.bzl`](../build/checks.bzl)):
 
 - in the root [`BUCK`](../BUCK) file: `docs-check`, `store-check`,
-  `proto-compat`, `cores-check` (the sources half), `platform-check`,
+  `proto-compat`, `cores-check`, `platform-check`,
   `typed-provider-check`, `client-kind-check`, `codegen-check`, the checks
   that run Cargo
-  (`fmt-check`, `dependency-policy`, `shear`, `cores-graph-check` and
+  (`fmt-check`, `dependency-policy`, `shear` and
   `deny`, below), and the unit tests of the repository's scripts, one test
   per file (`//:script-tests-land_queue`);
 - beside the apps' scripts: the Apple apps' writing lints and their recipe
@@ -535,7 +568,6 @@ each run in the checkout with its output kept and printed when it fails:
 
 | Check | Why it isn't a Buck2 test |
 | --- | --- |
-| `tests-check` | It checks the suite catalogue against every `just` recipe and every path the catalogue names, so its inputs would be the whole checkout; Cargo's view of every crate's targets it reads from `//:cargo-metadata` |
 | `parity`, `shipping-check`, `ci-jobs-check` | Queries of Buck2's own graph (`uquery`, `cquery`), which no action of that graph can make; `parity` reads Cargo's side from `//:cargo-metadata` |
 | `lint` | Clippy is Buck2 actions, cached like the tests, but a build of each target's clippy output, which `buck2 test` doesn't build, so it is a `buck2 build` beside the test run |
 | `lint-linux` | On Windows only: `just lint` for Linux's build, on a Linux worker. Windows' own lint leaves out every `cfg(unix)` item, so a warning only Linux's build has would otherwise reach the land; with no Linux worker in reach it is skipped and named |
@@ -580,12 +612,11 @@ checker, so the machine running `just premerge` needs no Rust of its own
   platform, fetched as a Cargo home (`cargo fetch`): the one action that
   reaches the network, again when the lockfile, a manifest or the day
   changes, since crates.io's index also says which releases were yanked.
-  `shear`, `cores-graph-check` (`cargo tree` of each state-machine core:
-  no tokio) and `deny` read it offline;
+  `shear` and `deny` read it offline;
 - `//:cargo-metadata` is `cargo metadata --no-deps` over the layout, with
-  `@ROOT@` for the checkout's root. `dependency-policy` reads it as a
-  test, and `parity` and `tests-check`, which stay scripts, build it and
-  read it ([`scripts/cargo_metadata.py`](../scripts/cargo_metadata.py);
+  `@ROOT@` for the checkout's root. `dependency-policy` reads it, with
+  the lockfile, as a test, and `parity`, which stays a script, builds it and
+  reads it ([`scripts/cargo_metadata.py`](../scripts/cargo_metadata.py);
   with no Linux worker in reach they ask this machine's Cargo instead).
 
 A new workspace member goes into the root `BUCK` file's list beside them
@@ -644,7 +675,7 @@ The recipes a build or change usually needs:
 
 | Recipe | What it runs |
 | --- | --- |
-| `just build` | The desktop binary, at `.wt/build/amux` |
+| `just build` | This tree's amux, built as the tests build it, at `.wt/build/amux` |
 | `just check` | Builds every workspace library, binary and test |
 | `just full-debug` | The desktop binary under the `full-debug` profile |
 | `just release-check` | The shipping binary under `release`, then the release policy check (see [Release](RELEASE.md)) |
@@ -653,9 +684,9 @@ The recipes a build or change usually needs:
 | `just test-build` | Compiles every test target without running it |
 | `just goldens` | Re-records the goldens in the checkout |
 | `just lint` | Clippy on every target, warnings denied |
-| `just parity` | Fails when a crate's `BUCK` and `Cargo.toml` disagree |
-| `just shipping-check` | Fails when a test-only crate or test feature reaches the desktop binary or the extension's WebAssembly as they ship |
-| `just buckify` | Regenerates `third-party/rust/BUCK` after a dependency changes |
+| `just parity` | Fails when `build/crates.bzl` is behind a crate's `Cargo.toml`, or a Cargo target has no Buck2 target |
+| `just shipping-check` | Fails when a test-only crate or test feature reaches the desktop binary, the extension's WebAssembly or a phone's bridge as they ship, when a provider or agent host reaches a phone's bridge, or when the Android bundle depends on a debug or test-support library |
+| `just buckify` | Regenerates `third-party/rust/BUCK` and `build/crates.bzl` after a dependency or a crate's version changes |
 | `just cargo-test` | The workspace tests under Cargo and nextest, as CI's macOS and Windows jobs run them |
 | `just fmt`, `just fmt-check` | Format, or check formatting, with the pinned nightly |
 | `just protobuf` | Regenerates the committed protobuf output |
@@ -664,7 +695,6 @@ The recipes a build or change usually needs:
 | `just mobile-check` | Check the provider-free client graph for iOS |
 | `just android check` | Build the JNI bridge for Android, as it ships and as a driving build carries it |
 | `just android lint` | Check Android writing rules and the string inventory |
-| `just android graph-check` | Prove the `app-jni` graph carries no provider, host, schema, or test crate |
 | `just android unit` | Build the host JNI library and run all Android JVM and Robolectric unit suites |
 | `just android build` | Build the Android JNI library and debug APK |
 | `just android storybook` | Render the headless Robolectric/Roborazzi PNG gallery into `target/android/storybook/index.html` |
@@ -676,8 +706,8 @@ The recipes a build or change usually needs:
 | `just premerge` | Every check and test before a change reaches main; see [CI](CI.md) |
 | `just land "<message>"` | Merges this tree's HEAD onto main, runs `just premerge` on the merge and pushes it |
 
-[Testing](TESTING.md) covers the test recipes (`suite`, `test-tui`,
-`spec`, `journey`, `live`, `perf`, `tests-list`) in detail.
+[Testing](TESTING.md) covers the test recipes (`test-tui`,
+`spec`, `journey`, `live`, `perf`) in detail.
 
 ## Generated code
 

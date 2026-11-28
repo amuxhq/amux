@@ -352,10 +352,10 @@ def write(mode: str) -> None:
         lines += ["[buck2]", "  default_allow_cache_upload = true"]
     lines += [
         # A target that doesn't name its own platform is a development
-        # build of the desktop product for this machine.
+        # build, as it ships, for this machine.
         "[parser]",
         "  target_platform_detector_spec = "
-        f"target:root//...->root//build/platforms:{host}-cli-shipping-dev "
+        f"target:root//...->root//build/platforms:{host}-shipping-dev "
         "target:prelude//...->prelude//platforms:default "
         "target:toolchains//...->prelude//platforms:default",
     ]

@@ -28,6 +28,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use clap::ValueEnum;
+use net_harness::door::Control;
 use serde::Serialize;
 use serde::ser::{SerializeMap as _, Serializer};
 use serde_json::{Value, json};
@@ -38,7 +39,6 @@ use super::phone::{
     BUNDLE_ID, Launch, Launcher, PhoneJourney, SCRATCH_DIR, Setup, Target, ask, golden_device,
 };
 use super::root;
-use crate::door::Control;
 
 const APP: &str = "target/ios/Measured-iphonesimulator/Amux.app";
 const DEVICE_APP: &str = "target/ios/Measured-iphoneos/Amux.app";

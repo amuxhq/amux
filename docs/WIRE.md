@@ -1258,7 +1258,8 @@ To add to the protocol:
    [build a client](guide/build/build-a-client.md).
 
 Strings builds agree on outside any schema, such as the ALPN and the pairing
-labels, are pinned by a test in `crates/wire/src/pinned.rs`.
+labels, are each held to their value by a test beside their definition;
+`crates/wire/src/pinned.rs` says where.
 
 What a client writes into a dump is `amux.dump`, outside these promises:
 `DumpRequest.sessions` carries each session's record as bytes, and only the build that

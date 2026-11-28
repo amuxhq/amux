@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use client::{Client, Installation, NotSent, Surface};
 use futures_util::StreamExt as _;
+use net_harness::{AgentDecl, FakeKind, Net, Topology};
 use provider_fakes::script::Step;
-use testnet::{AgentDecl, FakeKind, Net, Topology};
 use wire::{ErrorCode, inventory_event, session_event};
 
 const PATIENCE: Duration = Duration::from_secs(20);

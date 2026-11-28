@@ -168,8 +168,8 @@ relay, a second kind of core decides one thing per peer:
 | Process | Core | Driver | What the driver holds |
 |---|---|---|---|
 | daemon | [`daemon-core`](../crates/daemon-core/README.md), one per profile | [`node::driver`](../crates/node/src/driver/mod.rs) | the profile's sockets, links, channels and calls in flight, its timers and the jobs it runs |
-| relay | [`relay-core`](../crates/relay-core/README.md) | [`node`'s relay server](../crates/node/src/edge/relay_server.rs) and its [forwarder](../crates/node/src/link/forwarder.rs) | accepted links, the pair table and the hold buffer for senders not yet admitted |
-| daemon, per peer | [`path-core`](../crates/path-core/README.md), one per peer of a profile | [`node::link::paths`](../crates/node/src/link/paths.rs) | the profile's one link socket, the probes in flight and the route each peer's packets take |
+| relay | [`relay-core`](../crates/relay-core/README.md) | [`node`'s relay server](../crates/node/src/edge/relay_server.rs) and its [forwarder](../crates/link-layer/src/link/forwarder.rs) | accepted links, the pair table and the hold buffer for senders not yet admitted |
+| daemon, per peer | [`path-core`](../crates/path-core/README.md), one per peer of a profile | [`link_layer::link::paths`](../crates/link-layer/src/link/paths.rs) | the profile's one link socket, the probes in flight and the route each peer's packets take |
 | agent process | [`agent-core`](../crates/agent-core/README.md) | [`agent`](../crates/agent/src/lib.rs) | the provider child, the control socket, the journal writer and the hook and tool sockets |
 | supervisor | [`supervisor-core`](../crates/supervisor-core/README.md) | [`node::supervisor`](../crates/node/src/supervisor/mod.rs) | the daemon child, its readiness pipe and exit, the release feed and the binaries on disk |
 
@@ -522,7 +522,7 @@ its packets go: direct on the local network or across the internet, through
 the relay over UDP or TLS on TCP, over SSH (`amux internal ssh-link` joining the SSH
 session to the profile's `link.sock`), or through another paired daemon.
 Every UDP path leaves from the profile's one dual-stack link socket
-([`link/socket.rs`](../crates/node/src/link/socket.rs)), which sits under
+([`link/socket.rs`](../crates/link-layer/src/link/socket.rs)), which sits under
 quinn: quinn sends to a stand-in address per peer, and the socket puts each
 packet on that peer's carrying path, behind a header naming the other end
 when a forwarder carries it; byte-stream paths frame the same packets. Who
@@ -579,10 +579,10 @@ subscription carries presence and control messages only: the relay forwards
 nothing to or from it. Which pairs it forwards is the relay core's decision
 ([`relay-core`](../crates/relay-core/src/lib.rs)), one state machine for
 every account; its driver
-([`link/forwarder.rs`](../crates/node/src/link/forwarder.rs)) moves the
+([`link/forwarder.rs`](../crates/link-layer/src/link/forwarder.rs)) moves the
 packets. Every daemon forwards the same way for its own paired hosts, and a
 link admitted by a pinned key has no tier to check: the
-[forwarder](../crates/node/src/link/forwarder.rs) and its core are the same
+[forwarder](../crates/link-layer/src/link/forwarder.rs) and its core are the same
 code on a daemon, with every link's tier none. The account service is a separate
 deployment; [the phone and amux.sh](CLOUD.md) describes what the app asks of
 it.
@@ -791,6 +791,7 @@ every message a provider sends or is sent.
 | Crate | What it is |
 |---|---|
 | [`store`](../crates/store/src/lib.rs) | The profile store: one SQLite file per profile holding own and replica rows, commit and absorb, retention decisions. |
+| [`link-layer`](../crates/link-layer/src/lib.rs) | How a host reaches its peers: the link socket and its paths, carriers, the link runtime, the channel pool, the forwarder, tickets and early data, routing, discovery, the pairing exchange, the device identity and connection tokens. It drives the forwarding and path cores and reaches the profile's core through a trait `node` implements, so it knows no profile, store or agent, and a change to the daemon above it rebuilds neither it nor its tests. |
 | [`node`](../crates/node/README.md) | The daemon around the cores: installation, profile runtimes and their core threads, agent processes, edges and links, the relay server, debug bundles and the supervisor; its README lists the policy it still owns, its tasks and its locks. |
 
 **The state-machine cores** — each decides everything in one `step` over
@@ -799,7 +800,7 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | Crate | What it is |
 |---|---|
 | [`daemon-core`](../crates/daemon-core/README.md) | The daemon as one function of its state and an input; it owns the profile store. |
-| [`relay-core`](../crates/relay-core/README.md) | The relay's admission and forwarding decisions, built on the daemon core's link state. |
+| [`relay-core`](../crates/relay-core/README.md) | The relay's admission and forwarding decisions, naming hosts and links as the daemon core does. |
 | [`path-core`](../crates/path-core/README.md) | Which path one link's packets take: candidates, probes, the carrying path and its hold-down, and which paths the account's plan allows. |
 | [`socket-core`](../crates/socket-core/README.md) | Who the link socket's stand-ins stand for, where each peer's packets go, and where a dial's first flight goes again; the time is an input. |
 | [`agent-core`](../crates/agent-core/README.md) | The agent process around its interpreter: incarnation, timers, queue and the open ask. |
@@ -836,8 +837,11 @@ typed inputs and outputs, with no runtime, socket or lock in its graph.
 | Crate | What it is |
 |---|---|
 | [`patience`](../crates/patience/src/lib.rs) | Waiting in tests: one deadline, one way to fail, and what was last seen. Every test crate waits through it; the harness builds its stream and cursor waits on it. |
-| [`testnet`](../crates/testnet/src/lib.rs) | The many-daemons harness: topologies of production runtimes in one process, faults and observations. See [testnet](TESTNET.md). |
+| [`net-harness`](../crates/net-harness/src/lib.rs) | The many-daemons harness: topologies of production runtimes in one process, faults, observations and the served door, with the many-daemon specifications as its tests. The harness alone, so a test that only needs a net to talk to links no client and no model. See [testnet](TESTNET.md). |
+| [`simnet`](../crates/simnet/src/lib.rs) | The simulated net: a topology's daemon and agent cores as values in one process, one schedule per seed, under the harness's verbs, with the stories that run on either net. |
+| [`testnet`](../crates/testnet/src/lib.rs) | The `testnet` command: `serve`, the control verbs that drive a served net from a shell, and the client journeys. Above the harness, because it links the terminal client and its renderer. |
 | [`provider-fakes`](../crates/provider-fakes/src/lib.rs) | Scripted stand-ins for the Claude and Codex binaries, playing authored scripts or recordings. |
+| [`provider-script`](../crates/provider-script/src/lib.rs) | The script a fake plays, as types: below the fakes, so the models, which only write scripts, are not rebuilt when a fake's engine changes. |
 | [`qualification`](../crates/qualification/src/lib.rs) | Environment-dependent checks: live providers and performance baselines on enrolled machines, and the probes (`claude-probe`, `codex-probe`) that record the live lane's provider traffic and join it to the corpora beside the interpreter goldens. |
 | [`models`](../crates/models/README.md) | The protocol's promises as properties, explored by a checker over the real code. |
 | [`replay-support`](../crates/replay-support/src/lib.rs) | `just repro`: replays a report's records (each agent's as a made-up stream, the daemon core's, each chat's), an installation's own rings, or a relay's or supervisor's report, with the protocol's properties and the checks judged at every step. |
@@ -868,9 +872,11 @@ workspace crates, and ignores dev-dependencies. Its rules:
    any chain of dependencies.
 4. **A core reaches no runtime.** Each state-machine core's edges stay
    within its listed set, an upper bound rather than an exact list, so a
-   core takes in its machines one at a time. `just cores-check` adds what
-   the dependency graph cannot say: no core, and not the ring they record
-   into, has tokio anywhere in its graph on any target, and none of their
+   core takes in its machines one at a time. No core, and not the ring
+   they record into, links tokio, itself or through a crate it is built
+   from: the same policy follows each core's crates with the features the
+   core asks of them, and third-party crates through the lockfile. `just
+   cores-check` adds what a dependency graph cannot say: none of their
    sources holds a lock, spawns a task or awaits.
 5. **Every dependency comes from crates.io, but rustls and wt.** The sources
    table in `deny.toml` holds it, and CI checks it: rustls may come from git
@@ -890,17 +896,18 @@ The allowed sets encode the layering above:
 | `settings` | `os`, `wire` | names each experiment's version by the wire's entry for it; the home folder from `os`, and the root in its one canonical path form |
 | `agent-dir` | `os`, `wire` | `os` on Windows alone: the pipe name file's patient rename, and the user's SID a pipe is owned by |
 | `preview` | `attachments`, `wire` | |
-| `core-ring` | `journal` | a core's input ring, in segments named as the journal's are; its drivers hand it the durable write (`os::fs::write_durably`) its checkpoints are put in place with, since a core takes no `os` |
+| `core-ring` | `journal` | a core's input ring, in segments named as the journal's are; its drivers hand it the durable write (`os::fs::write_durably`) its checkpoints are put in place with, since a core takes no `os`; it also holds what more than one core names the same way (a host, a link, where a candidate address came from), so the link cores share them with the daemon's core without depending on it |
 | `interpret` | `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `preview`, `redaction`, `wire` | the pure step, the checks every kind's steps meet, the agent's record built from its facts ring, and the walker that writes a protocol message as its structure alone |
 | `daemon-core` | at most `core-ring`, `journal`, `store`, `wire` | holds the store, reads journals, records its inputs |
-| `relay-core` | at most `daemon-core` | built from the daemon core's link and routing state |
-| `path-core` | at most `daemon-core` | names links and reports dumps as the daemon core does |
+| `relay-core` | at most `core-ring`, `wire` | names hosts and links and reports dumps as the daemon core does, through the ring's crate, which holds what the cores share, so a change to the daemon's core does not rebuild it |
+| `path-core` | at most `core-ring`, `wire` | names links and reports dumps the same way, and takes the forwarding refusal from the message types |
 | `socket-core` | at most `path-core` | names links and paths as the path machine does |
 | `agent-core` | at most `core-ring`, `interpret`, `journal`, `wire` | wraps the interpreter |
 | `supervisor-core` | at most `core-ring`, `release` | reads release manifests and version stamps, and shares the cores' step budget and dump reasons from the ring's crate |
 | `workspace-core` | nothing in the workspace | the daemon core composes it and runs it inside its own step, so it needs no budget or dump reason of its own |
 | `agent` | `agent-core`, `agent-dir`, `attachments`, `claude-protocol`, `codex-protocol`, `core-ring`, `git-facts`, `interpret`, `journal`, `log-file`, `os`, `pty-host`, `wire` | the agent core's driver with each provider's host inside it, and the only production crate that reads a provider |
-| `node` | `agent-dir`, `analytics`, `attachments`, `core-ring`, `daemon-core`, `git-facts`, `highlight`, `journal`, `log-file`, `os`, `path-core`, `redaction`, `relay-core`, `release`, `settings`, `socket-core`, `store`, `supervisor-core`, `wire` | the driver of the daemon, relay, path and supervisor cores; reaches agents only through the directory contract, never the `agent` or `interpret` crates, so the phone hosts a runtime with no interpreter or provider-protocol crates in its graph (only the cross-boundary provider types and Codex permission preset table in `wire`); `highlight` to colour a review's files and name each changed file's language by the rule the clients colour it by |
+| `link-layer` | `agent-dir`, `analytics`, `core-ring`, `daemon-core`, `os`, `path-core`, `relay-core`, `socket-core`, `wire` | the driver of the relay and path cores and everything a link is made of; no store, settings, journal or agent in its graph, and never `node`: what it asks of the profile's core is a trait the daemon implements, and where its dumps go is given to it |
+| `node` | `agent-dir`, `analytics`, `attachments`, `core-ring`, `daemon-core`, `git-facts`, `highlight`, `journal`, `link-layer`, `log-file`, `os`, `redaction`, `release`, `settings`, `store`, `supervisor-core`, `wire` | the driver of the daemon and supervisor cores, over the links `link-layer` runs; reaches agents only through the directory contract, never the `agent` or `interpret` crates, so the phone hosts a runtime with no interpreter or provider-protocol crates in its graph (only the cross-boundary provider types and Codex permission preset table in `wire`); `highlight` to colour a review's files and name each changed file's language by the rule the clients colour it by |
 | `client` | `agent-dir`, `wire` | the local socket and the clock come from the contract crate |
 | `ui-state` → `wire`; `ui-view` → `attachments`, `preview`, `ui-state`, `wire`; `ui-code` → `highlight`, `ui-view`; `ui-runtime` → `client`, `ui-state`, `ui-view`, `wire` | | the view library; `ui-view` holds no highlighter, since tree-sitter's grammars are C and the browser extension builds the views to WebAssembly without a C compiler; each client that draws code colours what it parses out of a chat through `ui-code` |
 | `tui` | `attachments`, `client`, `os`, `settings`, `ui-code`, `ui-runtime`, `ui-state`, `ui-view`, `wire` | `os` for the home folder a path is shown from; its own OS calls (opening a link, the terminal's raw input) live in `src/platform/` |
@@ -912,9 +919,9 @@ The allowed sets encode the layering above:
 | `browser-core` | `attachments`, `ui-state`, `ui-view`, `wire` | the pure client crates, with no runtime, socket or driver, since the extension does its own I/O |
 | `amux` | `agent`, `agent-dir`, `analytics`, `client`, `exe-resource`, `log-file`, `node`, `os`, `settings`, `tui`, `wire` | the one binary; `exe-resource` in its build script |
 | `launch` | `exe-resource`, `os` | `amux-launch`, Windows' login item: starts `amux supervise` with no window and starts it again when its line dies; it shares only the lineage's pipe with amux ([Supervisor](SUPERVISOR.md#the-launcher-windows)), so a launcher of one release works with any release's amux; `exe-resource` in its build script |
-| `models` | `agent-core`, `daemon-core`, `interpret`, `journal`, `path-core`, `provider-fakes`, `relay-core`, `release`, `socket-core`, `store`, `supervisor-core`, `ui-state`, `wire`, `workspace-core` | the properties, explored over the real cores, store and session state |
+| `models` | `agent-core`, `daemon-core`, `interpret`, `journal`, `path-core`, `provider-script`, `relay-core`, `release`, `socket-core`, `store`, `supervisor-core`, `ui-state`, `wire`, `workspace-core` | the properties, explored over the real cores, store and session state |
 | `replay-support` | `core-ring`, `daemon-core`, `interpret`, `journal`, `models`, `provider-fakes`, `relay-core`, `store`, `supervisor-core`, `ui-state`, `wire` | replays the core's and the sessions' records, judging the models' properties; an agent's record carries no provider's words, so it replays as a stream made up from it through the real interpreter, held to the provider's types by the fakes' conformance; an installation's facts rings replay through the interpreter as they are, and the relay's and supervisor's reports through their cores; `just repro`, a debugging tool nothing links |
-| `qualification` | `node`, `provider-fakes`, `pty-host`, `redaction`, `testnet`, `wire` | the live lane and the performance workloads over the harness; its probes host terminal Claude on a pseudo-terminal of their own and sanitize what they record; its OS readers (a process's memory, the machine's model, the load average, the open-file allowance) live in `src/platform/` |
+| `qualification` | `net-harness`, `node`, `provider-fakes`, `pty-host`, `redaction`, `wire` | the live lane and the performance workloads over the harness; its probes host terminal Claude on a pseudo-terminal of their own and sanitize what they record; its OS readers (a process's memory, the machine's model, the load average, the open-file allowance) live in `src/platform/` |
 | `xtask` | `os`, `release` | signs releases; `os` for the release key's owner-only files |
 | `installer` | `agent-dir`, `os`, `release`, `settings` | finds the front door from the settings, checks a download against the manifest, and waits on the local socket, without the daemon |
 | `ios-tools` | `app-runtime`, `ui-state`, `ui-view`, `wire` | generates the Swift and Kotlin mirrors and the markdown fixtures |
@@ -951,7 +958,7 @@ repository's `rustls-bump.yml` notices a newer `amux/*` branch than the pin,
 moves the pin and the lockfile on a `rustls-bump/<version>` branch, opens a
 pull request to `main` and starts CI on the branch.
 
-Only `node::link::client_tickets` uses the patched API: it saves each ticket
+Only `link_layer::link::client_tickets` uses the patched API: it saves each ticket
 under `profiles/<id>/client-tickets/<peer>/<pinned key>/` (the relay's
 under `client-tickets/relay/<relay name>/`) as it is given, loads a peer's
 tickets when the peer's client configuration is first built

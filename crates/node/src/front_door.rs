@@ -9,6 +9,7 @@ use std::time::UNIX_EPOCH;
 
 use agent_dir::local_socket::LocalListener;
 use futures_util::Stream;
+use link_layer::auth::oauth::DeviceSignIn;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tonic::{Request, Response, Status};
@@ -26,7 +27,6 @@ use wire::{
 };
 
 use crate::Tier;
-use crate::auth::oauth::DeviceSignIn;
 use crate::edge::{Cloud, Relay};
 use crate::grpc::{self, status, wire_error};
 use crate::registry::{ProfileRefusal, ProfileState, Registry, SignIn};

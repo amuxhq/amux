@@ -425,7 +425,7 @@ pub fn captured_log() -> &'static Arc<std::sync::Mutex<Vec<u8>>> {
         let filter = tracing_subscriber::filter::Targets::new()
             .with_default(tracing::Level::INFO)
             .with_target("node::driver", tracing::Level::DEBUG)
-            .with_target("node::link::channels", tracing::Level::DEBUG);
+            .with_target("link_layer::link::channels", tracing::Level::DEBUG);
         tracing_subscriber::registry()
             .with(
                 tracing_subscriber::fmt::layer()

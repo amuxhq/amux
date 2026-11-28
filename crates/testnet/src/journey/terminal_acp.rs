@@ -46,11 +46,10 @@ const SIGN_IN_HINT: &str = "Run fake-acp login in the terminal on desk.";
 /// The lines an agent the desk's config adds read from its agent process,
 /// over every agent of that id started on the desk, each as JSON.
 fn sent_to(journey: &mut TerminalJourney, id: &str, label: &str) -> Result<Vec<Value>, String> {
-    let path: PathBuf = journey
-        .ready
-        .root
-        .join("scripts")
-        .join(format!("{}.input", crate::net::configured_script(DESK, id)));
+    let path: PathBuf = journey.ready.root.join("scripts").join(format!(
+        "{}.input",
+        net_harness::configured_script(DESK, id)
+    ));
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),

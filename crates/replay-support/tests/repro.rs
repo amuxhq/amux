@@ -9,13 +9,13 @@ use std::path::Path;
 
 use interpret::claude_sdk::ClaudeSdk;
 use interpret::{Channel, Event, Fact, Interpreter, checks};
+use net_harness::{AgentDecl, Net, Topology};
 use provider_fakes::script::Step;
 use replay_support::fetch::{self, Bucket, Listing};
 use replay_support::replay::{Stage, StageVerdict, Verdict};
 use replay_support::repro::{Run, repro};
 use replay_support::window;
 use serde_json::{Value, json};
-use testnet::{AgentDecl, Net, Topology};
 
 use crate::support;
 

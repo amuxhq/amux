@@ -2249,7 +2249,7 @@ fn render_part<'a, I: Interpreter>(
                 .to_string()),
         snapshot.at_ms,
         snapshot.conversation.as_deref().unwrap_or("?"),
-        crate::claude_common::describe_model_name(snapshot.model_name.as_deref()),
+        crate::describe::describe_model_name(snapshot.model_name.as_deref()),
         describe_sign_in(snapshot.sign_in.as_ref()),
         crate::shared::describe_jobs(snapshot.jobs.as_ref()),
         I::describe_snapshot(&snapshot.body).text
@@ -2314,11 +2314,11 @@ fn describe_sign_in(sign_in: Option<&wire::SignIn>) -> String {
         state => format!(
             "{} {}{}",
             state.as_str_name().trim_start_matches("SIGN_IN_STATE_"),
-            crate::claude_common::or_dash(&sign_in.account),
+            crate::describe::or_dash(&sign_in.account),
             if sign_in.message.is_empty() {
                 String::new()
             } else {
-                format!(" {}", crate::claude_common::clip(&sign_in.message, 60))
+                format!(" {}", crate::describe::clip(&sign_in.message, 60))
             }
         ),
     }
@@ -2378,8 +2378,8 @@ fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
             format!(
                 "catalogue {} models=[{}] commands={}{} permissions=[{}] modes=[{}]",
                 short_hash(hash),
-                crate::claude_common::describe_models(&catalogue.models),
-                crate::claude_common::describe_commands(&catalogue.commands),
+                crate::describe::describe_models(&catalogue.models),
+                crate::describe::describe_commands(&catalogue.commands),
                 if catalogue.skills.is_empty() {
                     String::new()
                 } else {

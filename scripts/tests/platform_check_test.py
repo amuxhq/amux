@@ -229,7 +229,7 @@ class PlatformCheckTest(unittest.TestCase):
             "crates/os/src/process/unix.rs",
             "crates/agent-dir/src/local_socket.rs",
             "crates/agent-dir/src/local_socket/windows.rs",
-            "crates/node/src/platform/linux.rs",
+            "crates/link-layer/src/platform/linux.rs",
             "crates/node/src/supervisor/login.rs",
             "crates/node/src/supervisor/keep_awake/macos.rs",
             "crates/tui/src/platform/mod.rs",

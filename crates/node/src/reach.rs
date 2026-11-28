@@ -8,10 +8,10 @@
 
 use std::time::Duration;
 
+use link_layer::link::{ChannelError, TRUST_REVOKED};
 use tonic::transport::Channel;
 
 use crate::HostId;
-use crate::link::{ChannelError, TRUST_REVOKED};
 use crate::runtime::ProfileRuntime;
 
 /// How long reaching a host may take: finding its link and opening a
@@ -80,7 +80,7 @@ impl ProfileRuntime {
         if !edge.is_trusted(host) {
             return Err(Unreached::Unreachable);
         }
-        let since = crate::routing::LinkId::next_instance();
+        let since = link_layer::routing::LinkId::next_instance();
         match tokio::time::timeout(REACH_PATIENCE, edge.channel(host)).await {
             Ok(Ok(channel)) => Ok(channel),
             // On a free account the relay lists the account's hosts and

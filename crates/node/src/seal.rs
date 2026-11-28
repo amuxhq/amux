@@ -379,4 +379,12 @@ mod tests {
             Err(SealError::Key)
         ));
     }
+
+    /// A released phone opens a push with this label, which no protobuf
+    /// schema holds: changing it leaves every phone unable to read its
+    /// notifications (`crates/wire/src/pinned.rs`).
+    #[test]
+    fn the_label_a_push_is_sealed_under_has_not_changed() {
+        assert_eq!(INFO, b"amux push 1");
+    }
 }

@@ -41,7 +41,7 @@ path = "tests/integration.rs"
 [dev-dependencies]
 tokio.workspace = true
 postcard.workspace = true
-testnet.workspace = true
+net-harness.workspace = true
 uuid.workspace = true
 
 [lints]

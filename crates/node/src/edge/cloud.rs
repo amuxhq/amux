@@ -13,6 +13,19 @@ use std::time::{Duration, SystemTime};
 
 use daemon_core::{AttemptId, Input, RelayCarriers, RelayOutcome};
 use futures_util::FutureExt;
+use link_layer::ProfileCore as _;
+use link_layer::auth::CredentialProvider;
+use link_layer::auth::cloud::{
+    CloudError, CloudRoutingConnectionDetails, fetch_routing_connection_details,
+};
+use link_layer::link::QuicCarrier;
+use link_layer::link::framed::FramedKind;
+use link_layer::link::run::{
+    LinkConnectorAuth, LinkConnectorRefreshReceiver, LinkConnectorRefreshRequest,
+    LinkConnectorToken, LinkConnectorTokenRefresher, LinkCtx, spawn_connector,
+};
+use link_layer::routing::Host;
+use link_layer::transport::tls_connect_stream;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -22,33 +35,21 @@ use tracing::Instrument;
 use super::status::{Relay, RelayCarrier, RuntimeStatus};
 use super::token::{StoredToken, forget_token, load_token, store_token};
 use crate::Clock;
-use crate::auth::CredentialProvider;
-use crate::auth::cloud::{
-    CloudError, CloudRoutingConnectionDetails, fetch_routing_connection_details,
-};
 use crate::driver::CoreLinks;
-use crate::link::QuicCarrier;
-use crate::link::framed::FramedKind;
-use crate::link::run::{
-    LinkConnectorAuth, LinkConnectorRefreshReceiver, LinkConnectorRefreshRequest,
-    LinkConnectorToken, LinkConnectorTokenRefresher, LinkCtx, spawn_connector,
-};
-use crate::routing::Host;
-use crate::transport::tls_connect_stream;
 
 const CLOUD_ROUTING_ESTABLISHMENT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a relay host found to drop UDP is dialled over TLS alone.
 pub const UDP_BLOCKED_MEMORY: Duration = Duration::from_millis(daemon_core::reach::UDP_BLOCKED_MS);
 
 pub struct CloudTransport {
-    quic_endpoint: crate::link::LinkEndpoint,
+    quic_endpoint: link_layer::link::LinkEndpoint,
     tcp_override: Option<std::net::SocketAddr>,
     quic_override: Option<super::RelayQuic>,
 }
 
 impl CloudTransport {
     pub(crate) fn new(
-        quic_endpoint: crate::link::LinkEndpoint,
+        quic_endpoint: link_layer::link::LinkEndpoint,
         tcp_override: Option<std::net::SocketAddr>,
         quic_override: Option<super::RelayQuic>,
     ) -> Self {
@@ -533,7 +534,7 @@ async fn run_cloud_connection_with_details(
     let quic_override = ctx.transport.quic_override.clone();
     let roots = match &quic_override {
         Some(relay) => Ok(relay.roots.clone()),
-        None => crate::transport::cloud_root_store(),
+        None => link_layer::transport::cloud_root_store(),
     };
     let client = roots
         .and_then(|roots| {
@@ -555,13 +556,13 @@ async fn run_cloud_connection_with_details(
     // one kept takes them once the dial settles; once admitted, the link
     // is named afresh.
     let socket = ctx.transport.quic_endpoint.socket.clone();
-    let link = crate::routing::LinkId::new(crate::HostId::nil()).core();
+    let link = link_layer::routing::LinkId::new(crate::HostId::nil()).core();
     let settled = Arc::new(Mutex::new(false));
     let _forwarding = Unforward(socket.clone(), Some(link));
-    let opening = crate::link::run::relay_opening(
+    let opening = link_layer::link::run::relay_opening(
         &ctx.connector,
         &details.token.token,
-        Some(crate::link::quic::EarlyForwarding {
+        Some(link_layer::link::quic::EarlyForwarding {
             link,
             settled: settled.clone(),
         }),
@@ -714,8 +715,8 @@ async fn run_cloud_connection_with_details(
 /// admitted it, when the connection ends; one named afresh on admission
 /// is not this one any more.
 struct Unforward(
-    Arc<crate::link::socket::LinkSocket>,
-    Option<crate::link::socket::LinkId>,
+    Arc<link_layer::link::socket::LinkSocket>,
+    Option<link_layer::link::socket::LinkId>,
 );
 
 impl Drop for Unforward {
@@ -766,7 +767,7 @@ async fn await_cloud_establishment(
 }
 
 fn relay_outcome_from_status(observed: &RuntimeStatus, status: tonic::Status) -> RelayOutcome {
-    if crate::net_error::from_status(&status).and_then(|error| error.reason())
+    if link_layer::net_error::from_status(&status).and_then(|error| error.reason())
         == Some(wire::ErrorReason::VersionMismatch)
     {
         observed.report(Relay::VersionMismatch);
@@ -792,7 +793,7 @@ async fn cloud_routing_stream(
     host: &str,
     port: u16,
     transport: Option<std::net::SocketAddr>,
-) -> crate::transport::Result<BoxedCloudIo> {
+) -> link_layer::transport::Result<BoxedCloudIo> {
     if let Some(address) = transport {
         let stream = TcpStream::connect(address).await?;
         stream.set_nodelay(true)?;

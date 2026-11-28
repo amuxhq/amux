@@ -118,7 +118,7 @@ _cargo_output = rule(
 # no Linux worker in reach they are skipped, as the checks that read them
 # are (build/checks.bzl's `linux_only`).
 _LINUX = dict(
-    default_target_platform = "root//build/platforms:linux-cli-testing-dev",
+    default_target_platform = "root//build/platforms:linux-testing-dev",
     target_compatible_with = ["root//build/constraints:linux-workers"],
 )
 

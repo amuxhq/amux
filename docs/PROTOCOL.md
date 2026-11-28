@@ -8,11 +8,11 @@ The processes around it are described in [Architecture](ARCHITECTURE.md);
 the session stream a client reads is described in [the wire](WIRE.md); the
 user-facing behaviour is in [How amux works](guide/understand/how-amux-works.md).
 
-The driver's code lives in the `node` crate: `crates/node/src/link/` (the link
+The driver's code lives in the `link-layer` and `node` crates: `crates/link-layer/src/link/` (the link
 socket and its paths, carriers, the link runtime, the channel pool, the
-forwarder, tickets and early data), `crates/node/src/routing/`
-(adjacency and the routing table), `crates/node/src/pairing/` and
-`crates/node/src/services/pairing.rs` (pairing), `crates/node/src/discovery/`
+forwarder, tickets and early data), `crates/link-layer/src/routing/`
+(adjacency and the routing table), `crates/link-layer/src/pairing/` and
+`crates/node/src/services/pairing.rs` (pairing), `crates/link-layer/src/discovery/`
 (mDNS), `crates/node/src/edge/` (a profile's network edge, the cloud link and
 the relay server), and `crates/node/src/api/` (the services and who may call
 them), `crates/node/src/carry.rs` (carrying a call to the host it is
@@ -357,7 +357,7 @@ and so is the host set the inventory carries
 ### Carriers
 
 Every link is one QUIC connection (`QuicCarrier`,
-`crates/node/src/link/quic.rs`): one control stream, open and accept for
+`crates/link-layer/src/link/quic.rs`): one control stream, open and accept for
 additional streams, finish and typed reset, and link close.
 
 | Link | Paths it may take | Link admission |
@@ -394,7 +394,7 @@ trust.
 
 A profile has one UDP socket, bound to `[::]` dual-stack (`0.0.0.0` where the
 OS has no IPv6) on the port it had last, and every link it dials or answers
-over UDP is a QUIC connection on it (`crates/node/src/link/socket.rs`). quinn
+over UDP is a QUIC connection on it (`crates/link-layer/src/link/socket.rs`). quinn
 never sees the network: it sends to a stand-in address, one per peer in the
 unique-local prefix `fd61:6d75:7800::/48`, and the socket puts each packet on
 the path carrying that peer's link. Arrivals are mapped back to the peer's
@@ -418,7 +418,7 @@ big-endian length, so a frame holds at most 65,535 bytes. Each path gathers
 its frames into 64 KiB writes and reads its stream 64 KiB at a time.
 
 Which path carries a link is the path machine's decision, one per peer of the
-profile (`crates/path-core`, driven by `crates/node/src/link/paths.rs`). Its
+profile (`crates/path-core`, driven by `crates/link-layer/src/link/paths.rs`). Its
 candidates are the addresses discovery finds, the addresses the peer lists
 (below), the last address that worked, the address the relay observed the peer
 at, and every forwarding link that reaches the peer. While the link is up the
@@ -472,7 +472,7 @@ a router for a port mapping.
 A launch costs one round trip to a host this profile has linked to before.
 
 **Tickets.** Every listener issues a TLS 1.3 session ticket at each handshake
-from a store kept across restarts (`crates/node/src/link/resumption.rs`): a
+from a store kept across restarts (`crates/link-layer/src/link/resumption.rs`): a
 profile's in `profiles/<id>/tickets`, the relay's beside its certificate.
 Each ticket is single-use, honoured for seven days, and sealed under a key
 replaced daily. A client keeps the tickets it is given on disk too, per peer
@@ -505,7 +505,7 @@ finished, gives up after two seconds.
 
 **The early-call rule.** Only reads go in 0-RTT data, because the far end may
 see early data more than once. The channel pool writes early only calls of
-one type (`EarlyCall` in `crates/node/src/link/channels.rs`): the peer
+one type (`EarlyCall` in `crates/link-layer/src/link/channels.rs`): the peer
 service's two follows, `FollowAgents` and `FollowSession`, which read and
 change nothing. A send, a stop or a pairing call has no constructor there, so
 it cannot be early data, and a call carried for a client rides only a link
@@ -665,7 +665,7 @@ dial. It records the revocation, closes its other links to the host, lists
 the host as revoked and offline, and fails the call as `UNAUTHENTICATED`
 ("the host no longer trusts this machine").
 
-The channel pool (`crates/node/src/link/channels.rs`) selects a live link by
+The channel pool (`crates/link-layer/src/link/channels.rs`) selects a live link by
 peer and route, dialling one through the forwarder when the route is a
 forwarder's and none is up, opens a stream, and gives it to tonic as one
 HTTP/2 channel. A channel's calls name the peer's id as their authority, as a
@@ -687,7 +687,7 @@ queue behind calls at the amux layer. Channel payloads are bounded by
 around it.
 
 A link allows 64 bidirectional streams (`quic_transport_base` in
-`crates/node/src/identity.rs`), and the two classes use two. A call that
+`crates/link-layer/src/identity.rs`), and the two classes use two. A call that
 finds no channel to a host within 10 s (`REACH_PATIENCE` in
 `crates/node/src/reach.rs`) closes the host's links it had to use and
 redials: on a link that looks up but has gone silent, as one does just after
@@ -705,7 +705,7 @@ them.
 Every channel to a paired host is compressed, in both classes, on every
 route: one streaming zstd compressor each way, between HTTP/2 and the stream,
 inside the link's encryption, so a forwarder carries it without knowing it is
-there (`crates/node/src/transport/compress.rs`). The opener wraps its end in
+there (`crates/link-layer/src/transport/compress.rs`). The opener wraps its end in
 `ChannelPool::channel_over`; the acceptor wraps its
 end as `TunnelDispatcher` hands a paired host's stream to the services a link serves.
 Pairing channels, the link's control stream and local sockets are not
@@ -729,14 +729,14 @@ forwarder sends its link's QUIC packets to the forwarder behind a 17-byte
 header (the kind byte `0x00`, then the destination's host id); the forwarder
 rewrites the header to the kind `0x03` and the sender's host id and sends the
 packet on its own link to the destination, which sees it arrive from the
-sender (`crates/node/src/link/socket.rs`). The two kinds keep the directions
+sender (`crates/link-layer/src/link/socket.rs`). The two kinds keep the directions
 apart: a daemon both forwards for its paired hosts and sends through them, so
 which link a packet arrived on cannot say whether it is to be forwarded or
 was delivered. The first packet for a pair the
 forwarder has not judged asks its core (`crates/relay-core`), which installs
 the pair when both links are up on one account and both paid, or both
 pinned; the driver forwards from its table without asking again until the
-core removes the pair (`crates/node/src/link/forwarder.rs`). A link going
+core removes the pair (`crates/link-layer/src/link/forwarder.rs`). A link going
 down, a lapse to the free plan or a token's expiry removes every pair
 through it, and both ends are told. Packets from a host whose own link to
 the relay is not admitted yet, as a launch's first flight is, are held for up

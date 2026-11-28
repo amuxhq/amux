@@ -34,9 +34,6 @@ PY = [sys.executable] if os.name == "nt" else [str(ROOT / "scripts/py")]
 # (`fmt-check`, `shear`, `deny` and the like), so this machine needs no
 # Rust toolchain for any of it.
 SCRIPTS = [
-    # The suite catalogue against every crate's targets (//:cargo-metadata),
-    # every just recipe and every path the catalogue names.
-    "tests-check",
     # Each crate's BUCK against its Cargo.toml: a query of Buck2's graph.
     "parity",
     # What ships carries no test crate or feature: a query of the configured graph.
@@ -62,7 +59,7 @@ WINDOWS = "check-windows"
 # Linux's build has would pass here and fail the land. A Mac or a Linux
 # machine lints as it always has, since Linux's or its own build there holds
 # the Unix code. Skipped with no Linux worker in reach, as check-windows is.
-LINUX_LINT = ("lint-linux", ["lint", "--target-platforms", "root//build/platforms:linux-cli-testing-dev"])
+LINUX_LINT = ("lint-linux", ["lint", "--target-platforms", "root//build/platforms:linux-testing-dev"])
 
 # Every Swift module of the iPhone app and the Mac app, their packages and
 # their test bundles, compiled but not linked or run (`just apple-build`):

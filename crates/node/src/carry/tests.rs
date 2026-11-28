@@ -11,6 +11,7 @@ use std::time::Duration;
 use bytes::{Buf as _, BufMut as _};
 use futures_util::StreamExt as _;
 use hyper_util::rt::TokioIo;
+use link_layer::link::link_log::CarriedOutcome;
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 use tonic::codec::{Codec, DecodeBuf, Decoder, EncodeBuf, Encoder};
@@ -19,7 +20,6 @@ use tonic::transport::{Endpoint, Server};
 
 use super::*;
 use crate::api::{Entrance, Entry, Surface};
-use crate::link::link_log::CarriedOutcome;
 
 /// A message is its bytes: the probe needs no schema.
 #[derive(Clone, Copy, Default)]
@@ -602,7 +602,10 @@ async fn a_method_the_owner_does_not_have_passes_through_as_unimplemented() {
             .unwrap_err();
         assert_eq!(answer.code(), tonic::Code::Unimplemented, "{path}");
         assert_eq!(answer.message(), "", "{path}");
-        assert!(crate::net_error::from_status(&answer).is_none(), "{path}");
+        assert!(
+            link_layer::net_error::from_status(&answer).is_none(),
+            "{path}"
+        );
     }
 }
 
@@ -629,12 +632,12 @@ async fn a_call_that_never_left_says_why() {
             .unwrap_err();
         assert_eq!(answer.code(), code, "{unreached:?}");
         assert_eq!(
-            crate::net_error::from_status(&answer).and_then(|error| error.reason()),
+            link_layer::net_error::from_status(&answer).and_then(|error| error.reason()),
             reason,
             "{unreached:?}"
         );
         if unreached == Unreached::Revoked {
-            assert!(crate::link::channels::says_revoked(&answer));
+            assert!(link_layer::link::channels::says_revoked(&answer));
         }
     }
 }
@@ -681,8 +684,8 @@ async fn a_call_arriving_on_a_link_for_a_third_host_is_answered_here() {
     let mut request = tonic::Request::new(Vec::new());
     request
         .extensions_mut()
-        .insert(crate::transport::BoxedGrpcConnectInfo {
-            auth: crate::transport::BoxedGrpcAuth::Trusted {
+        .insert(link_layer::transport::BoxedGrpcConnectInfo {
+            auth: link_layer::transport::BoxedGrpcAuth::Trusted {
                 peer: HostId::from_u128(9),
             },
         });

@@ -22,7 +22,7 @@ wire = { workspace = true, features = ["grpc"] }
 patience = { workspace = true }
 provider-fakes = { workspace = true }
 tempfile = { workspace = true }
-testnet = { workspace = true }
+net-harness = { workspace = true }
 tokio = { workspace = true }
 
 [[test]]

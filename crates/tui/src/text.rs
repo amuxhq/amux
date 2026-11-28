@@ -6,8 +6,21 @@ use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::chat::selection::Join;
 use crate::theme::Theme;
+
+/// How a drawn line continues the one before it when copied. It is here,
+/// below the chat, because wrapping decides it: the chat's selection and
+/// the markdown renderer both read it off the lines this module wraps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Join {
+    /// A line of its own.
+    #[default]
+    New,
+    /// The same paragraph, wrapped where a space was.
+    Space,
+    /// The same word or code line, cut at the edge.
+    Tight,
+}
 
 /// Display width in terminal cells: CJK and emoji two, combining marks zero.
 pub(crate) fn str_width(text: &str) -> usize {

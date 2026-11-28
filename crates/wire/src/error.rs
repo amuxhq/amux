@@ -8,9 +8,9 @@ use crate::rpc::{Code, ErrorInfo, Status};
 use crate::{ErrorReason, Refusal};
 
 /// The domain of every `ErrorInfo` amux writes.
-const DOMAIN: &str = "amux.sh";
+pub(crate) const DOMAIN: &str = "amux.sh";
 
-const REASON_PREFIX: &str = "ERROR_REASON_";
+pub(crate) const REASON_PREFIX: &str = "ERROR_REASON_";
 
 const REFUSAL_PREFIX: &str = "REFUSAL_";
 

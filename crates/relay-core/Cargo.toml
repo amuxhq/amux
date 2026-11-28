@@ -7,8 +7,9 @@ description = "The relay's admission and forwarding decisions as one function of
 publish = false
 
 [dependencies]
-daemon-core = { workspace = true }
+core-ring = { workspace = true }
 serde = { workspace = true }
+wire = { workspace = true }
 
 [lints]
 workspace = true

@@ -1,0 +1,31 @@
+load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps")
+
+DEPS = cargo_deps()
+
+TEST_DEPS = [
+    "//third-party/rust:tokio",
+    "//third-party/rust:tonic",
+]
+
+amux_rust_library(
+    tool = True,
+    deps = DEPS,
+)
+
+# The stories written against the harness's `World`, on the real net, and
+# again on the simulated one.
+amux_rust_test(
+    name = "integration",
+    deps = DEPS + TEST_DEPS,
+    resources = ["//crates/interpret:fixtures"],
+    binaries = True,
+    runs = {
+        # Every story again on the simulated net: every core in one
+        # process, walked by a few seeds each. A failure prints the seed
+        # and the `just sim --seed` that reruns it.
+        "simulated": {
+            "env": {"TESTNET_MODE": "simulated"},
+            "labels": ["simulated"],
+        },
+    },
+)

@@ -23,15 +23,15 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{LazyLock, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
+use net_harness::Binaries;
+use net_harness::door::{Control, Readiness};
 use regex::Regex;
 use serde_json::{Value, json};
 
 use super::device::Phone;
 use super::driver::{Client, Driver, Tab};
 use super::{Record, Story, door, line_diff, root};
-use crate::Binaries;
 use crate::ctl::session::pin_in;
-use crate::door::{Control, Readiness};
 
 pub(crate) const BUNDLE_ID: &str = "sh.amux.app";
 /// The pinned simulator kind every phone journey runs on.
@@ -63,7 +63,7 @@ const PAGES: [&str; 3] = ["chat", "pin", "pair-confirm"];
 /// The served machines say what they did with each link and stream, so a
 /// reconciliation that took longer than its round trips can be read from
 /// their side too; a caller's own filter wins.
-const RUST_LOG: &str = "info,node::link=debug,node::services::reachability=debug,node::routing=debug,node::sources=debug,node::dispatcher=debug,node::edge::peer=debug";
+const RUST_LOG: &str = "info,link_layer::link=debug,node::services::reachability=debug,link_layer::routing=debug,node::sources=debug,link_layer::dispatcher=debug,node::edge::peer=debug";
 
 fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a valid pattern")
@@ -704,7 +704,7 @@ impl PhoneJourney {
             .env("TEMP", scratch)
             .env("AMUX_TEST_DISCOVERY_MODE", "disabled")
             .env("RUST_LOG", rust_log())
-            .env(crate::PREBUILT_ENV, binaries.dir())
+            .env(net_harness::PREBUILT_ENV, binaries.dir())
             .stdout(Stdio::piped())
             .stderr(File::create(output.join("testnet.log")).map_err(|error| error.to_string())?);
         if let Target::Phone(phone) = target {

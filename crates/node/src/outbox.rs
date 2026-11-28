@@ -12,9 +12,9 @@ use std::sync::Arc;
 
 pub use daemon_core::DrainReport;
 pub use daemon_core::payload::{Push, PushRecipient};
+use link_layer::auth::{AuthError, CredentialProvider};
 use uuid::Uuid;
 
-use crate::auth::{AuthError, CredentialProvider};
 use crate::runtime::ProfileRuntime;
 use crate::seal;
 
@@ -159,12 +159,12 @@ mod tests {
     use std::sync::Mutex;
 
     use async_trait::async_trait;
+    use link_layer::auth::AccessToken;
     use prost::Message as _;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpListener;
 
     use super::*;
-    use crate::auth::AccessToken;
 
     struct Signed {
         refused: Mutex<u32>,

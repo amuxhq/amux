@@ -28,6 +28,10 @@ pub(super) fn login_shell() -> Option<PathBuf> {
     None
 }
 
+pub(super) fn developer_dir() -> Option<PathBuf> {
+    None
+}
+
 pub(super) fn from_bytes(bytes: &[u8]) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
 }

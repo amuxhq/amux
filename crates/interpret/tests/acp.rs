@@ -2234,3 +2234,117 @@ fn a_call_groks_reviewer_decides_on_waits_and_a_blocked_one_is_denied() {
     assert_eq!(tool.state(), wire::ToolState::Denied);
     assert!(words.contains("Auto mode blocked"), "{words}");
 }
+
+/// Antigravity reports its checklist through `update_steps` tool calls
+/// rather than ACP `plan` updates: the call fills the snapshot's task list
+/// and neither the call nor its follow-up updates draw a tool row. Other
+/// agents keep `update_steps` as a regular tool call.
+#[test]
+fn antigravity_update_steps_fills_the_plan_without_a_tool_row() {
+    let snapshot = |step: &wire::Step| -> wire::AcpSnapshot {
+        prost::Message::decode(step.snapshot.as_ref().unwrap().body.as_slice()).unwrap()
+    };
+    let mut state = opened("antigravity", serde_json::json!({}));
+    Acp::step(&mut state, prompt("a", "do the work"));
+
+    let started = Acp::step(
+        &mut state,
+        update(serde_json::json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "c1",
+            "name": "update_steps",
+            "title": "Run update_steps",
+            "kind": "other",
+            "status": "in_progress",
+            "rawInput": {
+                "steps": [
+                    {"title": "Inspect code", "status": "done"},
+                    {"title": "Write fix", "status": "in_progress"},
+                    {"title": "Run tests", "status": "pending"},
+                    {"title": "Optional cleanup", "status": "skipped"},
+                ]
+            }
+        })),
+    );
+    assert!(started.step.items.is_empty(), "{:?}", started.step.items);
+    let plan = snapshot(&started.step).plan.unwrap();
+    assert!(plan.known);
+    let entries: Vec<(&str, wire::TaskListStatus)> = plan
+        .entries
+        .iter()
+        .map(|entry| (entry.subject.as_str(), entry.status()))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            ("Inspect code", wire::TaskListStatus::Completed),
+            ("Write fix", wire::TaskListStatus::InProgress),
+            ("Run tests", wire::TaskListStatus::Pending),
+            ("Optional cleanup", wire::TaskListStatus::Unspecified),
+        ]
+    );
+
+    // Follow-up completion carrying only the id is also suppressed and
+    // leaves the plan intact.
+    let finished = Acp::step(
+        &mut state,
+        update(serde_json::json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "c1",
+            "status": "completed",
+        })),
+    );
+    assert!(finished.step.items.is_empty(), "{:?}", finished.step.items);
+
+    // A later call replaces the plan with the updated checklist.
+    let updated = Acp::step(
+        &mut state,
+        update(serde_json::json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "c2",
+            "title": "Run update_steps",
+            "status": "completed",
+            "rawInput": {
+                "steps": [
+                    {"title": "Inspect code", "status": "done"},
+                    {"title": "Write fix", "status": "done"},
+                    {"title": "Run tests", "status": "done"},
+                ]
+            }
+        })),
+    );
+    assert!(updated.step.items.is_empty(), "{:?}", updated.step.items);
+    let plan = snapshot(&updated.step).plan.unwrap();
+    assert_eq!(plan.entries.len(), 3);
+    assert!(
+        plan.entries
+            .iter()
+            .all(|entry| entry.status() == wire::TaskListStatus::Completed)
+    );
+
+    // Another agent's `update_steps` call is drawn normally and leaves the
+    // plan untouched.
+    let mut other = opened("opencode", serde_json::json!({}));
+    Acp::step(&mut other, prompt("a", "do the work"));
+    let call = Acp::step(
+        &mut other,
+        update(serde_json::json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "c1",
+            "name": "update_steps",
+            "title": "Run update_steps",
+            "kind": "other",
+            "status": "in_progress",
+            "rawInput": {
+                "steps": [{"title": "Inspect code", "status": "done"}]
+            }
+        })),
+    );
+    assert!(emitted_call(&call, "c1").is_some());
+    assert!(
+        call.step
+            .snapshot
+            .as_ref()
+            .is_none_or(|_| !snapshot(&call.step).plan.unwrap().known)
+    );
+}

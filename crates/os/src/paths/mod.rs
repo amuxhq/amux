@@ -54,6 +54,19 @@ pub fn login_shell() -> Option<PathBuf> {
     imp::login_shell()
 }
 
+/// macOS's active developer directory, as Apple's `/usr/bin` shims
+/// (`git`, `cc`, `make`, …) resolve it: the target of
+/// `/var/db/xcode_select_link`, or else `/Applications/Xcode.app/Contents/Developer`
+/// or `/Library/Developer/CommandLineTools` where one exists. `None`
+/// outside macOS, or when no developer tools are installed.
+///
+/// Passed as `DEVELOPER_DIR` to a provider whose macOS sandbox denies
+/// reading `/var/db/xcode_select_link`, so Apple's shims work inside the
+/// sandbox without consulting that symlink.
+pub fn developer_dir() -> Option<PathBuf> {
+    imp::developer_dir()
+}
+
 /// The path a program printed as `bytes` (git, naming a file). Unix: the
 /// bytes as they are, which any path may be. Windows: read as UTF-8,
 /// lossily, the encoding a program printing a path there uses (git does).

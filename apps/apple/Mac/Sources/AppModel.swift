@@ -47,6 +47,14 @@ final class AppModel {
     }
     /// The open agent's chat, while one is open.
     private(set) var chat: MacChat?
+    /// The open chat's feed, its rows laid out.
+    private(set) var feed: ChatFeedView?
+    /// The chats opened lately, newest last, each with its feed: going back
+    /// to one while its session is held hands the pane the same feed, laid
+    /// out and with the reader's place where they left it.
+    @ObservationIgnored private var recent: [(agent: AgentKey, chat: MacChat, feed: ChatFeedView)] = []
+    /// How many chats keep their feed.
+    static let keptFeeds = 6
     /// The new-agent page's store, while the page is open.
     var starting: MacNewAgent?
     @ObservationIgnored private var firstMessage: Task<Void, Never>?
@@ -150,6 +158,8 @@ final class AppModel {
         setup?.close()
         setup = nil
         chat = nil
+        feed = nil
+        recent = []
         stores?.closeChats()
         stores?.attach(nil)
         stores = nil
@@ -161,6 +171,8 @@ final class AppModel {
         place.settled = false
         guard let id, let runtime else { return }
         let stores = StoreBundle(account: AccountId(id))
+        // A desktop reads each finished turn answer first; its chats open so.
+        stores.foldsTurns = true
         if let account = profiles.first(where: { $0.id == id })?.account {
             stores.show(account: account)
         }
@@ -232,11 +244,22 @@ final class AppModel {
     private func showChat(_ agent: AgentKey?, leaving old: AgentKey?) {
         if let old { stores?.leave(old) }
         chat = nil
+        feed = nil
         guard let agent, let stores else { return }
         do {
             let model = try stores.chat(agent)
-            let host = self.row(agent).map { PlaceNames.host($0.hostName) } ?? "its device"
-            chat = MacChat(model: model, host: host)
+            // A chat whose session closed meanwhile has a new model, and
+            // draws anew.
+            let kept = recent.firstIndex { $0.agent == agent && $0.chat.model === model }
+            let entry = kept.map { recent.remove(at: $0) } ?? {
+                let host = self.row(agent).map { PlaceNames.host($0.hostName) } ?? "its device"
+                return (agent, MacChat(model: model, host: host), ChatFeedView())
+            }()
+            recent.removeAll { $0.agent == agent }
+            recent.append(entry)
+            if recent.count > Self.keptFeeds { recent.removeFirst(recent.count - Self.keptFeeds) }
+            chat = entry.chat
+            feed = entry.feed
         } catch {
             problem = error.description
         }

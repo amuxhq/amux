@@ -466,9 +466,8 @@ struct FleetRowView: View {
                 Spacer(minLength: 4)
                 if !row.native {
                     if let glyph = ProviderMark.glyph(row.card.provider) {
-                        // In ink: the provider's colour is for where it is
-                        // chosen, not repeated down every row.
-                        Icon(glyph, size: 12)
+                        // In the provider's own colour, as people know it.
+                        Icon(glyph, size: 12, brand: true)
                             .foregroundStyle(Palette.textTertiary)
                             .help(row.card.providerName)
                     } else {

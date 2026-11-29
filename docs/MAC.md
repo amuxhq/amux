@@ -322,8 +322,9 @@ capitals' middle to the lowercase middle, because centring puts it on
 the capitals and it reads high beside lowercase words. An icon alone in
 a button is centred. The providers' marks are the only drawings, in
 `AmuxMacScreens/Icons` with their licences in `NOTICE`: Claude's, in its
-terracotta where the provider is being chosen or named (the picker and
-the model chip) and in the text's colour elsewhere, and OpenAI's for
+terracotta where the provider is being chosen or named (the picker, the
+model chip and each agent's row in the sidebar) and in the text's colour
+elsewhere, and OpenAI's for
 Codex. A mark is found by the provider's id (`provider-<id>.svg`), and an
 agent with none is named in its mark's place. The built-in agents that
 speak ACP have no mark here: none of Antigravity's, OpenCode's or Grok's

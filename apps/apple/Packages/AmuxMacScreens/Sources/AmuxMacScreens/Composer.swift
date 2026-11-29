@@ -66,12 +66,13 @@ struct Composer: View {
             permission
         } action: {
             // One button for both: Stop while the agent works and there is
-            // nothing to send, else Send (which queues while it works).
-            // ⌘. stops either way.
+            // nothing to send, else Send (which queues while it works, and
+            // starts an agent that exited again with the message as its
+            // first prompt). ⌘. stops either way.
             let stopping = working && !chat.hasMessage
             RoundButton(
-                face: stopping ? .stop : (chat.canResume ? .resume : .send), enabled: stopping || ready,
-                help: stopping ? "Stop (⌘.)" : (chat.canResume ? "Resume" : (working ? "Queue (↩)" : "Send (↩)"))
+                face: stopping ? .stop : .send, enabled: stopping || ready,
+                help: stopping ? "Stop (⌘.)" : (working ? "Queue (↩)" : "Send (↩)")
             ) {
                 if stopping { chat.interrupt() } else { submit() }
             }
@@ -208,7 +209,7 @@ struct Composer: View {
     /// Words, an attachment or the review's drafts to send: the review goes
     /// with or without words.
     private var ready: Bool {
-        chat.canResume || (chat.canSend && chat.hasMessage)
+        chat.hasMessage && (chat.canResume || chat.canSend)
     }
 
     private var placeholder: String {
@@ -220,7 +221,7 @@ struct Composer: View {
         let matches = chat.slashMatches
         if !matches.isEmpty {
             chat.pick(matches[min(highlighted, matches.count - 1)])
-        } else if chat.canResume {
+        } else if chat.canResume, ready {
             chat.resume()
         } else if ready {
             chat.send()
@@ -355,12 +356,11 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
     }
 }
 
-/// The round button at the composer's end: send, resume, stop, or a
-/// spinner while an agent starts.
+/// The round button at the composer's end: send, stop, or a spinner while
+/// an agent starts. Resuming an agent that exited is sending to it.
 struct RoundButton: View {
     enum Face {
         case send
-        case resume
         case stop
         case starting
     }
@@ -380,8 +380,8 @@ struct RoundButton: View {
                         .frame(width: 9, height: 9)
                 case .starting:
                     ProgressView().controlSize(.small)
-                case .send, .resume:
-                    Icon(face == .resume ? "play" : "arrow-up", size: 13, optical: false)
+                case .send:
+                    Icon("arrow-up", size: 13, optical: false)
                 }
             }
             // Ready or stopping: the text's ink, the action expected, its
@@ -404,7 +404,6 @@ struct RoundButton: View {
     private var spoken: String {
         switch face {
         case .send: "Send"
-        case .resume: "Resume"
         case .stop: "Stop"
         case .starting: "Starting"
         }

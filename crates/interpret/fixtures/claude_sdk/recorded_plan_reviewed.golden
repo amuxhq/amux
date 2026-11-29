@@ -1,13 +1,13 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks model=pick effort=pick permission=pick mode=-
+snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=pick effort=pick permission=pick mode=pick
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
-effect catalogue b0d70fe8 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue b0d70fe8
+effect catalogue 059dfd80 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue 059dfd80
 snapshot IDLE queue=[] working_on=- at=1793424643662 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 4 recorded 3: fact Stream type=control_response
-snapshot settings model=claude-haiku-5-5 effort=high permission=? level=? mode=?
+snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=1793424643673 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 6 recorded 5: input 0xd34bc8e58e534de6b91e10859b86b9cb
 effect reply 0xd34bc8e58e534de6b91e10859b86b9cb accepted
@@ -17,7 +17,7 @@ item d34bc8e5-8e53-4de6-b91e-10859b86b9cb prompt final input=0xd34bc8e58e534de6b
 snapshot WORKING queue=[] working_on=- at=1793424643705 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=82e1ef47-cf37-44b0-a485-7ac74bfce024
 item boundary:1 boundary final at=1793424643858 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-haiku-5-5 effort=high permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793424643858 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=fb06d5bf-8474-496e-9121-cd54167f441a
 item fb06d5bf-8474-496e-9121-cd54167f441a status final at=1793424643860 text="" SDK_STATUS_UNSPECIFIED requesting
@@ -156,7 +156,7 @@ item toolu_014Sn8qWLyJQDgHsDxKvVpEB tool final at=1793424652043 text="" EnterPla
 ## 209 recorded 208: fact Stream type=assistant uuid=af9936fc-ae96-4ac1-83f3-9da75dd13bf2
 item toolu_014Sn8qWLyJQDgHsDxKvVpEB tool final at=1793424652043 text="" EnterPlanMode TOOL_STATE_RUNNING input="{}"
 ## 213 recorded 212: fact Stream type=system subtype=status uuid=2200de31-9b54-475f-bd95-293b803209b4
-snapshot settings model=claude-haiku-5-5 effort=high permission=plan level=read-only mode=?
+snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=plan
 snapshot WORKING queue=[] working_on=- at=1793424652066 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=24403/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 215 recorded 214: fact Stream type=user uuid=4b3a8d50-9621-4bab-aa68-0dcf2f0fdddc
 item toolu_014Sn8qWLyJQDgHsDxKvVpEB tool final at=1793424652043 text="" EnterPlanMode TOOL_STATE_SUCCEEDED ended=1793424652073 input="{}" out="Entered plan mode. You should now focus on exploring the cod…"
@@ -184,7 +184,7 @@ append msg_011CgZmP4dyjuaJ4V5Z7XXvq:0 "ents and write the plan file"
 append msg_011CgZmP4dyjuaJ4V5Z7XXvq:0 "."
 ## 235 recorded 234: fact Stream type=assistant uuid=6ac95524-cc17-4d5a-9380-559028ad9323
 item msg_011CgZmP4dyjuaJ4V5Z7XXvq:0 message final at=1793424654395 text="The task is trivial and I've already read the file, so I'll skip the agents and write the plan file."
-snapshot settings model=claude-sonnet-5-5 effort=high permission=plan level=read-only mode=?
+snapshot settings model=claude-sonnet-5-5 effort=high permission=default mode=plan
 snapshot WORKING queue=[] working_on=- at=1793424654399 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=26689/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 304 recorded 303: fact Stream type=system subtype=status uuid=bb42b05a-6676-4cee-95aa-22bddafe9988
 item bb42b05a-6676-4cee-95aa-22bddafe9988 status final at=1793424656107 text="" SDK_STATUS_UNSPECIFIED requesting
@@ -226,7 +226,7 @@ notice ask a58e342e-a1da-44b8-83d8-6c9e9cb6564c plan "Update README.md" why="" m
 effect write "{\"response\":{\"request_id\":\"a58e342e-a1da-44b8-83d8-6c9e9cb6564c\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"plan\":\"# Plan: Update README.md\\n\\n## Context\\n`<MACHINE_PATH> contains a single line, `CURRENT`. The request is to change it to `UPDATED`.\\n\\n## Why the change is needed\\nThe README's text is out of date relative to what the user wants it to say. Their stated goal is for its only line to read `UPDATED` instead of `CURRENT`. The user gave no further reason, so none is assumed. The change affects only this one file, which has no other content to keep consistent.\\n\\n## Step\\n1. Edit `README.md`, replacing `CURRENT` on line 1 with `UPDATED`. The trailing newline stays as is.\\n\\n## Verification\\nRe-read `README.md`. It should contain only `UPDATED`.\\n\\n(The directory is not a git repository, so there is no commit step.)\\n\",\"planFilePath\":\"<MACHINE_PATH>\"},\"updatedPermissions\":[{\"destination\":\"session\",\"mode\":\"auto\",\"type\":\"setMode\"}]},\"subtype\":\"success\"},\"type\":\"control_response\"}"
 effect reply stdin-5 accepted
 item toolu_018BpaZgnASE7U4XRoKUNFMm plan final at=1793424662396 text="# Plan: Update README.md\n\n## Context\n`<MACHINE_PATH> contains a single line, `CURRENT`. The request is to change it to `UPDATED`.\n\n## Why the change is needed\nThe README's text is out of date relative to what the user wants it to say. Their stated goal is for its only line to read `UPDATED` instead of `CURRENT`. The user gave no further reason, so none is assumed. The change affects only this one file, which has no other content to keep consistent.\n\n## Step\n1. Edit `README.md`, replacing `CURRENT` on line 1 with `UPDATED`. The trailing newline stays as is.\n\n## Verification\nRe-read `README.md`. It should contain only `UPDATED`.\n\n(The directory is not a git repository, so there is no commit step.)\n" PLAN_VERDICT_APPROVED_SWITCHING to=auto
-snapshot settings model=claude-sonnet-5-5 effort=high permission=auto level=auto mode=?
+snapshot settings model=claude-sonnet-5-5 effort=high permission=auto mode=default
 snapshot WORKING queue=[] working_on=- at=1793424662473 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=27783/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 478 recorded 477: fact Stream type=system subtype=status uuid=c2b0f102-97be-4f8d-8392-a8ee0bf3e36f
 item c2b0f102-97be-4f8d-8392-a8ee0bf3e36f status final at=1793424662490 text="" SDK_STATUS_UNSPECIFIED requesting
@@ -240,7 +240,7 @@ append msg_011CgZmPqAeRs4TX2sxsDAvR:0 ""
 append msg_011CgZmPqAeRs4TX2sxsDAvR:0 ""
 ## 493 recorded 492: fact Stream type=assistant uuid=123d1f7c-bf93-40e3-9c7e-1ff9f0e2e44a
 item msg_011CgZmPqAeRs4TX2sxsDAvR:0 thinking final at=1793424663751 text=""
-snapshot settings model=claude-haiku-5-5 effort=high permission=auto level=auto mode=?
+snapshot settings model=claude-haiku-5-5 effort=high permission=auto mode=default
 snapshot WORKING queue=[] working_on=- at=1793424664250 conversation=5705a86a-8046-4039-9aab-52a89c69e5d2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=28455/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 496 recorded 495: fact Stream type=stream_event uuid=a31b547c-29e2-493e-bdf3-5b32ad43e421
 item toolu_01EQtDFgpker651TqbvM1M1U tool final at=1793424664251 text="" Edit TOOL_STATE_RUNNING input=edit:""x1

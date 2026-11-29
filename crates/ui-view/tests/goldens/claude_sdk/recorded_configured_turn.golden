@@ -32,9 +32,10 @@
   model  claude-sonnet-4-6 "Sonnet 4.6" efforts=[low,medium,high,max]
   permission* "default" "Ask" normal
   permission  "acceptEdits" "Accept edits"
-  permission  "plan" "Plan"
   permission  "auto" "Auto" unsettable
-  changes: model Pick · effort NotOffered · permission Pick · mode NotOffered
+  mode* "default" "Normal" normal
+  mode  "plan" "Plan"
+  changes: model Pick · effort NotOffered · permission Pick · mode Pick
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /rename source="" hint="<name>" "Rename the agent"
   command /deep-research source="" hint="" "Deep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited report. (dynamic workflow)"

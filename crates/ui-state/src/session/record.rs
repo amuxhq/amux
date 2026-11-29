@@ -254,9 +254,8 @@ fn snapshot(kind: Kind, snapshot: Snapshot) -> Snapshot {
     }
 }
 
-/// A status by its phase, its timing, its job count and its permission's
-/// level. The settings' values go: a model or mode can be one the person
-/// typed.
+/// A status by its phase, its timing and its job count. The settings'
+/// values go: a model, permission or mode can be one the person typed.
 fn status(status: wire::AgentStatus) -> wire::AgentStatus {
     wire::AgentStatus {
         phase: status.phase,
@@ -266,10 +265,7 @@ fn status(status: wire::AgentStatus) -> wire::AgentStatus {
         background_jobs: status.background_jobs,
         title: None,
         last_said: None,
-        settings: status.settings.map(|settings| wire::AgentSettings {
-            permission_level: settings.permission_level,
-            ..wire::AgentSettings::default()
-        }),
+        settings: status.settings.map(|_| wire::AgentSettings::default()),
     }
 }
 
@@ -317,6 +313,7 @@ fn input(input: Input) -> Input {
                 named @ (sdk::Of::Withdraw(_) | sdk::Of::SendNow(_)) => named,
                 sdk::Of::Interrupt(_) => sdk::Of::Interrupt(Default::default()),
                 sdk::Of::Permission(_) => sdk::Of::Permission(Default::default()),
+                sdk::Of::Mode(_) => sdk::Of::Mode(Default::default()),
                 sdk::Of::Model(_) => sdk::Of::Model(Default::default()),
                 sdk::Of::Clear(_) => sdk::Of::Clear(Default::default()),
                 sdk::Of::Effort(_) => sdk::Of::Effort(Default::default()),

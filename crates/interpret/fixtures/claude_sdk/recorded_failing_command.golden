@@ -1,10 +1,10 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks model=pick effort=pick permission=pick mode=-
+snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=pick effort=pick permission=pick mode=pick
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
-effect catalogue b0d70fe8 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue b0d70fe8
+effect catalogue 059dfd80 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue 059dfd80
 snapshot IDLE queue=[] working_on=- at=1793423904268 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 4 recorded 3: input 0x198c87a8997e4b96b648292fa6fb670d
 effect reply 0x198c87a8997e4b96b648292fa6fb670d accepted
@@ -13,11 +13,11 @@ item boundary:1 boundary final at=1793423904382 text="" BOUNDARY_KIND_STARTED
 item 198c87a8-997e-4b96-b648-292fa6fb670d prompt final input=0x198c87a8997e4b96b648292fa6fb670d at=1793423904382 text="Run exactly this Bash command once: ls does-not-exist. Then tell me whether it failed."
 snapshot WORKING queue=[] working_on=- at=1793423904382 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 6 recorded 5: fact Stream type=control_response
-snapshot settings model=claude-haiku-5-5 effort=high permission=? level=? mode=?
+snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
 snapshot WORKING queue=[] working_on=- at=1793423904764 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=f308078b-5373-49f6-9198-095c1c6f8fce
 item boundary:1 boundary final at=1793423906490 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-haiku-5-5 effort=high permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423906490 conversation=22056a81-197b-4af7-a541-c766980f0268 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=eae87e28-bb11-4262-9f37-da4523dc22f8
 item eae87e28-bb11-4262-9f37-da4523dc22f8 status final at=1793423906494 text="" SDK_STATUS_UNSPECIFIED requesting

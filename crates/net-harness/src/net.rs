@@ -4344,11 +4344,12 @@ fn create_config(decl: &AgentDecl, provider: Provider) -> CreateAgentRequest {
             FakeKind::ClaudePty | FakeKind::ClaudeSdk => SMALL_CLAUDE.to_owned(),
         })
     });
-    let (program, kind, mode) = match decl.kind {
-        FakeKind::Codex => (wire::agents::CODEX, wire::Kind::Codex, decl.mode.clone()),
-        FakeKind::ClaudePty => (wire::agents::CLAUDE, wire::Kind::ClaudePty, None),
-        FakeKind::ClaudeSdk => (wire::agents::CLAUDE, wire::Kind::ClaudeSdk, None),
+    let (program, kind) = match decl.kind {
+        FakeKind::Codex => (wire::agents::CODEX, wire::Kind::Codex),
+        FakeKind::ClaudePty => (wire::agents::CLAUDE, wire::Kind::ClaudePty),
+        FakeKind::ClaudeSdk => (wire::agents::CLAUDE, wire::Kind::ClaudeSdk),
     };
+    let mode = decl.mode.clone();
     CreateAgentRequest {
         provider: program.to_owned(),
         kind: kind as i32,

@@ -455,7 +455,8 @@ async fn every_entry_answers_a_person_and_an_agent_only_about_its_children() {
         agent: agent.id,
         name: agent.name.clone(),
         incarnation: 1,
-        level: wire::PermissionLevel::Auto,
+        provider: "claude".into(),
+        permission: Some("auto".into()),
     };
     let denied = Err(tonic::Code::PermissionDenied);
     for target in [&lead, &coder, &helper] {
@@ -473,7 +474,8 @@ async fn every_entry_answers_a_person_and_an_agent_only_about_its_children() {
         agent: remote,
         name: "remote".into(),
         incarnation: 1,
-        level: wire::PermissionLevel::Auto,
+        provider: "claude".into(),
+        permission: Some("auto".into()),
     };
     assert_eq!(ask(Served::Link, remote.clone(), &helper).await, Ok(()));
     assert_eq!(ask(Served::Link, remote, &coder).await, denied);

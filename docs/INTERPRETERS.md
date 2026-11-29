@@ -219,7 +219,7 @@ snapshot body does not compile until someone decides what its unknown is.
 amux's own tools are recognised in the provider's record, never drawn as tool
 calls: a `set_working_on` call sets `working_on` in the next snapshot, and a
 `message_agent` call becomes the agent message it sent. Each snapshot's envelope carries the agent's status, its
-settings among them (model, effort, permission and its level, mode), which
+settings among them (model, effort, permission and mode), which
 the daemon copies onto the inventory row whole.
 
 ## Checkpoints
@@ -589,8 +589,20 @@ draw both from these facts alone.
   the plan: headless Claude has the call refused and its turn ended, and
   terminal Claude has its menu cancelled with the interrupt key, so the
   prompt starts the next turn. Headless Claude leaves plan with the plan
-  waiting only through amux's own permission change, which answers the
-  call as approved with that permission.
+  waiting only through amux's own permission or mode change, which answers
+  the call as approved with that permission.
+
+  Claude holds plan and its permission in one setting, its permission
+  mode; amux reports them apart. Plan is a mode (`plan`, beside `default`,
+  which does not plan), and while Claude plans, however it got there (a
+  mode input, Claude moving itself, Shift+Tab in its terminal, a launch in
+  plan), the agent reports mode `plan` and, as its permission, the one it
+  goes back to: the last permission it was in, else the one it was created
+  with. Approving the plan goes back to that permission, or to the switch
+  the ask offered, which is then the one remembered; a mode input of
+  `default` does the same; and a permission chosen while planning leaves
+  plan for that permission, as Claude's own cycle does
+  (`AgentCapabilities.permission_ends_plan`).
 - **Codex** streams its plan item as a plan. Codex asks nothing about a
   plan, so when a turn in plan mode completes with one the interpreter opens
   a plan ask of its own (key `plan:<item id>`) and the agent needs you. The
@@ -893,11 +905,14 @@ nothing is inferred.
 - **Offers.** The answer to the agent process's `initialize` request lists
   the models, each with its effort levels, and the slash commands, which
   make the agent's catalogue; `commands_changed` rebuilds it. Its
-  permissions are Claude's own: ask (`default`), accept edits, plan, auto
+  permissions are Claude's own: ask (`default`), accept edits, auto
   (naming the models whose `supportsAutoMode` is set, and left out when
   none is), and never ask (`bypassPermissions`) only when Claude was
   launched allowing it (`--dangerously-skip-permissions`,
-  `--allow-dangerously-skip-permissions`, or that permission mode).
+  `--allow-dangerously-skip-permissions`, or that permission mode). Its
+  modes are not planning (`default`, "Normal") and plan (`plan`, "Plan"),
+  set with `SetMode`; terminal Claude lists the same two as not settable,
+  since its own cycle key steps through them with its permissions.
 - **Inputs.** Prompt, withdraw, send now (a message at default priority,
   which joins the running turn at its next tool boundary), interrupt (a
   control request), clear (sent as `/clear`), permission (a value the

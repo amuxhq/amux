@@ -132,8 +132,8 @@ The same network as JSON, as `testnet serve` reads it:
 | `agents[].cwd` | Its working directory; none is the host's work directory, and a relative path a folder below it. |
 | `agents[].repository` | One of its host's repositories to work in, instead of `cwd`. |
 | `agents[].branch` | The branch its `cwd` folder is on: the net makes that folder a git repository on this branch, so its fleet row has a branch. Needs a relative `cwd`; agents sharing a folder share its branch. |
-| `agents[].permission` | The permission it is created with, as its catalogue names it (`plan` starts Claude planning); none leaves the provider's default, except that a real Claude starts with `default`. |
-| `agents[].mode` | The collaboration mode a Codex agent starts in (`plan` starts it planning). |
+| `agents[].permission` | The permission it is created with, as its catalogue names it; none leaves the provider's default, except that a real Claude starts with `default`. |
+| `agents[].mode` | The mode it starts in, as its catalogue names it: `plan` starts Claude, Codex or a built-in ACP agent planning, with its permission kept to go back to. |
 | `agents[].model` | The model it is created on; a real agent with none starts on Haiku (Claude) or `gpt-5.6-luna` (Codex). |
 | `agents[].provider` | `fake` or `real`, where it differs from its host's. |
 

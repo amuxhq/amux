@@ -321,7 +321,9 @@ struct Provider {
     model: Option<String>,
     /// The reasoning effort Claude's newest assistant row ran with.
     effort: Option<String>,
-    permission_mode: Option<String>,
+    /// Claude's permission mode, as its permission and whether it plans.
+    #[serde(default)]
+    mode: crate::claude_common::ClaudeMode,
     /// Launched allowing the never-ask permission.
     never_ask: bool,
     /// The permission Claude was launched in, from its arguments.
@@ -440,12 +442,12 @@ impl Decision {
 
     /// The plan's verdict this decision stands for, when it closed a plan
     /// ask: an approval reads the permission Claude left plan for.
-    fn plan_verdict(&self, permission: Option<&str>) -> Verdict {
+    fn plan_verdict(&self, permission: Option<&str>, back: &str) -> Verdict {
         if let Some(verdict) = &self.verdict {
             return verdict.clone();
         }
         match DecisionOutcome::try_from(self.outcome) {
-            Ok(DecisionOutcome::Allowed) => Verdict::approved_for(permission),
+            Ok(DecisionOutcome::Allowed) => Verdict::approved_for(permission, back),
             Ok(DecisionOutcome::Denied) => Verdict::sent_back(&self.note),
             _ => Verdict::of(wire::PlanVerdict::Dismissed),
         }
@@ -463,7 +465,7 @@ impl Decision {
             }
         } else {
             match &mut tool.plan {
-                Some(plan) => *plan = self.plan_verdict(None),
+                Some(plan) => *plan = self.plan_verdict(None, ""),
                 None => tool.decision = Some(self.to_wire()),
             }
         }
@@ -704,6 +706,12 @@ impl State {
             provider: Provider {
                 never_ask: crate::claude_common::allows_never_ask(&spec.provider_args),
                 launched_permission: crate::claude_common::launched_permission(&spec.provider_args),
+                mode: crate::claude_common::ClaudeMode::at_launch(
+                    &spec.provider_args,
+                    spec.config
+                        .as_ref()
+                        .and_then(|config| config.settings.as_ref()),
+                ),
                 launched_model: crate::claude_common::launch_arg(&spec.provider_args, "--model"),
                 offered: spec.offered.clone(),
                 ..Provider::default()
@@ -753,23 +761,20 @@ impl State {
     /// Terminal Claude reports no sign-in.
     fn report(&mut self) {
         let provider = &self.provider;
-        self.shared.report(
-            wire::agents::CLAUDE,
-            crate::shared::Report {
-                model: provider.model.as_deref(),
-                effort: provider.effort.as_deref(),
-                permission: provider.permission_mode.as_deref(),
-                mode: None,
-                // Terminal Claude lists no models of its own to name it from.
-                model_name: provider
-                    .model
-                    .as_deref()
-                    .filter(|model| !model.is_empty())
-                    .map(crate::claude_common::tidy_model),
-                sign_in: None,
-                conversation: provider.session.as_deref(),
-            },
-        );
+        self.shared.report(crate::shared::Report {
+            model: provider.model.as_deref(),
+            effort: provider.effort.as_deref(),
+            permission: provider.mode.permission.as_deref(),
+            mode: provider.mode.mode(),
+            // Terminal Claude lists no models of its own to name it from.
+            model_name: provider
+                .model
+                .as_deref()
+                .filter(|model| !model.is_empty())
+                .map(crate::claude_common::tidy_model),
+            sign_in: None,
+            conversation: provider.session.as_deref(),
+        });
     }
 
     fn body(&self) -> Vec<u8> {
@@ -940,8 +945,8 @@ impl State {
             }
             // Read now: the permission Claude is in when the plan closes.
             Some(AskShape::Answer(AnswerShape::Plan { .. })) => {
-                let permission = self.provider.permission_mode.as_deref();
-                decision.verdict = Some(decision.plan_verdict(permission));
+                let mode = &self.provider.mode;
+                decision.verdict = Some(decision.plan_verdict(mode.in_force(), mode.back()));
             }
             _ => {}
         }
@@ -994,14 +999,19 @@ impl State {
         })
     }
 
-    /// Claude's permission is now `permission`: leaving plan while its
-    /// plan waited approves the plan, answered in Claude's own terminal.
+    /// Claude's permission mode is now `permission`: leaving plan while its
+    /// plan waited approves the plan, answered in Claude's own terminal,
+    /// switching where Claude left for another permission than the one it
+    /// planned under.
     pub(super) fn permission_seen(&mut self, emit: &mut Emit, permission: &str) {
-        let left_plan =
-            self.provider.permission_mode.as_deref() == Some("plan") && permission != "plan";
-        self.provider.permission_mode = Some(permission.to_owned());
+        let back = self.provider.mode.back().to_owned();
+        let left_plan = self.provider.mode.seen(permission);
         if left_plan && let Some(key) = self.plan_ask() {
-            self.close(emit, &key, Decision::elsewhere(DecisionOutcome::Allowed));
+            let decision = Decision {
+                verdict: Some(Verdict::approved_for(Some(permission), &back)),
+                ..Decision::elsewhere(DecisionOutcome::Allowed)
+            };
+            self.close(emit, &key, decision);
         }
     }
 
@@ -1010,8 +1020,8 @@ impl State {
     pub(super) fn menu_offers_auto(&self) -> bool {
         let current = self
             .provider
-            .permission_mode
-            .as_deref()
+            .mode
+            .in_force()
             .or(self.provider.launched_permission.as_deref())
             .unwrap_or("default");
         current == "default" && !self.provider.never_ask && self.offers_auto()
@@ -1044,8 +1054,9 @@ impl State {
     fn next_permission(&self) -> String {
         let current = self
             .provider
-            .permission_mode
-            .clone()
+            .mode
+            .in_force()
+            .map(str::to_owned)
             .or_else(|| self.provider.launched_permission.clone())
             .unwrap_or_else(|| "default".to_owned());
         let never_ask = self.provider.never_ask;

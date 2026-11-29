@@ -1922,9 +1922,9 @@ extension CatalogFixtures {
         ],
         commands: [],
         permissions: [
-            OfferedPermission(value: "read-only", displayName: "Read only", normal: false, neverAsks: false, settable: true, models: [], level: 0),
-            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, settable: true, models: [], level: 0),
-            OfferedPermission(value: "full-access", displayName: "Full access", normal: false, neverAsks: true, settable: true, models: [], level: 0),
+            OfferedPermission(value: "read-only", displayName: "Read only", normal: false, neverAsks: false, settable: true, models: []),
+            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, settable: true, models: []),
+            OfferedPermission(value: "full-access", displayName: "Full access", normal: false, neverAsks: true, settable: true, models: []),
         ],
         modes: [
             OfferedMode(value: "default", displayName: "Default", normal: true, settable: true),
@@ -1939,10 +1939,10 @@ extension CatalogFixtures {
         ],
         commands: [],
         permissions: [
-            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, settable: true, models: [], level: 0),
-            OfferedPermission(value: "acceptEdits", displayName: "Accept edits", normal: false, neverAsks: false, settable: true, models: [], level: 0),
-            OfferedPermission(value: "plan", displayName: "Plan", normal: false, neverAsks: false, settable: true, models: [], level: 0),
-            OfferedPermission(value: "bypassPermissions", displayName: "Bypass permissions", normal: false, neverAsks: true, settable: true, models: [], level: 0),
+            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, settable: true, models: []),
+            OfferedPermission(value: "acceptEdits", displayName: "Accept edits", normal: false, neverAsks: false, settable: true, models: []),
+            OfferedPermission(value: "plan", displayName: "Plan", normal: false, neverAsks: false, settable: true, models: []),
+            OfferedPermission(value: "bypassPermissions", displayName: "Bypass permissions", normal: false, neverAsks: true, settable: true, models: []),
         ],
         modes: [],
         skills: [], newAgent: nil)

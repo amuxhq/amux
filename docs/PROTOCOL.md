@@ -1215,30 +1215,32 @@ for an agent here and for one of a paired host.
     host's catalogue for the provider, refused when it does not list them
     or cannot be read, and never kept as the person's picks
     (`remember_model` and `remember_effort` are refused).
-  - `settings.permission_level` is a level on amux's one scale, read-only < ask <
-    auto < full. Left unspecified it is the parent's own level, from the
-    parent's row this host holds (its own, or its copy of a paired host's);
-    a wider one than the parent's is refused with `PERMISSION_DENIED`,
-    naming the parent's. The host maps the level onto the widest
-    permission its provider offers at or below it. `settings.permission`,
-    `settings.mode` and `args` are refused with `PERMISSION_DENIED`: they
-    are the person's to choose. A paired host's agent this host holds no copy of
-    yet is taken at the level its create names. A parent whose level is
-    not known (no level for its permission, no settings yet, or a paired
-    host's create naming none) gets read-only and may ask for nothing
-    wider. A provider whose permissions have no level (Grok, an ACP agent
-    a person added) is refused with `PERMISSION_DENIED` at every level
-    but full, and at full starts on its own default.
+  - `settings.permission` is one of the child provider's own permissions,
+    which this host's catalogue for the provider must offer (refused
+    naming the ones it does). Left absent it is the same as the parent's:
+    for a child of the parent's own provider, the parent's own permission,
+    refused with `FAILED_PRECONDITION` where the child's model or this host
+    does not offer it, naming the models that take it and the narrower
+    ones to name instead; for another, the widest the provider offers that
+    does no more. A wider one than the parent's is refused with
+    `PERMISSION_DENIED`, naming the parent's and the widest the child may
+    have. The parent's provider and permission are the ones the caller
+    header states, and this host compares them with its own ordering. A
+    parent whose permission is not known or cannot be compared gets a child
+    that changes nothing, and may ask for nothing wider. A provider with no
+    permission that can be compared (Grok, an ACP agent a person added) is
+    refused with `PERMISSION_DENIED` unless the parent may do anything, and
+    then starts on its own default. `settings.mode` and `args` are refused with
+    `PERMISSION_DENIED`: they are the person's to choose.
   - `new_workspace` is taken as from a person.
   - `fork` starts the child from a copy of the caller's own conversation,
     refused for a caller on another host, a child of another provider, a
     provider that cannot fork (`AgentCapabilities.forks`), and a caller
     with no conversation yet. The host puts the conversation in the child's
     first spec as `AgentSpec.fork`.
-  - From a person, `fork` and `settings.permission_level` are refused with
-    `INVALID_ARGUMENT`: a person has no conversation to copy, and names the
-    provider's own permission in `settings.permission`.
-  [Agent tools](AGENT_TOOLS.md#start_subagent) has the mapping and how each
+  - From a person, `fork` is refused with `INVALID_ARGUMENT`: a person has
+    no conversation to copy.
+  [Agent tools](AGENT_TOOLS.md#start_subagent) has the ordering and how each
   provider forks.
 - `SendMessage`'s sender is the caller, and an agent may message any agent.
 - Every other call naming an agent (`SendInput`, `SetFiling`, `RenameAgent`,

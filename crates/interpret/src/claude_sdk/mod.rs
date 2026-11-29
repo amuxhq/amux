@@ -194,7 +194,9 @@ pub struct State {
     /// while it stands for it.
     chosen_model: Option<String>,
     effort: Option<String>,
-    permission_mode: Option<String>,
+    /// Claude's permission mode, as its permission and whether it plans.
+    #[serde(default)]
+    mode: crate::claude_common::ClaudeMode,
     /// The models that take the auto permission, once Claude listed its
     /// models.
     auto_models: Option<Vec<String>>,
@@ -361,20 +363,19 @@ pub fn host_catalogue(
         models: offered_models(&initialized.models),
         commands: offered_commands(&initialized.commands),
         permissions: permissions(Some(&auto_models(&initialized.models)), true, true),
+        modes: crate::claude_common::modes(true),
         new_agent: Some({
-            let permission = initialized
-                .current_permission_mode
-                .as_ref()
-                .map(|mode| mode.as_str().to_owned());
+            // A person whose Claude starts planning starts a new agent
+            // planning, with Claude's ordinary permission to go back to.
+            let mut mode = crate::claude_common::ClaudeMode::default();
+            if let Some(current) = &initialized.current_permission_mode {
+                mode.seen(current.as_str());
+            }
             wire::AgentSettings {
                 model: applied.and_then(|applied| applied.model.clone()),
                 effort: applied.and_then(|applied| applied.effort.clone()),
-                permission_level: permission
-                    .as_deref()
-                    .map_or(wire::PermissionLevel::Unspecified, wire::levels::claude)
-                    as i32,
-                permission,
-                mode: None,
+                permission: mode.permission.clone(),
+                mode: mode.planning.then(|| crate::claude_common::PLAN.to_owned()),
             }
         }),
         ..Default::default()
@@ -398,7 +399,12 @@ impl State {
             chosen_model: launch_arg(&spec.provider_args, "--model"),
             // The launch argument until Claude says what it applied.
             effort: launch_arg(&spec.provider_args, "--effort"),
-            permission_mode: None,
+            mode: crate::claude_common::ClaudeMode::at_launch(
+                &spec.provider_args,
+                spec.config
+                    .as_ref()
+                    .and_then(|config| config.settings.as_ref()),
+            ),
             auto_models: None,
             never_ask: crate::claude_common::allows_never_ask(&spec.provider_args),
             cwd: spec.cwd.clone(),
@@ -522,18 +528,15 @@ impl State {
             &self.models,
             crate::claude_common::tidy_model,
         );
-        self.shared.report(
-            wire::agents::CLAUDE,
-            crate::shared::Report {
-                model: self.model.as_deref(),
-                effort: self.effort.as_deref(),
-                permission: self.permission_mode.as_deref(),
-                mode: None,
-                model_name,
-                sign_in: self.sign_in.clone(),
-                conversation: self.session.as_deref(),
-            },
-        );
+        self.shared.report(crate::shared::Report {
+            model: self.model.as_deref(),
+            effort: self.effort.as_deref(),
+            permission: self.mode.permission.as_deref(),
+            mode: self.mode.mode(),
+            model_name,
+            sign_in: self.sign_in.clone(),
+            conversation: self.session.as_deref(),
+        });
     }
 
     fn body(&self) -> Vec<u8> {
@@ -703,17 +706,33 @@ impl State {
                 if !offered {
                     return self.shared.reject(emit, &id, Refusal::Unsupported);
                 }
-                if permission.value != "plan" && self.leave_plan(emit, &permission.value) {
-                    return self.shared.accept(emit, &id, false);
+                // Claude holds plan and the permission in one setting, so a
+                // permission chosen while planning leaves plan for it, as
+                // Claude's own cycle does; a plan waiting to be decided is
+                // approved with it.
+                if !self.leave_plan(emit, &permission.value) {
+                    self.set_permission_mode(emit, &permission.value);
                 }
-                self.control_request(
-                    emit,
-                    Request::Mode(permission.value.clone()),
-                    ControlRequestBody::SetPermissionMode(SetPermissionModeRequest {
-                        mode: PermissionMode::parse(&permission.value),
-                        extensions: Default::default(),
-                    }),
-                );
+                self.shared.accept(emit, &id, false);
+            }
+            claude_sdk_input::Of::Mode(mode) => {
+                let planning = match mode.value.as_str() {
+                    crate::claude_common::PLAN => true,
+                    crate::claude_common::NOT_PLANNING => false,
+                    _ => return self.shared.reject(emit, &id, Refusal::Unsupported),
+                };
+                if planning {
+                    if !self.mode.planning {
+                        self.set_permission_mode(emit, crate::claude_common::PLAN);
+                    }
+                } else if self.mode.planning || self.plan_ask().is_some() {
+                    // Out of plan, back to the permission it planned under;
+                    // a plan waiting to be decided is approved with it.
+                    let back = self.mode.back().to_owned();
+                    if !self.leave_plan(emit, &back) {
+                        self.set_permission_mode(emit, &back);
+                    }
+                }
                 self.shared.accept(emit, &id, false);
             }
             claude_sdk_input::Of::Model(model) => {
@@ -742,6 +761,19 @@ impl State {
         }
     }
 
+    /// Asks Claude to move to permission mode `mode`; the agent's mode
+    /// follows once Claude says it did.
+    fn set_permission_mode(&mut self, emit: &mut Emit, mode: &str) {
+        self.control_request(
+            emit,
+            Request::Mode(mode.to_owned()),
+            ControlRequestBody::SetPermissionMode(SetPermissionModeRequest {
+                mode: PermissionMode::parse(mode),
+                extensions: Default::default(),
+            }),
+        );
+    }
+
     /// The open plan ask, if any: its key and its call.
     fn plan_ask(&self) -> Option<(String, String)> {
         self.asks
@@ -758,7 +790,7 @@ impl State {
     /// whether or not Claude reports it before the agent suspends.
     fn moved_by(&mut self, result: &claude_protocol::stream::PermissionResult) {
         if let Some(mode) = claude_answers::mode_set(result) {
-            self.permission_mode = Some(mode);
+            self.mode.seen(&mode);
         }
     }
 
@@ -818,7 +850,7 @@ impl State {
             }]),
             tool_use_id: None,
         };
-        let verdict = Verdict::approved_for(Some(permission));
+        let verdict = Verdict::approved_for(Some(permission), self.mode.back());
         self.close_plan(emit, &key, &tool_use_id, result, verdict);
         true
     }

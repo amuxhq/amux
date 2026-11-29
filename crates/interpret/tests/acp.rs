@@ -237,9 +237,15 @@ fn an_acp_agents_snapshot_says_what_its_process_can_do() {
     for (provider, steers) in [("antigravity", true), ("my-own-agent", false)] {
         for reopens in [true, false] {
             let (mut state, first) = Acp::initial(&spec(provider));
+            // Antigravity holds plan in the mode that holds its
+            // permission, so choosing one ends planning.
+            let ends_plan = provider == "antigravity";
             assert_eq!(
                 first.snapshot.unwrap().capabilities,
-                Some(Box::new(wire::AgentCapabilities::acp(true, false, steers))),
+                Some(Box::new(wire::AgentCapabilities {
+                    permission_ends_plan: ends_plan,
+                    ..wire::AgentCapabilities::acp(true, false, steers)
+                })),
                 "{provider} before it answered"
             );
             let answered = Acp::step(
@@ -259,6 +265,7 @@ fn an_acp_agents_snapshot_says_what_its_process_can_do() {
                 said_capabilities(&answered),
                 Some(wire::AgentCapabilities {
                     forks: reopens,
+                    permission_ends_plan: ends_plan,
                     ..wire::AgentCapabilities::acp(true, true, steers)
                 }),
                 "{provider} once it answered, with no conversation yet"
@@ -274,6 +281,7 @@ fn an_acp_agents_snapshot_says_what_its_process_can_do() {
                 said_capabilities(&opened),
                 Some(wire::AgentCapabilities {
                     forks: reopens,
+                    permission_ends_plan: ends_plan,
                     ..wire::AgentCapabilities::acp(reopens, true, steers)
                 }),
                 "{provider} with a conversation, reopening it: {reopens}"
@@ -808,12 +816,17 @@ fn published_catalogue(effects: &[Effect]) -> Option<wire::Catalogue> {
 #[test]
 fn a_built_in_agents_known_modes_are_its_permissions() {
     let options = |mode: &str| {
-        serde_json::json!([select("mode", "mode", mode, &["plan", "default", "custom"])])
+        serde_json::json!([select(
+            "mode",
+            "mode",
+            mode,
+            &["default", "accept-edits", "custom"]
+        )])
     };
     let mut created = spec("antigravity");
     created.config = Some(wire::EffectiveConfig {
         settings: Some(wire::AgentSettings {
-            permission: Some("plan".into()),
+            permission: Some("accept-edits".into()),
             mode: Some("custom".into()),
             ..Default::default()
         }),
@@ -828,39 +841,32 @@ fn a_built_in_agents_known_modes_are_its_permissions() {
         ),
     );
     let catalogue = published_catalogue(&opened.effects).expect("a catalogue");
-    let permissions: Vec<(&str, wire::PermissionLevel)> = catalogue
+    let permissions: Vec<&str> = catalogue
         .permissions
         .iter()
-        .map(|permission| (permission.value.as_str(), permission.level()))
+        .map(|permission| permission.value.as_str())
         .collect();
-    assert_eq!(
-        permissions,
-        [
-            ("plan", wire::PermissionLevel::ReadOnly),
-            ("default", wire::PermissionLevel::Ask),
-        ]
-    );
+    assert_eq!(permissions, ["default", "accept-edits"]);
     let modes: Vec<&str> = catalogue
         .modes
         .iter()
         .map(|mode| mode.value.as_str())
         .collect();
-    assert_eq!(modes, ["custom"]);
+    assert_eq!(modes, ["custom"], "no plan offered, so no mode beside it");
     let applied = writes(&opened.effects);
     assert_eq!(applied[0]["method"], "session/set_config_option");
-    assert_eq!(applied[0]["params"]["value"], "plan");
+    assert_eq!(applied[0]["params"]["value"], "accept-edits");
 
     let applied = Acp::step(
         &mut state,
         rpc(
             serde_json::json!({"jsonrpc": "2.0", "id": "amux-apply-mode",
-            "result": {"configOptions": options("plan")}}),
+            "result": {"configOptions": options("accept-edits")}}),
         ),
     );
     let settings = applied.step.snapshot.as_ref().unwrap().settings().clone();
-    assert_eq!(settings.permission.as_deref(), Some("plan"));
-    assert_eq!(settings.permission_level(), wire::PermissionLevel::ReadOnly);
-    assert_eq!(settings.mode, None);
+    assert_eq!(settings.permission.as_deref(), Some("accept-edits"));
+    assert_eq!(settings.mode.as_deref(), Some("default"));
 
     let asked = Acp::step(
         &mut state,
@@ -899,8 +905,203 @@ fn a_built_in_agents_known_modes_are_its_permissions() {
     );
     let settings = permitted.step.snapshot.as_ref().unwrap().settings().clone();
     assert_eq!(settings.permission.as_deref(), Some("default"));
-    assert_eq!(settings.permission_level(), wire::PermissionLevel::Ask);
-    assert_eq!(settings.mode, None);
+    assert_eq!(settings.mode.as_deref(), Some("default"));
+}
+
+/// The permission and mode an Antigravity step said.
+fn said_settings(stepped: &interpret::Stepped) -> (Option<String>, Option<String>) {
+    let settings = stepped.step.snapshot.as_ref().unwrap().settings().clone();
+    (settings.permission, settings.mode)
+}
+
+fn some(permission: &str, mode: &str) -> (Option<String>, Option<String>) {
+    (Some(permission.into()), Some(mode.into()))
+}
+
+/// OpenCode's build and plan are modes, neither a permission: created in
+/// mode plan, its session is set to plan and the agent reports that mode
+/// with no permission.
+#[test]
+fn opencode_created_planning_starts_in_plan() {
+    let options =
+        |mode: &str| serde_json::json!([select("mode", "mode", mode, &["build", "plan"])]);
+    let mut created = spec("opencode");
+    created.config = Some(wire::EffectiveConfig {
+        settings: Some(wire::AgentSettings {
+            mode: Some("plan".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    let (mut state, _) = Acp::initial(&created);
+    let opened = Acp::step(
+        &mut state,
+        rpc(
+            serde_json::json!({"jsonrpc": "2.0", "id": interpret::acp::NEW_SESSION_REQUEST,
+            "result": {"sessionId": "s1", "configOptions": options("build")}}),
+        ),
+    );
+    let catalogue = published_catalogue(&opened.effects).expect("a catalogue");
+    assert!(catalogue.permissions.is_empty());
+    let modes: Vec<&str> = catalogue
+        .modes
+        .iter()
+        .map(|mode| mode.value.as_str())
+        .collect();
+    assert_eq!(modes, ["build", "plan"]);
+    assert_eq!(writes(&opened.effects)[0]["params"]["value"], "plan");
+    let planning = Acp::step(
+        &mut state,
+        rpc(
+            serde_json::json!({"jsonrpc": "2.0", "id": "amux-apply-mode",
+            "result": {"configOptions": options("plan")}}),
+        ),
+    );
+    assert_eq!(said_settings(&planning), (None, Some("plan".into())));
+}
+
+/// Antigravity holds plan in the one ACP mode that holds its permission.
+/// Plan is offered as a mode beside one that does not plan; while it plans
+/// the agent reports the permission it planned under, and the mode that
+/// does not plan goes back to it, however plan was entered. A permission
+/// chosen while planning leaves plan for that permission, and one the
+/// agent moved to itself on leaving plan is the one remembered after.
+#[test]
+fn antigravity_goes_back_to_the_permission_it_planned_under() {
+    let options = |mode: &str| {
+        serde_json::json!([select(
+            "mode",
+            "mode",
+            mode,
+            &["default", "accept-edits", "auto", "plan"]
+        )])
+    };
+    // Created planning, with a permission to go back to.
+    let mut created = spec("antigravity");
+    created.config = Some(wire::EffectiveConfig {
+        settings: Some(wire::AgentSettings {
+            permission: Some("accept-edits".into()),
+            mode: Some("plan".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    let (mut state, _) = Acp::initial(&created);
+    let opened = Acp::step(
+        &mut state,
+        rpc(
+            serde_json::json!({"jsonrpc": "2.0", "id": interpret::acp::NEW_SESSION_REQUEST,
+            "result": {"sessionId": "s1", "configOptions": options("default")}}),
+        ),
+    );
+    let catalogue = published_catalogue(&opened.effects).expect("a catalogue");
+    let permissions: Vec<&str> = catalogue
+        .permissions
+        .iter()
+        .map(|permission| permission.value.as_str())
+        .collect();
+    assert_eq!(permissions, ["default", "accept-edits", "auto"]);
+    let modes: Vec<(&str, &str, bool)> = catalogue
+        .modes
+        .iter()
+        .map(|mode| (mode.value.as_str(), mode.display_name.as_str(), mode.normal))
+        .collect();
+    assert_eq!(
+        modes,
+        [("default", "Normal", true), ("plan", "plan", false)]
+    );
+    assert_eq!(writes(&opened.effects)[0]["params"]["value"], "plan");
+    let planning = Acp::step(
+        &mut state,
+        rpc(
+            serde_json::json!({"jsonrpc": "2.0", "id": "amux-apply-mode",
+            "result": {"configOptions": options("plan")}}),
+        ),
+    );
+    assert_eq!(said_settings(&planning), some("accept-edits", "plan"));
+
+    // Out of plan by the mode that does not plan: back to accept edits.
+    let asked = Acp::step(
+        &mut state,
+        set(
+            "n",
+            wire::acp_input::Of::Mode(wire::SetMode {
+                value: "default".into(),
+            }),
+        ),
+    );
+    assert_eq!(writes(&asked.effects)[0]["params"]["value"], "accept-edits");
+    let back = Acp::step(
+        &mut state,
+        rpc(serde_json::json!({"jsonrpc": "2.0", "id": "amux-set-1",
+            "result": {"configOptions": options("accept-edits")}})),
+    );
+    assert_eq!(said_settings(&back), some("accept-edits", "default"));
+
+    // Not planning, the mode that does not plan changes nothing.
+    let asked = Acp::step(
+        &mut state,
+        set(
+            "m",
+            wire::acp_input::Of::Mode(wire::SetMode {
+                value: "default".into(),
+            }),
+        ),
+    );
+    assert!(!refused(&asked.effects, "m"));
+    assert!(writes(&asked.effects).is_empty());
+
+    // Into plan by the agent itself, and out to another permission it
+    // chose: that one is remembered.
+    let entered = Acp::step(
+        &mut state,
+        update(
+            serde_json::json!({"sessionUpdate": "current_mode_update", "currentModeId": "plan"}),
+        ),
+    );
+    assert_eq!(said_settings(&entered), some("accept-edits", "plan"));
+    let left = Acp::step(
+        &mut state,
+        update(
+            serde_json::json!({"sessionUpdate": "current_mode_update", "currentModeId": "auto"}),
+        ),
+    );
+    assert_eq!(said_settings(&left), some("auto", "default"));
+
+    // Into plan by a mode input; a permission chosen while planning leaves
+    // plan for it.
+    let asked = Acp::step(
+        &mut state,
+        set(
+            "p",
+            wire::acp_input::Of::Mode(wire::SetMode {
+                value: "plan".into(),
+            }),
+        ),
+    );
+    assert_eq!(writes(&asked.effects)[0]["params"]["value"], "plan");
+    let planning = Acp::step(
+        &mut state,
+        rpc(serde_json::json!({"jsonrpc": "2.0", "id": "amux-set-2",
+            "result": {"configOptions": options("plan")}})),
+    );
+    assert_eq!(said_settings(&planning), some("auto", "plan"));
+    let asked = Acp::step(
+        &mut state,
+        set(
+            "q",
+            wire::acp_input::Of::Permission(wire::SetPermission {
+                value: "default".into(),
+            }),
+        ),
+    );
+    assert_eq!(writes(&asked.effects)[0]["params"]["value"], "default");
+    let permitted = Acp::step(
+        &mut state,
+        rpc(serde_json::json!({"jsonrpc": "2.0", "id": "amux-set-3",
+            "result": {"configOptions": options("default")}})),
+    );
+    assert_eq!(said_settings(&permitted), some("default", "default"));
 }
 
 /// A send-now the agent turns down waits its turn again, with the refusal
@@ -1298,27 +1499,24 @@ fn agy_models_output_lists_antigravitys_models() {
             ("gpt-oss-120b-medium", "GPT-OSS 120B (Medium)", efforts(&[])),
         ]
     );
-    // The modes amux knows it has are its permissions.
-    assert!(copy.modes.is_empty());
-    let permissions: Vec<(&str, bool, wire::PermissionLevel)> = copy
+    // The modes amux knows it has: its permissions, and whether it plans.
+    let modes: Vec<(&str, &str, bool)> = copy
+        .modes
+        .iter()
+        .map(|mode| (mode.value.as_str(), mode.display_name.as_str(), mode.normal))
+        .collect();
+    assert_eq!(
+        modes,
+        [("default", "Normal", false), ("plan", "Plan", false)]
+    );
+    let permissions: Vec<(&str, bool)> = copy
         .permissions
         .iter()
-        .map(|permission| {
-            (
-                permission.value.as_str(),
-                permission.normal,
-                permission.level(),
-            )
-        })
+        .map(|permission| (permission.value.as_str(), permission.normal))
         .collect();
     assert_eq!(
         permissions,
-        [
-            ("plan", false, wire::PermissionLevel::ReadOnly),
-            ("default", false, wire::PermissionLevel::Ask),
-            ("accept-edits", false, wire::PermissionLevel::Auto),
-            ("auto", false, wire::PermissionLevel::Auto),
-        ]
+        [("default", false), ("accept-edits", false), ("auto", false),]
     );
 }
 
@@ -1339,26 +1537,15 @@ fn opencode_models_output_lists_its_models() {
         ]
     );
     assert!(copy.models.iter().all(|model| model.efforts.is_empty()));
-    // The modes amux knows it has are its permissions.
-    assert!(copy.modes.is_empty());
-    let permissions: Vec<(&str, bool, wire::PermissionLevel)> = copy
-        .permissions
+    // OpenCode's modes are whether it plans: build or plan, neither a
+    // permission.
+    assert!(copy.permissions.is_empty());
+    let modes: Vec<(&str, &str, bool)> = copy
+        .modes
         .iter()
-        .map(|permission| {
-            (
-                permission.value.as_str(),
-                permission.normal,
-                permission.level(),
-            )
-        })
+        .map(|mode| (mode.value.as_str(), mode.display_name.as_str(), mode.normal))
         .collect();
-    assert_eq!(
-        permissions,
-        [
-            ("plan", false, wire::PermissionLevel::ReadOnly),
-            ("build", false, wire::PermissionLevel::Full),
-        ]
-    );
+    assert_eq!(modes, [("build", "Normal", false), ("plan", "Plan", false)]);
     assert!(copy.commands.is_empty());
     // An agent amux knows no modes of lists its models alone.
     let added = interpret::acp::listed_catalogue("my-agent", "m1\n");
@@ -1447,6 +1634,7 @@ fn the_hosts_copy_comes_from_initialize_alone() {
             offer.capabilities,
             wire::AgentCapabilities {
                 forks: agent == "opencode",
+                permission_ends_plan: agent == "antigravity",
                 ..wire::AgentCapabilities::acp(true, true, agent == "antigravity")
             },
             "{agent}: it resumes and takes images; only Antigravity steers, and only OpenCode forks"

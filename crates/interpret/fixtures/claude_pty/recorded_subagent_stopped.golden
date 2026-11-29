@@ -1,17 +1,17 @@
 ## 0 initial
-snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks model=command:/model effort=command:/effort permission=step mode=-
+snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=command:/model effort=command:/effort permission=step mode=-
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"agent","json":{"type":"launch"}}
-effect catalogue 9d924e4e models=[] commands=0 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue 9d924e4e
+effect catalogue 022fdc2e models=[] commands=0 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue 022fdc2e
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 3 recorded 1: fact Hook hook_event_name=SessionStart
 effect follow "<TRANSCRIPT_1>"
 item boundary:1 boundary final at=1794788276694 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-haiku-5-5 effort=? permission=? level=? mode=?
+snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=1794788276694 conversation=3ef33799-d96d-4515-918b-e8b831b37773 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 5 recorded 3: fact Hook hook_event_name=UserPromptSubmit
-snapshot settings model=claude-haiku-5-5 effort=? permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=? permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1794788277236 conversation=3ef33799-d96d-4515-918b-e8b831b37773 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 13 recorded 11: fact Transcript type=user uuid=bb73d140-8392-4409-9e57-ad2d64a8c20f
 item bb73d140-8392-4409-9e57-ad2d64a8c20f prompt final at=1794788277386 text="Launch the `sleeper` subagent in the background, then reply with exactly LAUNCHED and do nothing else."
@@ -20,7 +20,7 @@ snapshot WORKING queue=[] working_on=- at=1794788277386 conversation=3ef33799-d9
 effect follow subagent abdeaa3cc37c1b730
 ## 46 recorded 44: fact Transcript type=assistant uuid=1100f81a-be2f-403f-a0e1-298d4043ef6a
 item 1100f81a-be2f-403f-a0e1-298d4043ef6a thinking final at=1794788279203 text=""
-snapshot settings model=claude-haiku-5-5 effort=medium permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1794788279464 conversation=3ef33799-d96d-4515-918b-e8b831b37773 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=36003/? tasks=? active=[] usage=? servers=[]
 ## 47 recorded 45: fact Transcript type=assistant uuid=b245af3c-1cba-452d-b9f7-d91bb2bccd2f
 item toolu_01RgtxpCXZsRTUUBSsXUeK3N tool final at=1794788279484 text="" Agent TOOL_STATE_RUNNING opens=sub-c8ed6646 started=1794788279484 input=subagent:"Launch sleeper subagent"
@@ -48,7 +48,7 @@ item 11b8d12c-8f47-4a1c-ad23-4d535492c85b prompt final at=1794788281290 text="Us
 snapshot WORKING queue=[] working_on=- at=1794788281243 conversation=3ef33799-d96d-4515-918b-e8b831b37773 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36702/? tasks=? active=[] usage=? servers=[]
 ## 79 recorded 77: fact SubagentTranscript type=assistant uuid=625ccaf4-5857-4ece-b4d4-cbf927db5880
 agent sub-c8ed6646 item toolu_01EUTiGSEoNcribSDAnyffWQ tool final at=1794788281284 text="" Bash TOOL_STATE_RUNNING input=shell:"python3 -c 'import select; select.select([], [], [], 120)'; …"
-agent sub-c8ed6646 snapshot settings model=claude-haiku-5-5 effort=? permission=? level=? mode=?
+agent sub-c8ed6646 snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 agent sub-c8ed6646 snapshot WORKING queue=[] working_on=- at=1794788281243 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 83 recorded 81: fact Hook hook_event_name=PreToolUse tool_use_id=toolu_01Eg8uM6rSnYT66qgPAXf9jL
 snapshot WORKING queue=[] working_on=- at=1794788282656 conversation=3ef33799-d96d-4515-918b-e8b831b37773 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36702/? tasks=? active=[] usage=? servers=[] running=toolu_01Eg8uM6rSnYT66qgPAXf9jL Bash since=1794788282656

@@ -65,7 +65,6 @@ pub fn carry(previous: &AgentSpec, latest: &AgentSettings) -> Resolved {
         model: latest.model.clone().or(started.model),
         effort: latest.effort.clone().or(started.effort),
         permission: latest.permission.clone().or(started.permission),
-        permission_level: 0,
         mode: latest.mode.clone().or(started.mode),
     };
     resolve(previous.kind(), &previous.provider, &settings, &args)
@@ -77,17 +76,28 @@ pub fn carry(previous: &AgentSpec, latest: &AgentSettings) -> Resolved {
 /// settings again, after the person's, so the ones last run with win.
 fn without_settings(args: &[String], settings: &AgentSettings) -> Vec<String> {
     let appended: Vec<String> = [
-        ("--model", &settings.model),
-        ("--permission-mode", &settings.permission),
-        ("--effort", &settings.effort),
+        ("--model", settings.model.as_ref()),
+        ("--permission-mode", claude_permission_mode(settings)),
+        ("--effort", settings.effort.as_ref()),
     ]
     .into_iter()
-    .filter_map(|(flag, value)| value.as_ref().map(|value| [flag.to_owned(), value.clone()]))
+    .filter_map(|(flag, value)| value.map(|value| [flag.to_owned(), value.clone()]))
     .flatten()
     .collect();
     match args.strip_suffix(appended.as_slice()) {
         Some(persons) => persons.to_vec(),
         None => args.to_vec(),
+    }
+}
+
+/// The permission mode Claude is launched in: plan where the agent is to
+/// start planning, else its permission. Claude holds both in one setting;
+/// the permission planned under stays in the settings, for the
+/// interpreter to go back to.
+fn claude_permission_mode(settings: &AgentSettings) -> Option<&String> {
+    match &settings.mode {
+        Some(mode) if mode == wire::permissions::PLAN => Some(mode),
+        _ => settings.permission.as_ref(),
     }
 }
 
@@ -98,17 +108,14 @@ fn without_settings(args: &[String], settings: &AgentSettings) -> Vec<String> {
 /// turn the interpreter starts; an ACP agent takes its settings in its
 /// session, from the interpreter, never as arguments.
 pub fn resolve(kind: Kind, provider: &str, settings: &AgentSettings, args: &[String]) -> Resolved {
-    let settings = AgentSettings {
-        permission_level: 0,
-        ..settings.clone()
-    };
+    let settings = settings.clone();
     let provider_args = match kind {
         Kind::ClaudePty | Kind::ClaudeSdk => {
             let mut args = args.to_vec();
             for (flag, value) in [
-                ("--model", &settings.model),
-                ("--permission-mode", &settings.permission),
-                ("--effort", &settings.effort),
+                ("--model", settings.model.as_ref()),
+                ("--permission-mode", claude_permission_mode(&settings)),
+                ("--effort", settings.effort.as_ref()),
             ] {
                 if let Some(value) = value {
                     args.extend([flag.to_owned(), value.clone()]);
@@ -473,7 +480,6 @@ mod tests {
             model: model.map(str::to_owned),
             effort: effort.map(str::to_owned),
             permission: permission.map(str::to_owned),
-            permission_level: 0,
             mode: mode.map(str::to_owned),
         }
     }
@@ -741,6 +747,30 @@ mod tests {
         );
         assert_eq!(resolved.provider_args, ["--permission-mode", "acceptEdits"]);
         assert_eq!(resolved.settings.permission.as_deref(), Some("acceptEdits"));
+    }
+
+    /// Claude holds plan and its permission in one setting: started in
+    /// mode plan it launches planning, the permission kept in its settings
+    /// for the interpreter to go back to; a resume that left plan starts on
+    /// the permission alone, with no stale plan argument.
+    #[test]
+    fn a_claude_started_planning_launches_in_plan_and_keeps_its_permission() {
+        for kind in [Kind::ClaudeSdk, Kind::ClaudePty] {
+            let resolved = resolve(
+                kind,
+                "claude",
+                &settings(None, None, Some("acceptEdits"), Some("plan")),
+                &[],
+            );
+            assert_eq!(resolved.provider_args, ["--permission-mode", "plan"]);
+            assert_eq!(resolved.settings.permission.as_deref(), Some("acceptEdits"));
+            assert_eq!(resolved.settings.mode.as_deref(), Some("plan"));
+            let resumed = carry(
+                &previous(kind, resolved),
+                &settings(None, None, Some("acceptEdits"), Some("default")),
+            );
+            assert_eq!(resumed.provider_args, ["--permission-mode", "acceptEdits"]);
+        }
     }
 
     #[test]

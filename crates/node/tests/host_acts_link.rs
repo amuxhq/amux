@@ -137,13 +137,16 @@ async fn a_paired_hosts_agent_acts_over_the_link_only_on_its_own_children() {
         pair.live.id.as_bytes().to_vec(),
         "live",
         1,
-        wire::PermissionLevel::Auto,
+        "claude",
+        // A permission the desk's Claude offers, so its child can have it.
+        Some("acceptEdits".into()),
     );
     let ended = wire::Caller::agent(
         pair.ended.id.as_bytes().to_vec(),
         "ended",
         1,
-        wire::PermissionLevel::Auto,
+        "claude",
+        Some("acceptEdits".into()),
     );
     let person = wire::Caller::person("phone");
     let work = pair.desk.work.clone();

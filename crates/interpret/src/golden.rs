@@ -1079,13 +1079,14 @@ pub fn claude_sdk_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input
         FixtureInput::Permission { value } => Of::Permission(wire::SetPermission {
             value: value.clone(),
         }),
+        FixtureInput::Mode { value } => Of::Mode(wire::SetMode {
+            value: value.clone(),
+        }),
         FixtureInput::Effort { effort } => Of::Effort(wire::SetEffort {
             effort: effort.clone(),
         }),
         FixtureInput::StopJob { key } => Of::StopJob(wire::StopJob { key: key.clone() }),
-        FixtureInput::CyclePermissionMode {}
-        | FixtureInput::Mode { .. }
-        | FixtureInput::Raw { .. } => return None,
+        FixtureInput::CyclePermissionMode {} | FixtureInput::Raw { .. } => return None,
     };
     Some(Input::new(input_id, wire::ClaudeSdkInput { of: Some(of) }))
 }
@@ -2215,11 +2216,10 @@ fn render_part<'a, I: Interpreter>(
         let label = carried.settings.map_or("none".to_owned(), |settings| {
             let or_unknown = |value: &Option<String>| value.clone().unwrap_or_else(|| "?".into());
             format!(
-                "model={} effort={} permission={} level={} mode={}",
+                "model={} effort={} permission={} mode={}",
                 or_unknown(&settings.model),
                 or_unknown(&settings.effort),
                 or_unknown(&settings.permission),
-                settings.permission_level().word().unwrap_or("?"),
                 or_unknown(&settings.mode),
             )
         });
@@ -2276,6 +2276,7 @@ fn describe_capabilities(capabilities: &wire::AgentCapabilities) -> String {
             capabilities.passes_unknown_commands,
         ),
         ("forks", capabilities.forks),
+        ("permission_ends_plan", capabilities.permission_ends_plan),
     ];
     let mut words: Vec<String> = abilities
         .iter()

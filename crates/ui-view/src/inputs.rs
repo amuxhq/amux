@@ -84,7 +84,6 @@ pub fn create_request(
             model: chosen.model.clone(),
             effort: chosen.effort.clone(),
             permission: chosen.permission.clone(),
-            permission_level: 0,
             mode: chosen.mode.clone(),
         }),
         ..CreateAgentRequest::default()

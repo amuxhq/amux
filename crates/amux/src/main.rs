@@ -107,9 +107,14 @@ enum Command {
         /// Its reasoning effort; the device's default otherwise.
         #[arg(long)]
         effort: Option<String>,
-        /// Its permission; the provider's own default otherwise.
+        /// Its permission, by the provider's own value (Claude's acceptEdits,
+        /// Antigravity's accept-edits); the provider's own default otherwise.
         #[arg(long)]
         permission: Option<String>,
+        /// Its mode, by the provider's own value: plan starts it planning;
+        /// the provider's own default otherwise.
+        #[arg(long)]
+        mode: Option<String>,
         /// Its first prompt.
         #[arg(long)]
         prompt: Option<String>,
@@ -607,6 +612,7 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                         model,
                         effort,
                         permission,
+                        mode,
                         prompt,
                         args,
                     } => {
@@ -623,6 +629,7 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                                 model,
                                 effort,
                                 permission,
+                                mode,
                                 prompt,
                                 args,
                             },
@@ -856,6 +863,30 @@ mod tests {
             parsed(&["amux", "new", "claude", "--worktree"]),
             (None, true)
         );
+    }
+
+    /// `amux new` takes the permission and the mode apart.
+    #[test]
+    fn new_takes_a_permission_and_a_mode() {
+        let parsed = |args: &[&str]| match Cli::try_parse_from(args).unwrap().command {
+            Some(Command::New {
+                permission, mode, ..
+            }) => (permission, mode),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            parsed(&[
+                "amux",
+                "new",
+                "antigravity",
+                "--permission",
+                "accept-edits",
+                "--mode",
+                "plan"
+            ]),
+            (Some("accept-edits".to_owned()), Some("plan".to_owned()))
+        );
+        assert_eq!(parsed(&["amux", "new", "claude"]), (None, None));
     }
 
     #[test]

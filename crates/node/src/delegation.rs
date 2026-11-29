@@ -2,22 +2,24 @@
 //! subagent's host fits what it asked onto what its provider offers.
 //!
 //! Three things a start can choose are kept apart because they differ in
-//! kind. Authority (the permission) is capped: a subagent starts at its
-//! parent's level, or a narrower one the parent asks for, never a wider
-//! one. The mind (model and effort) is cost and capability, not authority,
-//! so a parent picks it freely from what the subagent's host offers, and it
-//! is never kept as the person's pick for later agents. Isolation (a new
-//! workspace) widens nothing. Arguments for the provider itself, and the
-//! settings a person picks only in the provider's own terms (a raw
-//! permission value or a mode), stay the person's.
+//! kind. Authority (the permission) is capped: a subagent may do no more
+//! without a person than its parent may. The parent names one of the child
+//! provider's own permissions, or none, which is the same as its own. The
+//! mind (model and effort) is cost and capability, not authority, so a
+//! parent picks it freely from what the subagent's host offers, and it is
+//! never kept as the person's pick for later agents. Isolation (a new
+//! workspace) widens nothing. Arguments for the provider itself and a mode
+//! stay the person's.
 //!
 //! The subagent's host settles all of it, against what the parent's own
-//! host states of the parent on the call (its permission level, read from
-//! the parent's own row as the call leaves, never from a copy here that
-//! may lag), and its own provider's catalogue, onto which it maps the level
-//! and against which it checks the model and effort.
+//! host states of the parent on the call (the provider it runs and its
+//! permission, read from the parent's own row as the call leaves, never
+//! from a copy here that may lag), and its own provider's catalogue. It
+//! compares permissions across providers with an ordering of its own
+//! ([`Reach`]), which nothing outside this module sees.
 
-use wire::{AgentSettings, Catalogue, CreateAgentRequest, PermissionLevel};
+use wire::permissions::Offered;
+use wire::{AgentSettings, Catalogue, CreateAgentRequest};
 
 use crate::runtime::{ProfileRuntime, RegistryError};
 
@@ -30,54 +32,310 @@ fn not_yours(words: impl Into<String>) -> RegistryError {
     RegistryError::NotYours(words.into())
 }
 
-/// The level a subagent starts at: the one asked for, or its parent's.
-/// Asking for a wider one than the parent's is refused, naming the
-/// parent's. A parent whose own level is not known (its permission has
-/// none, as an ACP agent a person added, or its row has no settings yet)
-/// gets read-only, the narrowest there is, and may ask for nothing wider.
-pub(crate) fn ceiling(
-    asked: PermissionLevel,
-    parent: PermissionLevel,
-) -> Result<PermissionLevel, RegistryError> {
-    let word = |level: PermissionLevel| level.word().unwrap_or("unknown");
-    match (asked, parent) {
-        // A parent whose own level is not known could be exceeded by any
-        // level but the narrowest.
-        (PermissionLevel::Unspecified, PermissionLevel::Unspecified) => {
-            Ok(PermissionLevel::ReadOnly)
+/// How much a permission lets an agent do without a person, narrowest
+/// first, by how each provider's permission behaves rather than what it is
+/// called. It holds a subagent to its parent across providers and picks a
+/// subagent's permission where the parent's own is another provider's.
+/// Nobody asks in it or is shown it: a parent names its child provider's
+/// own permission, and refusals name those. Since it is only compared, it
+/// has a step for each behaviour that differs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Reach {
+    /// Asks a person before each edit and command, or, as Codex's
+    /// read-only, before anything beyond reading.
+    Asks,
+    /// Edits in its workspace without asking; asks before commands.
+    Edits,
+    /// Edits and runs commands without asking inside a sandbox around its
+    /// workspace; asks a person to go beyond it.
+    Sandboxed,
+    /// Works unattended: something other than a person approves or blocks
+    /// what is risky.
+    Unattended,
+    /// Does anything without asking.
+    Unrestricted,
+}
+
+/// Where `permission`, one of `provider`'s own (an ACP agent's mode that is
+/// a permission), reaches; None for one with no place, and for every
+/// permission of a provider this does not know. Codex's read-only asks to
+/// do anything but read, as Claude's default asks before each edit and
+/// command. Codex's default runs commands inside its sandbox without
+/// asking, which Claude's acceptEdits asks before, so it sits above it.
+/// Plan is no permission: an agent that plans is held by the permission
+/// it goes back to.
+fn reach(provider: &str, permission: &str) -> Option<Reach> {
+    Some(match (provider, permission) {
+        ("claude", "default") | ("codex", "read-only") | ("antigravity", "default") => Reach::Asks,
+        ("claude", "acceptEdits") | ("antigravity", "accept-edits") => Reach::Edits,
+        ("codex", "default") => Reach::Sandboxed,
+        ("claude", "auto") | ("codex", "auto") | ("antigravity", "auto") => Reach::Unattended,
+        ("claude", "bypassPermissions") | ("codex", "full-access") => Reach::Unrestricted,
+        _ => return None,
+    })
+}
+
+/// The parent of a subagent, as its own host stated it on the call: the
+/// provider it runs and its permission by that provider's value, None
+/// while not known.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Parent<'a> {
+    pub(crate) provider: &'a str,
+    pub(crate) permission: Option<&'a str>,
+}
+
+/// What a subagent's provider offers to start it on here.
+#[derive(Clone, Copy)]
+struct Offers<'a> {
+    /// What it offers on the subagent's model.
+    offered: &'a [Offered],
+    /// What it offers on any model, with the models each is limited to.
+    any_model: &'a [Offered],
+    /// The subagent's model, where this host names it.
+    model: Option<&'a str>,
+    /// Whether these came from a catalogue.
+    listed: bool,
+}
+
+/// The permission a subagent of `child` starts on: the one `asked`, or,
+/// left out, the same as its parent's. That is the parent's own for a child
+/// of the parent's provider, else the widest `child` offers that reaches no
+/// further. A wider one than the parent's is refused, naming the parent's
+/// and the widest the child may have.
+///
+/// Where a child of the parent's provider cannot have the parent's own (its
+/// model does not take it, or this host does not offer it), a start that
+/// names none is refused rather than given a narrower one, which would
+/// leave the child asking a person for what its parent does unasked; the
+/// parent picks a model that takes it, or names a narrower one itself.
+///
+/// Without a catalogue (`Offers::listed` false), any permission amux knows
+/// `child` has may be asked for, or copied from a parent of the same
+/// provider. A parent whose own permission has no place (Grok, an ACP
+/// agent a person added) or was not stated cannot be compared with
+/// another provider's, so it starts only a child of its own provider, on
+/// exactly its own permission. A provider none of whose permissions has a
+/// place (OpenCode, Grok, an ACP agent a person added) cannot be held
+/// below anything, so only a parent that may do anything starts one, on
+/// its own default (None).
+///
+/// A parent that plans is held by the permission it goes back to, which
+/// is the one its host states.
+fn permission(
+    child: &str,
+    asked: Option<&str>,
+    parent: Parent<'_>,
+    offers: Offers<'_>,
+    host: &str,
+) -> Result<Option<String>, RegistryError> {
+    let Offers {
+        offered,
+        any_model,
+        model,
+        listed,
+    } = offers;
+    let placed = |value: &str| reach(child, value);
+    let takes = |value: &str| {
+        offered.iter().any(|offered| offered.value == value)
+            || (!listed
+                && wire::permissions::known_of(child)
+                    .iter()
+                    .any(|known| known.value == value))
+    };
+    // The widest offered that reaches no further than `most`: the
+    // provider's ordinary one where several reach as far, else the first.
+    let widest = |most: Reach| -> Option<String> {
+        let best = offered
+            .iter()
+            .filter_map(|offered| placed(&offered.value))
+            .filter(|reach| *reach <= most)
+            .max()?;
+        let at: Vec<&Offered> = offered
+            .iter()
+            .filter(|offered| placed(&offered.value) == Some(best))
+            .collect();
+        at.iter()
+            .find(|offered| offered.normal)
+            .or(at.first())
+            .map(|offered| offered.value.clone())
+    };
+    let values = |most: Reach| -> Vec<&str> {
+        offered
+            .iter()
+            .filter(|offered| placed(&offered.value).is_some_and(|reach| reach <= most))
+            .map(|offered| offered.value.as_str())
+            .collect()
+    };
+    let every: Vec<&str> = offered
+        .iter()
+        .map(|offered| offered.value.as_str())
+        .collect();
+    let none_placed = offered
+        .iter()
+        .all(|offered| placed(&offered.value).is_none());
+    let theirs = parent
+        .permission
+        .and_then(|mine| reach(parent.provider, mine).map(|most| (mine, most)));
+    if let Some(asked) = asked
+        && !takes(asked)
+    {
+        return Err(refused(match every.as_slice() {
+            [] => format!("{child} on {host} offers no permission to choose; leave permission out"),
+            _ => format!(
+                "{child} on {host} offers no permission {asked:?}; it offers {}",
+                list(&every)
+            ),
+        }));
+    }
+    let Some((mine, most)) = theirs else {
+        return uncompared(child, asked, parent, takes, host);
+    };
+    let narrower = || match widest(most) {
+        Some(widest) => format!("the widest {child} permission you can give is {widest}"),
+        None => format!("{child} on {host} offers none that narrow"),
+    };
+    match asked {
+        Some(asked) => match placed(asked) {
+            Some(reach) if reach <= most => Ok(Some(asked.to_owned())),
+            Some(_) => Err(not_yours(format!(
+                "permission {asked} is wider than yours, {mine}: a subagent gets at most your \
+                 own; {}",
+                narrower()
+            ))),
+            None if most == Reach::Unrestricted => Ok(Some(asked.to_owned())),
+            None => Err(not_yours(format!(
+                "{asked} is a {child} permission amux cannot compare with yours, {mine}, so only \
+                 an agent that may do anything gives it; {}",
+                narrower()
+            ))),
+        },
+        // The same provider's own permission is the same as the parent's,
+        // with nothing to translate.
+        None if child == parent.provider => match takes(mine) {
+            true => Ok(Some(mine.to_owned())),
+            false => Err(refused(not_the_same(
+                child,
+                mine,
+                any_model,
+                model,
+                &values(most),
+                host,
+            ))),
+        },
+        None if none_placed => match most {
+            Reach::Unrestricted => Ok(None),
+            _ => Err(not_yours(format!(
+                "{child} on {host} has no permission amux can compare with yours, {mine}, so \
+                 nothing could hold it to yours: only an agent that may do anything starts it \
+                 as a subagent"
+            ))),
+        },
+        None => widest(most).map(Some).ok_or_else(|| {
+            refused(format!(
+                "{child} on {host} offers no permission that does no more than yours, {mine}; \
+                 it offers {}",
+                list(&every)
+            ))
+        }),
+    }
+}
+
+/// The permission a subagent of `child` starts on where its parent's own
+/// cannot be compared with any other: exactly the parent's, for a child of
+/// the parent's provider, and nothing for another provider's, since no
+/// permission of that provider could be held to the parent's. Each
+/// refusal says what the parent can start instead.
+fn uncompared(
+    child: &str,
+    asked: Option<&str>,
+    parent: Parent<'_>,
+    takes: impl Fn(&str) -> bool,
+    host: &str,
+) -> Result<Option<String>, RegistryError> {
+    let theirs = wire::agents::name_or_id(parent.provider);
+    let yours = match parent.permission {
+        Some(mine) => format!("your own permission, {mine}, is not one amux can compare"),
+        None => format!("amux knows no permission of yours, as {theirs} runs you, to compare"),
+    };
+    if child != parent.provider {
+        return Err(not_yours(format!(
+            "{yours} with a {child} permission, so nothing could hold a {child} subagent to \
+             yours: start a {} subagent instead, which gets your own permission",
+            parent.provider
+        )));
+    }
+    match (asked, parent.permission) {
+        (Some(asked), Some(mine)) if asked == mine => Ok(Some(mine.to_owned())),
+        (Some(asked), _) => Err(not_yours(format!(
+            "{yours}, so a {child} subagent gets exactly your own; {asked} is refused: leave \
+             permission out"
+        ))),
+        (None, Some(mine)) if takes(mine) => Ok(Some(mine.to_owned())),
+        (None, Some(mine)) => Err(refused(format!(
+            "{yours}, so a {child} subagent gets exactly your own, and {child} on {host} does \
+             not offer {mine}"
+        ))),
+        (None, None) => Ok(None),
+    }
+}
+
+/// Why a subagent of the parent's own provider cannot start on `mine`, the
+/// parent's permission, when none is named: the models that take it where
+/// only some do, else that this host does not offer it; and the narrower
+/// ones, `narrower`, the parent may name instead.
+fn not_the_same(
+    child: &str,
+    mine: &str,
+    any_model: &[Offered],
+    model: Option<&str>,
+    narrower: &[&str],
+    host: &str,
+) -> String {
+    let only_on = any_model
+        .iter()
+        .find(|offered| offered.value == mine)
+        .map(|offered| &offered.models)
+        .filter(|models| !models.is_empty());
+    let why = match (only_on, model) {
+        (Some(models), Some(model)) => {
+            let models: Vec<&str> = models.iter().map(String::as_str).collect();
+            format!(
+                "your own permission, {mine}, cannot be given to a {child} subagent on {model}: \
+                 {child} on {host} offers {mine} only on {}; name one of those models",
+                list(&models)
+            )
         }
-        (PermissionLevel::Unspecified, parent) => Ok(parent),
-        (asked, PermissionLevel::Unspecified) if asked == PermissionLevel::ReadOnly => Ok(asked),
-        (asked, PermissionLevel::Unspecified) => Err(not_yours(format!(
-            "your own permission has no level amux knows, so a subagent can be asked only for \
-             read-only, which is what it gets when none is asked; {} is refused",
-            word(asked)
-        ))),
-        (asked, parent) if asked as i32 > parent as i32 => Err(not_yours(format!(
-            "permission {} is wider than yours, {}: a subagent gets at most your own; ask for \
-             {} or narrower",
-            word(asked),
-            word(parent),
-            word(parent)
-        ))),
-        (asked, _) => Ok(asked),
+        _ => format!(
+            "your own permission, {mine}, cannot be given to a {child} subagent: {child} on \
+             {host} does not offer it"
+        ),
+    };
+    match narrower {
+        [] => format!("{why}; it offers no narrower permission"),
+        _ if only_on.is_some() && model.is_some() => format!(
+            "{why}, or ask for a narrower permission by name: {}",
+            list(narrower)
+        ),
+        _ => format!(
+            "{why}; ask for a narrower permission by name: {}",
+            list(narrower)
+        ),
     }
 }
 
 /// Refuses what only the person chooses: the provider's own arguments, a
-/// permission or mode in the provider's own terms, and keeping the model
-/// or effort as the host's pick for later agents.
+/// mode, and keeping the model or effort as the host's pick for later
+/// agents.
 pub(crate) fn only_picks(request: &CreateAgentRequest) -> Result<(), RegistryError> {
     if request.remember_model || request.remember_effort {
         return Err(not_yours(
             "an agent's picks for a subagent are never kept as the person's",
         ));
     }
-    let settings = request.settings();
-    if !request.args.is_empty() || settings.permission.is_some() || settings.mode.is_some() {
+    if !request.args.is_empty() || request.settings().mode.is_some() {
         return Err(not_yours(
-            "a subagent's permission is asked for by level (read-only, ask, auto or full); \
-             provider arguments, modes and permission values are the person's to choose",
+            "a subagent's provider arguments and mode are the person's to choose; its \
+             permission is asked for by one of its provider's own values",
         ));
     }
     Ok(())
@@ -89,20 +347,18 @@ pub(crate) struct Fitted {
     pub(crate) settings: AgentSettings,
 }
 
-/// Fits a subagent's model, effort and permission level onto what its
-/// provider offers on this host, `catalogue`, writing the permission the
-/// level maps to into `settings`. A model or effort the catalogue does not
-/// list is refused, listing what it does; one asked of a provider whose
+/// Fits a subagent's model, effort and permission onto what its provider
+/// offers on this host, `catalogue`, writing the permission it starts on
+/// into `settings` ([`permission`]). A model or effort the catalogue does
+/// not list is refused, listing what it does; one asked of a provider whose
 /// catalogue this host has not read is refused too, since nothing can say
 /// it exists. Left out, they are the ones this host starts a new agent on,
-/// where its catalogue names them. A level maps onto the widest permission at or below it; a
-/// provider with no permission that narrow is refused. A provider whose
-/// permissions have no level at all (an ACP agent a person added) is
-/// refused for every level but full, which its own default cannot exceed.
+/// where its catalogue names them. A permission the catalogue offers only
+/// on other models than the subagent's is not offered to it.
 pub(crate) fn fit(
     provider: &str,
     settings: &mut AgentSettings,
-    level: PermissionLevel,
+    parent: Parent<'_>,
     catalogue: Option<&Catalogue>,
     host: &str,
 ) -> Result<Fitted, RegistryError> {
@@ -110,11 +366,9 @@ pub(crate) fn fit(
     let AgentSettings {
         model,
         effort,
-        permission,
-        permission_level,
-        ..
+        permission: asked,
+        mode,
     } = settings;
-    *permission_level = 0;
     let listed = |what: &str| {
         refused(format!(
             "{host} has not listed what {provider} offers yet, so its {what} cannot be checked; \
@@ -189,33 +443,28 @@ pub(crate) fn fit(
             )));
         }
     }
-    let offered = wire::levels::offered(&provider, catalogue);
-    let mapped = match level {
-        PermissionLevel::Unspecified => None,
-        // A provider whose permissions have no level cannot be held below
-        // anything, so only a parent at full, which nothing exceeds, may
-        // start one on its own default.
-        PermissionLevel::Full if offered.is_empty() => None,
-        level if offered.is_empty() => {
-            return Err(not_yours(format!(
-                "{provider} on {host} has no permission levels amux knows, so it cannot be \
-                 held to {}: only an agent with full permission starts it as a subagent",
-                level.word().unwrap_or("your level")
-            )));
-        }
-        level => Some(wire::levels::at(&offered, level).ok_or_else(|| {
-            let words: Vec<&str> = wire::levels::levels(&offered)
-                .into_iter()
-                .filter_map(PermissionLevel::word)
-                .collect();
-            refused(format!(
-                "{provider} on {host} offers no permission at or below {}; it offers {}",
-                level.word().unwrap_or("that"),
-                list(&words)
-            ))
-        })?),
+    // A permission some models take only, as Claude's auto, is offered to
+    // a subagent on one of them, or on a model this host cannot name.
+    let offered: Vec<Offered> = wire::permissions::offered(&provider, catalogue)
+        .into_iter()
+        .filter(|offered| match entry {
+            None => offered.takes(None),
+            Some(entry) => {
+                offered.takes(Some(&entry.value)) || offered.takes(Some(&entry.resolved_model))
+            }
+        })
+        .collect();
+    let any_model = wire::permissions::offered(&provider, catalogue);
+    let offers = Offers {
+        offered: &offered,
+        any_model: &any_model,
+        model: entry.map(|entry| entry.value.as_str()),
+        listed: catalogue.is_some_and(|catalogue| !catalogue.permissions.is_empty()),
     };
-    *permission = mapped.as_ref().map(|mapped| mapped.value.clone());
+    *asked = permission(&provider, asked.as_deref(), parent, offers, host)?;
+    // No subagent starts planning, whatever its provider's own default:
+    // only a person makes an agent wait for approval of its plan.
+    *mode = wire::permissions::planning(&provider).map(|planning| planning.normal.to_owned());
     let defaults = catalogue.and_then(|catalogue| catalogue.new_agent.as_ref());
     // Left out, the effort is the new-agent one where the model takes it,
     // named for the same reason; else the provider's default for the model.
@@ -235,12 +484,8 @@ pub(crate) fn fit(
                 .clone()
                 .or_else(|| defaults.and_then(|defaults| defaults.model.clone())),
             effort: starting_effort,
-            permission: mapped.as_ref().map(|mapped| mapped.value.clone()),
-            permission_level: mapped
-                .as_ref()
-                .map_or(PermissionLevel::Unspecified, |mapped| mapped.level)
-                as i32,
-            mode: None,
+            permission: asked.clone(),
+            mode: mode.clone(),
         },
     })
 }
@@ -363,41 +608,35 @@ fn list(words: &[&str]) -> String {
 
 impl ProfileRuntime {
     /// Settles what an agent, `parent`, asked for its subagent on this
-    /// host: only the picks an agent may make; the permission level capped
-    /// at `parent_level`, the parent's own as its host stated it on the
-    /// call; the model, effort and level fitted to what the provider offers
-    /// here; and a fork only of the parent's own conversation, on this
+    /// host: only the picks an agent may make; the model, effort and
+    /// permission fitted to what the provider offers here, the permission
+    /// held to `running`, the parent's own as its host stated it on the
+    /// call; and a fork only of the parent's own conversation, on this
     /// host, by the same provider. Answers the settings the subagent starts
     /// on and the conversation it forks.
     pub(crate) async fn delegate(
         &self,
         request: &mut CreateAgentRequest,
         parent: crate::api::CallingAgent,
-        parent_level: PermissionLevel,
+        running: Parent<'_>,
     ) -> Result<(Fitted, Option<wire::ForkFrom>), RegistryError> {
         only_picks(request)?;
-        let level = ceiling(request.settings().permission_level(), parent_level)?;
         let here = self
             .edge()
             .map_or_else(|| "this host".to_owned(), |edge| edge.host_name());
         let provider = request.provider.clone();
         let settings = request.settings.get_or_insert_with(AgentSettings::default);
         // What the provider offers here, asked of it now when this host
-        // holds no copy, but only when the start chose something to check
-        // against it.
-        let asks = level != PermissionLevel::Unspecified
-            || settings.model.is_some()
-            || settings.effort.is_some();
+        // holds no copy: every start settles a permission against it.
         let catalogue = match self.offers().offered(&provider) {
             Some(held) => Some(held),
-            None if asks => self
+            None => self
                 .host_catalogue(&provider)
                 .await
                 .ok()
                 .map(|offered| offered.catalogue),
-            None => None,
         };
-        let fitted = fit(&provider, settings, level, catalogue.as_ref(), &here)?;
+        let fitted = fit(&provider, settings, running, catalogue.as_ref(), &here)?;
         let fork = match request.fork {
             true => {
                 if parent.host != self.host() {
@@ -466,7 +705,7 @@ impl ProfileRuntime {
 
 #[cfg(test)]
 mod tests {
-    use wire::{OfferedModel, PermissionLevel as Level};
+    use wire::OfferedModel;
 
     use super::*;
 
@@ -520,37 +759,6 @@ mod tests {
         assert!(named("gemini-4-neon-max").is_err());
     }
 
-    /// A subagent gets its parent's level, or a narrower one asked for;
-    /// a wider one is refused naming the parent's. A parent whose level is
-    /// not known gets read-only, and can ask for nothing wider.
-    #[test]
-    fn the_parents_level_is_the_default_and_the_ceiling() {
-        assert_eq!(
-            ceiling(Level::Unspecified, Level::Auto).unwrap(),
-            Level::Auto
-        );
-        assert_eq!(
-            ceiling(Level::ReadOnly, Level::Auto).unwrap(),
-            Level::ReadOnly
-        );
-        assert_eq!(ceiling(Level::Auto, Level::Auto).unwrap(), Level::Auto);
-        let wider = ceiling(Level::Full, Level::Ask).unwrap_err().to_string();
-        assert!(wider.contains("full is wider than yours, ask"), "{wider}");
-        assert_eq!(
-            ceiling(Level::ReadOnly, Level::Unspecified).unwrap(),
-            Level::ReadOnly
-        );
-        let unknown = ceiling(Level::Ask, Level::Unspecified).unwrap_err();
-        assert!(matches!(unknown, RegistryError::NotYours(_)), "{unknown}");
-        assert_eq!(
-            ceiling(Level::Unspecified, Level::Unspecified).unwrap(),
-            Level::ReadOnly,
-            "an unknown level never leaves the child on its provider's default"
-        );
-    }
-
-    /// Provider arguments, a raw permission or mode, and keeping a pick are
-    /// the person's.
     /// Settings naming a model and effort.
     fn mind(model: Option<&str>, effort: Option<&str>) -> AgentSettings {
         AgentSettings {
@@ -560,6 +768,16 @@ mod tests {
         }
     }
 
+    /// A parent running `provider` with `permission`.
+    fn parent<'a>(provider: &'a str, permission: &'a str) -> Parent<'a> {
+        Parent {
+            provider,
+            permission: Some(permission),
+        }
+    }
+
+    /// Provider arguments, a mode, and keeping a pick are the person's; a
+    /// permission by the provider's own value is the agent's to ask for.
     #[test]
     fn only_an_agents_own_picks_pass() {
         let codex =
@@ -567,10 +785,10 @@ mod tests {
         assert!(only_picks(&codex(mind(Some("m"), Some("low")))).is_ok());
         assert!(
             only_picks(&codex(AgentSettings {
-                permission: Some("full-access".into()),
+                permission: Some("read-only".into()),
                 ..Default::default()
             }))
-            .is_err()
+            .is_ok()
         );
         assert!(
             only_picks(&codex(AgentSettings {
@@ -587,6 +805,36 @@ mod tests {
             ..CreateAgentRequest::of("claude")
         };
         assert!(only_picks(&claude).is_err());
+    }
+
+    fn offering(values: &[&str]) -> wire::Catalogue {
+        Catalogue {
+            permissions: values
+                .iter()
+                .map(|value| wire::OfferedPermission {
+                    value: (*value).into(),
+                    settable: true,
+                    normal: *value == "default",
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    /// Claude's permissions as headless Claude lists them, auto on the
+    /// models that take it.
+    fn claude_catalogue() -> Catalogue {
+        let mut catalogue = offering(&["default", "acceptEdits", "auto", "bypassPermissions"]);
+        catalogue.permissions[2].models = vec!["sonnet".into(), "claude-sonnet-5".into()];
+        catalogue.models = ["sonnet", "haiku"]
+            .into_iter()
+            .map(|value| OfferedModel {
+                value: value.into(),
+                ..Default::default()
+            })
+            .collect();
+        catalogue
     }
 
     fn codex_catalogue() -> Catalogue {
@@ -610,7 +858,6 @@ mod tests {
                     value: named.value.into(),
                     settable: true,
                     normal: named.normal,
-                    level: wire::levels::codex(named.value) as i32,
                     ..Default::default()
                 })
                 .collect(),
@@ -619,21 +866,529 @@ mod tests {
         }
     }
 
-    /// The model and effort are checked against the catalogue, the level
-    /// mapped onto the provider's permission, and the settings answered
-    /// are what the subagent starts on.
+    /// The permission a subagent of `child` on `model` starts on, asked
+    /// `asked` by `parent`, with `catalogue` read.
+    fn started(
+        child: &str,
+        model: Option<&str>,
+        asked: Option<&str>,
+        parent: Parent<'_>,
+        catalogue: Option<&Catalogue>,
+    ) -> Result<Option<String>, RegistryError> {
+        let mut settings = AgentSettings {
+            model: model.map(str::to_owned),
+            permission: asked.map(str::to_owned),
+            ..AgentSettings::default()
+        };
+        let fitted = fit(child, &mut settings, parent, catalogue, "laptop")?;
+        assert_eq!(fitted.settings.permission, settings.permission);
+        Ok(settings.permission)
+    }
+
+    /// A subagent of its parent's own provider gets the parent's very
+    /// permission, with nothing translated: Claude's auto stays auto and
+    /// acceptEdits stays acceptEdits, with or without a catalogue to read.
+    #[test]
+    fn a_child_of_the_same_provider_gets_the_parents_own_permission() {
+        let claude = claude_catalogue();
+        for mine in ["auto", "acceptEdits", "default", "bypassPermissions"] {
+            assert_eq!(
+                started(
+                    "claude",
+                    Some("sonnet"),
+                    None,
+                    parent("claude", mine),
+                    Some(&claude)
+                )
+                .unwrap()
+                .as_deref(),
+                Some(mine)
+            );
+            assert_eq!(
+                started("claude", None, None, parent("claude", mine), None)
+                    .unwrap()
+                    .as_deref(),
+                Some(mine),
+                "with no catalogue"
+            );
+        }
+        assert_eq!(
+            started("codex", None, None, parent("codex", "default"), None)
+                .unwrap()
+                .as_deref(),
+            Some("default")
+        );
+        // A model that does not take auto is not started in it, and not
+        // in a narrower one either, which would ask a person for what the
+        // parent does unasked: the start is refused, naming the models
+        // that take it and the narrower ones to name instead.
+        let refused = started(
+            "claude",
+            Some("haiku"),
+            None,
+            parent("claude", "auto"),
+            Some(&claude),
+        )
+        .unwrap_err();
+        assert!(matches!(refused, RegistryError::Delegation(_)), "{refused}");
+        assert!(
+            refused.to_string().contains(
+                "your own permission, auto, cannot be given to a claude subagent on haiku: \
+                 claude on laptop offers auto only on sonnet or claude-sonnet-5; name one of \
+                 those models, or ask for a narrower permission by name: default or \
+                 acceptEdits"
+            ),
+            "{refused}"
+        );
+        // Named, a narrower one is what it starts on.
+        assert_eq!(
+            started(
+                "claude",
+                Some("haiku"),
+                Some("acceptEdits"),
+                parent("claude", "auto"),
+                Some(&claude)
+            )
+            .unwrap()
+            .as_deref(),
+            Some("acceptEdits")
+        );
+        // A host that does not offer the parent's own refuses it too.
+        let refused = started(
+            "claude",
+            None,
+            None,
+            parent("claude", "bypassPermissions"),
+            Some(&offering(&["default", "acceptEdits"])),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            refused.contains(
+                "your own permission, bypassPermissions, cannot be given to a claude subagent: \
+                 claude on laptop does not offer it; ask for a narrower permission by name: \
+                 default or acceptEdits"
+            ),
+            "{refused}"
+        );
+    }
+
+    fn antigravity_catalogue() -> Catalogue {
+        offering(&["default", "accept-edits", "auto"])
+    }
+
+    /// What a subagent of each built-in provider starts on, its parent
+    /// naming none, every permission offered: its permission, "" for its
+    /// provider's own default, or "refused".
+    fn children_of(parent: Parent<'_>) -> [String; 4] {
+        let catalogues = [
+            ("claude", Some("sonnet"), claude_catalogue()),
+            ("codex", None, codex_catalogue()),
+            ("antigravity", None, antigravity_catalogue()),
+            // OpenCode has no permission to set.
+            ("opencode", None, Catalogue::default()),
+        ];
+        catalogues.map(|(child, model, catalogue)| {
+            match started(child, model, None, parent, Some(&catalogue)) {
+                Ok(permission) => permission.unwrap_or_default(),
+                Err(_) => "refused".to_owned(),
+            }
+        })
+    }
+
+    /// A subagent gets the widest permission its provider offers that does
+    /// no more than its parent's, and a child of the parent's own provider
+    /// the parent's very one. Codex's read-only asks before anything but
+    /// reading, as Claude's and Antigravity's default ask before each edit
+    /// and command; Codex's default runs commands in its sandbox unasked,
+    /// which accepting edits asks before. OpenCode, with no permission
+    /// amux can set, is started only by a parent that may do anything.
+    #[test]
+    fn every_default_does_no_more_than_the_parents_permission() {
+        // Parents, by provider and permission, and what each child starts on.
+        type Row = (&'static [(&'static str, &'static str)], [&'static str; 4]);
+        let rows: [Row; 5] = [
+            (
+                &[
+                    ("claude", "default"),
+                    ("codex", "read-only"),
+                    ("antigravity", "default"),
+                ],
+                ["default", "read-only", "default", "refused"],
+            ),
+            (
+                &[("claude", "acceptEdits"), ("antigravity", "accept-edits")],
+                ["acceptEdits", "read-only", "accept-edits", "refused"],
+            ),
+            (
+                &[("codex", "default")],
+                ["acceptEdits", "default", "accept-edits", "refused"],
+            ),
+            (
+                &[
+                    ("claude", "auto"),
+                    ("codex", "auto"),
+                    ("antigravity", "auto"),
+                ],
+                ["auto", "auto", "auto", "refused"],
+            ),
+            (
+                &[("claude", "bypassPermissions"), ("codex", "full-access")],
+                ["bypassPermissions", "full-access", "auto", ""],
+            ),
+        ];
+        for (parents, children) in rows {
+            for (provider, mine) in parents {
+                assert_eq!(
+                    children_of(parent(provider, mine)),
+                    children,
+                    "{provider} {mine}"
+                );
+            }
+        }
+        let refused = started(
+            "opencode",
+            None,
+            None,
+            parent("claude", "auto"),
+            Some(&Catalogue::default()),
+        )
+        .unwrap_err();
+        assert!(matches!(refused, RegistryError::NotYours(_)), "{refused}");
+        assert!(
+            refused.to_string().contains(
+                "opencode on laptop has no permission amux can compare with yours, auto, so \
+                 nothing could hold it to yours: only an agent that may do anything starts it \
+                 as a subagent"
+            ),
+            "{refused}"
+        );
+        // With no catalogue, only what Claude always offers.
+        assert_eq!(
+            started("claude", None, None, parent("codex", "full-access"), None)
+                .unwrap()
+                .as_deref(),
+            Some("acceptEdits")
+        );
+        assert_eq!(
+            started("antigravity", None, None, parent("claude", "default"), None)
+                .unwrap()
+                .as_deref(),
+            Some("default")
+        );
+        // Nothing that narrow is refused, naming what is offered.
+        let refused = started(
+            "claude",
+            None,
+            None,
+            parent("codex", "read-only"),
+            Some(&offering(&["acceptEdits", "bypassPermissions"])),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            refused.contains(
+                "claude on laptop offers no permission that does no more than yours, read-only; \
+                 it offers acceptEdits or bypassPermissions"
+            ),
+            "{refused}"
+        );
+    }
+
+    /// No subagent starts planning: it starts on the mode that does not
+    /// plan wherever its provider plans, its permission held to the one a
+    /// planning parent goes back to, which is the one its host states.
+    #[test]
+    fn no_subagent_starts_planning() {
+        let mode = |child: &str, catalogue: &Catalogue, mine: Parent<'_>| {
+            let mut settings = AgentSettings::default();
+            let fitted = fit(child, &mut settings, mine, Some(catalogue), "laptop").unwrap();
+            assert_eq!(fitted.settings.mode, settings.mode);
+            (settings.permission, settings.mode)
+        };
+        let some = |permission: &str, mode: &str| (Some(permission.into()), Some(mode.into()));
+        let planning = parent("claude", "acceptEdits");
+        assert_eq!(
+            mode("claude", &claude_catalogue(), planning),
+            some("acceptEdits", "default")
+        );
+        assert_eq!(
+            mode("antigravity", &antigravity_catalogue(), planning),
+            some("accept-edits", "default")
+        );
+        assert_eq!(
+            mode("codex", &codex_catalogue(), planning),
+            (Some("read-only".into()), None)
+        );
+        assert_eq!(
+            mode(
+                "opencode",
+                &Catalogue::default(),
+                parent("claude", "bypassPermissions")
+            ),
+            (None, Some("build".into()))
+        );
+    }
+
+    /// A narrower permission may be asked for; a wider one is refused,
+    /// naming the parent's and the widest the child may have; one the
+    /// provider does not offer, an old scale's word among them, is refused
+    /// naming what it offers.
+    #[test]
+    fn a_wider_permission_is_refused_naming_yours_and_the_widest_you_can_give() {
+        let claude = claude_catalogue();
+        let codex = codex_catalogue();
+        assert_eq!(
+            started(
+                "claude",
+                Some("sonnet"),
+                Some("default"),
+                parent("claude", "auto"),
+                Some(&claude)
+            )
+            .unwrap()
+            .as_deref(),
+            Some("default")
+        );
+        assert_eq!(
+            started(
+                "codex",
+                None,
+                Some("default"),
+                parent("claude", "auto"),
+                Some(&codex)
+            )
+            .unwrap()
+            .as_deref(),
+            Some("default")
+        );
+        let wider = started(
+            "claude",
+            Some("sonnet"),
+            Some("bypassPermissions"),
+            parent("claude", "acceptEdits"),
+            Some(&claude),
+        )
+        .unwrap_err();
+        assert!(matches!(wider, RegistryError::NotYours(_)), "{wider}");
+        let wider = wider.to_string();
+        assert!(
+            wider.contains(
+                "permission bypassPermissions is wider than yours, acceptEdits: a subagent gets \
+                 at most your own; the widest claude permission you can give is acceptEdits"
+            ),
+            "{wider}"
+        );
+        let across = started(
+            "codex",
+            None,
+            Some("default"),
+            parent("claude", "acceptEdits"),
+            Some(&codex),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            across.contains(
+                "permission default is wider than yours, acceptEdits: a subagent gets at most \
+                 your own; the widest codex permission you can give is read-only"
+            ),
+            "{across}"
+        );
+        // Plan is a mode, never a permission to ask for.
+        for word in ["plan", "read-only", "ask", "full"] {
+            let unknown = started(
+                "claude",
+                Some("sonnet"),
+                Some(word),
+                parent("claude", "auto"),
+                Some(&claude),
+            )
+            .unwrap_err();
+            assert!(matches!(unknown, RegistryError::Delegation(_)), "{unknown}");
+            assert!(
+                unknown.to_string().contains(&format!(
+                    "claude on laptop offers no permission {word:?}; it offers default, \
+                     acceptEdits, auto or bypassPermissions"
+                )),
+                "{unknown}"
+            );
+        }
+        // On a model that does not take auto, auto is not offered.
+        assert!(
+            started(
+                "claude",
+                Some("haiku"),
+                Some("auto"),
+                parent("claude", "auto"),
+                Some(&claude)
+            )
+            .is_err()
+        );
+    }
+
+    /// A parent whose own permission has no place, or was not stated,
+    /// starts a child of its own provider on exactly its own permission,
+    /// and no child of another provider, the refusal saying which it can
+    /// start instead.
+    #[test]
+    fn a_parent_amux_cannot_compare_starts_only_its_own_provider_on_its_own() {
+        let claude = claude_catalogue();
+        let unstated = Parent {
+            provider: "claude",
+            permission: None,
+        };
+        let grok = Parent {
+            provider: "grok",
+            permission: None,
+        };
+        let mine = parent("my-agent", "anything");
+        // Of its own provider: exactly its own, or its provider's own
+        // default where it states none.
+        assert_eq!(
+            started("my-agent", None, None, mine, Some(&offering(&["anything"]))).unwrap(),
+            Some("anything".into())
+        );
+        assert_eq!(
+            started(
+                "my-agent",
+                None,
+                Some("anything"),
+                mine,
+                Some(&offering(&["anything", "else"]))
+            )
+            .unwrap(),
+            Some("anything".into())
+        );
+        assert_eq!(started("grok", None, None, grok, None).unwrap(), None);
+        assert_eq!(
+            started("claude", Some("sonnet"), None, unstated, Some(&claude)).unwrap(),
+            None
+        );
+        let other = started(
+            "my-agent",
+            None,
+            Some("else"),
+            mine,
+            Some(&offering(&["anything", "else"])),
+        )
+        .unwrap_err();
+        assert!(matches!(other, RegistryError::NotYours(_)), "{other}");
+        assert!(
+            other.to_string().contains(
+                "your own permission, anything, is not one amux can compare, so a my-agent \
+                 subagent gets exactly your own; else is refused: leave permission out"
+            ),
+            "{other}"
+        );
+        let missing = started(
+            "claude",
+            Some("sonnet"),
+            None,
+            parent("claude", "dontAsk"),
+            Some(&claude),
+        )
+        .unwrap_err();
+        assert!(
+            missing.to_string().contains(
+                "your own permission, dontAsk, is not one amux can compare, so a claude \
+                 subagent gets exactly your own, and claude on laptop does not offer dontAsk"
+            ),
+            "{missing}"
+        );
+        // Of another provider: refused, naming the one it can start.
+        for (unknown, words) in [
+            (
+                mine,
+                "your own permission, anything, is not one amux can compare with a codex \
+                 permission, so nothing could hold a codex subagent to yours: start a my-agent \
+                 subagent instead, which gets your own permission",
+            ),
+            (
+                grok,
+                "amux knows no permission of yours, as Grok runs you, to compare with a codex \
+                 permission, so nothing could hold a codex subagent to yours: start a grok \
+                 subagent instead, which gets your own permission",
+            ),
+            (
+                unstated,
+                "amux knows no permission of yours, as Claude runs you, to compare with a \
+                 codex permission",
+            ),
+        ] {
+            for asked in [None, Some("read-only")] {
+                let refused = started("codex", None, asked, unknown, None).unwrap_err();
+                assert!(matches!(refused, RegistryError::NotYours(_)), "{refused}");
+                assert!(refused.to_string().contains(words), "{refused}");
+            }
+        }
+    }
+
+    /// A provider none of whose permissions has a place (OpenCode, Grok,
+    /// an ACP agent a person added) is started only by a parent that may do
+    /// anything, on its own default.
+    #[test]
+    fn a_provider_amux_cannot_compare_is_started_only_by_an_unrestricted_parent() {
+        for child in ["grok", "my-agent", "opencode"] {
+            for mine in ["default", "acceptEdits", "auto"] {
+                let refused = started(child, None, None, parent("claude", mine), None).unwrap_err();
+                assert!(matches!(refused, RegistryError::NotYours(_)), "{mine}");
+                assert!(
+                    refused.to_string().contains(&format!(
+                        "{child} on laptop has no permission amux can compare with yours, {mine}"
+                    )),
+                    "{refused}"
+                );
+            }
+            assert_eq!(
+                started(
+                    child,
+                    None,
+                    None,
+                    parent("claude", "bypassPermissions"),
+                    None
+                )
+                .unwrap(),
+                None
+            );
+            assert!(
+                started(
+                    child,
+                    None,
+                    None,
+                    Parent {
+                        provider: "claude",
+                        permission: None
+                    },
+                    None
+                )
+                .is_err()
+            );
+            assert!(
+                started(
+                    child,
+                    None,
+                    Some("plan"),
+                    parent("claude", "bypassPermissions"),
+                    None
+                )
+                .is_err(),
+                "it offers no permission to choose"
+            );
+        }
+    }
+
+    /// The model and effort are checked against the catalogue, and the
+    /// settings answered are what the subagent starts on.
     #[test]
     fn a_subagent_is_fitted_to_what_its_host_offers() {
         let catalogue = codex_catalogue();
-        let mut config = mind(Some("gpt-6-luna"), Some("high"));
-        let fitted = fit(
-            "codex",
-            &mut config,
-            Level::ReadOnly,
-            Some(&catalogue),
-            "laptop",
-        )
-        .unwrap();
+        let mine = parent("codex", "auto");
+        let mut config = AgentSettings {
+            permission: Some("read-only".into()),
+            ..mind(Some("gpt-6-luna"), Some("high"))
+        };
+        let fitted = fit("codex", &mut config, mine, Some(&catalogue), "laptop").unwrap();
         assert_eq!(config.permission.as_deref(), Some("read-only"));
         assert_eq!(
             fitted.settings,
@@ -641,7 +1396,6 @@ mod tests {
                 model: Some("gpt-6-luna".into()),
                 effort: Some("high".into()),
                 permission: Some("read-only".into()),
-                permission_level: Level::ReadOnly as i32,
                 mode: None,
             }
         );
@@ -649,31 +1403,19 @@ mod tests {
         // Left out, the model and effort are the host's new-agent ones,
         // named in the start rather than left to the provider.
         let mut config = AgentSettings::default();
-        let fitted = fit(
-            "codex",
-            &mut config,
-            Level::Auto,
-            Some(&catalogue),
-            "laptop",
-        )
-        .unwrap();
+        let fitted = fit("codex", &mut config, mine, Some(&catalogue), "laptop").unwrap();
         assert_eq!(
             (config.model.as_deref(), config.effort.as_deref()),
             (Some("gpt-6-sol"), Some("medium"))
         );
         assert_eq!(fitted.settings.model.as_deref(), Some("gpt-6-sol"));
+        assert_eq!(fitted.settings.permission.as_deref(), Some("auto"));
 
         let mut unknown = mind(Some("gpt-9"), None);
-        let refused = fit(
-            "codex",
-            &mut unknown,
-            Level::Ask,
-            Some(&catalogue),
-            "laptop",
-        )
-        .err()
-        .unwrap()
-        .to_string();
+        let refused = fit("codex", &mut unknown, mine, Some(&catalogue), "laptop")
+            .err()
+            .unwrap()
+            .to_string();
         assert!(
             refused.contains("offers no model \"gpt-9\"; it offers gpt-6-luna or gpt-6-sol"),
             "{refused}"
@@ -681,7 +1423,7 @@ mod tests {
 
         // The default model takes only medium.
         let mut effort = mind(None, Some("high"));
-        let refused = fit("codex", &mut effort, Level::Ask, Some(&catalogue), "laptop")
+        let refused = fit("codex", &mut effort, mine, Some(&catalogue), "laptop")
             .err()
             .unwrap()
             .to_string();
@@ -690,82 +1432,24 @@ mod tests {
             "{refused}"
         );
 
-        // Unchosen, the host's defaults are what the answer reports.
-        let mut plain = AgentSettings::default();
-        let fitted = fit("codex", &mut plain, Level::Auto, Some(&catalogue), "laptop").unwrap();
-        assert_eq!(fitted.settings.model.as_deref(), Some("gpt-6-sol"));
-        assert_eq!(fitted.settings.permission.as_deref(), Some("auto"));
-
         // Without a catalogue a model cannot be checked, and is refused.
         let mut blind = mind(Some("gpt-6-luna"), None);
-        assert!(fit("codex", &mut blind, Level::Ask, None, "laptop").is_err());
+        assert!(fit("codex", &mut blind, mine, None, "laptop").is_err());
     }
 
-    /// An agent with nothing as narrow as the level is refused; one whose
-    /// permissions have no level is refused below full.
+    /// Every permission amux knows a provider has has a place in the
+    /// ordering, so none is left to the unrestricted parent alone by
+    /// oversight.
     #[test]
-    fn a_level_nothing_offered_fits_is_refused_and_no_levels_only_under_full() {
-        let mut config = AgentSettings::default();
-        let fitted = fit("opencode", &mut config, Level::Auto, None, "laptop").unwrap();
-        assert_eq!(
-            config.permission.as_deref(),
-            Some("plan"),
-            "auto fits only plan"
-        );
-        assert_eq!(fitted.settings.permission_level(), Level::ReadOnly);
-
-        let claude_catalogue = Catalogue {
-            permissions: vec![wire::OfferedPermission {
-                value: "bypassPermissions".into(),
-                settable: true,
-                level: Level::Full as i32,
-                ..Default::default()
-            }],
-            ..Default::default()
-        };
-        let mut claude = AgentSettings::default();
-        let refused = fit(
-            "claude",
-            &mut claude,
-            Level::Ask,
-            Some(&claude_catalogue),
-            "laptop",
-        )
-        .err()
-        .unwrap()
-        .to_string();
-        assert!(
-            refused.contains("no permission at or below ask; it offers full"),
-            "{refused}"
-        );
-
-        // An agent a person added has no levels: nothing could hold it to
-        // any level below full, so only a parent at full starts it, on its
-        // own default.
-        for level in [Level::ReadOnly, Level::Ask, Level::Auto] {
-            let refused = fit(
-                "my-agent",
-                &mut AgentSettings::default(),
-                level,
-                None,
-                "laptop",
-            )
-            .err()
-            .unwrap();
-            assert!(matches!(refused, RegistryError::NotYours(_)), "{level:?}");
-            assert!(
-                refused
-                    .to_string()
-                    .contains("my-agent on laptop has no permission levels"),
-                "{refused}"
-            );
+    fn every_known_permission_has_a_place() {
+        for provider in ["claude", "codex", "antigravity", "opencode"] {
+            for known in wire::permissions::known_of(provider) {
+                assert!(
+                    reach(provider, known.value).is_some(),
+                    "{provider} {}",
+                    known.value
+                );
+            }
         }
-        let mut full = AgentSettings::default();
-        let fitted = fit("my-agent", &mut full, Level::Full, None, "laptop").unwrap();
-        assert_eq!((full.permission, full.mode), (None, None));
-        assert_eq!(fitted.settings.permission_level(), Level::Unspecified);
-        // Grok, a built-in whose modes are not permissions, likewise.
-        let mut grok = AgentSettings::default();
-        assert!(fit("grok", &mut grok, Level::ReadOnly, None, "laptop").is_err());
     }
 }

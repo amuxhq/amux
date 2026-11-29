@@ -3,7 +3,7 @@ snapshot STARTING queue=[] working_on=- at=1000 conversation=? model_name=? sign
 ## 1 fact {"channel":"stream","json":{"type":"ready"}}
 snapshot IDLE queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 2 fact {"channel":"stream","json":{"model":"opus","type":"model"}}
-snapshot settings model=opus effort=? permission=? level=? mode=?
+snapshot settings model=opus effort=? permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 3 input {"id":"p1","prompt":{"text":"say hello"}}
 effect reply p1 accepted

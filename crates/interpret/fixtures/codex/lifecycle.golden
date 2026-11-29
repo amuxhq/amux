@@ -5,7 +5,7 @@ snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_na
 effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}"
 effect write "{\"id\":\"amux-skills\",\"method\":\"skills/list\",\"params\":{}}"
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=gpt-5.6-luna effort=? permission=default level=ask mode=?
+snapshot settings model=gpt-5.6-luna effort=? permission=default mode=?
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 2 git {"base_branch":"main","branch":"fix-tests","on_branch":{"added":30,"files":2,"removed":4},"uncommitted":{"added":0,"files":0,"removed":0}}
 snapshot git(branch=fix-tests base=main uncommitted=0f+0-0 on_branch=2f+30-4)

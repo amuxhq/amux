@@ -40,9 +40,11 @@ amux new opencode --prompt "Find where we parse the config and explain it"
 `--model` and `--effort` pick from what the agent offers. Antigravity also
 takes a model the way `agy models` prints it, such as `gemini-3.8-flash-low`,
 which is the model and its effort together. A model the agent doesn't offer
-on that device is refused, with the ones it does. `--permission`
-picks one of the agent's own modes, such as `plan`. Leave them out and the
-agent starts with its own settings. A model or effort you change in its chat
+on that device is refused, with the ones it does. `--permission` picks
+one of the agent's permissions, such as Antigravity's `accept-edits`, and
+`--mode` one of its modes: `--mode plan` starts it planning. Planning is
+never a permission, so `--permission plan` is refused. Leave them out and
+the agent starts with its own settings. A model or effort you change in its chat
 becomes what that agent starts with next time on that device, kept under its
 id (`amux config unset new_agent.opencode.model` forgets it); a mode never
 sticks. These agents have no interface of their
@@ -82,10 +84,14 @@ in amux's log and is printed by `amux config edit`.
 
 ## What's different about these agents
 
-An agent's modes, such as OpenCode's build and plan, stand where Claude's
-permissions do. Shift+Tab steps through them, and in the terminal `ctrl+s`
-then `p` opens the list. An agent without modes, such as Grok, has nothing
-to step. When an agent asks before running a command or editing a file, you
+An agent's modes, such as OpenCode's build and plan, are what it has in
+place of Claude's permissions. Shift+Tab steps through them, and in the
+terminal `ctrl+s` then `p` lists them under Mode; an agent that has
+permissions too, such as Antigravity, lists those above them under
+Permission. Antigravity plans as Claude does: Shift+Tab steps
+through its permissions and plan, and when it stops planning it goes back
+to the permission it planned under. An agent without modes, such as Grok,
+has nothing to step. When an agent asks before running a command or editing a file, you
 get exactly the choices it offers.
 
 A message you send while an agent works waits its turn, and you can withdraw

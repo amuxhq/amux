@@ -397,30 +397,48 @@ impl Setup {
         }
     }
 
-    /// The agent says how much it may do only through its modes (an ACP
-    /// agent's `default`, `plan` and the like) and offers no permissions:
-    /// what asks for its permission picks its mode instead.
-    pub fn modes_stand_for_permissions(&self) -> bool {
-        crate::chat::modes_stand_for_permissions(&self.view())
+    /// The picker for the new agent's permission and mode ([`controls_picker`]).
+    pub fn controls_picker(&self) -> Option<Picker> {
+        controls_picker(&self.view())
+    }
+
+    /// What that picker holds, as its key's hint names it.
+    pub fn controls_words(&self) -> Option<&'static str> {
+        controls_words(&self.view())
     }
 
     /// What Shift+Tab steps, as its hint names it; None where the agent
     /// has nothing to step, as Grok, with no modes and no permissions.
     pub fn cycles(&self) -> Option<&'static str> {
-        match crate::chat::next_control(&self.view())? {
-            SettingChange::Mode(_) => Some("mode"),
+        match self.next_step()? {
+            SettingChange::Mode(_) if self.plan_after().is_none() => Some("mode"),
             _ => Some("permission"),
         }
     }
 
-    /// Shift+Tab, as in a chat: the next mode when the agent offers modes,
+    /// Where the provider holds plan and its permission in one setting, so
+    /// Shift+Tab steps both in one cycle: the permission plan follows in
+    /// the provider's own cycle.
+    fn plan_after(&self) -> Option<&'static str> {
+        wire::permissions::planning(&self.agent)
+            .filter(|planning| planning.shares_permission)
+            .map(|planning| planning.after)
+    }
+
+    /// What Shift+Tab steps to, as in a chat: one cycle through the
+    /// permissions that still ask and plan, where the provider holds both
+    /// in one setting; else the next mode when the agent offers modes,
     /// otherwise the next permission that still asks before acting.
+    fn next_step(&self) -> Option<SettingChange> {
+        ui_view::cycle_step(&self.view(), self.plan_after())
+    }
+
+    /// Shift+Tab, as in a chat. Stepping off plan onto a permission starts
+    /// the agent not planning, as it leaves plan in a chat.
     pub fn next_control(&mut self) {
-        match crate::chat::next_control(&self.view()) {
+        match self.next_step() {
             Some(SettingChange::Mode(mode)) => self.apply(NewAgentPick::Mode(Some(mode))),
-            Some(SettingChange::Permission(permission)) => {
-                self.apply(NewAgentPick::Permission(Some(permission)))
-            }
+            Some(SettingChange::Permission(permission)) => self.pick(Item::Permission, &permission),
             _ => {}
         }
     }
@@ -449,7 +467,17 @@ impl Setup {
                     self.apply(NewAgentPick::Effort(Some(effort)));
                 }
             }
-            Item::Permission => self.apply(NewAgentPick::Permission(some(value))),
+            // Where the provider holds plan and its permission in one
+            // setting, choosing a permission starts the agent not planning,
+            // as choosing one leaves plan in a chat.
+            Item::Permission => {
+                if self.plan_after().is_some()
+                    && self.mode.as_deref() == Some(wire::permissions::PLAN)
+                {
+                    self.apply(NewAgentPick::Mode(None));
+                }
+                self.apply(NewAgentPick::Permission(some(value)))
+            }
             Item::Mode => self.apply(NewAgentPick::Mode(some(value))),
             Item::Folder => {
                 if !value.trim().is_empty() {
@@ -715,6 +743,44 @@ pub(crate) fn mode_choices(view: &SettingsView) -> Vec<Choice> {
         .collect()
 }
 
+/// The one picker for an agent's permission and mode, a section for each
+/// the agent can set from here: both for Claude, Codex and Antigravity,
+/// the mode alone for OpenCode and Grok, whose modes are no permissions.
+/// A lone section is the picker's title; two are headed each. None where
+/// neither can be picked.
+pub(crate) fn controls_picker(view: &SettingsView) -> Option<Picker> {
+    let mut sections = Vec::new();
+    if view.changeable.permission == Changeable::Pick {
+        sections.push((Item::Permission, "Permission", permission_choices(view)));
+    }
+    if view.changeable.mode == Changeable::Pick {
+        sections.push((Item::Mode, "Mode", mode_choices(view)));
+    }
+    match sections.len() {
+        0 => None,
+        1 => sections
+            .pop()
+            .map(|(item, title, choices)| Picker::new(item, title, choices, false)),
+        _ => Some(Picker::sections("Permission and mode", sections)),
+    }
+}
+
+/// What [`controls_picker`] holds for `view`, as the key opening it is
+/// hinted: "permission" wherever it has a permission section, "mode" where
+/// it has only modes. The hint stays one word so the New Agent key line
+/// keeps every key at 80 columns; the picker's title names both sections,
+/// and Shift+Tab's hint already names the mode.
+pub(crate) fn controls_words(view: &SettingsView) -> Option<&'static str> {
+    match (
+        view.changeable.permission == Changeable::Pick,
+        view.changeable.mode == Changeable::Pick,
+    ) {
+        (true, _) => Some("permission"),
+        (false, true) => Some("mode"),
+        (false, false) => None,
+    }
+}
+
 /// What a key on a flyover did.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pick {
@@ -748,6 +814,11 @@ pub struct Picker {
     /// Why the choice last reached for cannot be picked, said under the
     /// list until the next key.
     refused: Option<String>,
+    /// Where the list holds more than one setting: where each one's
+    /// choices start, its heading, and the setting they set.
+    sections: Vec<(usize, String, Item)>,
+    /// The setting the choice last picked sets.
+    picked: Item,
 }
 
 /// Lists this long filter as you type.
@@ -769,7 +840,42 @@ impl Picker {
             field: Editor::default(),
             shape: if typed { Shape::Typed } else { Shape::List },
             refused: None,
+            sections: Vec::new(),
+            picked: item,
         }
+    }
+
+    /// One list of several settings' choices, each setting's under its
+    /// heading, numbered through; a pick sets the setting its choice is
+    /// under. It never filters, so every choice keeps its number.
+    pub fn sections(title: &str, sections: Vec<(Item, &str, Vec<Choice>)>) -> Picker {
+        let item = sections
+            .first()
+            .map_or(Item::Permission, |(item, ..)| *item);
+        let mut choices = Vec::new();
+        let mut starts = Vec::new();
+        for (item, heading, listed) in sections {
+            starts.push((choices.len(), heading.to_owned(), item));
+            choices.extend(listed);
+        }
+        Picker {
+            sections: starts,
+            ..Picker::new(item, title, choices, false)
+        }
+    }
+
+    /// The setting the last pick sets: the one its choice is under.
+    pub fn picked_item(&self) -> Item {
+        self.picked
+    }
+
+    /// The setting the `at`th choice sets.
+    fn item_at(&self, at: usize) -> Item {
+        self.sections
+            .iter()
+            .rev()
+            .find(|(from, ..)| *from <= at)
+            .map_or(self.item, |(_, _, item)| *item)
     }
 
     /// A single text field, holding `text` to begin with.
@@ -784,6 +890,8 @@ impl Picker {
             field,
             shape: Shape::Text,
             refused: None,
+            sections: Vec::new(),
+            picked: item,
         }
     }
 
@@ -792,7 +900,9 @@ impl Picker {
     /// by one, a host comes and goes, its folders or catalogue arrive. The
     /// pointer stays on the choice it was on, and what is typed stays.
     pub fn refresh(&mut self, choices: Vec<Choice>) {
-        if self.shape == Shape::Text || choices == self.choices {
+        // A list of several settings opens only once the agent's catalogue
+        // is held, and one setting's choices would not replace it.
+        if self.shape == Shape::Text || !self.sections.is_empty() || choices == self.choices {
             return;
         }
         let shown = self.shown();
@@ -807,7 +917,8 @@ impl Picker {
     }
 
     fn filtering(&self) -> bool {
-        self.shape != Shape::List || self.choices.len() >= FILTERS_FROM
+        self.shape != Shape::List
+            || (self.sections.is_empty() && self.choices.len() >= FILTERS_FROM)
     }
 
     /// Why the host would refuse the name typed in a name field; an empty
@@ -864,9 +975,10 @@ impl Picker {
         }
     }
 
-    /// `choice` picked, or when it cannot be (a host that is away), why.
-    fn reach(&mut self, choice: Option<&Choice>) -> Pick {
-        match choice {
+    /// The `at`th choice shown picked, or when it cannot be (a host that
+    /// is away), why.
+    fn reach(&mut self, shown: &[Choice], at: usize) -> Pick {
+        match shown.get(at) {
             Some(choice) if choice.disabled => {
                 self.refused = Some(format!(
                     "{} is {}, so it cannot start an agent now",
@@ -874,7 +986,12 @@ impl Picker {
                 ));
                 Pick::None
             }
-            Some(choice) => Pick::Value(choice.value.clone()),
+            Some(choice) => {
+                // A sectioned list never filters: what is shown is every
+                // choice, in order.
+                self.picked = self.item_at(at);
+                Pick::Value(choice.value.clone())
+            }
             None => Pick::None,
         }
     }
@@ -910,7 +1027,7 @@ impl Picker {
                 self.selected = Self::step(&shown, selected, 1)
             }
             KeyCode::Char(c @ '1'..='9') if !self.filtering() => {
-                return self.reach(shown.get(c as usize - '1' as usize));
+                return self.reach(&shown, c as usize - '1' as usize);
             }
             // The best match fills the field, to go on typing.
             KeyCode::Tab if self.shape == Shape::Typed => {
@@ -920,7 +1037,7 @@ impl Picker {
                     self.selected = 0;
                 }
             }
-            KeyCode::Enter => return self.reach(shown.get(selected)),
+            KeyCode::Enter => return self.reach(&shown, selected),
             _ if self.filtering() && !ctrl => {
                 self.field.key(key);
                 self.selected = 0;
@@ -991,6 +1108,17 @@ impl Picker {
         let selected = self.selected.min(shown.len().saturating_sub(1));
         let from = selected.saturating_sub(SHOWN - 1);
         for (at, choice) in shown.iter().enumerate().skip(from).take(SHOWN) {
+            if let Some((_, heading, _)) = self.sections.iter().find(|(start, ..)| *start == at) {
+                let mut line = Line::from(Span::raw("  "));
+                push(
+                    &mut line,
+                    heading.clone(),
+                    theme.muted().add_modifier(ratatui::style::Modifier::BOLD),
+                    wide,
+                );
+                lines.push(line);
+                rows.push(None);
+            }
             let lit = at == selected && !choice.disabled;
             let mut row = Line::from(Span::styled(
                 if lit { "› " } else { "  " },
@@ -1046,7 +1174,7 @@ impl Picker {
     pub fn click(&mut self, at: usize) -> Pick {
         self.refused = None;
         let shown = self.shown();
-        self.reach(shown.get(at))
+        self.reach(&shown, at)
     }
 
     /// The flyover in its hairline border, its title on the top edge, at

@@ -159,6 +159,7 @@ fn capabilities(
 ) -> AgentCapabilities {
     AgentCapabilities {
         forks: reopens.is_some_and(|reopens| reopens.fork),
+        permission_ends_plan: shared_planning(agent).is_some(),
         ..AgentCapabilities::acp(
             !session || reopens.is_some_and(|reopens| reopens.resume || reopens.load),
             takes.is_some_and(|takes| takes.images),
@@ -237,7 +238,7 @@ pub enum ModelListing {
     Initialize,
     /// The agent's program, run with `args` in place of its ACP ones,
     /// prints its models as `printed` says, and its modes are the ones amux
-    /// knows it has ([`wire::levels::acp_modes`]). Antigravity and OpenCode
+    /// knows it has ([`wire::permissions::acp_modes`]). Antigravity and OpenCode
     /// list models only in a session's answer, and asking that way leaves
     /// something behind each time: OpenCode keeps every session it opens,
     /// prompted or not, as a "New session" in its history; Antigravity lists
@@ -597,8 +598,10 @@ fn offered_models(choices: &[Choice]) -> Vec<OfferedModel> {
 /// The models, permissions and modes a session of `agent` with these
 /// choices offers: what its conversation publishes. `normal` is the mode the
 /// agent's sessions start in, its own default. Of its modes, those amux
-/// knows are permissions ([`wire::levels::acp_modes`]) are listed as
-/// permissions, at their levels; every other is a mode.
+/// knows are permissions ([`wire::permissions::acp_modes`]) are listed as
+/// permissions; every other is a mode. An agent that holds plan in the same
+/// mode as its permission (Antigravity) lists a mode that does not plan
+/// beside plan, which goes back to the permission it planned under.
 fn session_catalogue(agent: &str, choices: &[Choice], normal: Option<&str>) -> Catalogue {
     let values = choices
         .iter()
@@ -613,42 +616,50 @@ fn session_catalogue(agent: &str, choices: &[Choice], normal: Option<&str>) -> C
             .into_iter()
             .map(|value| {
                 offered_permission(
-                    agent,
                     &value.value,
                     &value.name,
                     normal == Some(value.value.as_str()),
                 )
             })
             .collect(),
-        modes: modes
+        modes: shared_planning(agent)
+            .filter(|planning| modes.iter().any(|value| value.value == planning.plan))
+            .map(|planning| OfferedMode {
+                value: planning.normal.to_owned(),
+                display_name: wire::permissions::NORMAL_NAME.to_owned(),
+                normal: normal != Some(planning.plan),
+                settable: true,
+            })
             .into_iter()
-            .map(|value| OfferedMode {
+            .chain(modes.into_iter().map(|value| OfferedMode {
                 value: value.value.clone(),
                 display_name: value.name.clone(),
                 normal: normal == Some(value.value.as_str()),
                 settable: true,
-            })
+            }))
             .collect(),
         ..Default::default()
     }
 }
 
+/// How `agent` plans, where it holds plan in the one ACP mode that also
+/// holds its permission (Antigravity): planning puts the permission aside,
+/// and the mode that does not plan goes back to it.
+pub(crate) fn shared_planning(agent: &str) -> Option<wire::permissions::Planning> {
+    wire::permissions::planning(agent).filter(|planning| planning.shares_permission)
+}
+
 /// Whether `mode`, one of `agent`'s modes, is a permission: one amux knows
-/// the level of.
+/// it to be.
 fn is_permission(agent: &str, mode: &str) -> bool {
-    wire::levels::acp_mode(agent, mode) != wire::PermissionLevel::Unspecified
+    wire::permissions::is_acp_permission(agent, mode)
 }
 
 /// One of `agent`'s modes that is a permission, as its catalogue lists it.
 /// It is set through the same ACP call as any mode. None is said to act
 /// without asking: what even the widest does is the person's own agent
 /// config's to say.
-fn offered_permission(
-    agent: &str,
-    value: &str,
-    display_name: &str,
-    normal: bool,
-) -> wire::OfferedPermission {
+fn offered_permission(value: &str, display_name: &str, normal: bool) -> wire::OfferedPermission {
     wire::OfferedPermission {
         value: value.to_owned(),
         display_name: display_name.to_owned(),
@@ -656,7 +667,6 @@ fn offered_permission(
         never_asks: false,
         settable: true,
         models: Vec::new(),
-        level: wire::levels::acp_mode(agent, value) as i32,
     }
 }
 
@@ -730,6 +740,11 @@ pub struct State {
     /// took: once it does, the step says so, and its host keeps the pick.
     #[serde(default)]
     picking: std::collections::BTreeSet<Category>,
+    /// For an agent that holds plan in the mode that holds its permission,
+    /// the permission it goes back to once it stops planning: the last one
+    /// it was in, else the one it was created with.
+    #[serde(default)]
+    back: Option<String>,
     requests: BTreeMap<String, Request>,
     /// The prompt requests unanswered, oldest first.
     prompts: Vec<String>,
@@ -902,11 +917,24 @@ impl State {
             .and_then(|config| config.settings.clone())
             .unwrap_or_default();
         // A permission is one of the agent's modes, so either sets the
-        // mode; a permission chosen as well wins.
+        // mode; a permission chosen as well wins, unless the agent is to
+        // start planning, when the permission is kept to go back to.
+        let (mode, back) = match shared_planning(&spec.provider) {
+            Some(planning) if settings.mode.as_deref() == Some(planning.plan) => {
+                (settings.mode, settings.permission)
+            }
+            Some(planning) => (
+                settings
+                    .permission
+                    .or(settings.mode.filter(|mode| mode != planning.normal)),
+                None,
+            ),
+            None => (settings.permission.or(settings.mode), None),
+        };
         let wanted = [
             (Category::Model, settings.model),
             (Category::Effort, settings.effort),
-            (Category::Mode, settings.permission.or(settings.mode)),
+            (Category::Mode, mode),
         ]
         .into_iter()
         .filter_map(|(category, value)| Some((category, value?)))
@@ -928,6 +956,7 @@ impl State {
             awaiting_sign_in: false,
             reopening: false,
             reopen_again: false,
+            back,
             requests: BTreeMap::new(),
             prompts: Vec::new(),
             sets: 0,
@@ -1002,14 +1031,30 @@ impl State {
 
     /// Says on the snapshot's envelope what every kind says the same way.
     /// The agent's mode is reported as its permission when its catalogue
-    /// lists it as one, else as its mode.
+    /// lists it as one, else as its mode. An agent that holds plan in the
+    /// same mode reports, while it plans, the permission it goes back to,
+    /// and otherwise that it does not plan.
     fn report(&mut self) {
         let model = self.current(Category::Model);
         let effort = self.current(Category::Effort);
         let mode = self.current(Category::Mode);
-        let (permission, mode) = match mode {
-            Some(mode) if is_permission(&self.agent, &mode) => (Some(mode), None),
-            mode => (None, mode),
+        let planning = shared_planning(&self.agent);
+        let (permission, mode) = match (mode, planning) {
+            (Some(mode), Some(planning)) if mode == planning.plan => {
+                (self.back.clone(), Some(mode))
+            }
+            (Some(mode), planning) if is_permission(&self.agent, &mode) => {
+                // The mode a session opens in, before amux restores the
+                // one wanted, is not one the agent planned under.
+                if planning.is_some() && !self.applying() {
+                    self.back = Some(mode.clone());
+                }
+                (
+                    Some(mode),
+                    planning.map(|planning| planning.normal.to_owned()),
+                )
+            }
+            (mode, _) => (None, mode),
         };
         let model_name = crate::shared::model_name(
             model.as_deref(),
@@ -1019,18 +1064,15 @@ impl State {
         );
         let sign_in = self.sign_in.clone();
         let conversation = self.session_id.clone();
-        self.shared.report(
-            &self.agent.clone(),
-            crate::shared::Report {
-                model: model.as_deref(),
-                effort: effort.as_deref(),
-                permission: permission.as_deref(),
-                mode: mode.as_deref(),
-                model_name,
-                sign_in,
-                conversation: conversation.as_deref(),
-            },
-        );
+        self.shared.report(crate::shared::Report {
+            model: model.as_deref(),
+            effort: effort.as_deref(),
+            permission: permission.as_deref(),
+            mode: mode.as_deref(),
+            model_name,
+            sign_in,
+            conversation: conversation.as_deref(),
+        });
     }
 
     fn body(&self) -> Vec<u8> {
@@ -1773,9 +1815,23 @@ impl State {
                     .or_else(|| self.starting.get(&Category::Effort).cloned());
                 self.setting(emit, &id, Category::Effort, value)
             }
-            // A permission is one of the agent's modes, set as any other.
-            acp_input::Of::Mode(wire::SetMode { value })
-            | acp_input::Of::Permission(wire::SetPermission { value }) => {
+            // A permission is one of the agent's modes, set as any other,
+            // so choosing one while planning leaves plan for it. Where plan
+            // shares that mode, the mode that does not plan is the
+            // permission planned under.
+            acp_input::Of::Mode(wire::SetMode { value }) => {
+                let value = match shared_planning(&self.agent) {
+                    Some(planning) if value == planning.normal => {
+                        if self.current(Category::Mode).as_deref() != Some(planning.plan) {
+                            return self.shared.accept(emit, &id, false);
+                        }
+                        self.back.clone().unwrap_or(value)
+                    }
+                    _ => value,
+                };
+                self.setting(emit, &id, Category::Mode, Some(value))
+            }
+            acp_input::Of::Permission(wire::SetPermission { value }) => {
                 self.setting(emit, &id, Category::Mode, Some(value))
             }
             acp_input::Of::Answer(answer) => self.answer(emit, &id, answer),

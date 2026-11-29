@@ -39,7 +39,13 @@ message AgentCaller {
   // answering host records it as the newest incarnation of the parent the
   // child has heard from, and the child's reports are for it.
   uint32 incarnation = 3;
-  // The caller's own permission level: what caps a subagent it starts.
-  // Unspecified when its permission has no level amux knows.
-  PermissionLevel permission_level = 4;
+  // Once its place on a permission scale shared by every provider.
+  reserved 4;
+  reserved "permission_level";
+  // The provider it runs, by its id (`claude`, `codex`, an ACP agent's).
+  string provider = 5;
+  // Its permission as its provider names it, as its row last reported it:
+  // what a subagent it starts is held to, and what one of the same
+  // provider gets when none is asked for. Absent while not known.
+  optional string permission = 6;
 }

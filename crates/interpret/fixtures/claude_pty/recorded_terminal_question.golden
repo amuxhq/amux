@@ -1,17 +1,17 @@
 ## 0 initial
-snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks model=command:/model effort=command:/effort permission=step mode=-
+snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=command:/model effort=command:/effort permission=step mode=-
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"agent","json":{"type":"launch"}}
-effect catalogue 9d924e4e models=[] commands=0 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue 9d924e4e
+effect catalogue 022fdc2e models=[] commands=0 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue 022fdc2e
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 3 recorded 1: fact Hook hook_event_name=SessionStart
 effect follow "<TRANSCRIPT_1>"
 item boundary:1 boundary final at=1793453307414 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-haiku-5-5 effort=? permission=? level=? mode=?
+snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=1793453307414 conversation=99e09864-ec9e-4c80-a93b-0ea56091e2eb model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 5 recorded 3: fact Hook hook_event_name=UserPromptSubmit
-snapshot settings model=claude-haiku-5-5 effort=? permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=? permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1793453309088 conversation=99e09864-ec9e-4c80-a93b-0ea56091e2eb model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 12 recorded 10: fact Transcript type=user uuid=783a3894-ebef-482c-92f4-3d2ae92787fc
 item 783a3894-ebef-482c-92f4-3d2ae92787fc prompt final at=1793453309285 text="Use AskUserQuestion to ask exactly one single-select question with header Color, question 'Which color do you prefer?', and options Red and Blue. Then repeat my answer."
@@ -23,7 +23,7 @@ snapshot NEEDS_YOU queue=[] working_on=- at=1793453310466 conversation=99e09864-
 notice ask ask:1 question "Which color do you prefer?" why="" more=0
 ## 45 recorded 43: fact Transcript type=assistant uuid=453bd2f8-4190-4543-8856-4b6558f6d246
 item 453bd2f8-4190-4543-8856-4b6558f6d246 thinking final at=1793453310299 text=""
-snapshot settings model=claude-haiku-5-5 effort=medium permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot NEEDS_YOU queue=[] working_on=- at=1793453310585 conversation=99e09864-ec9e-4c80-a93b-0ea56091e2eb model_name="Haiku 5.5" sign_in=? background=? asks=[ask:1->- question:2+other] context=35631/? tasks=? active=[] usage=? servers=[] running=toolu_01PGR6sKYR3e4MDPrZuNUHzM AskUserQuestion since=1793453310429
 notice ask ask:1 question "Which color do you prefer?" why="" more=0
 ## 46 recorded 44: fact Transcript type=assistant uuid=daece713-5141-4cf2-bd98-cc631f6c2500

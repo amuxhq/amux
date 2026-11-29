@@ -273,7 +273,6 @@ fn snapshots_copy_their_envelope_onto_the_row() {
         model: Some("haiku".into()),
         effort: Some("low".into()),
         permission: Some("plan".into()),
-        permission_level: wire::PermissionLevel::ReadOnly as i32,
         mode: None,
     };
     let mut said = snapshot(Phase::Working, Some("fixing the build"), 777);

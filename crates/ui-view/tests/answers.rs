@@ -458,7 +458,7 @@ fn settings_picks_reach_the_interpreter() {
     );
     assert_eq!(
         pick_all::<ClaudeSdk>(Kind::ClaudeSdk, "claude_sdk"),
-        BTreeSet::from(["effort", "model", "permission"]),
+        BTreeSet::from(["effort", "mode", "model", "permission"]),
         "headless Claude's picks"
     );
     assert_eq!(

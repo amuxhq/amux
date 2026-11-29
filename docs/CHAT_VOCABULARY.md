@@ -337,9 +337,13 @@ comparison from the overview: a review keeps the base branch it began with, pick
 uses unless the page names another.
 
 `settings(state)` is the settings view, read from the agent's catalogue: the offered models with their efforts,
-the permissions (how much the agent may do without asking), the modes (how it works: Codex's default and plan;
-Claude has none, its plan is a permission), the commands the agent offers, and for each setting how it changes
-(`changeable`). Every choice carries the name a person reads: the catalogue's, else for the running model the
+the permissions (how much the agent may do without asking), the modes (how it works: whether it plans first,
+Codex's, Claude's and Antigravity's plan beside a mode that does not plan, and an ACP agent's other modes), the
+commands the agent offers, and for each setting how it changes (`changeable`). A client with room shows plan as a
+toggle beside the permissions; one that steps settings with a single key takes `cycle_step` (`next_setting` for a
+running agent), which, where choosing a permission ends planning (`AgentCapabilities.permission_ends_plan`: Claude
+and Antigravity), runs one cycle through the permissions that still ask and then plan, stepping off plan onto a
+permission as Claude's own Shift+Tab does. Every choice carries the name a person reads: the catalogue's, else for the running model the
 interpreter's, else its value. A permission is settable only while a model it names runs. Codex settings that match
 no named permission are reported as `custom`. Terminal Claude offers no model or effort pick (`ByTyping`, naming its
 own `/model` and `/effort`, typed in the composer), and its permission changes only by its own cycle (`Cycle`).

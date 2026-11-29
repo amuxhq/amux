@@ -141,10 +141,11 @@ any, as `finished`, `stopped` or `provider_exited: exit code 1`), `parent`
 its provider gave the conversation, else absent. It is never a prompt: a
 prompt is the person's or the parent's words, and the fleet listing is read
 by every agent. `model`, `effort` and `permission` are what the agent runs
-with as its provider last reported them (the row's `status.settings`), the
-permission by its level (`read-only`, `ask`, `auto` or `full`) where its
-value has one and by the provider's own value otherwise. `branch` is the git
-branch its folder is on.
+with as its provider last reported them (the row's `status.settings`), each
+by the provider's own value (a Claude agent's permission is `acceptEdits` or
+`auto`, a Codex agent's `default` or `full-access`). An agent that is
+planning lists the permission it goes back to when it stops: plan is a mode,
+not a permission. `branch` is the git branch its folder is on.
 
 Provider subagents (Claude's Agent tool, Codex's child threads) are left out:
 neither provider lets anything but the parent's model reach one, so none can
@@ -155,8 +156,8 @@ be messaged. Both listing tools are marked with MCP's `readOnlyHint`.
 The hosts this profile trusts, one row each with `name`, `presence`
 (`online`, `away` or `offline`), `agents`, and `this_host: true` on the
 caller's host; and beside the hosts, `your_permission`, the caller's own
-level, which is what a subagent gets by default and the most it can be
-given. Discovery candidates are left out: a model starts subagents only on
+permission by its provider's value, which a subagent of the same provider
+gets by default and which caps what any subagent can be given. Discovery candidates are left out: a model starts subagents only on
 hosts a person has paired. Agents and hosts are separate tools so each
 answers one question.
 
@@ -164,12 +165,14 @@ Each entry in `agents` is one provider the host lists itself as offering
 (`claude`, `codex` and each ACP agent installed there), what a start there
 can name: its `id` and `name`, `forks` (whether it can start a subagent from
 a copy of a conversation, from the provider's `AgentCapabilities.forks`),
-`permissions` (the levels it offers, narrowest first), `signed_in: false`
+`permissions` (the permissions a subagent of it can start on, each with its
+`value`, as the provider names it, `does`, a few words on how it behaves, and
+`models` when only some models take it), `signed_in: false`
 when its host says it is signed out, and from the host's catalogue, read with
 `GetCatalogue` addressed to that host when it is this host or online,
 `models` (each with its `efforts` and `default_effort`), `default_model` and
 `default_effort`. A host that cannot be asked lists only what its entry
-says; the levels then come from what amux knows each provider always
+says; its permissions then are the ones amux knows the provider always
 offers.
 
 ### start_subagent
@@ -212,55 +215,100 @@ What a parent may choose is kept in three kinds, because they differ:
   host starts a new agent on (its catalogue's `new_agent`), named in the
   start as a person's client names them, since the provider's own default
   may be another.
-- **Authority.** `permission` is a level on one scale for every provider,
-  narrowest first: `read-only` < `ask` < `auto` < `full`. Left out, the
-  child gets its parent's level at the moment of the start; the parent may
-  ask for a narrower one, and a wider one is refused naming the parent's
-  (`permission full is wider than yours, auto: a subagent gets at most your
-  own; ask for auto or narrower`). The create carries the level as
-  `permission_level`: left out, it is unspecified and the child gets the
-  parent's level. The child's host takes the parent's level from the caller
+- **Authority.** `permission` is one of the child provider's own
+  permissions, by the value its catalogue lists (`list_hosts` lists them):
+  for Claude `default`, `acceptEdits`, `auto` or `bypassPermissions`, for
+  Codex `read-only`, `default`, `auto` or `full-access`, for Antigravity
+  `default`, `accept-edits` or `auto`; OpenCode has none amux can set. Plan
+  is none of them: it is a mode. The create carries it as
+  `settings.permission`. Left out, the child gets the
+  same as its parent at the moment of the start: for a child of the
+  parent's own provider, the parent's very permission, with nothing
+  translated, so a Claude parent in `auto` starts a Claude child in `auto`;
+  for another provider, the widest of that provider's permissions that does
+  no more than the parent's (below). A child is never wider than its parent:
+  a wider one is refused with `PERMISSION_DENIED`, in words naming the
+  parent's permission and the widest the child may have (`permission
+  bypassPermissions is wider than yours, acceptEdits: a subagent gets at most
+  your own; the widest claude permission you can give is acceptEdits`). A
+  value the provider does not offer is refused naming the ones it does. The
+  child's host takes the parent's provider and permission from the caller
   header, which the parent's own host fills from the parent's row, never
   from its own copy of that row, which may be missing or out of date on
-  another host. A parent whose own level is not known
-  (its permission has no level, or it has not reported its settings yet)
-  gets a `read-only` child, and may ask for nothing wider: any other default
-  could exceed it. The child's host maps it onto the widest
-  permission its provider offers at or below it, preferring the provider's
-  ordinary one at a tie; a provider with nothing that narrow is refused,
-  naming what it offers. The ceiling binds only the parent's request: the
-  person can change the child's permission afterwards. A top-level agent
-  still takes its default from the provider's own config. Provider
-  arguments and a permission or mode named in the provider's own terms are
-  refused from an agent: they bypass the scale.
+  another host, and compares them itself. A parent that is planning is held
+  by the permission it goes back to, which is the one its row reports. A
+  parent whose own permission cannot be compared (Grok, an ACP agent a
+  person added) or that states none starts only a child of its own
+  provider, on exactly its own permission (its provider's default where it
+  states none), and may name no other; a child of another provider is
+  refused with `PERMISSION_DENIED` in words saying to start one of its own
+  provider instead, since nothing could hold that child to it. A permission
+  the catalogue offers only on some models (Claude's `auto`) is offered to a
+  child only on one of them. A child of the parent's own provider that
+  names no permission and cannot have the parent's (its model does not take
+  it, or its host does not offer it) is refused with `FAILED_PRECONDITION`,
+  not started on a narrower one, which would leave it asking a person for
+  what its parent does unasked: the refusal names the models that take the
+  parent's permission where only some do, and the narrower ones the parent
+  may name instead (`your own permission, auto, cannot be given to a claude
+  subagent on haiku: claude on laptop offers auto only on sonnet; name one
+  of those models, or ask for a narrower permission by name: default or
+  acceptEdits`). A narrower one named is started on. The ceiling
+  binds only the parent's request: the person can change the child's
+  permission afterwards. A top-level agent still takes its default from the
+  provider's own config. Provider arguments and a mode are refused from an
+  agent, and no child starts planning: it starts on its provider's mode that
+  does not plan (Claude's and Antigravity's `default`, OpenCode's `build`),
+  since only a person makes an agent wait for a plan's approval.
 - **Isolation.** `new_workspace` starts the child in a new worktree of its
   folder's repository, on a branch named after the child, exactly as
   `CreateAgentRequest.new_workspace` does for a person
   ([new workspaces](PROTOCOL.md#new-workspaces)). It widens nothing.
 
-The levels map onto each provider's permissions so:
+To compare permissions across providers, the child's host orders them by
+how much each lets an agent do without a person, by what each does rather
+than what it is called. The order is the host's own, used for the ceiling
+and the cross-provider default; nobody asks in it, and nothing shows it.
+Narrowest first:
 
-| Level | Claude | Codex | Antigravity | OpenCode |
+| Does | Claude | Codex | Antigravity |
+| --- | --- | --- | --- |
+| Asks a person before each edit and command, or before anything but reading | `default` | `read-only` | `default` |
+| Edits in its workspace without asking; asks before commands | `acceptEdits` | | `accept-edits` |
+| Edits and runs commands in its workspace sandbox without asking; asks to go beyond it | | `default` | |
+| Works unattended: something other than a person approves or blocks what is risky | `auto` | `auto` | `auto` |
+| Does anything without asking | `bypassPermissions` | `full-access` | |
+
+Codex's `read-only` asks a person to do anything but read, as Claude's
+`default` asks before each edit and command, so they share a step. Codex's
+`default` runs commands inside its sandbox without asking, which Claude's
+`default` and `acceptEdits` ask before, so a Claude parent in either starts
+a Codex child in `read-only`, and a Codex parent in `default` starts a
+Claude child in `acceptEdits`. Plan has no step: whether an agent plans
+first is a mode beside its permission (Codex's collaboration mode, Claude's
+and Antigravity's plan, OpenCode's plan beside `build`), which stays out of
+a start. OpenCode's `build` and `plan` are its only modes and neither is a
+permission, and Grok's modes choose how hard it thinks, so OpenCode and
+Grok, like an ACP agent a person added, have no permissions to compare.
+Nothing could hold such an agent to its parent, so a subagent of it is
+started only by a parent at the widest step, which its own default cannot
+exceed, and starts on that default; from any other parent the start is
+refused in words saying why. With every permission offered and none named,
+a subagent starts on:
+
+| Parent's permission | Claude child | Codex child | Antigravity child | OpenCode child |
 | --- | --- | --- | --- | --- |
-| `read-only` | `plan` | `read-only` | `plan` | `plan` |
-| `ask` | `default` | `default` | `default` | |
-| `auto` | `acceptEdits`, `auto` | `auto` | `accept-edits`, `auto` | |
-| `full` | `bypassPermissions` | `full-access` | | `build` |
+| Claude `default`, Codex `read-only`, Antigravity `default` | `default` | `read-only` | `default` | refused |
+| Claude `acceptEdits`, Antigravity `accept-edits` | `acceptEdits` | `read-only` | `accept-edits` | refused |
+| Codex `default` | `acceptEdits` | `default` | `accept-edits` | refused |
+| `auto`, any provider's | `auto` | `auto` | `auto` | refused |
+| Claude `bypassPermissions`, Codex `full-access` | `bypassPermissions` | `full-access` | `auto` | its own default |
 
-Claude's `acceptEdits` sits at `auto` because the Codex permission it
-resembles, edits allowed in the workspace with commands still checked, is
-Codex's `auto`. OpenCode's `build` runs tools as the person's OpenCode config
-allows, which by default is everything, so it counts as `full`. Codex's
-plan and default modes are a separate axis from its permissions and stay out
-of a start. Grok's modes choose how hard it thinks, so Grok, like an ACP
-agent a person added, has no levels. Nothing could hold such an agent to a
-level, so a subagent of it is started only by a parent at `full`, which its
-own default cannot exceed, and starts on that default; from any other
-parent the start is refused in words saying why. The interpreters write each value's level into the
-catalogue (`OfferedPermission.level`; a built-in ACP agent's modes known to
-be permissions are listed among its permissions), and `wire::levels` holds
-the table the daemon maps with; a built-in ACP agent whose catalogue has not
-listed its modes yet maps onto the modes amux knows it has.
+A built-in ACP agent's modes known to be permissions are listed among its
+catalogue's permissions, and `wire::permissions` holds the permissions amux
+knows each provider has, with the words `list_hosts` says them in; a
+provider whose catalogue the host cannot read offers the ones it always
+has.
 
 `fork` starts the child from a copy of the parent's conversation, with `task`
 as its next prompt. The child's host refuses it for a parent on another host
@@ -296,7 +344,7 @@ parent's.
 
 The answer is a JSON object: `name`, `id`, `provider`, `cwd`, and the
 settings the child starts on as its host resolved them (`model`, `effort`,
-`permission` by level), `branch` for a new workspace, `forked: true` for a
+`permission`, each by the provider's own value), `branch` for a new workspace, `forked: true` for a
 fork, and `next`, which tells the parent that the child messages it when it
 finishes, its report arriving as a new message, and that it should not poll
 or wait. The answer comes once the child's process says hello, before its
@@ -377,8 +425,8 @@ The interpreters recognise two of amux's own tools by server and tool name
   (with the envelope id) or rejected (with the reason the tool returned).
 
 Every interpreter also writes the agent's settings on its snapshot's envelope
-(`Snapshot.status.settings`: model, effort, permission and the permission's
-level, mode), which the daemon copies onto the inventory row with the rest
+(`Snapshot.status.settings`: model, effort, permission and mode, by the
+provider's own values), which the daemon copies onto the inventory row with the rest
 of the status, for `list_agents`. The views
 draw a start or stop of a subagent, by either name, as what it did, and hide
 the listing calls.
@@ -581,8 +629,8 @@ incarnation.
 **Which life of its parent a child serves.** A parent can itself be resumed,
 and a child reports to the life of its parent that last spoke to it. Every
 call a parent makes on its own child (the create, a message, input, a
-resume) states the parent's incarnation and permission level in the caller
-header, which the parent's host reads from the parent's own row. The child's
+resume) states the parent's incarnation, provider and permission in the
+caller header, which the parent's host reads from the parent's own row. The child's
 host keeps the newest incarnation it has been told on the child's row
 (`parent_incarnation`), never lowers it, and takes it from no one else: a
 person's call or another agent's states nothing about the parent. Each

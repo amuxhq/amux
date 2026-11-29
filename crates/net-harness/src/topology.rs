@@ -224,13 +224,12 @@ pub struct AgentDecl {
     /// sharing a folder share its branch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
-    /// The permission it is created with, as its catalogue names it
-    /// ("plan" for Claude to start planning); none leaves the provider's
-    /// own default.
+    /// The permission it is created with, as its catalogue names it; none
+    /// leaves the provider's own default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<String>,
-    /// The collaboration mode a Codex agent starts in ("plan" to start it
-    /// planning); none leaves Codex's default.
+    /// The mode it starts in ("plan" to start it planning); none leaves
+    /// the provider's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
     /// The model it is created on, as a person picks one; none leaves the

@@ -11,8 +11,7 @@ use super::composer::QueueEntry;
 use super::layout::Anchor;
 use super::{
     ASK_ARMS_MS, ChatEffect, ChatView, Hint, Selection, StopAsk, commands, composer, has_draft,
-    keys, modes_stand_for_permissions, next_control, pane, refused_command_words, review,
-    review_counter, unchangeable_words, withdraw_effect,
+    keys, pane, refused_command_words, review, review_counter, unchangeable_words, withdraw_effect,
 };
 use crate::text;
 use crate::theme::Theme;
@@ -332,13 +331,11 @@ impl ChatView {
             }
             KeyCode::Enter if !key.modifiers.contains(KeyModifiers::SHIFT) => self.submit(state),
             KeyCode::Char('v') if ctrl => vec![ChatEffect::Paste],
-            KeyCode::BackTab if state.composer() == Composer::Send => {
-                next_control(&ui_view::settings(state))
-                    .and_then(|change| ui_view::setting_input(state.kind(), &change))
-                    .map(ChatEffect::Answer)
-                    .into_iter()
-                    .collect()
-            }
+            KeyCode::BackTab if state.composer() == Composer::Send => ui_view::next_setting(state)
+                .and_then(|change| ui_view::setting_input(state.kind(), &change))
+                .map(ChatEffect::Answer)
+                .into_iter()
+                .collect(),
             KeyCode::Up if self.editor.is_empty() && !self.queue_entries(state, "").is_empty() => {
                 self.tray = Some(self.queue_entries(state, "").len() - 1);
                 vec![]
@@ -573,9 +570,9 @@ impl ChatView {
         Some(effects)
     }
 
-    /// Ctrl+S and what follows it: a running chat's model, effort and
-    /// permission, where the agent lets a client change them. None when the key is
-    /// not this.
+    /// Ctrl+S and what follows it: a running chat's model, effort, and
+    /// permission and mode in one picker, where the agent lets a client
+    /// change them. None when the key is not this.
     fn setting_key(&mut self, state: &SessionState, key: KeyEvent) -> Option<Vec<ChatEffect>> {
         use crate::setup::{Item, Picker};
         // An open ask holds the composer's box, where a picker would be
@@ -601,10 +598,21 @@ impl ChatView {
             let (setting, item, title) = match key.code {
                 KeyCode::Char('m') => (&view.changeable.model, Item::Model, "Model"),
                 KeyCode::Char('e') => (&view.changeable.effort, Item::Effort, "Effort"),
-                KeyCode::Char('p') if modes_stand_for_permissions(&view) => {
-                    (&view.changeable.mode, Item::Mode, "Mode")
+                KeyCode::Char('p') => {
+                    return Some(match crate::setup::controls_picker(&view) {
+                        Some(picker) => {
+                            self.picker = Some(picker);
+                            vec![]
+                        }
+                        // Neither can change from here: why, said as for
+                        // the permission.
+                        None => vec![ChatEffect::Notice(unchangeable_words(
+                            &view,
+                            &view.changeable.permission,
+                            Item::Permission,
+                        ))],
+                    });
                 }
-                KeyCode::Char('p') => (&view.changeable.permission, Item::Permission, "Permission"),
                 // Esc takes the settings key back; any other key was never
                 // meant for it and goes on as typed.
                 KeyCode::Esc => return Some(vec![]),
@@ -618,10 +626,8 @@ impl ChatView {
                 ))]);
             }
             let choices = match item {
-                Item::Model => crate::setup::model_choices(&view),
                 Item::Effort => crate::setup::effort_choices(&view),
-                Item::Mode => crate::setup::mode_choices(&view),
-                _ => crate::setup::permission_choices(&view),
+                _ => crate::setup::model_choices(&view),
             };
             self.picker = Some(Picker::new(item, title, choices, false));
             return Some(vec![]);
@@ -640,7 +646,7 @@ impl ChatView {
         pick: crate::setup::Pick,
     ) -> Vec<ChatEffect> {
         use crate::setup::{Item, Pick};
-        let Some(item) = self.picker.as_ref().map(|picker| picker.item) else {
+        let Some(item) = self.picker.as_ref().map(crate::setup::Picker::picked_item) else {
             return vec![];
         };
         match pick {

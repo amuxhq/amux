@@ -165,7 +165,7 @@ chats with their agents, the installation's `ui.chat_in`:
   `+ Name │ Claude · Opus (high) · ask │ ~/source/amux │ laptop`, that is the name (named automatically
   unless given one), the agent with its model, effort and permission (and Codex's mode when it is not the default),
   the folder and the host. `ctrl+s` then a letter opens one in a small panel rising from its place on the edge: `n`
-  name, `m` model, `e` effort, `p` permission, `d` folder, `h` host, `a` agent (every agent the host offers, by name: Claude, Codex and the ACP agents set up there); clicking an item
+  name, `m` model, `e` effort, `p` permission and mode, `d` folder, `h` host, `a` agent (every agent the host offers, by name: Claude, Codex and the ACP agents set up there); clicking an item
   does the same. The models, efforts, permissions and modes are what the chosen host says that agent offers there,
   asked of the host before any agent runs on it; until it answers a model can be typed by name. Another model starts
   at its own default effort, and a permission it does not take gives way to the normal one. An agent the host
@@ -173,7 +173,10 @@ chats with their agents, the installation's `ui.chat_in`:
   signing in (`not signed in · Run codex login.`). Long lists filter as you type; the folder's panel lists the
   host's folders as its entry says them (repositories, then where its agents and Claude Code and Codex ran lately), and takes a typed path; hosts that are away cannot be picked. Shift+Tab steps Codex's or an ACP agent's mode,
   or Claude's permissions that still ask, as in a chat; an ACP agent starts on its own mode until one is picked.
-  An ACP agent's modes stand for its permissions, so for one that offers modes `p` opens its modes. Once the host
+  `p` opens one panel for the permission and the mode, a headed section for each the agent offers (both for
+  Claude, Codex and Antigravity; the modes alone for OpenCode and Grok, whose modes are not permissions), and the
+  key line names it `p permission` where there is a permission section and `p mode` where there are only modes. A permission picked while the
+  agent is to plan, where plan shares the permission's cycle (Claude, Antigravity), starts it not planning. Once the host
   has said, a setting it offers nothing for is left out of the letters and opens nothing: no model list for an ACP
   agent before its first conversation on that host, which starts on its own model, and no Shift+Tab in the key line
   for an agent with nothing to step, such as Grok.
@@ -467,12 +470,18 @@ sign in through the browser as on [setting up](#setting-up). These are the daemo
 the phone and every terminal see a change at once; Enter or Space changes the highlighted one, and Esc, `q` or
 `,` goes back.
 
-An agent's own settings come from its catalogue. Shift+Tab
-moves the agent to its next mode where it offers modes (Codex: default and plan), and otherwise to its next
-permission that still asks before acting (terminal Claude: Claude's own cycle key). `ctrl+s` then `m`, `e` or `p`
-changes a running agent's model, effort or permission where it lets a client change them, and otherwise says how
-(terminal Claude's model and effort change by typing its own `/model` or `/effort`, its permission only by
-cycling). An ACP agent offers modes rather than permissions, so for one with modes `p` opens its modes; each model in the list carries the agent's own line on it, which says what an alias such as Claude's
+An agent's own settings come from its catalogue. Shift+Tab steps one cycle through the permissions that still
+ask before acting and then plan where the agent holds both in one setting (headless Claude and Antigravity, as
+Claude's own Shift+Tab: ask, accept edits, plan, and back, stepping off plan onto a permission); otherwise it moves
+the agent to its next mode where it offers modes (Codex: default and plan), and otherwise to its next permission
+that still asks before acting (terminal Claude: Claude's own cycle key). `ctrl+s` then `m` or `e` changes a
+running agent's model or effort where it lets a client change them, and `p` opens one picker for its permission
+and mode, a section headed `Permission` and one headed `Mode` for each it can set from here, each marking its
+current value, numbered through; it never filters, so every choice keeps its number. A pick sends that one
+setting, and where the agent holds plan in its permission's cycle, picking a permission ends planning as it does
+in the agent. The key line reads `p permission` where there is a permission section, `p mode` where there are only modes; where
+neither can change from here it says how (terminal Claude's model and effort change by typing its own `/model`
+or `/effort`, its permission only by cycling). Each model in the list carries the agent's own line on it, which says what an alias such as Claude's
 Default stands for. The composer's edge names the permission and the mode when they are not the agent's normal
 ones, and Codex settings that match no named permission read custom; the phone's model chip says the same. The
 phone's settings sheet offers every model, effort, permission and mode the agent offers.
@@ -696,7 +705,7 @@ these; the entries amux and service managers run are hidden from it and listed a
 | `amux` | Opens the terminal client. |
 | `amux attach <agent>` | Opens the agent's chat in this terminal, in the interface `ui.chat_in` names, or the one `--in amux\|native` asks for; see [raw attach](#raw-attach). |
 | `amux ls` | Lists the agents with children beneath their parent: name, short id, agent and state. |
-| `amux new <agent>` | Starts an agent (`claude`, `codex` or an ACP agent's id) in the current directory (`--cwd` for another), for the interface `ui.chat_in` names or `--in amux\|native`: Claude runs headless for amux's chat and in a terminal for its own. `--name`, `--model`, `--effort`, `--permission` and `--prompt` for its first prompt; the model and effort come from `new_agent` otherwise and the permission from the provider, except in the agent's own interface, which sets its own. Extra arguments for Claude go after `--`. |
+| `amux new <agent>` | Starts an agent (`claude`, `codex` or an ACP agent's id) in the current directory (`--cwd` for another), for the interface `ui.chat_in` names or `--in amux\|native`: Claude runs headless for amux's chat and in a terminal for its own. `--name`, `--model`, `--effort`, `--permission`, `--mode` and `--prompt` for its first prompt, the permission and mode each by the provider's own value; the model and effort come from `new_agent` otherwise and the permission and mode from the provider, except in the agent's own interface, which sets its own. `--mode plan` starts it planning, with `--permission` the one it goes back to; `--permission plan` (or OpenCode's `build`) is refused, saying to use `--mode`. Extra arguments for Claude go after `--`. |
 | `amux send <agent> <text…>` | Sends a prompt and prints whether the agent took it, and if not, why in a sentence. |
 | `amux settle <agent>` | Files the agent as done with, stopping it now when live, and every descendant is settled with it on its own host: its turn is cancelled the provider's own way (a question waiting on you is dismissed) and it exits, to be resumed later. |
 | `amux resume <agent> [text…]` | Starts a stopped agent again, with an optional first prompt. |

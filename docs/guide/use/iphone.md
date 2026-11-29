@@ -57,6 +57,9 @@ Tap an agent to open its chat.
   Images in the chat show a preview, and tapping an image or file opens it.
 - **Agent settings:** the model chip under the message box changes the
   agent's model, effort, permission or mode, wherever that agent allows it.
+  Planning is a mode, beside the permission: for Claude and Antigravity,
+  picking a permission while the agent plans stops planning, and switching
+  planning off goes back to the permission it planned under.
 - **Code:** code blocks in the agent's replies are coloured as an editor
   colours them when they're in a common language: Rust, Swift, TypeScript,
   JavaScript, Python, Go, C, C++, Java, shell, HTML, CSS, JSON, YAML, TOML

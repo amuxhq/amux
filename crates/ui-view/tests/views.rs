@@ -178,7 +178,6 @@ fn picked(
         effort: effort.map(Into::into),
         permission: permission.map(Into::into),
         mode: mode.map(Into::into),
-        ..wire::AgentSettings::default()
     }
 }
 
@@ -1357,8 +1356,8 @@ fn settings_with(kind: Kind, envelope: wire::Snapshot, catalogue: wire::Catalogu
 }
 
 /// What each kind's interpreter offers to set: Claude's permissions (auto
-/// for the `sonnet` model only; terminal Claude's not settable), Codex's
-/// permissions and modes.
+/// for the `sonnet` model only; terminal Claude's not settable) and its
+/// planning modes, Codex's permissions and modes.
 fn offered_controls(kind: Kind) -> (Vec<wire::OfferedPermission>, Vec<wire::OfferedMode>) {
     let permission = |value: &str, name: &str| wire::OfferedPermission {
         value: value.into(),
@@ -1397,13 +1396,25 @@ fn offered_controls(kind: Kind) -> (Vec<wire::OfferedPermission>, Vec<wire::Offe
             vec![
                 permission("default", "Ask"),
                 permission("acceptEdits", "Accept edits"),
-                permission("plan", "Plan"),
                 wire::OfferedPermission {
                     models: vec!["sonnet".into()],
                     ..permission("auto", "Auto")
                 },
             ],
-            Vec::new(),
+            vec![
+                wire::OfferedMode {
+                    value: "default".into(),
+                    display_name: "Normal".into(),
+                    normal: true,
+                    settable: kind != Kind::ClaudePty,
+                },
+                wire::OfferedMode {
+                    value: "plan".into(),
+                    display_name: "Plan".into(),
+                    normal: false,
+                    settable: kind != Kind::ClaudePty,
+                },
+            ],
         ),
     }
 }
@@ -1426,13 +1437,21 @@ fn command(name: &str) -> wire::OfferedCommand {
     }
 }
 
+/// Headless Claude planning reports plan as its mode and, as its
+/// permission, the one it goes back to: a client shows both, plan as a
+/// toggle beside the permissions.
 #[test]
 fn settings_mark_the_current_model_effort_and_permission() {
     let view = settings_offering(
         Kind::ClaudeSdk,
         with_settings(
             vec![],
-            picked(Some("sonnet"), Some("high"), Some("plan"), None),
+            picked(
+                Some("sonnet"),
+                Some("high"),
+                Some("acceptEdits"),
+                Some("plan"),
+            ),
         ),
         vec![
             offered("default", &["low", "high"], None),
@@ -1470,13 +1489,17 @@ fn settings_mark_the_current_model_effort_and_permission() {
         permissions,
         [
             ("default", false, true),
-            ("acceptEdits", false, true),
-            ("plan", true, true),
+            ("acceptEdits", true, true),
             ("auto", false, true),
         ],
         "auto is settable while a model it names runs"
     );
-    assert!(view.modes.is_empty(), "Claude has no modes");
+    let modes: Vec<(&str, bool)> = view
+        .modes
+        .iter()
+        .map(|mode| (mode.value.as_str(), mode.current))
+        .collect();
+    assert_eq!(modes, [("default", false), ("plan", true)]);
     assert_eq!(
         view.commands
             .iter()
@@ -1491,9 +1514,63 @@ fn settings_mark_the_current_model_effort_and_permission() {
             model: Changeable::Pick,
             effort: Changeable::Pick,
             permission: Changeable::Pick,
-            mode: Changeable::NotOffered,
+            mode: Changeable::Pick,
         },
-        "headless Claude takes a model, effort and permission pick"
+        "headless Claude takes a model, effort, permission and mode pick"
+    );
+    assert!(wire::AgentCapabilities::claude_sdk().permission_ends_plan);
+    assert!(wire::AgentCapabilities::claude_pty().permission_ends_plan);
+    assert!(!wire::AgentCapabilities::codex(wire::Platform::here()).permission_ends_plan);
+    assert_eq!(
+        setting_input(Kind::ClaudeSdk, &SettingChange::Mode("plan".into()))
+            .and_then(|input| input.decode_body()),
+        Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
+            of: Some(wire::claude_sdk_input::Of::Mode(wire::SetMode {
+                value: "plan".into(),
+            })),
+        }))
+    );
+}
+
+/// A client with one cycle control steps Claude's permissions with plan
+/// among them, where Claude's own cycle puts it (after accept edits); a
+/// client with a plan toggle steps plan apart. Stepping off plan names a
+/// permission, which ends planning.
+#[test]
+fn one_cycle_steps_claudes_permissions_with_plan_among_them() {
+    let view = |permission: &str, mode: &str| {
+        settings_offering(
+            Kind::ClaudeSdk,
+            with_settings(
+                vec![],
+                picked(Some("sonnet"), None, Some(permission), Some(mode)),
+            ),
+            vec![offered("sonnet", &[], None)],
+            Vec::new(),
+        )
+    };
+    let claude = Some("acceptEdits");
+    let mut seen = Vec::new();
+    let (mut permission, mut mode) = ("default".to_owned(), "default".to_owned());
+    for _ in 0..4 {
+        match cycle_step(&view(&permission, &mode), claude).expect("a step") {
+            SettingChange::Permission(next) => {
+                permission = next.clone();
+                mode = "default".into();
+                seen.push(next);
+            }
+            SettingChange::Mode(next) => {
+                mode = next.clone();
+                seen.push(next);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(seen, ["acceptEdits", "plan", "auto", "default"]);
+    assert_eq!(
+        cycle_step(&view("acceptEdits", "plan"), None),
+        Some(SettingChange::Mode("default".into())),
+        "with plan apart, the key steps the mode"
     );
 }
 
@@ -1535,7 +1612,7 @@ fn a_reported_value_outside_the_offer_is_shown_as_current() {
         1
     );
     assert!(
-        !view.permissions[3].settable,
+        !view.permissions[2].settable,
         "auto names sonnet, and haiku runs"
     );
 
@@ -1716,7 +1793,6 @@ fn terminal_claude_shows_what_it_reports_and_says_how_to_type_a_change() {
         [
             ("default", false, false),
             ("acceptEdits", true, false),
-            ("plan", false, false),
             ("auto", false, false),
         ],
         "listed, but reached only by cycling"
@@ -1736,15 +1812,17 @@ fn terminal_claude_shows_what_it_reports_and_says_how_to_type_a_change() {
         sdk.changeable,
         Changeability {
             permission: Changeable::Pick,
+            mode: Changeable::Pick,
             ..Changeability::default()
         },
-        "headless Claude picks its permission, and its model once it lists models"
+        "headless Claude picks its permission and whether it plans, and its model once it \
+         lists models"
     );
 }
 
 #[test]
 fn the_running_model_has_one_name_and_only_unusual_controls_are_summarised() {
-    let claude = |permission: &str| {
+    let claude = |permission: &str, mode: &str| {
         let catalogue = {
             let (permissions, modes) = offered_controls(Kind::ClaudeSdk);
             wire::Catalogue {
@@ -1764,14 +1842,14 @@ fn the_running_model_has_one_name_and_only_unusual_controls_are_summarised() {
                 catalogue: Some(b"offered".to_vec()),
                 ..with_settings(
                     vec![],
-                    picked(Some("id-sonnet"), None, Some(permission), None),
+                    picked(Some("id-sonnet"), None, Some(permission), Some(mode)),
                 )
             },
             vec![],
         ));
         state
     };
-    let normal = controls(&claude("default"));
+    let normal = controls(&claude("default", "default"));
     assert_eq!(
         normal.model.as_deref(),
         Some("Sonnet 5"),
@@ -1783,9 +1861,14 @@ fn the_running_model_has_one_name_and_only_unusual_controls_are_summarised() {
         "the model's default"
     );
     assert_eq!(normal.permission, None, "the normal permission goes unsaid");
-    let plan = controls(&claude("plan"));
+    assert_eq!(normal.mode, None, "not planning goes unsaid");
+    let plan = controls(&claude("default", "plan"));
     assert_eq!(
-        plan.permission.map(|permission| permission.display_name),
+        plan.permission, None,
+        "planning under the normal permission"
+    );
+    assert_eq!(
+        plan.mode.map(|mode| mode.display_name),
         Some("Plan".to_owned())
     );
 

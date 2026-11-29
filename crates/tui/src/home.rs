@@ -1040,7 +1040,7 @@ impl Home {
                 Pick::None => {}
                 Pick::Close => self.draft.picker = None,
                 Pick::Value(value) => {
-                    let item = picker.item;
+                    let item = picker.picked_item();
                     if let Some(setup) = &mut self.draft.setup {
                         setup.pick(item, &value);
                         setup.fill_folder();
@@ -1119,12 +1119,12 @@ impl Home {
         let Some(setup) = &mut self.draft.setup else {
             return;
         };
-        let item = if item == Setting::Permission && setup.modes_stand_for_permissions() {
-            Setting::Mode
-        } else {
-            item
-        };
         if !setup.offers(item) {
+            return;
+        }
+        // The permission and the mode share one picker, a section each.
+        if matches!(item, Setting::Permission | Setting::Mode) {
+            self.draft.picker = setup.controls_picker();
             return;
         }
         if item == Setting::Worktree {
@@ -1241,7 +1241,7 @@ impl Home {
             };
             match pick {
                 Some(Pick::Value(value)) => {
-                    let item = self.draft.picker.as_ref().map(|picker| picker.item);
+                    let item = self.draft.picker.as_ref().map(Picker::picked_item);
                     if let (Some(setup), Some(item)) = (&mut self.draft.setup, item) {
                         setup.pick(item, &value);
                         setup.fill_folder();
@@ -2113,13 +2113,11 @@ impl Home {
                 (None, true) => {
                     let setup = self.draft.setup.as_ref();
                     let offers = |item| setup.is_none_or(|setup| setup.offers(item));
-                    // An agent whose modes stand for its permissions has
-                    // p open its modes, so the key says so.
-                    let permission = if setup.is_some_and(Setup::modes_stand_for_permissions) {
-                        "mode"
-                    } else {
-                        "permission"
-                    };
+                    // p opens the permission and the mode, as many as the
+                    // agent has.
+                    let permission = setup
+                        .and_then(Setup::controls_words)
+                        .unwrap_or("permission");
                     [
                         ("n", "name", Setting::Name),
                         ("a", "agent", Setting::Kind),

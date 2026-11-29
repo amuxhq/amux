@@ -162,7 +162,8 @@ impl Host {
                     // As the tools socket's entry states it from the row,
                     // which has reported no settings.
                     incarnation: 1,
-                    level: wire::PermissionLevel::Unspecified,
+                    provider: "claude".into(),
+                    permission: None,
                 },
             ),
             Who::PersonThere => (Served::Link, Calling::PersonAt(peer(), Client::Ios)),
@@ -172,10 +173,11 @@ impl Host {
                     host: peer(),
                     agent: self.there,
                     name: "caller-there".to_owned(),
-                    // As its own host states it: the level its row there
-                    // says, which the copy here mirrors.
+                    // As its own host states it: the provider and
+                    // permission its row there says.
                     incarnation: 1,
-                    level: wire::PermissionLevel::Auto,
+                    provider: "claude".into(),
+                    permission: Some("acceptEdits".into()),
                 },
             ),
         };
@@ -914,23 +916,31 @@ async fn a_delete_preview_is_answered_to_whoever_may_delete() {
     host.stop().await;
 }
 
-/// What an agent may ask for its subagent is settled on the create itself:
-/// the ceiling is the level the parent's own host states on the call (here,
-/// a paired host's agent at auto), a parent whose level is not known gets
-/// read-only and nothing wider, a fork needs a conversation to copy, and a
-/// person can ask for neither a fork nor a level.
+/// What an agent may ask for its subagent is settled on the create itself,
+/// against what the parent's own host states on the call (here, a paired
+/// host's Claude agent in acceptEdits), never this host's copy of its row: a
+/// child of the same provider gets the parent's very permission, a
+/// narrower one may be asked for and a wider one is refused; a parent
+/// whose permission is not known gets a child that changes nothing and
+/// nothing wider; a fork needs a conversation to copy, and a person has
+/// none to fork.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_subagents_authority_is_settled_against_the_level_its_parents_host_states() {
+async fn a_subagents_authority_is_settled_against_the_permission_its_parents_host_states() {
     let setup = Setup::new();
     let host = setup.start().await;
     host.settled().await;
     let work = host.install.work.clone();
-    let level = |made: &wire::Agent| {
-        let settings = made.settings();
-        (!settings.is_none()).then(|| (settings.permission.clone(), settings.permission_level()))
+    let permission = |made: &wire::Agent| made.settings().permission.clone();
+    let asking = |name: &str, permission: &str| wire::CreateAgentRequest {
+        settings: Some(wire::AgentSettings {
+            permission: Some(permission.into()),
+            ..Default::default()
+        }),
+        ..create(&work, name, None)
     };
 
-    // The paired host's agent, as this host's copy holds it, runs at auto.
+    // This host's copy of the paired host's agent may lag: what its host
+    // states on the call is what counts.
     let mut there = AgentRow::new(
         AgentKey::new(peer().as_bytes().to_vec(), host.there.as_bytes().to_vec()),
         wire::Kind::ClaudeSdk,
@@ -938,26 +948,20 @@ async fn a_subagents_authority_is_settled_against_the_level_its_parents_host_sta
     );
     there.name = "caller-there".to_owned();
     there.status.settings = Some(wire::AgentSettings {
-        permission: Some("acceptEdits".into()),
-        permission_level: wire::PermissionLevel::Auto as i32,
+        permission: Some("default".into()),
         ..Default::default()
     });
     host.install.store().put_agent(&there).unwrap();
-    let wider = wire::CreateAgentRequest {
-        settings: Some(wire::AgentSettings {
-            permission_level: wire::PermissionLevel::Full as i32,
-            ..Default::default()
-        }),
-        ..create(&work, "wider", None)
-    };
     let refused = host
         .agents(Who::AgentThere)
-        .create_agent(wider)
+        .create_agent(asking("wider", "bypassPermissions"))
         .await
         .unwrap_err();
     assert_eq!(refused.code(), Code::PermissionDenied);
     assert!(
-        refused.message().contains("full is wider than yours, auto"),
+        refused
+            .message()
+            .contains("permission bypassPermissions is wider than yours, acceptEdits"),
         "{refused:?}"
     );
     let made = host
@@ -969,13 +973,32 @@ async fn a_subagents_authority_is_settled_against_the_level_its_parents_host_sta
         .agent
         .unwrap();
     assert_eq!(
-        level(&made),
-        Some((Some("acceptEdits".into()), wire::PermissionLevel::Auto)),
-        "the parent's own level by default"
+        permission(&made).as_deref(),
+        Some("acceptEdits"),
+        "the parent's own permission by default"
+    );
+    let made = host
+        .agents(Who::AgentThere)
+        .create_agent(asking("narrower", "default"))
+        .await
+        .unwrap()
+        .into_inner()
+        .agent
+        .unwrap();
+    assert_eq!(permission(&made).as_deref(), Some("default"));
+    let refused = host
+        .agents(Who::AgentThere)
+        .create_agent(asking("planning", "plan"))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.message().contains("offers no permission \"plan\""),
+        "plan is a mode, never a permission: {refused:?}"
     );
 
-    // This host's caller has reported no settings, so its level is not
-    // known: its child is read-only, and asking wider is refused.
+    // This host's caller has reported no settings, so amux has no
+    // permission of its to compare: a child of its own provider starts as
+    // it did, on that provider's default, and naming one is refused.
     let made = host
         .agents(Who::AgentHere)
         .create_agent(create(&work, "unknown", None))
@@ -984,20 +1007,10 @@ async fn a_subagents_authority_is_settled_against_the_level_its_parents_host_sta
         .into_inner()
         .agent
         .unwrap();
-    assert_eq!(
-        level(&made),
-        Some((Some("plan".into()), wire::PermissionLevel::ReadOnly))
-    );
-    let ask = wire::CreateAgentRequest {
-        settings: Some(wire::AgentSettings {
-            permission_level: wire::PermissionLevel::Ask as i32,
-            ..Default::default()
-        }),
-        ..create(&work, "unknown-ask", None)
-    };
+    assert_eq!(permission(&made).as_deref(), None);
     let refused = host
         .agents(Who::AgentHere)
-        .create_agent(ask)
+        .create_agent(asking("unknown-ask", "default"))
         .await
         .unwrap_err();
     assert_eq!(refused.code(), Code::PermissionDenied, "{refused:?}");
@@ -1020,26 +1033,15 @@ async fn a_subagents_authority_is_settled_against_the_level_its_parents_host_sta
     let id = uuid::Uuid::from_slice(&fork.agent_id).unwrap();
     assert!(host.row(id).await.is_none(), "no child was made");
 
-    // A person has no conversation to fork and no level to be held to.
-    for asked in [
-        wire::CreateAgentRequest {
+    // A person has no conversation to fork.
+    let refused = host
+        .agents(Who::PersonHere)
+        .create_agent(wire::CreateAgentRequest {
             fork: true,
             ..create(&work, "person-fork", None)
-        },
-        wire::CreateAgentRequest {
-            settings: Some(wire::AgentSettings {
-                permission_level: wire::PermissionLevel::ReadOnly as i32,
-                ..Default::default()
-            }),
-            ..create(&work, "person-level", None)
-        },
-    ] {
-        let refused = host
-            .agents(Who::PersonHere)
-            .create_agent(asked)
-            .await
-            .unwrap_err();
-        assert_eq!(refused.code(), Code::InvalidArgument, "{refused:?}");
-    }
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Code::InvalidArgument, "{refused:?}");
     host.stop().await;
 }

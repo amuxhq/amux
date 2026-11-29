@@ -816,20 +816,16 @@ fn permissions_launched_with(args: &[&str]) -> Vec<(String, Vec<String>, bool)> 
         .collect()
 }
 
-/// Ask, accept edits, plan and auto (for the models that take it); never
-/// ask only when Claude was launched allowing it.
+/// Ask, accept edits and auto (for the models that take it); never ask
+/// only when Claude was launched allowing it. Plan is a mode, not one of
+/// them.
 #[test]
 fn claude_offers_never_ask_only_when_launched_allowing_it() {
     let auto = ("auto".to_owned(), vec!["opus".to_owned()], true);
     let listed = |value: &str| (value.to_owned(), Vec::new(), true);
     assert_eq!(
         permissions_launched_with(&[]),
-        [
-            listed("default"),
-            listed("acceptEdits"),
-            listed("plan"),
-            auto.clone()
-        ]
+        [listed("default"), listed("acceptEdits"), auto.clone()]
     );
     for allowing in [
         &["--allow-dangerously-skip-permissions"][..],
@@ -3126,6 +3122,199 @@ fn an_approved_plan_moves_the_permission_and_holds_nothing() {
         ClaudeSdk::holds(&state).nothing(),
         "{:?}",
         ClaudeSdk::holds(&state)
+    );
+}
+
+/// The lines a step wrote to Claude.
+fn written_lines(stepped: &interpret::Stepped) -> Vec<Value> {
+    stepped
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::ProviderWrite(bytes) => serde_json::from_slice::<Value>(bytes).ok(),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The permission mode a step asked Claude to move to, and the request.
+fn mode_asked(stepped: &interpret::Stepped) -> Option<(String, Value)> {
+    written_lines(stepped).into_iter().find_map(|line| {
+        (line["request"]["subtype"] == "set_permission_mode").then(|| {
+            (
+                line["request"]["mode"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                line["request_id"].clone(),
+            )
+        })
+    })
+}
+
+/// The permission and mode a step said.
+fn said_settings(stepped: &interpret::Stepped) -> (Option<String>, Option<String>) {
+    let snapshot = stepped.step.snapshot.as_ref().expect("a snapshot");
+    let settings = snapshot.settings();
+    (settings.permission.clone(), settings.mode.clone())
+}
+
+fn some(permission: &str, mode: &str) -> (Option<String>, Option<String>) {
+    (Some(permission.into()), Some(mode.into()))
+}
+
+/// Claude declares a plan for approval: the ask, keyed `req`.
+fn plan_declared(req: &str) -> Event {
+    stream(json!({
+        "type": "control_request", "request_id": req,
+        "request": {"subtype": "can_use_tool", "tool_name": "ExitPlanMode",
+            "input": {"plan": "1. Do it."}, "tool_use_id": format!("t-{req}")},
+    }))
+}
+
+fn plan_answer(req: &str, choice: wire::PlanChoice) -> Event {
+    sdk_input(
+        format!("a-{req}").as_bytes(),
+        wire::claude_sdk_input::Of::Answer(wire::ClaudeAnswer {
+            ask_key: req.into(),
+            of: Some(wire::claude_answer::Of::Plan(wire::PlanAnswer {
+                choice: choice as i32,
+                note: None,
+            })),
+        }),
+    )
+}
+
+fn set_mode(id: &[u8], value: &str) -> Event {
+    sdk_input(
+        id,
+        wire::claude_sdk_input::Of::Mode(wire::SetMode {
+            value: value.into(),
+        }),
+    )
+}
+
+fn mode_taken(id: Value) -> Event {
+    stream(json!({"type": "control_response",
+        "response": {"subtype": "success", "request_id": id}}))
+}
+
+/// Claude holds plan and its permission in one setting. Headless Claude
+/// started planning reports the permission it was started with; approving
+/// the plan goes back to it, or to the switch the ask offered, which is
+/// then the one remembered. Plan is entered and left by mode, by Claude
+/// itself, and a permission chosen while planning leaves plan for it.
+#[test]
+fn headless_claude_goes_back_to_the_permission_it_planned_under() {
+    let spec = wire::AgentSpec {
+        agent_id: b"agent".to_vec(),
+        incarnation: 1,
+        provider_args: vec!["--permission-mode".into(), "plan".into()],
+        config: Some(wire::EffectiveConfig {
+            settings: Some(wire::AgentSettings {
+                permission: Some("acceptEdits".into()),
+                mode: Some("plan".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let (mut state, _) = ClaudeSdk::initial(&spec);
+    let init = ClaudeSdk::step(
+        &mut state,
+        stream(
+            json!({"type": "system", "subtype": "init", "uuid": "i", "session_id": "s", "model": "claude-root", "permissionMode": "plan"}),
+        ),
+    );
+    assert_eq!(said_settings(&init), some("acceptEdits", "plan"));
+    let prompt = wire::claude_sdk_input::Of::Prompt(wire::PromptInput {
+        text: "plan it".into(),
+        ..Default::default()
+    });
+    ClaudeSdk::step(&mut state, sdk_input(b"p1", prompt));
+
+    // Approved as it stands: back to accept edits.
+    ClaudeSdk::step(&mut state, plan_declared("req-1"));
+    let approved = ClaudeSdk::step(&mut state, plan_answer("req-1", wire::PlanChoice::Start));
+    let answer = written_lines(&approved)
+        .into_iter()
+        .find(|line| line["type"] == "control_response")
+        .expect("the answer");
+    assert_eq!(
+        answer["response"]["response"]["updatedPermissions"][0]["mode"], "acceptEdits",
+        "{answer}"
+    );
+    assert_eq!(said_settings(&approved), some("acceptEdits", "default"));
+
+    // Into plan by mode, and out by the mode that does not plan.
+    let asked = ClaudeSdk::step(&mut state, set_mode(b"m1", "plan"));
+    let (mode, id) = mode_asked(&asked).expect("plan asked for");
+    assert_eq!(mode, "plan");
+    let planning = ClaudeSdk::step(&mut state, mode_taken(id));
+    assert_eq!(said_settings(&planning), some("acceptEdits", "plan"));
+    let asked = ClaudeSdk::step(&mut state, set_mode(b"m2", "default"));
+    let (mode, id) = mode_asked(&asked).expect("the way back asked for");
+    assert_eq!(mode, "acceptEdits");
+    let back = ClaudeSdk::step(&mut state, mode_taken(id));
+    assert_eq!(said_settings(&back), some("acceptEdits", "default"));
+
+    // A permission chosen while planning leaves plan for it.
+    let asked = ClaudeSdk::step(&mut state, set_mode(b"m3", "plan"));
+    let (_, id) = mode_asked(&asked).expect("plan asked for");
+    ClaudeSdk::step(&mut state, mode_taken(id));
+    let asked = ClaudeSdk::step(
+        &mut state,
+        sdk_input(
+            b"q",
+            wire::claude_sdk_input::Of::Permission(wire::SetPermission {
+                value: "default".into(),
+            }),
+        ),
+    );
+    let (mode, id) = mode_asked(&asked).expect("the permission asked for");
+    assert_eq!(mode, "default");
+    let permitted = ClaudeSdk::step(&mut state, mode_taken(id));
+    assert_eq!(said_settings(&permitted), some("default", "default"));
+
+    // Into plan by Claude itself; approved switching, the switch is the
+    // permission remembered from then on.
+    let entered = ClaudeSdk::step(
+        &mut state,
+        stream(
+            json!({"type": "system", "subtype": "status", "status": null, "permissionMode": "plan", "uuid": "st", "session_id": "s"}),
+        ),
+    );
+    assert_eq!(said_settings(&entered), some("default", "plan"));
+    let asked = ClaudeSdk::step(&mut state, plan_declared("req-2"));
+    let (_, snapshot) = sdk_snapshot(&asked).expect("a snapshot");
+    let Some(wire::claude_ask::Body::Plan(plan)) = &snapshot.asks[0].body else {
+        panic!("{:?}", snapshot.asks);
+    };
+    assert_eq!(plan.switch_permission, "acceptEdits");
+    let switched = ClaudeSdk::step(
+        &mut state,
+        plan_answer("req-2", wire::PlanChoice::StartSwitching),
+    );
+    assert_eq!(said_settings(&switched), some("acceptEdits", "default"));
+    let asked = ClaudeSdk::step(&mut state, set_mode(b"m4", "plan"));
+    let (_, id) = mode_asked(&asked).expect("plan asked for");
+    let planning = ClaudeSdk::step(&mut state, mode_taken(id));
+    assert_eq!(said_settings(&planning), some("acceptEdits", "plan"));
+    let asked = ClaudeSdk::step(&mut state, set_mode(b"m5", "default"));
+    let (mode, id) = mode_asked(&asked).expect("the way back asked for");
+    assert_eq!(mode, "acceptEdits");
+    ClaudeSdk::step(&mut state, mode_taken(id));
+
+    // Not planning, the mode that does not plan asks Claude for nothing.
+    let asked = ClaudeSdk::step(&mut state, set_mode(b"m6", "default"));
+    assert_eq!(mode_asked(&asked), None);
+    let refused = ClaudeSdk::step(&mut state, set_mode(b"m7", "custom"));
+    assert!(
+        refused.effects.iter().any(|effect| matches!(effect,
+            Effect::Reply { verdict, .. }
+                if matches!(verdict.of, Some(wire::send_input_response::Of::Rejected(_))))),
+        "a mode Claude has not is refused"
     );
 }
 

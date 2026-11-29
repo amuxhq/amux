@@ -243,6 +243,7 @@ impl State {
                 models: offered.models,
                 commands: offered.commands,
                 permissions,
+                modes: crate::claude_common::modes(false),
                 ..Default::default()
             },
         );
@@ -601,7 +602,10 @@ impl State {
                 let switch = self.plan_switch();
                 (
                     wire::claude_ask::Body::Plan(plan_ask(&switch)),
-                    AnswerShape::Plan { switch },
+                    AnswerShape::Plan {
+                        switch,
+                        back: self.provider.mode.back().to_owned(),
+                    },
                 )
             }
             _ => {
@@ -988,7 +992,7 @@ impl State {
         // Drawn elsewhere, as its subagent's work, or not at all.
         if is_status_tool(&server, &name)
             || (server.is_empty() && (TASK_TOOLS.contains(&name.as_str()) || name == AGENT_TOOL))
-            || plan_mode_write(self.provider.permission_mode.as_deref(), &server, &name)
+            || plan_mode_write(self.provider.mode.in_force(), &server, &name)
         {
             return;
         }
@@ -1063,8 +1067,7 @@ impl State {
                 agent_call: server.is_empty() && tool_name == AGENT_TOOL,
                 ..Call::default()
             };
-            let mut tool =
-                Tool::running(name, at_ms, self.provider.permission_mode.as_deref(), call);
+            let mut tool = Tool::running(name, at_ms, self.provider.mode.in_force(), call);
             tool.set_input(input);
             tool.started_at_ms = self.ran_from.remove(id).map(|started| started.max(at_ms));
             self.tools.insert(id.to_owned(), tool);

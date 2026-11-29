@@ -5,7 +5,7 @@ snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_na
 effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}"
 effect write "{\"id\":\"amux-skills\",\"method\":\"skills/list\",\"params\":{}}"
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=gpt-5.6-luna effort=? permission=default level=ask mode=?
+snapshot settings model=gpt-5.6-luna effort=? permission=default mode=?
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 2 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-1","status":"inProgress"}}}}
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
@@ -47,7 +47,7 @@ snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_na
 ## 17 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"command":"/bin/zsh -lc 'rm -rf fixtures'","commandActions":[],"cwd":"/work","id":"cmd-2","status":"declined","type":"commandExecution"},"threadId":"t1","turnId":"turn-1"}}}
 item cmd-2 work final at=1800000000000 text="" command "rm -rf fixtures" cwd=/work TOOL_STATE_DENIED decision=DECISION_OUTCOME_DENIED elsewhere ended=1800000000000
 ## 18 fact {"channel":"rpc","json":{"method":"thread/settings/updated","params":{"threadId":"t1","threadSettings":{"approvalPolicy":"never","collaborationMode":{"mode":"default","settings":{"model":"gpt-5.6","reasoning_effort":"high"}},"cwd":"/work","effort":"high","model":"gpt-5.6","sandboxPolicy":{"type":"dangerFullAccess"}}}}}
-snapshot settings model=gpt-5.6 effort=high permission=full-access level=full mode=default
+snapshot settings model=gpt-5.6 effort=high permission=full-access mode=default
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6" sign_in=? background=? asks=[] approval=never context=? plan=? usage=? servers=[]
 ## 19 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-1","status":"interrupted"}}}}
 item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_INTERRUPTED started=1800000000000

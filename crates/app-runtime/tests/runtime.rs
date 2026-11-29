@@ -688,24 +688,28 @@ async fn a_settings_pick_reaches_the_agent_and_the_frame_shows_it() {
         ui_view::Changeable::Pick,
         "headless Claude takes an effort pick"
     );
+    // Plan is a mode beside the permission.
     let plan = view
-        .permissions
+        .modes
         .iter()
-        .find(|permission| permission.value == "plan")
+        .find(|mode| mode.value == "plan")
         .expect("plan is offered");
     assert!(!plan.current && plan.settable);
-    let pick = SettingChange::Permission(plan.value.clone());
+    let pick = SettingChange::Mode(plan.value.clone());
     assert_eq!(chat.change_setting(&pick).await, ActOutcome::Done);
-    until(&mut host, &chat, "the plan permission", |chat| {
+    until(&mut host, &chat, "the plan mode", |chat| {
         chat.frame()
             .controls
-            .permission
-            .is_some_and(|permission| permission.value == "plan")
+            .mode
+            .is_some_and(|mode| mode.value == "plan")
     })
     .await;
-    assert!(chat.settings().permissions.iter().any(|permission| {
-        permission.current && SettingChange::Permission(permission.value.clone()) == pick
-    }));
+    assert!(
+        chat.settings()
+            .modes
+            .iter()
+            .any(|mode| { mode.current && SettingChange::Mode(mode.value.clone()) == pick })
+    );
     assert_eq!(
         chat.change_setting(&SettingChange::Effort("high".into()))
             .await,
@@ -910,9 +914,9 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
     let catalogue = runtime.host_catalogue(&desk, "claude").await.unwrap();
     assert!(!catalogue.models.is_empty(), "{catalogue:?}");
     let plan = catalogue
-        .permissions
+        .modes
         .iter()
-        .find(|permission| permission.value == "plan")
+        .find(|mode| mode.value == "plan")
         .expect("plan is offered");
     tokio::time::timeout(PATIENCE, async {
         loop {
@@ -949,8 +953,8 @@ async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() 
             name: "fresh".into(),
             model: None,
             effort: None,
-            permission: Some(plan.value.clone()),
-            mode: None,
+            permission: None,
+            mode: Some(plan.value.clone()),
             new_worktree: true,
         })
         .await

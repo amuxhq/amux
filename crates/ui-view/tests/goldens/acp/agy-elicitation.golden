@@ -41,8 +41,9 @@
   permission* "default" "Default" normal
   permission  "accept-edits" "Accept edits"
   permission  "auto" "Auto"
-  permission  "plan" "Plan"
-  changes: model Pick · effort Pick · permission Pick · mode NotOffered
+  mode* "default" "Normal" normal
+  mode  "plan" "Plan"
+  changes: model Pick · effort Pick · permission Pick · mode Pick
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /effort source="" hint="[effort]" "Choose how hard the model thinks"
   command /rename source="" hint="<name>" "Rename the agent"

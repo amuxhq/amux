@@ -229,9 +229,9 @@ final class NewAgentTests: XCTestCase {
         ],
         commands: [],
         permissions: [
-            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, settable: true, models: [], level: 0),
-            OfferedPermission(value: "auto", displayName: "Auto", normal: false, neverAsks: false, settable: true, models: ["gpt-6-astra"], level: 0),
-            OfferedPermission(value: "locked", displayName: "Locked", normal: false, neverAsks: false, settable: false, models: [], level: 0),
+            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, settable: true, models: []),
+            OfferedPermission(value: "auto", displayName: "Auto", normal: false, neverAsks: false, settable: true, models: ["gpt-6-astra"]),
+            OfferedPermission(value: "locked", displayName: "Locked", normal: false, neverAsks: false, settable: false, models: []),
         ],
         modes: [
             OfferedMode(value: "default", displayName: "Default", normal: true, settable: true),

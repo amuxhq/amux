@@ -47,9 +47,12 @@ impl ToolDecisionState {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) enum AnswerShape {
     Permission,
-    /// The permission the ask's switch choice moves to.
+    /// The permission the ask's switch choice moves to, and the one a
+    /// plain approval goes back to: the one Claude planned under.
     Plan {
         switch: String,
+        #[serde(default)]
+        back: String,
     },
     /// The question texts, and each question's option labels.
     Question(Vec<(String, Vec<String>, bool)>),
@@ -202,7 +205,7 @@ pub(crate) fn decide(
                 decided(DecisionOutcome::Denied, None, &no.note),
             )),
         },
-        (AnswerShape::Plan { switch }, claude_answer::Of::Plan(plan)) => {
+        (AnswerShape::Plan { switch, back }, claude_answer::Of::Plan(plan)) => {
             let start = |mode: PermissionMode, verdict: Verdict| {
                 let update = PermissionUpdate::SetMode {
                     mode,
@@ -214,8 +217,12 @@ pub(crate) fn decide(
                 ))
             };
             match wire::PlanChoice::try_from(plan.choice).ok()? {
+                // Back to the permission Claude planned under.
                 wire::PlanChoice::Start => start(
-                    PermissionMode::Default,
+                    match back.as_str() {
+                        "" => PermissionMode::Default,
+                        back => PermissionMode::parse(back),
+                    },
                     Verdict::of(wire::PlanVerdict::Approved),
                 ),
                 // The switch the ask offered, the one the person was shown.

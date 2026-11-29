@@ -128,10 +128,12 @@ pub(crate) fn unasked() -> impl Iterator<Item = &'static str> {
 const AGENTS: &str = "List the amux fleet: every agent the person has not settled, with its \
 name, provider (the agent program it runs: claude, codex or an ACP agent's id), host, whether \
 it is live, what it is doing, what it declared it is working on (else its conversation's title), \
-its model, effort, permission and branch when known, its parent, and which one is you.";
+its model, effort, permission (by its provider's own value) and branch when known, its \
+parent, and which one is you.";
 const HOSTS: &str = "List the hosts this fleet trusts: each one's name, whether it is online, \
-which one is this host, and the agents each offers to start, with the models, efforts and \
-permission levels each takes, its defaults, and whether it can fork your conversation. \
+which one is this host, and the agents each offers to start, with the models and efforts each \
+takes, the permissions it can start on by its own values with how each behaves, its \
+defaults, and whether it can fork your conversation; and your own permission. \
 start_subagent picks from this.";
 const SEND: &str = "Send a message to another amux agent by name. It answers once the \
 recipient's provider has the message, or says why it could not. A message to one of your own \
@@ -140,13 +142,17 @@ work. A subagent that was stopped is started again only by its parent. When a me
 you from an amux agent, reply with this tool to that agent's name.";
 const SPAWN: &str = "Start a subagent: a child agent that does a task and reports back to you. \
 Unlike your provider's own subagents, it shows in the person's fleet, can be claude, codex or \
-another agent a host offers (list_hosts lists them with their models, efforts and permission \
-levels), can run on another paired host, and outlives your turn. It works in your working \
+another agent a host offers (list_hosts lists them with their models, efforts and \
+permissions), can run on another paired host, and outlives your turn. It works in your working \
 directory on this host unless you give a cwd; on another host, give a folder there, and ask the \
-person which one if you do not know one. Choose its model and effort for the work; permission \
-is read-only, ask, auto or full, and defaults to yours, which is also the most you can give. \
-new_workspace starts it in a new git worktree on a branch named after it. fork starts it from \
-a copy of your conversation so far, with task as its next message: only for the same provider \
+person which one if you do not know one. Choose its model and effort for the work. Its \
+permission is one of its own provider's, as list_hosts lists them (claude's are default, \
+acceptEdits, auto and bypassPermissions); left out, it is yours for your own provider (the \
+start is refused if its model or host does not offer yours: pick a model that takes it, or name \
+a narrower one), else the widest of its own that does no more than yours. It is never wider \
+than yours; while you plan, yours is the one you go back to. It starts working, never planning. \
+new_workspace starts it in a new git worktree on a branch named after it. fork starts it from a \
+copy of your conversation so far, with task as its next message: only for the same provider \
 as yours, on this host. When it finishes, its last message arrives as a new message in the \
 main conversation of the amux agent these tools belong to (a provider subagent of yours that \
 calls this starts the child for that agent, and fork copies that agent's conversation, not \
@@ -424,10 +430,10 @@ impl Server {
             rows.push(row);
         }
         let mut answer = json!({ "hosts": rows });
-        // What a subagent gets when no permission is asked for, and the
-        // most it can be given.
-        if let Some(level) = me.and_then(|me| me.settings().permission_level().word()) {
-            answer["your_permission"] = json!(level);
+        // Its own permission, by its provider's value: what a subagent of
+        // the same provider gets when none is asked for, and what caps any.
+        if let Some(permission) = me.and_then(|me| me.settings().permission.as_deref()) {
+            answer["your_permission"] = json!(permission);
         }
         Ok(answer.to_string())
     }
@@ -515,29 +521,13 @@ impl Server {
             Some(name) => Some(self.resolve_host(&name).await?),
             None => None,
         };
-        let level = match optional(arguments, "permission") {
-            None => wire::PermissionLevel::Unspecified,
-            Some(word) => wire::PermissionLevel::from_word(&word).ok_or_else(|| {
-                Refusal(format!(
-                    "no permission {word:?}; use read-only, ask, auto or full"
-                ))
-            })?,
-        };
+        // One of the child provider's own permissions, which its host
+        // checks against what that provider offers and holds to this
+        // agent's own, as this agent's host states it on the call. Left out,
+        // the host gives the child the same as this agent's.
+        let permission = optional(arguments, "permission");
         let new_workspace = flag(arguments, "new_workspace")?;
         let fork = flag(arguments, "fork")?;
-        let level = match level {
-            wire::PermissionLevel::Unspecified => match host {
-                // A named host may be another, which may hold no copy of
-                // this agent's row yet, so the start names this agent's own
-                // level, the default a subagent gets. A host that holds the
-                // row checks the start against it either way.
-                Some(_) => self.own_level().await,
-                None => level,
-            },
-            // The child's host refuses a level its provider cannot be
-            // held to, in words, from what it offers.
-            asked => asked,
-        };
         let cwd = optional(arguments, "cwd").unwrap_or_else(|| match host {
             // A named host may be this one or another, and the host decides:
             // this agent's directory here, a refusal asking for a folder
@@ -561,7 +551,7 @@ impl Server {
             settings: Some(wire::AgentSettings {
                 model,
                 effort,
-                permission_level: level as i32,
+                permission,
                 ..wire::AgentSettings::default()
             }),
             initial_prompt: Some(PromptSubmission {
@@ -603,20 +593,6 @@ impl Server {
         }
         answer["next"] = json!(NEXT);
         Ok(answer.to_string())
-    }
-
-    /// This agent's own permission level, as its row says; unspecified
-    /// when it cannot be read now or has none.
-    async fn own_level(&self) -> wire::PermissionLevel {
-        let Ok((_, agents)) = self.inventory().await else {
-            return wire::PermissionLevel::Unspecified;
-        };
-        agents
-            .iter()
-            .find(|agent| agent.agent_id == self.me)
-            .map_or(wire::PermissionLevel::Unspecified, |me| {
-                me.settings().permission_level()
-            })
     }
 
     /// A real stop, as a person's close: the child ends now, filed away as
@@ -1141,8 +1117,7 @@ fn request_kind(provider: &str) -> Option<wire::Kind> {
 }
 
 /// How an agent runs, into a listing's row or a start's answer: its
-/// model, effort and permission, the permission by its level where it has
-/// one.
+/// model, effort and permission, each by its provider's own value.
 fn settings_into(row: &mut Value, settings: &wire::AgentSettings) {
     if let Some(model) = &settings.model {
         row["model"] = json!(model);
@@ -1150,16 +1125,14 @@ fn settings_into(row: &mut Value, settings: &wire::AgentSettings) {
     if let Some(effort) = &settings.effort {
         row["effort"] = json!(effort);
     }
-    match (settings.permission_level().word(), &settings.permission) {
-        (Some(level), _) => row["permission"] = json!(level),
-        (None, Some(value)) => row["permission"] = json!(value),
-        (None, None) => {}
+    if let Some(permission) = &settings.permission {
+        row["permission"] = json!(permission);
     }
 }
 
 /// One agent a host offers, as list_hosts says it: its id and name, and
 /// from the host's catalogue, when it could be read, its models with their
-/// efforts, the permission levels it takes and what it starts on.
+/// efforts, the permissions it can start on and what it starts on.
 fn offered(provider: &wire::ProviderOnHost, catalogue: Option<&wire::Catalogue>) -> Value {
     let id = provider.provider.as_str();
     let mut row = json!({ "id": id });
@@ -1175,11 +1148,7 @@ fn offered(provider: &wire::ProviderOnHost, catalogue: Option<&wire::Catalogue>)
         .capabilities()
         .is_some_and(|capabilities| capabilities.forks);
     row["forks"] = json!(forks);
-    let levels: Vec<&str> = wire::levels::levels(&wire::levels::offered(id, catalogue))
-        .into_iter()
-        .filter_map(wire::PermissionLevel::word)
-        .collect();
-    row["permissions"] = json!(levels);
+    row["permissions"] = json!(permissions(id, catalogue));
     let Some(catalogue) = catalogue else {
         return row;
     };
@@ -1207,6 +1176,32 @@ fn offered(provider: &wire::ProviderOnHost, catalogue: Option<&wire::Catalogue>)
         }
     }
     row
+}
+
+/// The permissions `id` can start a subagent on, as list_hosts says them:
+/// each by its provider's own value, with how it behaves where amux knows
+/// (else the name its catalogue gives it), and the models it is limited to
+/// where it is. With no catalogue, the ones amux knows it always offers.
+fn permissions(id: &str, catalogue: Option<&wire::Catalogue>) -> Vec<Value> {
+    wire::permissions::offered(id, catalogue)
+        .into_iter()
+        .map(|offered| {
+            let mut entry = json!({ "value": offered.value });
+            let named = catalogue
+                .into_iter()
+                .flat_map(|catalogue| &catalogue.permissions)
+                .find(|listed| listed.value == offered.value)
+                .map(|listed| listed.display_name.as_str())
+                .filter(|name| !name.is_empty());
+            if let Some(does) = wire::permissions::does(id, &offered.value).or(named) {
+                entry["does"] = json!(does);
+            }
+            if !offered.models.is_empty() {
+                entry["models"] = json!(offered.models);
+            }
+            entry
+        })
+        .collect()
 }
 
 /// A yes-or-no argument; absent is no.
@@ -1291,7 +1286,7 @@ fn definitions() -> Value {
             "cwd": { "type": "string", "description": "A path on the host the child runs on; required when that is another host." },
             "model": { "type": "string", "description": "A model the agent offers on that host, as list_hosts names it; the host's default when omitted." },
             "effort": { "type": "string", "description": "An effort the model takes, as list_hosts names it; the host's default when omitted." },
-            "permission": { "type": "string", "enum": ["read-only", "ask", "auto", "full"], "description": "How much it may do without asking; yours when omitted, and never more than yours." },
+            "permission": { "type": "string", "description": "How much it may do without asking: one of the agent's own permissions, as list_hosts names them. When omitted, yours for your own provider (refused if its model or host does not offer yours), else the widest that does no more than yours; never wider than yours." },
             "new_workspace": { "type": "boolean", "description": "Start it in a new git worktree of cwd's repository, on a branch named after it." },
             "fork": { "type": "boolean", "description": "Start it from a copy of your conversation, with task as its next message. Only for your own provider, on this host." },
           }), &["agent", "task"]) },

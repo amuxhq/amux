@@ -376,7 +376,8 @@ mod tests {
                 agent: self.own,
                 name: "own".to_owned(),
                 incarnation: 1,
-                level: wire::PermissionLevel::Auto,
+                provider: "claude".into(),
+                permission: Some("auto".into()),
             }
         }
     }
@@ -429,7 +430,8 @@ mod tests {
             agent: AgentId::new_v4(),
             name: "remote".to_owned(),
             incarnation: 1,
-            level: wire::PermissionLevel::Auto,
+            provider: "claude".into(),
+            permission: Some("auto".into()),
         };
         for (served, calling) in [
             (Served::Link, afar),

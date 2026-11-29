@@ -41,14 +41,15 @@ pub enum Calling {
     /// A person at a paired host, on that client.
     PersonAt(HostId, analytics::Client),
     /// An agent of `host`, which is this host's own on a tools socket, as
-    /// its host states it: its name, the incarnation calling and its
-    /// permission level.
+    /// its host states it: its name, the incarnation calling, the provider
+    /// it runs and its permission by that provider's value.
     Agent {
         host: HostId,
         agent: AgentId,
         name: String,
         incarnation: u32,
-        level: wire::PermissionLevel,
+        provider: String,
+        permission: Option<String>,
     },
 }
 
@@ -101,13 +102,15 @@ impl tower::Service<http::Request<Body>> for InMemory {
                 agent,
                 name,
                 incarnation,
-                level,
+                provider,
+                permission,
             } => {
                 extensions.insert(Caller::Agent {
                     agent: AgentRef { host, agent },
                     name,
                     incarnation,
-                    level,
+                    provider,
+                    permission,
                 });
             }
         }

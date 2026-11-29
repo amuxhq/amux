@@ -1,13 +1,13 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks model=pick effort=pick permission=pick mode=-
+snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=pick effort=pick permission=pick mode=pick
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
-effect catalogue 64621eb6 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-fable-5-1{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue 64621eb6
+effect catalogue 2bdc4271 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-fable-5-1{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue 2bdc4271
 snapshot IDLE queue=[] working_on=- at=1794788062415 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 4 recorded 3: fact Stream type=control_response
-snapshot settings model=claude-haiku-5-5 effort=medium permission=? level=? mode=?
+snapshot settings model=claude-haiku-5-5 effort=medium permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=1794788062424 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 6 recorded 5: input 0xdca0d910e2c04175ad4fc3643339ada1
 effect reply 0xdca0d910e2c04175ad4fc3643339ada1 accepted
@@ -17,7 +17,7 @@ item dca0d910-e2c0-4175-ad4f-c3643339ada1 prompt final input=0xdca0d910e2c04175a
 snapshot WORKING queue=[] working_on=- at=1794788062475 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=58eae457-442c-43e3-bf85-c4b2ee0fd413
 item boundary:1 boundary final at=1794788062499 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-haiku-5-5 effort=medium permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1794788062499 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=4c870dfc-9139-408d-88af-1147b858c0d1
 item 4c870dfc-9139-408d-88af-1147b858c0d1 status final at=1794788062502 text="" SDK_STATUS_UNSPECIFIED requesting
@@ -70,7 +70,7 @@ snapshot IDLE queue=[] working_on=- at=1794788067216 conversation=fdf952c5-ce3a-
 turn_end 1 last=msg_011Ch5eCGJSzQe9fmvHewMja:0
 ## 95 recorded 94: fact Stream type=assistant uuid=e15751a0-c2ce-402a-bc2c-a67fc7550011
 agent sub-8486cc2a item toolu_01Rio1BxEfGRqAHc3nk7TrWC tool final at=1794788067363 text="" Bash TOOL_STATE_RUNNING input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE"
-agent sub-8486cc2a snapshot settings model=claude-haiku-5-5 effort=? permission=? level=? mode=?
+agent sub-8486cc2a snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 agent sub-8486cc2a snapshot WORKING queue=[] working_on=- at=1794788067363 conversation=? model_name="Haiku 5.5" sign_in=? background=[-:"Run foreground sleep command"@1794788065550] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 100 recorded 99: fact Stream type=system subtype=task_notification uuid=41fe9c2a-fba2-4f96-9d01-377127ef91a3 tool_use_id=toolu_01G62xuDxvuo9LRNu7oF319q
 item toolu_01G62xuDxvuo9LRNu7oF319q tool final at=1794788064965 text="" Agent TOOL_STATE_CANCELLED background opens=sub-8486cc2a ended=1794788070422 input=subagent:"Run foreground sleep command" out="Run foreground sleep command"

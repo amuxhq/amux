@@ -1,9 +1,9 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks model=pick effort=pick permission=pick mode=-
+snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=pick effort=pick permission=pick mode=pick
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"stream","json":{"claude_code_version":"2.1.282","model":"claude-opus-5-5","permissionMode":"plan","session_id":"s1","subtype":"init","type":"system","uuid":"init-s1"}}
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-opus-5-5 effort=? permission=plan level=read-only mode=?
+snapshot settings model=claude-opus-5-5 effort=? permission=? mode=plan
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 input {"id":"p1","prompt":{"text":"plan the README change"}}
 effect reply p1 accepted
@@ -38,7 +38,7 @@ notice ask req-2 plan "" why="" more=0
 effect write "{\"response\":{\"request_id\":\"req-2\",\"response\":{\"behavior\":\"allow\",\"updatedInput\":{\"plan\":\"# Plan\\n\\n- Edit README.md\"},\"updatedPermissions\":[{\"destination\":\"session\",\"mode\":\"acceptEdits\",\"type\":\"setMode\"}]},\"subtype\":\"success\"},\"type\":\"control_response\"}"
 effect reply s1 accepted
 item t2 plan final at=1800000000000 text="# Plan\n\n- Edit README.md" PLAN_VERDICT_APPROVED_SWITCHING to=acceptEdits
-snapshot settings model=claude-opus-5-5 effort=? permission=acceptEdits level=auto mode=?
+snapshot settings model=claude-opus-5-5 effort=? permission=acceptEdits mode=default
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 13 fact {"channel":"stream","json":{"permissionMode":"acceptEdits","session_id":"s1","status":null,"subtype":"status","type":"system","uuid":"st1"}}
 ## 14 fact {"channel":"stream","json":{"message":{"content":[{"id":"e1","input":{"file_path":"/w/README.md","new_string":"the","old_string":"teh"},"name":"Edit","type":"tool_use"}],"id":"m4","model":"claude-opus-5-5","role":"assistant"},"session_id":"s1","type":"assistant","uuid":"m4"}}

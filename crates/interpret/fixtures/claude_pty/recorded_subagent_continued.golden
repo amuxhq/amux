@@ -1,17 +1,17 @@
 ## 0 initial
-snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks model=command:/model effort=command:/effort permission=step mode=-
+snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=command:/model effort=command:/effort permission=step mode=-
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"agent","json":{"type":"launch"}}
-effect catalogue 9d924e4e models=[] commands=0 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue 9d924e4e
+effect catalogue 022fdc2e models=[] commands=0 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue 022fdc2e
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 3 recorded 1: fact Hook hook_event_name=SessionStart
 effect follow "<TRANSCRIPT_1>"
 item boundary:1 boundary final at=1794787874149 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-haiku-5-5 effort=? permission=? level=? mode=?
+snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=1794787874149 conversation=d43ec7dc-a9d4-4c9a-8769-6f1e7fa5f95f model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 5 recorded 3: fact Hook hook_event_name=UserPromptSubmit
-snapshot settings model=claude-haiku-5-5 effort=? permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=? permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1794787874693 conversation=d43ec7dc-a9d4-4c9a-8769-6f1e7fa5f95f model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 14 recorded 12: fact Transcript type=user uuid=e7a23bcf-f670-43bc-ac6d-edf9594a46c0
 item e7a23bcf-f670-43bc-ac6d-edf9594a46c0 prompt final at=1794787874835 text="Launch the `counter` subagent and wait for its answer. Then reply with exactly what it said."
@@ -20,7 +20,7 @@ snapshot WORKING queue=[] working_on=- at=1794787874835 conversation=d43ec7dc-a9
 effect follow subagent afe84b72003f521f5
 ## 47 recorded 45: fact Transcript type=assistant uuid=0b121dfc-2b2e-4a44-89d8-c533c8920562
 item toolu_01ScajtpGUSxJ5wGGDbyi5mj tool final at=1794787876818 text="" Agent TOOL_STATE_RUNNING opens=sub-96dfec72 started=1794787876818 input=subagent:"Run counter subagent"
-snapshot settings model=claude-haiku-5-5 effort=medium permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1794787876814 conversation=d43ec7dc-a9d4-4c9a-8769-6f1e7fa5f95f model_name="Haiku 5.5" sign_in=? background=? asks=[] context=35993/? tasks=? active=[] usage=? servers=[]
 agent sub-96dfec72 start child=afe84b72003f521f5 call=host/toolu_01ScajtpGUSxJ5wGGDbyi5mj title="Run counter subagent"
 agent sub-96dfec72 snapshot capabilities model=- effort=- permission=- mode=-
@@ -47,7 +47,7 @@ item toolu_01ScajtpGUSxJ5wGGDbyi5mj tool final at=1794787876818 text="" Agent TO
 snapshot WORKING queue=[] working_on=- at=1794787878393 conversation=d43ec7dc-a9d4-4c9a-8769-6f1e7fa5f95f model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36522/? tasks=? active=[] usage=? servers=[]
 ## 78 recorded 76: fact SubagentTranscript type=assistant uuid=a486719d-8062-427c-84c7-b445e3313f76
 agent sub-96dfec72 item msg_011Ch5dxAGv3Tq7PYBjghU94:0 message final at=1794787878462 text="ONE TWO THREE"
-agent sub-96dfec72 snapshot settings model=claude-haiku-5-5 effort=? permission=? level=? mode=?
+agent sub-96dfec72 snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 agent sub-96dfec72 snapshot WORKING queue=[] working_on=- at=1794787878393 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-96dfec72 end FINISHED
 ## 85 recorded 83: fact Transcript type=assistant uuid=a4c53b98-67b6-4857-82b3-b2047bba1a02
@@ -94,7 +94,7 @@ item toolu_01FToX5ZAtVt7pWXpZtBpjTu tool final at=1794787883880 text="" SendMess
 snapshot WORKING queue=[] working_on=- at=1794787887173 conversation=d43ec7dc-a9d4-4c9a-8769-6f1e7fa5f95f model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=37386/? tasks=? active=[] usage=? servers=[]
 ## 131 recorded 129: fact SubagentTranscript type=assistant uuid=9d6e2a8f-9bf7-436a-9f7c-628648b3f49c
 agent sub-96dfec72 item msg_011Ch5dxgTsB4rDbJb2st9jW:0 message final at=1794787887206 text="FOUR FIVE SIX"
-agent sub-96dfec72 snapshot settings model=claude-haiku-5-5 effort=? permission=? level=? mode=?
+agent sub-96dfec72 snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 agent sub-96dfec72 snapshot WORKING queue=[] working_on=- at=1794787887173 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-96dfec72 end FINISHED
 ## 136 recorded 134: fact Hook hook_event_name=MessageDisplay

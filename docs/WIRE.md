@@ -117,10 +117,11 @@ a `Caller` ([`caller.proto`](../proto/amux/v1/caller.proto)), encoded as
 gRPC encodes a binary header. It replaces any such header a client sent, so a
 client cannot say who it is. It never names a host: the caller's host is
 whoever the link authenticated, so a host speaks only for its own people and
-agents. An agent's caller also states the agent's current incarnation and
-its permission level, which its own host reads from its own row: the host a
-call reaches may hold no copy of the caller, or one out of date, and it
-settles a child's permission ceiling, the life of its parent a child
+agents. An agent's caller also states the agent's current incarnation, the
+provider it runs and its permission by that provider's value, which its own
+host reads from its own row: the host a call reaches may hold no copy of the
+caller, or one out of date, and it settles a child's permission, compared
+with its own ordering, the life of its parent a child
 reports to, and whether a parent it sees as exited is the one calling, from
 these. The header is promised as the address is. A host service refuses a
 link call with no header, and the peer service one with a header, so a
@@ -133,8 +134,8 @@ agent:
 - An agent may message any agent. Every other call naming an agent it makes
   only on its own direct children, refused `PERMISSION_DENIED` otherwise, and
   it reads the conversations, files and drafts of its own children only.
-- An agent chooses its children's model, effort, permission level (never
-  wider than its own), new workspace and fork, nothing else of their
+- An agent chooses its children's model, effort, permission (one of the
+  child provider's own, never wider than its own), new workspace and fork, nothing else of their
   settings, files them only as closed, and pins no folder: the rest is the
   person's ([the tools socket](PROTOCOL.md#the-tools-socket)).
 - A new agent's parent is the agent that made it, and a person's agent has
@@ -278,7 +279,7 @@ message CreateAgentRequest {
   string cwd = 3;
   string provider = 4;                        // "claude", "codex", an ACP agent's id
   Kind kind = 5;                              // unspecified: the provider's own
-  AgentSettings settings = 6;                 // model, effort, permission, level, mode
+  AgentSettings settings = 6;                 // model, effort, permission, mode
   repeated string args = 7;                   // a person's only
   optional PromptSubmission initial_prompt = 8;
   bool new_workspace = 9;
@@ -291,7 +292,7 @@ message AgentSettings {
   optional string model = 1;
   optional string effort = 2;
   optional string permission = 3;             // a permission the catalogue lists, never a mode
-  PermissionLevel permission_level = 4;
+  reserved 4;
   optional string mode = 5;
 }
 
@@ -325,13 +326,14 @@ A kind the provider does not run on that host is refused
 `settings` are the values to start on, as the provider's catalogue lists
 them, and each one left absent is the host's remembered pick, else the
 provider's own. A person picks the model, effort, permission and mode, and
-`args`, extra arguments for the provider's program exactly as typed; a level
-from a person is refused `INVALID_ARGUMENT`, and so are `args` for an ACP
-agent, whose command and arguments are in the host's config. A calling agent
-picks only the model and effort, and its child's permission by
-`permission_level`, which the host maps onto the widest permission the
-provider offers at or below it ([the caller](#the-caller)); a permission,
-mode or `args` from an agent is refused `PERMISSION_DENIED`.
+`args`, extra arguments for the provider's program exactly as typed; `args`
+for an ACP agent are refused `INVALID_ARGUMENT`, since its command and
+arguments are in the host's config. A calling agent picks only the model,
+the effort and its child's permission, one of the child provider's own;
+absent, the permission is the same as the calling agent's, which the host
+reads from the caller header and holds the child to ([the
+caller](#the-caller)); a mode or `args` from an agent is refused
+`PERMISSION_DENIED`.
 `remember_model` and `remember_effort` say the model and effort are the
 person's picks, so the host starts its later agents of that provider on them
 too. `fork` starts the agent from a copy of its calling parent's
@@ -966,8 +968,8 @@ the replica's current snapshot names it (see [attachments](ATTACHMENTS.md)),
 so the picker still reads with the origin away. A hash that names no blob is
 `NOT_FOUND`.
 
-A permission is how much the agent may do without asking, and only a
-permission sits on amux's scale (`OfferedPermission.level`). A mode is how
+A permission is how much the agent may do without asking, by the provider's
+own value; it is what an agent starting a subagent asks for. A mode is how
 the agent works apart from that: Codex's plan, and an ACP agent's other
 modes. An ACP agent's modes known to be permissions are listed among its
 `permissions` and set with `SetPermission`, never among its `modes`; every

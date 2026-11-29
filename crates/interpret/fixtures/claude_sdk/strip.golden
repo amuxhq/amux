@@ -1,9 +1,9 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks model=pick effort=pick permission=pick mode=-
+snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=pick effort=pick permission=pick mode=pick
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"stream","json":{"claude_code_version":"2.1.282","mcp_servers":[{"name":"github","status":"connected"},{"name":"db","status":"failed"}],"model":"claude-opus-5-5","permissionMode":"default","session_id":"s1","subtype":"init","type":"system","uuid":"init-s1"}}
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-opus-5-5 effort=? permission=default level=ask mode=?
+snapshot settings model=claude-opus-5-5 effort=? permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[github:TOOL_SERVER_STATUS_READY,db:TOOL_SERVER_STATUS_FAILED]
 ## 2 fact {"channel":"stream","json":{"rate_limit_info":{"rateLimitType":"five_hour","resetsAt":1800003600,"status":"allowed","unifiedWindows":{"five_hour":{"resetsAt":1800003600,"utilization":0.4},"seven_day":{"resetsAt":1800400000,"utilization":0.5},"seven_day_overage_included":{"resetsAt":1800400000,"utilization":0.21}}},"session_id":"s1","type":"rate_limit_event","uuid":"rl-1"}}
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=ok 5h:40%(ok) 7d:50%(?) 7d/Fable:21%(?) servers=[github:TOOL_SERVER_STATUS_READY,db:TOOL_SERVER_STATUS_FAILED]

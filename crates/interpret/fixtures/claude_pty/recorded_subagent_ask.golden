@@ -1,17 +1,17 @@
 ## 0 initial
-snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks model=command:/model effort=command:/effort permission=step mode=-
+snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=command:/model effort=command:/effort permission=step mode=-
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"agent","json":{"type":"launch"}}
-effect catalogue 9d924e4e models=[] commands=0 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue 9d924e4e
+effect catalogue 022fdc2e models=[] commands=0 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue 022fdc2e
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 3 recorded 1: fact Hook hook_event_name=SessionStart
 effect follow "<TRANSCRIPT_1>"
 item boundary:1 boundary final at=1794787836179 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-haiku-5-5 effort=? permission=? level=? mode=?
+snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=1794787836179 conversation=5b75ebef-f349-424a-84c4-a069db75643c model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 5 recorded 3: fact Hook hook_event_name=UserPromptSubmit
-snapshot settings model=claude-haiku-5-5 effort=? permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=? permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1794787836724 conversation=5b75ebef-f349-424a-84c4-a069db75643c model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 13 recorded 11: fact Transcript type=user uuid=226f8ce8-6c73-4d3a-9edc-e968e85d438f
 item 226f8ce8-6c73-4d3a-9edc-e968e85d438f prompt final at=1794787836899 text="Launch the `toucher` subagent and wait for it. When it has reported, reply with exactly what it said."
@@ -20,7 +20,7 @@ snapshot WORKING queue=[] working_on=- at=1794787836899 conversation=5b75ebef-f3
 effect follow subagent aec59f8070eabeb38
 ## 46 recorded 44: fact Transcript type=assistant uuid=c12859e4-b165-4335-953b-89b614b19a16
 item toolu_01U1ghx1wqq2KycPjx9ZhiAa tool final at=1794787838921 text="" Agent TOOL_STATE_RUNNING opens=sub-c7bc14b0 started=1794787838921 input=subagent:"Run toucher subagent"
-snapshot settings model=claude-haiku-5-5 effort=medium permission=default level=ask mode=?
+snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1794787838847 conversation=5b75ebef-f349-424a-84c4-a069db75643c model_name="Haiku 5.5" sign_in=? background=? asks=[] context=35996/? tasks=? active=[] usage=? servers=[]
 agent sub-c7bc14b0 start child=aec59f8070eabeb38 call=host/toolu_01U1ghx1wqq2KycPjx9ZhiAa title="Run toucher subagent"
 agent sub-c7bc14b0 snapshot capabilities model=- effort=- permission=- mode=-
@@ -34,7 +34,7 @@ agent sub-c7bc14b0 snapshot NEEDS_YOU queue=[] working_on=- at=1794787840662 con
 agent sub-c7bc14b0 notice ask ask:1 run "touch sub-asked.txt" why="Create empty file sub-asked.txt in current directory" more=0
 ## 67 recorded 65: fact SubagentTranscript type=assistant uuid=e2c81825-cc36-46c8-a447-f4dfeba6b4d5
 agent sub-c7bc14b0 item toolu_01DUTwXcG93nCqtpjah9JknP tool final at=1794787840842 text="" Bash TOOL_STATE_RUNNING input=shell:"touch sub-asked.txt"
-agent sub-c7bc14b0 snapshot settings model=claude-haiku-5-5 effort=? permission=? level=? mode=?
+agent sub-c7bc14b0 snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 agent sub-c7bc14b0 snapshot NEEDS_YOU queue=[] working_on=- at=1794787840746 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[ask:1->toolu_01DUTwXcG93nCqtpjah9JknP permission:Bash/session <MACHINE_PATH>/session mode=acceptEdits] context=? tasks=? active=[] usage=? servers=[]
 agent sub-c7bc14b0 notice ask ask:1 run "touch sub-asked.txt" why="Create empty file sub-asked.txt in current directory" more=0
 ## 69 recorded 67: fact Hook hook_event_name=MessageDisplay

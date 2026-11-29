@@ -81,6 +81,9 @@ Tap an agent to open its chat.
   file opens or shares it.
 - **Agent settings:** the model chip under the message box changes the
   agent's model, effort, permission or mode, wherever that agent allows it.
+  Planning is a mode, beside the permission: for Claude and Antigravity,
+  picking a permission while the agent plans stops planning, and switching
+  planning off goes back to the permission it planned under.
 - **Reading back:** scroll up and a button above the message box takes you back
   to the newest message. It says **New activity** once something has arrived.
 - **The overview:** tap the chat header to see the agent's tasks, its

@@ -437,6 +437,7 @@ pub fn claude_sdk_input(body: &[u8]) -> InputShape {
         Some(Of::Effort(_)) => plain("effort"),
         Some(Of::SendNow(send)) => targeting("send_now", &send.queued_input_id),
         Some(Of::StopJob(_)) => plain("stop_job"),
+        Some(Of::Mode(_)) => plain("mode"),
     }
 }
 

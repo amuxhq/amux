@@ -1,9 +1,9 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks model=pick effort=pick permission=pick mode=-
+snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=pick effort=pick permission=pick mode=pick
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"stream","json":{"claude_code_version":"2.1.283","model":"claude-opus-5-5","permissionMode":"default","session_id":"s1","subtype":"init","type":"system","uuid":"init-s1"}}
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-opus-5-5 effort=? permission=default level=ask mode=?
+snapshot settings model=claude-opus-5-5 effort=? permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 git {"base_branch":"main","branch":"fix-tests","on_branch":{"added":30,"files":2,"removed":4},"uncommitted":{"added":0,"files":0,"removed":0}}
 snapshot git(branch=fix-tests base=main uncommitted=0f+0-0 on_branch=2f+30-4)

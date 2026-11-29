@@ -963,6 +963,17 @@ fn said_permission(stepped: &interpret::Stepped) -> Option<String> {
     Some(snapshot.settings().permission.clone().unwrap_or_default())
 }
 
+/// Where Claude's one setting stands in its cycle: plan while it plans,
+/// else its permission.
+fn said_place(stepped: &interpret::Stepped) -> Option<String> {
+    let snapshot = stepped.step.snapshot.as_ref()?;
+    let settings = snapshot.settings();
+    if settings.mode.as_deref() == Some("plan") {
+        return Some("plan".into());
+    }
+    Some(settings.permission.clone().unwrap_or_default())
+}
+
 /// Terminal Claude on 2.1.296, launched by amux, its terminal live and its
 /// session s1 started: the state and the last snapshot it gave.
 fn started_claude() -> (
@@ -1432,6 +1443,116 @@ fn a_plan_approved_with_its_switch_lands_in_the_switch_it_names() {
     );
 }
 
+/// The permission and mode a terminal step said.
+fn said_settings(stepped: &interpret::Stepped) -> (Option<String>, Option<String>) {
+    let snapshot = stepped.step.snapshot.as_ref().expect("a snapshot");
+    let settings = snapshot.settings();
+    (settings.permission.clone(), settings.mode.clone())
+}
+
+fn some(permission: &str, mode: &str) -> (Option<String>, Option<String>) {
+    (Some(permission.into()), Some(mode.into()))
+}
+
+/// Claude's own record of its permission mode, in its transcript.
+fn mode_row(mode: &str) -> Event {
+    transcript_row(serde_json::json!({
+        "type": "permission-mode", "permissionMode": mode, "sessionId": "s1",
+    }))
+}
+
+/// Claude asks, through its hook, to have plan `reply` approved.
+fn plan_hook(reply: u64) -> Event {
+    hook(serde_json::json!({
+        "hook_event_name": "PermissionRequest", "session_id": "s1",
+        "transcript_path": "/claude/projects/w/s1.jsonl", "cwd": "/w",
+        "permission_mode": "plan", "tool_name": "ExitPlanMode",
+        "tool_input": {"plan": "# Plan"}, "permission_suggestions": [], "amux_reply": reply,
+    }))
+}
+
+/// Terminal Claude holds plan and its permission in one setting. While it
+/// plans the agent reports the permission it planned under; a plan
+/// approved through amux goes back to it, and one approved in Claude's own
+/// terminal for another permission leaves that one remembered. Launched
+/// planning, it reports the permission it was started with.
+#[test]
+fn terminal_claude_goes_back_to_the_permission_it_planned_under() {
+    let mut state = claude_offering_auto();
+    let accepting = ClaudePty::step(&mut state, mode_row("acceptEdits"));
+    assert_eq!(said_settings(&accepting), some("acceptEdits", "default"));
+    let planning = ClaudePty::step(&mut state, mode_row("plan"));
+    assert_eq!(said_settings(&planning), some("acceptEdits", "plan"));
+
+    // Approved through amux as it stands: back to accept edits.
+    let opened = ClaudePty::step(&mut state, plan_hook(3));
+    let (_, snapshot) = decoded(&opened).expect("a snapshot");
+    let ask = snapshot.asks.first().expect("the plan ask").clone();
+    let answer = ClaudePty::fixture_input(
+        b"a1".to_vec(),
+        &interpret::FixtureInput::Answer {
+            ask: ask.key.clone(),
+            answer: serde_json::json!({"approve_plan": {"switching": false}}),
+        },
+    )
+    .expect("an answer");
+    let answered = ClaudePty::step(&mut state, Event::Input(answer));
+    assert_eq!(
+        hook_answer(&answered, 3)["hookSpecificOutput"]["decision"]["updatedPermissions"],
+        serde_json::json!([{"type": "setMode", "mode": "acceptEdits", "destination": "session"}]),
+    );
+    assert_eq!(said_settings(&answered), some("acceptEdits", "default"));
+
+    // Into plan by the cycle key; Claude's terminal approves the plan for
+    // manual approval, which is then the permission remembered.
+    let cycled = ClaudePty::step(
+        &mut state,
+        Event::Input(wire::Input::new(
+            b"k1".to_vec(),
+            wire::ClaudePtyInput {
+                of: Some(wire::claude_pty_input::Of::CyclePermissionMode(
+                    wire::CyclePermissionMode {},
+                )),
+            },
+        )),
+    );
+    assert_eq!(said_settings(&cycled), some("acceptEdits", "plan"));
+    ClaudePty::step(&mut state, plan_hook(4));
+    let left = ClaudePty::step(&mut state, mode_row("default"));
+    let (_, snapshot) = decoded(&left).expect("a snapshot");
+    assert!(snapshot.asks.is_empty(), "the plan ask stays open");
+    assert_eq!(said_settings(&left), some("default", "default"));
+    let planning = ClaudePty::step(&mut state, mode_row("plan"));
+    assert_eq!(said_settings(&planning), some("default", "plan"));
+
+    // Launched planning, with the permission the start chose.
+    let spec = wire::AgentSpec {
+        agent_id: b"agent".to_vec(),
+        incarnation: 1,
+        provider_args: vec!["--permission-mode".into(), "plan".into()],
+        config: Some(wire::EffectiveConfig {
+            settings: Some(wire::AgentSettings {
+                permission: Some("acceptEdits".into()),
+                mode: Some("plan".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let (mut state, _) = ClaudePty::initial(&spec);
+    let launched = ClaudePty::step(
+        &mut state,
+        Event::Fact(interpret::Fact {
+            channel: interpret::Channel::Agent,
+            payload: serde_json::json!({"type": "launch"})
+                .to_string()
+                .into_bytes(),
+        }),
+    );
+    assert_eq!(said_settings(&launched), some("acceptEdits", "plan"));
+}
+
 /// The plan's switch and Shift+Tab's cycle know auto mode the same way:
 /// the plan ask switches to auto, and the cycle goes accept edits, plan,
 /// auto, then back to manual, as Claude's own does.
@@ -1451,9 +1572,21 @@ fn auto_mode_is_in_the_plan_switch_and_the_cycle_where_claude_offers_it() {
                 },
             )),
         );
-        seen.push(said_permission(&cycled).expect("a snapshot"));
+        seen.push((
+            said_place(&cycled).expect("a snapshot"),
+            said_permission(&cycled).expect("a snapshot"),
+        ));
     }
-    assert_eq!(seen, ["acceptEdits", "plan", "auto", "default"]);
+    assert_eq!(
+        seen,
+        [
+            ("acceptEdits".to_owned(), "acceptEdits".to_owned()),
+            ("plan".to_owned(), "acceptEdits".to_owned()),
+            ("auto".to_owned(), "auto".to_owned()),
+            ("default".to_owned(), "default".to_owned()),
+        ],
+        "while planning, the permission shown is the one it planned under"
+    );
     let opened = ClaudePty::step(
         &mut state,
         hook(serde_json::json!({
@@ -1515,8 +1648,8 @@ fn before_claude_names_its_model_the_launched_one_decides_auto_mode() {
                 },
             )),
         );
-        if let Some(permission) = said_permission(&cycled) {
-            seen.push(permission);
+        if let Some(place) = said_place(&cycled) {
+            seen.push(place);
         }
     }
     assert_eq!(seen, ["acceptEdits", "plan", "auto"]);

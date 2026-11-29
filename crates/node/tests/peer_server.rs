@@ -395,7 +395,8 @@ async fn the_peer_service_refuses_a_call_carried_for_someone() {
             pair.coder.id.as_bytes().to_vec(),
             "coder",
             1,
-            wire::PermissionLevel::Auto,
+            "claude",
+            Some("auto".into()),
         ),
     ];
     for caller in &callers {

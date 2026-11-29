@@ -76,7 +76,8 @@ letter to change one:
 | Key | Changes |
 |---|---|
 | `a` | The agent: Claude, Codex, or another agent set up on that device, such as OpenCode |
-| `m`, `e`, `p` | The model, the reasoning effort, and the permission |
+| `m`, `e` | The model and the reasoning effort |
+| `p` | The permission and the mode, such as plan, in one list with a section for each the agent has |
 | `d` | The folder. Your repositories come first, then folders your agents used lately, or type a path. |
 | `h` | The device, to start the agent on another of your devices |
 | `w` | A new worktree of the folder's repository, so the agent works without touching your checkout |
@@ -100,11 +101,14 @@ You can also start an agent from the shell, in the current folder:
 amux new claude --prompt "Find out why the login test is flaky"
 amux new codex --cwd ~/source/app --name reviewer
 amux new claude --worktree --name fix-scroll
+amux new claude --mode plan --permission acceptEdits
 ```
 
 `--worktree` is the `w` key: the agent starts in a new worktree of the
 folder's repository, on a new branch named after it, and amux says where the
-worktree is.
+worktree is. `--permission` and `--mode` take the agent program's own
+values: `--mode plan` starts it planning, and the permission is the one it
+goes back to when you approve the plan.
 
 ## Chatting
 
@@ -117,9 +121,15 @@ its folder and device, how much of its context it has used, and
   an empty box to send a queued message straight away, where the agent can
   take one mid-turn, or take it back.
 - **Ctrl+X** interrupts the turn. The agent stays ready for your next message.
-- **Shift+Tab** steps through the agent's modes or permissions, such as
-  Claude's plan mode or accept edits. When a permission lets the agent act
-  without asking you first, the box gets a heavy yellow border.
+- **Shift+Tab** steps through the agent's permissions and plan mode, as
+  Claude's own Shift+Tab does: ask, accept edits, plan, and back. Stepping
+  off plan goes to the next permission. For Codex it steps between planning
+  and not. When a permission lets the agent act without asking you first,
+  the box gets a heavy yellow border.
+- **Ctrl+S** then `m`, `e` or `p` changes the agent's model, effort, or
+  permission and mode. `p` lists the permissions and the modes in one list,
+  each under its heading, with the current ones ticked. For an agent with
+  only modes, such as OpenCode, the hint at the bottom reads `p mode`.
 - **Ctrl+V** attaches an image or file from the clipboard, in a new agent's
   first message too. An agent that can't take images or files says so at once. A long paste becomes a single chip rather than filling
   the box.

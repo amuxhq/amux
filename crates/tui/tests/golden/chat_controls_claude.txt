@@ -12,14 +12,14 @@
 
 
 
-
-
-
-                                                                                   ╭─ Permission ─────────────╮
-    Plan the overview's file list before changing it                               │   1. ask                 │14:06
+                                                                                   ╭─ Permission and mode ────╮
+                                                                                   │   Permission             │
+                                                                                   │   1. ask                 │
                                                                                    │ › 2. accept edits ✓      │
-                                                                                   │   3. plan                │
-    Ready: I'll group the changed files by folder, root files first.               │   4. auto                │
+    Plan the overview's file list before changing it                               │   3. auto                │14:06
+                                                                                   │   Mode                   │
+                                                                                   │   4. normal ✓            │
+    Ready: I'll group the changed files by folder, root files first.               │   5. plan                │
                                                                                    ╰──────────────────────────╯
   ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message fixer                                                                                                  │
@@ -41,13 +41,13 @@
 ........................................................................................................................
 ........................................................................................................................
 ........................................................................................................................
-........................................................................................................................
-........................................................................................................................
-........................................................................................................................
-..UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU???mmmmmmmmmm???????????????UUUUUUU..
-..UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU??aammm...................??UUUUUUU..
-..UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU??aammm??????????????.....??UUUUUUU..
+...................................................................................???mmmmmmmmmmmmmmmmmmm??????.........
+...................................................................................??..??????????............??.........
 ...................................................................................??aammm...................??.........
+..UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU??aammm??????????????.....??UUUUUUU..
+..UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU??aammm...................??UUUUUUU..
+..UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU??..????..................??UUUUUUU..
+...................................................................................??aammm......??...........??.........
 ...................................................................................??aammm...................??.........
 ...................................................................................????????????????????????????.........
 ..mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm..

@@ -260,17 +260,19 @@ async fn client_caller(
             // change while it runs, so the name is read as the call comes.
             let runtime = upgrade(runtime)?;
             match runtime.row_by_id(agent.as_bytes()).await {
-                // Its incarnation and permission level too, from its row,
-                // so a host the call is carried to takes them as this host's
-                // word rather than judging them from its copy of the row.
+                // Its incarnation, provider and permission too, from its
+                // row, so a host the call is carried to takes them as this
+                // host's word rather than judging them from its copy of the
+                // row.
                 Ok(Some(row)) => {
-                    let level = row.status.settings().permission_level();
+                    let permission = row.status.settings().permission.clone();
                     Ok(Caller::agent_of(
                         runtime.host(),
                         agent,
                         row.name,
                         row.incarnation,
-                        level,
+                        row.provider,
+                        permission,
                     ))
                 }
                 Ok(None) => Err(status(wire_error(

@@ -86,6 +86,7 @@ impl InputWhat {
                 Some(sdk::Of::Interrupt(_)) => InputWhat::Interrupt,
                 Some(
                     sdk::Of::Permission(_)
+                    | sdk::Of::Mode(_)
                     | sdk::Of::Model(_)
                     | sdk::Of::Clear(_)
                     | sdk::Of::Effort(_)

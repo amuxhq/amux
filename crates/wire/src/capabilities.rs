@@ -32,11 +32,12 @@ impl AgentCapabilities {
             forks: true,
             // Terminal Claude takes no setting input: it runs its own
             // commands, typed as any prompt, and steps its permission with
-            // its own cycle key.
+            // its own cycle key, which passes through plan on the way.
             model: Some(SettingChange::command("/model")),
             effort: Some(SettingChange::command("/effort")),
             permission: Some(SettingChange::step()),
             mode: None,
+            permission_ends_plan: true,
         }
     }
 
@@ -56,7 +57,10 @@ impl AgentCapabilities {
             model: Some(SettingChange::pick()),
             effort: Some(SettingChange::pick()),
             permission: Some(SettingChange::pick()),
-            mode: None,
+            // Plan, and the mode that does not plan.
+            mode: Some(SettingChange::pick()),
+            // Claude holds plan in its permission mode.
+            permission_ends_plan: true,
         }
     }
 
@@ -82,6 +86,8 @@ impl AgentCapabilities {
             effort: Some(SettingChange::pick()),
             permission: Some(SettingChange::pick()),
             mode: Some(SettingChange::pick()),
+            // Codex's collaboration mode is apart from its sandbox.
+            permission_ends_plan: false,
         }
     }
 
@@ -111,6 +117,9 @@ impl AgentCapabilities {
             effort: Some(SettingChange::pick()),
             permission: Some(SettingChange::pick()),
             mode: Some(SettingChange::pick()),
+            // Where plan shares the agent's one ACP mode with its
+            // permission, its interpreter says so.
+            permission_ends_plan: false,
         }
     }
 }

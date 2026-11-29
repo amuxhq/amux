@@ -373,10 +373,11 @@ message Catalogue {
   repeated OfferedModel models = 1;
   repeated OfferedCommand commands = 2;
   // How much the agent may do without asking. An ACP agent's modes that
-  // are permissions are listed here, not among its modes.
+  // are permissions are listed here, not among its modes. Never plan.
   repeated OfferedPermission permissions = 3;
-  // How it works, apart from how much it may do: Codex's plan, an ACP
-  // agent's other modes. Empty for Claude.
+  // How it works, apart from how much it may do: whether it plans first
+  // (Codex's, Claude's and the ACP agents' plan, beside a mode that does
+  // not plan), and an ACP agent's other modes.
   repeated OfferedMode modes = 4;
   // Codex's skills, which a person mentions as "$name" anywhere in a
   // message; empty for Claude, whose skills are among its commands.
@@ -410,9 +411,10 @@ message OfferedPermission {
   bool settable = 5;
   // Empty: every model. Otherwise only these.
   repeated string models = 6;
-  // Where it sits on amux's scale, written by the interpreter like
-  // display_name; unspecified for a value with no level.
-  PermissionLevel level = 7;
+  // Once where the value sat on a permission scale shared by every
+  // provider.
+  reserved 7;
+  reserved "level";
 }
 
 message OfferedMode {
@@ -728,8 +730,10 @@ message SetPermission {
   string value = 1;
 }
 
-// How the agent works (Codex: default or plan), by a value its catalogue
-// offers.
+// How the agent works (whether it plans first, or an ACP agent's other
+// modes), by a value its catalogue offers. Where the agent holds plan and
+// its permission in one setting (AgentCapabilities.permission_ends_plan),
+// leaving plan goes back to the permission it planned under.
 message SetMode {
   string value = 1;
 }

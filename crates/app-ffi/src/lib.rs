@@ -1579,10 +1579,11 @@ pub unsafe extern "C" fn amux_fleet_settle_warning(
 // --- a chat ----------------------------------------------------------------
 
 /// Opens a chat on a fleet agent, named by its `AgentKey` as JSON, with
-/// `tail` rows (the configured tail when zero). Blocks until the snapshot
-/// and the rows this device holds are applied, so the opening is whole
-/// even with the agent's host away. Null on failure, with the
-/// reason in `error` when it is not null.
+/// `tail` rows (the configured tail when zero), each finished turn folded
+/// to its answer when `folds_turns`. Blocks until the session is widened
+/// with the rows this device holds, never on the agent's host: the rest of
+/// the tail arrives as a page, and the kept draft in a delta. Null on
+/// failure, with the reason in `error` when it is not null.
 ///
 /// # Safety
 /// `profile` is from `amux_profile_open`; `agent` is a NUL-terminated
@@ -1592,6 +1593,7 @@ pub unsafe extern "C" fn amux_session_open(
     profile: *const AmuxProfile,
     agent: *const c_char,
     tail: u32,
+    folds_turns: bool,
     error: *mut *mut c_char,
 ) -> *mut AmuxChat {
     let opened = guard(Err("opening the chat panicked".to_owned()), || {
@@ -1600,7 +1602,7 @@ pub unsafe extern "C" fn amux_session_open(
         // SAFETY: the caller's contract.
         profile
             .0
-            .open_chat(unsafe { text(agent) }, tail)
+            .open_chat(unsafe { text(agent) }, tail, folds_turns)
             .map(|chat| Box::new(AmuxChat(chat)))
     });
     match opened {

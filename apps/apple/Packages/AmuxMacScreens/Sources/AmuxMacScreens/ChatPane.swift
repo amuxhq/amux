@@ -10,128 +10,131 @@ public struct ChatPane: View {
     /// The agent's row in the fleet: its name, host and place.
     let row: FleetRow?
     let actions: AgentActions
+    /// The chat's feed as the app keeps it between visits, its rows laid
+    /// out and the reader's place held; nil makes one for this screen.
+    let feed: ChatFeedView?
 
-    public init(chat: any ChatSurface, row: FleetRow?, actions: AgentActions = AgentActions()) {
+    public init(
+        chat: any ChatSurface, row: FleetRow?, feed: ChatFeedView? = nil, actions: AgentActions = AgentActions()
+    ) {
         self.chat = chat
         self.row = row
+        self.feed = feed
         self.actions = actions
     }
 
     public var body: some View {
         VStack(spacing: 0) {
-            Feed(chat: chat, host: host, openChanges: actions.openChanges, openAgent: actions.openAgent)
+            Feed(chat: chat, feed: feed, host: host, openChanges: actions.openChanges, openAgent: actions.openAgent)
             Footer(chat: chat, row: row, host: host, openReview: actions.openChanges)
+                // What the person was doing in one chat's composer or ask
+                // stays with that chat.
+                .id(ObjectIdentifier(chat))
         }
     }
 
     private var host: String { row.map { PlaceNames.host($0.hostName) } ?? "its device" }
 }
 
-/// The rows, oldest first, following the newest while the reader is there.
+/// The rows, oldest first, following the newest while the reader is there,
+/// and a way back to the newest once they leave it.
 private struct Feed: View {
     let chat: any ChatSurface
+    let feed: ChatFeedView?
     let host: String
     let openChanges: @MainActor () -> Void
     let openAgent: @MainActor (AgentKey) -> Void
-    @State private var position = ScrollPosition(edge: .bottom)
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if let older = chat.olderNotice {
-                    Text(older).font(.ui(.meta)).foregroundStyle(Palette.textTertiary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.bottom, 12)
-                }
-                if chat.empty {
-                    emptyNotice
-                }
-                let working = workingPrompt
-                ForEach(chat.ids, id: \.self) { id in
-                    // The step the ask card is about is shown by the card
-                    // under the feed, in full; it comes back once answered.
-                    if id != chat.ask?.itemKey {
-                        RowCell(chat: chat, id: id, openChanges: openChanges, openAgent: openAgent)
-                    }
-                    if id == working, let activity = chat.frame?.composer.activity {
-                        WorkingLine(activity: activity)
-                    }
-                }
-                ForEach(Array(chat.landing.enumerated()), id: \.offset) { _, prompt in
-                    VStack(alignment: .trailing, spacing: 2) {
-                        PromptBubble(segments: prompt.text.map(\.segment), steered: false)
-                        Text(ChatWords.underway(prompt.underway, host: host))
-                            .font(.ui(.caption))
-                            .foregroundStyle(Palette.textTertiary)
-                    }
-                    .padding(.bottom, 12)
-                }
-                ActivityLine(chat: chat)
+        ChatFeed(
+            chat: chat, kept: feed, host: host, actions: FeedActions(openChanges: openChanges, openAgent: openAgent))
+            // What scrolls under the panel's top fades rather than being cut.
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [Palette.content, Palette.content.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 16)
+                    .allowsHitTesting(false)
             }
-            .environment(
-                \.reviewRounds,
-                ReviewRounds(read: { [chat] in await chat.reviewRound($0) }, openReview: openChanges))
-            .frame(maxWidth: Metrics.reading)
-            .padding(.horizontal, Metrics.gutter)
-            .padding(.top, 24)
-            .padding(.bottom, 12)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollPosition($position)
-        .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        // What scrolls under the panel's top fades rather than being cut.
-        .overlay(alignment: .top) {
-            LinearGradient(colors: [Palette.content, Palette.content.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 16)
-                .allowsHitTesting(false)
-        }
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentOffset.y + geometry.containerSize.height >= geometry.contentSize.height - 24
-        } action: { _, atNewest in
-            chat.reading(atNewest: atNewest)
-        }
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentOffset.y < 80
-        } action: { _, atTop in
-            if atTop { chat.reachedTop() }
-        }
-        .onChange(of: chat.toNewest) { _, _ in
-            withAnimation(.snappy(duration: 0.2)) { position.scrollTo(edge: .bottom) }
-        }
-        .overlay(alignment: .bottom) {
-            if !chat.following {
-                Button {
-                    chat.jumpToNewest()
-                } label: {
+            .overlay(alignment: .bottom) { ToNewest(chat: chat) }
+    }
+}
+
+/// The way back to the newest row the feed offers, as the phone offers it:
+/// "New activity" while rows that arrived are held for a reader in history,
+/// otherwise a round arrow while they are away from the bottom.
+public enum NewestOffer: Equatable, Sendable {
+    case newActivity
+    case arrow
+
+    @MainActor
+    public static func of(_ chat: any ChatSurface) -> NewestOffer? {
+        if chat.newActivity { return .newActivity }
+        return chat.following ? nil : .arrow
+    }
+}
+
+private struct ToNewest: View {
+    let chat: any ChatSurface
+
+    var body: some View {
+        Group {
+            switch NewestOffer.of(chat) {
+            case .newActivity?:
+                Button { chat.jumpToNewest() } label: {
                     HStack(spacing: 5) {
                         Icon("arrow-down", size: 12)
-                        Text(chat.frame?.arrivalsHeld == true ? "New activity" : "Latest")
+                        Text("New activity")
                     }
-                        .font(.ui(.meta, weight: .medium))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(Capsule().fill(Palette.raised))
-                        .overlay(Capsule().strokeBorder(Palette.line))
-                        .elevation(.raised)
+                    .font(.ui(.meta, weight: .medium))
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .background(Capsule().fill(Palette.raised))
+                    .overlay(Capsule().strokeBorder(Palette.line))
+                    .elevation(.raised)
+                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
-                .padding(.bottom, 10)
+                .help("Go to newest")
+            case .arrow?:
+                Button { chat.jumpToNewest() } label: {
+                    Icon("arrow-down", size: 14)
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(Palette.raised))
+                        .overlay(Circle().strokeBorder(Palette.line))
+                        .elevation(.raised)
+                        .contentShape(Circle())
+                }
+                .help("Go to newest")
+                .accessibilityLabel("Go to newest")
+            case nil:
+                EmptyView()
             }
         }
+        .buttonStyle(.plain)
+        .padding(.bottom, 10)
     }
+}
 
-    /// The prompt the turn at work answers: the newest, while the agent
-    /// works. "Working for" goes under it, where "Worked for" will.
-    private var workingPrompt: String? {
-        guard case .working? = chat.frame?.phase else { return nil }
-        return chat.ids.last { id in
-            if case .prompt? = chat.row(id)?.kind { return true }
-            return false
-        }
-    }
+/// One thing in the feed, as its hosted view draws it and as the feed
+/// measures it.
+struct FeedCellContent: View {
+    let chat: any ChatSurface
+    let item: FeedItem
+    /// The activity, for the row it names as at work and for the turn's
+    /// working line; handed in by the feed, so no other row redraws when
+    /// it moves.
+    let live: Activity?
+    let host: String
+    let openChanges: @MainActor () -> Void
+    let openAgent: @MainActor (AgentKey) -> Void
 
-    @ViewBuilder private var emptyNotice: some View {
-        if chat.loadingHint {
+    var body: some View {
+        switch item {
+        case .older:
+            if let older = chat.olderNotice {
+                Text(older).font(.ui(.meta)).foregroundStyle(Palette.textTertiary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 12)
+            }
+        case .loading:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Loading chat from \(host)…").foregroundStyle(Palette.textSecondary)
@@ -139,6 +142,29 @@ private struct Feed: View {
             .font(.ui(.body))
             .frame(maxWidth: .infinity)
             .padding(.top, 40)
+        case .blank:
+            Text("Nothing here yet. Write to the agent below to start.")
+                .font(.ui(.body))
+                .foregroundStyle(Palette.textTertiary)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 40)
+        case .row(let id):
+            RowCell(chat: chat, id: id, live: live, openChanges: openChanges, openAgent: openAgent)
+        case .working:
+            if let live { WorkingLine(activity: live) }
+        case .landing(let index):
+            if index < chat.landing.count {
+                let prompt = chat.landing[index]
+                VStack(alignment: .trailing, spacing: 2) {
+                    PromptBubble(segments: prompt.text.map(\.segment), steered: false)
+                    Text(ChatWords.underway(prompt.underway, host: host))
+                        .font(.ui(.caption))
+                        .foregroundStyle(Palette.textTertiary)
+                }
+                .padding(.bottom, 12)
+            }
+        case .activity:
+            ActivityLine(chat: chat)
         }
     }
 }
@@ -150,6 +176,9 @@ private struct Feed: View {
 private struct RowCell: View {
     let chat: any ChatSurface
     let id: String
+    /// The activity, when it is this row at work: the row then carries
+    /// the working dot and the time, and the activity line stands aside.
+    let live: Activity?
     let openChanges: @MainActor () -> Void
     let openAgent: @MainActor (AgentKey) -> Void
 
@@ -175,14 +204,6 @@ private struct RowCell: View {
         }
     }
 
-    /// The activity, when it is this row at work: the row then carries
-    /// the working dot and the time, and the activity line stands aside.
-    private func live(_ row: Row) -> Activity? {
-        guard let activity = chat.frame?.composer.activity, case .running(let key) = activity.kind, key == row.id
-        else { return nil }
-        return activity
-    }
-
     private func chatRow(_ row: Row, placement: RunPlacement) -> some View {
         ChatRow(
             row: row, expanded: chat.isExpanded(row.id),
@@ -195,7 +216,7 @@ private struct RowCell: View {
             toggleRun: { if let run = row.run { chat.toggleRun(run) } },
             toggleGroup: { if let group = row.group { chat.toggleGroup(group) } },
             openAgent: { openAgent($0) })
-        .environment(\.liveStep, live(row))
+        .environment(\.liveStep, live)
     }
 }
 
@@ -405,10 +426,10 @@ private struct QueueList: View {
                     Text(ChatWords.queued(queued)).foregroundStyle(Palette.textTertiary)
                     Spacer()
                     if queued.canSendNow {
-                        Button("Send now") { chat.sendNow(queued) }.buttonStyle(.link)
+                        Button("Send Now") { chat.sendNow(queued) }.buttonStyle(.link)
                     }
                     if queued.canWithdraw {
-                        Button("Take back") { chat.withdraw(queued) }.buttonStyle(.link)
+                        Button("Take Back") { chat.withdraw(queued) }.buttonStyle(.link)
                     }
                 }
                 .font(.ui(.meta))
@@ -488,6 +509,18 @@ private struct AnswerFoot: View {
     /// The most files the card lists before it counts the rest.
     private static let listed = 6
 
+    /// When a turn ended: the time alone today, with the day before that,
+    /// and with the year once it is another year's.
+    static func stamp(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) {
+            return date.formatted(.dateTime.hour().minute())
+        }
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        }
+        return date.formatted(.dateTime.day().month(.abbreviated).year().hour().minute())
+    }
+
     var body: some View {
         if !files.isEmpty || !answer.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
@@ -503,10 +536,11 @@ private struct AnswerFoot: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(HoverButtonStyle())
-                        .help(copied ? "Copied" : "Copy")
+                        .help(copied ? "Copied" : "Copy answer")
+                        .accessibilityLabel(copied ? "Copied" : "Copy answer")
                     }
                     if atMs > 0 {
-                        Text(Date(timeIntervalSince1970: Double(atMs) / 1000), format: .dateTime.hour().minute())
+                        Text(Self.stamp(Date(timeIntervalSince1970: Double(atMs) / 1000)))
                             .font(.ui(.meta))
                             .foregroundStyle(Palette.textTertiary)
                     }

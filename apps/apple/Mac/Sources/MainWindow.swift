@@ -7,6 +7,8 @@ import SwiftUI
 /// it is under way, then the profiles and their agents. The screens are
 /// drawn from what the model holds and report back to it.
 struct AppWindow: View {
+    static let id = "main"
+
     @Bindable var model: AppModel
 
     var body: some View {
@@ -54,8 +56,10 @@ struct AppWindow: View {
     @ViewBuilder private var detail: some View {
         if model.place.surface == .agents, let chat = model.chat, let agent = model.place.agent {
             let row = model.row(agent)
-            ChatPane(chat: chat, row: row, actions: agentActions(agent))
-                .id(agent)
+            // One pane for every chat, so switching keeps the window's
+            // layout and the kept feeds; what is the chat's own (the
+            // composer, the ask) is made anew per chat inside it.
+            ChatPane(chat: chat, row: row, feed: model.feed, actions: agentActions(agent))
         } else if model.place.surface == .agents, model.place.agent == nil {
             newAgentPage
         } else if model.place.surface == .hosts, let id = model.place.host, let host = host(id) {
@@ -93,19 +97,11 @@ struct AppWindow: View {
     /// What the card and the chat can do about the open agent.
     private func agentActions(_ agent: AgentKey) -> AgentActions {
         let model = model
-        var actions = AgentActions(
-            openChanges: { model.place.changes = true }, openAgent: { model.openChat($0) },
-            editor: AppModel.editor?.name ?? "Editor",
-            editorIcon: AppModel.editor.map { NSWorkspace.shared.icon(forFile: $0.url.path) },
-            terminalIcon: AppModel.appIcon("com.apple.Terminal"), finderIcon: AppModel.appIcon("com.apple.finder"))
-        if model.attachable(agent) {
-            actions.openTerminal = { model.openTerminal(agent) }
-        }
-        if let folder = model.local(agent) {
-            actions.reveal = { model.reveal(folder) }
-            actions.openEditor = { model.openInEditor(folder) }
-        }
-        return actions
+        // A provider subagent has no folder, so no changes pane to open:
+        // the choice would only carry over to the next agent opened.
+        return AgentActions(
+            openChanges: { if model.row(agent)?.native != true { model.place.changes = true } },
+            openAgent: { model.openChat($0) })
     }
 
     /// A host on the hosts surface, this Mac among them.
@@ -159,8 +155,12 @@ struct AppWindow: View {
                 return await stores.deleteWarning(agent).mapError { $0 }
             },
             dismissProblem: { model.dismissProblem() },
+            dismissNote: { model.dismissNote() },
             openTerminal: { model.openTerminal($0) },
-            runsHere: { model.runsHere($0) })
+            runsHere: { model.runsHere($0) },
+            reveals: { model.local($0) != nil },
+            reveal: { agent in model.local(agent).map { model.reveal($0) } },
+            unpair: { model.revoke($0) })
     }
 }
 

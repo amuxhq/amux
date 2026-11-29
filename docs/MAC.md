@@ -24,10 +24,28 @@ window quiet. It is designed as a desktop app — menus, shortcuts, hover,
 drag and drop, the person's own Terminal, Finder and editor — not as the
 phone's screens made larger.
 
-The frame's geometry follows the system's window buttons, which are never
-moved: everything on the title row is centred on their centre line, and
-the panel starts under the title row and sits a few points in from the
-window's right and bottom edges. One shape rule holds across the window:
+The app draws its own title row; the system draws nothing there but the
+window buttons. The window chrome makes the title bar 48 points, the row's
+height, and centres the window buttons in it 17 points in, placing them again
+whenever the system lays them out anew (a resize, a change of key window,
+leaving full screen). Everything on the row is centred on their line, and the
+panel starts under the row and sits a few points in from the window's right
+and bottom edges. Three things the system offers are kept off on purpose:
+
+- **A toolbar**, even an empty one, though it is the only way the system
+  makes a title bar taller: AppKit takes every press over a toolbar as the
+  window's, so the row's buttons light up and do nothing, and on macOS 26 it
+  lays its glass over the row.
+- **SwiftUI's `navigationTitle`**: it takes over the title bar and draws the
+  system's title and a band over the row. The window is named with
+  `windowTitle`, which sets the title the Window menu and Mission Control
+  read without drawing it, and the scene declares a hidden title bar.
+- **A drag gesture over the row**: it takes the row's buttons' presses too.
+  The row's empty parts let a press through to the frame under it, which
+  drags the window and answers a double-click as System Settings says.
+
+`TitleRowClicks` in the Mac tests holds these. One shape rule holds
+across the window:
 circles are live things and people (the window buttons, counts, the
 profile picture, send and stop); rounded squares are places and things (the
 panel, repository tiles, rows, tabs, chips, cards).
@@ -36,23 +54,27 @@ panel, repository tiles, rows, tabs, chips, cards).
   forward through the agents opened (⌘[ and ⌘]) after the window buttons.
   Over the chat it is the chat's toolbar, a path to where the open agent
   is: its repository's tile and name, the agent that started it (a click
-  opens it) when it has a parent, and its own name as a menu to pin,
-  settle and attach it and to open its relatives; then its branch, and its
-  host when that is not this Mac. As the window narrows the repository's
-  name goes first, then the host, then the branch, and the agent's name
-  truncates last. At its end, one button with the editor's own icon opens
-  the folder in the first editor installed (VS Code, Cursor, Zed, Sublime
-  Text, Xcode), and its menu shows it in Finder or attaches it in Terminal
-  (⇧⌘T), which runs `amux attach <agent> --in native` for the agent's own
-  interface. Restart to Update shows as a blue pill when an update is
-  ready. At the far right is the tool window's toggle (⌥⌘I), which carries
-  the open agent's change counts while the tool window is closed. The
-  window drags from the row's empty parts and the frame's.
+  opens it) when it has a parent, and its own name as the agent's menu
+  (below) with its relatives added; then its branch, and its host when
+  that is not this Mac. As the window narrows the repository's name goes
+  first, then the host, then the branch, and the agent's name truncates
+  last. Restart to Update shows as a blue pill when an update is ready. At
+  the far right is the tool window's toggle (⌥⌘I), which carries the open
+  agent's change counts while the tool window is closed. The window drags
+  from the row's empty parts and the frame's, and a double-click there does
+  what Desktop & Dock sets for a title bar (zoom, minimise or nothing).
+- **The agent's menu** is one menu wherever it shows: on the agent's name
+  in the title row, on a sidebar card's right-click, and as the menu bar's
+  Agent menu. It opens the agent's own interface in Terminal (⇧⌘T, which
+  runs `amux attach <agent> --in native`) when it has one on this Mac, shows
+  its folder in Finder (⌥⌘R) when the folder is on this Mac, then pins,
+  settles, renames and deletes it. Rename and Delete ask in the window,
+  whichever menu they came from.
 - **The tool window's tabs** stand on the title row over the tool column
-  while it is open: Review is the only tool today, with a + menu to open a
-  tool (Review, or the agent in Terminal) and room for terminals and
-  browsers as tabs later. The open tab is lifted on a faint fill with a
-  hairline ring; a tab's × shows on the open tab and under the pointer.
+  while it is open: Review is the only tool today, with room for terminals
+  and browsers as tabs later; a + to open a tool comes with the second
+  tool. The open tab is lifted on a faint fill with a hairline ring; its ×
+  closes the tool window.
 - **The rail** down the frame's left edge switches between surfaces:
   Agents and Devices today, with room for more. Its buttons are 36-point
   rounded squares; the open surface's sits on the hover fill. Its foot
@@ -60,7 +82,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   and switches profiles. A blue count on Agents says how many threads of
   work need the person. Hiding the sidebar leaves the rail.
 - **The agents sidebar** lists threads of work and which of them need the
-  person. Its bar is search (⌘F) with New Agent (⌘N) beside it; then a
+  person. Its bar is search (Edit ▸ Find, ⌘F, which brings the sidebar
+  back and switches to Agents first) with New Agent (⌘N) beside it; then a
   card for each family's head in the runtime's order (pinned, needing the
   person, the rest), with no section headings: the order says it, pinned
   cards carry a pin, and the ones that need the person say so. The agents
@@ -76,29 +99,36 @@ panel, repository tiles, rows, tabs, chips, cards).
   its name; an agent at rest recedes a step. The third is what it is doing,
   asking, or why it stopped, and at rest its branch and its host when that
   is not this Mac, with the provider's glyph at the end. Hovering a card
-  swaps its age for pin and settle buttons; its menu pins, settles, renames
-  and deletes. Delete asks in a sheet rather than a system dialog, because
+  swaps its age for pin and settle buttons; its right-click menu is the
+  agent's menu. Delete asks in a sheet rather than a system dialog, because
   its words change once the agent's host has looked at the worktree: it
   says what goes in the phone's words (`DeleteWords`, from the runtime's
   delete warning), with a spinner while the host is checking. The agents
   at work are left out of the list, since work going on is not news until
   it stops: "2 working" beside New Agent, in the rows' own word, brings
-  them back in their places, lit while they show and faintly while it
-  hides the agent open in the centre. A pinned agent, one with a member
-  waiting on the person, and anything a search finds stay in the list.
+  them back in their places, lit while they show. The agent open in the
+  centre, a pinned agent, one with a member waiting on the person, and
+  anything a search finds stay in the list.
   The settled agents sit behind one row anchored at the foot, which swaps
   the sidebar to them as a denser list of one-line rows, its bar leading
-  back. Search
-  narrows the list through the runtime's filter, and the arrow keys move
-  the selection.
+  back, as Escape does while the list has the keys (and only then, so an
+  ask or a comment keeps its Escape). Search narrows the list through the
+  runtime's filter: Return opens the first agent found, the down arrow
+  goes on into the list, and Escape clears the search and leaves it. The
+  arrow keys move the selection, opening each agent while the keys stay
+  with the list, so the chat they open leaves its composer alone; Go ▸
+  Next Agent and Previous Agent (⌥⌘↓, ⌥⌘↑) step through the same rows from
+  anywhere, the sidebar shown or not.
 - **The devices sidebar** lists this Mac, then the machines the profile
   trusts, each as a card with its kind's tile, its name and how this Mac
   reaches it. Picking one opens its page in the centre: one line of its
   reach, platform and amux version, which providers are signed in, its
   addresses (labelled, each copied from a button on hover), what being away
-  or offline means for its agents, and the threads of work on it, each
-  opening its chat. A paired machine's page ends with Unpair <name>…, which
-  unpairs it after a confirmation.
+  or offline means for its agents, why the last try to reach it failed when
+  one did, and the threads of work on it, each opening its chat. A paired
+  machine's page ends with Unpair <name>…, which unpairs it after a
+  confirmation; a card's right-click menu copies its address and unpairs
+  it too.
 - **New Agent** is the empty centre, not a sheet: "What should we build
   in **amux**?", naming the chosen folder in a heavier weight so it reads
   as the folder rather than the product, and a composer for the first
@@ -110,13 +140,15 @@ panel, repository tiles, rows, tabs, chips, cards).
   host's repositories, its recent folders, then where Claude Code and
   Codex ran, read from the host's entry and searched as typed; a pin on
   each row under the pointer keeps it among the host's repositories or
-  lets it go; Add repository… on this Mac; and a typed path), a new worktree as a toggle of its own, and at the far end the
+  lets it go; Add Repository… on this Mac; and a typed path), New workspace as a switch of its own (a git worktree on a new branch today), and at the far end the
   permission. Folders that are repositories carry their tile. As the
   window narrows the chips give way to their icons, the folder last. The
   recent folders sit under the strip as one line of chips. Return starts
   the agent on the host the placeholder names, opens its chat, and sends
-  the message as its first prompt once the chat is ready for it. A refusal
-  is said under the composer in the host's words.
+  the message as its first prompt once the chat is ready for it; with no
+  folder chosen yet it opens the folder popover instead. A folder dragged
+  from Finder onto the page is the folder, when the agent runs on this
+  Mac. A refusal is said under the composer in the host's words.
 - **The chat** fills the centre down a 736-point reading column. The
   prompt is a bubble on the right; the answer is prose on the ground, not
   in a bubble. A finished turn reads answer first: the prompt, a "Worked
@@ -124,8 +156,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   words, with the steps folded under the line; an error, and a failed step
   the turn never fixed, stay in view. While a turn runs, "Working for …"
   stands in that place and counts. The fold is the shared view's
-  (`ToolRows::Turns`, docs/CLIENT.md), which the app turns on as it opens a
-  chat; the app draws the places it is handed. Under the answer, when the
+  (`ToolRows::Turns`, docs/CLIENT.md), which the app asks for as it opens a
+  chat, so the opening is built folded; the app draws the places it is
+  handed. Under the answer, when the
   turn changed files, a card lists them with their counts and Open in
   Review; then copy and the time it was said. Steps read quieter than the
   answer, on one grid of glyph, verb, subject and meta: the verb is
@@ -137,16 +170,23 @@ panel, repository tiles, rows, tabs, chips, cards).
   header; inline code is the monospaced face on a faint chip (a rounded
   pill would need a custom text renderer, which SwiftUI skips on selectable
   text, and copying from an answer matters more). The feed fades out under
-  the toolbar as it scrolls. Under the feed stands one thing at a time, as
-  on the phone: an open ask in the composer's place until it is answered,
+  the toolbar as it scrolls. Scrolled back, a round arrow over the foot of
+  the feed returns to the newest row, and it reads **New activity** once
+  rows have arrived meanwhile, as on the phone. Under the feed stands one
+  thing at a time, as on the phone: an open ask in the composer's place until it is answered,
   the chat's ending once it ended, or the composer with the queue above it.
 - **The ask card** says what kind of ask it is in a quiet header (a shield
   for a permission, a question mark for a question), shows what is asked
   in full — a command with its folder before it, as a shell prompt does —
   and puts the provider's answers in one right-aligned row, as a Mac dialog
-  orders them: the refusal first and on Escape, the expected answer last,
-  solid blue and on Return, each with its key shown, and the provider's
-  other answers in a menu split off the expected one. A question's options
+  orders them: the refusals first and the first of them on Escape, the
+  expected answer last, solid blue and on Return, each key shown on its
+  answer, and the provider's other answers in a menu split off the
+  expected one. Return and Escape answer only while no text field outside
+  the card has the keys and the review's lines (which take both
+  themselves) do not, so a search, a comment or a draft being typed never
+  allows or refuses anything; the window's first responder says which
+  field has them (`KeysReader`). A question's options
   are picked from the card, with Reply Instead where the agent takes a
   reply, and a note for an answer that takes one. An agent that takes the
   person's own words in place of any answer (`AskCard.reply_instead`, an
@@ -162,9 +202,15 @@ panel, repository tiles, rows, tabs, chips, cards).
   the parent's model talk to it: a bar says who runs it and offers Stop
   (⌘.), which stops the job running it.
 - **The composer** is one rounded card that grows with the draft from two
-  lines; Return sends, Shift-Return starts a line, ⌘. stops the turn, and a
-  long paste becomes an attachment. Along its foot: the paperclip at the
-  left (dropping files on the composer attaches them too); at the right the
+  lines; Return sends, Shift- or Option-Return starts a line at the caret,
+  ⌘. stops the turn, and a long paste becomes an attachment. A "/" draft
+  lists the commands it matches over the field: the arrows move through
+  them and Tab or Return picks one, so Return sends only with no list
+  showing. A chat opened by arrowing through the sidebar leaves the keys
+  in the list; any other gives them to the composer. Along its foot: the
+  paperclip at the left (dropping files on the composer attaches them too,
+  and so does ⌘V with files or an image copied without words, such as a
+  screenshot, written out as a PNG; pasted words stay words); at the right the
   model and effort, led by the provider's mark, opening the picker; the
   permission the agent works under (a shield in orange when it never
   asks); and the round send button — blue with a draft, and while the
@@ -203,23 +249,31 @@ panel, repository tiles, rows, tabs, chips, cards).
   it closed no round, and its chip shows the text it sent. Where the agent's host does not run the
   reviews experiment, the page says reviews are not offered there. In a window too narrow for all three columns
   the tool window gives way to its narrowest, then the sidebar steps aside
-  while it is open. The window's least width fits the rail, a readable chat
-  and the narrowest tool window.
+  while it is open. The window's least width fits the rail and a readable
+  chat, and the narrowest tool window while it is open, so without the
+  tools the window takes half of a 13-inch screen. It first opens at
+  1280×820, and keeps the columns' widths across launches. It is the app's
+  one window: no New Window or tabs, and ⌘N reopens it when closed.
 - **The menu bar** carries what the window does: New Agent (⌘N); Show or
   Hide Sidebar (⌃⌘S) and Tools (⌥⌘I), Agents (⌘1) and Devices (⌘2) in View;
-  Back and Forward in Go; Open in Terminal in Agent.
+  Find (⌘F) in Edit; Back and Forward (⌘[, ⌘]) and Next and Previous Agent
+  (⌥⌘↓, ⌥⌘↑) in Go; the open agent's menu as Agent; and amux Help, which
+  opens the guide at amux.sh/docs.
 
 **Repository tiles** come from the runtime, the same on every client: the
 repository's name is the last segment of its origin remote (else the
-folder's name), its mark the first and last letters of that name, and its
-tint one of eight picked by a hash of the remote. Checkouts of one
+folder's name), its mark the first and last letters of that name, its
+tint one of twelve picked by a hash of the remote, and its colour that
+tint's entry in `REPOSITORY_COLOURS` (`crates/ui-view/src/repository.rs`),
+so every client draws a repository in the same colour from one table.
+Checkouts of one
 repository — worktrees, and the same repository on another machine — share
 a tile because they share a remote; a fork has its own. Agents carry it on
 their fleet card; folders a host lists for New Agent and setting up carry
 it too, from the folder's checkout (`Folder.checkout`; outside Git, the
 folder's path names it). The
-Mac draws it as a small rounded square with the mark in the tint on a
-wash of it.
+Mac draws it as a small rounded square of its colour with the mark in
+white.
 
 **Colour** is neutral: true black for the panel and a step up for the
 frame in dark, near-white columns on a light grey frame in light — no hue
@@ -232,15 +286,21 @@ app's own (`Palette.text`, `textSecondary`, `textTertiary`,
 style is set above them, so under any single colour they turn into a
 translucent version of it. `textTiers()` at each screen's root only keeps
 system controls in step. The answer's prose is a touch softer than the
-text tier. One hue carries attention: blue is the person's turn — send,
-the expected answer, an agent that needs them (a question and a
-permission told apart by their glyphs), the rail's count, focus, links,
-the update. An agent at work is neutral, since work going on is not
-news; selection is neutral. Red is failure only, orange a permission
-that never asks, and green and red otherwise only in diffs. The tones
-are softened from full saturation so they sit on near-black without
-glowing. Repository tints avoid those, so identity
-never reads as state. The palette is `Palette` in `Chrome.swift`.
+text tier. The action expected (send, a pill such as Allow, a switch or
+checkbox that is on) is drawn in the text's ink with the panel's ground on
+it, as the tools beside this app draw theirs, so a button never borrows a
+state's colour. One hue carries attention: blue is the person's turn — an
+agent that needs them (a question and a permission told apart by their
+glyphs), the rail's count, focus, links, the update. An agent at work is
+neutral, since work going on is not news; selection is neutral. Red is
+failure only, orange a permission that never asks, and green and red
+otherwise only in diffs. The tones are softened from full saturation so
+they sit on near-black without glowing. A repository's tile is lettered
+in white on one of twelve tints spread round the wheel, none of them a
+state's, so identity never reads as state; the tile keeps its colour
+wherever it is drawn, and a row at rest dims its words instead. A
+provider's mark takes its own colour where the provider is chosen or
+named, the sidebar's rows among them. The palette is `Palette` in `Chrome.swift`.
 
 **Sizes** come from `Tokens.swift`: every text size is a step of `TextSize`
 (`Font.ui` and `Font.mono`; the system face takes whole points only, and
@@ -262,8 +322,9 @@ capitals' middle to the lowercase middle, because centring puts it on
 the capitals and it reads high beside lowercase words. An icon alone in
 a button is centred. The providers' marks are the only drawings, in
 `AmuxMacScreens/Icons` with their licences in `NOTICE`: Claude's, in its
-terracotta where the provider is being chosen or named (the picker and
-the model chip) and in the text's colour elsewhere, and OpenAI's for
+terracotta where the provider is being chosen or named (the picker, the
+model chip and each agent's row in the sidebar) and in the text's colour
+elsewhere, and OpenAI's for
 Codex. A mark is found by the provider's id (`provider-<id>.svg`), and an
 agent with none is named in its mark's place. The built-in agents that
 speak ACP have no mark here: none of Antigravity's, OpenCode's or Grok's
@@ -276,6 +337,29 @@ The window is one `Place`: the surface, the agent or host open, whether the
 sidebar shows the settled agents, whether the tool window is open, and the
 agents opened before and after the one in view. The storybook
 puts a story anywhere by handing one in.
+
+The feed is AppKit, as the phone's is UIKit (IOS.md, "The transcript is a
+UIKit leaf"): `ChatFeedView`, an `NSScrollView` whose flipped document
+places a hosting view only for the rows near the reader, each the same
+SwiftUI row. A row is measured by the view that draws it, once per row
+content at the column's width, and kept; the stacking and the holding of
+the reader's place are `FeedStack`, and whether the reader follows the
+newest row is `FeedFollowing`, both in `AmuxFeed` and shared with the
+phone. Only the reader's own wheel, trackpad, scroller or paging keys
+leave the bottom; every move the list makes itself (keeping the bottom,
+holding a place through a page landing above, the jump to the newest row)
+says nothing about where the reader is. The items are only the rows that
+draw, so a folded turn's steps cost a held row and nothing else. The app
+keeps the chats opened lately with their feeds (`AppModel.recent`), and the
+pane keeps those feeds in the window, the ones not shown standing past its
+edge rather than hidden (a hosting view shown again after hiding draws
+every row anew), so going back to a chat lays nothing out and the reader's
+place is where they left it. The pane has one identity across chats; its
+composer and ask are made anew per chat. A SwiftUI `LazyVStack` was the
+feed before: it re-laid the window's whole stack on every switch,
+estimated every row above the reader to place the bottom, and forgot the
+heights above the reader, so a page landing there moved the reader to the
+new top and asked for no more.
 
 The screens read a chat through `ChatSurface` and its review page through
 `ReviewPageSurface`, protocols the app's `MacChat` and `MacReviewPage`

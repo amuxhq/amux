@@ -14,12 +14,13 @@ struct FleetSidebar: View {
     @Binding var place: Place
     @Binding var search: String
     let actions: MainActions
+    let edits: AgentEdits
 
-    @State private var renaming: FleetRow?
-    @State private var newName = ""
-    @State private var deleting: FleetRow?
     @FocusState private var listFocused: Bool
     @FocusState private var searching: Bool
+    /// The open agent was reached with the arrow keys, so the keys stay
+    /// with the list rather than going to the chat's composer.
+    @State private var browsing = false
     /// The bar shows the search field in place of its title.
     @State private var searchShown = false
 
@@ -43,56 +44,25 @@ struct FleetSidebar: View {
                 }
             }
         }
-        .background {
-            // ⌘F reaches the search from anywhere in the window.
-            Button("Search") { showSearch() }
-                .keyboardShortcut("f")
-                .opacity(0)
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
+        // The settled agents are gone through from the list, which takes
+        // the keys, so Escape leads back.
+        .onChange(of: place.settled) { _, settled in
+            if settled { listFocused = true }
         }
-        .alert("Rename agent", isPresented: isRenaming, presenting: renaming) { row in
-            TextField("Name", text: $newName)
-            Button("Rename") { actions.act(.rename(newName), row.card.agent) }
-            Button("Cancel", role: .cancel) {}
-        }
-        .sheet(isPresented: isDeleting) {
-            if let row = deleting {
-                DeleteSheet(card: row.card, ask: actions.deleteWarning) {
-                    deleting = nil
-                } confirm: { act in
-                    deleting = nil
-                    actions.act(act, row.card.agent)
-                }
-            }
+        // Edit ▸ Find asks for the search from anywhere in the window,
+        // showing this sidebar first when it was away.
+        .onChange(of: place.finding, initial: true) { _, finding in
+            if finding { showSearch() }
         }
     }
 
-    /// The heads, in order. The runtime lists a family's members only
-    /// under a head unfolded for them, which this sidebar never asks for.
-    private var rows: [FleetRow] {
-        if place.settled { return (fleet.settled?.rows ?? []).filter { $0.depth == 0 } }
-        return heads.filter { !hidden($0) }
+    private var order: SidebarOrder {
+        SidebarOrder(fleet: fleet, place: place, searching: !search.isEmpty, selected: selected)
     }
 
-    private var heads: [FleetRow] { fleet.live.flatMap(\.rows).filter { $0.depth == 0 } }
+    private var rows: [FleetRow] { order.rows }
 
-    /// The heads at work, which are not news until they stop: left out of
-    /// the list unless the person shows them, with the toggle in the bar.
-    /// A pinned head stays where the person put it, a family with a member
-    /// waiting on the person stays in view, and a search shows everything
-    /// it finds.
-    private var working: [FleetRow] { heads.filter(atWork) }
-
-    private func hidden(_ row: FleetRow) -> Bool { !place.working && atWork(row) }
-
-    private func atWork(_ row: FleetRow) -> Bool {
-        guard search.isEmpty, row.card.filing != .pinned, row.card.familyAttention != .needsYou else { return false }
-        switch RowState(row: row) {
-        case .working, .starting: return true
-        default: return false
-        }
-    }
+    private var working: [FleetRow] { order.working }
 
     /// The window bar over the list: what it lists, and search; the search
     /// field in its place while it is used; or the way back from the
@@ -112,19 +82,20 @@ struct FleetSidebar: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(HoverButtonStyle())
-                .keyboardShortcut(.escape, modifiers: [])
+                .help("Back (Esc)")
                 Spacer()
             }
         } else if searchShown || !search.isEmpty {
             WindowBar(leading: 8, rule: false) {
-                SearchField(text: $search, focused: $searching)
+                SearchField(
+                    text: $search, focused: $searching,
+                    submit: openFirstMatch,
+                    down: enterResults,
+                    leave: leaveSearch
+                )
                     .onChange(of: search) { _, words in actions.search(words) }
                     .onChange(of: searching) { _, focused in
                         if !focused, search.isEmpty { searchShown = false }
-                    }
-                    .onExitCommand {
-                        search = ""
-                        searchShown = false
                     }
             }
         } else {
@@ -142,10 +113,7 @@ struct FleetSidebar: View {
                 .buttonStyle(HoverButtonStyle())
                 .help("Search (⌘F)")
                 if !working.isEmpty {
-                    WorkingToggle(
-                        count: working.count, shown: place.working,
-                        holdsOpen: !place.working && working.contains { $0.card.agent == selected }
-                    ) {
+                    WorkingToggle(count: working.count, shown: place.working) {
                         withAnimation(.snappy(duration: 0.2)) { place.working.toggle() }
                     }
                 }
@@ -155,9 +123,36 @@ struct FleetSidebar: View {
     }
 
     private func showSearch() {
+        place.finding = false
         place.settled = false
         searchShown = true
         Task { @MainActor in searching = true }
+    }
+
+    /// Return in the search opens the first agent it found, its composer
+    /// taking the keys as a click on its row would give them.
+    private func openFirstMatch() {
+        guard let first = rows.first else { return }
+        browsing = false
+        place.agent = first.card.agent
+    }
+
+    /// The down arrow in the search goes on into what it found: the first
+    /// match, unless the open agent is among them. The list takes the keys
+    /// first, so the chat it opens finds them there and leaves them.
+    private func enterResults() {
+        browsing = true
+        listFocused = true
+        guard selected.map({ open in !rows.contains { $0.card.agent == open } }) ?? true, let first = rows.first
+        else { return }
+        Task { @MainActor in place.agent = first.card.agent }
+    }
+
+    /// Escape in the search clears it and leaves it for the list.
+    private func leaveSearch() {
+        search = ""
+        searchShown = false
+        listFocused = true
     }
 
     @ViewBuilder private var list: some View {
@@ -184,8 +179,22 @@ struct FleetSidebar: View {
                 .focusable()
                 .focusEffectDisabled()
                 .focused($listFocused)
-                .onKeyPress(.upArrow) { step(-1, reader) }
-                .onKeyPress(.downArrow) { step(1, reader) }
+                .focusedValue(\.browsingList, browsing ? true : nil)
+                .onKeyPress(.upArrow) { step(-1) }
+                .onKeyPress(.downArrow) { step(1) }
+                // Escape leaves the settled agents only while the list has
+                // the keys: elsewhere it belongs to whatever has them, an
+                // ask or a comment being written.
+                .onKeyPress(.escape) {
+                    guard place.settled else { return .ignored }
+                    place.settled = false
+                    return .handled
+                }
+                // However the selection moved (a click, the arrows, the
+                // menu bar's Next Agent), its row is brought into view.
+                .onChange(of: selected) { _, now in
+                    if let now { reader.scrollTo(Entry.ID.row(now)) }
+                }
             }
         }
     }
@@ -212,7 +221,7 @@ struct FleetSidebar: View {
         if place.settled { return rows.map(Entry.row) }
         return fleet.live.flatMap { section in
             (title(section).map { [Entry.title(section.kind, $0)] } ?? [])
-                + section.rows.filter { $0.depth == 0 && !hidden($0) }.map(Entry.row)
+                + section.rows.filter { $0.depth == 0 && !order.hidden($0) }.map(Entry.row)
         }
     }
 
@@ -223,9 +232,10 @@ struct FleetSidebar: View {
         )
         .onTapGesture {
             place.agent = row.card.agent
+            browsing = false
             listFocused = true
         }
-        .contextMenu { menu(row) }
+        .contextMenu { AgentMenu(row: row, actions: actions, edits: edits) }
     }
 
     /// The row lit for the open agent: its own, or its family head's.
@@ -237,14 +247,12 @@ struct FleetSidebar: View {
     private func title(_ section: FleetSection) -> String? { nil }
 
     /// Moves the selection up or down the list, as arrow keys do in a
-    /// sidebar.
-    private func step(_ by: Int, _ reader: ScrollViewProxy) -> KeyPress.Result {
-        let keys = rows.map(\.card.agent)
-        guard !keys.isEmpty else { return .ignored }
-        let at = selected.flatMap { keys.firstIndex(of: $0) }
-        let next = at.map { min(max($0 + by, 0), keys.count - 1) } ?? (by > 0 ? 0 : keys.count - 1)
-        place.agent = keys[next]
-        reader.scrollTo(Entry.ID.row(keys[next]))
+    /// sidebar, keeping the keys here: the chat it opens leaves its
+    /// composer alone, so the next arrow goes on down the list.
+    private func step(_ by: Int) -> KeyPress.Result {
+        guard let next = order.step(by) else { return .ignored }
+        browsing = true
+        place.agent = next
         return .handled
     }
 
@@ -266,38 +274,6 @@ struct FleetSidebar: View {
         return quick
     }
 
-    @ViewBuilder private func menu(_ row: FleetRow) -> some View {
-        let agent = row.card.agent
-        if row.pinned {
-            Button("Unpin") { actions.act(.unfile, agent) }
-        } else if row.pinnable {
-            Button("Pin") { actions.act(.pin, agent) }
-        }
-        if row.closed {
-            Button("Unsettle") { actions.act(.unfile, agent) }
-        } else if row.card.closeHeld {
-            Button("Don’t settle") { actions.act(.cancelClose, agent) }
-        } else {
-            Button("Settle") { actions.act(.close, agent) }
-        }
-        Button("Rename…") {
-            newName = row.card.name
-            renaming = row
-        }
-        // A provider subagent goes with its parent, which deletes it.
-        if !row.native {
-            Divider()
-            Button("Delete…", role: .destructive) { deleting = row }
-        }
-    }
-
-    private var isRenaming: Binding<Bool> {
-        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
-    }
-
-    private var isDeleting: Binding<Bool> {
-        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
-    }
 
     @ViewBuilder private var empty: some View {
         if !fleet.loaded {
@@ -320,6 +296,90 @@ struct FleetSidebar: View {
         if place.settled { return "Nothing settled yet." }
         if !search.isEmpty { return "No agents match “\(search)”." }
         return "Your agents will show up here."
+    }
+}
+
+/// The agents the sidebar lists, in its order. The list draws from it and
+/// the menu bar's Next Agent and Previous Agent step through it, so both
+/// go through the same rows whether or not the sidebar shows.
+public struct SidebarOrder {
+    let fleet: FleetContent
+    let place: Place
+    /// A search narrows the fleet, and shows everything it finds.
+    let searching: Bool
+    /// The row lit for the open agent: its own, or its family head's.
+    let selected: AgentKey?
+
+    public init(fleet: FleetContent, place: Place, searching: Bool, selected: AgentKey?) {
+        self.fleet = fleet
+        self.place = place
+        self.searching = searching
+        self.selected = selected
+    }
+
+    /// The heads, in order. The runtime lists a family's members only
+    /// under a head unfolded for them, which this sidebar never asks for.
+    var rows: [FleetRow] {
+        if place.settled { return (fleet.settled?.rows ?? []).filter { $0.depth == 0 } }
+        return heads.filter { !hidden($0) }
+    }
+
+    private var heads: [FleetRow] { fleet.live.flatMap(\.rows).filter { $0.depth == 0 } }
+
+    /// The heads at work, which are not news until they stop: left out of
+    /// the list unless the person shows them, with the toggle in the bar.
+    /// A pinned head stays where the person put it, a family with a member
+    /// waiting on the person stays in view, and a search shows everything
+    /// it finds.
+    var working: [FleetRow] { heads.filter(atWork) }
+
+    /// Whether a head is left out of the list. The open agent's never is:
+    /// the row lit for what the centre shows stays, or the arrow keys
+    /// would have nowhere to go on from.
+    func hidden(_ row: FleetRow) -> Bool {
+        !place.working && atWork(row) && row.card.agent != selected
+    }
+
+    private func atWork(_ row: FleetRow) -> Bool {
+        guard !searching, row.card.filing != .pinned, row.card.familyAttention != .needsYou else { return false }
+        switch RowState(row: row) {
+        case .working, .starting: return true
+        default: return false
+        }
+    }
+
+    /// The agent `by` rows on from the lit one, held at the ends; with
+    /// none lit, the first going down and the last going up.
+    public func step(_ by: Int) -> AgentKey? {
+        let keys = rows.map(\.card.agent)
+        guard !keys.isEmpty else { return nil }
+        let at = selected.flatMap { keys.firstIndex(of: $0) }
+        return keys[at.map { min(max($0 + by, 0), keys.count - 1) } ?? (by > 0 ? 0 : keys.count - 1)]
+    }
+}
+
+extension Place {
+    /// Edit ▸ Find: the agents' search, the agents sidebar shown to hold
+    /// it and its live agents listed, the field focused once it shows.
+    public mutating func find() {
+        surface = .agents
+        sidebar = true
+        settled = false
+        finding = true
+    }
+}
+
+/// Published by the agents list while it has the keys because the person
+/// moved through it with them: a composer that appears then leaves them
+/// there.
+struct BrowsingListKey: FocusedValueKey {
+    typealias Value = Bool
+}
+
+extension FocusedValues {
+    var browsingList: Bool? {
+        get { self[BrowsingListKey.self] }
+        set { self[BrowsingListKey.self] = newValue }
     }
 }
 
@@ -384,7 +444,7 @@ struct FleetRowView: View {
     private var fullBody: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                RepositoryTile(repository: row.card.repository, size: 14, native: row.native, quiet: dimmed)
+                RepositoryTile(repository: row.card.repository, size: 14, native: row.native)
                 Text(repositoryName)
                     .font(.ui(.meta))
                     .foregroundStyle(Palette.textSecondary)
@@ -406,6 +466,7 @@ struct FleetRowView: View {
                 Spacer(minLength: 4)
                 if !row.native {
                     if let glyph = ProviderMark.glyph(row.card.provider) {
+                        // In the provider's own colour, as people know it.
                         Icon(glyph, size: 12, brand: true)
                             .foregroundStyle(Palette.textTertiary)
                             .help(row.card.providerName)
@@ -498,6 +559,7 @@ struct FleetRowView: View {
                     }
                     .buttonStyle(HoverButtonStyle())
                     .help(action.help)
+                    .accessibilityLabel(action.help)
                 }
             }
             // Buttons with no words: centred on the row's words, not hung
@@ -578,8 +640,9 @@ struct FleetRowView: View {
     }
 
     /// The row in full, for the tooltip: its state, host and folder.
+    /// The row's tooltip, its name first: the one line the row cuts short.
     private var described: String {
-        [said.text, "\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))"]
+        [row.name, said.text, "\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))"]
             .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -623,12 +686,11 @@ private struct FootRow: View {
 
 /// Shows or hides the agents at work, which are not news until they stop:
 /// "2 working", in the rows' own word rather than a glyph to learn, lit
-/// while they are shown and faintly while it hides the agent open in the
-/// centre.
+/// while they are shown. The agent open in the centre stays listed either
+/// way.
 private struct WorkingToggle: View {
     let count: Int
     let shown: Bool
-    let holdsOpen: Bool
     let toggle: () -> Void
 
     var body: some View {
@@ -644,7 +706,7 @@ private struct WorkingToggle: View {
             .frame(height: 28)
             .background(
                 RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                    .fill(shown ? Palette.selection : (holdsOpen ? Palette.hover : .clear)))
+                    .fill(shown ? Palette.selection : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(HoverButtonStyle())
@@ -654,11 +716,23 @@ private struct WorkingToggle: View {
 }
 
 /// Search as a plain row, the field showing only once it is used, so an
-/// idle sidebar holds rows, not an empty box.
+/// idle sidebar holds rows, not an empty box. Return, the down arrow and
+/// Escape go to what it searches, where it says what they do; Escape
+/// otherwise clears it.
 struct SearchField: View {
     @Binding var text: String
     var prompt = "Search"
     var focused: FocusState<Bool>.Binding?
+    /// Return: open the first of what it found.
+    var submit: (() -> Void)?
+    /// The down arrow: go on into what it found.
+    var down: (() -> Void)?
+    /// The up arrow, where the arrows move through what it found.
+    var up: (() -> Void)?
+    /// The shortcut that reaches it, shown while it is empty and unfocused.
+    var hint: String? = "⌘F"
+    /// Escape: clear it and leave it.
+    var leave: (() -> Void)?
     @FocusState private var own: Bool
     @State private var hovering = false
 
@@ -670,7 +744,22 @@ struct SearchField: View {
             field
                 .textFieldStyle(.plain)
                 .font(.ui(.body))
-                .onExitCommand { text = "" }
+                .onSubmit { submit?() }
+                .onKeyPress(.downArrow) {
+                    guard let down else { return .ignored }
+                    down()
+                    return .handled
+                }
+                .onKeyPress(.upArrow) {
+                    guard let up else { return .ignored }
+                    up()
+                    return .handled
+                }
+                .onKeyPress(.escape) {
+                    text = ""
+                    leave?()
+                    return .handled
+                }
             if !text.isEmpty {
                 Button {
                     text = ""
@@ -679,8 +768,8 @@ struct SearchField: View {
                 }
                 .buttonStyle(.plain)
                 .help("Clear search")
-            } else if !isFocused {
-                Text("⌘F").font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
+            } else if !isFocused, let hint {
+                Text(hint).font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
             }
         }
         .padding(.horizontal, 8)

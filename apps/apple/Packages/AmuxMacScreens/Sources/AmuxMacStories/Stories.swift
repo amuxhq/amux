@@ -32,7 +32,8 @@ public struct Story: Identifiable, Sendable {
         self.window = window
         self.build = {
             switch window {
-            case .main: AnyView(build().frame(minWidth: MainWindowSize.least.width, minHeight: MainWindowSize.least.height))
+            case .main: AnyView(build().frame(
+                minWidth: MainWindowSize.least(tools: true).width, minHeight: MainWindowSize.least(tools: true).height))
             case .settings, .sheet: AnyView(build())
             }
         }
@@ -173,15 +174,20 @@ public enum Stories {
 
     /// The repository the runtime would name for a folder under /src, as if
     /// each had an origin at github.com/amuxhq: the tints are the runtime's
-    /// for those remotes.
+    /// for those remotes, and the colours its `REPOSITORY_COLOURS`.
     static func repository(_ cwd: String) -> Repository? {
         let name = (cwd as NSString).lastPathComponent
-        let tints: [String: UInt8] = ["amux": 5, "website": 7, "console": 6, "amuxcloud": 0, "skills": 3]
+        let tints: [String: UInt8] = ["amux": 9, "website": 11, "console": 6, "amuxcloud": 8, "skills": 11]
+        let colours: [UInt32] = [
+            0x92691D, 0x7C741D, 0x617D1D, 0x22827A, 0x217E91, 0x207AA6, 0x6B5EC9, 0x8256BF, 0x944FB0,
+            0xA3489D, 0xAF4387, 0xB73F6E,
+        ]
         let letters = name.filter { $0.isLetter || $0.isNumber }.lowercased()
         guard let first = letters.first, let last = letters.last else { return nil }
+        let tint = tints[name] ?? UInt8(name.unicodeScalars.reduce(0) { $0 + Int($1.value) } % colours.count)
         return Repository(
             key: "github.com/amuxhq/\(name)", name: name,
-            mark: letters.count == 1 ? String(first) : "\(first)\(last)", tint: tints[name] ?? 7)
+            mark: letters.count == 1 ? String(first) : "\(first)\(last)", tint: tint, colour: colours[Int(tint)])
     }
 
     private static func row(
@@ -1143,10 +1149,7 @@ private struct MainStory: View {
     }
 
     private var actions: AgentActions {
-        AgentActions(
-            openChanges: { place.changes = true }, reveal: {}, openEditor: {}, editor: "VS Code",
-            editorIcon: appIcon("com.microsoft.VSCode"), terminalIcon: appIcon("com.apple.Terminal"),
-            finderIcon: appIcon("com.apple.finder"))
+        AgentActions(openChanges: { place.changes = true })
     }
 
     let content: MainContent
@@ -1183,14 +1186,6 @@ private struct MainStory: View {
                 ChangesPane(chat: chat)
             }
         }
-    }
-}
-
-/// An installed app's icon, as the app's own card shows it.
-@MainActor
-private func appIcon(_ bundle: String) -> NSImage? {
-    NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle).map {
-        NSWorkspace.shared.icon(forFile: $0.path)
     }
 }
 

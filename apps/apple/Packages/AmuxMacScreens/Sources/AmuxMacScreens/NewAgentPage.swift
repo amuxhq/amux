@@ -115,6 +115,13 @@ public struct NewAgentPage: View {
         .frame(maxWidth: Metrics.reading)
         .padding(.horizontal, Metrics.gutter)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // A folder dropped from Finder is the folder to start in, when the
+        // agent runs on this Mac, where Finder's folders are.
+        .dropDestination(for: URL.self) { urls, _ in
+            guard chosenHost?.local == true, let folder = urls.first(where: \.hasDirectoryPath) else { return false }
+            surface.choose(directory: folder.path)
+            return true
+        }
         .onAppear { focused = true }
         .onChange(of: chosenHost.map(HostWords.online), initial: true) { _, online in
             if let online { surface.reached(online) }
@@ -137,7 +144,16 @@ public struct NewAgentPage: View {
         ComposerShell(
             placeholder: "Ask anything",
             text: Binding(get: { surface.prompt }, set: { surface.prompt = $0 }), lines: 3...14,
-            focused: $focused, submit: { if startable { surface.start() } }
+            focused: $focused,
+            submit: {
+                if startable {
+                    surface.start()
+                } else if described, surface.directory.isEmpty {
+                    // Return with no folder yet asks for one, rather than
+                    // doing nothing.
+                    browsing = true
+                }
+            }
         ) {
             EmptyView()
         } controls: {
@@ -303,8 +319,10 @@ public struct NewAgentPage: View {
         return name.isEmpty ? "Choose a folder" : name
     }
 
-    /// Whether the agent gets a worktree of its own: on, it is drawn in
-    /// blue, as amux doing something for the person.
+    /// Whether the agent gets a new workspace of its own, drawn as the
+    /// switch it is. A new workspace is a git worktree on a new branch
+    /// today, or what the project's workspace backend makes once there is a
+    /// choice; off, the agent works in the folder itself.
     private func worktreeToggle(_ fit: Compaction) -> some View {
         let on = surface.newWorktree
         return Button {
@@ -316,21 +334,25 @@ public struct NewAgentPage: View {
         .fixedSize()
         .help(
             on
-                ? "The agent gets its own worktree, a separate copy on a new branch"
-                : "Give the agent its own worktree: a separate copy on a new branch, so your checkout stays as it is")
-        .accessibilityLabel("New worktree")
+                ? "The agent gets a new workspace: a git worktree on a new branch, so your checkout stays as it is"
+                : "The agent works in the folder itself")
+        .accessibilityLabel("New workspace")
         .accessibilityValue(on ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
     }
 
     private func worktreeLabel(_ fit: Compaction) -> some View {
-        let on = surface.newWorktree
-        return ChipLabel(
-            icon: "git-branch", text: fit.words ? "Worktree" : nil, tint: on ? Palette.accent : Palette.textSecondary,
-            menu: false
-        )
-        .background(
-            RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
-                .fill(on ? Palette.accent.opacity(0.12) : .clear))
+        HStack(spacing: 6) {
+            MiniSwitch(on: surface.newWorktree)
+            if fit.words {
+                Text("New workspace").lineLimit(1)
+            }
+        }
+        .font(.ui(.body))
+        .foregroundStyle(Palette.textSecondary)
+        .padding(.horizontal, 8)
+        .frame(height: Metrics.control)
+        .contentShape(Rectangle())
     }
 
     // MARK: - What runs there
@@ -507,6 +529,11 @@ public struct AgentPicker: View {
 public struct DirectoryChooser: View {
     let surface: any NewAgentSurface
     let done: @MainActor () -> Void
+    /// The search has the keys as the chooser opens; the arrows move a
+    /// highlight down the folders listed and Return picks it, so a folder
+    /// is a few keys away without the pointer.
+    @FocusState private var searching: Bool
+    @State private var highlighted = 0
 
     public init(surface: any NewAgentSurface, done: @escaping @MainActor () -> Void = {}) {
         self.surface = surface
@@ -518,13 +545,19 @@ public struct DirectoryChooser: View {
             if surface.listing != .unavailable {
                 SearchField(
                     text: Binding(get: { surface.query }, set: { surface.query = $0 }),
-                    prompt: "Search folders")
+                    prompt: "Search folders", focused: $searching,
+                    submit: pickHighlighted, down: { move(1) }, up: { move(-1) }, hint: nil)
                     .padding(10)
                 Rectangle().fill(Palette.line).frame(height: 1)
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) { listing }
-                    .padding(6)
+            ScrollViewReader { scroller in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 1) { listing }
+                        .padding(6)
+                }
+                .onChange(of: highlighted) { _, index in
+                    if shown.indices.contains(index) { scroller.scrollTo(shown[index].path) }
+                }
             }
             .frame(height: 300)
             Rectangle().fill(Palette.line).frame(height: 1)
@@ -544,6 +577,24 @@ public struct DirectoryChooser: View {
         }
         .frame(width: 400)
         .background(Palette.card)
+        .onAppear { searching = true }
+        .onChange(of: surface.query) { highlighted = 0 }
+    }
+
+    /// The folders listed, in the order they are drawn.
+    private var shown: [Directory] {
+        surface.searching ? surface.found : surface.repositories + surface.recent + surface.history
+    }
+
+    private func move(_ by: Int) {
+        guard !shown.isEmpty else { return }
+        highlighted = min(max(highlighted + by, 0), shown.count - 1)
+    }
+
+    private func pickHighlighted() {
+        guard shown.indices.contains(highlighted) else { return }
+        surface.choose(directory: shown[highlighted].path)
+        done()
     }
 
     private var typedPath: String { surface.typed.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -630,6 +681,7 @@ public struct DirectoryChooser: View {
     private func row(_ directory: Directory) -> some View {
         DirectoryRow(
             directory: directory,
+            highlighted: shown.indices.contains(highlighted) && shown[highlighted].path == directory.path,
             chosen: surface.directory == directory.path,
             pinned: surface.isPinned(directory.path),
             choose: {
@@ -651,6 +703,8 @@ public struct DirectoryChooser: View {
 /// keeps it among the computer's repositories, or lets it go.
 private struct DirectoryRow: View {
     let directory: Directory
+    /// Where the arrows have got to.
+    var highlighted = false
     let chosen: Bool
     let pinned: Bool
     let choose: () -> Void
@@ -683,14 +737,17 @@ private struct DirectoryRow: View {
                 help: pinned ? "Remove from repositories" : "Keep in repositories", size: 14
             ) { pin(!pinned) }
             .opacity(hovering ? 1 : 0)
+            // Unseen, it takes no clicks: a press there is the row's.
+            .allowsHitTesting(hovering)
         }
         .padding(.leading, 8)
         .padding(.trailing, 2)
         .padding(.vertical, 3)
         .background(
             RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
-                .fill(hovering ? Palette.hover : .clear))
+                .fill(hovering || highlighted ? Palette.hover : .clear))
         .onHover { hovering = $0 }
+        .id(directory.path)
     }
 }
 
@@ -729,5 +786,26 @@ struct DirectoryMark: View {
         } else {
             Icon("folder", size: size * 0.8).foregroundStyle(Palette.textTertiary).frame(width: size, height: size)
         }
+    }
+}
+
+/// A switch drawn small enough to sit among the chips: a track, filled in
+/// ink when on, and its knob. The button around it does the switching.
+struct MiniSwitch: View {
+    let on: Bool
+
+    var body: some View {
+        Capsule()
+            .fill(on ? Palette.text : Palette.well)
+            .overlay(Capsule().strokeBorder(Palette.edge, lineWidth: on ? 0 : 1))
+            .frame(width: 22, height: 13)
+            .overlay(alignment: on ? .trailing : .leading) {
+                Circle()
+                    .fill(on ? Palette.content : Palette.textSecondary)
+                    .frame(width: 9, height: 9)
+                    .padding(2)
+            }
+            .animation(.snappy(duration: 0.15), value: on)
+            .accessibilityHidden(true)
     }
 }

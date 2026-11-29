@@ -133,7 +133,7 @@ private struct SettingsForm: View {
 
                 SettingsGroup(
                     "Repositories", footer: "Agents work in these, whether you start them here or from your phone.",
-                    trailing: { Button("Add repository…", action: addFolder) }
+                    trailing: { Button("Add Repository…", action: addFolder) }
                 ) {
                     if repositories.isEmpty {
                         SettingRow("No repositories yet") { EmptyView() }
@@ -273,9 +273,9 @@ private struct Account: View {
                 }
                 Spacer()
                 if profile.account.binding == .signedIn {
-                    Button("Sign out") { actions.signOut() }
+                    Button("Sign Out") { actions.signOut() }
                 } else {
-                    Button("Sign in…") { actions.signIn() }
+                    Button("Sign In…") { actions.signIn() }
                         .disabled(account.signingIn)
                 }
             }
@@ -429,7 +429,7 @@ func tilde(_ path: String) -> String {
     return "~" + path.dropFirst(home.count)
 }
 
-/// A switch in the accent whether or not the window is in front, as the
+/// A switch in ink whether or not the window is in front, as the
 /// main window's controls are; the system's goes grey in a background
 /// window. It draws the switch alone: the row says what it switches, and
 /// the label stays as its accessible name.
@@ -437,10 +437,10 @@ struct AccentSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack {
             Capsule()
-                .fill(configuration.isOn ? Palette.accent : Color.primary.opacity(0.16))
+                .fill(configuration.isOn ? Palette.primary : Color.primary.opacity(0.16))
                 .frame(width: 34, height: 20)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                    Circle().fill(.white).frame(width: 16, height: 16).padding(2)
+                    Circle().fill(configuration.isOn ? Palette.onPrimary : .white).frame(width: 16, height: 16).padding(2)
                         .shadow(color: .black.opacity(0.2), radius: 1, y: 0.5)
                 }
                 .animation(.snappy(duration: 0.15), value: configuration.isOn)

@@ -17,8 +17,15 @@ enum Metrics {
     static let railButton: CGFloat = 36
     /// The frame showing at the panel's right and bottom edges.
     static let gap: CGFloat = 6
+    /// The title row's height, which the window's title bar is made to
+    /// match: the system's own is 28 points, which leaves the window's
+    /// buttons and the row's against the window's top edge.
+    static let titleRow: CGFloat = 48
+    /// The window's buttons' first one, from the window's left edge: the
+    /// same as the space above it, so the three sit evenly in the corner.
+    static let windowButtonsInset: CGFloat = 17
     /// Where the title row's own buttons start: past the window's buttons,
-    /// which end 72 points in.
+    /// which end 71 points in.
     static let windowButtons: CGFloat = 80
     /// A bar across the top of a column inside the panel: the sidebar's
     /// search, a tool's own toolbar.
@@ -83,12 +90,14 @@ enum Palette {
     static let line = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08)))
     /// A row or button under the pointer, pressed, and a row selected:
     /// neutral, so blue keeps meaning work.
-    static let hover = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.045, 0.07)))
+    static let hover = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.045, 0.06)))
     static let pressed = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.1)))
     /// A selected row: lifted in dark, a white card in light, which takes
     /// `selectionRing` round it.
-    static let selection = Color(nsColor: dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, alpha: (1, 0.1)))
-    static let selectionRing = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0)))
+    /// In dark it is lifted further than hover and ringed, so the row open
+    /// and the row under the pointer are not mistaken for each other.
+    static let selection = Color(nsColor: dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, alpha: (1, 0.12)))
+    static let selectionRing = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08)))
 
     /// Text, from what is read to what is barely there.
     static let text = Color(nsColor: dynamic(light: 0x18181B, dark: 0xF5F5F5))
@@ -107,8 +116,15 @@ enum Palette {
     // orange for a permission that never asks. The tones are softened
     // from full saturation so they sit on the near-black ground without
     // glowing.
-    /// The send button, the expected answer, focus, links.
+    /// Focus, links, a choice made, and the person's turn where it is a
+    /// state rather than a button.
     static let accent = Color(nsColor: dynamic(light: 0x2563EB, dark: 0x3E7BEE))
+    /// The action expected, and a control switched on: the text's ink, as
+    /// the tools beside this app draw them, so a button never borrows a
+    /// state's colour and blue keeps meaning the person's turn.
+    static let primary = text
+    /// What is drawn on `primary`: the panel's ground.
+    static let onPrimary = content
     /// An agent at work: neutral, since work going on is not news.
     static let working = textSecondary
     /// The person: whatever needs them, as words and marks.
@@ -150,16 +166,13 @@ enum Palette {
     private static let syntaxFunction = Color(nsColor: dynamic(light: 0x4D4FB8, dark: 0xA8ABFA))
     private static let syntaxComment = Color(nsColor: dynamic(light: 0x63646F, dark: 0x9798A3))
 
-    /// The repository tints, by the index every client agrees on: indigo,
-    /// violet, magenta, sand, jade, teal, steel, lime. None is a state's
-    /// colour, and none is grey: a grey swatch reads as disabled.
-    static func tint(_ index: UInt8) -> Color {
-        let tints: [(Int, Int)] = [
-            (0x4F46E5, 0x8E8CFF), (0x7C3AED, 0xB98CFF), (0xBE185D, 0xF07BCB), (0x8C6A2F, 0xD9B77E),
-            (0x0F7A5C, 0x4FC7A0), (0x0E7C8A, 0x46C6D6), (0x4A5A7A, 0x94A9D6), (0x5E8A12, 0xA9D46B),
-        ]
-        let (light, dark) = tints[Int(index) % tints.count]
-        return Color(nsColor: dynamic(light: light, dark: dark))
+    /// A repository's tile colour, as the runtime gives it so every client
+    /// draws the same: lettered in white, in light and dark alike.
+    static func tint(_ repository: Repository) -> Color {
+        let hex = repository.colour
+        return Color(
+            .sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255)
     }
 
     private static func dynamic(light: Int, dark: Int, alpha: (CGFloat, CGFloat) = (1, 1)) -> NSColor {
@@ -178,31 +191,164 @@ extension View {
     /// background of its own, as Mac apps with a sidebar draw theirs: the
     /// window's buttons sit on the sidebar, and each column's top bar is
     /// the title bar's height.
-    func windowChrome() -> some View {
-        background(WindowChrome())
+    /// `fullScreen` follows whether the window is in full screen.
+    func windowChrome(fullScreen: Binding<Bool> = .constant(false)) -> some View {
+        background(WindowChrome(fullScreen: fullScreen))
+    }
+
+    /// Names the window for the Window menu, the Dock and Mission Control,
+    /// without drawing the name. SwiftUI's `navigationTitle` would do the
+    /// naming by taking over the title bar: it brings back the system's
+    /// title and its band over the app's own title row.
+    public func windowTitle(_ title: String) -> some View {
+        background(WindowTitle(title: title))
+    }
+}
+
+private struct WindowTitle: NSViewRepresentable {
+    let title: String
+
+    func makeNSView(context: Context) -> NSView { TitleView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard let view = view as? TitleView else { return }
+        view.title = title
+        view.apply()
+    }
+
+    final class TitleView: NSView {
+        var title = ""
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        func apply() {
+            guard let window, window.title != title else { return }
+            window.title = title
+        }
     }
 }
 
 private struct WindowChrome: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { ChromeView() }
-    func updateNSView(_ view: NSView, context: Context) {}
+    let fullScreen: Binding<Bool>
+
+    func makeNSView(context: Context) -> NSView {
+        let view = ChromeView()
+        view.fullScreen = fullScreen
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        (view as? ChromeView)?.fullScreen = fullScreen
+    }
 
     final class ChromeView: NSView {
+        var fullScreen: Binding<Bool>?
+        private var watching: [NSObjectProtocol] = []
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            watching.forEach(NotificationCenter.default.removeObserver)
+            watching = []
             guard let window else { return }
+            let center = NotificationCenter.default
+            for (name, on) in [(NSWindow.didEnterFullScreenNotification, true), (NSWindow.willExitFullScreenNotification, false)] {
+                watching.append(
+                    center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                        MainActor.assumeIsolated { self?.fullScreen?.wrappedValue = on }
+                    })
+            }
+            for name in [
+                NSWindow.didResizeNotification, NSWindow.didEndLiveResizeNotification,
+                NSWindow.didExitFullScreenNotification, NSWindow.didBecomeKeyNotification,
+                NSWindow.didResignKeyNotification,
+            ] {
+                watching.append(
+                    center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                        MainActor.assumeIsolated { self?.placeButtons() }
+                    })
+            }
+            fullScreen?.wrappedValue = window.styleMask.contains(.fullScreen)
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.titlebarSeparatorStyle = .none
             window.styleMask.insert(.fullSizeContentView)
-            // An empty compact toolbar makes the title bar the height of the
-            // columns' top bars and centres the window's buttons in it.
-            if window.toolbar == nil {
-                let toolbar = NSToolbar(identifier: "sh.amux.main")
-                toolbar.showsBaselineSeparator = false
-                window.toolbar = toolbar
+            // No toolbar, not even an empty one to make the title bar taller:
+            // the window treats a press anywhere over a toolbar as its own,
+            // so the title row's buttons would light up and do nothing, and
+            // on macOS 26 it lays its glass over the row.
+            window.toolbar = nil
+            placeButtons()
+        }
+
+        override func layout() {
+            super.layout()
+            placeButtons()
+        }
+
+        /// Makes the title bar the title row's height and centres the
+        /// window's buttons in it, as an app drawing its own title row does
+        /// (Electron's traffic-light position). Only a toolbar makes the
+        /// system's title bar taller, and a toolbar takes every press over
+        /// it. The system lays the buttons out again on a resize, a change
+        /// of key window and leaving full screen, so they are placed again
+        /// after each. In full screen the system shows them its own way.
+        func placeButtons() {
+            guard let window, !window.styleMask.contains(.fullScreen),
+                let close = window.standardWindowButton(.closeButton),
+                let titleBar = close.superview, let container = titleBar.superview,
+                let frame = container.superview
+            else { return }
+            let height = Metrics.titleRow
+            let placed = NSRect(x: 0, y: frame.bounds.height - height, width: frame.bounds.width, height: height)
+            if container.frame != placed { container.frame = placed }
+            if titleBar.frame != container.bounds { titleBar.frame = container.bounds }
+            let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+            for (index, kind) in kinds.enumerated() {
+                guard let button = window.standardWindowButton(kind) else { continue }
+                let origin = NSPoint(
+                    x: Metrics.windowButtonsInset + CGFloat(index) * 20,
+                    y: ((height - button.frame.height) / 2).rounded())
+                if button.frame.origin != origin { button.setFrameOrigin(origin) }
             }
-            window.toolbarStyle = .unifiedCompact
+        }
+    }
+}
+
+/// The frame's ground, standing in for the title bar the window draws none
+/// of: a press on it drags the window, and a double-click does what the
+/// person chose for a title bar's in System Settings (zoom, minimise or
+/// nothing). An AppKit view rather than a gesture, so the press starts the
+/// system's own window drag, and takes the window even from behind another
+/// app.
+struct WindowGround: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { GroundView() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    final class GroundView: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            if event.clickCount == 2 {
+                WindowGround.doubleClick(window)
+            } else {
+                window.performDrag(with: event)
+            }
+        }
+    }
+
+    /// A title bar's double-click, as Desktop & Dock sets it. "Fill" has no
+    /// public counterpart; zooming, which grows the window to the screen, is
+    /// the nearest.
+    @MainActor
+    static func doubleClick(_ window: NSWindow) {
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "Minimize": window.performMiniaturize(nil)
+        case "None": break
+        default: window.performZoom(nil)
         }
     }
 }
@@ -415,6 +561,23 @@ struct Working: View {
     }
 }
 
+extension View {
+    /// A tooltip only where there are words for one: an empty `help`
+    /// still hangs an empty tooltip on the view.
+    @ViewBuilder func help(_ words: String?) -> some View {
+        if let words { help(Text(words)) } else { self }
+    }
+
+    /// Sits the view's middle on the lowercase middle of system text at
+    /// `size`, in a row aligned on its first baseline. A dot reads as a
+    /// bullet, which belongs there whatever the line's height.
+    func onLowercaseMiddle(_ size: TextSize) -> some View {
+        alignmentGuide(.firstTextBaseline) {
+            $0[VerticalAlignment.center] + NSFont.systemFont(ofSize: size.rawValue).xHeight / 2
+        }
+    }
+}
+
 /// One of the app's icons: Lucide's line drawings, which the system draws
 /// from their SVG and tints like text. Named as Lucide names them.
 ///
@@ -624,8 +787,8 @@ enum Icons {
     }
 }
 
-/// The window's one button: a pill, the action expected filled in the
-/// accent as the send button is, whether or not the window is in front
+/// The window's one button: a pill, the action expected filled in ink as
+/// the send button is, whether or not the window is in front
 /// (the system's prominent style goes grey there); the others quiet fills;
 /// a destructive one red words on the quiet fill, or filled red when it is
 /// the expected one.
@@ -646,7 +809,8 @@ struct PillButtonStyle: ButtonStyle {
         configuration.label
             .font(.ui(small ? .meta : .body, weight: prominent ? .medium : .regular))
             .lineLimit(1)
-            .foregroundStyle(prominent ? Color.white : (destructive ? Palette.failure : Color.primary))
+            .foregroundStyle(
+                prominent ? (destructive ? Color.white : Palette.onPrimary) : (destructive ? Palette.failure : Color.primary))
             .padding(.horizontal, small ? 10 : 12)
             .frame(height: small ? 24 : 28)
             .background(shape.fill(fill))
@@ -657,7 +821,7 @@ struct PillButtonStyle: ButtonStyle {
 
     private var fill: Color {
         if prominent {
-            return (destructive ? Palette.failure : Palette.accent).opacity(hovering && enabled ? 0.88 : 1)
+            return (destructive ? Palette.failure : Palette.primary).opacity(hovering && enabled ? 0.85 : 1)
         }
         return Color.primary.opacity(hovering && enabled ? 0.1 : 0.065)
     }

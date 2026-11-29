@@ -516,7 +516,12 @@ struct GridLine: View {
         .contentShape(Rectangle())
         .onTapGesture { if opens { toggle() } }
         .onHover { hovering = opens && $0 }
-        .help(onward && opens ? "Open chat" : "")
+        .help(onward && opens ? "Open chat" : nil)
+        // A row that opens is one control to VoiceOver, pressed to open or
+        // close it; one that doesn't is read through.
+        .accessibilityElement(children: opens ? .combine : .contain)
+        .accessibilityAddTraits(opens ? .isButton : [])
+        .accessibilityAction { if opens { toggle() } }
     }
 
     private var ink: AnyShapeStyle {
@@ -642,12 +647,29 @@ private struct ProseParts: View {
                     // arriving.
                     ProseView(markdown: markdown, streaming: streaming && index == parts.count - 1, quiet: quiet)
                 case .attachment(let view):
-                    Text("[\(ChatWords.chip(view))]")
-                        .font(.ui(.meta))
-                        .foregroundStyle(Palette.textSecondary)
+                    AttachmentTag(name: ChatWords.chip(view))
                 }
             }
         }
+    }
+}
+
+/// An attachment named in the agent's words: its name beside a paperclip,
+/// on the well a draft's attachment sits on.
+private struct AttachmentTag: View {
+    let name: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Icon("paperclip", size: 12).foregroundStyle(Palette.textSecondary)
+            Text(name).lineLimit(1).truncationMode(.middle)
+        }
+        .font(.ui(.meta))
+        .padding(.horizontal, 8)
+        .frame(height: 24)
+        .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(Palette.well))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Attachment \(name)")
     }
 }
 

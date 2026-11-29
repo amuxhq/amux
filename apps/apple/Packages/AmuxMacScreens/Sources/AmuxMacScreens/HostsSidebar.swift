@@ -1,4 +1,5 @@
 import AmuxValues
+import AppKit
 import AmuxWords
 import SwiftUI
 
@@ -7,20 +8,30 @@ import SwiftUI
 struct HostsSidebar: View {
     let content: MainContent
     @Binding var place: Place
+    var actions = MainActions()
+    @State private var unpairing: HostView?
 
     var body: some View {
         VStack(spacing: 0) {
-            WindowBar(leading: 16, rule: false) {
-                Text("Devices").font(.ui(.prose, weight: .medium))
+            // Where the agents' bar starts its search, in its weight.
+            WindowBar(leading: 14, rule: false) {
+                Text("Devices").font(.ui(.prose, weight: .medium)).foregroundStyle(Palette.textSecondary)
                 Spacer()
             }
             list
+        }
+        .confirmationDialog(
+            "Unpair \(unpairing.map { PlaceNames.host($0.name) } ?? "")?",
+            isPresented: Binding(get: { unpairing != nil }, set: { if !$0 { unpairing = nil } }),
+            presenting: unpairing
+        ) { host in
+            Button("Unpair", role: .destructive) { actions.unpair(host.hostId) }
         }
     }
 
     private var list: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 1) {
+            LazyVStack(alignment: .leading, spacing: 2) {
                 // This Mac's row says so itself.
                 if let mac = content.thisMac {
                     item(mac).padding(.top, 6)
@@ -43,6 +54,20 @@ struct HostsSidebar: View {
     private func item(_ host: HostView) -> some View {
         HostRow(host: host, selected: place.host == host.hostId)
             .onTapGesture { place.host = host.hostId }
+            .accessibilityAddTraits(place.host == host.hostId ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { place.host = host.hostId }
+            .contextMenu {
+                if let address = host.addrs.first {
+                    Button("Copy Address") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(address, forType: .string)
+                    }
+                }
+                if !host.local {
+                    if !host.addrs.isEmpty { Divider() }
+                    Button("Unpair…", role: .destructive) { unpairing = host }
+                }
+            }
     }
 }
 

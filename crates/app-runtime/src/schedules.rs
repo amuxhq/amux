@@ -90,15 +90,24 @@ fn walk(seed: u64) {
             "seed {seed}: the host's keys differ from the window after {actions:?} fed \
              {messages:?}"
         );
-        // Rows go with every changed key the host already held, but not
-        // with a key new at either edge or a reload, whose rows are read
-        // when drawn.
+        // Rows go with every key handed over, new at either edge or in a
+        // reload, and with every changed key the host already held: the
+        // host reads none as it draws.
         if whole {
-            assert!(wanted.is_empty(), "seed {seed}: rows with a reload");
+            assert_eq!(
+                wanted, window,
+                "seed {seed}: a reload's rows are the window's"
+            );
             continue;
         }
+        for key in paged.iter().chain(&above) {
+            assert!(
+                wanted.contains(key),
+                "seed {seed}: no row for new {key} after {actions:?}"
+            );
+        }
         for key in &changed {
-            let owed = window.contains(key) && !paged.contains(key) && !above.contains(key);
+            let owed = window.contains(key);
             assert_eq!(
                 wanted.contains(key),
                 owed,

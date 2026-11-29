@@ -168,15 +168,20 @@ private struct CodeBlock: View {
     let streaming: Bool
     @State private var copied = false
     @State private var answer: HighlightedCode?
+    @State private var built = BuiltCode()
 
     private var request: CodeHighlighting.Request {
         .block(code: text, info: language ?? "", streaming: streaming)
     }
 
     private var code: AttributedString {
-        let lines = CodeText.lines(text)
-        let runs = (highlighting.kept(request) ?? answer)?.runs(lines) ?? HighlightedCode.plain(lines)
-        return CodeText.attributed(lines: runs, Palette.syntax)
+        let request = request
+        let colours = highlighting.kept(request) ?? answer
+        return built.text(for: request, colours) {
+            let lines = CodeText.lines(text)
+            let runs = colours?.runs(lines) ?? HighlightedCode.plain(lines)
+            return CodeText.attributed(lines: runs, Palette.syntax)
+        }
     }
 
     var body: some View {
@@ -189,7 +194,7 @@ private struct CodeBlock: View {
             .padding(.leading, 12)
             .padding(.trailing, 4)
             .frame(height: 26)
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal) {
                 Text(code)
                     .font(.mono(.callout))
                     .lineSpacing(5)
@@ -226,5 +231,25 @@ private struct CodeBlock: View {
         }
         .buttonStyle(HoverButtonStyle())
         .help("Copy")
+    }
+}
+
+/// A code block's text as last built, kept until its code or its colours
+/// change: a block's body runs whenever anything around it moves, and
+/// building the text of a long block each time cost more than drawing it.
+/// Its colours follow the appearance themselves, so it holds across one.
+@MainActor
+private final class BuiltCode {
+    private var request: CodeHighlighting.Request?
+    private var colours: HighlightedCode?
+    private var text: AttributedString?
+
+    func text(
+        for request: CodeHighlighting.Request, _ colours: HighlightedCode?, build: () -> AttributedString
+    ) -> AttributedString {
+        if let text, request == self.request, colours == self.colours { return text }
+        let text = build()
+        (self.request, self.colours, self.text) = (request, colours, text)
+        return text
     }
 }

@@ -1,0 +1,727 @@
+import AmuxFeed
+import AmuxValues
+import AmuxWords
+import AppKit
+import SwiftUI
+
+/// One thing the feed draws, oldest first.
+enum FeedItem: Hashable {
+    /// What stands above the oldest row while older history is coming or
+    /// cannot.
+    case older
+    /// The chat still empty a moment after opening.
+    case loading
+    /// The chat has no history and nothing under way, so the feed says so
+    /// rather than standing blank.
+    case blank
+    case row(String)
+    /// "Working for" under the prompt of the turn at work.
+    case working
+    /// A prompt on its way, by its place among those landing.
+    case landing(Int)
+    /// What the agent is doing now, under the newest row.
+    case activity
+
+    var isRow: Bool {
+        if case .row = self { return true }
+        return false
+    }
+}
+
+/// The chat's rows, as the person reads them: an AppKit scroll view that
+/// places only the rows near the reader, keeps the bottom while they follow
+/// the newest row and keeps their place while they read history.
+///
+/// The rows stay SwiftUI, each hosted in a view of its own under the
+/// environment carried in here. What this adds is the list's mechanics,
+/// which a SwiftUI lazy stack could not give: it re-laid the whole window's
+/// stack on every switch, estimated every row above the reader to place the
+/// bottom, and forgot heights above the reader, so a page landing there
+/// moved the reader to the new top. The heights here are measured once per
+/// row content by the view that draws it, and kept; the stacking, the place-holding
+/// and when the reader follows are the rules the phone's list keeps
+/// (`FeedStack`, `FeedFollowing`).
+///
+/// The app keeps a chat's feed while it keeps the chat, so going back to a
+/// chat finds it laid out and the reader's place where they left it.
+@MainActor
+public final class ChatFeedView: NSScrollView {
+    /// How tall an unmeasured row stands.
+    static let estimate: CGFloat = 60
+    /// How far beyond the view rows are measured ahead of the reader, and
+    /// keep a hosted view: a row is measured by the view that draws it.
+    static let margin: CGFloat = 600
+    /// Space above the oldest row and below the newest.
+    static let top: CGFloat = 24
+    static let bottom: CGFloat = 12
+    /// No row is taller than this; one measured taller asked for all the
+    /// height it was offered.
+    static let tallest: CGFloat = 100_000
+    /// The most hosted views kept aside for rows coming into view.
+    static let spares = 12
+
+    private var chat: (any ChatSurface)?
+    private var context = FeedContext()
+    private let document = FeedDocument()
+    private var stack = FeedStack<FeedItem>(estimate: ChatFeedView.estimate, margin: ChatFeedView.margin)
+    private var jumps = FeedFollowing()
+    private var cells: [FeedItem: FeedCell] = [:]
+    private var spare: [FeedCell] = []
+    /// The feed has been laid out at its width: rows are measured from
+    /// then on, not at whatever width it stood at before.
+    private var laidOut = false
+    /// The list is being moved by this code, not by the reader.
+    private var moving = false
+    private var settling = false
+    private var reader = ReaderMotion()
+    /// The chat's row revision when the feed last looked.
+    private var revision: Int?
+    /// The rail join each row was measured with.
+    private var joins: [String: RailJoin] = [:]
+    /// What the items around the rows drew when they were measured.
+    private var older: String?
+    private var landing: [SentPrompt] = []
+    /// The row at work and its activity, handed to that row's cell alone.
+    private var live: (row: String, activity: Activity)?
+    private var workingActivity: Activity?
+    /// The column width the heights were measured at.
+    private var measuredWidth: CGFloat = 0
+    /// The width moved during a live resize: heights are measured again
+    /// once it ends, not on every frame of it.
+    private var resized = false
+    private var settleAfterReader = 0
+
+    public init() {
+        super.init(frame: .zero)
+        drawsBackground = false
+        hasVerticalScroller = true
+        hasHorizontalScroller = false
+        autohidesScrollers = true
+        scrollerStyle = .overlay
+        verticalScrollElasticity = .allowed
+        contentView = FeedClip()
+        contentView.drawsBackground = false
+        contentView.postsBoundsChangedNotifications = true
+        documentView = document
+        let center = NotificationCenter.default
+        center.addObserver(
+            self, selector: #selector(clipMoved), name: NSView.boundsDidChangeNotification, object: contentView)
+        center.addObserver(
+            self, selector: #selector(liveScrollStarted), name: NSScrollView.willStartLiveScrollNotification,
+            object: self)
+        center.addObserver(
+            self, selector: #selector(liveScrollEnded), name: NSScrollView.didEndLiveScrollNotification, object: self)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not drawn from a nib") }
+
+    /// Watching the wheel would otherwise turn off AppKit's responsive
+    /// scrolling, which draws ahead of a flick; the feed only notes who is
+    /// moving it and hands every event on.
+    public override class var isCompatibleWithResponsiveScrolling: Bool { true }
+
+    /// The chat it draws and what its rows read from around it. A feed
+    /// draws one chat for as long as it lives.
+    func show(_ chat: any ChatSurface, context: FeedContext) {
+        let first = self.chat == nil
+        if first {
+            self.chat = chat
+            self.context = context
+            observe()
+            update()
+            return
+        }
+        guard context != self.context else {
+            self.context.actions = context.actions
+            return
+        }
+        self.context = context
+        // Code colours or the host's name: every row draws again, and is
+        // measured again under it.
+        stack.forgetAll()
+        for (item, cell) in cells { cell.host.rootView = content(for: item) }
+        settle()
+    }
+
+    // MARK: - Watching the chat
+
+    /// What the feed's items and heights are made from. A row's own content
+    /// is watched by its cell, which draws it; the feed hears of it from
+    /// the chat's revision, and measures it again.
+    private func observe() {
+        guard let chat else { return }
+        withObservationTracking {
+            _ = chat.ids
+            _ = chat.revision
+            _ = chat.frame
+            _ = chat.ask
+            _ = chat.landing
+            _ = chat.olderNotice
+            _ = chat.empty
+            _ = chat.loadingHint
+            _ = chat.toNewest
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.observe()
+                self?.update()
+            }
+        }
+    }
+
+    /// The items the chat draws now: the rows that draw (not a folded
+    /// turn's work, not a step the ask card shows), and around them the
+    /// notices, the turn at work, the prompts on their way and the activity.
+    private func items(of chat: any ChatSurface) -> [FeedItem] {
+        var items: [FeedItem] = []
+        if chat.olderNotice != nil { items.append(.older) }
+        if chat.empty, chat.loadingHint { items.append(.loading) }
+        let activity = chat.frame?.composer.activity
+        if chat.empty, let frame = chat.frame, frame.caughtUp, frame.composer.mode == .send, chat.landing.isEmpty,
+            activity == nil
+        {
+            items.append(.blank)
+        }
+        let working = activity == nil ? nil : workingPrompt(of: chat)
+        let asked = chat.ask?.itemKey
+        let ids = chat.ids
+        items.reserveCapacity(ids.count + 4)
+        for id in ids {
+            if id != asked, let row = chat.row(id), chat.shows(row) { items.append(.row(id)) }
+            if id == working { items.append(.working) }
+        }
+        for index in chat.landing.indices { items.append(.landing(index)) }
+        if let activity, !activity.kind.isRunningStep { items.append(.activity) }
+        return items
+    }
+
+    /// The prompt the turn at work answers: the newest, while the agent
+    /// works.
+    private func workingPrompt(of chat: any ChatSurface) -> String? {
+        guard case .working? = chat.frame?.phase else { return nil }
+        return chat.ids.last { id in
+            if case .prompt? = chat.row(id)?.kind { return true }
+            return false
+        }
+    }
+
+    private func update() {
+        guard let chat else { return }
+        // The reader's place, read from the frames as they stand on screen
+        // before anything here moves them.
+        let held = keepsBottom ? nil : hold()
+        let items = items(of: chat)
+        var redrawn: Set<FeedItem> = []
+        let now = chat.revision
+        if let last = revision, last != now {
+            // Every row read since the last look, however many changes
+            // that took: the model stamps each row as it reads it.
+            for case .row(let id) in items where chat.revision(of: id) > last { stack.forget(.row(id)) }
+        }
+        revision = now
+        if chat.olderNotice != older {
+            older = chat.olderNotice
+            stack.forget(.older)
+            redrawn.insert(.older)
+        }
+        if chat.landing != landing {
+            for index in chat.landing.indices where index >= landing.count || landing[index] != chat.landing[index] {
+                stack.forget(.landing(index))
+                redrawn.insert(.landing(index))
+            }
+            landing = chat.landing
+        }
+        let activity = chat.frame?.composer.activity
+        let running: (row: String, activity: Activity)? = {
+            guard let activity, case .running(let key) = activity.kind else { return nil }
+            return (key, activity)
+        }()
+        if running?.row != live?.row || running?.activity != live?.activity {
+            for id in [live?.row, running?.row].compactMap({ $0 }) {
+                stack.forget(.row(id))
+                redrawn.insert(.row(id))
+            }
+            live = running
+        }
+        if activity != workingActivity {
+            workingActivity = activity
+            redrawn.insert(.working)
+        }
+        forgetMovedJoins(items)
+        if items != stack.items { stack.set(items, width: columnWidth) }
+        for item in redrawn { cells[item]?.host.rootView = content(for: item) }
+        let jumped = jumps.jumpRequested(chat.toNewest)
+        guard laidOut else {
+            needsLayout = true
+            return
+        }
+        settle(holding: jumped ? nil : held)
+        if jumped { toNewest() }
+    }
+
+    /// Forgets the height of every measured row whose rail now joins the
+    /// row below differently: a rail that runs on draws a shorter gap under
+    /// its row, and what decides it is the row below, which can land or go
+    /// without the row itself changing.
+    private func forgetMovedJoins(_ items: [FeedItem]) {
+        guard let chat else { return }
+        var kept: [String: RailJoin] = [:]
+        for case .row(let id) in items {
+            guard let was = joins[id], stack.measured(.row(id)) else { continue }
+            if join(of: id, in: chat) != was {
+                stack.forget(.row(id))
+            } else {
+                kept[id] = was
+            }
+        }
+        joins = kept
+    }
+
+    private func join(of id: String, in chat: any ChatSurface) -> RailJoin? {
+        chat.row(id).map { RailJoin.of($0, next: chat.row(below: id)) }
+    }
+
+    // MARK: - Placing the rows
+
+    /// The column the rows stand in: the reading width, centred, inside
+    /// the gutters.
+    private var columnWidth: CGFloat {
+        max(0, min(Metrics.reading, contentView.bounds.width - 2 * Metrics.gutter))
+    }
+
+    private var columnX: CGFloat {
+        ((contentView.bounds.width - columnWidth) / 2).rounded(.down)
+    }
+
+    /// The view, in the stack's space.
+    private var inStack: CGRect {
+        let bounds = contentView.bounds
+        return CGRect(x: 0, y: bounds.minY - Self.top, width: columnWidth, height: bounds.height)
+    }
+
+    /// Whether this pass keeps the bottom: the reader follows and is not
+    /// moving the list.
+    private var keepsBottom: Bool {
+        FeedFollowing.keepsBottom(following: chat?.following ?? true, readerMoving: reader.moving)
+    }
+
+    /// Where the newest row sits at the bottom; the top when the rows fit.
+    private var bottomOffset: CGFloat {
+        max(0, document.frame.height - contentView.bounds.height)
+    }
+
+    /// How far above the bottom the reader is.
+    public var aboveBottom: CGFloat {
+        bottomOffset - contentView.bounds.minY
+    }
+
+    /// Heights change here and nowhere else, each change with the move that
+    /// answers it, before the rows are placed: the bottom kept for a reader
+    /// following, the row they read held where it is on screen for a reader
+    /// in history. Measuring what has come near can bring more rows near,
+    /// so it goes round until nothing near is unmeasured; each round
+    /// measures at least one row, so it ends.
+    private func settle(holding given: FeedStack<FeedItem>.Place? = nil) {
+        guard !settling, laidOut, chat != nil else { return }
+        let width = columnWidth
+        guard width > 0 else { return }
+        settling = true
+        defer { settling = false }
+        let keeps = keepsBottom
+        let held = keeps ? nil : (given ?? hold())
+        if width != measuredWidth {
+            if inLiveResize, measuredWidth > 0 {
+                resized = true
+            } else {
+                stack.forgetAll()
+            }
+            measuredWidth = width
+        }
+        while true {
+            stack.stackIfStale(width: width)
+            sizeDocument()
+            if keeps { keepBottom() }
+            if let held { restore(held) }
+            guard stack.measure(around: inStack, by: measure) else { break }
+        }
+        place()
+        askOlderIfNear()
+    }
+
+    private func sizeDocument() {
+        let size = NSSize(width: contentView.bounds.width, height: Self.top + stack.height + Self.bottom)
+        guard document.frame.size != size else { return }
+        moving = true
+        document.setFrameSize(size)
+        moving = false
+    }
+
+    private func keepBottom() {
+        let bottom = bottomOffset
+        guard abs(contentView.bounds.minY - bottom) > 0.5 else { return }
+        move(to: bottom)
+    }
+
+    /// The first row on screen (the one crossing the top of the view, or
+    /// the first below it), and how far below the top of the view it
+    /// starts. Never a notice: a notice stands above the oldest row, and a
+    /// page lands between the two.
+    private func hold() -> FeedStack<FeedItem>.Place? {
+        let view = inStack
+        return stack.hold(offset: view.minY, top: view.minY, bottom: view.maxY) { $0.isRow }
+    }
+
+    /// Puts a held row back where it was on screen, if the rows moved it.
+    private func restore(_ held: FeedStack<FeedItem>.Place) {
+        guard let target = stack.restoring(held, at: inStack.minY) else { return }
+        move(to: target + Self.top)
+    }
+
+    /// Moves the list as a move of its own, which says nothing about where
+    /// the reader is.
+    private func move(to y: CGFloat) {
+        let clamped = min(max(0, y), bottomOffset)
+        guard abs(contentView.bounds.minY - clamped) > 0.01 else { return }
+        moving = true
+        contentView.scroll(to: NSPoint(x: 0, y: clamped))
+        reflectScrolledClipView(contentView)
+        moving = false
+    }
+
+    /// A send, a reset or the reader asking: the model follows again and
+    /// the list is at the bottom now, as the same move that keeps it there.
+    private func toNewest() {
+        settle()
+        move(to: bottomOffset)
+        settle()
+    }
+
+    /// Gives every item near the view a hosted view at its frame, and puts
+    /// aside those of items gone from near it.
+    private func place() {
+        let near = inStack.insetBy(dx: 0, dy: -Self.margin)
+        let x = columnX
+        var shown = Set<FeedItem>()
+        for index in stack.indices(meeting: near) {
+            let frame = stack.frames[index]
+            guard frame.height > 0 else { continue }
+            let item = stack.items[index]
+            shown.insert(item)
+            let view = cell(for: item).host.view
+            let target = frame.offsetBy(dx: x, dy: Self.top).integral
+            if view.frame != target { view.frame = target }
+            if view.isHidden { view.isHidden = false }
+        }
+        for (item, cell) in cells where !shown.contains(item) {
+            cells[item] = nil
+            cell.host.rootView = AnyView(EmptyView())
+            if spare.count < Self.spares {
+                cell.host.view.isHidden = true
+                spare.append(cell)
+            } else {
+                cell.host.view.removeFromSuperview()
+            }
+        }
+    }
+
+    /// The item's hosted view, made or taken from those put aside; it
+    /// stands hidden until it is placed.
+    private func cell(for item: FeedItem) -> FeedCell {
+        if let cell = cells[item] { return cell }
+        let cell: FeedCell
+        if let reused = spare.popLast() {
+            cell = reused
+            cell.host.rootView = content(for: item)
+        } else {
+            cell = FeedCell(content(for: item))
+            cell.host.view.isHidden = true
+            document.addSubview(cell.host.view)
+        }
+        cells[item] = cell
+        return cell
+    }
+
+    /// The oldest rows near the view ask for the page before them, before
+    /// the reader reaches them; a page landing holds their place, and if
+    /// they are still near, the next is asked for.
+    private func askOlderIfNear() {
+        guard let chat, let first = stack.indices(meeting: inStack).first else { return }
+        let near = first < FeedFollowing.nearOldest || inStack.minY < 2 * contentView.bounds.height
+        let fits = document.frame.height <= contentView.bounds.height
+        if FeedFollowing.asksOlder(nearOldest: near, following: chat.following, fits: fits) { chat.reachedTop() }
+    }
+
+    // MARK: - Measuring
+
+    /// A row's content at the column's width, measured by the hosted view
+    /// that draws it, which reads its row and the rows around it as they
+    /// stand now.
+    private func measure(_ item: FeedItem) -> CGFloat? {
+        guard let chat else { return nil }
+        let width = columnWidth
+        guard width > 0 else { return nil }
+        if case .row(let id) = item { joins[id] = join(of: id, in: chat) }
+        let height = cell(for: item).host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+            .height
+        // A row that grows to whatever it is offered stands at the estimate
+        // rather than taking the feed with it.
+        guard height.isFinite, height < Self.tallest else { return Self.estimate }
+        return height.rounded(.up)
+    }
+
+    private func content(for item: FeedItem) -> AnyView {
+        guard let chat else { return AnyView(EmptyView()) }
+        var live: Activity?
+        if case .row(let id) = item, self.live?.row == id { live = self.live?.activity }
+        if case .working = item { live = chat.frame?.composer.activity }
+        return AnyView(
+            FeedCellContent(
+                chat: chat, item: item, live: live, host: context.host,
+                openChanges: { [weak self] in self?.context.actions.openChanges() },
+                openAgent: { [weak self] in self?.context.actions.openAgent($0) }
+            )
+            // Its own height: a code block's horizontal scroll view would
+            // otherwise take all the height it is offered.
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: columnWidth, alignment: .leading)
+            .environment(\.codeHighlighting, context.highlighting)
+            .environment(
+                \.reviewRounds,
+                ReviewRounds(
+                    read: { [weak chat] in await chat?.reviewRound($0) },
+                    openReview: { [weak self] in self?.context.actions.openChanges() })))
+    }
+
+    // MARK: - The reader
+
+    @objc private func clipMoved() {
+        guard !moving, !settling, let chat else { return }
+        if let atNewest = FeedFollowing.moved(
+            aboveBottom: aboveBottom, readerMoving: reader.moving, listMoving: false)
+        {
+            chat.reading(atNewest: atNewest)
+        }
+        settle()
+    }
+
+    /// The reader's wheel or trackpad: the moves it makes are theirs, and
+    /// while their gesture or its momentum lasts the bottom is not kept
+    /// against them. Once it ends the list settles, keeping the bottom if
+    /// they follow.
+    public override func scrollWheel(with event: NSEvent) {
+        reader.note(event)
+        readerBegins()
+        super.scrollWheel(with: event)
+        readerEnds()
+    }
+
+    // The keys that page and scroll a scroll view are the reader's too.
+    public override func pageUp(_ sender: Any?) {
+        readerBegins()
+        super.pageUp(sender)
+        readerEnds()
+    }
+
+    public override func pageDown(_ sender: Any?) {
+        readerBegins()
+        super.pageDown(sender)
+        readerEnds()
+    }
+
+    public override func scrollPageUp(_ sender: Any?) {
+        readerBegins()
+        super.scrollPageUp(sender)
+        readerEnds()
+    }
+
+    public override func scrollPageDown(_ sender: Any?) {
+        readerBegins()
+        super.scrollPageDown(sender)
+        readerEnds()
+    }
+
+    public override func scrollToBeginningOfDocument(_ sender: Any?) {
+        readerBegins()
+        super.scrollToBeginningOfDocument(sender)
+        readerEnds()
+    }
+
+    public override func scrollToEndOfDocument(_ sender: Any?) {
+        readerBegins()
+        super.scrollToEndOfDocument(sender)
+        readerEnds()
+    }
+
+    private func readerBegins() {
+        reader.inWheel += 1
+        reader.last = ProcessInfo.processInfo.systemUptime
+    }
+
+    /// Once the reader rests the list settles, keeping the bottom if they
+    /// follow.
+    private func readerEnds() {
+        reader.inWheel -= 1
+        settleAfterReader += 1
+        let ticket = settleAfterReader
+        DispatchQueue.main.asyncAfter(deadline: .now() + ReaderMotion.rest + 0.02) { [weak self] in
+            guard let self, self.settleAfterReader == ticket, !self.reader.moving else { return }
+            self.settle()
+        }
+    }
+
+    @objc private func liveScrollStarted() { reader.live = true }
+
+    @objc private func liveScrollEnded() {
+        reader.live = false
+        settle()
+    }
+
+    public override func layout() {
+        super.layout()
+        laidOut = contentView.bounds.width > 0
+        settle()
+    }
+
+    public override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        guard resized else { return }
+        resized = false
+        stack.forgetAll()
+        settle()
+    }
+
+}
+
+/// Whether the reader is moving the list, read from what their wheel and
+/// trackpad last said: inside a wheel event, while a gesture or its
+/// momentum lasts, while a scroller is dragged, and a moment after a plain
+/// wheel's tick. A gesture whose end was never heard stops counting a
+/// second after its last event, so nothing waits on it for ever.
+private struct ReaderMotion {
+    /// How long after a plain wheel tick the reader still counts as moving.
+    static let rest: TimeInterval = 0.2
+    var inWheel = 0
+    var gesture = false
+    var momentum = false
+    var live = false
+    var last: TimeInterval = 0
+
+    var moving: Bool {
+        if inWheel > 0 || live { return true }
+        let since = ProcessInfo.processInfo.systemUptime - last
+        if gesture || momentum { return since < 1 }
+        return since < Self.rest
+    }
+
+    mutating func note(_ event: NSEvent) {
+        last = ProcessInfo.processInfo.systemUptime
+        if event.phase.contains(.began) || event.phase.contains(.mayBegin) { gesture = true }
+        if event.phase.contains(.ended) || event.phase.contains(.cancelled) { gesture = false }
+        if event.momentumPhase.contains(.began) { momentum = true }
+        if event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled) { momentum = false }
+    }
+}
+
+/// What a feed's rows read from around them: the host's name, how code is
+/// coloured, and what a row's links open.
+struct FeedContext: Equatable {
+    var host = ""
+    var highlighting = CodeHighlighting.plain
+    var actions = FeedActions()
+
+    static func == (a: FeedContext, b: FeedContext) -> Bool {
+        a.host == b.host && a.highlighting == b.highlighting
+    }
+}
+
+struct FeedActions {
+    var openChanges: @MainActor () -> Void = {}
+    var openAgent: @MainActor (AgentKey) -> Void = { _ in }
+}
+
+/// The rows' document: top-down, as a chat is laid out.
+private final class FeedDocument: NSView {
+    override var isFlipped: Bool { true }
+}
+
+private final class FeedClip: NSClipView {
+    override var isFlipped: Bool { true }
+}
+
+/// A row's hosted view, placed and sized by the feed and never by itself.
+@MainActor
+private final class FeedCell {
+    let host: NSHostingController<AnyView>
+
+    init(_ content: AnyView) {
+        host = NSHostingController(rootView: content)
+        host.sizingOptions = []
+        if #available(macOS 14, *) { host.safeAreaRegions = [] }
+    }
+}
+
+/// The feed in a SwiftUI screen: the chat's own kept feed when the app
+/// keeps one, else one made for the chat while the screen shows it.
+///
+/// The feeds of the chats shown lately stay in the window, hidden, so going
+/// back to one only shows it again: taking a view out of a window and
+/// putting it back has every hosted row rebuild what it reads from the
+/// window.
+struct ChatFeed: NSViewRepresentable {
+    let chat: any ChatSurface
+    let kept: ChatFeedView?
+    let host: String
+    let actions: FeedActions
+    @Environment(\.codeHighlighting) private var highlighting
+
+    /// How many feeds stay in the window.
+    static let staged = 6
+    /// How far past the stage's edge the feeds not shown stand.
+    static let aside: CGFloat = 20_000
+
+    final class Holder {
+        /// The feed made for a chat the app keeps none for.
+        var own: (chat: ObjectIdentifier, feed: ChatFeedView)?
+        /// The feeds in the window, the one shown last.
+        var recent: [ChatFeedView] = []
+    }
+
+    func makeCoordinator() -> Holder { Holder() }
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ stage: NSView, context: Context) {
+        let feed: ChatFeedView
+        if let kept {
+            feed = kept
+        } else if let own = context.coordinator.own, own.chat == ObjectIdentifier(chat) {
+            feed = own.feed
+        } else {
+            feed = ChatFeedView()
+            context.coordinator.own = (ObjectIdentifier(chat), feed)
+        }
+        if feed.superview !== stage {
+            feed.removeFromSuperview()
+            feed.frame = stage.bounds
+            feed.autoresizingMask = [.width, .height]
+            stage.addSubview(feed)
+        }
+        let staged = context.coordinator
+        staged.recent.removeAll { $0 === feed || $0.superview !== stage }
+        staged.recent.append(feed)
+        while staged.recent.count > Self.staged { staged.recent.removeFirst().removeFromSuperview() }
+        // The others stand aside past the stage's edge rather than hidden:
+        // a hosted view shown again after hiding draws every row anew.
+        for other in staged.recent where other !== feed {
+            other.frame = stage.bounds.offsetBy(dx: stage.bounds.width + Self.aside, dy: 0)
+        }
+        feed.frame = stage.bounds
+        feed.show(chat, context: FeedContext(host: host, highlighting: highlighting, actions: actions))
+    }
+
+    /// It takes the space it is offered; asking AppKit what fits would walk
+    /// the hosted rows.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 400, height: proposal.height ?? 400)
+    }
+}

@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use ui_state::{Key, Msg, SessionState};
 use ui_view::{
-    Row, ToolRows, TurnPart, TurnPlace, Worked, chat_rows_for, turn_keys, turn_rows_moved,
+    Row, ToolRows, TurnCache, TurnPart, TurnPlace, Worked, chat_rows_cached, chat_rows_for,
+    turn_keys, turn_rows_moved,
 };
 use wire::session_event;
 
@@ -338,4 +339,65 @@ fn a_row_streamed_into_a_turn_whose_prompt_is_not_held_moves_nothing_else() {
     );
     let outcome = state.update(event(session_event::Of::Item(item(32, &It::Read("b.rs")))));
     assert_eq!(turn_rows_moved(&state, &outcome.changed), Vec::<Key>::new());
+}
+
+/// A chat keeps one cache of the turns its reads met: rows read one at a
+/// time through it, in any order, draw as one read of them all does; it
+/// keeps an opened turn's state current; and once the transcript changes
+/// what it kept is read afresh.
+#[test]
+fn rows_read_one_at_a_time_through_a_kept_cache_draw_as_one_read_does() {
+    let mut state = session(&[
+        It::Say("before any prompt"),
+        It::Prompt("first"),
+        It::Read("a.rs"),
+        It::Run("cargo test", 1),
+        It::Say("done"),
+        It::Turn,
+        It::Prompt("second"),
+        It::Read("b.rs"),
+        It::Say("still going"),
+    ]);
+    let none = HashSet::new();
+    let keys: Vec<Key> = state.transcript().keys().cloned().collect();
+    let mut cache = TurnCache::default();
+    let mut open: HashSet<Key> = HashSet::new();
+    for round in 0..3 {
+        let tools = ToolRows::Turns {
+            runs: &none,
+            turns: &open,
+        };
+        let whole = chat_rows_for(&state, &keys, tools);
+        let one_by_one: Vec<Row> = keys
+            .iter()
+            .rev()
+            .flat_map(|key| chat_rows_cached(&state, std::slice::from_ref(key), tools, &mut cache))
+            .rev()
+            .collect();
+        assert_eq!(one_by_one, whole, "round {round}");
+        match round {
+            0 => {
+                open.insert("k6".to_owned());
+            }
+            _ => {
+                state.update(event(session_event::Of::Item(item(10, &It::Turn))));
+            }
+        }
+    }
+    let ends: Vec<_> = chat_rows_cached(
+        &state,
+        &["k10".to_owned()],
+        ToolRows::Turns {
+            runs: &none,
+            turns: &open,
+        },
+        &mut cache,
+    )
+    .into_iter()
+    .map(|row| row.turn.map(|turn| turn.part))
+    .collect();
+    assert!(
+        matches!(ends.as_slice(), [Some(TurnPart::End { .. })]),
+        "the turn that ended since is read afresh: {ends:?}"
+    );
 }

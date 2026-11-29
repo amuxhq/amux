@@ -38,6 +38,8 @@ final class AppModel {
     var place = Place() {
         didSet {
             guard place.agent != oldValue.agent else { return }
+            // A note says why an agent opened; another agent makes it old.
+            note = nil
             showChat(place.agent, leaving: oldValue.agent)
             // Leaving the new-agent page leaves what was typed there.
             if place.agent != nil { starting = nil }
@@ -45,6 +47,14 @@ final class AppModel {
     }
     /// The open agent's chat, while one is open.
     private(set) var chat: MacChat?
+    /// The open chat's feed, its rows laid out.
+    private(set) var feed: ChatFeedView?
+    /// The chats opened lately, newest last, each with its feed: going back
+    /// to one while its session is held hands the pane the same feed, laid
+    /// out and with the reader's place where they left it.
+    @ObservationIgnored private var recent: [(agent: AgentKey, chat: MacChat, feed: ChatFeedView)] = []
+    /// How many chats keep their feed.
+    static let keptFeeds = 6
     /// The new-agent page's store, while the page is open.
     var starting: MacNewAgent?
     @ObservationIgnored private var firstMessage: Task<Void, Never>?
@@ -148,16 +158,21 @@ final class AppModel {
         setup?.close()
         setup = nil
         chat = nil
+        feed = nil
+        recent = []
         stores?.closeChats()
         stores?.attach(nil)
         stores = nil
         profile?.close()
         profile = nil
         place.agent = nil
+        place.forgetHistory()
         place.host = nil
         place.settled = false
         guard let id, let runtime else { return }
         let stores = StoreBundle(account: AccountId(id))
+        // A desktop reads each finished turn answer first; its chats open so.
+        stores.foldsTurns = true
         if let account = profiles.first(where: { $0.id == id })?.account {
             stores.show(account: account)
         }
@@ -229,11 +244,22 @@ final class AppModel {
     private func showChat(_ agent: AgentKey?, leaving old: AgentKey?) {
         if let old { stores?.leave(old) }
         chat = nil
+        feed = nil
         guard let agent, let stores else { return }
         do {
             let model = try stores.chat(agent)
-            let host = self.row(agent).map { PlaceNames.host($0.hostName) } ?? "its device"
-            chat = MacChat(model: model, host: host)
+            // A chat whose session closed meanwhile has a new model, and
+            // draws anew.
+            let kept = recent.firstIndex { $0.agent == agent && $0.chat.model === model }
+            let entry = kept.map { recent.remove(at: $0) } ?? {
+                let host = self.row(agent).map { PlaceNames.host($0.hostName) } ?? "its device"
+                return (agent, MacChat(model: model, host: host), ChatFeedView())
+            }()
+            recent.removeAll { $0.agent == agent }
+            recent.append(entry)
+            if recent.count > Self.keptFeeds { recent.removeFirst(recent.count - Self.keptFeeds) }
+            chat = entry.chat
+            feed = entry.feed
         } catch {
             problem = error.description
         }
@@ -355,27 +381,8 @@ final class AppModel {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    /// The editor a developer most likely uses, among those installed.
-    static let editor: (name: String, url: URL)? = {
-        let known = [
-            ("VS Code", "com.microsoft.VSCode"), ("Cursor", "com.todesktop.230313mzl4w4u92"), ("Zed", "dev.zed.Zed"),
-            ("Sublime Text", "com.sublimetext.4"), ("Xcode", "com.apple.dt.Xcode"),
-        ]
-        for (name, id) in known {
-            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return (name, url) }
-        }
-        return nil
-    }()
-
-    /// An installed app's own icon, for the line that opens it.
-    static func appIcon(_ bundle: String) -> NSImage? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle).map {
-            NSWorkspace.shared.icon(forFile: $0.path)
-        }
-    }
-
-    /// What the card offers for an agent on this Mac: its folder in Finder
-    /// and in the editor. An agent elsewhere has neither here.
+    /// The agent's folder, when it is on this Mac, for Show in Finder. An
+    /// agent elsewhere has none here.
     func local(_ agent: AgentKey) -> String? {
         guard let local = stores?.hosts.local?.hostId, agent.host == local,
             let row = self.row(agent), !row.workingDirectory.isEmpty
@@ -387,13 +394,9 @@ final class AppModel {
         NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
     }
 
-    func openInEditor(_ path: String) {
-        guard let editor = Self.editor else { return reveal(path) }
-        NSWorkspace.shared.open(
-            [URL(filePath: path)], withApplicationAt: editor.url, configuration: NSWorkspace.OpenConfiguration())
-    }
-
     func dismissProblem() { problem = nil }
+
+    func dismissNote() { note = nil }
 
     /// Stops trusting a paired host, leaving its page.
     func revoke(_ host: [UInt8]) {

@@ -11,7 +11,7 @@ use ui_runtime::{Fleet, InputError, PageError, Session};
 use ui_state::{AgentKey, InputOutcome, InputState, InputWhat, Key, Refusal, SessionState};
 use ui_view::{
     AskCard, Comparison, FormValue, Overview, QuestionResponse, Row, SettingChange, SettingsView,
-    ToolRows,
+    ToolRows, TurnCache,
 };
 use wire::{BlobRef, GetChangesResponse, send_input_response};
 
@@ -45,9 +45,12 @@ pub struct Chat {
     folds_turns: AtomicBool,
     /// The finished turns the reader opened, each held by its end.
     open_turns: Mutex<HashSet<Key>>,
-    /// The draft this device's daemon kept for the agent when the chat
-    /// opened.
-    kept: Option<Draft>,
+    /// The finished turns the chat's reads have met, kept from one read to
+    /// the next while the transcript stays as it is.
+    turns: Mutex<TurnCache>,
+    /// The draft this device's daemon kept for the agent, once read: it is
+    /// read as the chat opens, without holding the opening up for it.
+    kept: Arc<Mutex<Kept>>,
     /// What the host was last handed; None until its model opens on the
     /// chat, and no delta is computed before.
     sent: Mutex<Option<Sent>>,
@@ -64,7 +67,7 @@ impl Chat {
         fleet: Weak<Fleet>,
         wake: WakeFn,
         clock: Arc<dyn client::Clock>,
-        kept: Option<Draft>,
+        folds_turns: bool,
     ) -> Arc<Chat> {
         // Subscribed here, the receiver has seen the opening: its rows are
         // the host's first read, not news. Anything after is, even a change
@@ -128,9 +131,10 @@ impl Chat {
             clock,
             changed_files: Mutex::new(None),
             open_runs: Mutex::new(HashSet::new()),
-            folds_turns: AtomicBool::new(false),
+            folds_turns: AtomicBool::new(folds_turns),
             open_turns: Mutex::new(HashSet::new()),
-            kept,
+            turns: Mutex::new(TurnCache::default()),
+            kept: Arc::new(Mutex::new(Kept::Reading)),
             sent: Mutex::new(None),
             review: Mutex::new(None),
         })
@@ -150,9 +154,62 @@ impl Chat {
         self.session.state().transcript().keys().cloned().collect()
     }
 
-    /// The draft this device kept for the agent when the chat opened.
+    /// The draft this device kept for the agent, once it has been read;
+    /// None while it is being read, and when there is none.
     pub fn kept_draft(&self) -> Option<Draft> {
-        self.kept.clone()
+        match &*self.kept.lock().unwrap() {
+            Kept::Read(draft) | Kept::HandedOver(draft) => draft.clone(),
+            Kept::Reading => None,
+        }
+    }
+
+    /// Whether the draft this device kept has been read, whatever it held.
+    pub fn draft_known(&self) -> bool {
+        !matches!(*self.kept.lock().unwrap(), Kept::Reading)
+    }
+
+    /// Reads the draft this device's daemon kept for the agent, after
+    /// every save to it asked for before, and has the next delta hand it
+    /// over. The read holds nothing of the chat but where the draft goes,
+    /// so dropping the chat closes it at once. A draft that cannot be read
+    /// is one the person never sees again, not a chat that cannot open.
+    pub(crate) fn read_kept_draft(&self) {
+        let (Some(fleet), kept, changes) = (
+            self.fleet.upgrade(),
+            Arc::downgrade(&self.kept),
+            Arc::downgrade(&self.changes),
+        ) else {
+            *self.kept.lock().unwrap() = Kept::Read(None);
+            return;
+        };
+        let agent = self.agent.clone();
+        tokio::spawn(async move {
+            let draft = fleet
+                .kept_draft(&agent)
+                .await
+                .map(|draft| Draft::kept(&draft))
+                .filter(|draft| !draft.parts.is_empty());
+            drop(fleet);
+            if let (Some(kept), Some(changes)) = (kept.upgrade(), changes.upgrade()) {
+                *kept.lock().unwrap() = Kept::Read(draft);
+                changes.push(Vec::new(), false, true);
+            }
+        });
+    }
+
+    /// The kept draft, the first time it is asked for after it was read.
+    fn kept_draft_once(&self) -> Option<Draft> {
+        let mut kept = self.kept.lock().unwrap();
+        match std::mem::replace(&mut *kept, Kept::Reading) {
+            Kept::Read(draft) => {
+                *kept = Kept::HandedOver(draft.clone());
+                draft
+            }
+            other => {
+                *kept = other;
+                None
+            }
+        }
     }
 
     /// Keeps the draft as it now stands with this device's daemon, so it
@@ -177,7 +234,13 @@ impl Chat {
     pub fn rows_for(&self, keys: &[Key]) -> Vec<Row> {
         let runs = self.open_runs.lock().unwrap();
         let turns = self.open_turns.lock().unwrap();
-        ui_view::chat_rows_for(&self.session.state(), keys, self.tools(&runs, &turns))
+        let mut cache = self.turns.lock().unwrap();
+        ui_view::chat_rows_cached(
+            &self.session.state(),
+            keys,
+            self.tools(&runs, &turns),
+            &mut cache,
+        )
     }
 
     fn tools<'a>(&self, runs: &'a HashSet<Key>, turns: &'a HashSet<Key>) -> ToolRows<'a> {
@@ -326,7 +389,8 @@ impl Chat {
             || delta.overview.is_some()
             || delta.settings.is_some()
             || delta.agents.is_some()
-            || delta.review.is_some();
+            || delta.review.is_some()
+            || delta.kept_draft.is_some();
         moved.then_some(delta)
     }
 
@@ -364,7 +428,10 @@ impl Chat {
         };
         let (keys, wanted) = sent.keys_moved(state.transcript(), reloaded, changed);
         let turns = self.open_turns.lock().unwrap();
-        let rows = ui_view::chat_rows_for(&state, &wanted, self.tools(&open, &turns));
+        let rows = {
+            let mut cache = self.turns.lock().unwrap();
+            ui_view::chat_rows_cached(&state, &wanted, self.tools(&open, &turns), &mut cache)
+        };
         let frame = frame(&state, self.clock.now_ms(), ended);
         ChatDelta {
             chat: self.id,
@@ -381,6 +448,7 @@ impl Chat {
                 None => ui_view::ChatAgents::default(),
             }),
             review: None,
+            kept_draft: self.kept_draft_once(),
         }
     }
 
@@ -771,6 +839,14 @@ impl Drop for Chat {
             fleet.close(&self.agent);
         }
     }
+}
+
+/// Where the draft this device kept for the agent stands.
+enum Kept {
+    Reading,
+    /// Read, and not yet handed to the host.
+    Read(Option<Draft>),
+    HandedOver(Option<Draft>),
 }
 
 /// Whether any held row opens an agent, whose state a fleet change may

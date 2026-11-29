@@ -61,6 +61,8 @@ enum Radius {
     static let control: CGFloat = 8
     /// Wells inside a card: output, code, a field; the rail's tiles.
     static let well: CGFloat = 8
+    /// A tag in a line of words: the host's name beside an agent's.
+    static let tag: CGFloat = 5
     /// Cards in the feed and lists of hosts.
     static let card: CGFloat = 12
     /// What floats over the feed: the ask, the floating card.

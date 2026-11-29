@@ -155,9 +155,21 @@ impl Host {
     }
 }
 
+/// Waits for the chat to have read the draft this device kept: a chat
+/// opens without waiting for it.
+async fn draft_read(chat: &Chat) {
+    tokio::time::timeout(PATIENCE, async {
+        while !chat.draft_known() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the kept draft is read");
+}
+
 /// Opens a chat as the host's model does: the opening hands it over whole.
 async fn opened(runtime: &AppRuntime, agent: &AgentKey, tail: u32) -> Arc<Chat> {
-    let chat = runtime.open_chat(agent, tail).await.unwrap();
+    let chat = runtime.open_chat(agent, tail, false).await.unwrap();
     chat.opening();
     chat
 }
@@ -242,28 +254,36 @@ async fn changes_wait_for_the_hosts_turn_and_rows_are_read_by_key() {
     // Many updates land between the host's turns; each turn is one wake,
     // and no wake is owed until the host takes what the last one brought.
     // The ids only grow above the newest the host holds, and a delta's rows
-    // are only of keys the host already held: a new one is read when drawn.
+    // are of keys the host holds once it takes the delta: a new key comes
+    // with its row, so the host reads none as it draws.
     // The ask is waited for as a delta brings it, not in the live state: an
     // ask landing just after a turn's take is live before any delta says so.
     let mut above: Vec<String> = Vec::new();
     let card = tokio::time::timeout(PATIENCE, async {
         loop {
             if let Some(delta) = host.turn(&chat).await {
-                for row in &delta.rows {
-                    assert!(
-                        before.contains(&row.id) || above.contains(&row.id),
-                        "a row for {} the host did not hold",
-                        row.id
-                    );
-                }
-                match delta.keys {
+                let new = match delta.keys {
                     Some(KeysMoved::Edges {
                         above: new,
                         below,
                         dropped: 0,
-                    }) if below.is_empty() => above.extend(new),
-                    None => {}
+                    }) if below.is_empty() => new,
+                    None => Vec::new(),
                     other => panic!("the window moved other than above: {other:?}"),
+                };
+                for key in &new {
+                    assert!(
+                        delta.rows.iter().any(|row| &row.id == key),
+                        "no row came with the new key {key}"
+                    );
+                }
+                above.extend(new);
+                for row in &delta.rows {
+                    assert!(
+                        before.contains(&row.id) || above.contains(&row.id),
+                        "a row for {} the host does not hold",
+                        row.id
+                    );
                 }
                 if let Some(card) = delta.ask.and_then(|moved| moved.card) {
                     return card;
@@ -402,7 +422,7 @@ async fn older_rows_arrive_below_the_oldest_the_host_holds() {
     let everything = chat.keys();
     drop(chat);
 
-    let chat = runtime.open_chat(&worker(&net), 1).await.unwrap();
+    let chat = runtime.open_chat(&worker(&net), 1, false).await.unwrap();
     let Some(KeysMoved::Reload(held)) = chat.opening().keys else {
         panic!("an opening hands the window over whole");
     };
@@ -415,8 +435,7 @@ async fn older_rows_arrive_below_the_oldest_the_host_holds() {
         pages += 1;
         assert!(pages < 20, "paging never reached the first row");
     }
-    // Older rows arrive below the oldest the host holds, their rows read
-    // when drawn.
+    // Older rows arrive below the oldest the host holds, with their rows.
     let delta = chat.delta().expect("the pages moved the window");
     let Some(KeysMoved::Edges {
         above,
@@ -427,15 +446,19 @@ async fn older_rows_arrive_below_the_oldest_the_host_holds() {
         panic!("{:?}", delta.keys);
     };
     assert!(above.is_empty());
-    assert!(delta.rows.iter().all(|row| !below.contains(&row.id)));
+    assert!(
+        below
+            .iter()
+            .all(|key| delta.rows.iter().any(|row| &row.id == key))
+    );
     assert_eq!([below, held].concat(), everything);
     net.shutdown().await.unwrap();
 }
 
-/// A chat resolves its opening only once the snapshot and the rows asked
-/// for are applied, so the host's first read is whole: here the chat of an
-/// exited agent, whose session goes with each chat and is opened anew.
-/// Opened again and again, every first read holds every row.
+/// A chat opens with the rows this device holds and pages in the rest of
+/// its tail behind the opening: here the chat of an exited agent, whose
+/// session goes with each chat and is opened anew. Opened again and again,
+/// every chat comes to hold every row without the host asking.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reopened_chat_of_an_exited_agent_holds_its_rows_at_once() {
     // A turn of many rows, so an opening is many answers.
@@ -495,7 +518,13 @@ async fn a_reopened_chat_of_an_exited_agent_holds_its_rows_at_once() {
     for opening in 0..100 {
         assert!(runtime.fleet().session(&worker(&net)).is_none());
         let chat = opened(&runtime, &worker(&net), 200).await;
-        assert_eq!(chat.keys(), everything, "opening {opening}");
+        until(
+            &mut host,
+            &chat,
+            &format!("opening {opening}'s tail"),
+            |chat| chat.keys() == everything,
+        )
+        .await;
         drop(chat);
     }
     net.shutdown().await.unwrap();
@@ -507,17 +536,28 @@ async fn a_draft_outlives_its_chat_with_this_devices_daemon() {
     let (runtime, _host) = open(&net).await;
     let agent = worker(&net);
     let chat = opened(&runtime, &agent, 50).await;
+    draft_read(&chat).await;
     assert_eq!(chat.kept_draft(), None, "nothing was kept yet");
     chat.keep_draft(&Draft::words("first"));
     chat.keep_draft(&Draft::words("half typed"));
     drop(chat);
 
-    // Reopened at once, the chat reads its draft after the saves before it.
+    // Reopened at once, the chat reads its draft after the saves before it,
+    // and hands it to the host in a delta.
     let chat = opened(&runtime, &agent, 50).await;
+    draft_read(&chat).await;
     assert_eq!(chat.kept_draft(), Some(Draft::words("half typed")));
+    let delta = chat.delta().expect("the draft is handed over");
+    assert_eq!(delta.kept_draft, Some(Draft::words("half typed")));
+    assert_eq!(
+        chat.delta().and_then(|delta| delta.kept_draft),
+        None,
+        "once"
+    );
     chat.keep_draft(&Draft::default());
     drop(chat);
     let chat = opened(&runtime, &agent, 50).await;
+    draft_read(&chat).await;
     assert_eq!(chat.kept_draft(), None, "an emptied draft is forgotten");
     net.shutdown().await.unwrap();
 }

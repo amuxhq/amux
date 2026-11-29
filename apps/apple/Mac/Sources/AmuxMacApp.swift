@@ -24,11 +24,22 @@ struct AmuxMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("amux") {
+        // One window holds the whole app: a second would show the same
+        // place, so there is no New Window and no tabs, and ⌘N reopens
+        // this one when it was closed.
+        Window("amux", id: AppWindow.id) {
+            let least = MainWindowSize.least(tools: model.changesShown)
             AppWindow(model: model)
-                .frame(minWidth: MainWindowSize.least.width, minHeight: MainWindowSize.least.height)
+                .frame(minWidth: least.width, minHeight: least.height)
+                // Not drawn, the title bar being the app's own, but the
+                // Window menu and Mission Control name the window by it.
+                .windowTitle(model.place.agent.flatMap { model.row($0)?.name } ?? "amux")
                 .environment(\.codeHighlighting, .bridge)
         }
+        // The app draws its own title row: the system's title and its band
+        // must never come back over it.
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(MainWindowSize.first)
         .windowResizability(.contentMinSize)
         .commands { AppCommands(model: model) }
         Settings {
@@ -41,6 +52,12 @@ struct AmuxMacApp: App {
 /// a pairing window setting up holds open first.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var model: AppModel?
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // One window, so View › Show Tab Bar would only make a second one
+        // showing the same place.
+        NSWindow.allowsAutomaticWindowTabbing = false
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
@@ -84,17 +101,41 @@ private final class QuitReply {
 /// app use for it.
 private struct AppCommands: Commands {
     @Bindable var model: AppModel
+    /// The window in front's open agent and sidebar.
+    @FocusedValue(\.mainCommands) private var main
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         // One window holds the whole app, so ⌘N starts an agent.
         CommandGroup(replacing: .newItem) {
-            Button("New Agent") { model.newAgent() }
-                .keyboardShortcut("n")
-                .disabled(!ready || (model.place.surface == .agents && model.place.agent == nil))
+            Button("New Agent") {
+                model.newAgent()
+                // With the window closed, ⌘N brings it back on the page.
+                openWindow(id: AppWindow.id)
+            }
+            .keyboardShortcut("n")
+            .disabled(!ready || (main != nil && model.place.surface == .agents && model.place.agent == nil))
+        }
+        // Find reaches the agents' search from anywhere, bringing the
+        // sidebar back to show it.
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Find…") {
+                // A sidebar the window's width set aside for the tools
+                // comes back in their place, as its toggle brings it.
+                if let main, !main.sidebarShown, model.place.sidebar { main.toggleSidebar() }
+                model.place.find()
+            }
+                .keyboardShortcut("f")
+                .disabled(!ready)
         }
         CommandGroup(before: .toolbar) {
-            Button(model.place.sidebar ? "Hide Sidebar" : "Show Sidebar") { model.place.sidebar.toggle() }
-                .keyboardShortcut("s", modifiers: [.control, .command])
+            // As the window shows it: its width can have set the sidebar
+            // aside for the tools while it is on.
+            Button((main?.sidebarShown ?? model.place.sidebar) ? "Hide Sidebar" : "Show Sidebar") {
+                if let main { main.toggleSidebar() } else { model.place.sidebar.toggle() }
+            }
+            .keyboardShortcut("s", modifiers: [.control, .command])
             Button(model.changesShown ? "Hide Tools" : "Show Tools") { model.place.changes.toggle() }
                 .keyboardShortcut("i", modifiers: [.option, .command])
                 .disabled(!ready || model.place.agent.flatMap { model.row($0) }.map { $0.native } ?? true)
@@ -105,22 +146,46 @@ private struct AppCommands: Commands {
                 .keyboardShortcut("2")
             Divider()
         }
+        // The stock item says help isn't available; the guide is online.
+        CommandGroup(replacing: .help) {
+            Link("amux Help", destination: URL(string: "https://amux.sh/docs")!)
+        }
         CommandMenu("Go") {
             Button("Back") { model.place.goBack(where: exists) }
                 .keyboardShortcut("[")
-                .disabled(!model.place.canGoBack)
+                .disabled(!model.place.canGoBack(where: exists))
             Button("Forward") { model.place.goForward(where: exists) }
                 .keyboardShortcut("]")
-                .disabled(!model.place.canGoForward)
+                .disabled(!model.place.canGoForward(where: exists))
+            Divider()
+            // Down and up the sidebar's list from wherever the keys are,
+            // the composer included, whether or not the sidebar shows.
+            Button("Next Agent") { step(1) }
+                .keyboardShortcut(.downArrow, modifiers: [.option, .command])
+                .disabled(!ready)
+            Button("Previous Agent") { step(-1) }
+                .keyboardShortcut(.upArrow, modifiers: [.option, .command])
+                .disabled(!ready)
         }
         CommandMenu("Agent") {
-            Button("Open in Terminal") { if let agent = model.place.agent { model.openTerminal(agent) } }
-                .keyboardShortcut("t", modifiers: [.shift, .command])
-                .disabled(!ready || !(model.place.agent.map(model.attachable) ?? false))
+            AgentCommandItems(commands: ready ? main : nil)
         }
     }
 
     private var ready: Bool { model.stores != nil && model.setup?.content == nil }
 
     private func exists(_ agent: AgentKey) -> Bool { model.row(agent) != nil }
+
+    /// Opens the agent `by` rows on from the open one in the sidebar's
+    /// order: the rows it lists, the search's or the settled ones included.
+    private func step(_ by: Int) {
+        guard let fleet = model.stores?.fleet else { return }
+        let selected = model.place.agent.flatMap { fleet.row($0) != nil ? $0 : model.head(of: $0) }
+        let order = SidebarOrder(
+            fleet: FleetContent(sections: fleet.sections), place: model.place,
+            searching: !fleet.filter.words.isEmpty, selected: selected)
+        guard let next = order.step(by) else { return }
+        model.place.surface = .agents
+        model.place.agent = next
+    }
 }

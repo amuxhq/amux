@@ -1,5 +1,6 @@
 import AmuxCore
 import AmuxDesign
+import AmuxFeed
 import AmuxWords
 import SwiftUI
 import UIKit
@@ -178,7 +179,7 @@ final class FeedView: UICollectionView {
     /// not moving it. A reader moving the list is not pulled down, and the
     /// pass after they let go is.
     var keepsBottom: Bool {
-        following() && !readerMoving
+        FeedFollowing.keepsBottom(following: following(), readerMoving: readerMoving)
     }
 
     /// Heights change here and nowhere else, each change with the move that
@@ -235,11 +236,6 @@ final class FeedView: UICollectionView {
         bottomOffset - contentOffset.y
     }
 
-    /// Whether the bottom is within a thumb's slack of the view.
-    var atBottom: Bool {
-        aboveBottom <= 24
-    }
-
     /// A finger on the list, or the list still moving from one. Read from
     /// the scroll view itself each time, never kept from its callbacks:
     /// UIKit skips the one that ends a movement whenever something else
@@ -270,51 +266,19 @@ final class FeedLayout: UICollectionViewLayout {
     var measure: (ListItem) -> CGFloat? = { _ in nil }
     /// Stacked again as soon as they are set: a batch update asks for the
     /// new frames before any layout pass prepares them.
-    var items: [ListItem] = [] {
-        didSet {
-            places = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($1, $0) })
-            stack()
-        }
+    var items: [ListItem] {
+        get { stack.items }
+        set { stack.set(newValue, width: width) }
     }
-    private var places: [ListItem: Int] = [:]
-    private var heights: [ListItem: CGFloat] = [:]
-    /// In row order, each starting where the last ended, so the rows around
-    /// a place are found by searching. A layout pass runs on every frame of
-    /// a scroll, and a chat in history holds as many rows as were paged in.
-    private var frames: [CGRect] = []
-    private var height: CGFloat = 0
-    /// A height changed since the rows were stacked.
-    private var stale = false
-    private var stackedWidth: CGFloat = 0
+    private(set) var stack = FeedStack<ListItem>(estimate: FeedLayout.estimate, margin: FeedLayout.margin)
+    private var width: CGFloat { collectionView?.bounds.width ?? 0 }
 
-    func forget(_ item: ListItem) {
-        heights[item] = nil
-        stale = true
-    }
-
-    func forgetAll() {
-        heights = [:]
-        stale = true
-    }
-    func measured(_ item: ListItem) -> Bool { heights[item] != nil }
+    func forget(_ item: ListItem) { stack.forget(item) }
+    func forgetAll() { stack.forgetAll() }
+    func measured(_ item: ListItem) -> Bool { stack.measured(item) }
 
     /// Where a row stands now, whatever has been drawn so far.
-    func frame(of item: ListItem) -> CGRect? {
-        places[item].map { frames[$0] }
-    }
-
-    /// The first row standing between two heights in the list; a row drawn
-    /// at no height is not one a reader can be looking at.
-    func firstRow(endingBelow top: CGFloat, startingAbove bottom: CGFloat) -> (ListItem, CGRect)? {
-        for index in firstIndex(endingAtOrBelow: top)..<frames.count {
-            let frame = frames[index]
-            guard frame.minY < bottom else { return nil }
-            if frame.height > 0, frame.maxY > top, case .row = items[index] {
-                return (items[index], frame)
-            }
-        }
-        return nil
-    }
+    func frame(of item: ListItem) -> CGRect? { stack.frame(of: item) }
 
     /// Measures the rows near a rect that have no height yet, and says
     /// whether there were any. The list's layout pass alone calls this:
@@ -322,43 +286,11 @@ final class FeedLayout: UICollectionViewLayout {
     /// moves the list, and heights changing there would change under the
     /// reader with nothing to answer them.
     func measureRows(around rect: CGRect) -> Bool {
-        let near = rect.insetBy(dx: 0, dy: -Self.margin)
-        var measured = false
-        for index in indices(meeting: near) {
-            let item = items[index]
-            if heights[item] == nil, let h = measure(item) {
-                heights[item] = h
-                measured = true
-            }
-        }
-        if measured { stale = true }
-        return measured
-    }
-
-    /// The first row whose end is at or below a height.
-    private func firstIndex(endingAtOrBelow y: CGFloat) -> Int {
-        var low = 0
-        var high = frames.count
-        while low < high {
-            let middle = (low + high) / 2
-            if frames[middle].maxY >= y { high = middle } else { low = middle + 1 }
-        }
-        return low
-    }
-
-    /// The rows that meet a rect, in order.
-    private func indices(meeting rect: CGRect) -> [Int] {
-        var found: [Int] = []
-        var index = firstIndex(endingAtOrBelow: rect.minY)
-        while index < frames.count, frames[index].minY <= rect.maxY {
-            if frames[index].intersects(rect) { found.append(index) }
-            index += 1
-        }
-        return found
+        stack.measure(around: rect, by: measure)
     }
 
     override var collectionViewContentSize: CGSize {
-        CGSize(width: collectionView?.bounds.width ?? 0, height: height)
+        CGSize(width: width, height: stack.height)
     }
 
     override func prepare() {
@@ -369,21 +301,7 @@ final class FeedLayout: UICollectionViewLayout {
     /// Stacks the rows if a height or the width changed; otherwise they
     /// stand where they stood.
     func stackIfStale() {
-        if stale || stackedWidth != (collectionView?.bounds.width ?? 0) { stack() }
-    }
-
-    private func stack() {
-        let width = collectionView?.bounds.width ?? 0
-        stale = false
-        stackedWidth = width
-        frames.removeAll(keepingCapacity: true)
-        var y: CGFloat = 0
-        for item in items {
-            let h = heights[item] ?? Self.estimate
-            frames.append(CGRect(x: 0, y: y, width: width, height: h))
-            y += h
-        }
-        height = y
+        stack.stackIfStale(width: width)
     }
 
     override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {
@@ -400,17 +318,17 @@ final class FeedLayout: UICollectionViewLayout {
     }
 
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
-        indices(meeting: rect).map(attributes(at:))
+        stack.indices(meeting: rect).map(attributes(at:))
     }
 
     override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
-        guard frames.indices.contains(indexPath.item) else { return nil }
+        guard stack.frames.indices.contains(indexPath.item) else { return nil }
         return attributes(at: indexPath.item)
     }
 
     private func attributes(at index: Int) -> UICollectionViewLayoutAttributes {
         let attributes = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: index, section: 0))
-        attributes.frame = frames[index]
+        attributes.frame = stack.frames[index]
         return attributes
     }
 }
@@ -419,10 +337,7 @@ final class FeedLayout: UICollectionViewLayout {
 final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// The row at the top of the reader's view and how far below the top
     /// of the list's bounds it starts.
-    struct Held {
-        let item: ListItem
-        let below: CGFloat
-    }
+    typealias Held = FeedStack<ListItem>.Place
     let model: ChatModel
     let view: FeedView
     /// Opens an agent a row's call started. The cells call it through the
@@ -435,7 +350,8 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private var notices: [String: FeedNotice] = [:]
     private var landings: [String: FeedLanding] = [:]
     private var environment: CellEnvironment
-    private var toNewest: Int?
+    /// Whether the model asked for the newest row since the last update.
+    private var jumps = FeedFollowing()
     private var revision: Int?
     /// The rail join each row was measured with.
     private var joins: [String: RailJoin] = [:]
@@ -571,9 +487,11 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             // their distance from the bottom, as the rows they were reading
             // are lifted with the composer rather than covered by it; not
             // under a finger, which the rows stay with.
-            if !model.following, grown != 0, !view.isTracking {
-                let top = -view.adjustedContentInset.top
-                view.contentOffset.y = max(top, min(view.contentOffset.y + grown, view.bottomOffset))
+            if let y = FeedFollowing.offset(
+                afterInsetGrew: grown, at: view.contentOffset.y, top: -view.adjustedContentInset.top,
+                bottom: view.bottomOffset, following: model.following, touched: view.isTracking)
+            {
+                view.contentOffset.y = y
             }
             moving = false
             if model.following { view.setNeedsLayout() }
@@ -617,8 +535,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             dataSource.apply(snapshot, animatingDifferences: false)
         }
         if remeasure { replace() }
-        if let last = self.toNewest, last != toNewest { scrollToNewest() }
-        self.toNewest = toNewest
+        if jumps.jumpRequested(toNewest) { scrollToNewest() }
     }
 
     /// Forgets the height of every measured row whose rail now joins the
@@ -685,17 +602,18 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// left it. Never a notice: a notice stands above the oldest row, and a
     /// page lands between the two.
     private func hold() -> Held? {
-        let top = view.contentOffset.y + view.adjustedContentInset.top
-        guard let (item, frame) = layout.firstRow(endingBelow: top, startingAbove: view.bounds.maxY)
-        else { return nil }
-        return Held(item: item, below: frame.minY - view.contentOffset.y)
+        layout.stack.hold(
+            offset: view.contentOffset.y, top: view.contentOffset.y + view.adjustedContentInset.top,
+            bottom: view.bounds.maxY
+        ) {
+            if case .row = $0 { return true }
+            return false
+        }
     }
 
     /// Puts the held row back where it was on screen, if the rows moved it.
     private func restore(_ held: Held) {
-        guard let placed = layout.frame(of: held.item) else { return }
-        let target = placed.minY - held.below
-        guard abs(view.contentOffset.y - target) > 0.5 else { return }
+        guard let target = layout.stack.restoring(held, at: view.contentOffset.y) else { return }
         move(to: target)
     }
 
@@ -722,19 +640,14 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         // held, an inset changing) says nothing about where the reader
         // wants to be.
         stale = true
-        guard !moving, !view.pinning else { return }
-        // The reader bringing the bottom within a thumb's slack follows
-        // again at once, mid-flick too: by the time they get there, not once
-        // the list comes to rest. Any other move follows only by landing on
-        // the bottom itself, as UIKit does when the rows under a reader
-        // shrink; an animation leaving it, the status bar's to the top,
-        // passes through the slack first.
-        if view.readerMoving ? view.atBottom : view.aboveBottom <= 0.5 {
-            model.reading(atNewest: true)
-        } else if view.readerMoving {
-            // Only the reader leaves the bottom: rows arriving meanwhile
-            // are held, not drawn.
-            model.reading(atNewest: false)
+        // The rules are the shared ones (`FeedFollowing`): the reader near
+        // the bottom follows again mid-flick, anything else only by landing
+        // on it, and only the reader leaves it. An animation leaving it, the
+        // status bar's to the top, passes through the slack first.
+        if let atNewest = FeedFollowing.moved(
+            aboveBottom: view.aboveBottom, readerMoving: view.readerMoving, listMoving: moving || view.pinning)
+        {
+            model.reading(atNewest: atNewest)
         }
     }
 
@@ -756,10 +669,6 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         view.setNeedsLayout()
     }
 
-    /// How near the oldest row the rows coming on screen are when the
-    /// reader has reached the top: a page is asked for before they see it.
-    static let nearTop = 20
-
     /// The oldest rows coming on screen: a reader in history has scrolled
     /// up to them, or the whole chat fits and older rows would show above
     /// it. A follower of a longer chat sees them only on the way to the
@@ -767,10 +676,10 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     func collectionView(
         _ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt path: IndexPath
     ) {
-        guard path.item < Self.nearTop else { return }
+        guard path.item < FeedFollowing.nearOldest else { return }
         let inset = view.adjustedContentInset
         let fits = view.contentSize.height + inset.top + inset.bottom <= view.bounds.height
-        if !model.following || fits { model.reachedTop() }
+        if FeedFollowing.asksOlder(nearOldest: true, following: model.following, fits: fits) { model.reachedTop() }
     }
 
     func collectionView(

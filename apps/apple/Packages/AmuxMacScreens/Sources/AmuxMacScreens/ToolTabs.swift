@@ -9,23 +9,14 @@ struct ToolTabItem {
     let counts: ChangeTotals?
 }
 
-/// The tools that can open in the tool column, for the strip's +: the ones
-/// amux has, nothing it does not yet.
-struct ToolsMenu {
-    let reviewOpen: Bool
-    let openReview: @MainActor () -> Void
-    /// The agent's own interface in Terminal, outside the window.
-    let openTerminal: (@MainActor () -> Void)?
-}
-
-/// The tool column's tabs on the title row above it, then + for another
-/// tool, then whatever goes at the strip's end. Tabs share the strip
-/// evenly up to their widest.
+/// The tool column's tabs on the title row above it, then whatever goes at
+/// the strip's end. Tabs share the strip evenly up to their widest. There is
+/// no + to open another tool until there is another tool: Review opens from
+/// the tools toggle, and the agent's own interface from its menu.
 struct ToolStrip<End: View>: View {
     let tabs: [ToolTabItem]
     let selected: Int
     let close: @MainActor () -> Void
-    let tools: ToolsMenu
     @ViewBuilder let end: End
 
     var body: some View {
@@ -34,30 +25,6 @@ struct ToolStrip<End: View>: View {
                 ToolTab(item: tab, selected: index == selected, close: close)
                     .frame(maxWidth: 220)
             }
-            Menu {
-                Button {
-                    tools.openReview()
-                } label: {
-                    Label("Review", systemImage: tools.reviewOpen ? "checkmark" : "plus.forwardslash.minus")
-                }
-                .keyboardShortcut("r", modifiers: [])
-                .disabled(tools.reviewOpen)
-                if let openTerminal = tools.openTerminal {
-                    Divider()
-                    Button("Open in Terminal ↗") { openTerminal() }
-                        .keyboardShortcut("t", modifiers: [])
-                }
-            } label: {
-                Icon("plus", size: 16, optical: false)
-                    .foregroundStyle(Palette.textSecondary)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
-            }
-            .menuStyle(.button)
-            .buttonStyle(HoverButtonStyle())
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Open a tool")
             Spacer(minLength: 4)
             end
         }
@@ -108,7 +75,9 @@ struct ToolTab: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+        // Only its close button acts: with one tool there is nothing to
+        // switch to.
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

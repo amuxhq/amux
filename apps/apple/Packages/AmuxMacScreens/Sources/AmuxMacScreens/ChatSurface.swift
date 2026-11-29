@@ -18,6 +18,11 @@ public protocol ChatSurface: AnyObject {
     func shows(_ row: Row) -> Bool
     /// The nearest row below this one that draws.
     func row(below id: String) -> Row?
+    /// Moves whenever a row may draw differently. A row read since the
+    /// feed last looked has a later revision of its own, and is measured
+    /// again; one never drawn has none.
+    var revision: Int { get }
+    func revision(of id: String) -> Int
     func isExpanded(_ id: String) -> Bool
     func toggle(_ id: String)
     func toggleRun(_ run: Run)
@@ -54,6 +59,8 @@ public protocol ChatSurface: AnyObject {
     var notice: String? { get }
     /// The reader is at the newest row, so new rows are followed.
     var following: Bool { get }
+    /// Rows arrived below a reader in history and are held for them.
+    var newActivity: Bool { get }
     /// Bumped whenever the list should go to its newest row.
     var toNewest: Int { get }
     func reading(atNewest: Bool)

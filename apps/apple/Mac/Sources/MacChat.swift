@@ -19,8 +19,6 @@ final class MacChat: ChatSurface {
     init(model: ChatModel, host: String) {
         self.model = model
         self.host = host
-        // A desktop reads each finished turn answer first.
-        model.foldTurns(true)
     }
 
     // MARK: The rows
@@ -33,6 +31,8 @@ final class MacChat: ChatSurface {
     func row(_ id: String) -> Row? { model.cell(for: id).row }
     func shows(_ row: Row) -> Bool { model.shows(row) }
     func row(below id: String) -> Row? { model.row(below: id) }
+    var revision: Int { model.revision }
+    func revision(of id: String) -> Int { model.revision(of: id) }
     func isExpanded(_ id: String) -> Bool { model.isExpanded(id) }
     func toggle(_ id: String) { model.toggle(id) }
     func toggleRun(_ run: Run) { model.toggleRun(run) }
@@ -62,6 +62,7 @@ final class MacChat: ChatSurface {
 
     var notice: String? { model.notice }
     var following: Bool { model.following }
+    var newActivity: Bool { model.newActivity }
     var toNewest: Int { model.toNewest }
     func reading(atNewest: Bool) { model.reading(atNewest: atNewest) }
     func jumpToNewest() { model.jumpToNewest() }

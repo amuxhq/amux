@@ -48,6 +48,9 @@ public struct Place: Equatable, Sendable {
     public var sidebar: Bool
     /// The right-hand pane with the open agent's changes.
     public var changes: Bool
+    /// Edit ▸ Find asked for the agents' search: the agents sidebar
+    /// focuses its field once it shows, and lowers this.
+    public var finding = false
 
     private var back: [AgentKey] = []
     private var forward: [AgentKey] = []
@@ -75,8 +78,29 @@ public struct Place: Equatable, Sendable {
         changes && surface == .agents && agent != nil && !native
     }
 
-    public var canGoBack: Bool { !back.isEmpty }
-    public var canGoForward: Bool { !forward.isEmpty }
+    /// Hides the sidebar when it `shown`, else shows it: a sidebar the
+    /// window's width set aside for the tools comes back in their place.
+    public mutating func toggleSidebar(shown: Bool) {
+        if shown {
+            sidebar = false
+        } else {
+            if sidebar { changes = false }
+            sidebar = true
+        }
+    }
+
+    /// Whether Back would open anything: an agent opened before this one
+    /// that `exists` still finds, not one deleted since or another
+    /// profile's.
+    public func canGoBack(where exists: (AgentKey) -> Bool) -> Bool { back.contains(where: exists) }
+    public func canGoForward(where exists: (AgentKey) -> Bool) -> Bool { forward.contains(where: exists) }
+
+    /// Forgets the agents opened, as another profile's window starts with
+    /// none to go back to.
+    public mutating func forgetHistory() {
+        back = []
+        forward = []
+    }
 
     /// Opens the agent opened before this one, passing over any that
     /// `exists` no longer finds.

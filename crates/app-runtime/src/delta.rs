@@ -23,10 +23,12 @@ pub(crate) struct Sent {
 
 impl Sent {
     /// How the window's keys moved since they were last handed over, and
-    /// the keys whose rows go with the move: those `changed` the host
-    /// already held. A key new at either edge is read when it is drawn. The
-    /// window changes only at its edges until `reloaded`; one that moved any
-    /// other way is handed over whole all the same.
+    /// the keys whose rows go with the move: every key handed over new, at
+    /// either edge or in a reload, and those `changed` the host already
+    /// held. Rows are built here, on the runtime's side and in one read, so
+    /// the host holds a row for every key it holds and reads none as it
+    /// draws. The window changes only at its edges until `reloaded`; one
+    /// that moved any other way is handed over whole all the same.
     pub(crate) fn keys_moved(
         &mut self,
         transcript: &Transcript,
@@ -47,8 +49,8 @@ impl Sent {
             if !reloaded && !held && self.keys.is_empty() {
                 return (None, Vec::new());
             }
-            let keys = self.keys.iter().map(|(key, _)| key.clone()).collect();
-            return (Some(KeysMoved::Reload(keys)), Vec::new());
+            let keys: Vec<Key> = self.keys.iter().map(|(key, _)| key.clone()).collect();
+            return (Some(KeysMoved::Reload(keys.clone())), keys);
         };
         self.keys.drain(..dropped);
         for held in below.iter().rev() {
@@ -56,10 +58,16 @@ impl Sent {
         }
         self.keys.extend(above.iter().cloned());
         let new: HashSet<&Key> = below.iter().chain(&above).map(|(key, _)| key).collect();
-        let wanted: Vec<Key> = changed
+        let wanted: Vec<Key> = below
             .iter()
-            .filter(|key| transcript.get(key).is_some() && !new.contains(key))
-            .cloned()
+            .chain(&above)
+            .map(|(key, _)| key.clone())
+            .chain(
+                changed
+                    .iter()
+                    .filter(|key| transcript.get(key).is_some() && !new.contains(key))
+                    .cloned(),
+            )
             .collect();
         let moved =
             (!above.is_empty() || !below.is_empty() || dropped > 0).then(|| KeysMoved::Edges {
@@ -234,7 +242,7 @@ mod tests {
             revision: 3,
         })));
         let mut sent = Sent::default();
-        let (opening, _) = sent.keys_moved(state.transcript(), true, &[]);
+        let (opening, rows) = sent.keys_moved(state.transcript(), true, &[]);
         assert_eq!(
             opening,
             Some(KeysMoved::Reload(vec![
@@ -242,6 +250,11 @@ mod tests {
                 "k2".into(),
                 "k3".into()
             ]))
+        );
+        assert_eq!(
+            rows,
+            vec!["k1".to_owned(), "k2".into(), "k3".into()],
+            "an opening's rows go with it"
         );
         let mut changed = state.update(item(4)).changed;
         changed.extend(state.update(item(5)).changed);
@@ -254,7 +267,11 @@ mod tests {
                 dropped: 2,
             })
         );
-        assert!(wanted.is_empty(), "a key new above is read when drawn");
+        assert_eq!(
+            wanted,
+            vec!["k4".to_owned(), "k5".into()],
+            "a key new above comes with its row"
+        );
         assert_eq!(
             sent.keys_moved(state.transcript(), false, &[]),
             (None, Vec::new())

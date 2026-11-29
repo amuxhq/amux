@@ -1,0 +1,171 @@
+import CoreGraphics
+
+/// A feed's items stacked by their measured heights, one column, each
+/// starting where the last ended; the arithmetic every Apple client's chat
+/// list places its rows by.
+///
+/// An item stands at an estimate until it is measured, and is measured
+/// when it first comes near the reader, so a page landing above them is
+/// placed from estimates and measured as they scroll up to it. A height is
+/// forgotten when what its item draws changes, and every height when the
+/// width does. The frames are kept in order, so the items around a place
+/// are found by searching: a list is laid out on every frame of a scroll,
+/// and a chat in history holds as many rows as were paged in.
+public struct FeedStack<Item: Hashable> {
+    /// How tall an unmeasured item stands.
+    public let estimate: CGFloat
+    /// How far beyond the rect in view items are measured ahead of the
+    /// reader, so a scroll meets measured items.
+    public let margin: CGFloat
+
+    public private(set) var items: [Item] = []
+    private var places: [Item: Int] = [:]
+    private var heights: [Item: CGFloat] = [:]
+    /// In item order, from the top of the stack.
+    public private(set) var frames: [CGRect] = []
+    /// How tall the whole stack stands.
+    public private(set) var height: CGFloat = 0
+    /// A height changed since the items were stacked.
+    private var stale = false
+    private var width: CGFloat = 0
+
+    public init(estimate: CGFloat, margin: CGFloat) {
+        self.estimate = estimate
+        self.margin = margin
+    }
+
+    /// Takes a new sequence and stacks it at once: a list asks for the new
+    /// frames before any layout pass would.
+    public mutating func set(_ items: [Item], width: CGFloat) {
+        self.items = items
+        places = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($1, $0) })
+        stack(width: width)
+    }
+
+    public mutating func forget(_ item: Item) {
+        heights[item] = nil
+        stale = true
+    }
+
+    public mutating func forgetAll() {
+        heights = [:]
+        stale = true
+    }
+
+    public func measured(_ item: Item) -> Bool { heights[item] != nil }
+
+    /// Where an item stands now, whatever has been measured so far.
+    public func frame(of item: Item) -> CGRect? {
+        places[item].map { frames[$0] }
+    }
+
+    public func index(of item: Item) -> Int? { places[item] }
+
+    /// Stacks the items again if a height or the width changed; otherwise
+    /// they stand where they stood.
+    public mutating func stackIfStale(width: CGFloat) {
+        if stale || self.width != width { stack(width: width) }
+    }
+
+    public mutating func stack(width: CGFloat) {
+        stale = false
+        self.width = width
+        frames.removeAll(keepingCapacity: true)
+        var y: CGFloat = 0
+        for item in items {
+            let h = heights[item] ?? estimate
+            frames.append(CGRect(x: 0, y: y, width: width, height: h))
+            y += h
+        }
+        height = y
+    }
+
+    /// Measures the items near a rect that have no height yet, and says
+    /// whether there were any. Only a list's layout pass calls this, with
+    /// the move that answers it in the same pass: heights changing at any
+    /// other moment change under the reader with nothing to answer them.
+    public mutating func measure(around rect: CGRect, by measure: (Item) -> CGFloat?) -> Bool {
+        let near = rect.insetBy(dx: 0, dy: -margin)
+        var measured = false
+        for index in indices(meeting: near) {
+            let item = items[index]
+            if heights[item] == nil, let h = measure(item) {
+                heights[item] = h
+                measured = true
+            }
+        }
+        if measured { stale = true }
+        return measured
+    }
+
+    /// The first item whose end is at or below a height.
+    public func firstIndex(endingAtOrBelow y: CGFloat) -> Int {
+        var low = 0
+        var high = frames.count
+        while low < high {
+            let middle = (low + high) / 2
+            if frames[middle].maxY >= y { high = middle } else { low = middle + 1 }
+        }
+        return low
+    }
+
+    /// The items that meet a rect, in order.
+    public func indices(meeting rect: CGRect) -> [Int] {
+        var found: [Int] = []
+        var index = firstIndex(endingAtOrBelow: rect.minY)
+        while index < frames.count, frames[index].minY <= rect.maxY {
+            if frames[index].intersects(rect) { found.append(index) }
+            index += 1
+        }
+        return found
+    }
+
+    /// The first item standing between two heights for which `holds` is
+    /// true; an item drawn at no height is not one a reader can be looking
+    /// at.
+    public func first(
+        endingBelow top: CGFloat, startingAbove bottom: CGFloat, where holds: (Item) -> Bool
+    ) -> (Item, CGRect)? {
+        for index in firstIndex(endingAtOrBelow: top)..<frames.count {
+            let frame = frames[index]
+            guard frame.minY < bottom else { return nil }
+            if frame.height > 0, frame.maxY > top, holds(items[index]) {
+                return (items[index], frame)
+            }
+        }
+        return nil
+    }
+
+    // MARK: - Holding the reader's place
+
+    /// The item at the top of the reader's view and how far below the top
+    /// of the view it starts, in the stack's space.
+    public struct Place {
+        public let item: Item
+        public let below: CGFloat
+    }
+
+    /// The first item in view that `holds` (the one crossing the top of
+    /// the view, or the first below it), to be put back where it is on
+    /// screen once the items around it move.
+    ///
+    /// - Parameters:
+    ///   - offset: the top of the view's bounds, in the stack's space.
+    ///   - top: where the reader's view starts, under any inset over the
+    ///     list.
+    ///   - bottom: where the view ends.
+    public func hold(offset: CGFloat, top: CGFloat, bottom: CGFloat, where holds: (Item) -> Bool) -> Place? {
+        guard let (item, frame) = first(endingBelow: top, startingAbove: bottom, where: holds)
+        else { return nil }
+        return Place(item: item, below: frame.minY - offset)
+    }
+
+    /// The offset that puts a held item back where it was on screen, or
+    /// nil when it stands there still or is gone.
+    public func restoring(_ place: Place, at offset: CGFloat) -> CGFloat? {
+        guard let placed = frame(of: place.item) else { return nil }
+        let target = placed.minY - place.below
+        guard abs(offset - target) > 0.5 else { return nil }
+        return target
+    }
+}

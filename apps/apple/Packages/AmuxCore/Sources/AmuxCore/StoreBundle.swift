@@ -38,8 +38,11 @@ public final class StoreBundle {
     @ObservationIgnored private var chats: [UInt64: (chat: OpenChat, moved: @MainActor (ChatDelta) -> Void)] = [:]
     /// The chat sessions held open, by agent: every chat a page shows,
     /// chats viewed within the retention, and a chat a push is bringing
-    /// current.
-    @ObservationIgnored private var models: [AgentKey: (chat: OpenChat, model: ChatModel)] = [:]
+    /// current. A chat still opening has its model and no session yet.
+    @ObservationIgnored private var models: [AgentKey: (chat: OpenChat?, model: ChatModel)] = [:]
+    /// Whether this client reads each finished turn answer first: its chats
+    /// open folded, so nothing is built twice.
+    @ObservationIgnored public var foldsTurns = false
     /// The agents whose chat a page shows.
     @ObservationIgnored private var shown: Set<AgentKey> = []
     /// The agents whose chat a push is bringing current.
@@ -231,14 +234,50 @@ public final class StoreBundle {
         return try model(agent)
     }
 
+    /// The model at once, its chat opened away from the main actor: opening
+    /// waits on the core queue, and a page draws the model straight away
+    /// and fills as the opening lands. A test's opener opens in place.
     private func model(_ agent: AgentKey) throws(RuntimeFailure) -> ChatModel {
         if let open = models[agent] { return open.model }
-        let chat = try openChat(agent) { [weak self] in self?.models[agent]?.model.apply($0) }
-        let model = ChatModel(source: chat, openingInBackground: true)
+        if opener != nil {
+            let chat = try openChat(agent) { [weak self] in self?.models[agent]?.model.apply($0) }
+            let model = ChatModel(source: chat, openingInBackground: true)
+            hold(chat, model, for: agent)
+            return model
+        }
+        guard let profile else { throw RuntimeFailure("nothing is running for this account") }
+        let model = ChatModel()
+        models[agent] = (nil, model)
+        let folds = foldsTurns
+        Task { [weak self] in
+            let opened = await Task.detached { () -> Result<Chat, RuntimeFailure> in
+                do throws(RuntimeFailure) {
+                    return .success(try profile.openChat(agent, foldsTurns: folds))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            switch opened {
+            case .success(let chat):
+                // Left and closed while it opened: nobody draws it.
+                guard let self, self.models[agent]?.model === model else {
+                    chat.close()
+                    return
+                }
+                self.chats[chat.id] = (chat, { [weak self] in self?.models[agent]?.model.apply($0) })
+                self.hold(chat, model, for: agent)
+                model.connect(chat)
+            case .failure(let failure):
+                model.failedToOpen(failure)
+            }
+        }
+        return model
+    }
+
+    private func hold(_ chat: OpenChat, _ model: ChatModel, for agent: AgentKey) {
         if let kept = chat.keptDraft() { model.reopen(kept) }
         model.keeping = { chat.keep($0) }
         models[agent] = (chat, model)
-        return model
     }
 
     /// Whether a session is open on an agent's chat, shown or not.
@@ -270,7 +309,7 @@ public final class StoreBundle {
             if let last = viewed[agent], at.timeIntervalSince(last) < retention { continue }
             models.removeValue(forKey: agent)
             viewed.removeValue(forKey: agent)
-            closeChat(open.chat)
+            if let chat = open.chat { closeChat(chat) }
         }
     }
 

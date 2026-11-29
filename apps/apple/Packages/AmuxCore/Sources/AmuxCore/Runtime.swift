@@ -725,20 +725,25 @@ public final class Profile: @unchecked Sendable {
     // MARK: - Chats
 
     /// Opens an agent's chat with `tail` rows, or the configured number when
-    /// zero. Blocks, on the core queue, until the rows this phone holds are
-    /// applied, so the first read is right even with the agent's host away.
-    public func openChat(_ agent: AgentKey, tail: UInt32 = 0) throws(RuntimeFailure) -> Chat {
+    /// zero, each finished turn folded to its answer when `foldsTurns`.
+    /// Blocks, on the core queue, until the session is widened with the rows
+    /// this device holds, never on the agent's host; call it off the main
+    /// actor all the same. The rest of the tail, and the draft kept for the
+    /// agent, arrive in deltas.
+    public func openChat(
+        _ agent: AgentKey, tail: UInt32 = 0, foldsTurns: Bool = false
+    ) throws(RuntimeFailure) -> Chat {
         let agent = Bridge.json(agent)
-        let opened = loop.blocking { [self] () -> Result<Live, RuntimeFailure> in
+        let opened = Intervals.measure(.chatOpen) { loop.blocking { [self] () -> Result<Live, RuntimeFailure> in
             var error: UnsafeMutablePointer<CChar>?
             let opened = call(nil) { live in
-                agent.withCString { amux_session_open(live, $0, tail, &error) }
+                agent.withCString { amux_session_open(live, $0, tail, foldsTurns, &error) }
             }
             guard let opened else {
                 return .failure(Bridge.failure(error, otherwise: "the chat did not open"))
             }
             return .success(Live(opened))
-        }
+        } }
         return Chat(handle: try opened.get().pointer, loop: loop)
     }
 

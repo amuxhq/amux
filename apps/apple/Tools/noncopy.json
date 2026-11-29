@@ -313,6 +313,11 @@
       {"literal": "\"runtime.log\"", "context": "logPath: directory.appendingPathComponent(\"runtime.log\").path,", "reason": "File or directory name on disk, not interface copy.", "count": 1}
     ],
     "apps/apple/Packages/AmuxCore/Sources/AmuxCore/Signposts.swift": [
+      {"literal": "\"chat\"", "context": "private static let log = OSLog(subsystem: Signposts.subsystem, category: \"chat\")", "reason": "Log category and signpost name for tools reading the trace, not interface copy.", "count": 1},
+      {"literal": "\"chat\"", "context": "os_signpost(.begin, log: log, name: \"chat\", signpostID: id, \"%{public}s\", name.rawValue)", "reason": "Log category and signpost name for tools reading the trace, not interface copy.", "count": 1},
+      {"literal": "\"%{public}s\"", "context": "os_signpost(.begin, log: log, name: \"chat\", signpostID: id, \"%{public}s\", name.rawValue)", "reason": "Format syntax for the signpost's message, not interface copy.", "count": 1},
+      {"literal": "\"chat\"", "context": "os_signpost(.end, log: log, name: \"chat\", signpostID: id, \"%{public}s\", name.rawValue)", "reason": "Log category and signpost name for tools reading the trace, not interface copy.", "count": 1},
+      {"literal": "\"%{public}s\"", "context": "os_signpost(.end, log: log, name: \"chat\", signpostID: id, \"%{public}s\", name.rawValue)", "reason": "Format syntax for the signpost's message, not interface copy.", "count": 1},
       {"literal": "\"sh.amux.app\"", "context": "public static let subsystem = \"sh.amux.app\"", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},
       {"literal": "\"performance\"", "context": "private static let log = OSLog(subsystem: subsystem, category: \"performance\")", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},
       {"literal": "\"amux\"", "context": "os_signpost(.event, log: log, name: \"amux\", \"%{public}s\", signpost.rawValue)", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},

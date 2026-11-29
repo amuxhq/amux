@@ -728,6 +728,10 @@ struct SearchField: View {
     var submit: (() -> Void)?
     /// The down arrow: go on into what it found.
     var down: (() -> Void)?
+    /// The up arrow, where the arrows move through what it found.
+    var up: (() -> Void)?
+    /// The shortcut that reaches it, shown while it is empty and unfocused.
+    var hint: String? = "⌘F"
     /// Escape: clear it and leave it.
     var leave: (() -> Void)?
     @FocusState private var own: Bool
@@ -747,6 +751,11 @@ struct SearchField: View {
                     down()
                     return .handled
                 }
+                .onKeyPress(.upArrow) {
+                    guard let up else { return .ignored }
+                    up()
+                    return .handled
+                }
                 .onKeyPress(.escape) {
                     text = ""
                     leave?()
@@ -760,8 +769,8 @@ struct SearchField: View {
                 }
                 .buttonStyle(.plain)
                 .help("Clear search")
-            } else if !isFocused {
-                Text("⌘F").font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
+            } else if !isFocused, let hint {
+                Text(hint).font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
             }
         }
         .padding(.horizontal, 8)

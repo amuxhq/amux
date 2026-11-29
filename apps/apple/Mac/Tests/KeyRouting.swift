@@ -323,6 +323,25 @@ final class KeyRouting: XCTestCase {
 
     // MARK: - Keys
 
+    // MARK: - The folder chooser
+
+    func testTheFolderChoosersArrowsAndReturnPickAFolder() {
+        let surface = Stories.starting()
+        let folders = surface.repositories + surface.recent + surface.history
+        XCTAssertGreaterThan(folders.count, 1)
+        XCTAssertNotEqual(surface.directory, folders[1].path)
+        var done = 0
+        let stage = staged(DirectoryChooser(surface: surface) { done += 1 }, size: CGSize(width: 400, height: 420))
+        defer { close(stage) }
+        spin(0.4)
+        send(stage.window, Self.down)
+        spin()
+        send(stage.window, Self.return)
+        spin()
+        XCTAssertEqual(surface.directory, folders[1].path, "↓ then Return picks the second folder")
+        XCTAssertEqual(done, 1)
+    }
+
     private struct Key {
         let characters: String
         let code: UInt16

@@ -529,6 +529,11 @@ public struct AgentPicker: View {
 public struct DirectoryChooser: View {
     let surface: any NewAgentSurface
     let done: @MainActor () -> Void
+    /// The search has the keys as the chooser opens; the arrows move a
+    /// highlight down the folders listed and Return picks it, so a folder
+    /// is a few keys away without the pointer.
+    @FocusState private var searching: Bool
+    @State private var highlighted = 0
 
     public init(surface: any NewAgentSurface, done: @escaping @MainActor () -> Void = {}) {
         self.surface = surface
@@ -540,13 +545,19 @@ public struct DirectoryChooser: View {
             if surface.listing != .unavailable {
                 SearchField(
                     text: Binding(get: { surface.query }, set: { surface.query = $0 }),
-                    prompt: "Search folders")
+                    prompt: "Search folders", focused: $searching,
+                    submit: pickHighlighted, down: { move(1) }, up: { move(-1) }, hint: nil)
                     .padding(10)
                 Rectangle().fill(Palette.line).frame(height: 1)
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 1) { listing }
-                    .padding(6)
+            ScrollViewReader { scroller in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 1) { listing }
+                        .padding(6)
+                }
+                .onChange(of: highlighted) { _, index in
+                    if shown.indices.contains(index) { scroller.scrollTo(shown[index].path) }
+                }
             }
             .frame(height: 300)
             Rectangle().fill(Palette.line).frame(height: 1)
@@ -566,6 +577,24 @@ public struct DirectoryChooser: View {
         }
         .frame(width: 400)
         .background(Palette.card)
+        .onAppear { searching = true }
+        .onChange(of: surface.query) { highlighted = 0 }
+    }
+
+    /// The folders listed, in the order they are drawn.
+    private var shown: [Directory] {
+        surface.searching ? surface.found : surface.repositories + surface.recent + surface.history
+    }
+
+    private func move(_ by: Int) {
+        guard !shown.isEmpty else { return }
+        highlighted = min(max(highlighted + by, 0), shown.count - 1)
+    }
+
+    private func pickHighlighted() {
+        guard shown.indices.contains(highlighted) else { return }
+        surface.choose(directory: shown[highlighted].path)
+        done()
     }
 
     private var typedPath: String { surface.typed.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -652,6 +681,7 @@ public struct DirectoryChooser: View {
     private func row(_ directory: Directory) -> some View {
         DirectoryRow(
             directory: directory,
+            highlighted: shown.indices.contains(highlighted) && shown[highlighted].path == directory.path,
             chosen: surface.directory == directory.path,
             pinned: surface.isPinned(directory.path),
             choose: {
@@ -673,6 +703,8 @@ public struct DirectoryChooser: View {
 /// keeps it among the computer's repositories, or lets it go.
 private struct DirectoryRow: View {
     let directory: Directory
+    /// Where the arrows have got to.
+    var highlighted = false
     let chosen: Bool
     let pinned: Bool
     let choose: () -> Void
@@ -713,8 +745,9 @@ private struct DirectoryRow: View {
         .padding(.vertical, 3)
         .background(
             RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
-                .fill(hovering ? Palette.hover : .clear))
+                .fill(hovering || highlighted ? Palette.hover : .clear))
         .onHover { hovering = $0 }
+        .id(directory.path)
     }
 }
 

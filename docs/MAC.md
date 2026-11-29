@@ -107,9 +107,11 @@ panel, repository tiles, rows, tabs, chips, cards).
   reaches it. Picking one opens its page in the centre: one line of its
   reach, platform and amux version, which providers are signed in, its
   addresses (labelled, each copied from a button on hover), what being away
-  or offline means for its agents, and the threads of work on it, each
-  opening its chat. A paired machine's page ends with Unpair <name>…, which
-  unpairs it after a confirmation.
+  or offline means for its agents, why the last try to reach it failed when
+  one did, and the threads of work on it, each opening its chat. A paired
+  machine's page ends with Unpair <name>…, which unpairs it after a
+  confirmation; a card's right-click menu copies its address and unpairs
+  it too.
 - **New Agent** is the empty centre, not a sheet: "What should we build
   in **amux**?", naming the chosen folder in a heavier weight so it reads
   as the folder rather than the product, and a composer for the first
@@ -121,7 +123,7 @@ panel, repository tiles, rows, tabs, chips, cards).
   host's repositories, its recent folders, then where Claude Code and
   Codex ran, read from the host's entry and searched as typed; a pin on
   each row under the pointer keeps it among the host's repositories or
-  lets it go; Add repository… on this Mac; and a typed path), New workspace as a switch of its own (a git worktree on a new branch today), and at the far end the
+  lets it go; Add Repository… on this Mac; and a typed path), New workspace as a switch of its own (a git worktree on a new branch today), and at the far end the
   permission. Folders that are repositories carry their tile. As the
   window narrows the chips give way to their icons, the folder last. The
   recent folders sit under the strip as one line of chips. Return starts
@@ -216,11 +218,15 @@ panel, repository tiles, rows, tabs, chips, cards).
   it closed no round, and its chip shows the text it sent. Where the agent's host does not run the
   reviews experiment, the page says reviews are not offered there. In a window too narrow for all three columns
   the tool window gives way to its narrowest, then the sidebar steps aside
-  while it is open. The window's least width fits the rail, a readable chat
-  and the narrowest tool window.
+  while it is open. The window's least width fits the rail and a readable
+  chat, and the narrowest tool window while it is open, so without the
+  tools the window takes half of a 13-inch screen. It first opens at
+  1280×820, and keeps the columns' widths across launches. It is the app's
+  one window: no New Window or tabs, and ⌘N reopens it when closed.
 - **The menu bar** carries what the window does: New Agent (⌘N); Show or
   Hide Sidebar (⌃⌘S) and Tools (⌥⌘I), Agents (⌘1) and Devices (⌘2) in View;
-  Back and Forward in Go; Open in Terminal in Agent.
+  Back and Forward in Go; the open agent's menu as Agent; and amux Help,
+  which opens the guide at amux.sh/docs.
 
 **Repository tiles** come from the runtime, the same on every client: the
 repository's name is the last segment of its origin remote (else the

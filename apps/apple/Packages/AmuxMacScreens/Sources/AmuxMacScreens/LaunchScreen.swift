@@ -75,10 +75,10 @@ public struct LaunchScreen: View {
                 .textSelection(.enabled)
             HStack(spacing: 8) {
                 if updateReady {
-                    Button("Restart to finish updating") { restartToUpdate() }
+                    Button("Restart to Finish Updating") { restartToUpdate() }
                         .buttonStyle(PillButtonStyle())
                 }
-                Button("Try again") { retry() }
+                Button("Try Again") { retry() }
                     .buttonStyle(PillButtonStyle(prominent: true))
                     .keyboardShortcut(.defaultAction)
             }

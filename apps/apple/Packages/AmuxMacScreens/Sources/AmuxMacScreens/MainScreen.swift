@@ -117,6 +117,8 @@ public struct MainActions {
     public var reveals: @MainActor (AgentKey) -> Bool
     /// The agent's folder in Finder.
     public var reveal: @MainActor (AgentKey) -> Void
+    /// Stops trusting a paired device, by its id's bytes.
+    public var unpair: @MainActor ([UInt8]) -> Void
 
     public init(
         openProfile: @escaping @MainActor (String) -> Void = { _ in },
@@ -134,7 +136,8 @@ public struct MainActions {
         openTerminal: @escaping @MainActor (AgentKey) -> Void = { _ in },
         runsHere: @escaping @MainActor (AgentKey) -> Bool = { _ in true },
         reveals: @escaping @MainActor (AgentKey) -> Bool = { _ in false },
-        reveal: @escaping @MainActor (AgentKey) -> Void = { _ in }
+        reveal: @escaping @MainActor (AgentKey) -> Void = { _ in },
+        unpair: @escaping @MainActor ([UInt8]) -> Void = { _ in }
     ) {
         self.openProfile = openProfile
         self.signIn = signIn
@@ -152,6 +155,7 @@ public struct MainActions {
         self.runsHere = runsHere
         self.reveals = reveals
         self.reveal = reveal
+        self.unpair = unpair
     }
 }
 
@@ -334,7 +338,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 .padding(.trailing, 6)
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             if content.updateReady {
-                Button("Restart to update") { actions.restartToUpdate() }
+                Button("Restart to Update") { actions.restartToUpdate() }
                     .buttonStyle(AccentButtonStyle())
                     .padding(.trailing, 10)
             }
@@ -429,7 +433,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         case .agents:
             FleetSidebar(content: content, place: $place, search: $search, actions: actions, edits: edits)
         case .hosts:
-            HostsSidebar(content: content, place: $place)
+            HostsSidebar(content: content, place: $place, actions: actions)
         }
     }
 
@@ -464,7 +468,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             .font(.ui(.prose))
             .help("\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))")
         } else if place.surface == .agents, place.agent == nil {
-            Text("New agent").font(.ui(.prose, weight: .medium))
+            Text("New Agent").font(.ui(.prose, weight: .medium))
         } else if place.surface == .hosts, let id = place.host,
             let host = ([content.thisMac].compactMap { $0 } + content.hosts).first(where: { $0.hostId == id })
         {
@@ -532,7 +536,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     .foregroundStyle(Palette.textSecondary)
                     .padding(.horizontal, 6)
                     .frame(height: 18)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Palette.well))
+                    .background(RoundedRectangle(cornerRadius: Radius.tag, style: .continuous).fill(Palette.well))
                     .fixedSize()
                     .padding(.leading, 4)
             }
@@ -611,7 +615,7 @@ public struct EmptyCentre: View {
             case .agents:
                 Text("Pick an agent, or start one.")
                     .foregroundStyle(Palette.textSecondary)
-                Button("New agent", action: newAgent)
+                Button("New Agent", action: newAgent)
                     .controlSize(.large)
             case .hosts:
                 Text("Pick a device to see how it’s connected.")

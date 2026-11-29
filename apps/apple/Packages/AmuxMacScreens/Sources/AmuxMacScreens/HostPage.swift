@@ -42,6 +42,14 @@ public struct HostPage: View {
                     if let meaning = HostWords.meaning(host) {
                         Text(meaning).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                     }
+                    // Why the last try to reach it failed, in the dialler's
+                    // words, where the summary only says that it did.
+                    if let error = failure {
+                        Text("Last try: \(error)")
+                            .foregroundStyle(Palette.textSecondary)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 // Only an agent the host has asked says whether it is signed in.
                 let providers = host.providers.filter { !$0.provider.isEmpty && $0.signedIn != nil }
@@ -94,14 +102,18 @@ public struct HostPage: View {
         }
     }
 
+    /// Why the last try to reach an unreachable host failed, when one did.
+    private var failure: String? {
+        guard !HostWords.online(host), !host.local, host.reach != .offline(.revoked),
+            let error = host.lastDialError, !error.isEmpty
+        else { return nil }
+        return error
+    }
+
     /// "Connected on this network · Linux · amux 0.9.0".
     private var summary: String {
         var reach = HostWords.reach(host)
-        if !HostWords.online(host), !host.local, host.reach != .offline(.revoked),
-            let error = host.lastDialError, !error.isEmpty
-        {
-            reach += " · last try failed"
-        }
+        if failure != nil { reach += " · last try failed" }
         let version = host.version.map { "amux \($0)" }
         return [reach, HostWords.platform(host), version].compactMap { $0 }.joined(separator: " · ")
     }

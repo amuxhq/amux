@@ -130,6 +130,10 @@ private struct AppCommands: Commands {
                 .keyboardShortcut("2")
             Divider()
         }
+        // The stock item says help isn't available; the guide is online.
+        CommandGroup(replacing: .help) {
+            Link("amux Help", destination: URL(string: "https://amux.sh/docs")!)
+        }
         CommandMenu("Go") {
             Button("Back") { model.place.goBack(where: exists) }
                 .keyboardShortcut("[")

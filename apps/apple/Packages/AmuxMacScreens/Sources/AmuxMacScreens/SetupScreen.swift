@@ -296,7 +296,7 @@ private struct Buttons: View {
         case .sign_in:
             // An offered account can be turned down for another one.
             if content.offer != nil {
-                Button("Use another account") { actions.declineOffer() }
+                Button("Use Another Account") { actions.declineOffer() }
                     .buttonStyle(PillButtonStyle())
                     .disabled(content.signingIn || content.accepting)
             }
@@ -440,7 +440,7 @@ private struct PairPhone: View {
         } else if pairing.lockedOut {
             HStack(spacing: 10) {
                 Text("Too many wrong codes.").foregroundStyle(Palette.caution)
-                Button("New code") { actions.newCode() }
+                Button("New Code") { actions.newCode() }
                     .buttonStyle(PillButtonStyle(small: true))
             }
         } else if pairing.joining {
@@ -698,7 +698,7 @@ private struct Repositories: View {
                         .frame(maxHeight: 170)
                         .fixedSize(horizontal: false, vertical: true)
                     }
-                    Button("Add repository…", action: addFolder)
+                    Button("Add Repository…", action: addFolder)
                         .buttonStyle(PillButtonStyle(small: true))
                 }
                 .frame(maxWidth: 360)

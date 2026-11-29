@@ -133,7 +133,7 @@ private struct SettingsForm: View {
 
                 SettingsGroup(
                     "Repositories", footer: "Agents work in these, whether you start them here or from your phone.",
-                    trailing: { Button("Add repository…", action: addFolder) }
+                    trailing: { Button("Add Repository…", action: addFolder) }
                 ) {
                     if repositories.isEmpty {
                         SettingRow("No repositories yet") { EmptyView() }
@@ -273,9 +273,9 @@ private struct Account: View {
                 }
                 Spacer()
                 if profile.account.binding == .signedIn {
-                    Button("Sign out") { actions.signOut() }
+                    Button("Sign Out") { actions.signOut() }
                 } else {
-                    Button("Sign in…") { actions.signIn() }
+                    Button("Sign In…") { actions.signIn() }
                         .disabled(account.signingIn)
                 }
             }

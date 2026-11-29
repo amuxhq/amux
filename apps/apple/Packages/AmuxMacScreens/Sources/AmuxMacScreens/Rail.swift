@@ -61,7 +61,7 @@ private struct RailButton: View {
                 .overlay(alignment: .topTrailing) {
                     if badge > 0 {
                         Text("\(badge)")
-                            .font(.system(size: 9, weight: .bold).monospacedDigit())
+                            .font(.ui(.badge, weight: .bold).monospacedDigit())
                             .foregroundStyle(.white)
                             .padding(.horizontal, 3.5)
                             .frame(minWidth: 14, minHeight: 14)
@@ -73,7 +73,7 @@ private struct RailButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(surface.title)
+        .help("\(surface.title) (⌘\((Surface.allCases.firstIndex(of: surface) ?? 0) + 1))")
         .accessibilityLabel(badge > 0 ? "\(surface.title), \(badge) waiting for you" : surface.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -89,9 +89,9 @@ private struct ProfileMenu: View {
             if let current = content.current {
                 Section(current.account.email.isEmpty ? Words.profileName(current) : current.account.email) {
                     if current.account.binding == .signedIn {
-                        Button("Sign out") { actions.signOut() }
+                        Button("Sign Out") { actions.signOut() }
                     } else {
-                        Button("Sign in…") { actions.signIn() }
+                        Button("Sign In…") { actions.signIn() }
                             .disabled(content.signingIn)
                     }
                 }
@@ -115,6 +115,7 @@ private struct ProfileMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help(content.current.map(Words.profileName) ?? "Profile")
+        .accessibilityLabel("Profile: \(content.current.map(Words.profileName) ?? "none")")
     }
 }
 

@@ -157,7 +157,8 @@ struct AppWindow: View {
             openTerminal: { model.openTerminal($0) },
             runsHere: { model.runsHere($0) },
             reveals: { model.local($0) != nil },
-            reveal: { agent in model.local(agent).map { model.reveal($0) } })
+            reveal: { agent in model.local(agent).map { model.reveal($0) } },
+            unpair: { model.revoke($0) })
     }
 }
 

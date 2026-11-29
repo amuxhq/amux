@@ -188,6 +188,40 @@ extension View {
     func windowChrome(fullScreen: Binding<Bool> = .constant(false)) -> some View {
         background(WindowChrome(fullScreen: fullScreen))
     }
+
+    /// Names the window for the Window menu, the Dock and Mission Control,
+    /// without drawing the name. SwiftUI's `navigationTitle` would do the
+    /// naming by taking over the title bar: it brings back the system's
+    /// title and its band over the app's own title row.
+    public func windowTitle(_ title: String) -> some View {
+        background(WindowTitle(title: title))
+    }
+}
+
+private struct WindowTitle: NSViewRepresentable {
+    let title: String
+
+    func makeNSView(context: Context) -> NSView { TitleView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard let view = view as? TitleView else { return }
+        view.title = title
+        view.apply()
+    }
+
+    final class TitleView: NSView {
+        var title = ""
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        func apply() {
+            guard let window, window.title != title else { return }
+            window.title = title
+        }
+    }
 }
 
 private struct WindowChrome: NSViewRepresentable {

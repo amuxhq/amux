@@ -33,9 +33,12 @@ struct AmuxMacApp: App {
                 .frame(minWidth: least.width, minHeight: least.height)
                 // Not drawn, the title bar being the app's own, but the
                 // Window menu and Mission Control name the window by it.
-                .navigationTitle(model.place.agent.flatMap { model.row($0)?.name } ?? "amux")
+                .windowTitle(model.place.agent.flatMap { model.row($0)?.name } ?? "amux")
                 .environment(\.codeHighlighting, .bridge)
         }
+        // The app draws its own title row: the system's title and its band
+        // must never come back over it.
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(MainWindowSize.first)
         .windowResizability(.contentMinSize)
         .commands { AppCommands(model: model) }

@@ -286,7 +286,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             let session = pending.session
             return ChatDelta(
                 chat: 0, rows: rows, agents: session ? agents : nil, ask: session ? AskMoved(card: card) : nil,
-                frame: session ? current : nil, keys: keys, overview: session ? facts : nil,
+                frame: session ? current : nil, keptDraft: nil, keys: keys, overview: session ? facts : nil,
                 review: review, settings: session ? offered : nil)
         }
     }
@@ -322,7 +322,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             pending = Pending()
             return ChatDelta(
                 chat: 0, rows: [], agents: agents, ask: AskMoved(card: card), frame: current,
-                keys: .reload(ordered.map(\.id)), overview: facts, review: reviewShown,
+                keptDraft: nil, keys: .reload(ordered.map(\.id)), overview: facts, review: reviewShown,
                 settings: offered)
         }
     }

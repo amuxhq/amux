@@ -64,6 +64,15 @@ package_library(
     deps = [":AmuxValues", "//apps/apple/Packages/AmuxPush:AmuxPush"],
 )
 
+# How a chat's list stacks its rows and keeps the reader's place, the same
+# on the phone and the Mac. Plain arithmetic over CoreGraphics: the Mac's
+# screens, which never link the bridge, place their rows by it too.
+package_library(
+    name = "AmuxFeed",
+    package = "AmuxCore",
+    srcs = glob(["Sources/AmuxFeed/**/*.swift"]),
+)
+
 # Prose parsed by the Rust parser for screens drawn without the bridge: the
 # storybooks, the catalogue and the client tests.
 package_library(
@@ -91,7 +100,7 @@ package_tests(
     name = "AmuxCoreTests",
     package = "AmuxCore",
     srcs = glob(["Tests/AmuxCoreTests/**/*.swift"]),
-    deps = [":AmuxCore", ":AmuxWords", ":AmuxFixtures"],
+    deps = [":AmuxCore", ":AmuxFeed", ":AmuxWords", ":AmuxFixtures"],
     # The record a Mac advertises, which the phone's parser is held to.
     test_srcs = ["//crates/link-layer:tests/fixtures/discovery/advertisement.json"],
 )

@@ -304,13 +304,13 @@ private final class StubChat: ChatSource, @unchecked Sendable {
     func land(_ row: Row) -> ChatDelta {
         ordered.append(row)
         return ChatDelta(
-            chat: 0, rows: [row], agents: nil, ask: nil, frame: nil, keys: .edges(above: [row.id], below: [], dropped: 0),
+            chat: 0, rows: [row], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: .edges(above: [row.id], below: [], dropped: 0),
             overview: nil, review: nil, settings: nil)
     }
 
     func opening() -> ChatDelta {
         ChatDelta(
-            chat: 0, rows: [], agents: nil, ask: AskMoved(card: nil), frame: frame(), keys: .reload(ordered.map(\.id)),
+            chat: 0, rows: [], agents: nil, ask: AskMoved(card: nil), frame: frame(), keptDraft: nil, keys: .reload(ordered.map(\.id)),
             overview: nil, review: nil, settings: nil)
     }
 

@@ -235,7 +235,7 @@ fn open_chat_handle(profile_handle: i64, agent_json: &str, tail: u32) -> Result<
     {
         return Err("the profile is closed".to_owned());
     }
-    let opened = profile.open_chat(Some(agent_json), tail)?;
+    let opened = profile.open_chat(Some(agent_json), tail, false)?;
     let mut children = slot.chats.lock().unwrap_or_else(|p| p.into_inner());
     let Some(children) = children.as_mut() else {
         drop(children);

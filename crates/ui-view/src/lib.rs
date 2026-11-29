@@ -70,7 +70,7 @@ pub use rows::{
     AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,
     ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, HunkStart, NoticeReason,
     NoticeSeverity, OUTPUT_HEAD_LINES, PatchHead, PatchHunk, PatchLine, PermissionGrant,
-    PlanVerdict, Resolution, Row, RowKind, ToolRows, chat_rows_for, patch_head,
+    PlanVerdict, Resolution, Row, RowKind, ToolRows, chat_rows_cached, chat_rows_for, patch_head,
 };
 pub use run::{Run, RunCounts, keep_open_runs, run_is_open, toggle_run};
 pub use segments::{
@@ -86,7 +86,7 @@ pub use subagents::{
     ChatAgents, GroupState, GroupView, OpenedAgent, SubagentGroup, chat_agents, group_state,
     opened_agent, subagent_rows_moved, toggle_group,
 };
-pub use turn::{TurnPart, TurnPlace, Worked, turn_keys, turn_rows_moved};
+pub use turn::{TurnCache, TurnPart, TurnPlace, Worked, turn_keys, turn_rows_moved};
 /// Why an input was refused, which every client words.
 pub use ui_state::Refusal;
 /// The most an attachment may hold, which every client checks before it

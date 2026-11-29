@@ -520,6 +520,42 @@ impl Fleet {
     /// local runtime up to the window's tail. An exited agent's session
     /// opens here. Every open is paired with a [`Fleet::close`].
     pub async fn open(&self, agent: &AgentKey, window: Window) -> Result<Arc<Session>, OpenError> {
+        let (session, wanted) = self.widen(agent, window).await?;
+        if let Some(wanted) = wanted {
+            // A failed page leaves the chat's own paging to say why.
+            let _ = session.page_older(wanted).await;
+        }
+        Ok(session)
+    }
+
+    /// [`Fleet::open`], resolving as soon as the session is widened, with
+    /// the rows this device already holds: the rest of the tail is paged in
+    /// behind it, and lands as any page does. What a screen opens with, so
+    /// drawing a chat never waits on the agent's host.
+    pub async fn open_at_once(
+        &self,
+        agent: &AgentKey,
+        window: Window,
+    ) -> Result<Arc<Session>, OpenError> {
+        let (session, wanted) = self.widen(agent, window).await?;
+        if let Some(wanted) = wanted {
+            let paging = Arc::downgrade(&session);
+            tokio::spawn(async move {
+                if let Some(session) = paging.upgrade() {
+                    let _ = session.page_older(wanted).await;
+                }
+            });
+        }
+        Ok(session)
+    }
+
+    /// The agent's session made or found and widened to `window`, and how
+    /// many older rows its tail still wants, if any.
+    async fn widen(
+        &self,
+        agent: &AgentKey,
+        window: Window,
+    ) -> Result<(Arc<Session>, Option<u32>), OpenError> {
         let entry = self
             .state()
             .agent(agent)
@@ -550,16 +586,11 @@ impl Fleet {
             (state.transcript().len(), state.transcript().has_older())
         };
         let wanted = (window.tail as usize).saturating_sub(held);
-        if older && wanted > 0 {
-            // A failed page leaves the chat's own paging to say why.
-            let _ = session
-                .page_older(u32::try_from(wanted).unwrap_or(u32::MAX))
-                .await;
-        }
         if !self.inner.foreground.load(Ordering::Acquire) {
             session.set_foreground(true);
         }
-        Ok(session)
+        let wanted = (older && wanted > 0).then(|| u32::try_from(wanted).unwrap_or(u32::MAX));
+        Ok((session, wanted))
     }
 
     /// Keeps the composer's draft for an agent with this machine's daemon,

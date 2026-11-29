@@ -235,7 +235,9 @@ public final class ChatModel {
     /// that fills at once never flashes the hint.
     public static let loadingHintDelay: Duration = .milliseconds(300)
 
-    @ObservationIgnored public let source: ChatSource
+    /// The chat the model reads and acts on: until it has opened, one that
+    /// holds nothing and refuses every act.
+    @ObservationIgnored public private(set) var source: ChatSource
     /// Every row key the chat holds, oldest first. Not observed, so a cell
     /// that reads past its own row (for its rail) does not redraw when the
     /// sequence changes; the list watches `sequence` instead.
@@ -385,6 +387,33 @@ public final class ChatModel {
         }
         openingIn = false
         waitForRows(loadingHintAfter)
+        readOpening(of: source)
+    }
+
+    /// A model for a chat still opening: a screen draws it at once, empty
+    /// with its composer, and it fills once `connect` hands it the chat.
+    public init(loadingHintAfter: Duration = ChatModel.loadingHintDelay) {
+        source = Unopened()
+        openingIn = false
+        waitForRows(loadingHintAfter)
+    }
+
+    /// The chat opened: the model reads its opening off the main actor and
+    /// acts on it from now on.
+    public func connect(_ source: ChatSource) {
+        self.source = source
+        readOpening(of: source)
+    }
+
+    /// The chat could not be opened; the screen says why.
+    public func failedToOpen(_ failure: RuntimeFailure) {
+        notice = failure.description
+    }
+
+    /// The runtime builds the rows it hands over, parsing their markdown,
+    /// so the opening is read off the main actor; a delta arriving first
+    /// waits for the opening it follows.
+    private func readOpening(of source: ChatSource) {
         reading = Task { [weak self] in
             let opening = await Task.detached { source.opening() }.value
             self?.open(opening)
@@ -393,6 +422,7 @@ public final class ChatModel {
 
     private func open(_ opening: ChatDelta) {
         if case .reload(let keys)? = opening.keys { hold(keys: keys) }
+        fill(opening.rows)
         show(opening)
         openingIn = true
         let early = self.early
@@ -410,11 +440,15 @@ public final class ChatModel {
             early.append(delta)
             return
         }
+        Intervals.measure(.deltaApply) { applyNow(delta) }
+    }
+
+    private func applyNow(_ delta: ChatDelta) {
         if delta.keys != nil || !delta.rows.isEmpty {
             Signposts.emit(.transcriptCommit)
         }
         switch delta.keys {
-        case .reload(let keys)?: swap(keys)
+        case .reload(let keys)?: swap(keys, handed: Set(delta.rows.map(\.id)))
         case .edges(let above, let below, let dropped)?: move(above: above, below: below, dropped: Int(dropped))
         case nil: break
         }
@@ -425,16 +459,15 @@ public final class ChatModel {
         if !delta.rows.isEmpty { openIfLanded() }
     }
 
-    /// The cell for a key, its row read now if it never was. This read is
-    /// on the main actor on purpose: the list lays a cell out the moment it
-    /// asks, and a row arriving after would be measured empty and then
-    /// jump. Rows a delta handed over were built, and their markdown
-    /// parsed, off the main actor, and the runtime keeps those parses, so
-    /// the rows read here are mostly ones it parsed already.
+    /// The cell for a key, its row read now if it never was. Every key a
+    /// delta hands over comes with its row, so this read is a fallback for
+    /// a source that hands over keys alone. It is on the main actor on
+    /// purpose: the list lays a cell out the moment it asks, and a row
+    /// arriving after would be measured empty and then jump.
     public func cell(for id: String) -> RowCell {
         if let cell = cells[id] { return cell }
-        let cell = RowCell(
-            id: id, row: source.rows(for: [id]).first, revision: revision)
+        let row = Intervals.measure(.cellRead) { source.rows(for: [id]).first }
+        let cell = RowCell(id: id, row: row, revision: revision)
         cells[id] = cell
         return cell
     }
@@ -615,12 +648,13 @@ public final class ChatModel {
     }
 
     /// A Reset's transcript was swapped in: every key may be new. Cells the
-    /// new sequence keeps are read again in place, and the list goes to the
-    /// newest row.
-    private func swap(_ keys: [String]) {
+    /// new sequence keeps take the rows the swap handed over, any it did not
+    /// hand over are read again in place, and the list goes to the newest
+    /// row.
+    private func swap(_ keys: [String], handed: Set<String>) {
         hold(keys: keys)
         cells = cells.filter { places[$0.key] != nil }
-        refresh(Array(cells.keys))
+        refresh(cells.keys.filter { !handed.contains($0) })
         loadingHint = false
         setFollowing(true)
         toNewest += 1
@@ -675,18 +709,24 @@ public final class ChatModel {
         if moved { revision = next }
     }
 
-    /// Rows a delta handed over, each into its cell if it was drawn; a
-    /// cell drawn later reads its row then. Making cells here for rows the
-    /// list has not drawn costs it more layout than the reads it saves. A
-    /// row that reads as it did passes: an item arrives as it streams and
-    /// again whole, usually drawing the same row, and measuring it again
-    /// would lay the whole list out again for nothing.
+    /// Rows a delta handed over, each into its cell, made now for a row not
+    /// yet drawn: the runtime hands over the row of every key it hands
+    /// over, built off the main actor, so a list draws from what it holds
+    /// and reads nothing as it scrolls. A new cell is stamped with the
+    /// revision too, which a list that never measured it passes over. A row
+    /// that reads as it did passes: an item arrives as it streams and again
+    /// whole, usually drawing the same row, and measuring it again would lay
+    /// the whole list out again for nothing.
     private func fill(_ rows: [Row]) {
         let next = revision + 1
         var moved = false
         for row in rows {
             guard places[row.id] != nil else { continue }
-            guard let cell = cells[row.id] else { continue }
+            guard let cell = cells[row.id] else {
+                cells[row.id] = RowCell(id: row.id, row: row, revision: next)
+                moved = true
+                continue
+            }
             guard cell.row != row else {
                 // An attachment landing or failing changes nothing a row
                 // holds: being handed the same row again is how it is told.
@@ -719,6 +759,9 @@ public final class ChatModel {
         }
         if let overview = delta.overview { self.overview = overview }
         if let settings = delta.settings { self.settings = settings }
+        // The draft kept for the agent, read after the chat opened: put back
+        // unless the person has started another meanwhile.
+        if let kept = delta.keptDraft, !hasDraft { reopen(kept) }
         if let agents = delta.agents { hold(agents) }
         if frame?.git != before?.git { listChangedFiles() }
     }
@@ -1693,4 +1736,43 @@ struct DraftEdit: Equatable {
         else { return false }
         return old[..<start] == new[..<start] && old[removedEnd...] == new[insertedEnd...]
     }
+}
+
+/// The source of a chat still opening: it holds nothing, and every act
+/// answers that the chat is not open, as a closed chat's do.
+private final class Unopened: ChatSource, @unchecked Sendable {
+    private var notOpen: RuntimeFailure { RuntimeFailure(String(localized: "This chat is still opening.")) }
+
+    func opening() -> ChatDelta {
+        ChatDelta(
+            chat: 0, rows: [], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: nil, overview: nil,
+            review: nil, settings: nil)
+    }
+    func follow(_ following: Bool) {}
+    func rows(for keys: [String]) -> [Row] { [] }
+    func send(_ draft: Draft) async -> Result<SendOutcome, RuntimeFailure> { .failure(notOpen) }
+    func answer(_ ask: String, choice: Int, note: String?) async -> ActOutcome? { nil }
+    func answer(_ ask: String, responses: [QuestionResponse]) async -> ActOutcome? { nil }
+    func replyInstead(_ ask: String, text: String, soFar: [QuestionResponse]) async -> ActOutcome? { nil }
+    func toggleRun(_ member: String) {}
+    func toggleGroup(_ member: String) {}
+    func foldTurns(_ on: Bool) {}
+    func toggleTurn(_ end: String) {}
+    func answerForm(_ ask: String, values: [FormValue]) async -> ActOutcome? { nil }
+    func withdraw(_ input: [UInt8]) async -> ActOutcome? { nil }
+    func draft(of input: [UInt8]) -> Draft? { nil }
+    func sendNow(_ input: [UInt8]) async -> ActOutcome? { nil }
+    func resend(_ input: [UInt8]) async -> SendOutcome? { nil }
+    func discard(_ input: [UInt8]) {}
+    func interrupt() async -> ActOutcome? { nil }
+    func stopJob(_ key: String) async -> ActOutcome? { nil }
+    func change(_ setting: SettingChange) async -> ActOutcome? { nil }
+    func resume(with draft: Draft) async -> ActOutcome? { nil }
+    func pageOlder(_ rows: UInt32) async -> PageOutcome? { nil }
+    func attachmentRefusal(name: String, mime: String, size: Int) -> String? { nil }
+    func putBlob(_ data: Data, name: String, mime: String) async -> Result<BlobRef, RuntimeFailure> {
+        .failure(notOpen)
+    }
+    func blob(_ hash: [UInt8]) -> Data? { nil }
+    func openOverview(_ comparison: Comparison) async -> Result<Overview, RuntimeFailure> { .failure(notOpen) }
 }

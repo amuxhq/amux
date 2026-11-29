@@ -864,6 +864,9 @@ pub(crate) fn missing_public_view_values(definitions: &Map<String, Value>) -> Ve
         // as banners.
         "ReviewPageState",
         "ReviewNotice",
+        // The finished turns a chat's reads have met, kept between reads
+        // by app-runtime's chat; the phone is handed the rows.
+        "TurnCache",
     ];
     let root = repository();
     let mut missing = Vec::new();

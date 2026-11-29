@@ -925,7 +925,9 @@ every key `ChatModel` holds; nothing bounds what it draws, because it lays
 out only the cells in view.
 
 The rows' heights are the leaf's own, not UIKit's self-sizing. Its layout
-stacks the rows by height, measures a row with one hidden hosting view
+stacks the rows by height (the arithmetic is `FeedStack` in `AmuxFeed`, and
+when the reader follows is `FeedFollowing`, both shared with the Mac's
+feed), measures a row with one hidden hosting view
 when it first comes within a screen of view (as if photographed, so a row
 that loads anything on a background task is measured at its final
 shape), and forgets a height only when the model says that row was read

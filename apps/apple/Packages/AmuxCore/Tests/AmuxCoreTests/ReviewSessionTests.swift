@@ -62,7 +62,7 @@ private final class ReviewChat: ChatSource, @unchecked Sendable {
 
     func opening() -> ChatDelta {
         ChatDelta(
-            chat: 0, rows: [], agents: nil, ask: nil, frame: nil, keys: .reload([]), overview: nil,
+            chat: 0, rows: [], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: .reload([]), overview: nil,
             review: open, settings: nil)
     }
     func follow(_ following: Bool) {}
@@ -462,7 +462,7 @@ private final class ReviewChatClosing: ChatSource, @unchecked Sendable {
     func editReview(_ changes: [ReviewChange]) async -> ReviewOutcome? { nil }
     func opening() -> ChatDelta {
         ChatDelta(
-            chat: 0, rows: [], agents: nil, ask: nil, frame: nil, keys: .reload([]), overview: nil,
+            chat: 0, rows: [], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: .reload([]), overview: nil,
             review: nil, settings: nil)
     }
     func follow(_ following: Bool) {}

@@ -12,6 +12,7 @@ package_library(
     # tools this app sits beside are drawn in.
     resources = copied("Sources/AmuxMacScreens", "Icons"),
     deps = [
+        "//apps/apple/Packages/AmuxCore:AmuxFeed",
         "//apps/apple/Packages/AmuxCore:AmuxValues",
         "//apps/apple/Packages/AmuxCore:AmuxWords",
     ],

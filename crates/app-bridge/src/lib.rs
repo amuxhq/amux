@@ -1718,15 +1718,22 @@ impl AmuxProfile {
     }
 
     /// Opens a chat on a fleet agent, named by its `AgentKey` as JSON, with
-    /// `tail` rows (the configured tail when zero).
-    pub fn open_chat(&self, agent: Option<&str>, tail: u32) -> Result<AmuxChat, String> {
+    /// `tail` rows (the configured tail when zero), each finished turn folded
+    /// to its answer when `folds_turns`. Returns once the session is
+    /// widened, with what this device holds; the rest arrives in deltas.
+    pub fn open_chat(
+        &self,
+        agent: Option<&str>,
+        tail: u32,
+        folds_turns: bool,
+    ) -> Result<AmuxChat, String> {
         let agent: AgentKey = parse(agent).ok_or("the agent is not an AgentKey")?;
         let tail = if tail == 0 { self.tail } else { tail };
         let app = self.app.clone();
         let chat = self
             .shared
             .phone
-            .wait(async move { app.open_chat(&agent, tail).await })
+            .wait(async move { app.open_chat(&agent, tail, folds_turns).await })
             .ok_or("the runtime has stopped")?
             .map_err(|error| error.to_string())?;
         self.shared

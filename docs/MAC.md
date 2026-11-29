@@ -145,8 +145,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   words, with the steps folded under the line; an error, and a failed step
   the turn never fixed, stay in view. While a turn runs, "Working for …"
   stands in that place and counts. The fold is the shared view's
-  (`ToolRows::Turns`, docs/CLIENT.md), which the app turns on as it opens a
-  chat; the app draws the places it is handed. Under the answer, when the
+  (`ToolRows::Turns`, docs/CLIENT.md), which the app asks for as it opens a
+  chat, so the opening is built folded; the app draws the places it is
+  handed. Under the answer, when the
   turn changed files, a card lists them with their counts and Open in
   Review; then copy and the time it was said. Steps read quieter than the
   answer, on one grid of glyph, verb, subject and meta: the verb is
@@ -158,8 +159,10 @@ panel, repository tiles, rows, tabs, chips, cards).
   header; inline code is the monospaced face on a faint chip (a rounded
   pill would need a custom text renderer, which SwiftUI skips on selectable
   text, and copying from an answer matters more). The feed fades out under
-  the toolbar as it scrolls. Under the feed stands one thing at a time, as
-  on the phone: an open ask in the composer's place until it is answered,
+  the toolbar as it scrolls. Scrolled back, a round arrow over the foot of
+  the feed returns to the newest row, and it reads **New activity** once
+  rows have arrived meanwhile, as on the phone. Under the feed stands one
+  thing at a time, as on the phone: an open ask in the composer's place until it is answered,
   the chat's ending once it ended, or the composer with the queue above it.
 - **The ask card** says what kind of ask it is in a quiet header (a shield
   for a permission, a question mark for a question), shows what is asked
@@ -322,6 +325,29 @@ The window is one `Place`: the surface, the agent or host open, whether the
 sidebar shows the settled agents, whether the tool window is open, and the
 agents opened before and after the one in view. The storybook
 puts a story anywhere by handing one in.
+
+The feed is AppKit, as the phone's is UIKit (IOS.md, "The transcript is a
+UIKit leaf"): `ChatFeedView`, an `NSScrollView` whose flipped document
+places a hosting view only for the rows near the reader, each the same
+SwiftUI row. A row is measured by the view that draws it, once per row
+content at the column's width, and kept; the stacking and the holding of
+the reader's place are `FeedStack`, and whether the reader follows the
+newest row is `FeedFollowing`, both in `AmuxFeed` and shared with the
+phone. Only the reader's own wheel, trackpad, scroller or paging keys
+leave the bottom; every move the list makes itself (keeping the bottom,
+holding a place through a page landing above, the jump to the newest row)
+says nothing about where the reader is. The items are only the rows that
+draw, so a folded turn's steps cost a held row and nothing else. The app
+keeps the chats opened lately with their feeds (`AppModel.recent`), and the
+pane keeps those feeds in the window, the ones not shown standing past its
+edge rather than hidden (a hosting view shown again after hiding draws
+every row anew), so going back to a chat lays nothing out and the reader's
+place is where they left it. The pane has one identity across chats; its
+composer and ask are made anew per chat. A SwiftUI `LazyVStack` was the
+feed before: it re-laid the window's whole stack on every switch,
+estimated every row above the reader to place the bottom, and forgot the
+heights above the reader, so a page landing there moved the reader to the
+new top and asked for no more.
 
 The screens read a chat through `ChatSurface` and its review page through
 `ReviewPageSurface`, protocols the app's `MacChat` and `MacReviewPage`

@@ -47,10 +47,12 @@ public final class Chat: ChatSource, @unchecked Sendable {
 
     public func opening() -> ChatDelta {
         let closed = ChatDelta(
-            chat: id, rows: [], agents: nil, ask: nil, frame: nil, keys: .reload([]), overview: nil,
-            review: nil, settings: nil)
-        return call(closed) { live in
-            Bridge.read(ChatDelta.self, amux_session_opening(live)) ?? closed
+            chat: id, rows: [], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: .reload([]),
+            overview: nil, review: nil, settings: nil)
+        return Intervals.measure(.chatOpening) {
+            call(closed) { live in
+                Bridge.read(ChatDelta.self, amux_session_opening(live)) ?? closed
+            }
         }
     }
 
@@ -69,10 +71,12 @@ public final class Chat: ChatSource, @unchecked Sendable {
     }
 
     public func rows(for keys: [String]) -> [Row] {
-        call([]) { live in
-            Bridge.json(keys).withCString {
-                Bridge.read([Row].self, amux_session_rows_for(live, $0))
-            } ?? []
+        Intervals.measure(.rowsRead) {
+            call([]) { live in
+                Bridge.json(keys).withCString {
+                    Bridge.read([Row].self, amux_session_rows_for(live, $0))
+                } ?? []
+            }
         }
     }
 

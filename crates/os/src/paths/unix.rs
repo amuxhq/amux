@@ -16,6 +16,43 @@ pub(super) fn login_shell() -> Option<PathBuf> {
     shell_of(std::env::var_os("SHELL"))
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn developer_dir() -> Option<PathBuf> {
+    developer_dir_from(
+        Path::new("/var/db/xcode_select_link"),
+        &[
+            Path::new("/Applications/Xcode.app/Contents/Developer"),
+            Path::new("/Library/Developer/CommandLineTools"),
+        ],
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn developer_dir() -> Option<PathBuf> {
+    None
+}
+
+/// Resolves the active developer directory from `link` (when it is a
+/// symlink to an existing directory), else the first existing directory in
+/// `fallbacks`.
+#[allow(dead_code)]
+fn developer_dir_from(link: &Path, fallbacks: &[&Path]) -> Option<PathBuf> {
+    if let Ok(target) = std::fs::read_link(link) {
+        let resolved = if target.is_absolute() {
+            target
+        } else {
+            link.parent().unwrap_or(Path::new("/")).join(target)
+        };
+        if resolved.is_dir() {
+            return Some(resolved);
+        }
+    }
+    fallbacks
+        .iter()
+        .find(|candidate| candidate.is_dir())
+        .map(|candidate| (*candidate).to_path_buf())
+}
+
 fn shell_of(shell: Option<OsString>) -> Option<PathBuf> {
     shell.filter(|shell| !shell.is_empty()).map(PathBuf::from)
 }
@@ -110,5 +147,43 @@ mod tests {
     #[test]
     fn the_current_path_is_the_process_path() {
         assert_eq!(current_path(), std::env::var_os("PATH").unwrap_or_default());
+    }
+
+    #[test]
+    fn developer_dir_prefers_a_live_link_and_falls_back_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let linked = dir.path().join("Xcode.app/Contents/Developer");
+        let fallback_a = dir.path().join("FallbackA");
+        let fallback_b = dir.path().join("FallbackB");
+        fs::create_dir_all(&linked).unwrap();
+        fs::create_dir_all(&fallback_a).unwrap();
+        fs::create_dir_all(&fallback_b).unwrap();
+
+        let link = dir.path().join("xcode_select_link");
+        std::os::unix::fs::symlink(&linked, &link).unwrap();
+        assert_eq!(
+            developer_dir_from(&link, &[&fallback_a, &fallback_b]),
+            Some(linked.clone())
+        );
+
+        // A dangling link falls through to the first existing fallback.
+        fs::remove_dir_all(&linked).unwrap();
+        assert_eq!(
+            developer_dir_from(&link, &[&fallback_a, &fallback_b]),
+            Some(fallback_a.clone())
+        );
+
+        // A missing link falls through in order; none existing yields None.
+        let missing = dir.path().join("no_such_link");
+        fs::remove_dir_all(&fallback_a).unwrap();
+        assert_eq!(
+            developer_dir_from(&missing, &[&fallback_a, &fallback_b]),
+            Some(fallback_b.clone())
+        );
+        fs::remove_dir_all(&fallback_b).unwrap();
+        assert_eq!(
+            developer_dir_from(&missing, &[&fallback_a, &fallback_b]),
+            None
+        );
     }
 }

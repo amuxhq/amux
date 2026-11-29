@@ -214,6 +214,10 @@ pub struct Quirks {
     /// in `_x.ai/session_notification`, and a call it blocks fails with
     /// words saying so. Seen in `grok-allow`.
     pub xai_review: bool,
+    /// The agent reports its task checklist as `update_steps` tool calls
+    /// rather than ACP `plan` updates: its `steps` input fills the plan and
+    /// the call itself is not drawn as a step.
+    pub steps_as_tool: bool,
 }
 
 /// How an agent lists its models, their efforts and its modes without a
@@ -344,6 +348,7 @@ pub fn quirks(agent: &str) -> Quirks {
                 printed: Printed::IdsByEffort,
             },
             tool_naming: ToolNaming::RunMcp,
+            steps_as_tool: true,
             ..Quirks::default()
         },
         "grok" => Quirks {
@@ -762,6 +767,10 @@ pub struct State {
     /// The calls the agent's own reviewer is deciding on.
     #[serde(default)]
     reviewing: std::collections::BTreeSet<String>,
+    /// Calls that update the agent's task checklist ([`Quirks::steps_as_tool`]),
+    /// whose later updates also fill the plan and draw no tool row.
+    #[serde(default)]
+    step_tools: std::collections::BTreeSet<String>,
     /// The calls the last turn's end settled, whose rows are drawn for
     /// good: an update the agent sends for one after it is dropped.
     #[serde(default)]
@@ -936,6 +945,7 @@ impl State {
             windows: BTreeMap::new(),
             servers: Vec::new(),
             reviewing: Default::default(),
+            step_tools: Default::default(),
             settled: Default::default(),
             usage: None,
             sign_in: None,
@@ -1988,6 +1998,7 @@ impl State {
         // A new process reports its own servers and reviews.
         self.servers.clear();
         self.reviewing.clear();
+        self.step_tools.clear();
     }
 }
 

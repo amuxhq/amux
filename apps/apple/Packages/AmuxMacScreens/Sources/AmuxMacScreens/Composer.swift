@@ -7,7 +7,9 @@ import UniformTypeIdentifiers
 /// typed, Return to send and Shift-Return for a new line. Under it:
 /// attaching files, the permission the agent works under
 /// and the model it thinks with, each a menu that changes the agent, then
-/// stop or send. Files dropped on it are attached.
+/// stop or send. Files dropped on it are attached, and so are images and
+/// files pasted into it. The commands a "/" draft matches are listed over
+/// it, picked with the arrows and Tab or Return.
 struct Composer: View {
     let chat: any ChatSurface
     let name: String
@@ -20,11 +22,16 @@ struct Composer: View {
     @State private var dropping = false
     /// The model picker is open over the composer.
     @State private var pickingModel = false
+    /// The command the keys pick among those the draft matches.
+    @State private var highlighted = 0
+    @State private var paste = PasteWatch()
+    /// The person is moving through the agents list with the arrow keys.
+    @FocusedValue(\.browsingList) private var browsing
 
     var body: some View {
         ComposerShell(
             placeholder: placeholder, text: draft, lines: 2...12, focused: $focused, highlighted: dropping,
-            submit: submit
+            submit: submit, key: commandKey
         ) {
             if !chat.slashMatches.isEmpty {
                 commands
@@ -77,12 +84,38 @@ struct Composer: View {
             }
         }
         .onTapGesture { focused = true }
-        .onAppear { focused = true }
+        // A chat opened by arrowing through the agents list leaves the keys
+        // there, so the next arrow goes on down the list.
+        .onAppear { if browsing != true { focused = true } }
         .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
             guard attaches else { return false }
             Self.urls(from: providers) { chat.attach(files: $0) }
             return true
         }
+        .onChange(of: chat.slashMatches.map(\.picked)) { highlighted = 0 }
+        .onChange(of: focused, initial: true) { _, now in paste.focused = now }
+        .onChange(of: attaches, initial: true) { _, now in paste.attaches = now }
+        .onAppear {
+            paste.attach = { [chat] in chat.attach(files: $0) }
+            paste.start()
+        }
+        .onDisappear { paste.stop() }
+        .background(KeysReader { window, _ in paste.window = window })
+    }
+
+    /// The arrows and Tab while commands are listed: up and down move the
+    /// highlight, Tab picks it (Return does too, in `submit`).
+    private func commandKey(_ press: KeyPress) -> KeyPress.Result {
+        let matches = chat.slashMatches
+        guard !matches.isEmpty, press.modifiers.isEmpty || press.modifiers == .shift else { return .ignored }
+        let at = min(highlighted, matches.count - 1)
+        switch press.key {
+        case .upArrow: highlighted = max(at - 1, 0)
+        case .downArrow: highlighted = min(at + 1, matches.count - 1)
+        case .tab where press.modifiers.isEmpty: chat.pick(matches[at])
+        default: return .ignored
+        }
+        return .handled
     }
 
     /// Whether the agent's prompts carry images or files.
@@ -183,7 +216,10 @@ struct Composer: View {
     }
 
     private func submit() {
-        if chat.canResume {
+        let matches = chat.slashMatches
+        if !matches.isEmpty {
+            chat.pick(matches[min(highlighted, matches.count - 1)])
+        } else if chat.canResume {
             chat.resume()
         } else if ready {
             chat.send()
@@ -228,10 +264,11 @@ struct Composer: View {
         }
     }
 
-    /// The slash commands the draft matches, to pick one.
+    /// The slash commands the draft matches, to pick one: the one the keys
+    /// pick lit.
     private var commands: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(chat.slashMatches.enumerated()), id: \.offset) { _, match in
+            ForEach(Array(chat.slashMatches.enumerated()), id: \.offset) { index, match in
                 Button {
                     chat.pick(match)
                 } label: {
@@ -243,6 +280,9 @@ struct Composer: View {
                     }
                     .padding(.horizontal, 10)
                     .frame(height: 26)
+                    .background(
+                        RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
+                            .fill(index == min(highlighted, chat.slashMatches.count - 1) ? Palette.selection : .clear))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(HoverButtonStyle())
@@ -255,9 +295,9 @@ struct Composer: View {
 
 /// The composer's frame, the chat's and the New Agent page's alike: what
 /// goes with the message above the field, a field that grows as it is
-/// typed into (Return submits, Shift- or Option-Return starts a new line),
-/// and under it the controls, with the round button at the end. The
-/// controls set their own spacing up to the button.
+/// typed into (Return submits, Shift- or Option-Return starts a new line
+/// where the caret is), and under it the controls, with the round button
+/// at the end. The controls set their own spacing up to the button.
 struct ComposerShell<Above: View, Controls: View, Action: View>: View {
     let placeholder: String
     @Binding var text: String
@@ -266,15 +306,19 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
     /// Files are being dragged over it.
     var highlighted = false
     let submit: () -> Void
+    /// The up and down arrows and Tab, for what is listed over the field
+    /// to take before the field moves its caret or the focus.
+    var key: (KeyPress) -> KeyPress.Result = { _ in .ignored }
     @ViewBuilder let above: Above
     @ViewBuilder let controls: Controls
     @ViewBuilder let action: Action
     @Environment(\.colorScheme) private var scheme
+    @State private var selection: TextSelection?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             above
-            TextField(placeholder, text: $text, axis: .vertical)
+            TextField(placeholder, text: $text, selection: $selection, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.ui(.prose))
                 .lineSpacing(6)
@@ -285,12 +329,13 @@ struct ComposerShell<Above: View, Controls: View, Action: View>: View {
                 .padding(.bottom, 10)
                 .onKeyPress(.return, phases: .down) { press in
                     if press.modifiers.contains(.shift) || press.modifiers.contains(.option) {
-                        text += "\n"
+                        text.insertLine(at: &selection)
                         return .handled
                     }
                     submit()
                     return .handled
                 }
+                .onKeyPress(keys: [.upArrow, .downArrow, .tab], phases: [.down, .repeat], action: key)
             HStack(spacing: 2) {
                 controls
                 action.padding(.leading, 4)
@@ -453,5 +498,101 @@ private struct ReviewChipView: View {
         } message: {
             Text(ChatWords.discardDraftsDetail)
         }
+    }
+}
+
+extension String {
+    /// Puts a line break where the field's caret is, over what is selected,
+    /// and the caret after it; at the end when the field has said nothing
+    /// of its caret, or of one in some other text.
+    mutating func insertLine(at selection: inout TextSelection?) {
+        guard case .selection(let range) = selection?.indices, range.upperBound <= endIndex else {
+            self += "\n"
+            selection = TextSelection(insertionPoint: endIndex)
+            return
+        }
+        let at = distance(from: startIndex, to: range.lowerBound)
+        replaceSubrange(range, with: "\n")
+        selection = TextSelection(insertionPoint: index(startIndex, offsetBy: at + 1))
+    }
+}
+
+/// Takes ⌘V while the composer's field has the keys and the agent takes
+/// attachments, when what was copied is files or an image with no words:
+/// they are attached as dropped files are. Anything else is the field's to
+/// paste. The key is watched rather than the Paste command, which the
+/// field's own text view answers before anything around it is asked.
+@MainActor
+final class PasteWatch {
+    /// The composer's field has the keys.
+    var focused = false
+    /// The agent's prompts carry images or files.
+    var attaches = false
+    /// The composer's window: ⌘V in another is that window's.
+    weak var window: NSWindow?
+    var attach: ([URL]) -> Void = { _ in }
+    var pasteboard = NSPasteboard.general
+    private var monitor: Any?
+
+    func start() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.take(event) ?? false } ? nil : event
+        }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    /// Attaches what ⌘V would paste, if it is files or an image and the
+    /// composer takes them; says whether it did.
+    func take(_ event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command,
+            event.charactersIgnoringModifiers?.lowercased() == "v", event.window === window, focused, attaches
+        else { return false }
+        switch Self.pasted(pasteboard) {
+        case .files(let urls):
+            attach(urls)
+        case .image(let png):
+            // Written out to be attached as a file is, and gone once read.
+            let folder = FileManager.default.temporaryDirectory.appending(path: "amux-paste-\(UUID().uuidString)")
+            let file = folder.appending(path: "Pasted image.png")
+            do {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try png.write(to: file)
+            } catch {
+                return false
+            }
+            attach([file])
+            try? FileManager.default.removeItem(at: folder)
+        case nil:
+            return false
+        }
+        return true
+    }
+
+    enum Pasted: Equatable {
+        case files([URL])
+        case image(Data)
+    }
+
+    /// What on `pasteboard` the composer attaches: files copied in the
+    /// Finder, or an image copied without words, such as a screenshot,
+    /// as PNG. Words copied with an image are words to paste.
+    static func pasted(_ pasteboard: NSPasteboard) -> Pasted? {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL], !urls.isEmpty {
+            return .files(urls)
+        }
+        guard pasteboard.string(forType: .string) == nil else { return nil }
+        if let png = pasteboard.data(forType: .png) { return .image(png) }
+        if let tiff = pasteboard.data(forType: .tiff), let image = NSBitmapImageRep(data: tiff),
+            let png = image.representation(using: .png, properties: [:])
+        {
+            return .image(png)
+        }
+        return nil
     }
 }

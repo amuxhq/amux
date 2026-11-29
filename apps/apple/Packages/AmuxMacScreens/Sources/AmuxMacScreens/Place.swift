@@ -48,6 +48,9 @@ public struct Place: Equatable, Sendable {
     public var sidebar: Bool
     /// The right-hand pane with the open agent's changes.
     public var changes: Bool
+    /// Edit ▸ Find asked for the agents' search: the agents sidebar
+    /// focuses its field once it shows, and lowers this.
+    public var finding = false
 
     private var back: [AgentKey] = []
     private var forward: [AgentKey] = []

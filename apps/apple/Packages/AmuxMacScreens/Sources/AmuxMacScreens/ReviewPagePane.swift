@@ -215,6 +215,9 @@ struct ReviewPagePane: View {
             .focusable()
             .focused($focused)
             .focusEffectDisabled()
+            // Return comments and Escape lets go here, not answering an ask
+            // in the chat beside the page.
+            .focusedValue(\.keepsAnswerKeys, true)
             .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
                 move(by: press.key == .upArrow ? -1 : 1, extending: press.modifiers.contains(.shift))
                 if let head { proxy.scrollTo(head) }
@@ -1014,19 +1017,20 @@ private struct CommentWriter: View {
     var framed = true
     var verb = "Comment"
     @FocusState private var focused: Bool
+    @State private var selection: TextSelection?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let on {
                 Text(on).font(.ui(.caption)).foregroundStyle(Palette.textTertiary)
             }
-            TextField("Add a comment", text: $words, axis: .vertical)
+            TextField("Add a comment", text: $words, selection: $selection, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...8)
                 .focused($focused)
                 .onKeyPress(.return, phases: .down) { press in
                     if press.modifiers.contains(.shift) || press.modifiers.contains(.option) {
-                        words += "\n"
+                        words.insertLine(at: &selection)
                     } else if !blank {
                         save()
                     }

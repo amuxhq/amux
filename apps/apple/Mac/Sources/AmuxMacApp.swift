@@ -113,6 +113,19 @@ private struct AppCommands: Commands {
             .keyboardShortcut("n")
             .disabled(!ready || (main != nil && model.place.surface == .agents && model.place.agent == nil))
         }
+        // Find reaches the agents' search from anywhere, bringing the
+        // sidebar back to show it.
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Find…") {
+                // A sidebar the window's width set aside for the tools
+                // comes back in their place, as its toggle brings it.
+                if let main, !main.sidebarShown, model.place.sidebar { main.toggleSidebar() }
+                model.place.find()
+            }
+                .keyboardShortcut("f")
+                .disabled(!ready)
+        }
         CommandGroup(before: .toolbar) {
             // As the window shows it: its width can have set the sidebar
             // aside for the tools while it is on.
@@ -141,6 +154,15 @@ private struct AppCommands: Commands {
             Button("Forward") { model.place.goForward(where: exists) }
                 .keyboardShortcut("]")
                 .disabled(!model.place.canGoForward(where: exists))
+            Divider()
+            // Down and up the sidebar's list from wherever the keys are,
+            // the composer included, whether or not the sidebar shows.
+            Button("Next Agent") { step(1) }
+                .keyboardShortcut(.downArrow, modifiers: [.option, .command])
+                .disabled(!ready)
+            Button("Previous Agent") { step(-1) }
+                .keyboardShortcut(.upArrow, modifiers: [.option, .command])
+                .disabled(!ready)
         }
         CommandMenu("Agent") {
             AgentCommandItems(commands: ready ? main : nil)
@@ -150,4 +172,17 @@ private struct AppCommands: Commands {
     private var ready: Bool { model.stores != nil && model.setup?.content == nil }
 
     private func exists(_ agent: AgentKey) -> Bool { model.row(agent) != nil }
+
+    /// Opens the agent `by` rows on from the open one in the sidebar's
+    /// order: the rows it lists, the search's or the settled ones included.
+    private func step(_ by: Int) {
+        guard let fleet = model.stores?.fleet else { return }
+        let selected = model.place.agent.flatMap { fleet.row($0) != nil ? $0 : model.head(of: $0) }
+        let order = SidebarOrder(
+            fleet: FleetContent(sections: fleet.sections), place: model.place,
+            searching: !fleet.filter.words.isEmpty, selected: selected)
+        guard let next = order.step(by) else { return }
+        model.place.surface = .agents
+        model.place.agent = next
+    }
 }

@@ -71,7 +71,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   and switches profiles. A blue count on Agents says how many threads of
   work need the person. Hiding the sidebar leaves the rail.
 - **The agents sidebar** lists threads of work and which of them need the
-  person. Its bar is search (⌘F) with New Agent (⌘N) beside it; then a
+  person. Its bar is search (Edit ▸ Find, ⌘F, which brings the sidebar
+  back and switches to Agents first) with New Agent (⌘N) beside it; then a
   card for each family's head in the runtime's order (pinned, needing the
   person, the rest), with no section headings: the order says it, pinned
   cards carry a pin, and the ones that need the person say so. The agents
@@ -94,14 +95,19 @@ panel, repository tiles, rows, tabs, chips, cards).
   delete warning), with a spinner while the host is checking. The agents
   at work are left out of the list, since work going on is not news until
   it stops: "2 working" beside New Agent, in the rows' own word, brings
-  them back in their places, lit while they show and faintly while it
-  hides the agent open in the centre. A pinned agent, one with a member
-  waiting on the person, and anything a search finds stay in the list.
+  them back in their places, lit while they show. The agent open in the
+  centre, a pinned agent, one with a member waiting on the person, and
+  anything a search finds stay in the list.
   The settled agents sit behind one row anchored at the foot, which swaps
   the sidebar to them as a denser list of one-line rows, its bar leading
-  back. Search
-  narrows the list through the runtime's filter, and the arrow keys move
-  the selection.
+  back, as Escape does while the list has the keys (and only then, so an
+  ask or a comment keeps its Escape). Search narrows the list through the
+  runtime's filter: Return opens the first agent found, the down arrow
+  goes on into the list, and Escape clears the search and leaves it. The
+  arrow keys move the selection, opening each agent while the keys stay
+  with the list, so the chat they open leaves its composer alone; Go ▸
+  Next Agent and Previous Agent (⌥⌘↓, ⌥⌘↑) step through the same rows from
+  anywhere, the sidebar shown or not.
 - **The devices sidebar** lists this Mac, then the machines the profile
   trusts, each as a card with its kind's tile, its name and how this Mac
   reaches it. Picking one opens its page in the centre: one line of its
@@ -159,9 +165,14 @@ panel, repository tiles, rows, tabs, chips, cards).
   for a permission, a question mark for a question), shows what is asked
   in full — a command with its folder before it, as a shell prompt does —
   and puts the provider's answers in one right-aligned row, as a Mac dialog
-  orders them: the refusal first and on Escape, the expected answer last,
-  solid blue and on Return, each with its key shown, and the provider's
-  other answers in a menu split off the expected one. A question's options
+  orders them: the refusals first and the first of them on Escape, the
+  expected answer last, solid blue and on Return, each key shown on its
+  answer, and the provider's other answers in a menu split off the
+  expected one. Return and Escape answer only while no text field outside
+  the card has the keys and the review's lines (which take both
+  themselves) do not, so a search, a comment or a draft being typed never
+  allows or refuses anything; the window's first responder says which
+  field has them (`KeysReader`). A question's options
   are picked from the card, with Reply Instead where the agent takes a
   reply, and a note for an answer that takes one. An agent that takes the
   person's own words in place of any answer (`AskCard.reply_instead`, an
@@ -177,9 +188,15 @@ panel, repository tiles, rows, tabs, chips, cards).
   the parent's model talk to it: a bar says who runs it and offers Stop
   (⌘.), which stops the job running it.
 - **The composer** is one rounded card that grows with the draft from two
-  lines; Return sends, Shift-Return starts a line, ⌘. stops the turn, and a
-  long paste becomes an attachment. Along its foot: the paperclip at the
-  left (dropping files on the composer attaches them too); at the right the
+  lines; Return sends, Shift- or Option-Return starts a line at the caret,
+  ⌘. stops the turn, and a long paste becomes an attachment. A "/" draft
+  lists the commands it matches over the field: the arrows move through
+  them and Tab or Return picks one, so Return sends only with no list
+  showing. A chat opened by arrowing through the sidebar leaves the keys
+  in the list; any other gives them to the composer. Along its foot: the
+  paperclip at the left (dropping files on the composer attaches them too,
+  and so does ⌘V with files or an image copied without words, such as a
+  screenshot, written out as a PNG; pasted words stay words); at the right the
   model and effort, led by the provider's mark, opening the picker; the
   permission the agent works under (a shield in orange when it never
   asks); and the round send button — blue with a draft, and while the
@@ -225,8 +242,9 @@ panel, repository tiles, rows, tabs, chips, cards).
   one window: no New Window or tabs, and ⌘N reopens it when closed.
 - **The menu bar** carries what the window does: New Agent (⌘N); Show or
   Hide Sidebar (⌃⌘S) and Tools (⌥⌘I), Agents (⌘1) and Devices (⌘2) in View;
-  Back and Forward in Go; the open agent's menu as Agent; and amux Help,
-  which opens the guide at amux.sh/docs.
+  Find (⌘F) in Edit; Back and Forward (⌘[, ⌘]) and Next and Previous Agent
+  (⌥⌘↓, ⌥⌘↑) in Go; the open agent's menu as Agent; and amux Help, which
+  opens the guide at amux.sh/docs.
 
 **Repository tiles** come from the runtime, the same on every client: the
 repository's name is the last segment of its origin remote (else the

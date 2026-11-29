@@ -386,6 +386,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             }
             .buttonStyle(HoverButtonStyle(active: inspecting))
             .help(inspecting ? "Hide tools (⌥⌘I)" : "Show tools (⌥⌘I)")
+            .accessibilityLabel(inspecting ? "Hide tools" : "Show tools")
         }
     }
 

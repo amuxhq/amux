@@ -146,11 +146,11 @@ another agent a host offers (list_hosts lists them with their models, efforts an
 permissions), can run on another paired host, and outlives your turn. It works in your working \
 directory on this host unless you give a cwd; on another host, give a folder there, and ask the \
 person which one if you do not know one. Choose its model and effort for the work. Its \
-permission is one of its own provider's, as list_hosts lists them (claude's are plan, default, \
+permission is one of its own provider's, as list_hosts lists them (claude's are default, \
 acceptEdits, auto and bypassPermissions); left out, it is yours for your own provider (the \
 start is refused if its model or host does not offer yours: pick a model that takes it, or name \
 a narrower one), else the widest of its own that does no more than yours. It is never wider \
-than yours. \
+than yours; while you plan, yours is the one you go back to. It starts working, never planning. \
 new_workspace starts it in a new git worktree on a branch named after it. fork starts it from a \
 copy of your conversation so far, with task as its next message: only for the same provider \
 as yours, on this host. When it finishes, its last message arrives as a new message in the \

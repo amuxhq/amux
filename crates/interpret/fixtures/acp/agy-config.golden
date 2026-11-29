@@ -1,39 +1,39 @@
 ## 0 initial
-snapshot capabilities resumable sends_now files passes_unknown_commands model=pick effort=pick permission=pick mode=pick
+snapshot capabilities resumable sends_now files passes_unknown_commands permission_ends_plan model=pick effort=pick permission=pick mode=pick
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"agentCapabilitie…
-snapshot capabilities resumable sends_now images files passes_unknown_commands model=pick effort=pick permission=pick mode=pick
+snapshot capabilities resumable sends_now images files passes_unknown_commands permission_ends_plan model=pick effort=pick permission=pick mode=pick
 snapshot STARTING queue=[] working_on=- at=65 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 4 recorded 3: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"antigrav…
 effect session "d17bba63-2ff9-421f-8f75-f25fcc1b562a"
-effect catalogue 70737b76 models=[gemini-4-neon{low/medium/high/xhigh},gemini-4-argon{low/medium/high/xhigh},gemini-4-hydrogen{low/medium/high/xhigh},gemini-pro-orchestrator-neon{low/medium/high/xhigh},gemini-pro-orchestrator-g1-pro{low/medium/high/xhigh},gemini-3.8-flash{low/medium/high/xhigh},claude-opus-5-5{low/medium/high/xhigh},claude-sonnet-5-5{low/medium/high/xhigh},gpt-oss-120b-medium{low/medium/high/xhigh}] commands=0 permissions=[default,accept-edits,auto,plan] modes=[]
+effect catalogue 07dadd7e models=[gemini-4-neon{low/medium/high/xhigh},gemini-4-argon{low/medium/high/xhigh},gemini-4-hydrogen{low/medium/high/xhigh},gemini-pro-orchestrator-neon{low/medium/high/xhigh},gemini-pro-orchestrator-g1-pro{low/medium/high/xhigh},gemini-3.8-flash{low/medium/high/xhigh},claude-opus-5-5{low/medium/high/xhigh},claude-sonnet-5-5{low/medium/high/xhigh},gpt-oss-120b-medium{low/medium/high/xhigh}] commands=0 permissions=[default,accept-edits,auto] modes=[default,plan]
 item boundary:1 boundary final at=1008 text="" BOUNDARY_KIND_STARTED
-snapshot catalogue 70737b76
-snapshot settings model=gemini-4-neon effort=high permission=default mode=?
+snapshot catalogue 07dadd7e
+snapshot settings model=gemini-4-neon effort=high permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1008 conversation=d17bba63-2ff9-421f-8f75-f25fcc1b562a model_name="Gemini 4 Neon" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 6 recorded 5: input p1-1
 effect write "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"model\",\"sessionId\":\"d17bba63-2ff9-421f-8f75-f25fcc1b562a\",\"value\":\"gemini-3.8-flash\"}}"
 effect reply p1-1 accepted
 ## 7 recorded 6: fact Rpc "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-effect catalogue b6b0de1d models=[gemini-4-neon{low/medium/high},gemini-4-argon{low/medium/high},gemini-4-hydrogen{low/medium/high},gemini-pro-orchestrator-neon{low/medium/high},gemini-pro-orchestrator-g1-pro{low/medium/high},gemini-3.8-flash{low/medium/high},claude-opus-5-5{low/medium/high},claude-sonnet-5-5{low/medium/high},gpt-oss-120b-medium{low/medium/high}] commands=0 permissions=[default,accept-edits,auto,plan] modes=[]
-snapshot catalogue b6b0de1d
-snapshot settings model=gemini-3.8-flash effort=high permission=default mode=?
+effect catalogue ae2c23e0 models=[gemini-4-neon{low/medium/high},gemini-4-argon{low/medium/high},gemini-4-hydrogen{low/medium/high},gemini-pro-orchestrator-neon{low/medium/high},gemini-pro-orchestrator-g1-pro{low/medium/high},gemini-3.8-flash{low/medium/high},claude-opus-5-5{low/medium/high},claude-sonnet-5-5{low/medium/high},gpt-oss-120b-medium{low/medium/high}] commands=0 permissions=[default,accept-edits,auto] modes=[default,plan]
+snapshot catalogue ae2c23e0
+snapshot settings model=gemini-3.8-flash effort=high permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1009 conversation=d17bba63-2ff9-421f-8f75-f25fcc1b562a model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 9 recorded 8: input p1-2
 effect write "{\"id\":\"amux-set-2\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"thought_level\",\"sessionId\":\"d17bba63-2ff9-421f-8f75-f25fcc1b562a\",\"value\":\"low\"}}"
 effect reply p1-2 accepted
 ## 11 recorded 10: fact Rpc "{\"id\":\"amux-set-2\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-snapshot settings model=gemini-3.8-flash effort=low permission=default mode=?
+snapshot settings model=gemini-3.8-flash effort=low permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1010 conversation=d17bba63-2ff9-421f-8f75-f25fcc1b562a model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 12 recorded 11: input p1-3
 effect write "{\"id\":\"amux-set-3\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"thought_level\",\"sessionId\":\"d17bba63-2ff9-421f-8f75-f25fcc1b562a\",\"value\":\"medium\"}}"
 effect reply p1-3 accepted
 ## 15 recorded 14: fact Rpc "{\"id\":\"amux-set-3\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-snapshot settings model=gemini-3.8-flash effort=medium permission=default mode=?
+snapshot settings model=gemini-3.8-flash effort=medium permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1011 conversation=d17bba63-2ff9-421f-8f75-f25fcc1b562a model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 19 recorded 18: fact Rpc method=session/update
-effect catalogue d0623067 models=[gemini-4-neon{low/medium/high},gemini-4-argon{low/medium/high},gemini-4-hydrogen{low/medium/high},gemini-pro-orchestrator-neon{low/medium/high},gemini-pro-orchestrator-g1-pro{low/medium/high},gemini-3.8-flash{low/medium/high},claude-opus-5-5{low/medium/high},claude-sonnet-5-5{low/medium/high},gpt-oss-120b-medium{low/medium/high}] commands=13 permissions=[default,accept-edits,auto,plan] modes=[]
-snapshot catalogue d0623067
+effect catalogue 24764d94 models=[gemini-4-neon{low/medium/high},gemini-4-argon{low/medium/high},gemini-4-hydrogen{low/medium/high},gemini-pro-orchestrator-neon{low/medium/high},gemini-pro-orchestrator-g1-pro{low/medium/high},gemini-3.8-flash{low/medium/high},claude-opus-5-5{low/medium/high},claude-sonnet-5-5{low/medium/high},gpt-oss-120b-medium{low/medium/high}] commands=13 permissions=[default,accept-edits,auto] modes=[default,plan]
+snapshot catalogue 24764d94
 snapshot IDLE queue=[] working_on=- at=1014 conversation=d17bba63-2ff9-421f-8f75-f25fcc1b562a model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 21 recorded 20: fact Rpc method=session/update
 snapshot IDLE queue=[] working_on=- at=1015 conversation=d17bba63-2ff9-421f-8f75-f25fcc1b562a model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
@@ -41,13 +41,13 @@ snapshot IDLE queue=[] working_on=- at=1015 conversation=d17bba63-2ff9-421f-8f75
 effect write "{\"id\":\"amux-set-4\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"mode\",\"sessionId\":\"d17bba63-2ff9-421f-8f75-f25fcc1b562a\",\"value\":\"plan\"}}"
 effect reply p1-4 accepted
 ## 28 recorded 27: fact Rpc "{\"id\":\"amux-set-4\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\"ca…
-snapshot settings model=gemini-3.8-flash effort=medium permission=plan mode=?
+snapshot settings model=gemini-3.8-flash effort=medium permission=default mode=plan
 snapshot IDLE queue=[] working_on=- at=1819 conversation=d17bba63-2ff9-421f-8f75-f25fcc1b562a model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 35 recorded 34: input p1-5
 effect write "{\"id\":\"amux-set-5\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"mode\",\"sessionId\":\"d17bba63-2ff9-421f-8f75-f25fcc1b562a\",\"value\":\"default\"}}"
 effect reply p1-5 accepted
 ## 36 recorded 35: fact Rpc "{\"id\":\"amux-set-5\",\"jsonrpc\":\"2.0\",\"result\":{}}"
-snapshot settings model=gemini-3.8-flash effort=medium permission=default mode=?
+snapshot settings model=gemini-3.8-flash effort=medium permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=2626 conversation=d17bba63-2ff9-421f-8f75-f25fcc1b562a model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 40 recorded 39: input p1-6
 effect reply p1-6 accepted

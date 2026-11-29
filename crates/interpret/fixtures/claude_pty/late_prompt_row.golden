@@ -1,9 +1,9 @@
 ## 0 initial
-snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks model=command:/model effort=command:/effort permission=step mode=-
+snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=command:/model effort=command:/effort permission=step mode=-
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"agent","json":{"type":"launch"}}
-effect catalogue cd96cd29 models=[] commands=0 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue cd96cd29
+effect catalogue 022fdc2e models=[] commands=0 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue 022fdc2e
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 fact {"channel":"agent","json":{"type":"ready"}}
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]

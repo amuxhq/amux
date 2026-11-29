@@ -1,9 +1,9 @@
 ## 0 initial
-snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks model=command:/model effort=command:/effort permission=step mode=-
+snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=command:/model effort=command:/effort permission=step mode=-
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"agent","json":{"type":"launch"}}
-effect catalogue cd96cd29 models=[] commands=0 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue cd96cd29
+effect catalogue 022fdc2e models=[] commands=0 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue 022fdc2e
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 3 recorded 1: fact Transcript type=assistant uuid=fecf3c49-ef27-43f8-88ca-e3addea98097
 snapshot settings model=claude-haiku-4-5-20251001 effort=? permission=? mode=?

@@ -467,9 +467,11 @@ sign in through the browser as on [setting up](#setting-up). These are the daemo
 the phone and every terminal see a change at once; Enter or Space changes the highlighted one, and Esc, `q` or
 `,` goes back.
 
-An agent's own settings come from its catalogue. Shift+Tab
-moves the agent to its next mode where it offers modes (Codex: default and plan), and otherwise to its next
-permission that still asks before acting (terminal Claude: Claude's own cycle key). `ctrl+s` then `m`, `e` or `p`
+An agent's own settings come from its catalogue. Shift+Tab steps one cycle through the permissions that still
+ask before acting and then plan where the agent holds both in one setting (headless Claude and Antigravity, as
+Claude's own Shift+Tab: ask, accept edits, plan, and back, stepping off plan onto a permission); otherwise it moves
+the agent to its next mode where it offers modes (Codex: default and plan), and otherwise to its next permission
+that still asks before acting (terminal Claude: Claude's own cycle key). `ctrl+s` then `m`, `e` or `p`
 changes a running agent's model, effort or permission where it lets a client change them, and otherwise says how
 (terminal Claude's model and effort change by typing its own `/model` or `/effort`, its permission only by
 cycling). An ACP agent offers modes rather than permissions, so for one with modes `p` opens its modes; each model in the list carries the agent's own line on it, which says what an alias such as Claude's

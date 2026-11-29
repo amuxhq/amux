@@ -251,7 +251,7 @@ impl State {
                     .as_ref()
                     .and_then(|mode| written(mode.as_str()))
                 {
-                    self.permission_mode = Some(mode);
+                    self.mode.seen(&mode);
                 }
                 // The activity line reads "Compacting" from this item until
                 // the compaction row lands; a status of null only ends one.
@@ -662,7 +662,7 @@ impl State {
             self.model = Some(model);
         }
         if let Some(mode) = written(init.permission_mode.as_str()) {
-            self.permission_mode = Some(mode);
+            self.mode.seen(&mode);
         }
         if let Some(effort) = &init.effort {
             self.effort = effort.clone();
@@ -1216,7 +1216,7 @@ impl State {
             self.shared.set_working_on(working_on);
         }
         let now = self.shared.now_ms();
-        let planning = self.permission_mode.as_deref();
+        let planning = self.mode.in_force();
         let tool = self
             .tools
             .entry(id.to_owned())
@@ -1679,7 +1679,10 @@ impl State {
                     .to_owned();
                 (
                     wire::claude_ask::Body::Plan(plan_ask(&switch)),
-                    AnswerShape::Plan { switch },
+                    AnswerShape::Plan {
+                        switch,
+                        back: self.mode.back().to_owned(),
+                    },
                 )
             }
             _ => {
@@ -1781,7 +1784,9 @@ impl State {
                 self.model = model.or(self.model.take());
                 self.ask_settings(emit);
             }
-            Some(Request::Mode(mode)) if ok => self.permission_mode = Some(mode),
+            Some(Request::Mode(mode)) if ok => {
+                self.mode.seen(&mode);
+            }
             Some(Request::StopJob(task)) if !ok => {
                 let error = response.response.error.as_deref().unwrap_or_default();
                 self.stop_refused(&task, without_terminal_codes(error));
@@ -1867,6 +1872,7 @@ impl State {
                 models: self.models.clone(),
                 commands: self.commands.clone(),
                 permissions: self.permissions(),
+                modes: crate::claude_common::modes(true),
                 ..Default::default()
             },
         );

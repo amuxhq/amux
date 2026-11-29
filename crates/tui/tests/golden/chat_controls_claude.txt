@@ -15,11 +15,11 @@
 
 
 
-                                                                                   ╭─ Permission ─────────────╮
-    Plan the overview's file list before changing it                               │   1. ask                 │14:06
+
+    Plan the overview's file list before changing it                               ╭─ Permission ─────────────╮14:06
+                                                                                   │   1. ask                 │
                                                                                    │ › 2. accept edits ✓      │
-                                                                                   │   3. plan                │
-    Ready: I'll group the changed files by folder, root files first.               │   4. auto                │
+    Ready: I'll group the changed files by folder, root files first.               │   3. auto                │
                                                                                    ╰──────────────────────────╯
   ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message fixer                                                                                                  │
@@ -44,10 +44,10 @@
 ........................................................................................................................
 ........................................................................................................................
 ........................................................................................................................
+..UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU..
 ..UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU???mmmmmmmmmm???????????????UUUUUUU..
 ..UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU??aammm...................??UUUUUUU..
-..UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU??aammm??????????????.....??UUUUUUU..
-...................................................................................??aammm...................??.........
+...................................................................................??aammm??????????????.....??.........
 ...................................................................................??aammm...................??.........
 ...................................................................................????????????????????????????.........
 ..mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm..

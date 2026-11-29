@@ -62,7 +62,98 @@ const FILE_WRITE_TOOLS: &[&str] = &["Write", "Edit", "MultiEdit", "NotebookEdit"
 
 /// A call that writes a file while Claude plans: drawn as nothing.
 pub(crate) fn plan_mode_write(permission: Option<&str>, server: &str, tool: &str) -> bool {
-    permission == Some("plan") && server.is_empty() && FILE_WRITE_TOOLS.contains(&tool)
+    permission == Some(PLAN) && server.is_empty() && FILE_WRITE_TOOLS.contains(&tool)
+}
+
+/// Claude's permission mode that plans, and the one amux names Claude's
+/// not planning by.
+pub(crate) const PLAN: &str = "plan";
+pub(crate) const NOT_PLANNING: &str = "default";
+
+/// Claude's permission mode read as amux's two settings. Claude holds plan
+/// and its permission in one setting, but plan is a way of working, not a
+/// level of permission: while Claude plans, the agent says it plans and
+/// that its permission is the one it goes back to, the last other than plan
+/// Claude was in (else the one it was started with). Both interpreters keep
+/// one, so a resume of a planning agent starts planning with the same
+/// permission to go back to.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ClaudeMode {
+    /// The permission, never plan; None until known.
+    pub(crate) permission: Option<String>,
+    pub(crate) planning: bool,
+}
+
+impl ClaudeMode {
+    /// What is known of Claude's mode before it says: nothing, unless its
+    /// arguments start it planning, when the permission to go back to is
+    /// the one the start chose (`settings`, the spec's), which Claude's
+    /// own report of plan does not say.
+    pub(crate) fn at_launch(args: &[String], settings: Option<&wire::AgentSettings>) -> Self {
+        if launched_permission(args).as_deref() != Some(PLAN) {
+            return Self::default();
+        }
+        Self {
+            permission: settings
+                .and_then(|settings| settings.permission.clone())
+                .filter(|permission| permission != PLAN),
+            planning: true,
+        }
+    }
+
+    /// Claude is now in permission mode `mode`. True when that left plan.
+    pub(crate) fn seen(&mut self, mode: &str) -> bool {
+        if mode == PLAN {
+            self.planning = true;
+            return false;
+        }
+        let left = self.planning;
+        self.planning = false;
+        self.permission = Some(mode.to_owned());
+        left
+    }
+
+    /// Claude's own permission mode now: plan while planning.
+    pub(crate) fn in_force(&self) -> Option<&str> {
+        match self.planning {
+            true => Some(PLAN),
+            false => self.permission.as_deref(),
+        }
+    }
+
+    /// The mode the agent reports: plan, or not planning once Claude's
+    /// mode is known.
+    pub(crate) fn mode(&self) -> Option<&'static str> {
+        match (self.planning, &self.permission) {
+            (true, _) => Some(PLAN),
+            (false, Some(_)) => Some(NOT_PLANNING),
+            (false, None) => None,
+        }
+    }
+
+    /// The permission leaving plan goes back to: the remembered one, else
+    /// Claude's ordinary one.
+    pub(crate) fn back(&self) -> &str {
+        self.permission.as_deref().unwrap_or("default")
+    }
+}
+
+/// The modes Claude offers: not planning and planning. Terminal Claude's
+/// are stepped through with its permissions by its own cycle key, so they
+/// are listed as not settable.
+pub(crate) fn modes(settable: bool) -> Vec<wire::OfferedMode> {
+    [
+        (NOT_PLANNING, wire::permissions::NORMAL_NAME, true),
+        (PLAN, wire::permissions::PLAN_NAME, false),
+    ]
+    .into_iter()
+    .map(|(value, display_name, normal)| wire::OfferedMode {
+        value: value.to_owned(),
+        display_name: display_name.to_owned(),
+        normal,
+        settable,
+    })
+    .collect()
 }
 
 /// How the person decided a plan Claude declared, kept on the declaring
@@ -105,11 +196,11 @@ impl Verdict {
         }
     }
 
-    /// Approved, by the permission Claude left plan for: one that acts
-    /// without asking first is a switch to it.
-    pub(crate) fn approved_for(permission: Option<&str>) -> Self {
+    /// Approved, by the permission Claude left plan for: the one it
+    /// planned under (`back`) is a plain approval, any other a switch to it.
+    pub(crate) fn approved_for(permission: Option<&str>, back: &str) -> Self {
         match permission {
-            Some(permission) if !matches!(permission, "default" | "plan") => {
+            Some(permission) if permission != back && permission != PLAN => {
                 Self::switching(permission)
             }
             _ => Self::of(wire::PlanVerdict::Approved),
@@ -1322,7 +1413,8 @@ pub(crate) fn auto_models(models: &[ModelInfo]) -> Vec<String> {
     named
 }
 
-/// The permissions Claude offers, ask first. Auto names the models that
+/// The permissions Claude offers, ask first; never plan, which is a mode
+/// ([`modes`]). Auto names the models that
 /// take it when Claude listed its models (None: unknown, so unrestricted),
 /// and is left out when none does; never-ask is listed only when it can be
 /// reached. Terminal Claude's can only be cycled through, so they are
@@ -1344,7 +1436,6 @@ pub(crate) fn permissions(
             ..permission("default", "Ask")
         },
         permission("acceptEdits", "Accept edits"),
-        permission("plan", "Plan"),
     ];
     match auto_models {
         Some([]) => {}

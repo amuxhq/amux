@@ -313,6 +313,7 @@ fn input(input: Input) -> Input {
                 named @ (sdk::Of::Withdraw(_) | sdk::Of::SendNow(_)) => named,
                 sdk::Of::Interrupt(_) => sdk::Of::Interrupt(Default::default()),
                 sdk::Of::Permission(_) => sdk::Of::Permission(Default::default()),
+                sdk::Of::Mode(_) => sdk::Of::Mode(Default::default()),
                 sdk::Of::Model(_) => sdk::Of::Model(Default::default()),
                 sdk::Of::Clear(_) => sdk::Of::Clear(Default::default()),
                 sdk::Of::Effort(_) => sdk::Of::Effort(Default::default()),

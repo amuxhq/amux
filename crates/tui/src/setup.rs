@@ -407,18 +407,38 @@ impl Setup {
     /// What Shift+Tab steps, as its hint names it; None where the agent
     /// has nothing to step, as Grok, with no modes and no permissions.
     pub fn cycles(&self) -> Option<&'static str> {
-        match crate::chat::next_control(&self.view())? {
-            SettingChange::Mode(_) => Some("mode"),
+        match self.next_step()? {
+            SettingChange::Mode(_) if self.plan_after().is_none() => Some("mode"),
             _ => Some("permission"),
         }
     }
 
-    /// Shift+Tab, as in a chat: the next mode when the agent offers modes,
+    /// Where the provider holds plan and its permission in one setting, so
+    /// Shift+Tab steps both in one cycle: the permission plan follows in
+    /// the provider's own cycle.
+    fn plan_after(&self) -> Option<&'static str> {
+        wire::permissions::planning(&self.agent)
+            .filter(|planning| planning.shares_permission)
+            .map(|planning| planning.after)
+    }
+
+    /// What Shift+Tab steps to, as in a chat: one cycle through the
+    /// permissions that still ask and plan, where the provider holds both
+    /// in one setting; else the next mode when the agent offers modes,
     /// otherwise the next permission that still asks before acting.
+    fn next_step(&self) -> Option<SettingChange> {
+        ui_view::cycle_step(&self.view(), self.plan_after())
+    }
+
+    /// Shift+Tab, as in a chat. Stepping off plan onto a permission starts
+    /// the agent not planning, as it leaves plan in a chat.
     pub fn next_control(&mut self) {
-        match crate::chat::next_control(&self.view()) {
+        match self.next_step() {
             Some(SettingChange::Mode(mode)) => self.apply(NewAgentPick::Mode(Some(mode))),
             Some(SettingChange::Permission(permission)) => {
+                if self.mode.as_deref() == Some(wire::permissions::PLAN) {
+                    self.apply(NewAgentPick::Mode(None));
+                }
                 self.apply(NewAgentPick::Permission(Some(permission)))
             }
             _ => {}

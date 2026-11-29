@@ -1112,8 +1112,10 @@ pub struct AgentSettings {
     /// child provider's own; absent, the same as the calling agent's.
     #[prost(string, optional, tag = "3")]
     pub permission: ::core::option::Option<::prost::alloc::string::String>,
-    /// A mode the catalogue lists: how the agent works (Codex's plan), apart
-    /// from how much it may do.
+    /// A mode the catalogue lists: how the agent works (whether it plans
+    /// first), apart from how much it may do. While an agent plans, its
+    /// permission is the one it goes back to when it stops. An agent
+    /// starting a subagent names none: a subagent never starts in plan.
     #[prost(string, optional, tag = "5")]
     pub mode: ::core::option::Option<::prost::alloc::string::String>,
 }
@@ -1184,6 +1186,11 @@ pub struct AgentCapabilities {
     pub permission: ::core::option::Option<SettingChange>,
     #[prost(message, optional, tag = "13")]
     pub mode: ::core::option::Option<SettingChange>,
+    /// Choosing a permission ends planning, since the agent holds plan and
+    /// its permission in one setting (Claude, Antigravity): a client offering
+    /// plan beside the permissions shows a chosen permission leaving it.
+    #[prost(bool, tag = "14")]
+    pub permission_ends_plan: bool,
 }
 impl ::prost::Name for AgentCapabilities {
     const NAME: &'static str = "AgentCapabilities";
@@ -2851,11 +2858,12 @@ pub struct Catalogue {
     #[prost(message, repeated, tag = "2")]
     pub commands: ::prost::alloc::vec::Vec<OfferedCommand>,
     /// How much the agent may do without asking. An ACP agent's modes that
-    /// are permissions are listed here, not among its modes.
+    /// are permissions are listed here, not among its modes. Never plan.
     #[prost(message, repeated, tag = "3")]
     pub permissions: ::prost::alloc::vec::Vec<OfferedPermission>,
-    /// How it works, apart from how much it may do: Codex's plan, an ACP
-    /// agent's other modes. Empty for Claude.
+    /// How it works, apart from how much it may do: whether it plans first
+    /// (Codex's, Claude's and the ACP agents' plan, beside a mode that does
+    /// not plan), and an ACP agent's other modes.
     #[prost(message, repeated, tag = "4")]
     pub modes: ::prost::alloc::vec::Vec<OfferedMode>,
     /// Codex's skills, which a person mentions as "$name" anywhere in a
@@ -3576,8 +3584,10 @@ impl ::prost::Name for SetPermission {
         "type.googleapis.com/amux.v1.SetPermission".into()
     }
 }
-/// How the agent works (Codex: default or plan), by a value its catalogue
-/// offers.
+/// How the agent works (whether it plans first, or an ACP agent's other
+/// modes), by a value its catalogue offers. Where the agent holds plan and
+/// its permission in one setting (AgentCapabilities.permission_ends_plan),
+/// leaving plan goes back to the permission it planned under.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetMode {
     #[prost(string, tag = "1")]
@@ -16987,7 +16997,7 @@ impl ::prost::Name for SwitchBack {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClaudeSdkInput {
-    #[prost(oneof = "claude_sdk_input::Of", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10")]
+    #[prost(oneof = "claude_sdk_input::Of", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11")]
     pub of: ::core::option::Option<claude_sdk_input::Of>,
 }
 /// Nested message and enum types in `ClaudeSdkInput`.
@@ -17014,6 +17024,8 @@ pub mod claude_sdk_input {
         SendNow(super::SendQueuedNow),
         #[prost(message, tag = "10")]
         StopJob(super::StopJob),
+        #[prost(message, tag = "11")]
+        Mode(super::SetMode),
     }
 }
 impl ::prost::Name for ClaudeSdkInput {

@@ -547,8 +547,11 @@ pub(super) fn quiet_activity(
 /// said; Enter is named only when it does something else.
 pub(super) fn turn_hint(state: &SessionState, editor: &Editor, reach: Reach, leader: char) -> Hint {
     let working = state.phase() == PhaseView::Working;
-    let shift_tab = next_control(&ui_view::settings(state)).map(|change| match change {
-        ui_view::SettingChange::Mode(_) => ("shift+tab", "mode"),
+    // Where plan shares the permission's cycle, the key steps the
+    // permission, plan among its steps.
+    let plan_with_permission = state.capabilities().permission_ends_plan;
+    let shift_tab = ui_view::next_setting(state).map(|change| match change {
+        ui_view::SettingChange::Mode(_) if !plan_with_permission => ("shift+tab", "mode"),
         _ => ("shift+tab", "permission"),
     });
     let more = format!("ctrl+{leader}");
@@ -635,55 +638,4 @@ pub(super) fn key_event(key: &str) -> Option<KeyEvent> {
 /// `plan`), so asking for its permission picks its mode.
 pub(crate) fn modes_stand_for_permissions(view: &ui_view::SettingsView) -> bool {
     view.changeable.permission != Changeable::Pick && view.changeable.mode == Changeable::Pick
-}
-
-/// What Shift+Tab changes: the next mode where the agent offers modes;
-/// else its own next permission where it only cycles; else the next
-/// settable permission that still asks before acting. None where neither
-/// can change from here.
-pub(crate) fn next_control(view: &ui_view::SettingsView) -> Option<ui_view::SettingChange> {
-    let modes: Vec<(&str, bool, bool)> = view
-        .modes
-        .iter()
-        .filter(|mode| mode.settable)
-        .map(|mode| (mode.value.as_str(), mode.current, mode.normal))
-        .collect();
-    if view.changeable.mode == Changeable::Pick
-        && let Some(value) = next_of(&modes)
-    {
-        return Some(ui_view::SettingChange::Mode(value));
-    }
-    match view.changeable.permission {
-        Changeable::Cycle => return Some(ui_view::SettingChange::CyclePermission),
-        Changeable::Pick => {}
-        _ => return None,
-    }
-    let permissions: Vec<(&str, bool, bool)> = view
-        .permissions
-        .iter()
-        .filter(|permission| permission.settable && (!permission.never_asks || permission.current))
-        .map(|permission| {
-            (
-                permission.value.as_str(),
-                permission.current,
-                permission.normal,
-            )
-        })
-        .collect();
-    next_of(&permissions).map(ui_view::SettingChange::Permission)
-}
-
-/// The value after the current one, (value, current, normal) in order,
-/// counting from the normal one when none is current; None with fewer than
-/// two.
-fn next_of(offered: &[(&str, bool, bool)]) -> Option<String> {
-    if offered.len() < 2 {
-        return None;
-    }
-    let at = offered
-        .iter()
-        .position(|(_, current, _)| *current)
-        .or_else(|| offered.iter().position(|(_, _, normal)| *normal));
-    let next = at.map_or(0, |at| (at + 1) % offered.len());
-    Some(offered[next].0.to_owned())
 }

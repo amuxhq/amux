@@ -46,9 +46,10 @@
   effort  max
   permission* "default" "Ask" normal
   permission  "acceptEdits" "Accept edits"
-  permission  "plan" "Plan"
   permission  "auto" "Auto"
-  changes: model Pick · effort Pick · permission Pick · mode NotOffered
+  mode* "default" "Normal" normal
+  mode  "plan" "Plan"
+  changes: model Pick · effort Pick · permission Pick · mode Pick
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /effort source="" hint="[effort]" "Choose how hard the model thinks"
   command /rename source="" hint="<name>" "Rename the agent"

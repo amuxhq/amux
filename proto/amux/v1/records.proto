@@ -323,8 +323,10 @@ message AgentSettings {
   // an agent starting a subagent, the permission it asks for, one of the
   // child provider's own; absent, the same as the calling agent's.
   optional string permission = 3;
-  // A mode the catalogue lists: how the agent works (Codex's plan), apart
-  // from how much it may do.
+  // A mode the catalogue lists: how the agent works (whether it plans
+  // first), apart from how much it may do. While an agent plans, its
+  // permission is the one it goes back to when it stops. An agent
+  // starting a subagent names none: a subagent never starts in plan.
   optional string mode = 5;
 }
 
@@ -371,6 +373,10 @@ message AgentCapabilities {
   SettingChange effort = 11;
   SettingChange permission = 12;
   SettingChange mode = 13;
+  // Choosing a permission ends planning, since the agent holds plan and
+  // its permission in one setting (Claude, Antigravity): a client offering
+  // plan beside the permissions shows a chosen permission leaving it.
+  bool permission_ends_plan = 14;
 }
 
 // How a client changes one of an agent's settings.

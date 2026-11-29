@@ -172,7 +172,7 @@
     {
       "input": {
         "id": "m2",
-        "permission": {
+        "mode": {
           "value": "plan"
         }
       },

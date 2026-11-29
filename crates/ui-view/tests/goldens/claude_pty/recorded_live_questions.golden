@@ -48,8 +48,9 @@
   effort* unlisted medium
   permission* "default" "Ask" normal unsettable
   permission  "acceptEdits" "Accept edits" unsettable
-  permission  "plan" "Plan" unsettable
   permission  "auto" "Auto" unsettable
+  mode* "default" "Normal" normal unsettable
+  mode  "plan" "Plan" unsettable
   changes: model ByTyping("/model") · effort ByTyping("/effort") · permission Cycle · mode NotOffered
   command /rename source="" hint="<name>" "Rename the agent"
   controls: model=Some("Haiku 5.5") effort=Some("medium") permission=None mode=None

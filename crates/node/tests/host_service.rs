@@ -709,7 +709,7 @@ async fn terminal_claude_offers_what_its_hosts_claude_offers() {
     assert_eq!(offered.commands, hosts.catalogue.commands);
     assert_eq!(
         values(&offered.permissions, |p| &p.value),
-        ["default", "acceptEdits", "plan"],
+        ["default", "acceptEdits"],
         "auto as the host's Claude offers it, never-ask only when launched allowing it"
     );
     assert!(

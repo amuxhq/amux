@@ -3557,10 +3557,26 @@ fn control_chats() -> Vec<(
         vec![
             permission("default", "Ask", settable),
             permission("acceptEdits", "Accept edits", settable),
-            permission("plan", "Plan", settable),
             OfferedPermission {
                 models: vec!["opus".into(), "sonnet".into()],
                 ..permission("auto", "Auto", settable)
+            },
+        ]
+    };
+    // Whether Claude plans is a mode beside its permission.
+    let claude_modes = |settable: bool| {
+        vec![
+            OfferedMode {
+                value: "default".into(),
+                display_name: "Normal".into(),
+                normal: true,
+                settable,
+            },
+            OfferedMode {
+                value: "plan".into(),
+                display_name: "Plan".into(),
+                normal: false,
+                settable,
             },
         ]
     };
@@ -3685,7 +3701,7 @@ fn control_chats() -> Vec<(
             ("claude-opus-5-5", "Opus 5.5"),
             Some("high"),
             Some("acceptEdits"),
-            None,
+            Some("default"),
             wire::ClaudeSnapshot::default().encode_to_vec(),
         ),
         wire::Catalogue {
@@ -3697,6 +3713,7 @@ fn control_chats() -> Vec<(
                 model("haiku", "Haiku 4.5", &[]),
             ],
             permissions: claude(true),
+            modes: claude_modes(true),
             commands: offered_commands(),
             ..Default::default()
         },
@@ -3740,19 +3757,20 @@ fn control_chats() -> Vec<(
         running(
             ("claude-opus-5-5", "Opus 5.5"),
             None,
+            Some("default"),
             Some("plan"),
-            None,
             wire::ClaudeSnapshot::default().encode_to_vec(),
         ),
         wire::Catalogue {
             permissions: claude(false),
+            modes: claude_modes(false),
             ..Default::default()
         },
     );
     vec![
         (
             "chat_controls_claude",
-            "A headless Claude chat in accept edits: the composer's edge names the model, its effort and the permission, the keys under it offer shift+tab for the next permission, and Ctrl+S then p has opened the permission picker over the edge, accept edits marked, ask, plan and auto beside it.",
+            "A headless Claude chat in accept edits: the composer's edge names the model, its effort and the permission, the keys under it offer shift+tab for the next permission, plan among its steps, and Ctrl+S then p has opened the permission picker over the edge, accept edits marked, ask and auto beside it.",
             claude_sdk,
             permission_picker.to_vec(),
         ),
@@ -3770,7 +3788,7 @@ fn control_chats() -> Vec<(
         ),
         (
             "chat_controls_claude_terminal",
-            "A terminal Claude chat in plan: the edge names the permission, and shift+tab presses Claude's own cycle key, the only way its permission changes.",
+            "A terminal Claude chat planning under its normal permission: the edge names plan, and shift+tab presses Claude's own cycle key, the only way its permission and plan change.",
             claude_pty,
             vec![],
         ),

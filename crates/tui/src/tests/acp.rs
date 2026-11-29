@@ -306,7 +306,7 @@ fn a_new_agents_image_is_refused_before_the_agent_is_made() {
 
 /// A built-in ACP agent whose modes say how much it may do lists them as
 /// its permissions: Ctrl+S p in its chat opens them, and the one picked
-/// goes to the agent as its permission.
+/// goes to the agent as its permission. Plan is not among them.
 #[test]
 fn an_acp_agents_permission_key_picks_its_permission() {
     let (state, at) = fixtures::frame_where(Kind::Acp, "agy-prompt", |state| {
@@ -323,14 +323,15 @@ fn an_acp_agents_permission_key_picks_its_permission() {
     let (buffer, _) = draw(&mut view, &state, at, W, H, theme());
     let screen = text(&buffer);
     assert!(screen.contains("╭─ Permission"), "{screen}");
-    let plan = screen
+    assert!(!screen.contains(". plan"), "{screen}");
+    let auto = screen
         .lines()
         .find_map(|line| {
-            let at = line.find(". plan")?;
+            let at = line.find(". auto")?;
             line[..at].chars().next_back().filter(char::is_ascii_digit)
         })
-        .unwrap_or_else(|| panic!("no plan to pick: {screen}"));
-    let effects = view.key(&state, key(KeyCode::Char(plan)), theme());
+        .unwrap_or_else(|| panic!("no auto to pick: {screen}"));
+    let effects = view.key(&state, key(KeyCode::Char(auto)), theme());
     let [ChatEffect::Answer(input)] = effects.as_slice() else {
         panic!("{effects:?}");
     };
@@ -340,7 +341,7 @@ fn an_acp_agents_permission_key_picks_its_permission() {
     else {
         panic!("not an ACP permission: {input:?}");
     };
-    assert_eq!(permission.value, "plan");
+    assert_eq!(permission.value, "auto");
 }
 
 /// New Agent for an ACP agent: Ctrl+S p opens the agent's modes, which

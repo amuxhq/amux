@@ -65,22 +65,29 @@ device. If it doesn't know one, it asks you.
 
 A subagent never gets more permission than the agent that started it. An
 agent asks for a subagent's permission in that agent program's own terms,
-such as Claude's `plan`, `acceptEdits` or `auto`, or Codex's `read-only` or
-`full-access`, and that's what you see on the subagent. By default it gets
-the same as the agent that started it: a Claude agent in `auto` starts a
-Claude subagent in `auto`. If the subagent can't have that setting, say
+such as Claude's `default`, `acceptEdits` or `auto`, or Codex's `read-only`
+or `full-access`, and that's what you see on the subagent. By default it
+gets the same as the agent that started it: a Claude agent in `auto` starts
+a Claude subagent in `auto`. If the subagent can't have that setting, say
 because the model chosen for it doesn't offer `auto`, it isn't started: the
 agent is told which models offer it, and can pick one of those or ask for
 a narrower setting by name. A subagent of a different program gets the
-closest of that program's settings that doesn't let it do more. The agent
-can ask for less, such as `plan` for a review; asking for more is refused.
-An agent whose own permission amux doesn't know starts its subagents in a
-setting that changes nothing. An agent that has no permission settings
-amux knows, such as Grok or one you added yourself, can only be started as
-a subagent by an agent that may do anything without asking, such as Claude
-in `bypassPermissions`. You can still change a subagent's permission
-yourself afterwards. The model and effort an agent picks for a subagent
-apply to that subagent only, and never change the defaults you've chosen.
+closest of that program's settings that doesn't let it do more: a Claude
+agent that asks before each edit starts a Codex subagent in `read-only`.
+The agent can ask for less; asking for more is refused.
+
+Planning isn't a permission. An agent that's planning starts its subagents
+as if it weren't, held to the permission it goes back to when it stops
+planning, and a subagent never starts planning itself.
+
+An agent whose permission amux can't compare with other programs', such as
+Grok or one you added yourself, can only start subagents of its own kind,
+with its own permission. An agent with no permission settings amux knows,
+such as OpenCode or Grok, can only be started as a subagent by an agent that
+may do anything without asking, such as Claude in `bypassPermissions`. You
+can still change a subagent's permission yourself afterwards. The model and
+effort an agent picks for a subagent apply to that subagent only, and never
+change the defaults you've chosen.
 
 An agent can also start a subagent from a copy of its own conversation, so
 the subagent knows everything the agent knew so far. That works for a Claude

@@ -948,7 +948,7 @@ async fn a_subagents_authority_is_settled_against_the_permission_its_parents_hos
     );
     there.name = "caller-there".to_owned();
     there.status.settings = Some(wire::AgentSettings {
-        permission: Some("plan".into()),
+        permission: Some("default".into()),
         ..Default::default()
     });
     host.install.store().put_agent(&there).unwrap();
@@ -979,16 +979,26 @@ async fn a_subagents_authority_is_settled_against_the_permission_its_parents_hos
     );
     let made = host
         .agents(Who::AgentThere)
-        .create_agent(asking("narrower", "plan"))
+        .create_agent(asking("narrower", "default"))
         .await
         .unwrap()
         .into_inner()
         .agent
         .unwrap();
-    assert_eq!(permission(&made).as_deref(), Some("plan"));
+    assert_eq!(permission(&made).as_deref(), Some("default"));
+    let refused = host
+        .agents(Who::AgentThere)
+        .create_agent(asking("planning", "plan"))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.message().contains("offers no permission \"plan\""),
+        "plan is a mode, never a permission: {refused:?}"
+    );
 
-    // This host's caller has reported no settings, so its permission is
-    // not known: its child changes nothing, and asking wider is refused.
+    // This host's caller has reported no settings, so amux has no
+    // permission of its to compare: a child of its own provider starts as
+    // it did, on that provider's default, and naming one is refused.
     let made = host
         .agents(Who::AgentHere)
         .create_agent(create(&work, "unknown", None))
@@ -997,7 +1007,7 @@ async fn a_subagents_authority_is_settled_against_the_permission_its_parents_hos
         .into_inner()
         .agent
         .unwrap();
-    assert_eq!(permission(&made).as_deref(), Some("plan"));
+    assert_eq!(permission(&made).as_deref(), None);
     let refused = host
         .agents(Who::AgentHere)
         .create_agent(asking("unknown-ask", "default"))

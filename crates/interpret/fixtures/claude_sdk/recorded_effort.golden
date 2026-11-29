@@ -1,10 +1,10 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks model=pick effort=pick permission=pick mode=-
+snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=pick effort=pick permission=pick mode=pick
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
-effect catalogue 142bb415 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue 142bb415
+effect catalogue 059dfd80 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue 059dfd80
 snapshot IDLE queue=[] working_on=- at=1793423347672 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 4 recorded 3: fact Stream type=control_response
 snapshot settings model=claude-sonnet-5-5 effort=low permission=? mode=?
@@ -17,7 +17,7 @@ item bc33b008-46dd-4552-87f7-69962790a749 prompt final input=0xbc33b00846dd45528
 snapshot WORKING queue=[] working_on=- at=1793423347783 conversation=? model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=c1ddf116-945b-498c-b54d-807f12c83ac3
 item boundary:1 boundary final at=1793423347818 text="" BOUNDARY_KIND_STARTED
-snapshot settings model=claude-sonnet-5-5 effort=low permission=default mode=?
+snapshot settings model=claude-sonnet-5-5 effort=low permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423347818 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=a597112f-63c5-4256-9bb1-d006ab406f15
 item a597112f-63c5-4256-9bb1-d006ab406f15 status final at=1793423347820 text="" SDK_STATUS_UNSPECIFIED requesting
@@ -45,7 +45,7 @@ effect user 7e2eddb9-f81f-4336-a649-56df771bb86a "Reply with the single word pon
 item 7e2eddb9-f81f-4336-a649-56df771bb86a prompt final input=0x7e2eddb9f81f4336a64956df771bb86a at=1793423349441 text="Reply with the single word pong and nothing else."
 snapshot WORKING queue=[] working_on=- at=1793423349441 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19533/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 38 recorded 37: fact Stream type=control_response
-snapshot settings model=claude-sonnet-5-5 effort=high permission=default mode=?
+snapshot settings model=claude-sonnet-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423349457 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19533/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 46 recorded 45: fact Stream type=system subtype=status uuid=d191ccd0-141e-4644-a5f1-09bd4ac3f88f
 item d191ccd0-141e-4644-a5f1-09bd4ac3f88f status final at=1793423349467 text="" SDK_STATUS_UNSPECIFIED requesting

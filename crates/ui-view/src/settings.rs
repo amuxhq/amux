@@ -26,7 +26,10 @@ pub struct SettingsView {
     /// list.
     pub permissions: Vec<PermissionChoice>,
     /// The offered modes, then a current one the catalogue does not list;
-    /// empty for an agent without modes (Claude).
+    /// empty for an agent without modes. Whether the agent plans first is
+    /// a mode (Codex's, Claude's and the built-in ACP agents' plan, beside
+    /// one that does not plan), which a client with room shows as a
+    /// toggle beside the permissions.
     pub modes: Vec<ModeChoice>,
     /// How each setting changes from a client.
     pub changeable: Changeability,
@@ -111,7 +114,8 @@ pub struct PermissionChoice {
     pub settable: bool,
 }
 
-/// A mode: how the agent works (Codex's default or plan).
+/// A mode: how the agent works (whether it plans first, and an ACP
+/// agent's other modes).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct ModeChoice {
@@ -128,9 +132,10 @@ pub struct ModeChoice {
 /// What a running agent's controls come to, said beside its composer: the
 /// model by the name a person reads, the effort in force, and the
 /// permission and mode only while they are not the agent's normal ones.
-/// The permission is not said until the agent's catalogue is held, which
-/// says which one is normal; a reported mode the catalogue does not list is
-/// said as it is.
+/// Neither is said until the agent's catalogue lists some, which says
+/// which one is normal, except plan, which is never an agent's normal
+/// mode; once it does, a reported mode the catalogue does not list is said
+/// as it is.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct ControlsSummary {
@@ -531,7 +536,8 @@ pub fn controls(state: &SessionState) -> ControlsSummary {
         mode: view
             .modes
             .into_iter()
-            .find(|mode| mode.current && !mode.normal),
+            .find(|mode| mode.current && !mode.normal)
+            .filter(|mode| !agent.modes.is_empty() || mode.value == wire::permissions::PLAN),
     }
 }
 
@@ -774,6 +780,13 @@ pub fn setting_input(kind: Kind, change: &SettingChange) -> Option<wire::Input> 
                 })),
             })
         }
+        (Kind::ClaudeSdk, SettingChange::Mode(value)) if !value.is_empty() => {
+            KindInput::ClaudeSdk(ClaudeSdkInput {
+                of: Some(claude_sdk_input::Of::Mode(SetMode {
+                    value: value.clone(),
+                })),
+            })
+        }
         (Kind::Codex, SettingChange::Model(name)) => KindInput::Codex(CodexInput {
             of: Some(codex_input::Of::Model(model(name))),
         }),
@@ -820,6 +833,107 @@ pub fn setting_input(kind: Kind, change: &SettingChange) -> Option<wire::Input> 
         _ => return None,
     };
     Some(wire::Input::new(Vec::new(), of))
+}
+
+/// What one step of a client's single cycle control (the terminal's
+/// Shift+Tab) changes on a running agent: [`cycle_step`], told by the
+/// agent's capabilities whether its permission and plan are one setting,
+/// and by its provider where plan falls among the permissions.
+pub fn next_setting(state: &SessionState) -> Option<SettingChange> {
+    cycle_step(&settings(state), plan_after(state))
+}
+
+/// Where plan falls in a running agent's single cycle: after the
+/// permission its provider's own cycle puts it after, at the end where
+/// amux does not know; None where plan is a setting of its own.
+fn plan_after(state: &SessionState) -> Option<&'static str> {
+    state.capabilities().permission_ends_plan.then(|| {
+        wire::permissions::planning(&state.agent().provider).map_or("", |planning| planning.after)
+    })
+}
+
+/// What one step of a single cycle control changes, for a client that
+/// steps the agent's settings with one key rather than showing a plan
+/// toggle beside the permissions. Where the agent holds plan and its
+/// permission in one setting (Claude's and Antigravity's), `plan_after`
+/// names the permission plan follows in the provider's own cycle (empty:
+/// at the end), and one cycle runs through the permissions that still ask
+/// before acting with plan among them, as Claude's own Shift+Tab does:
+/// stepping onto plan sets the mode, and stepping off it onto a permission
+/// leaves plan. Otherwise the next mode where the agent offers modes; else
+/// its own next permission where it only cycles; else the next settable
+/// permission that still asks before acting. None where nothing can change
+/// from here.
+pub fn cycle_step(view: &SettingsView, plan_after: Option<&str>) -> Option<SettingChange> {
+    if view.changeable.permission == Changeable::Cycle {
+        return Some(SettingChange::CyclePermission);
+    }
+    let modes: Vec<(&str, bool, bool)> = view
+        .modes
+        .iter()
+        .filter(|mode| mode.settable)
+        .map(|mode| (mode.value.as_str(), mode.current, mode.normal))
+        .collect();
+    let picks_mode = view.changeable.mode == Changeable::Pick;
+    let plan = view
+        .modes
+        .iter()
+        .find(|mode| mode.settable && mode.value == wire::permissions::PLAN);
+    let planning = plan.is_some_and(|plan| plan.current);
+    let permissions = || -> Vec<(&str, bool, bool)> {
+        view.permissions
+            .iter()
+            .filter(|permission| {
+                permission.settable && (!permission.never_asks || permission.current)
+            })
+            .map(|permission| {
+                (
+                    permission.value.as_str(),
+                    permission.current && !planning,
+                    permission.normal,
+                )
+            })
+            .collect()
+    };
+    if let Some(after) = plan_after
+        && picks_mode
+        && view.changeable.permission == Changeable::Pick
+        && let Some(plan) = plan
+    {
+        let mut steps = permissions();
+        let at = steps
+            .iter()
+            .position(|(value, ..)| *value == after)
+            .map_or(steps.len(), |at| at + 1);
+        steps.insert(at, (plan.value.as_str(), planning, false));
+        let next = next_of(&steps)?;
+        return Some(match next == plan.value {
+            true => SettingChange::Mode(next),
+            false => SettingChange::Permission(next),
+        });
+    }
+    if picks_mode && let Some(value) = next_of(&modes) {
+        return Some(SettingChange::Mode(value));
+    }
+    match view.changeable.permission {
+        Changeable::Pick => next_of(&permissions()).map(SettingChange::Permission),
+        _ => None,
+    }
+}
+
+/// The value after the current one, (value, current, normal) in order,
+/// counting from the normal one when none is current; None with fewer than
+/// two.
+fn next_of(offered: &[(&str, bool, bool)]) -> Option<String> {
+    if offered.len() < 2 {
+        return None;
+    }
+    let at = offered
+        .iter()
+        .position(|(_, current, _)| *current)
+        .or_else(|| offered.iter().position(|(_, _, normal)| *normal));
+    let next = at.map_or(0, |at| (at + 1) % offered.len());
+    Some(offered[next].0.to_owned())
 }
 
 /// Whether a permission that names `models` (none: every model) is taken

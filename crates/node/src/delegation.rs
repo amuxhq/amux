@@ -41,9 +41,8 @@ fn not_yours(words: impl Into<String>) -> RegistryError {
 /// has a step for each behaviour that differs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Reach {
-    /// Reads and plans, changing nothing until a person approves.
-    Nothing,
-    /// Asks a person before each edit and command.
+    /// Asks a person before each edit and command, or, as Codex's
+    /// read-only, before anything beyond reading.
     Asks,
     /// Edits in its workspace without asking; asks before commands.
     Edits,
@@ -59,24 +58,19 @@ enum Reach {
 
 /// Where `permission`, one of `provider`'s own (an ACP agent's mode that is
 /// a permission), reaches; None for one with no place, and for every
-/// permission of a provider this does not know. Codex's default runs
-/// commands inside its sandbox without asking, which Claude's acceptEdits
-/// asks before, so it sits above it.
+/// permission of a provider this does not know. Codex's read-only asks to
+/// do anything but read, as Claude's default asks before each edit and
+/// command. Codex's default runs commands inside its sandbox without
+/// asking, which Claude's acceptEdits asks before, so it sits above it.
+/// Plan is no permission: an agent that plans is held by the permission
+/// it goes back to.
 fn reach(provider: &str, permission: &str) -> Option<Reach> {
     Some(match (provider, permission) {
-        ("claude", "plan")
-        | ("codex", "read-only")
-        | ("antigravity", "plan")
-        | ("opencode", "plan") => Reach::Nothing,
-        ("claude", "default") | ("antigravity", "default") => Reach::Asks,
+        ("claude", "default") | ("codex", "read-only") | ("antigravity", "default") => Reach::Asks,
         ("claude", "acceptEdits") | ("antigravity", "accept-edits") => Reach::Edits,
         ("codex", "default") => Reach::Sandboxed,
         ("claude", "auto") | ("codex", "auto") | ("antigravity", "auto") => Reach::Unattended,
-        // OpenCode's build runs tools as the person's OpenCode config
-        // allows, which by default is everything.
-        ("claude", "bypassPermissions") | ("codex", "full-access") | ("opencode", "build") => {
-            Reach::Unrestricted
-        }
+        ("claude", "bypassPermissions") | ("codex", "full-access") => Reach::Unrestricted,
         _ => return None,
     })
 }
@@ -117,12 +111,16 @@ struct Offers<'a> {
 ///
 /// Without a catalogue (`Offers::listed` false), any permission amux knows
 /// `child` has may be asked for, or copied from a parent of the same
-/// provider. A parent whose
-/// own permission is not known or has no place gets a child that changes
-/// nothing, and may ask for nothing wider. A provider none of whose
-/// permissions has a place (Grok, an ACP agent a person added) cannot be
-/// held below anything, so only a parent that may do anything starts one,
-/// on its own default (None).
+/// provider. A parent whose own permission has no place (Grok, an ACP
+/// agent a person added) or was not stated cannot be compared with
+/// another provider's, so it starts only a child of its own provider, on
+/// exactly its own permission. A provider none of whose permissions has a
+/// place (OpenCode, Grok, an ACP agent a person added) cannot be held
+/// below anything, so only a parent that may do anything starts one, on
+/// its own default (None).
+///
+/// A parent that plans is held by the permission it goes back to, which
+/// is the one its host states.
 fn permission(
     child: &str,
     asked: Option<&str>,
@@ -178,10 +176,6 @@ fn permission(
     let theirs = parent
         .permission
         .and_then(|mine| reach(parent.provider, mine).map(|most| (mine, most)));
-    let yours = match parent.permission {
-        Some(mine) => format!("your own permission, {mine}, is not one amux can compare"),
-        None => "your own permission is not known yet".to_owned(),
-    };
     if let Some(asked) = asked
         && !takes(asked)
     {
@@ -194,29 +188,7 @@ fn permission(
         }));
     }
     let Some((mine, most)) = theirs else {
-        // Any permission but one that changes nothing could exceed a
-        // parent's that cannot be compared.
-        let nothing = values(Reach::Nothing);
-        return match asked {
-            Some(asked) if placed(asked) == Some(Reach::Nothing) => Ok(Some(asked.to_owned())),
-            Some(asked) => Err(not_yours(format!(
-                "{yours}, so a subagent may be asked only for a permission that changes nothing \
-                 ({}), which it gets when none is asked; {asked} is refused",
-                list(&nothing)
-            ))),
-            None if none_placed => Err(not_yours(format!(
-                "{yours}, and {child} on {host} has no permission amux can compare either, so \
-                 nothing could hold it to yours: only an agent that may do anything starts it \
-                 as a subagent"
-            ))),
-            None => widest(Reach::Nothing).map(Some).ok_or_else(|| {
-                refused(format!(
-                    "{yours}, so a subagent gets a permission that changes nothing, and \
-                     {child} on {host} offers none; it offers {}",
-                    list(&every)
-                ))
-            }),
-        };
+        return uncompared(child, asked, parent, takes, host);
     };
     let narrower = || match widest(most) {
         Some(widest) => format!("the widest {child} permission you can give is {widest}"),
@@ -265,6 +237,45 @@ fn permission(
                 list(&every)
             ))
         }),
+    }
+}
+
+/// The permission a subagent of `child` starts on where its parent's own
+/// cannot be compared with any other: exactly the parent's, for a child of
+/// the parent's provider, and nothing for another provider's, since no
+/// permission of that provider could be held to the parent's. Each
+/// refusal says what the parent can start instead.
+fn uncompared(
+    child: &str,
+    asked: Option<&str>,
+    parent: Parent<'_>,
+    takes: impl Fn(&str) -> bool,
+    host: &str,
+) -> Result<Option<String>, RegistryError> {
+    let theirs = wire::agents::name_or_id(parent.provider);
+    let yours = match parent.permission {
+        Some(mine) => format!("your own permission, {mine}, is not one amux can compare"),
+        None => format!("amux knows no permission of yours, as {theirs} runs you, to compare"),
+    };
+    if child != parent.provider {
+        return Err(not_yours(format!(
+            "{yours} with a {child} permission, so nothing could hold a {child} subagent to \
+             yours: start a {} subagent instead, which gets your own permission",
+            parent.provider
+        )));
+    }
+    match (asked, parent.permission) {
+        (Some(asked), Some(mine)) if asked == mine => Ok(Some(mine.to_owned())),
+        (Some(asked), _) => Err(not_yours(format!(
+            "{yours}, so a {child} subagent gets exactly your own; {asked} is refused: leave \
+             permission out"
+        ))),
+        (None, Some(mine)) if takes(mine) => Ok(Some(mine.to_owned())),
+        (None, Some(mine)) => Err(refused(format!(
+            "{yours}, so a {child} subagent gets exactly your own, and {child} on {host} does \
+             not offer {mine}"
+        ))),
+        (None, None) => Ok(None),
     }
 }
 
@@ -356,7 +367,7 @@ pub(crate) fn fit(
         model,
         effort,
         permission: asked,
-        ..
+        mode,
     } = settings;
     let listed = |what: &str| {
         refused(format!(
@@ -451,6 +462,9 @@ pub(crate) fn fit(
         listed: catalogue.is_some_and(|catalogue| !catalogue.permissions.is_empty()),
     };
     *asked = permission(&provider, asked.as_deref(), parent, offers, host)?;
+    // No subagent starts planning, whatever its provider's own default:
+    // only a person makes an agent wait for approval of its plan.
+    *mode = wire::permissions::planning(&provider).map(|planning| planning.normal.to_owned());
     let defaults = catalogue.and_then(|catalogue| catalogue.new_agent.as_ref());
     // Left out, the effort is the new-agent one where the model takes it,
     // named for the same reason; else the provider's default for the model.
@@ -471,7 +485,7 @@ pub(crate) fn fit(
                 .or_else(|| defaults.and_then(|defaults| defaults.model.clone())),
             effort: starting_effort,
             permission: asked.clone(),
-            mode: None,
+            mode: mode.clone(),
         },
     })
 }
@@ -811,14 +825,8 @@ mod tests {
     /// Claude's permissions as headless Claude lists them, auto on the
     /// models that take it.
     fn claude_catalogue() -> Catalogue {
-        let mut catalogue = offering(&[
-            "default",
-            "acceptEdits",
-            "plan",
-            "auto",
-            "bypassPermissions",
-        ]);
-        catalogue.permissions[3].models = vec!["sonnet".into(), "claude-sonnet-5".into()];
+        let mut catalogue = offering(&["default", "acceptEdits", "auto", "bypassPermissions"]);
+        catalogue.permissions[2].models = vec!["sonnet".into(), "claude-sonnet-5".into()];
         catalogue.models = ["sonnet", "haiku"]
             .into_iter()
             .map(|value| OfferedModel {
@@ -883,13 +891,7 @@ mod tests {
     #[test]
     fn a_child_of_the_same_provider_gets_the_parents_own_permission() {
         let claude = claude_catalogue();
-        for mine in [
-            "auto",
-            "acceptEdits",
-            "plan",
-            "default",
-            "bypassPermissions",
-        ] {
+        for mine in ["auto", "acceptEdits", "default", "bypassPermissions"] {
             assert_eq!(
                 started(
                     "claude",
@@ -933,8 +935,8 @@ mod tests {
             refused.to_string().contains(
                 "your own permission, auto, cannot be given to a claude subagent on haiku: \
                  claude on laptop offers auto only on sonnet or claude-sonnet-5; name one of \
-                 those models, or ask for a narrower permission by name: default, acceptEdits \
-                 or plan"
+                 those models, or ask for a narrower permission by name: default or \
+                 acceptEdits"
             ),
             "{refused}"
         );
@@ -957,7 +959,7 @@ mod tests {
             None,
             None,
             parent("claude", "bypassPermissions"),
-            Some(&offering(&["default", "plan"])),
+            Some(&offering(&["default", "acceptEdits"])),
         )
         .unwrap_err()
         .to_string();
@@ -965,45 +967,102 @@ mod tests {
             refused.contains(
                 "your own permission, bypassPermissions, cannot be given to a claude subagent: \
                  claude on laptop does not offer it; ask for a narrower permission by name: \
-                 default or plan"
+                 default or acceptEdits"
             ),
             "{refused}"
         );
     }
 
-    /// A subagent of another provider gets the widest permission its
-    /// provider offers that does no more than the parent's.
+    fn antigravity_catalogue() -> Catalogue {
+        offering(&["default", "accept-edits", "auto"])
+    }
+
+    /// What a subagent of each built-in provider starts on, its parent
+    /// naming none, every permission offered: its permission, "" for its
+    /// provider's own default, or "refused".
+    fn children_of(parent: Parent<'_>) -> [String; 4] {
+        let catalogues = [
+            ("claude", Some("sonnet"), claude_catalogue()),
+            ("codex", None, codex_catalogue()),
+            ("antigravity", None, antigravity_catalogue()),
+            // OpenCode has no permission to set.
+            ("opencode", None, Catalogue::default()),
+        ];
+        catalogues.map(|(child, model, catalogue)| {
+            match started(child, model, None, parent, Some(&catalogue)) {
+                Ok(permission) => permission.unwrap_or_default(),
+                Err(_) => "refused".to_owned(),
+            }
+        })
+    }
+
+    /// A subagent gets the widest permission its provider offers that does
+    /// no more than its parent's, and a child of the parent's own provider
+    /// the parent's very one. Codex's read-only asks before anything but
+    /// reading, as Claude's and Antigravity's default ask before each edit
+    /// and command; Codex's default runs commands in its sandbox unasked,
+    /// which accepting edits asks before. OpenCode, with no permission
+    /// amux can set, is started only by a parent that may do anything.
     #[test]
-    fn a_child_of_another_provider_gets_the_widest_that_does_no_more() {
-        let claude = claude_catalogue();
-        let codex = codex_catalogue();
-        let codex_child = |mine| {
-            started("codex", None, None, parent("claude", mine), Some(&codex))
-                .unwrap()
-                .unwrap()
-        };
-        assert_eq!(codex_child("auto"), "auto");
-        assert_eq!(codex_child("bypassPermissions"), "full-access");
-        assert_eq!(codex_child("plan"), "read-only");
-        // Codex's default runs commands in its sandbox unasked, which
-        // Claude's acceptEdits and default ask before.
-        assert_eq!(codex_child("acceptEdits"), "read-only");
-        assert_eq!(codex_child("default"), "read-only");
-        let claude_child = |mine| {
-            started(
-                "claude",
-                Some("sonnet"),
-                None,
-                parent("codex", mine),
-                Some(&claude),
-            )
-            .unwrap()
-            .unwrap()
-        };
-        assert_eq!(claude_child("default"), "acceptEdits");
-        assert_eq!(claude_child("auto"), "auto");
-        assert_eq!(claude_child("full-access"), "bypassPermissions");
-        assert_eq!(claude_child("read-only"), "plan");
+    fn every_default_does_no_more_than_the_parents_permission() {
+        // Parents, by provider and permission, and what each child starts on.
+        type Row = (&'static [(&'static str, &'static str)], [&'static str; 4]);
+        let rows: [Row; 5] = [
+            (
+                &[
+                    ("claude", "default"),
+                    ("codex", "read-only"),
+                    ("antigravity", "default"),
+                ],
+                ["default", "read-only", "default", "refused"],
+            ),
+            (
+                &[("claude", "acceptEdits"), ("antigravity", "accept-edits")],
+                ["acceptEdits", "read-only", "accept-edits", "refused"],
+            ),
+            (
+                &[("codex", "default")],
+                ["acceptEdits", "default", "accept-edits", "refused"],
+            ),
+            (
+                &[
+                    ("claude", "auto"),
+                    ("codex", "auto"),
+                    ("antigravity", "auto"),
+                ],
+                ["auto", "auto", "auto", "refused"],
+            ),
+            (
+                &[("claude", "bypassPermissions"), ("codex", "full-access")],
+                ["bypassPermissions", "full-access", "auto", ""],
+            ),
+        ];
+        for (parents, children) in rows {
+            for (provider, mine) in parents {
+                assert_eq!(
+                    children_of(parent(provider, mine)),
+                    children,
+                    "{provider} {mine}"
+                );
+            }
+        }
+        let refused = started(
+            "opencode",
+            None,
+            None,
+            parent("claude", "auto"),
+            Some(&Catalogue::default()),
+        )
+        .unwrap_err();
+        assert!(matches!(refused, RegistryError::NotYours(_)), "{refused}");
+        assert!(
+            refused.to_string().contains(
+                "opencode on laptop has no permission amux can compare with yours, auto, so \
+                 nothing could hold it to yours: only an agent that may do anything starts it \
+                 as a subagent"
+            ),
+            "{refused}"
+        );
         // With no catalogue, only what Claude always offers.
         assert_eq!(
             started("claude", None, None, parent("codex", "full-access"), None)
@@ -1017,28 +1076,57 @@ mod tests {
                 .as_deref(),
             Some("default")
         );
-        assert_eq!(
-            started("opencode", None, None, parent("claude", "auto"), None)
-                .unwrap()
-                .as_deref(),
-            Some("plan")
-        );
         // Nothing that narrow is refused, naming what is offered.
         let refused = started(
             "claude",
             None,
             None,
             parent("codex", "read-only"),
-            Some(&offering(&["default", "bypassPermissions"])),
+            Some(&offering(&["acceptEdits", "bypassPermissions"])),
         )
         .unwrap_err()
         .to_string();
         assert!(
             refused.contains(
                 "claude on laptop offers no permission that does no more than yours, read-only; \
-                 it offers default or bypassPermissions"
+                 it offers acceptEdits or bypassPermissions"
             ),
             "{refused}"
+        );
+    }
+
+    /// No subagent starts planning: it starts on the mode that does not
+    /// plan wherever its provider plans, its permission held to the one a
+    /// planning parent goes back to, which is the one its host states.
+    #[test]
+    fn no_subagent_starts_planning() {
+        let mode = |child: &str, catalogue: &Catalogue, mine: Parent<'_>| {
+            let mut settings = AgentSettings::default();
+            let fitted = fit(child, &mut settings, mine, Some(catalogue), "laptop").unwrap();
+            assert_eq!(fitted.settings.mode, settings.mode);
+            (settings.permission, settings.mode)
+        };
+        let some = |permission: &str, mode: &str| (Some(permission.into()), Some(mode.into()));
+        let planning = parent("claude", "acceptEdits");
+        assert_eq!(
+            mode("claude", &claude_catalogue(), planning),
+            some("acceptEdits", "default")
+        );
+        assert_eq!(
+            mode("antigravity", &antigravity_catalogue(), planning),
+            some("accept-edits", "default")
+        );
+        assert_eq!(
+            mode("codex", &codex_catalogue(), planning),
+            (Some("read-only".into()), None)
+        );
+        assert_eq!(
+            mode(
+                "opencode",
+                &Catalogue::default(),
+                parent("claude", "bypassPermissions")
+            ),
+            (None, Some("build".into()))
         );
     }
 
@@ -1054,13 +1142,13 @@ mod tests {
             started(
                 "claude",
                 Some("sonnet"),
-                Some("plan"),
+                Some("default"),
                 parent("claude", "auto"),
                 Some(&claude)
             )
             .unwrap()
             .as_deref(),
-            Some("plan")
+            Some("default")
         );
         assert_eq!(
             started(
@@ -1107,7 +1195,8 @@ mod tests {
             ),
             "{across}"
         );
-        for word in ["read-only", "ask", "full"] {
+        // Plan is a mode, never a permission to ask for.
+        for word in ["plan", "read-only", "ask", "full"] {
             let unknown = started(
                 "claude",
                 Some("sonnet"),
@@ -1120,7 +1209,7 @@ mod tests {
             assert!(
                 unknown.to_string().contains(&format!(
                     "claude on laptop offers no permission {word:?}; it offers default, \
-                     acceptEdits, plan, auto or bypassPermissions"
+                     acceptEdits, auto or bypassPermissions"
                 )),
                 "{unknown}"
             );
@@ -1138,72 +1227,110 @@ mod tests {
         );
     }
 
-    /// A parent whose own permission is not known, or has no place, gets a
-    /// child that changes nothing and may ask for nothing wider.
+    /// A parent whose own permission has no place, or was not stated,
+    /// starts a child of its own provider on exactly its own permission,
+    /// and no child of another provider, the refusal saying which it can
+    /// start instead.
     #[test]
-    fn a_parent_amux_cannot_compare_gets_a_child_that_changes_nothing() {
+    fn a_parent_amux_cannot_compare_starts_only_its_own_provider_on_its_own() {
         let claude = claude_catalogue();
-        for unknown in [
-            Parent {
-                provider: "claude",
-                permission: None,
-            },
-            parent("claude", "dontAsk"),
-            parent("my-agent", "anything"),
-        ] {
-            assert_eq!(
-                started("claude", Some("sonnet"), None, unknown, Some(&claude))
-                    .unwrap()
-                    .as_deref(),
-                Some("plan"),
-                "{unknown:?}"
-            );
-            assert_eq!(
-                started("codex", None, Some("read-only"), unknown, None)
-                    .unwrap()
-                    .as_deref(),
-                Some("read-only")
-            );
-            let wider = started(
-                "claude",
-                Some("sonnet"),
-                Some("default"),
-                unknown,
-                Some(&claude),
-            )
-            .unwrap_err();
-            assert!(matches!(wider, RegistryError::NotYours(_)), "{wider}");
-            assert!(
-                wider.to_string().contains(
-                    "so a subagent may be asked only for a permission that changes nothing \
-                     (plan), which it gets when none is asked; default is refused"
-                ),
-                "{wider}"
-            );
-        }
-        // A provider with nothing that changes nothing is refused.
-        assert!(
-            started(
-                "claude",
-                None,
-                None,
-                Parent {
-                    provider: "claude",
-                    permission: None
-                },
-                Some(&offering(&["default"]))
-            )
-            .is_err()
+        let unstated = Parent {
+            provider: "claude",
+            permission: None,
+        };
+        let grok = Parent {
+            provider: "grok",
+            permission: None,
+        };
+        let mine = parent("my-agent", "anything");
+        // Of its own provider: exactly its own, or its provider's own
+        // default where it states none.
+        assert_eq!(
+            started("my-agent", None, None, mine, Some(&offering(&["anything"]))).unwrap(),
+            Some("anything".into())
         );
+        assert_eq!(
+            started(
+                "my-agent",
+                None,
+                Some("anything"),
+                mine,
+                Some(&offering(&["anything", "else"]))
+            )
+            .unwrap(),
+            Some("anything".into())
+        );
+        assert_eq!(started("grok", None, None, grok, None).unwrap(), None);
+        assert_eq!(
+            started("claude", Some("sonnet"), None, unstated, Some(&claude)).unwrap(),
+            None
+        );
+        let other = started(
+            "my-agent",
+            None,
+            Some("else"),
+            mine,
+            Some(&offering(&["anything", "else"])),
+        )
+        .unwrap_err();
+        assert!(matches!(other, RegistryError::NotYours(_)), "{other}");
+        assert!(
+            other.to_string().contains(
+                "your own permission, anything, is not one amux can compare, so a my-agent \
+                 subagent gets exactly your own; else is refused: leave permission out"
+            ),
+            "{other}"
+        );
+        let missing = started(
+            "claude",
+            Some("sonnet"),
+            None,
+            parent("claude", "dontAsk"),
+            Some(&claude),
+        )
+        .unwrap_err();
+        assert!(
+            missing.to_string().contains(
+                "your own permission, dontAsk, is not one amux can compare, so a claude \
+                 subagent gets exactly your own, and claude on laptop does not offer dontAsk"
+            ),
+            "{missing}"
+        );
+        // Of another provider: refused, naming the one it can start.
+        for (unknown, words) in [
+            (
+                mine,
+                "your own permission, anything, is not one amux can compare with a codex \
+                 permission, so nothing could hold a codex subagent to yours: start a my-agent \
+                 subagent instead, which gets your own permission",
+            ),
+            (
+                grok,
+                "amux knows no permission of yours, as Grok runs you, to compare with a codex \
+                 permission, so nothing could hold a codex subagent to yours: start a grok \
+                 subagent instead, which gets your own permission",
+            ),
+            (
+                unstated,
+                "amux knows no permission of yours, as Claude runs you, to compare with a \
+                 codex permission",
+            ),
+        ] {
+            for asked in [None, Some("read-only")] {
+                let refused = started("codex", None, asked, unknown, None).unwrap_err();
+                assert!(matches!(refused, RegistryError::NotYours(_)), "{refused}");
+                assert!(refused.to_string().contains(words), "{refused}");
+            }
+        }
     }
 
-    /// A provider none of whose permissions has a place (Grok, an ACP
-    /// agent a person added) is started only by a parent that may do
+    /// A provider none of whose permissions has a place (OpenCode, Grok,
+    /// an ACP agent a person added) is started only by a parent that may do
     /// anything, on its own default.
     #[test]
     fn a_provider_amux_cannot_compare_is_started_only_by_an_unrestricted_parent() {
-        for child in ["grok", "my-agent"] {
-            for mine in ["plan", "default", "acceptEdits", "auto"] {
+        for child in ["grok", "my-agent", "opencode"] {
+            for mine in ["default", "acceptEdits", "auto"] {
                 let refused = started(child, None, None, parent("claude", mine), None).unwrap_err();
                 assert!(matches!(refused, RegistryError::NotYours(_)), "{mine}");
                 assert!(
@@ -1222,10 +1349,6 @@ mod tests {
                     None
                 )
                 .unwrap(),
-                None
-            );
-            assert_eq!(
-                started(child, None, None, parent("opencode", "build"), None).unwrap(),
                 None
             );
             assert!(

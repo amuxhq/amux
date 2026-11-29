@@ -1,9 +1,9 @@
 ## 0 initial
-snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks model=command:/model effort=command:/effort permission=step mode=-
+snapshot capabilities switches_back resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=command:/model effort=command:/effort permission=step mode=-
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 fact {"channel":"agent","json":{"type":"launch"}}
-effect catalogue cd96cd29 models=[] commands=0 permissions=[default,acceptEdits,plan,auto] modes=[]
-snapshot catalogue cd96cd29
+effect catalogue 022fdc2e models=[] commands=0 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue 022fdc2e
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 3 recorded 1: fact Hook hook_event_name=SessionStart
 effect follow "<TRANSCRIPT_1>"
@@ -11,7 +11,7 @@ item boundary:1 boundary final at=1793453294314 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 snapshot IDLE queue=[] working_on=- at=1793453294314 conversation=8fcb44a9-2157-4a5d-a043-44ae754dbb62 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 5 recorded 3: fact Hook hook_event_name=UserPromptSubmit
-snapshot settings model=claude-haiku-5-5 effort=? permission=default mode=?
+snapshot settings model=claude-haiku-5-5 effort=? permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1793453296082 conversation=8fcb44a9-2157-4a5d-a043-44ae754dbb62 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 13 recorded 11: fact Transcript type=user uuid=732f82f6-8a7f-4aad-a8a6-cd66acfbfdb8
 item 732f82f6-8a7f-4aad-a8a6-cd66acfbfdb8 prompt final at=1793453296278 text="Use the Bash tool to run exactly: printf allowed > allowed.txt. Then reply with the single word done."
@@ -23,7 +23,7 @@ snapshot NEEDS_YOU queue=[] working_on=- at=1793453297103 conversation=8fcb44a9-
 notice ask ask:1 run "printf allowed > allowed.txt" why="Write \"allowed\" to allowed.txt in working directory" more=0
 ## 44 recorded 42: fact Transcript type=assistant uuid=5ccb9a5e-b094-4a8b-8df2-7829f107fa69
 item toolu_01PLdSkd8FSfhDKUe7brrG9C tool final at=1793453297265 text="" Bash TOOL_STATE_RUNNING input=shell:"printf allowed > allowed.txt"
-snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=?
+snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot NEEDS_YOU queue=[] working_on=- at=1793453297228 conversation=8fcb44a9-2157-4a5d-a043-44ae754dbb62 model_name="Haiku 5.5" sign_in=? background=? asks=[ask:1->toolu_01PLdSkd8FSfhDKUe7brrG9C permission:Bash/session <MACHINE_PATH>] context=35614/? tasks=? active=[] usage=? servers=[] running=toolu_01PLdSkd8FSfhDKUe7brrG9C Bash since=1793453297062
 notice ask ask:1 run "printf allowed > allowed.txt" why="Write \"allowed\" to allowed.txt in working directory" more=0
 ## 46 recorded 44: fact Hook hook_event_name=PostToolUse tool_use_id=toolu_01PLdSkd8FSfhDKUe7brrG9C

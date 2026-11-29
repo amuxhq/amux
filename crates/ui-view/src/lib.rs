@@ -79,8 +79,8 @@ pub use segments::{
 pub use settings::{
     Changeability, Changeable, ClientCommand, CommandView, ControlsSummary, EffortChoice,
     ModeChoice, ModelChoice, NewAgentChoices, NewAgentPick, PermissionChoice, SettingChange,
-    SettingsView, Slash, controls, new_agent_pick, new_agent_settings, setting_input, settings,
-    slash, typed_setting,
+    SettingsView, Slash, controls, cycle_step, new_agent_pick, new_agent_settings, next_setting,
+    setting_input, settings, slash, typed_setting,
 };
 pub use subagents::{
     ChatAgents, GroupState, GroupView, OpenedAgent, SubagentGroup, chat_agents, group_state,

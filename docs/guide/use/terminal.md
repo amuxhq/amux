@@ -117,9 +117,11 @@ its folder and device, how much of its context it has used, and
   an empty box to send a queued message straight away, where the agent can
   take one mid-turn, or take it back.
 - **Ctrl+X** interrupts the turn. The agent stays ready for your next message.
-- **Shift+Tab** steps through the agent's modes or permissions, such as
-  Claude's plan mode or accept edits. When a permission lets the agent act
-  without asking you first, the box gets a heavy yellow border.
+- **Shift+Tab** steps through the agent's permissions and plan mode, as
+  Claude's own Shift+Tab does: ask, accept edits, plan, and back. Stepping
+  off plan goes to the next permission. For Codex it steps between planning
+  and not. When a permission lets the agent act without asking you first,
+  the box gets a heavy yellow border.
 - **Ctrl+V** attaches an image or file from the clipboard, in a new agent's
   first message too. An agent that can't take images or files says so at once. A long paste becomes a single chip rather than filling
   the box.

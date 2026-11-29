@@ -76,17 +76,28 @@ pub fn carry(previous: &AgentSpec, latest: &AgentSettings) -> Resolved {
 /// settings again, after the person's, so the ones last run with win.
 fn without_settings(args: &[String], settings: &AgentSettings) -> Vec<String> {
     let appended: Vec<String> = [
-        ("--model", &settings.model),
-        ("--permission-mode", &settings.permission),
-        ("--effort", &settings.effort),
+        ("--model", settings.model.as_ref()),
+        ("--permission-mode", claude_permission_mode(settings)),
+        ("--effort", settings.effort.as_ref()),
     ]
     .into_iter()
-    .filter_map(|(flag, value)| value.as_ref().map(|value| [flag.to_owned(), value.clone()]))
+    .filter_map(|(flag, value)| value.map(|value| [flag.to_owned(), value.clone()]))
     .flatten()
     .collect();
     match args.strip_suffix(appended.as_slice()) {
         Some(persons) => persons.to_vec(),
         None => args.to_vec(),
+    }
+}
+
+/// The permission mode Claude is launched in: plan where the agent is to
+/// start planning, else its permission. Claude holds both in one setting;
+/// the permission planned under stays in the settings, for the
+/// interpreter to go back to.
+fn claude_permission_mode(settings: &AgentSettings) -> Option<&String> {
+    match &settings.mode {
+        Some(mode) if mode == wire::permissions::PLAN => Some(mode),
+        _ => settings.permission.as_ref(),
     }
 }
 
@@ -102,9 +113,9 @@ pub fn resolve(kind: Kind, provider: &str, settings: &AgentSettings, args: &[Str
         Kind::ClaudePty | Kind::ClaudeSdk => {
             let mut args = args.to_vec();
             for (flag, value) in [
-                ("--model", &settings.model),
-                ("--permission-mode", &settings.permission),
-                ("--effort", &settings.effort),
+                ("--model", settings.model.as_ref()),
+                ("--permission-mode", claude_permission_mode(&settings)),
+                ("--effort", settings.effort.as_ref()),
             ] {
                 if let Some(value) = value {
                     args.extend([flag.to_owned(), value.clone()]);

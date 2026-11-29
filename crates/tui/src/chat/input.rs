@@ -11,8 +11,8 @@ use super::composer::QueueEntry;
 use super::layout::Anchor;
 use super::{
     ASK_ARMS_MS, ChatEffect, ChatView, Hint, Selection, StopAsk, commands, composer, has_draft,
-    keys, modes_stand_for_permissions, next_control, pane, refused_command_words, review,
-    review_counter, unchangeable_words, withdraw_effect,
+    keys, modes_stand_for_permissions, pane, refused_command_words, review, review_counter,
+    unchangeable_words, withdraw_effect,
 };
 use crate::text;
 use crate::theme::Theme;
@@ -332,13 +332,11 @@ impl ChatView {
             }
             KeyCode::Enter if !key.modifiers.contains(KeyModifiers::SHIFT) => self.submit(state),
             KeyCode::Char('v') if ctrl => vec![ChatEffect::Paste],
-            KeyCode::BackTab if state.composer() == Composer::Send => {
-                next_control(&ui_view::settings(state))
-                    .and_then(|change| ui_view::setting_input(state.kind(), &change))
-                    .map(ChatEffect::Answer)
-                    .into_iter()
-                    .collect()
-            }
+            KeyCode::BackTab if state.composer() == Composer::Send => ui_view::next_setting(state)
+                .and_then(|change| ui_view::setting_input(state.kind(), &change))
+                .map(ChatEffect::Answer)
+                .into_iter()
+                .collect(),
             KeyCode::Up if self.editor.is_empty() && !self.queue_entries(state, "").is_empty() => {
                 self.tray = Some(self.queue_entries(state, "").len() - 1);
                 vec![]

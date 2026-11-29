@@ -1247,6 +1247,7 @@ beyond ACP.
 | Agent | Quirk | Recording |
 |---|---|---|
 | `antigravity` | A prompt sent mid-turn is folded into the running turn, so only it is offered send-now | `agy-mid_turn` |
+| `antigravity` | Its task checklist arrives as `update_steps` tool calls rather than ACP `plan` updates; its `steps` input fills the plan and no tool row is drawn | |
 | `grok` | The turn's tokens are in the prompt answer's `_meta` | `grok-prompt` |
 | `grok` | `initialize` lists the `cached_token` auth method only while signed in | `grok-catalogue`, `grok-signed_out` |
 | `grok` | `initialize`'s `_meta` lists the models with their efforts, and the commands, so the host's copy has them without a session | `grok-catalogue` |

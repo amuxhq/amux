@@ -703,6 +703,17 @@ impl Provider {
             .stderr(Stdio::piped())
             .kill_on_drop(false);
         environment(&mut command, spec);
+        // Antigravity's macOS sandbox denies reading `/var/db/xcode_select_link`,
+        // which breaks every Apple `/usr/bin` shim (`git`, `cc`, `make`, …)
+        // unless `DEVELOPER_DIR` is already in the environment. Resolve it
+        // here (unsandboxed) when neither the spec nor this process sets it.
+        if let Some(dir) = acp_developer_dir(
+            spec,
+            std::env::var_os("DEVELOPER_DIR").as_deref(),
+            os::paths::developer_dir,
+        ) {
+            command.env("DEVELOPER_DIR", dir);
+        }
         // An agent may run on after its input closes, and one npm installed
         // runs behind a `.cmd` shim as the shim's shell's child: in the
         // family, both end when the agent process dies.
@@ -2028,6 +2039,30 @@ fn environment(command: &mut tokio::process::Command, spec: &AgentSpec) {
     }
 }
 
+/// `DEVELOPER_DIR` to pass to an ACP provider beyond `spec.provider_env`
+/// and the inherited environment: macOS's active developer directory for
+/// Antigravity, when neither the spec nor this process already sets one.
+fn acp_developer_dir(
+    spec: &AgentSpec,
+    inherited: Option<&std::ffi::OsStr>,
+    detect: impl FnOnce() -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    if spec.provider != "antigravity" {
+        return None;
+    }
+    if spec
+        .provider_env
+        .keys()
+        .any(|key| os::paths::same_variable(key, "DEVELOPER_DIR"))
+    {
+        return None;
+    }
+    if inherited.is_some_and(|value| !value.is_empty()) {
+        return None;
+    }
+    detect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -2464,5 +2499,61 @@ mod tests {
         for (path, rule) in cases {
             assert_eq!(super::rule_path(Path::new(path)), *rule, "{path}");
         }
+    }
+
+    /// Antigravity gets the host's active macOS developer directory when
+    /// neither the spec nor the inherited environment sets `DEVELOPER_DIR`,
+    /// so Apple's `/usr/bin` shims work inside Antigravity's sandbox; other
+    /// ACP agents and an explicit `DEVELOPER_DIR` are left untouched.
+    #[test]
+    fn antigravity_gets_developer_dir_only_when_unset() {
+        let detected = std::path::PathBuf::from("/Library/Developer/CommandLineTools");
+        let spec = wire::AgentSpec {
+            provider: "antigravity".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            super::acp_developer_dir(&spec, None, || Some(detected.clone())),
+            Some(detected.clone())
+        );
+        assert_eq!(
+            super::acp_developer_dir(&spec, Some(std::ffi::OsStr::new("")), || {
+                Some(detected.clone())
+            }),
+            Some(detected.clone())
+        );
+        assert_eq!(
+            super::acp_developer_dir(
+                &spec,
+                Some(std::ffi::OsStr::new(
+                    "/Applications/Xcode.app/Contents/Developer"
+                )),
+                || panic!("should not detect when inherited"),
+            ),
+            None
+        );
+
+        let with_spec_env = wire::AgentSpec {
+            provider: "antigravity".into(),
+            provider_env: [("DEVELOPER_DIR".into(), "/custom/dev".into())].into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            super::acp_developer_dir(&with_spec_env, None, || {
+                panic!("should not detect when set in spec")
+            }),
+            None
+        );
+
+        let other = wire::AgentSpec {
+            provider: "opencode".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            super::acp_developer_dir(&other, None, || {
+                panic!("should not detect for other providers")
+            }),
+            None
+        );
     }
 }

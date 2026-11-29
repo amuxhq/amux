@@ -9,7 +9,7 @@ use acp_protocol::elicitation::CreateElicitationRequest;
 use acp_protocol::session::SessionConfigOption;
 use acp_protocol::update::{
     CompactionStatus, ContentChunk, NoticeSeverity, PlanEntryStatus, SessionUpdate, ToolCall,
-    ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate,
+    ToolCallContent, ToolCallLocation, ToolCallStatus, ToolCallUpdate, ToolKind,
 };
 use acp_protocol::{
     AgentMessage, AgentNotification, AgentRequest, ContentBlock, Extension, RequestId, RpcError,
@@ -421,6 +421,46 @@ fn signed(state: wire::SignInState) -> wire::SignIn {
     }
 }
 
+/// Whether a tool call or update is Antigravity's `update_steps` checklist
+/// tool rather than an ordinary step.
+fn is_update_steps_call(name: Option<&str>, title: Option<&str>, kind: Option<&ToolKind>) -> bool {
+    if !matches!(kind, None | Some(ToolKind::Generic)) {
+        return false;
+    }
+    name == Some("update_steps") || title == Some("Run update_steps")
+}
+
+/// Steps from Antigravity's `update_steps` tool input, mapped onto amux's
+/// task-list statuses (`done` is completed; `skipped` and `failed` stay
+/// unspecified, as unknown ACP plan statuses do).
+fn update_steps_plan(raw: &Value) -> Option<Vec<(String, i32)>> {
+    #[derive(Deserialize)]
+    struct Step {
+        title: String,
+        #[serde(default)]
+        status: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Input {
+        steps: Vec<Step>,
+    }
+    let Input { steps } = Input::deserialize(raw).ok()?;
+    Some(
+        steps
+            .into_iter()
+            .map(|step| {
+                let status = match step.status.as_deref() {
+                    Some("pending") => wire::TaskListStatus::Pending,
+                    Some("in_progress") => wire::TaskListStatus::InProgress,
+                    Some("done" | "completed") => wire::TaskListStatus::Completed,
+                    _ => wire::TaskListStatus::Unspecified,
+                };
+                (step.title, status as i32)
+            })
+            .collect(),
+    )
+}
+
 impl State {
     pub(super) fn fact(&mut self, emit: &mut Emit, fact: Fact) {
         if fact.channel == Channel::Agent
@@ -537,10 +577,39 @@ impl State {
                 self.chunk(emit, Streamed::Thought, &chunk)
             }
             SessionUpdate::ToolCall(call) if self.opened => {
+                if self.quirks().steps_as_tool
+                    && is_update_steps_call(
+                        call.name.as_ref().and_then(Option::as_deref),
+                        Some(&call.title),
+                        call.kind.as_ref(),
+                    )
+                {
+                    self.apply_steps_call(
+                        &call.tool_call_id,
+                        call.raw_input.as_ref().or(call.args.as_ref()),
+                        call.status.as_ref(),
+                    );
+                    return;
+                }
                 self.close_stream(emit);
                 self.tool_call(emit, call);
             }
             SessionUpdate::ToolCallUpdate(update) if self.opened => {
+                if self.quirks().steps_as_tool
+                    && (self.step_tools.contains(&update.tool_call_id)
+                        || is_update_steps_call(
+                            update.name.as_ref().and_then(Option::as_deref),
+                            update.title.as_ref().and_then(Option::as_deref),
+                            update.kind.as_ref().and_then(Option::as_ref),
+                        ))
+                {
+                    self.apply_steps_call(
+                        &update.tool_call_id,
+                        update.raw_input.as_ref().or(update.args.as_ref()),
+                        update.status.as_ref().and_then(Option::as_ref),
+                    );
+                    return;
+                }
                 self.close_stream(emit);
                 self.tool_update(emit, &update);
             }
@@ -801,6 +870,25 @@ impl State {
                 ..Default::default()
             },
         );
+    }
+
+    fn apply_steps_call(
+        &mut self,
+        id: &str,
+        input: Option<&Value>,
+        status: Option<&ToolCallStatus>,
+    ) {
+        if let Some(entries) = input.and_then(update_steps_plan) {
+            self.plan = Some(entries);
+        }
+        if matches!(
+            status,
+            Some(ToolCallStatus::Completed | ToolCallStatus::Failed)
+        ) {
+            self.step_tools.remove(id);
+        } else {
+            self.step_tools.insert(id.to_owned());
+        }
     }
 
     fn tool_call(&mut self, emit: &mut Emit, call: ToolCall) {
@@ -1737,6 +1825,7 @@ impl State {
             self.dismiss(emit, &ask);
         }
         self.settle_tools(emit);
+        self.step_tools.clear();
         self.shared.steers_lost();
         if let Some(ended) = self.shared.turn_ended(emit, outcome) {
             // As the turn's end records it: a stopped agent's turn ends

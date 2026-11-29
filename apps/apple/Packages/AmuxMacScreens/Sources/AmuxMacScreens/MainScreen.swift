@@ -180,14 +180,18 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
 
     public var body: some View {
         GeometryReader { window in
-            let bar = max(window.safeAreaInsets.top, 38)
+            // The system's title bar, whose middle is the window buttons'
+            // line; the row is a little taller, its buttons on that line.
+            let titleBar = window.safeAreaInsets.top > 0 ? window.safeAreaInsets.top : 32
+            let bar = max(titleBar, 38)
             let layout = ColumnLayout(
                 width: window.size.width - Metrics.rail - Metrics.gap,
                 sidebar: place.sidebar ? sidebarWidth + 1 : 0,
                 inspector: inspecting ? inspectorWidth + 1 : 0)
             VStack(spacing: 0) {
                 titleRow(layout, width: window.size.width)
-                    .frame(width: window.size.width, height: bar, alignment: .leading)
+                    .frame(width: window.size.width, height: titleBar, alignment: .leading)
+                    .frame(height: bar, alignment: .top)
                     .clipped()
                 HStack(spacing: 0) {
                     Rail(content: content, surface: $place.surface, actions: actions)
@@ -202,9 +206,10 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 .padding(.bottom, Metrics.gap)
             }
             .background {
-                // The frame is the window's to drag, wherever nothing on it
-                // takes the pointer.
-                Palette.frame.gesture(WindowDragGesture())
+                // The frame stands in for the title bar wherever nothing on
+                // it takes the pointer: it drags the window, and a
+                // double-click does what the person set for a title bar's.
+                Palette.frame.overlay { WindowGround() }
             }
             .ignoresSafeArea(.container, edges: .top)
         }
@@ -287,8 +292,9 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         }
         .padding(.trailing, Metrics.gap)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .gesture(WindowDragGesture())
+        // No drag of its own: one over the whole row takes every press, its
+        // buttons' too. The row's empty parts let a press through to the
+        // frame under it, which drags the window.
     }
 
     /// The room the window's buttons, the sidebar toggle and history take.

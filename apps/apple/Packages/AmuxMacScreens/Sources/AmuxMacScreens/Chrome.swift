@@ -18,7 +18,7 @@ enum Metrics {
     /// The frame showing at the panel's right and bottom edges.
     static let gap: CGFloat = 6
     /// Where the title row's own buttons start: past the window's buttons,
-    /// which end 72 points in.
+    /// which end 69 points in.
     static let windowButtons: CGFloat = 80
     /// A bar across the top of a column inside the panel: the sidebar's
     /// search, a tool's own toolbar.
@@ -195,14 +195,48 @@ private struct WindowChrome: NSViewRepresentable {
             window.titleVisibility = .hidden
             window.titlebarSeparatorStyle = .none
             window.styleMask.insert(.fullSizeContentView)
-            // An empty compact toolbar makes the title bar the height of the
-            // columns' top bars and centres the window's buttons in it.
-            if window.toolbar == nil {
-                let toolbar = NSToolbar(identifier: "sh.amux.main")
-                toolbar.showsBaselineSeparator = false
-                window.toolbar = toolbar
+            // No toolbar, not even an empty one to make the title bar taller:
+            // the window treats a press anywhere over a toolbar as its own,
+            // so the title row's buttons would light up and do nothing, and
+            // on macOS 26 it lays its glass over the row.
+            window.toolbar = nil
+
+        }
+    }
+}
+
+/// The frame's ground, standing in for the title bar the window draws none
+/// of: a press on it drags the window, and a double-click does what the
+/// person chose for a title bar's in System Settings (zoom, minimise or
+/// nothing). An AppKit view rather than a gesture, so the press starts the
+/// system's own window drag, and takes the window even from behind another
+/// app.
+struct WindowGround: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { GroundView() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    final class GroundView: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            if event.clickCount == 2 {
+                WindowGround.doubleClick(window)
+            } else {
+                window.performDrag(with: event)
             }
-            window.toolbarStyle = .unifiedCompact
+        }
+    }
+
+    /// A title bar's double-click, as Desktop & Dock sets it. "Fill" has no
+    /// public counterpart; zooming, which grows the window to the screen, is
+    /// the nearest.
+    @MainActor
+    static func doubleClick(_ window: NSWindow) {
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "Minimize": window.performMiniaturize(nil)
+        case "None": break
+        default: window.performZoom(nil)
         }
     }
 }

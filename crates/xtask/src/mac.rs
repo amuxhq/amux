@@ -45,7 +45,7 @@ const SETTING: &str = "MAC_VERSION = ";
 /// signed only ad hoc, since a Developer ID signature names this Mac's
 /// certificate, which no build can declare as an input.
 const APP_TARGET: &str = "//apps/apple:AmuxMac";
-const PLATFORM: &str = "//build/platforms:macos-app-shipping-release";
+const PLATFORM: &str = "//build/platforms:macos-shipping-release";
 /// The Mac app's entry in its feed; the app looks itself up by it.
 pub const TARGET: &str = "mac-app";
 const BUNDLE: &str = "Amux.app";

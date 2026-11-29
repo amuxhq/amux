@@ -31,11 +31,14 @@ members = [
     "crates/launch",
     "crates/log-file",
     "crates/models",
+    "crates/link-layer",
+    "crates/net-harness",
     "crates/node",
     "crates/os",
     "crates/path-core",
     "crates/patience",
     "crates/provider-fakes",
+    "crates/provider-script",
     "crates/pty-host",
     "crates/qualification",
     "crates/redaction",
@@ -48,6 +51,7 @@ members = [
     "crates/store",
     "crates/supervisor-core",
     "crates/workspace-core",
+    "crates/simnet",
     "crates/testnet",
     "crates/tui",
     "crates/ui-runtime",
@@ -90,9 +94,10 @@ app-bridge = { path = "crates/app-bridge" }
 app-embedded = { path = "crates/app-embedded" }
 app-runtime = { path = "crates/app-runtime" }
 node = { path = "crates/node" }
+link-layer = { path = "crates/link-layer" }
 patience = { path = "crates/patience" }
 release = { path = "crates/release" }
-testnet = { path = "crates/testnet" }
+net-harness = { path = "crates/net-harness" }
 client = { path = "crates/client" }
 installer = { path = "crates/installer" }
 interpret = { path = "crates/interpret" }
@@ -112,6 +117,7 @@ ui-view = { path = "crates/ui-view" }
 tui = { path = "crates/tui" }
 pty-host = { path = "crates/pty-host" }
 provider-fakes = { path = "crates/provider-fakes" }
+provider-script = { path = "crates/provider-script" }
 acp-protocol = { path = "crates/acp-protocol" }
 claude-protocol = { path = "crates/claude-protocol" }
 codex-protocol = { path = "crates/codex-protocol" }

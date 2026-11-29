@@ -14,7 +14,7 @@ Two things in this repository call amux.sh:
   `apps/apple/Packages/AmuxCore/Sources/AmuxCore/AmuxCloud.swift`) signs in,
   reads the entitlement, hands over purchases, deletes accounts and uploads
   reports.
-- **A profile's runtime** (`node::auth`) spends the account's refresh token
+- **A profile's runtime** (`link_layer::auth`) spends the account's refresh token
   and fetches relay credentials. On a desktop that runtime is the daemon; on
   the phone it is the same code running in the app's process (see
   [the embedded runtime](EMBEDDED.md)).

@@ -6,13 +6,13 @@ use std::pin::Pin;
 use std::sync::Weak;
 
 use futures_util::{Stream, StreamExt as _};
+use link_layer::identity::DeviceIdentity;
+use link_layer::transport::{BoxedGrpcAuth, BoxedGrpcConnectInfo, PreTrustPairingReachability};
+use link_layer::trust::Reachability;
 use tonic::Status;
 
 use crate::HostId;
-use crate::identity::DeviceIdentity;
 use crate::runtime::ProfileRuntime;
-use crate::transport::{BoxedGrpcAuth, BoxedGrpcConnectInfo, PreTrustPairingReachability};
-use crate::trust::Reachability;
 
 type PairStream = Pin<Box<dyn Stream<Item = Result<wire::PairResponse, Status>> + Send>>;
 
@@ -48,14 +48,14 @@ pub(crate) struct PairingService {
     runtime: Weak<ProfileRuntime>,
     local_identity: LocalPairingIdentity,
     /// Read at each pairing: the name may change while the host runs.
-    local_host: crate::routing::LiveLocalHost,
+    local_host: link_layer::routing::LiveLocalHost,
 }
 
 impl PairingService {
     pub(crate) fn new(
         runtime: Weak<ProfileRuntime>,
         local_identity: LocalPairingIdentity,
-        local_host: crate::routing::LiveLocalHost,
+        local_host: link_layer::routing::LiveLocalHost,
     ) -> Self {
         Self {
             runtime,

@@ -775,7 +775,7 @@ carried call, the one-hop rule and the links underneath.
   lane's acceptance and deduplication, lineage checks, resume on a parent's
   message, and the outbox across daemon crashes, resumed parents and failed
   children.
-- [`crates/testnet/tests/spec_families.rs`](../crates/testnet/tests/spec_families.rs):
+- [`crates/net-harness/tests/spec_families.rs`](../crates/net-harness/tests/spec_families.rs):
   families across three hosts: spawning by host name, lineage-checked stop
   and send, the family rule (a far child following a stop or delete made
   while its host was away, a child made during a catch-up not judged by the

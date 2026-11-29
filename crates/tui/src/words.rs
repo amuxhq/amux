@@ -83,3 +83,7 @@ pub(crate) fn name_problem(problem: wire::AgentNameProblem) -> String {
         }
     }
 }
+
+/// Why a host is away when its daemon lists it so: the relay alone sees
+/// it, and on the free plan the relay opens no connection between hosts.
+pub(crate) const FREE_PLAN_AWAY: &str = "relayed connections need Pro";

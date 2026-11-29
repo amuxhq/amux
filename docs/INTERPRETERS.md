@@ -16,7 +16,10 @@ chat shows. There is one per agent kind, in
 The two Claude kinds write the same item and snapshot messages and share
 everything about drawing a call, a boundary and an agent message
 ([`claude_common`](../crates/interpret/src/claude_common.rs)); they differ
-in how they read their provider and how an answer reaches it.
+in how they read their provider and how an answer reaches it. No kind's
+interpreter takes anything from another kind's module: the one-line
+renderings every kind's goldens print are in
+[`describe`](../crates/interpret/src/describe.rs).
 
 The interpreters are the only place provider facts are read, and, with the
 client's thin per-kind layer, the only code that decodes an item or snapshot
@@ -1528,7 +1531,7 @@ After re-recording, run the corpus checks and review the diffs:
 ```sh
 just test-crate claude-protocol
 just test-crate provider-fakes
-just suite codex-protocol
+just test //crates/codex-protocol:
 INTERPRET_UPDATE_GOLDENS=1 just test-crate interpret   # then review the golden diff
 ```
 
@@ -1566,7 +1569,7 @@ kind's [`subagents` fixture](../crates/interpret/fixtures/core/subagents.json)
 shows both.
 
 ```sh
-just suite interpreter-emissions
+just test //crates/interpret:
 ```
 
 ## The coverage test
@@ -1593,7 +1596,7 @@ golden line must match. The test enforces that:
 
 A change to what a kind can show is therefore a change to `vocabulary.toml`,
 to the kind's bodies and to a golden, together. Run it on its own with
-`just suite interpreter-emissions coverage::`.
+`scripts/buck2 run //crates/interpret:integration -- ^coverage::`.
 
 ## Adding or changing an interpreter
 

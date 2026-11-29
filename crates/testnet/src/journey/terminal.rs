@@ -12,13 +12,13 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use net_harness::Binaries;
+use net_harness::door::{Control, Readiness};
 use serde_json::Value;
 
 use super::frame::{mask_durations, normalize, parse_styled, respell, spell_root, style_map};
 use super::{Record, Story, compare_golden, door, root};
-use crate::Binaries;
 use crate::ctl::tui::shell_word;
-use crate::door::{Control, Readiness};
 
 pub(crate) const COLS: usize = 110;
 pub(crate) const ROWS: usize = 34;
@@ -203,7 +203,7 @@ impl TerminalJourney {
             .env("TMPDIR", &scratch)
             .env("TMP", &scratch)
             .env("TEMP", &scratch)
-            .env(crate::PREBUILT_ENV, binaries.dir())
+            .env(net_harness::PREBUILT_ENV, binaries.dir())
             .stdout(Stdio::piped())
             .stderr(File::create(output.join("testnet.log")).map_err(|error| error.to_string())?);
         let mut process = command
@@ -480,7 +480,7 @@ impl TerminalJourney {
     pub(crate) fn configure(&mut self, host: &str, settings: &str) -> Result<(), String> {
         let path = self.config(host);
         let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
-        let text = crate::net::with_settings(&text, settings)?;
+        let text = net_harness::with_settings(&text, settings)?;
         std::fs::write(&path, text).map_err(|error| error.to_string())?;
         self.record
             .actions

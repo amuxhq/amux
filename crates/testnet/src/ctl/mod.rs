@@ -867,7 +867,7 @@ fn describe_status(status: &Value) -> String {
             .as_array()
             .and_then(|declared| declared.iter().find(|decl| decl["name"] == host["name"]))
             .and_then(|decl| decl["agent_grace_secs"].as_u64())
-            .unwrap_or(crate::net::AGENT_GRACE_SECS);
+            .unwrap_or(net_harness::AGENT_GRACE_SECS);
         let grace = format!("agents outlive a stopped daemon by {grace}s");
         traits.push(&grace);
         let lan = host["lan_port"]
@@ -1070,4 +1070,4 @@ pub(crate) const DOOR_PATIENCE: Duration = Duration::from_secs(120);
 /// host's LAN port, so a restart that fails is told in the net's words
 /// (what holds the port) rather than as a silent door.
 const RESTART_PATIENCE: Duration =
-    Duration::from_secs(crate::net::LAN_PORT_PATIENCE.as_secs() + DOOR_PATIENCE.as_secs());
+    Duration::from_secs(net_harness::LAN_PORT_PATIENCE.as_secs() + DOOR_PATIENCE.as_secs());

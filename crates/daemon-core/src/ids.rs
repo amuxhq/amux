@@ -7,6 +7,7 @@
 //! driver holds its stream before the core hears of it, so the driver names
 //! it, from a counter of its own.
 
+pub use core_ring::{HostId, LinkId};
 use serde::{Deserialize, Serialize};
 
 /// A call the driver holds open: a client's or peer's request awaiting its
@@ -72,23 +73,6 @@ impl TimerId {
 /// [`Input::JobDone`](crate::Input::JobDone) under this id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct JobId(pub u64);
-
-/// A host, by the id its identity key was minted with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct HostId(pub [u8; 16]);
-
-impl HostId {
-    /// The host an id's bytes name, when they are an id.
-    pub fn from_slice(bytes: &[u8]) -> Option<HostId> {
-        bytes.try_into().ok().map(HostId)
-    }
-}
-
-/// One link to a peer: the driver's connection, which the driver names as
-/// it reports it up, since it holds the connection first. Two links to one
-/// peer have different ids.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct LinkId(pub u64);
 
 /// A channel the driver opened over a link at the core's request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

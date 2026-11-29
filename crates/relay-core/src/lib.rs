@@ -34,9 +34,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 
-use daemon_core::payload::ForwardRefusal;
-use daemon_core::{Check, DumpReason, HostId, LinkId, StepBudget, Violation};
+use core_ring::{Check, DumpReason, HostId, LinkId, StepBudget, Violation};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use wire::ForwardRefusal;
 
 /// An account, by the id its tokens carry. A daemon's links are all one
 /// account's.
@@ -455,7 +455,7 @@ impl Relay {
     /// invariants; a violation appends [`Output::Dump`], as does a step
     /// over its budget.
     pub fn step(&mut self, input: Input, out: &mut Vec<Output>) {
-        let started = daemon_core::StepStart::now();
+        let started = core_ring::StepStart::now();
         self.touched = Touched::default();
         match input {
             Input::LinkUp {
@@ -486,7 +486,7 @@ impl Relay {
         }
         let checked = self.check_step_invariants();
         out.extend(
-            daemon_core::finish_step(started, self.budget, 0, None, checked)
+            core_ring::finish_step(started, self.budget, 0, None, checked)
                 .map(|reason| Output::Dump { reason }),
         );
     }

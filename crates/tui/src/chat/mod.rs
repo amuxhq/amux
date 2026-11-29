@@ -36,14 +36,13 @@ use ui_state::{Composer, InputState, InputWhat, Key, SessionState};
 pub use ui_view::Comparison;
 use ui_view::{AskCard, CardState, Reach, ask_card, overview, queue_rows};
 use wire::{Attachment, GetChangesResponse, get_changes_request};
-pub(crate) use words::{
-    FREE_PLAN_AWAY, Keys, activity_words, keys, modes_stand_for_permissions, next_control,
-    refusal_words,
-};
 use words::{
     Hint, edge_title, ended_box, ends_with_exit, exit_words, has_draft, key_event, native_box,
     native_hint, problem_words, quiet_activity, refused_command_words, settled, sign_in_notice,
     turn_hint, unchangeable_words, withdraw_effect,
+};
+pub(crate) use words::{
+    Keys, activity_words, keys, modes_stand_for_permissions, next_control, refusal_words,
 };
 #[cfg(feature = "fixtures")]
 pub(crate) use words::{composer_lines, native_composer_lines, sign_in_composer_lines};

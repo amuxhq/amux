@@ -42,7 +42,6 @@ fn ios_verify_fixture() -> tempfile::TempDir {
     let ios = [
         "lint",
         "script-tests",
-        "graph-check",
         "simulator",
         "test-build",
         "unit",
@@ -143,7 +142,7 @@ fn ios_verify_cli_runs_full_checks_bare_and_fails_on_failure_or_skipped_journey(
         if success {
             assert_eq!(
                 calls.replace("simulator booted\n", ""),
-                "fmt-check\nlint\ntest\nmobile-check\nios lint\nios script-tests\nios graph-check\nios simulator golden\nios test-build\nios unit\ntest-store-ios\nios journey\nios accessibility\nios scope-audit\nios perf\n"
+                "fmt-check\nlint\ntest\nmobile-check\nios lint\nios script-tests\nios simulator golden\nios test-build\nios unit\ntest-store-ios\nios journey\nios accessibility\nios scope-audit\nios perf\n"
             );
             let booted = calls.find("simulator booted").unwrap();
             assert!(

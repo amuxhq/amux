@@ -1,27 +1,16 @@
-load("//build:rust.bzl", "amux_rust_library", "amux_rust_test")
+load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps")
 
-DEPS = [
-    "//crates/agent-dir:agent-dir",
-    "//crates/wire:wire",
-    "//third-party/rust:futures-util",
-    "//third-party/rust:hyper-util",
-    "//third-party/rust:prost",
-    "//third-party/rust:thiserror",
-    "//third-party/rust:tonic",
-    "//third-party/rust:tower",
-    "//third-party/rust:uuid",
-]
+DEPS = cargo_deps()
 
 TEST_DEPS = [
     "//crates/patience:patience",
     "//crates/provider-fakes:provider-fakes",
-    "//crates/testnet:testnet",
+    "//crates/net-harness:net-harness",
     "//third-party/rust:tempfile",
     "//third-party/rust:tokio",
 ]
 
 amux_rust_library(
-    version = "0.2.0",
     deps = DEPS,
     test_deps = TEST_DEPS,
     binaries = True,
@@ -29,7 +18,6 @@ amux_rust_library(
 
 amux_rust_test(
     name = "integration",
-    version = "0.2.0",
     deps = DEPS + TEST_DEPS,
     binaries = True,
 )

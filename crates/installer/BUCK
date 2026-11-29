@@ -1,17 +1,6 @@
-load("//build:rust.bzl", "amux_rust_library", "amux_rust_test")
+load("//build:rust.bzl", "amux_rust_library", "amux_rust_test", "cargo_deps")
 
-DEPS = [
-    "//crates/agent-dir:agent-dir",
-    "//crates/os:os",
-    "//crates/release:release",
-    "//crates/settings:settings",
-    "//third-party/rust:reqwest",
-    "//third-party/rust:semver",
-    "//third-party/rust:serde_json",
-    "//third-party/rust:sha2",
-    "//third-party/rust:thiserror",
-    "//third-party/rust:tokio",
-]
+DEPS = cargo_deps()
 
 TEST_DEPS = [
     "//crates/provider-fakes:provider-fakes",
@@ -19,7 +8,6 @@ TEST_DEPS = [
 ]
 
 amux_rust_library(
-    version = "0.1.0",
     deps = DEPS,
     test_deps = TEST_DEPS,
     binaries = True,
@@ -27,7 +15,6 @@ amux_rust_library(
 
 amux_rust_test(
     name = "install",
-    version = "0.1.0",
     deps = DEPS + TEST_DEPS,
     binaries = True,
 )

@@ -1,83 +1,23 @@
-//! The many-daemons harness.
+//! Driving a served net from outside.
 //!
-//! A [`Topology`] declares hosts, the links between them and the agents
-//! each runs; [`Net`] starts it as production daemons inside this process,
-//! each on its own temporary installation with its own identity, trust
-//! store, profile store and front door, running real `amux agent`
-//! processes on the scripted fake providers. Policy timers on every daemon
-//! run on one [`DrivenClock`] the specification advances; transports stay
-//! on real time.
+//! The harness (the `net-harness` crate) starts a topology of production
+//! daemons and serves it through its door. This crate is what stands on the
+//! other side of that door:
 //!
-//! The harness owns resources, verbs and observations, never scenarios:
+//! - **The control commands** ([`ctl`]): `testnet ctl`, which starts a
+//!   served net in a folder and drives it from a shell one command at a
+//!   time, with the terminal client in tmux and a phone beside it, for a
+//!   person or an agent exploring by hand.
+//! - **The journeys** ([`journey`]): the shared stories run on the real
+//!   clients, the terminal's in tmux and the phones' in their simulators,
+//!   against served topologies, each screen held to its golden.
 //!
-//! - **Verbs** change the world and return an [`Ack`] once the change is
-//!   installed: sever and restore a link, kill, stop and restart a daemon,
-//!   checkpoint a host and rewind it to that checkpoint under a new boot
-//!   id, spawn and resume agents, advance policy time.
-//! - **Observations** wait for consequences and return what they saw:
-//!   [`Observer`] and [`InventoryObserver`] record Subscribe and
-//!   SubscribeInventory streams exactly as a client receives them, and
-//!   [`ObserverOf::observe_until`] fails on a stuck predicate, at its
-//!   deadline or as soon as the stream ends, never passing by timing out.
-//!   [`Net::assert_block_invariant`] checks a replica's rows against the
-//!   origin's.
-//! - **The door** ([`door::serve`]) serves a topology to a real client in
-//!   another process with the same verbs, and publishes readiness only once
-//!   the net is ready.
-//!
-//! Scenarios live in the tests that use these pieces.
-//!
-//! A topology also runs simulated: [`SimNet`] holds every host's daemon
-//! core and every agent's core as values in one process, over in-memory
-//! links, fake jobs and a virtual clock, and a seed picks the order of
-//! every delivery between them, so one seed is one schedule (see
-//! [`sim`]). The verbs, fences and observations both nets offer are the
-//! [`World`] trait, and a story written against it runs on either.
+//! They are a crate of their own, above the harness, because they link the
+//! terminal client and its renderer: a test that only needs a net to talk
+//! to takes the harness and is not rebuilt when a journey changes.
 
-mod binaries;
-mod bonjour;
-mod clock;
 pub mod ctl;
-pub mod door;
-mod feed;
-mod gate;
-mod invariant;
 // out of scope on Windows: the journeys, which drive the TUI in tmux and
 // the phones' simulators beside a Mac or Linux host.
 #[cfg(unix)]
 pub mod journey;
-mod lan;
-pub mod link_log;
-pub mod modes;
-mod net;
-pub mod observe;
-mod probes;
-mod process;
-mod providers;
-mod relay;
-mod router;
-pub mod sim;
-mod ssh;
-mod topology;
-mod world;
-
-pub use binaries::{Binaries, PREBUILT_ENV};
-pub use clock::DrivenClock;
-pub use gate::{Faults, UdpGate};
-pub use invariant::BlockViolation;
-pub use net::{
-    Ack, ClockMode, EdgeHook, HostInfo, JournalCut, LaunchHook, Net, NetAgent, NetError,
-    NetOptions, REAL_PATIENCE, SUPERVISED_VERSION, local_channel, prompt, withdraw,
-};
-pub use observe::{
-    InventoryObserver, Observer, ObserverOf, PATIENCE, Stuck, holds_for, until, until_within,
-};
-pub use providers::FAKE_ACP_AGENT;
-pub use relay::{CREDENTIAL_TTL, RELAY_HOST, Received, Relay, Ticket};
-pub use router::{Router, RouterKind};
-pub use sim::{SimNet, SimOptions};
-pub use topology::{
-    AccountDecl, AgentDecl, ConfiguredAgent, FakeKind, HostDecl, LinkDecl, Provider, RelayDecl,
-    TierDecl, Topology, TopologyError,
-};
-pub use world::World;

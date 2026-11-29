@@ -29,7 +29,7 @@ patience = { workspace = true }
 provider-fakes = { workspace = true }
 settings = { workspace = true }
 tempfile = { workspace = true }
-testnet = { workspace = true }
+net-harness = { workspace = true }
 tracing = { workspace = true }
 ui-view = { workspace = true }
 

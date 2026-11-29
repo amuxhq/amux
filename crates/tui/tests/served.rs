@@ -8,11 +8,11 @@
 
 use std::time::Duration;
 
+use net_harness::{AgentDecl, FakeKind, Net, PATIENCE, Topology};
 use provider_fakes::script::Step;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
-use testnet::{AgentDecl, FakeKind, Net, PATIENCE, Topology};
 use tui::{ColorMode, Theme};
 
 fn theme() -> Theme {
@@ -476,7 +476,7 @@ async fn words_typed_into_a_chat_that_closes_under_the_person_end_no_other_agent
             .is_none_or(|agent| agent.lifecycle() != wire::Lifecycle::Live)
     };
     // A window: a key that home swallows leaves no mark to wait on.
-    testnet::holds_for(
+    net_harness::holds_for(
         "the words typed as the chat closed to leave healthy running",
         Duration::from_millis(300),
         || std::future::ready(!ended(&app)),
@@ -979,7 +979,7 @@ async fn a_new_agent_on_another_host_and_its_first_message_are_addressed_to_that
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_typed_to_a_suspended_agent_wakes_it_and_never_reads_stopped() {
     use crossterm::event::KeyCode;
-    let options = testnet::NetOptions {
+    let options = net_harness::NetOptions {
         launch: Some(std::sync::Arc::new(
             |_host: &str, launch: &mut node::Launch| {
                 launch.experiments =
@@ -989,7 +989,7 @@ async fn a_message_typed_to_a_suspended_agent_wakes_it_and_never_reads_stopped()
                 };
             },
         )),
-        ..testnet::NetOptions::default()
+        ..net_harness::NetOptions::default()
     };
     let net = Net::start_with(
         Topology::new().host("desk").agent(
@@ -1122,15 +1122,15 @@ async fn review_from_the_laptop_with(reviews: bool) -> (Net, tui::App, std::path
     use std::sync::Arc;
 
     let topology = Topology::new()
-        .host_decl(testnet::HostDecl {
+        .host_decl(net_harness::HostDecl {
             name: "desk".to_owned(),
             repositories: vec!["site".to_owned()],
             files: [("site/src/store.rs".to_owned(), STORE.to_owned())].into(),
-            ..testnet::HostDecl::default()
+            ..net_harness::HostDecl::default()
         })
         .host("laptop")
         .link("desk", "laptop")
-        .agent(testnet::AgentDecl {
+        .agent(net_harness::AgentDecl {
             repository: Some("site".to_owned()),
             ..AgentDecl::new("worker", "desk")
                 .kind(FakeKind::ClaudeSdk)
@@ -1142,14 +1142,14 @@ async fn review_from_the_laptop_with(reviews: bool) -> (Net, tui::App, std::path
                 ])
                 .prompt("go")
         });
-    let options = testnet::NetOptions {
+    let options = net_harness::NetOptions {
         launch: Some(Arc::new(move |host: &str, launch: &mut node::Launch| {
             if host == "desk" && reviews {
                 launch.experiments =
                     settings::experiments::Enabled::of(&[&settings::experiments::REVIEWS]);
             }
         })),
-        ..testnet::NetOptions::default()
+        ..net_harness::NetOptions::default()
     };
     let net = Net::start_with(topology, options).await.unwrap();
     net.settle("worker").await.unwrap();
@@ -1534,7 +1534,7 @@ async fn the_open_review_follows_the_agents_row() {
         .await
         .unwrap()
         .agent(worker)
-        .send_input(testnet::prompt(worker.kind, b"again-1", "again"))
+        .send_input(net_harness::prompt(worker.kind, b"again-1", "again"))
         .await
         .unwrap();
     let screen = until(&mut app, "the page marked stale", |_, screen| {

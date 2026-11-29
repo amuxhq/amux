@@ -294,7 +294,7 @@ same app:
 
 ```
 scripts/buck2 build //apps/apple:Amux \
-  --target-platforms //build/platforms:ios-app-shipping-release \
+  --target-platforms //build/platforms:ios-shipping-release \
   -c apple.marketing_version=<version> -c apple.build_number=<build> \
   --show-full-simple-output
 ```

@@ -2,7 +2,7 @@
 library with (reindeer.toml, `rust_library`).
 
 It is the prelude's `cargo.rust_library` with two differences. A crate is
-configured once per target and mode, whatever product and purpose reach it
+configured once per target and mode, whatever purpose reaches it
 (the transition below). And a dependent's compile does not carry this
 crate's sources. The prelude adds the sources of
 every transitive Rust dependency to each rustc and clippy action as hidden
@@ -30,42 +30,40 @@ load("//build/platforms:defs.bzl", "EXEC_LIKE_TARGET", "MODES", "TARGETS")
 load("@prelude//rust:link_info.bzl", "RustProcMacroPlugin")
 load("@prelude//rust:sources.bzl", "RustSources")
 
-# Product and purpose (build/constraints) decide the features of the
-# workspace's own crates only: reindeer resolves a third-party crate's
-# features once for the whole workspace, and nothing in third-party/rust
-# selects on either. Left alone, a crate would still be configured once per
-# product and purpose that reaches it (and once more as a build tool, on an
-# execution platform), and each configuration has its own output paths, so
-# the same compile ran and was cached up to five times over. So a
-# third-party crate is always configured as the desktop product as it
-# ships, keeping the target, SDK and mode: `macos-app-testing-dev` and the
-# `exec-macos` execution platform both become `macos-cli-shipping-dev`.
+# The purpose (build/constraints) decides the features of the workspace's
+# own crates only: reindeer resolves a third-party crate's features once for
+# the whole workspace, and nothing in third-party/rust selects on it. Left
+# alone, a crate would still be configured once per purpose that reaches it
+# (and once more as a build tool, on an execution platform), and each
+# configuration has its own output paths, so the same compile ran and was
+# cached several times over. So a third-party crate is always configured as
+# it ships, keeping the target, SDK and mode: `macos-testing-dev` and the
+# `exec-macos` execution platform both become `macos-shipping-dev`.
 #
 # The new configuration takes the name of the target platform it equals,
 # so it is that platform's configuration, not one that only looks like it.
 _PLATFORMS = "root//build/platforms:"
 
 _THIRD_PARTY_PLATFORM = {
-    _PLATFORMS + "{}-{}-{}-{}".format(target, product, purpose, mode): _PLATFORMS + "{}-cli-shipping-{}".format(target, mode)
+    _PLATFORMS + "{}-{}-{}".format(target, purpose, mode): _PLATFORMS + "{}-shipping-{}".format(target, mode)
     for target in TARGETS
-    for product in ["cli", "app"]
     for purpose in ["shipping", "testing"]
     for mode in MODES
 }
 
 # The execution platforms (build/platforms/BUCK) carry the tools'
-# constraints: cli, testing, dev.
+# constraints: testing, dev.
 _THIRD_PARTY_PLATFORM.update({
-    _PLATFORMS + "exec-macos": _PLATFORMS + "macos-cli-shipping-dev",
-    _PLATFORMS + "exec-linux": _PLATFORMS + "linux-cli-shipping-dev",
-    _PLATFORMS + "exec-windows": _PLATFORMS + "windows-cli-shipping-dev",
-    _PLATFORMS + "exec-windows-arm64": _PLATFORMS + "windows-arm64-cli-shipping-dev",
+    _PLATFORMS + "exec-macos": _PLATFORMS + "macos-shipping-dev",
+    _PLATFORMS + "exec-linux": _PLATFORMS + "linux-shipping-dev",
+    _PLATFORMS + "exec-windows": _PLATFORMS + "windows-shipping-dev",
+    _PLATFORMS + "exec-windows-arm64": _PLATFORMS + "windows-arm64-shipping-dev",
 })
 
 def _third_party_platform_impl(platform: PlatformInfo, refs: struct) -> PlatformInfo:
     constraints = dict(platform.configuration.constraints)
-    for value in [refs.cli[ConstraintValueInfo], refs.shipping[ConstraintValueInfo]]:
-        constraints[value.setting.label] = value
+    value = refs.shipping[ConstraintValueInfo]
+    constraints[value.setting.label] = value
 
     # The prelude marks the configuration of a crate's build script with
     # the platform the script is building for, which the script's own
@@ -80,14 +78,13 @@ def _third_party_platform_impl(platform: PlatformInfo, refs: struct) -> Platform
         # A platform not named above (one made by another transition) gets
         # a name of its own; once transitioned it is left as it is, so the
         # name doesn't grow along a chain of crates.
-        label = _THIRD_PARTY_PLATFORM.get(platform.label, platform.label + "-cli-shipping"),
+        label = _THIRD_PARTY_PLATFORM.get(platform.label, platform.label + "-shipping"),
         configuration = ConfigurationInfo(constraints = constraints, values = platform.configuration.values),
     )
 
 _third_party_platform = transition(
     impl = _third_party_platform_impl,
     refs = {
-        "cli": "root//build/constraints:cli",
         "shipping": "root//build/constraints:shipping",
         "buildscript_for_platform": "prelude//rust/buildscript:buildscript_for_platform",
     },

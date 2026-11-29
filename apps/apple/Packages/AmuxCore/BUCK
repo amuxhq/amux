@@ -23,7 +23,7 @@ header_module(
         "DEFAULT": True,
         "root//build/constraints:release": False,
     }),
-    default_target_platform = "root//build/platforms:ios-sim-app-shipping-phone-dev",
+    default_target_platform = "root//build/platforms:ios-sim-shipping-phone-dev",
     visibility = ["PUBLIC"],
 )
 
@@ -34,7 +34,7 @@ c_module(
     module_name = "LaunchClock",
     srcs = ["Sources/LaunchClock/LaunchClock.c"],
     headers = ["Sources/LaunchClock/include/LaunchClock.h"],
-    default_target_platform = "root//build/platforms:ios-sim-app-shipping-phone-dev",
+    default_target_platform = "root//build/platforms:ios-sim-shipping-phone-dev",
 )
 
 # The values the Rust bridge hands over, generated from their Rust
@@ -43,7 +43,7 @@ genrule(
     name = "Values.swift",
     out = "Values.swift",
     cmd = "$(exe //crates/ios-tools:ios-tools-bin) swift-types --values $OUT",
-    default_target_platform = "root//build/platforms:ios-sim-app-shipping-phone-dev",
+    default_target_platform = "root//build/platforms:ios-sim-shipping-phone-dev",
     exec_compatible_with = MACOS_EXEC,
 )
 
@@ -93,7 +93,7 @@ package_tests(
     srcs = glob(["Tests/AmuxCoreTests/**/*.swift"]),
     deps = [":AmuxCore", ":AmuxWords", ":AmuxFixtures"],
     # The record a Mac advertises, which the phone's parser is held to.
-    test_srcs = ["//crates/node:tests/fixtures/discovery/advertisement.json"],
+    test_srcs = ["//crates/link-layer:tests/fixtures/discovery/advertisement.json"],
 )
 
 # The Swift sources at their paths in the checkout, for the repository

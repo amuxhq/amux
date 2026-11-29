@@ -92,7 +92,7 @@ working between qualifying runs. It checks that every metric is measured, not th
 release builds on an enrolled machine.
 
 ```sh
-just suite flood-workload-smoke
+scripts/buck2 run //crates/qualification:integration -- ^flood::
 cargo nextest run -p qualification --features perf flood
 ```
 

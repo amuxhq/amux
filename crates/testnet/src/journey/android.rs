@@ -23,6 +23,8 @@ use std::sync::{LazyLock, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use net_harness::Binaries;
+use net_harness::door::{Control, Readiness};
 use regex::Regex;
 use serde_json::{Value, json};
 
@@ -30,8 +32,6 @@ use super::driver::{Client, Driver, Tab};
 use super::phone::{AppError, Launch, ask, normalize, run_within};
 use super::phone_stories::{Tell, shared};
 use super::{Record, door, line_diff, root};
-use crate::Binaries;
-use crate::door::{Control, Readiness};
 
 const PACKAGE_ID: &str = "sh.amux.android";
 const ACTIVITY: &str = "sh.amux.android/.MainActivity";
@@ -40,7 +40,7 @@ const DEVICE_DOOR_PORT: u16 = 19876;
 const EMULATOR_HOST_IP: &str = "10.0.2.2";
 const SCRATCH_DIR: &str = "/tmp/amux-android-journey";
 const SCRATCH_LOCK: &str = "/tmp/amux-android-journey.lock";
-const RUST_LOG: &str = "info,node::link=debug,node::services::reachability=debug,node::routing=debug,node::sources=debug,node::dispatcher=debug,node::edge::peer=debug";
+const RUST_LOG: &str = "info,link_layer::link=debug,node::services::reachability=debug,link_layer::routing=debug,node::sources=debug,link_layer::dispatcher=debug,node::edge::peer=debug";
 
 /// A surface whose name ends here holds text that moves with the run (an age,
 /// a scratch path); its words and moving frame are left out of geometry checks.
@@ -435,7 +435,7 @@ impl AndroidJourney {
             .env("TEMP", scratch)
             .env("AMUX_TEST_DISCOVERY_MODE", "disabled")
             .env("RUST_LOG", rust_log())
-            .env(crate::PREBUILT_ENV, binaries.dir())
+            .env(net_harness::PREBUILT_ENV, binaries.dir())
             .stdout(Stdio::piped())
             .stderr(File::create(output.join("testnet.log")).map_err(|error| error.to_string())?);
 

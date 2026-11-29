@@ -66,8 +66,8 @@ def host_target() -> str:
         return "windows"
     fail("no target platform for this host")
 
-def host_platform(product = "cli", purpose = "shipping", mode = "dev") -> str:
-    return "root//build/platforms:{}-{}-{}-{}".format(host_target(), product, purpose, mode)
+def host_platform(purpose = "shipping", mode = "dev") -> str:
+    return "root//build/platforms:{}-{}-{}".format(host_target(), purpose, mode)
 
 def _merged_configuration(deps) -> ConfigurationInfo:
     constraints = {}

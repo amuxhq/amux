@@ -20,9 +20,14 @@ use wire::{
     OfferedModel, OfferedPermission, PatchHunk, Question, QuestionAsk, QuestionOption, Replacement,
     ScopeDestination, ShellInput, TaskList, TaskListEntry, TaskListStatus, ToolClass, ToolDecision,
     ToolServer, ToolServerStatus, ToolState, UsageState, attachment, claude_item,
-    claude_tool_input, codex_grant, tool_decision,
+    claude_tool_input,
 };
 
+use crate::ask_item::AnswerNote;
+use crate::describe::{
+    clip, compact_json, describe_cause, describe_class, describe_compaction, describe_grant,
+    describe_tasks, or_dash,
+};
 use crate::{
     Emit, ItemDraft, ItemView, Shared, SnapshotView, agent_message_body, agent_message_key,
     serde_pb,
@@ -177,13 +182,6 @@ pub(crate) struct AnsweredResult {
     pub annotations: BTreeMap<String, AnswerNote>,
 }
 
-/// The note on one answered question.
-#[derive(Deserialize)]
-pub(crate) struct AnswerNote {
-    #[serde(default)]
-    pub notes: String,
-}
-
 /// The decision Claude's plan asks offer: start as before planning, start
 /// switching to `switch` (none when empty), or keep planning.
 pub(crate) fn plan_ask(switch: &str) -> wire::PlanAsk {
@@ -217,14 +215,6 @@ pub(crate) fn timestamp_ms(stamp: &str) -> Option<i64> {
         .parse::<jiff::Timestamp>()
         .ok()
         .map(jiff::Timestamp::as_millisecond)
-}
-
-pub(crate) fn compact_json(value: &Value) -> String {
-    if value.is_null() {
-        String::new()
-    } else {
-        value.to_string()
-    }
 }
 
 /// A message's content as text: the plain text, or its text blocks joined.
@@ -327,34 +317,6 @@ pub(crate) struct Task {
     pub subject: String,
     pub status: i32,
     pub active_form: String,
-}
-
-/// A golden's words for an exit boundary's cause: its value's name and its
-/// own words, or nothing for a boundary that is not an exit.
-pub(crate) fn describe_cause(boundary: &wire::Boundary) -> String {
-    let Some(exit) = &boundary.exit else {
-        return String::new();
-    };
-    let name = wire::ExitCause::try_from(exit.cause).map_or_else(
-        |_| exit.cause.to_string(),
-        |cause| {
-            cause
-                .as_str_name()
-                .trim_start_matches("EXIT_CAUSE_")
-                .to_owned()
-        },
-    );
-    match &exit.detail {
-        Some(detail) => format!(
-            " cause={name} detail={}",
-            serde_json::Value::String(detail.clone())
-        ),
-        None => format!(" cause={name}"),
-    }
-}
-
-pub(crate) fn or_dash(text: &str) -> &str {
-    if text.is_empty() { "-" } else { text }
 }
 
 pub(crate) fn describe_tool(tool: &ClaudeToolCall) -> String {
@@ -464,14 +426,6 @@ fn describe_input(input: &ClaudeToolInput) -> String {
         None => "none",
     };
     format!("{arm}:{}", clip(&input.subject, 60))
-}
-
-pub(crate) fn clip(text: &str, chars: usize) -> String {
-    let clipped = match text.char_indices().nth(chars) {
-        Some((at, _)) => format!("{}…", &text[..at]),
-        None => text.to_owned(),
-    };
-    Value::String(clipped).to_string()
 }
 
 /// What Bash's input says about where it runs.
@@ -784,42 +738,6 @@ fn questions_asked(questions: Vec<QuestionItem>) -> QuestionAsk {
     QuestionAsk {
         questions,
         provider_dialog: false,
-    }
-}
-
-/// What a decision granted, as goldens print it.
-pub(crate) fn describe_grant(granted: Option<&tool_decision::Granted>) -> String {
-    let words = |words: &[String]| format!("{words:?}");
-    match granted {
-        None => String::new(),
-        Some(tool_decision::Granted::Claude(grant)) => {
-            let mut text = format!(
-                " grant=claude(destination={}",
-                or_dash(&grant.destination_word)
-            );
-            if !grant.rules.is_empty() {
-                text.push_str(&format!(" rules={}", words(&grant.rules)));
-            }
-            if !grant.directories.is_empty() {
-                text.push_str(&format!(" directories={}", words(&grant.directories)));
-            }
-            if let Some(mode) = &grant.mode {
-                text.push_str(&format!(" mode={mode}"));
-            }
-            text.push(')');
-            text
-        }
-        Some(tool_decision::Granted::Codex(grant)) => match &grant.of {
-            Some(codex_grant::Of::Session(_)) => " grant=session".into(),
-            Some(codex_grant::Of::Always(_)) => " grant=always".into(),
-            Some(codex_grant::Of::CommandPrefix(prefix)) => {
-                format!(" grant=prefix{}", words(&prefix.words))
-            }
-            Some(codex_grant::Of::NetworkHosts(hosts)) => {
-                format!(" grant=hosts{}", words(&hosts.hosts))
-            }
-            None => " grant=?".into(),
-        },
     }
 }
 
@@ -1245,20 +1163,6 @@ pub(crate) fn tool_class(server: &str, name: &str) -> ToolClass {
     }
 }
 
-/// A class as goldens show it: nothing for a consequential call, the verb
-/// for one that only looks.
-pub(crate) fn describe_class(class: i32) -> &'static str {
-    match ToolClass::try_from(class) {
-        Ok(ToolClass::Read) => " read",
-        Ok(ToolClass::Search) => " search",
-        Ok(ToolClass::List) => " list",
-        Ok(ToolClass::Fetch) => " fetch",
-        Ok(ToolClass::WebSearch) => " web-search",
-        Ok(ToolClass::Look) => " look",
-        Ok(ToolClass::Unspecified | ToolClass::Consequential) | Err(_) => "",
-    }
-}
-
 /// Open asks as goldens show them.
 pub(crate) fn describe_asks(asks: &[ClaudeAsk]) -> String {
     asks.iter()
@@ -1354,59 +1258,6 @@ pub(crate) fn describe_asks(asks: &[ClaudeAsk]) -> String {
         })
         .collect::<Vec<_>>()
         .join("; ")
-}
-
-/// A task list as goldens show it.
-pub(crate) fn describe_tasks(tasks: &TaskList) -> String {
-    if !tasks.known {
-        return "?".into();
-    }
-    format!(
-        "[{}]",
-        tasks
-            .entries
-            .iter()
-            .map(|entry| format!(
-                "{}:{}:{}",
-                entry.id,
-                TaskListStatus::try_from(entry.status).map_or("?", |status| status.as_str_name()),
-                Value::String(entry.subject.clone())
-            ))
-            .collect::<Vec<_>>()
-            .join(",")
-    )
-}
-
-/// Offered models as `value{effort/effort*}`, the default effort starred.
-pub(crate) fn describe_models(models: &[OfferedModel]) -> String {
-    models
-        .iter()
-        .map(|model| {
-            let efforts = model
-                .efforts
-                .iter()
-                .map(|effort| {
-                    if model.default_effort.as_ref() == Some(effort) {
-                        format!("{effort}*")
-                    } else {
-                        effort.clone()
-                    }
-                })
-                .collect::<Vec<_>>();
-            if efforts.is_empty() {
-                model.value.clone()
-            } else {
-                format!("{}{{{}}}", model.value, efforts.join("/"))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
-/// Offered commands by count: the lists are long, and the clients' goldens
-/// show them in full.
-pub(crate) fn describe_commands(commands: &[OfferedCommand]) -> String {
-    commands.len().to_string()
 }
 
 /// Claude's never-ask permission, reachable only when Claude was launched
@@ -1568,13 +1419,6 @@ pub(crate) fn tidy_model(id: &str) -> String {
         parts.remove(0);
     }
     crate::shared::tidy_model_parts(id, Vec::new(), &parts)
-}
-
-/// A model's display name in a golden: quoted, or `?` while unknown.
-pub(crate) fn describe_model_name(name: Option<&str>) -> String {
-    name.map_or("?".to_owned(), |name| {
-        serde_json::Value::String(name.to_owned()).to_string()
-    })
 }
 
 /// Tool-server health with amux's own server listed as off: where an
@@ -1939,22 +1783,6 @@ pub(crate) fn describe_item(body: &[u8]) -> ItemView {
         complete,
         text,
     }
-}
-
-/// A compaction as the emission goldens print it: the tokens either side,
-/// and who started it.
-pub(crate) fn describe_compaction(compaction: &wire::Compaction) -> String {
-    format!(
-        "{}→{}{}{}",
-        compaction
-            .tokens_before
-            .map_or("?".to_owned(), |tokens| tokens.to_string()),
-        compaction
-            .tokens_after
-            .map_or("?".to_owned(), |tokens| tokens.to_string()),
-        if compaction.automatic { " auto" } else { "" },
-        if compaction.idle { " idle" } else { "" },
-    )
 }
 
 /// A Claude snapshot as the emission goldens print it.

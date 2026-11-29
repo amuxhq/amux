@@ -27,10 +27,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
+use net_harness::door::Control;
 use serde::Deserialize;
 use serde_json::Value;
-
-use crate::door::Control;
 
 /// Run the shared journey stories on the real clients.
 #[derive(Parser, Debug)]

@@ -9,11 +9,11 @@ use std::sync::Weak;
 
 use daemon_core::payload::{Answer, PeerFailure, PeerRequest};
 use daemon_core::{CallId, HostId, Input};
+use link_layer::link::EarlyAnswer;
+use link_layer::routing::host_from_core;
 use wire::{FollowAgentsRequest, FollowSessionRequest};
 
 use super::feed;
-use crate::link::EarlyAnswer;
-use crate::routing::host_from_core;
 use crate::runtime::ProfileRuntime;
 
 /// Opens the stream `request` asks `host` for and reads it to its end,

@@ -9,12 +9,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use daemon_core::payload::PeerRequest;
+use link_layer::link::link_log::{EarlyData, LinkEvent, LinkTransition};
+use link_layer::link::{EarlyReply, QuicCarrier, ResumedLink};
 use tokio::sync::OwnedMutexGuard;
 use tokio::time::Instant;
 
 use crate::HostId;
-use crate::link::link_log::{EarlyData, LinkEvent, LinkTransition};
-use crate::link::{EarlyReply, QuicCarrier, ResumedLink};
 
 /// How long an answer the core has not asked for is kept: past it, the
 /// core asked differently, or not at all, and the stream is let go.

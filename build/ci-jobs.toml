@@ -41,6 +41,7 @@ paths = [
     "third-party/**",
     "build/BUCK",
     "build/archive_tool.bzl",
+    "build/crates.bzl",
     "build/rust.bzl",
     "build/third_party.bzl",
     "build/constraints/**",

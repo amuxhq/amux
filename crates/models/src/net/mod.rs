@@ -28,7 +28,7 @@ pub use env::{
     ClientCall, Dbg, Failure, Journal, Lane, Net, Process, START_MS, journal_end, peer_message,
     wire_error,
 };
-pub use provider_fakes::script::Step;
+pub use provider_script::Step;
 use store::AgentKey;
 use wire::Lifecycle;
 
@@ -240,11 +240,11 @@ impl ComposedNet {
         let mut topology = Self::two_hosts();
         topology.agents[0].script.insert(
             0,
-            Step::Tool(provider_fakes::script::Tool {
+            Step::Tool(provider_script::Tool {
                 name: Some("Agent".to_owned()),
-                class: provider_fakes::script::ToolClass::Exploration,
+                class: provider_script::ToolClass::Exploration,
                 input: None,
-                outcome: provider_fakes::script::Outcome::default(),
+                outcome: provider_script::Outcome::default(),
                 wait_for: None,
             }),
         );

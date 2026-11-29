@@ -17,23 +17,23 @@ use std::time::Duration;
 use daemon_core::payload::PeerRequest;
 use daemon_core::{AttemptId, AttemptOutcome, DialPath, Input, Plan};
 use futures_util::future::BoxFuture;
+use link_layer::discovery::{Discovery, DiscoveryEvent, FoundHosts};
+use link_layer::identity::DeviceIdentity;
+use link_layer::link::channels::{Flight, ForwardedDial, ResumedDial, Resuming, says_revoked};
+use link_layer::link::framed::{FramedKind, StreamEndpoint};
+use link_layer::link::quic::DEVICE_SERVER_NAME;
+use link_layer::link::socket::Path;
+use link_layer::link::{ChannelError, ChannelPool, LinkCtx, LinkEndpoint, QuicCarrier};
+use link_layer::routing::{LinkId, LiveLocalHost, core_host};
+use link_layer::transport::spawn_ssh_relay;
+use link_layer::trust::SharedTrustStore;
 use tokio::sync::{OwnedMutexGuard, broadcast, watch};
 use tokio::task::JoinHandle;
 use tracing::Instrument;
 
 use crate::HostId;
 use crate::connection::ConnectionManager;
-use crate::discovery::{Discovery, DiscoveryEvent, FoundHosts};
 use crate::edge::first_flight::{FirstFlights, Landed};
-use crate::identity::DeviceIdentity;
-use crate::link::channels::{Flight, ResumedDial, Resuming, says_revoked};
-use crate::link::framed::{FramedKind, StreamEndpoint};
-use crate::link::quic::DEVICE_SERVER_NAME;
-use crate::link::socket::Path;
-use crate::link::{ChannelError, ChannelPool, LinkCtx, LinkEndpoint, QuicCarrier};
-use crate::routing::{LinkId, LiveLocalHost, core_host};
-use crate::transport::spawn_ssh_relay;
-use crate::trust::SharedTrustStore;
 
 /// How long a link's hello may take once its connection is up.
 const LINK_ESTABLISHMENT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -60,7 +60,7 @@ struct Inner {
     local_host: LiveLocalHost,
     channels: Arc<ChannelPool>,
     connections: Arc<ConnectionManager>,
-    incoming_streams_tx: tokio::sync::mpsc::Sender<crate::link::InboundStream>,
+    incoming_streams_tx: tokio::sync::mpsc::Sender<link_layer::link::InboundStream>,
     endpoint: LinkEndpoint,
     discovery: Arc<dyn Discovery>,
     found_hosts: Arc<FoundHosts>,
@@ -109,7 +109,7 @@ pub(crate) struct ConnectorParts {
     pub(crate) local_host: LiveLocalHost,
     pub(crate) channels: Arc<ChannelPool>,
     pub(crate) connections: Arc<ConnectionManager>,
-    pub(crate) incoming_streams_tx: tokio::sync::mpsc::Sender<crate::link::InboundStream>,
+    pub(crate) incoming_streams_tx: tokio::sync::mpsc::Sender<link_layer::link::InboundStream>,
     pub(crate) endpoint: LinkEndpoint,
     pub(crate) discovery: Arc<dyn Discovery>,
     pub(crate) found_hosts: Arc<FoundHosts>,
@@ -197,7 +197,7 @@ impl ReachabilityLinkConnector {
     /// Replaces what discovery found with the whole set an outside browser
     /// resolved (the phone's system, the only browser it has), and tells
     /// the core.
-    pub(crate) fn hand_over_found(&self, found: Vec<crate::discovery::Advertisement>) {
+    pub(crate) fn hand_over_found(&self, found: Vec<link_layer::discovery::Advertisement>) {
         self.inner.found_hosts.hand_over(found);
         self.inner
             .connections
@@ -435,7 +435,7 @@ enum DialFailure {
 impl std::fmt::Display for DialFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            DialFailure::Revoked => f.write_str(crate::link::TRUST_REVOKED),
+            DialFailure::Revoked => f.write_str(link_layer::link::TRUST_REVOKED),
             DialFailure::TurnedAway { error, .. } | DialFailure::Failed(error) => {
                 f.write_str(error)
             }
@@ -455,8 +455,8 @@ impl From<ChannelError> for DialFailure {
 
 /// The early call a request the core makes of a host is, where it may be
 /// one.
-fn early_call(request: &PeerRequest) -> Option<crate::link::EarlyCall> {
-    use crate::link::EarlyCall;
+fn early_call(request: &PeerRequest) -> Option<link_layer::link::EarlyCall> {
+    use link_layer::link::EarlyCall;
     match request {
         PeerRequest::FollowAgents => Some(EarlyCall::FollowAgents),
         PeerRequest::FollowSession(request) => Some(EarlyCall::FollowSession {
@@ -480,7 +480,7 @@ async fn fly(
     let Some(me) = inner.upgrade() else {
         return Err(DialFailure::Failed("the edge is stopping".to_owned()));
     };
-    let (requests, calls): (Vec<PeerRequest>, Vec<crate::link::EarlyCall>) = early
+    let (requests, calls): (Vec<PeerRequest>, Vec<link_layer::link::EarlyCall>) = early
         .into_iter()
         .filter_map(|request| Some((early_call(&request)?, request)))
         .map(|(call, request)| (request, call))
@@ -570,7 +570,7 @@ async fn ssh_carrier(
         // A session that ended before the handshake did, and what ssh or
         // the far end said about it, such as amux not being installed.
         Err(error) => Err(DialFailure::Failed(
-            crate::transport::with_said(error.to_string(), stderr).await,
+            link_layer::transport::with_said(error.to_string(), stderr).await,
         )),
     }
 }
@@ -581,7 +581,7 @@ async fn establish(me: &Inner, peer: HostId, carrier: Arc<QuicCarrier>) -> Resul
     let connector_ctx = LinkCtx::new_live(me.local_host.clone(), me.channels.link_registry())
         .with_expected_peer(peer)
         .with_incoming_streams(me.incoming_streams_tx.clone());
-    let (connector_task, established) = crate::link::run::spawn_connector(
+    let (connector_task, established) = link_layer::link::run::spawn_connector(
         connector_ctx.with_shutdown(me.shutdown.subscribe()),
         carrier,
     );
@@ -661,7 +661,7 @@ impl ForwardedDialer {
         let connector_ctx = LinkCtx::new_live(inner.local_host.clone(), registry.clone())
             .with_expected_peer(peer)
             .with_incoming_streams(inner.incoming_streams_tx.clone());
-        let (connector_task, established) = crate::link::run::spawn_connector(
+        let (connector_task, established) = link_layer::link::run::spawn_connector(
             connector_ctx.with_shutdown(inner.shutdown.subscribe()),
             carrier.clone(),
         );
@@ -716,9 +716,9 @@ impl ForwardedDialer {
         if registry.native_carrier_to_peer(peer).await.is_some() {
             return Ok(());
         }
-        let core = registry
+        let core = inner
+            .connections
             .core()
-            .cloned()
             .ok_or(ChannelError::LinkUnavailable { host_id: peer })?;
         let crate::driver::Wanted {
             attempt,
@@ -795,7 +795,11 @@ impl ForwardedDialer {
             registry.as_ref(),
             peer,
             deadline,
-            crate::transport::pairing_quic_channel_through(&inner.endpoint, peer, through.core()),
+            link_layer::transport::pairing_quic_channel_through(
+                &inner.endpoint,
+                peer,
+                through.core(),
+            ),
         )
         .await?
         .map_err(|error| ChannelError::Handshake(error.to_string()))?;
@@ -808,7 +812,7 @@ impl ForwardedDialer {
 /// refusal the forwarder has not repeated yet fails with that refusal.
 async fn refused_or<T>(
     mut refusals: broadcast::Receiver<(HostId, wire::ForwardRefusal)>,
-    registry: &crate::routing::LinkRegistry,
+    registry: &link_layer::routing::LinkRegistry,
     peer: HostId,
     deadline: Duration,
     dial: impl std::future::Future<Output = T>,
@@ -835,6 +839,21 @@ async fn refused_or<T>(
     }
 }
 
+impl ForwardedDial for ForwardedDialer {
+    fn want(&self, peer: HostId) -> BoxFuture<'_, Result<(), ChannelError>> {
+        Box::pin(ForwardedDialer::want(self, peer))
+    }
+
+    fn pair(
+        &self,
+        peer: HostId,
+        through: LinkId,
+        deadline: Duration,
+    ) -> BoxFuture<'_, Result<tonic::transport::Channel, ChannelError>> {
+        Box::pin(ForwardedDialer::pair(self, peer, through, deadline))
+    }
+}
+
 impl ResumedDial for ForwardedDialer {
     fn dial_resumed(
         &self,
@@ -847,10 +866,10 @@ impl ResumedDial for ForwardedDialer {
 
 /// A dial's error, a refusal of this host's certificate read as the host
 /// saying it no longer trusts this one.
-fn dial_failed(error: &crate::link::quic::ConnectError) -> ChannelError {
+fn dial_failed(error: &link_layer::link::quic::ConnectError) -> ChannelError {
     match error {
         _ if error.refused_as_revoked() => ChannelError::Revoked,
-        crate::link::quic::ConnectError::TurnedAway { path, .. } => ChannelError::TurnedAway {
+        link_layer::link::quic::ConnectError::TurnedAway { path, .. } => ChannelError::TurnedAway {
             path: *path,
             error: error.to_string(),
         },
@@ -877,7 +896,7 @@ mod tests {
         let flight = Flight {
             paths: vec![
                 Path::Direct(lan),
-                Path::Forwarded(crate::link::socket::LinkId(1)),
+                Path::Forwarded(link_layer::link::socket::LinkId(1)),
             ],
             through_relay: true,
         };
@@ -886,7 +905,10 @@ mod tests {
         assert_eq!(answered_at(&planned, Path::Direct(lan)), Some(lan));
         assert_eq!(answered_at(&planned, Path::Direct(elsewhere)), None);
         assert_eq!(
-            answered_at(&planned, Path::Forwarded(crate::link::socket::LinkId(1))),
+            answered_at(
+                &planned,
+                Path::Forwarded(link_layer::link::socket::LinkId(1))
+            ),
             None
         );
     }

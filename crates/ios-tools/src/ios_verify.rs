@@ -22,9 +22,8 @@ const WORKSPACE: &[&str] = &["fmt-check", "lint", "test", "mobile-check"];
 
 /// Everything about the phone that building it can settle.
 ///
-/// These answer from code and from simulators: what the device and
-/// simulator graphs are allowed to contain, whether the app and every suite
-/// build, and what the unit suites say. The suites that drive the running
+/// These answer from code and from simulators: whether the app and every
+/// suite build, and what the unit suites say. The suites that drive the running
 /// app run separately.
 ///
 /// Buck2 builds the app and the suites once, in `ios test-build`, and `ios
@@ -33,7 +32,6 @@ const WORKSPACE: &[&str] = &["fmt-check", "lint", "test", "mobile-check"];
 const GATE: &[&str] = &[
     "ios lint",
     "ios script-tests",
-    "ios graph-check",
     "ios simulator golden",
     "ios test-build",
     "ios unit",
@@ -59,8 +57,9 @@ const NEEDED: &[&str] = &["ios simulator golden", "ios test-build"];
 ///
 /// Off the push path because of what it costs against what it can catch. It
 /// asks a question about the release build that no ordinary change can
-/// answer differently — the graphs the gate already checks are what decide
-/// whether a provider or a test crate can reach the phone. `just ios
+/// answer differently — the bridge's graph, which the shipping check reads
+/// on every change (`just shipping-check`), is what decides whether a
+/// provider or a test crate can reach the phone. `just ios
 /// release` audits the very bundle it signs, so a release cannot be cut
 /// without it.
 const SHIPPING: &[&str] = &["ios scope-audit"];

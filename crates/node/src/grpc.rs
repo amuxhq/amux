@@ -15,10 +15,9 @@ use std::task::{Context, Poll};
 
 use agent_dir::local_socket::{LocalListener, LocalStream};
 use futures_util::Stream;
-use prost::Message as _;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::task::JoinHandle;
-use tonic::{Code, Status};
+use tonic::Status;
 use uuid::Uuid;
 use wire::ErrorCode;
 use wire::profile_admin_service_server::ProfileAdminServiceServer;
@@ -30,27 +29,8 @@ pub(crate) fn settings_status(error: crate::host_settings::SettingsError) -> Sta
     status(error.to_wire())
 }
 
-/// A wire error as a gRPC status: the coarse code for generic clients, and
-/// the whole error, details included, in the status details for ours.
-pub fn status(error: wire::Error) -> Status {
-    // The error's code is gRPC's own; the whole error rides in the details,
-    // as gRPC's richer error model carries it.
-    let code = match Code::from_i32(error.code) {
-        // An error that names no failure is still one.
-        Code::Ok => Code::Internal,
-        code => code,
-    };
-    Status::with_details(code, error.message.clone(), error.encode_to_vec().into())
-}
-
-pub(crate) fn wire_error(code: ErrorCode, message: impl Into<String>) -> wire::Error {
-    wire::Error {
-        code: code as i32,
-        message: message.into(),
-        details: Vec::new(),
-    }
-}
-
+pub(crate) use link_layer::net_error::error as wire_error;
+pub use link_layer::net_error::status;
 pub use wire::SURFACE_HEADER;
 
 /// The profile runtime a service answers for, while it runs.

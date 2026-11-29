@@ -1,68 +1,11 @@
-load("//build:rust.bzl", "amux_files", "amux_rust_binary", "amux_rust_library", "amux_rust_test")
+load("//build:rust.bzl", "amux_rust_binary", "amux_rust_library", "amux_rust_test", "cargo_deps")
 load("//build:checks.bzl", "amux_check")
 
-DEPS = [
-    "//crates/source-tree:source-tree",
-    "//crates/agent-dir:agent-dir",
-    "//crates/client:client",
-    "//crates/daemon-core:daemon-core",
-    "//crates/interpret:interpret",
-    "//crates/journal:journal",
-    "//crates/models:models",
-    "//crates/node:node",
-    "//crates/os:os",
-    "//crates/patience:patience",
-    "//crates/provider-fakes:provider-fakes",
-    "//crates/release:release",
-    "//crates/settings:settings",
-    "//crates/shot:shot",
-    "//crates/store:store",
-    "//crates/tui:tui",
-    "//crates/wire:wire",
-    "//third-party/rust:anyhow",
-    "//third-party/rust:base64",
-    "//third-party/rust:bytes",
-    "//third-party/rust:clap",
-    "//third-party/rust:futures-util",
-    "//third-party/rust:http-body-util",
-    "//third-party/rust:hyper",
-    "//third-party/rust:hyper-util",
-    "//third-party/rust:jiff",
-    "//third-party/rust:prost",
-    "//third-party/rust:quinn",
-    "//third-party/rust:rcgen",
-    "//third-party/rust:regex",
-    "//third-party/rust:rustls",
-    "//third-party/rust:serde",
-    "//third-party/rust:serde_json",
-    "//third-party/rust:tempfile",
-    "//third-party/rust:thiserror",
-    "//third-party/rust:tokio",
-    "//third-party/rust:toml",
-    "//third-party/rust:tonic",
-    "//third-party/rust:tower",
-    "//third-party/rust:tracing",
-    "//third-party/rust:tracing-subscriber",
-    "//third-party/rust:unicode-width",
-    "//third-party/rust:uuid",
-    "//third-party/rust:zstd",
-]
-
-TEST_DEPS = [
-    "//crates/analytics:analytics",
-    "//crates/app-runtime:app-runtime",
-    "//crates/ui-runtime:ui-runtime",
-    "//crates/ui-state:ui-state",
-    "//crates/ui-view:ui-view",
-]
+DEPS = cargo_deps()
 
 amux_rust_library(
-    version = "0.1.0",
-    # The SSH stand-in beside the sources, which src/ssh.rs compiles in.
-    srcs = glob(["src/**"]) + ["stand-in/ssh"],
     tool = True,
     deps = DEPS,
-    test_deps = TEST_DEPS,
     include = {"//:qa/FINDING.md": "qa/FINDING.md"},
     test_resources = ["//crates/interpret:fixtures", "//:environments", "//:journeys", "//:performance"],
     binaries = True,
@@ -70,7 +13,6 @@ amux_rust_library(
 
 amux_rust_binary(
     name = "testnet",
-    version = "0.1.0",
     crate_root = "src/bin/testnet.rs",
     deps = DEPS,
     tool = True,
@@ -78,34 +20,13 @@ amux_rust_binary(
 
 amux_rust_test(
     name = "integration",
-    version = "0.1.0",
-    deps = DEPS + TEST_DEPS,
+    deps = DEPS,
     run_env = {
         "CARGO_BIN_EXE_testnet": "$(location :testnet-bin)",
     },
     include = {"//:qa/FINDING.md": "qa/FINDING.md"},
     resources = ["//crates/interpret:fixtures", "//:environments", "//:journeys"],
     binaries = True,
-    # Eight cases at a time (Windows keeps its two). This is the workspace's
-    # longest test target, some 180 link stories that each spend most of
-    # their time waiting on the net, and it builds last, above node and
-    # testnet: at four it ran alone for minutes at the end of every run
-    # after a change to a crate below it.
-    timeouts = {"threads": select({
-        "DEFAULT": 8,
-        "prelude//os:windows": 2,
-    })},
-    runs = {
-        # The stories that also run on the simulated net (`modes` in
-        # tests/catalog.toml), there: every core in one process, walked by
-        # a few seeds each. A failure prints the seed and the `just sim
-        # --seed` that reruns it.
-        "simulated": {
-            "env": {"TESTNET_MODE": "simulated"},
-            "filters": ["^family_stories::", "^harness_stories::", "^replication_stories::", "^sim_harness::", "^sim_seeds::"],
-            "labels": ["simulated"],
-        },
-    },
 )
 
 # Every terminal journey (`just journey terminal all`): the built binaries
@@ -139,12 +60,4 @@ amux_check(
     # as they did beside the models on the build host. They had the machine
     # to themselves when premerge ran them after the tests.
     remote_execution = "whole-worker",
-)
-
-# The integration binary's suites and this file's simulated run, which the
-# suite catalogue's tests hold to tests/catalog.toml (the root BUCK's
-# script tests).
-amux_files(
-    name = "suites",
-    srcs = glob(["tests/**/*.rs"]) + ["BUCK"],
 )

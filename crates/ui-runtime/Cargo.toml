@@ -23,7 +23,7 @@ installer = { workspace = true }
 provider-fakes = { workspace = true }
 replay-support = { workspace = true }
 serde_json = { workspace = true }
-testnet = { workspace = true }
+net-harness = { workspace = true }
 tonic = { workspace = true }
 tower = { workspace = true }
 

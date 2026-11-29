@@ -20,6 +20,7 @@ pub mod claude_pty;
 pub mod claude_sdk;
 mod claude_subagent;
 pub mod codex;
+mod describe;
 mod golden;
 mod notice;
 pub mod record;

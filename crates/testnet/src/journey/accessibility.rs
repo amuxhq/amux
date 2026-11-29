@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use net_harness::door::Control;
 use serde_json::{Value, json};
 
 use super::driver::{Driver, Tab};
@@ -22,7 +23,6 @@ use super::phone::{
     simctl,
 };
 use super::{holds, phase, root};
-use crate::door::Control;
 
 /// The desk and its agents: one that has answered, one that keeps a
 /// recovery turn, one asking a question, and a terminal Claude whose tool

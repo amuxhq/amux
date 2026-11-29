@@ -5,10 +5,10 @@
 use std::sync::Arc;
 
 use daemon_core::payload::{PeerRead, Response};
+use link_layer::routing::core_host;
 use wire::{InventoryEvent, SessionEvent};
 
 use super::{Answers, Ask, Delivered};
-use crate::routing::core_host;
 use crate::runtime::ProfileRuntime;
 use crate::serve::ServeError;
 

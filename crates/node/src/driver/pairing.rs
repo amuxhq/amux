@@ -15,55 +15,13 @@ use daemon_core::pairing::{Failure, Initiate, Opened, PairFailure, PairingEvent,
 use daemon_core::payload::{CallError, ClientRequest, PairMessage, Response, Status};
 use daemon_core::{Input, PairingId};
 use futures_util::{Stream, stream};
+use link_layer::pairing::PairWindow;
+use link_layer::trust::{Reachability, SharedTrustStore};
 use tokio::sync::{mpsc, oneshot};
 use wire::pairing_error::Reason;
 
 use super::calls::Delivered;
 use super::{Ask, Driver};
-use crate::trust::{Reachability, SharedTrustStore};
-
-/// The pairing window as the core last said: what the pre-trust handshake
-/// reads before a stream reaches the core, what the discovery advertisement
-/// follows, and what people watching the window are told.
-#[derive(Debug)]
-pub struct PairWindow {
-    status: tokio::sync::watch::Sender<WindowStatus>,
-}
-
-impl Default for PairWindow {
-    fn default() -> Self {
-        PairWindow {
-            status: tokio::sync::watch::Sender::new(WindowStatus::default()),
-        }
-    }
-}
-
-impl PairWindow {
-    pub(crate) fn is_active(&self) -> bool {
-        self.status.borrow().active
-    }
-
-    pub(crate) fn is_locked_out(&self) -> bool {
-        self.status.borrow().locked_out
-    }
-
-    /// The window now and on every change.
-    pub(crate) fn watch(&self) -> tokio::sync::watch::Receiver<WindowStatus> {
-        self.status.subscribe()
-    }
-
-    /// Takes the core's word on the window: whether it opened or closed.
-    pub(crate) fn publish(&self, status: WindowStatus) -> bool {
-        let mut moved = false;
-        self.status.send_if_modified(|current| {
-            moved = current.active != status.active;
-            let changed = *current != status;
-            *current = status;
-            changed
-        });
-        moved
-    }
-}
 
 /// The window as the wire says it.
 pub(crate) fn status_to_wire(status: &WindowStatus) -> wire::PairingStatus {
@@ -177,7 +135,7 @@ pub(crate) fn status(failure: &PairFailure) -> tonic::Status {
 
 /// A carrier's status, as the core reads a refusal.
 pub(crate) fn failure(status: &tonic::Status) -> PairFailure {
-    let reason = crate::net_error::from_status(status)
+    let reason = link_layer::net_error::from_status(status)
         .and_then(|error| error.detail::<wire::PairingError>())
         .map_or(Reason::Unspecified, |error| error.reason());
     PairFailure::because(

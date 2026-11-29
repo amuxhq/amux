@@ -483,7 +483,7 @@ The app versions on its own: `MAC_VERSION` in `apps/apple/version.bzl`,
 which is also its build number, and tags `mac-v<version>`. A release builds
 on the release Mac, since the signature is made with its Developer ID
 certificate: Buck2 builds the Release app
-(`//build/platforms:macos-app-shipping-release`) with the shipping bridge
+(`//build/platforms:macos-shipping-release`) with the shipping bridge
 built to trust the release keys the Release workflow names
 (`-c amux.release_public_keys`), signed ad hoc, and the release signs a copy
 with Developer ID by `codesign` under the hardened runtime. That one signed

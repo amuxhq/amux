@@ -40,6 +40,7 @@ use std::time::Instant;
 
 use futures_util::future::BoxFuture;
 use http_body::{Frame, SizeHint};
+use link_layer::link::link_log::{CarriedCall, CarriedOutcome};
 use tonic::Status;
 use tonic::body::Body;
 use tonic::codegen::http::{self, HeaderMap, HeaderValue};
@@ -49,7 +50,6 @@ use tower::{Service, ServiceExt as _};
 use crate::HostId;
 use crate::api::Caller;
 use crate::grpc::status;
-use crate::link::link_log::{CarriedCall, CarriedOutcome};
 use crate::reach::{ANSWER_PATIENCE, Unreached, uncertain};
 use crate::runtime::ProfileRuntime;
 

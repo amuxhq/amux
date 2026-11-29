@@ -8,8 +8,16 @@ asks Buck2 for the configured graph of each product as it ships, the code
 linked into it (not the build scripts and proc macros that run while
 building it), and fails when that graph holds
 
-- a crate that exists for tests and tools, or
-- a workspace crate with one of its test features on.
+- a crate that exists for tests and tools,
+- a workspace crate with one of its test features on, or
+- for a phone's bridge, a crate that hosts agents or reads a provider's
+  messages, or the schema generator: the phone hosts a runtime and draws
+  what it is told, and none of that belongs in an app.
+
+A phone's bridge is checked twice: as the app ships, and as the builds
+that are driven carry it, where the in-app debug tools are the one test
+feature allowed. The Android bundle is asked one thing more, of its Kotlin:
+that it depends on none of the debug or test-support libraries.
 
     shipping.py
 """
@@ -24,17 +32,58 @@ ROOT = Path(__file__).resolve().parents[2]
 # scripts/buck2 is a shell script, which Windows can't start itself.
 BUCK2 = (["sh"] if os.name == "nt" else []) + [str(ROOT / "scripts/buck2")]
 
-# Each product as it ships: its root target and its configuration.
-PRODUCTS = {
-    "the desktop binary": ("//crates/amux:amux", "macos-cli-shipping-release"),
-    "the browser extension's WebAssembly": ("//crates/browser-core:browser-core", "wasm-app-shipping-wasm"),
-}
-
 # The crates only tests and tools use.
-TEST_CRATES = {"models", "patience", "provider-fakes", "fake-amux", "qualification", "replay-support", "shot", "testnet", "source-tree"}
+TEST_CRATES = {
+    "models", "net-harness", "patience", "provider-fakes", "provider-script", "fake-amux", "qualification",
+    "replay-support", "shot", "simnet", "testnet", "source-tree",
+}
 
 # Each workspace crate's features that exist for tests and tools.
 TEST_FEATURES = {"debug-tools", "explore", "fixtures", "schema", "synthetic", "test-key", "testing", "testkind"}
+
+# What no phone's bridge links: the agent's process and its terminal, the
+# interpreters and the providers' message types.
+OFF_THE_PHONE = {"agent", "claude-protocol", "codex-protocol", "interpret", "pty-host"}
+# Third-party crates the same holds for: the schema generator.
+OFF_THE_PHONE_THIRD_PARTY = ("schemars",)
+
+
+class Product:
+    """One thing that ships, or a phone's bridge as a driven build carries
+    it: its root target, its configuration, and what it is held to beyond
+    carrying no test crate."""
+
+    def __init__(self, root, platform, phone=False, allowed=frozenset(), without=()):
+        self.root = root
+        self.platform = platform
+        # A phone's bridge: nothing of OFF_THE_PHONE.
+        self.phone = phone
+        # The test features this build has on by design.
+        self.allowed = allowed
+        # Targets, by the start of their labels, that must not be in the
+        # graph at all.
+        self.without = without
+
+
+PRODUCTS = {
+    "the desktop binary": Product("//crates/amux:amux", "macos-shipping-release"),
+    "the browser extension's WebAssembly": Product("//crates/browser-core:browser-core", "wasm-shipping-wasm"),
+    "the iPhone app's bridge": Product("//crates/app-ffi:app-ffi", "ios-shipping-release", phone=True),
+    "the iPhone app's bridge in a driven build": Product(
+        "//crates/app-ffi:app-ffi", "ios-sim-shipping-phone-dev", phone=True, allowed={"debug-tools"}
+    ),
+    "the Android app's bridge": Product("//crates/app-jni:app-jni", "android-arm64-shipping-release", phone=True),
+    "the Android app's bridge in a driven build": Product(
+        "//crates/app-jni:app-jni", "android-arm64-shipping-phone-dev", phone=True, allowed={"debug-tools"}
+    ),
+    # The Kotlin the Play bundle is made of: the release library and the
+    # release bridge, never the door, the storybook or the scripted doubles.
+    "the Android bundle": Product(
+        "//apps/android/app:bundle",
+        "linux-shipping-dev",
+        without=("apps/android/test-support", "apps/android/app:debug", "apps/android/app:jni-debug"),
+    ),
+}
 
 
 def graph(root: str, platform: str) -> dict:
@@ -59,23 +108,29 @@ def graph(root: str, platform: str) -> dict:
 
 def main() -> int:
     failures = []
-    for product, (root, platform) in PRODUCTS.items():
-        for label, attributes in graph(root, platform).items():
+    for name, product in PRODUCTS.items():
+        for label, attributes in graph(product.root, product.platform).items():
             target = label.split(" ")[0].split("//", 1)[-1]
-            package, _, name = target.partition(":")
+            package, _, rule = target.partition(":")
+            if any(target.startswith(prefix) for prefix in product.without):
+                failures.append(f"{name} depends on {target}")
+            if product.phone and package == "third-party/rust" and rule.startswith(OFF_THE_PHONE_THIRD_PARTY):
+                failures.append(f"{name} links {rule}, which no phone carries")
             if not package.startswith("crates/"):
                 continue
             crate = package.removeprefix("crates/")
             if crate in TEST_CRATES:
-                failures.append(f"{product} links {crate}, which exists for tests ({target})")
-            if on := TEST_FEATURES & set(attributes.get("features", [])):
-                failures.append(f"{product} builds {crate} with test features {sorted(on)}")
+                failures.append(f"{name} links {crate}, which exists for tests ({target})")
+            if product.phone and crate in OFF_THE_PHONE:
+                failures.append(f"{name} links {crate}, which no phone carries ({target})")
+            if on := (TEST_FEATURES - product.allowed) & set(attributes.get("features", [])):
+                failures.append(f"{name} builds {crate} with test features {sorted(on)}")
     if failures:
         print("Test code reaches what ships:")
         for failure in sorted(set(failures)):
             print(f"  - {failure}")
         return 1
-    print(f"nothing built for tests reaches {' or '.join(PRODUCTS)}")
+    print(f"nothing built for tests reaches {', '.join(PRODUCTS)}")
     return 0
 
 

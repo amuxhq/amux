@@ -6,10 +6,10 @@ load("//build:rust.bzl", "amux_files")
 # The iPhone app (docs/IOS.md, "Builds"). Built for the simulator's
 # development configuration unless a platform is named:
 #
-#   //build/platforms:ios-sim-app-shipping-phone-dev   Debug, the simulator
-#   //build/platforms:ios-sim-app-shipping-measured    Measured, the simulator
-#   //build/platforms:ios-sim-app-shipping-release     Release, the simulator
-#   //build/platforms:ios-app-shipping-...             the same for a phone
+#   //build/platforms:ios-sim-shipping-phone-dev   Debug, the simulator
+#   //build/platforms:ios-sim-shipping-measured    Measured, the simulator
+#   //build/platforms:ios-sim-shipping-release     Release, the simulator
+#   //build/platforms:ios-shipping-...             the same for a phone
 #
 # Debug and Measured compile the driving door and everything that opens a
 # screen without a host into the app; Release compiles none of it, so a door
@@ -285,7 +285,7 @@ amux_files(
 )
 
 # The Mac app (docs/MAC.md). Built for this Mac's development configuration
-# unless a platform is named: //build/platforms:macos-app-shipping-release is
+# unless a platform is named: //build/platforms:macos-shipping-release is
 # what `just mac release` signs with Developer ID.
 _MAC_PACKAGES = [
     _PACKAGES + "AmuxCore:AmuxCore",

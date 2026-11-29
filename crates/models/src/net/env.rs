@@ -51,7 +51,7 @@ use daemon_core::{
 };
 use interpret::testkind::TestKind;
 use prost::Message as _;
-use provider_fakes::script::Step;
+use provider_script::Step;
 use store::Sqlite;
 use wire::{CtlFrame, Lifecycle, ctl_frame};
 

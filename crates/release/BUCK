@@ -1,15 +1,7 @@
-load("//build:rust.bzl", "TESTING", "amux_rust_library")
+load("//build:rust.bzl", "TESTING", "amux_rust_library", "cargo_deps")
 load("//build/platforms:defs.bzl", "RUST_TARGET_TRIPLE")
 
-DEPS = [
-    "//third-party/rust:base64",
-    "//third-party/rust:ring",
-    "//third-party/rust:semver",
-    "//third-party/rust:serde",
-    "//third-party/rust:sha2",
-    "//third-party/rust:thiserror",
-    "//third-party/rust:uuid",
-]
+DEPS = cargo_deps()
 
 FEATURES = select({"DEFAULT": [], TESTING: ["test-key"]})
 
@@ -20,7 +12,6 @@ FEATURES = select({"DEFAULT": [], TESTING: ["test-key"]})
 _KEYS = read_root_config("amux", "release_public_keys", "")
 
 amux_rust_library(
-    version = "0.1.0",
     deps = DEPS,
     features = FEATURES,
     env = {"AMUX_TARGET": RUST_TARGET_TRIPLE} | ({"AMUX_RELEASE_PUBLIC_KEYS": _KEYS} if _KEYS else {}),

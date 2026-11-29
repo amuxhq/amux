@@ -284,7 +284,7 @@ mod tests {
             real_only(&path).unwrap();
             let mut topology = read(&path).unwrap();
             topology.as_object_mut().unwrap().remove("clients");
-            let topology: crate::Topology = serde_json::from_value(topology)
+            let topology: net_harness::Topology = serde_json::from_value(topology)
                 .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
             topology
                 .validate()

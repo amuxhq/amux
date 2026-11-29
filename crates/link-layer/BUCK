@@ -1,0 +1,39 @@
+load("//build:rust.bzl", "TESTING", "amux_rust_library", "cargo_deps")
+
+# What other crates' tests borrow (an endpoint on a socket of its own, the
+# link log as the process writes it).
+FEATURES = select({"DEFAULT": [], TESTING: ["testing"]})
+
+DEPS = cargo_deps(FEATURES)
+
+TEST_DEPS = [
+    "//crates/provider-fakes:provider-fakes",
+    "//crates/source-tree:source-tree",
+    "//third-party/rust:tempfile",
+    "//third-party/rust:tracing-subscriber",
+]
+
+amux_rust_library(
+    deps = DEPS,
+    features = FEATURES,
+    test_deps = TEST_DEPS,
+    test_srcs = native.glob(["tests/fixtures/discovery/**"]),
+    # The SSH dial's test starts the stand-in program.
+    binaries = "fakes",
+)
+
+# The test signing key, which the amux binary's relay test includes.
+export_file(
+    name = "test_signing_key",
+    src = "src/auth/test_signing_key.rs",
+    mode = "reference",
+    visibility = ["PUBLIC"],
+)
+
+# The record a Mac advertises, which the phone's parser is held to too
+# (apps/apple/Packages/AmuxCore's tests).
+export_file(
+    name = "tests/fixtures/discovery/advertisement.json",
+    mode = "reference",
+    visibility = ["PUBLIC"],
+)

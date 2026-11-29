@@ -66,7 +66,7 @@ use wire::{
     codex_answer, codex_ask, codex_grant, codex_input, codex_item, tool_decision, work,
 };
 
-use crate::claude_common::{clip, describe_tasks, or_dash};
+use crate::describe::{clip, describe_tasks, or_dash};
 use crate::{
     Checkpoint, Effect, Emit, Event, FixtureInput, Interpreter, ItemDraft, ItemView, Shared,
     SnapshotView, Stepped, agent_message_body, agent_message_key, ask_item, codex_input, person,
@@ -2402,13 +2402,13 @@ fn describe_work(work: &Work) -> String {
         " {}",
         wire::ToolState::try_from(work.state).map_or("?", |state| state.as_str_name())
     ));
-    text.push_str(crate::claude_common::describe_class(work.class));
+    text.push_str(crate::describe::describe_class(work.class));
     if let Some(decision) = &work.decision {
         text.push_str(&format!(
             " decision={}{}{}",
             DecisionOutcome::try_from(decision.outcome)
                 .map_or("?", |outcome| outcome.as_str_name()),
-            crate::claude_common::describe_grant(decision.granted.as_ref()),
+            crate::describe::describe_grant(decision.granted.as_ref()),
             if decision.elsewhere { " elsewhere" } else { "" }
         ));
     }
@@ -2465,7 +2465,7 @@ fn describe_item(body: &[u8]) -> ItemView {
         Some(Kind::Compaction(compaction)) => (
             "compaction",
             true,
-            crate::claude_common::describe_compaction(&compaction),
+            crate::describe::describe_compaction(&compaction),
         ),
         Some(Kind::Boundary(boundary)) => (
             "boundary",
@@ -2473,7 +2473,7 @@ fn describe_item(body: &[u8]) -> ItemView {
             format!(
                 "{}{}",
                 wire::BoundaryKind::try_from(boundary.kind).map_or("?", |kind| kind.as_str_name()),
-                crate::claude_common::describe_cause(&boundary)
+                crate::describe::describe_cause(&boundary)
             ),
         ),
         Some(Kind::AgentMessage(message)) => (

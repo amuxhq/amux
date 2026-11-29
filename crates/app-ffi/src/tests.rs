@@ -10,11 +10,11 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use app_runtime::values::{ActOutcome, CommandOutcome, PageOutcome};
+use net_harness::{AgentDecl, FakeKind, HostDecl, Net, Topology};
 use node::SourcePolicy;
 use node::link_log::LinkTransition;
 use provider_fakes::script::{Ask, Question, Step, Tool, ToolClass};
 use serde_json::{Value, json};
-use testnet::{AgentDecl, FakeKind, HostDecl, Net, Topology};
 use wire::{Empty, StartPairingRequest, start_pairing_request};
 
 use super::*;
@@ -1089,11 +1089,11 @@ fn network_changed_rebinds_the_link_socket_and_tells_every_path_machine() {
     // SAFETY: the runtime is live until the phone drops.
     let embedded = unsafe { &*phone.runtime }.embedded().expect("hosted");
     let host = node::HostId::from_slice(&embedded.host_id(profile).unwrap()).unwrap();
-    assert_eq!(testnet::link_log::rebinds(host), vec![]);
+    assert_eq!(net_harness::link_log::rebinds(host), vec![]);
     // The pairing's link to the desk is up at the phone.
     let desk = net.host("desk").unwrap().host_id;
     let deadline = Instant::now() + PATIENCE;
-    while !testnet::link_log::captured(host)
+    while !net_harness::link_log::captured(host)
         .iter()
         .any(|event| event.peer == desk && event.event == LinkTransition::Up)
     {
@@ -1116,7 +1116,7 @@ fn network_changed_rebinds_the_link_socket_and_tells_every_path_machine() {
     // The feed returns once every profile was told, and the link log says
     // what it did: the phone's own socket bound afresh, and the desk's
     // path machine told.
-    let rebinds = testnet::link_log::rebinds(host);
+    let rebinds = net_harness::link_log::rebinds(host);
     println!("the phone's link log after the change: {rebinds:?}");
     let [rebind] = rebinds[..] else {
         panic!("one rebind line, not {rebinds:?}");
@@ -1126,7 +1126,7 @@ fn network_changed_rebinds_the_link_socket_and_tells_every_path_machine() {
     // Put away, the phone lets go of its link; back at the front, it binds
     // its socket afresh and dials the desk again.
     let ups = || {
-        testnet::link_log::captured(host)
+        net_harness::link_log::captured(host)
             .iter()
             .filter(|event| event.peer == desk && event.event == LinkTransition::Up)
             .count()
@@ -1136,7 +1136,7 @@ fn network_changed_rebinds_the_link_socket_and_tells_every_path_machine() {
     assert!(unsafe { amux_runtime_feed(phone.runtime, c"\"Suspending\"".as_ptr(), &mut error) });
     // SAFETY: as above.
     assert!(unsafe { amux_runtime_feed(phone.runtime, c"\"Foreground\"".as_ptr(), &mut error) });
-    assert_eq!(testnet::link_log::rebinds(host).len(), 2);
+    assert_eq!(net_harness::link_log::rebinds(host).len(), 2);
     let deadline = Instant::now() + PATIENCE;
     while ups() == before {
         assert!(
@@ -1758,9 +1758,9 @@ fn an_attached_app_hears_the_profile_list_again_after_the_daemon_restarts() {
     let mut net = tokio
         .block_on(Net::start_with(
             topology,
-            testnet::NetOptions {
-                clock: testnet::ClockMode::Wall,
-                ..testnet::NetOptions::default()
+            net_harness::NetOptions {
+                clock: net_harness::ClockMode::Wall,
+                ..net_harness::NetOptions::default()
             },
         ))
         .unwrap();
@@ -1824,9 +1824,9 @@ fn an_attached_app_follows_its_pairing_window_after_the_daemon_restarts() {
     let mut net = tokio
         .block_on(Net::start_with(
             topology,
-            testnet::NetOptions {
-                clock: testnet::ClockMode::Wall,
-                ..testnet::NetOptions::default()
+            net_harness::NetOptions {
+                clock: net_harness::ClockMode::Wall,
+                ..net_harness::NetOptions::default()
             },
         ))
         .unwrap();
@@ -2033,9 +2033,9 @@ fn an_attached_mac_app_sets_up_through_the_c_abi() {
     let net = tokio
         .block_on(Net::start_with(
             topology(),
-            testnet::NetOptions {
+            net_harness::NetOptions {
                 analytics: Some(node::Telemetry::Record(recording.clone())),
-                ..testnet::NetOptions::default()
+                ..net_harness::NetOptions::default()
             },
         ))
         .unwrap();

@@ -70,9 +70,8 @@ use tokio::io::AsyncWriteExt as _;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::install::{private_dir, sync_dir};
-use crate::profiles;
 use crate::release::{self, Manifest, Release};
-use crate::window::{self, Window};
+use crate::{profiles, window};
 
 /// Names the write end of a pipe `amux-launch` (Windows' login item) reads,
 /// as a handle value: the line of supervisors it started. A supervisor
@@ -417,7 +416,7 @@ pub const SUPERVISOR_CORE_DUMP: &str = "the supervisor core: ";
 #[derive(Default)]
 struct Dumps {
     limit: DumpLimit,
-    window: Window<Supervisor, core::Input>,
+    window: core_ring::Window<Supervisor, core::Input>,
 }
 
 impl Dumps {
@@ -441,7 +440,9 @@ impl Dumps {
         data_dir: &Path,
     ) -> Option<io::Result<PathBuf>> {
         let said = self.reason(reason, now_ms)?;
-        let text = self.window.render("supervisor", &said, core);
+        let text = self
+            .window
+            .render("supervisor", crate::version(), &said, core);
         let written = window::write(&data_dir.join(crate::REPORTS), "supervisor", &text);
         match &written {
             Ok(file) => tracing::error!(

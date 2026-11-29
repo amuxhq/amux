@@ -1,11 +1,7 @@
-load("//build:rust.bzl", "amux_rust_library")
+load("//build:rust.bzl", "amux_rust_library", "cargo_deps")
 
-DEPS = [
-    "//crates/path-core:path-core",
-    "//third-party/rust:uuid",
-]
+DEPS = cargo_deps()
 
 amux_rust_library(
-    version = "0.1.0",
     deps = DEPS,
 )

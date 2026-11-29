@@ -31,12 +31,12 @@ import ios_phone
 
 TARGET = "//apps/apple:Amux"
 PLATFORMS = {
-    ("Debug", False): "//build/platforms:ios-sim-app-shipping-phone-dev",
-    ("Measured", False): "//build/platforms:ios-sim-app-shipping-measured",
-    ("Release", False): "//build/platforms:ios-sim-app-shipping-release",
-    ("Debug", True): "//build/platforms:ios-app-shipping-phone-dev",
-    ("Measured", True): "//build/platforms:ios-app-shipping-measured",
-    ("Release", True): "//build/platforms:ios-app-shipping-release",
+    ("Debug", False): "//build/platforms:ios-sim-shipping-phone-dev",
+    ("Measured", False): "//build/platforms:ios-sim-shipping-measured",
+    ("Release", False): "//build/platforms:ios-sim-shipping-release",
+    ("Debug", True): "//build/platforms:ios-shipping-phone-dev",
+    ("Measured", True): "//build/platforms:ios-shipping-measured",
+    ("Release", True): "//build/platforms:ios-shipping-release",
 }
 # Every iPhone test target: the package suites and the hosted app tests
 # `just ios unit` runs, and the UI tests the accessibility journey runs.

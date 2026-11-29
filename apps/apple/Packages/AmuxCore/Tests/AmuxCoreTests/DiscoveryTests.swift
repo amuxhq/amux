@@ -30,7 +30,7 @@ final class DiscoveryTests: XCTestCase {
         if let given = ProcessInfo.processInfo.environment["AMUX_SOURCE_ROOT"] {
             root = URL(fileURLWithPath: given)
         }
-        let url = root.appendingPathComponent("crates/node/tests/fixtures/discovery/advertisement.json")
+        let url = root.appendingPathComponent("crates/link-layer/tests/fixtures/discovery/advertisement.json")
         let fixture = try JSONDecoder().decode(AdvertisedRecord.self, from: Data(contentsOf: url))
 
         let claim = LocalDiscovery.claim(from: NWTXTRecord(fixture.txt))

@@ -850,7 +850,7 @@ struct Install {
 
 impl Install {
     async fn start(driver: &Driver) -> Result<Install, String> {
-        let amux = testnet::Binaries::built().amux();
+        let amux = net_harness::Binaries::built().amux();
         // A Unix socket's path has a short limit, which the system temp
         // dir can overrun, so the installation goes in /tmp; Windows has
         // none, and its local sockets are named pipes, which have no such

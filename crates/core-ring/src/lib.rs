@@ -11,7 +11,9 @@
 //! so recording one costs one bounded write.
 
 mod limit;
+mod shared;
 mod step;
+mod window;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
@@ -21,7 +23,9 @@ use std::path::{Path, PathBuf};
 pub use limit::{Admitted, DumpKind, DumpLimit, with_suppressed};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+pub use shared::{HostId, LinkId, Source};
 pub use step::{Check, DumpReason, StepBudget, StepStart, Violation, finish_step};
+pub use window::{WINDOW_INPUTS, Window};
 
 /// Segments kept.
 const KEEP: usize = 2;

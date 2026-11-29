@@ -2,8 +2,8 @@
 
 *For developers adding a test, running one, or deciding where a new one belongs.*
 
-This page is an index. The suites themselves are listed in `tests/catalog.toml`; `just --list` is the command
-surface. The multi-host harness has its own page,
+This page is an index. The tests themselves are each crate's Buck2 test targets (`unit`, and `integration`, whose
+modules are its suites); `just --list` is the command surface. The multi-host harness has its own page,
 [TestNet](TESTNET.md), measured performance has [Performance](PERFORMANCE.md), the phones'
 journeys and audits are described in [the iPhone app](IOS.md) and [the Android app](ANDROID.md), the Mac's storybook in [the Mac app](MAC.md), and adversarial testing by agents has
 [QA](QA.md).
@@ -27,14 +27,14 @@ proves the button sends the answer, and neither needs a relay and a simulator.
 
 ## Boundaries
 
-Each catalogued suite names one boundary.
+Each suite proves things at one boundary.
 
 | Boundary | What it proves | Main homes |
 | --- | --- | --- |
 | Interpreter | Each provider event yields one step: keyed items, appends and a snapshot, with no hidden IO or clock; checkpoints resume from any prefix. | `crates/interpret/tests`, `crates/attachments` |
 | Provider adapter | Real provider bytes and hooks reach the interpreter, commands produce the right provider writes, and captures join the corpus sanitized and inventoried. Terminal Claude's cases run on Unix only: Windows does not host it (see [Windows, as a stated cost](ARCHITECTURE.md#windows-as-a-stated-cost)). | `crates/agent/tests`, `crates/qualification` (the probes and their recordings), `crates/provider-fakes` |
 | Single daemon | Ingest commits a step's items, snapshot and cursor together, assigns revisions, pages and subscribes without loss, and reclaims only what was ingested. | `crates/journal`, `crates/store`, `crates/node/tests` |
-| Many daemons | Discovery, trust, routing, relay, replication, inventory, families and blobs hold across production runtimes under faults. | `crates/testnet/tests` |
+| Many daemons | Discovery, trust, routing, relay, replication, inventory, families and blobs hold across production runtimes under faults. | `crates/net-harness/tests`, `crates/simnet/tests` |
 | Client model | `update(state, msg)` gives the same state under any arrival order; inputs reach a settled, rejected or uncertain state. | `crates/ui-state/tests/spec` |
 | Store, effects, bridge | Runtimes and the embedded owner reach the right service; Swift and Kotlin decode and apply the Rust view and command contract. | `crates/ui-runtime`, `crates/app-runtime`, `crates/app-embedded`, `crates/app-bridge`, `crates/app-jni`, `crates/client`, Swift and Kotlin unit suites |
 | Views | Each view is a pure function of session state; row ids are item keys and never move. | `crates/ui-view/tests` |
@@ -62,7 +62,7 @@ path that ends. A failure prints a path to the state that broke it.
 
 ```sh
 just test-crate models                     # every machine at its CI bounds
-just suite protocol-models family::        # one machine
+scripts/buck2 run //crates/models:integration -- ^family::   # one machine
 just models-nightly [machine..]            # both bounds, as the nightly runs them, one machine after another
 ```
 
@@ -128,8 +128,8 @@ The simulated net is the composed-net machine walked by seed, so the checker and
 definition; a story is decided entirely by its seed, runs in milliseconds, and checks the cores' invariants after
 every step. Its links come up only on the cores' own dials, as on a real net, and while a story waits with nothing
 left to deliver, link time runs on to the cores' next redial, within the wait's patience, as it does in real time on
-the real net. What it does not have (the relay, the LAN, process hosts, real providers) it refuses at start. Suites
-whose stories run in both modes say so in the catalogue's `modes`.
+the real net. What it does not have (the relay, the LAN, process hosts, real providers) it refuses at start. The stories
+that run in both modes are the `simnet` crate's tests: its integration binary runs once on each net.
 
 ```sh
 just sim                         # every simulated story, a few seeds each
@@ -228,23 +228,16 @@ just platform-check --list             # every conditional it counts, and each g
 just platform-check --strict           # the same, as it always is with no allowlist
 ```
 
-## The catalogue
+## Where a suite lives
 
-`tests/catalog.toml` lists every suite once: its contract in a sentence, paths, focused recipe, boundary, oracle,
-what is real and what is substituted, its time requirement (`none`, `driven` or `real`), required capabilities,
-lane, evidence location, update command, and the Cargo targets, features and journeys it owns. A crate's
-integration suites are modules of its one integration test binary (`tests/integration.rs` declares one per suite, so
-the crate links its tests once rather than once a suite), and a suite names them as `modules`; `just suite <name>`
-runs exactly what a suite lists, as the Buck2 test targets and test-name filters that hold it. A suite that must be the
-only one in its process under every runner, not only Buck2's and nextest (the sanitizers and the iOS store run use one process per binary), keeps a test target of its own:
-app-embedded's `runtime_log`, whose log is the process's one trace subscriber, and the live lane's harnessless
-targets.
-
-```sh
-just tests-list    # print the catalogue: suite, boundary, lane, time, recipe
-just tests-check   # fail on a missing recipe, target, module, feature, journey or baseline,
-                   # or on a test target or suite module the catalogue does not list
-```
+A crate's tests are two Buck2 test targets: `unit`, the tests in its library, and `integration`, one test binary
+whose modules are the crate's suites (`tests/integration.rs` declares one per suite, so the crate links its tests
+once rather than once a suite). `just test //crates/<crate>:` runs both, and a name filter runs one suite of the
+binary: `scripts/buck2 run //crates/node:integration -- ^store::`. A suite that must be the only one in its process
+under every runner, not only Buck2's and nextest (the sanitizers and the iOS store run use one process per binary),
+keeps a test target of its own: app-embedded's `runtime_log`, whose log is the process's one trace subscriber, and
+the live lane's harnessless targets. Nothing lists the suites a second time: a test target Buck2 knows is one
+`just test` runs.
 
 ## Running tests
 
@@ -268,7 +261,7 @@ the net's root, so another installation kept in a workspace is never taken for t
 C ABI's pointer checks (`just miri`) and the sanitizers run under `cargo test`.
 
 The runner sets `AMUX_TEST_RUNNER=1` for every test. On Windows, test support that starts amux processes (the
-`amux` suites' `support::amux_binary`, and `testnet::Net::start`, the tests' net) calls
+`amux` suites' `support::amux_binary`, and `net_harness::Net::start`, the tests' net) calls
 `os::testing::require_test_runner` and refuses to run without it: run by hand on a desktop, those processes would
 open windows there, where Buck runs tests in a non-interactive task. The test net's shared start
 (`Net::start_with`) and its process hosts do not, since `testnet serve` and `testnet ctl up` start them for a person
@@ -289,11 +282,10 @@ a doc comment is marked `text` (or with the language it is in), and what an exam
 just test                                  # every workspace test whose inputs changed
 just test //crates/node:integration        # one test target
 just checks                                # the repository's and the browser extension's checks
-just suite many-daemon-protocol-spec       # one suite of tests/catalog.toml
 scripts/buck2 run //crates/node:integration -- ^link_stories::relaunch   # some of a target's tests, by name
 just test-crate interpret                  # one crate
-just suite sqlite-store-contract           # the store's reader and writer suite, retention and SQLite file
-just suite client-model-spec               # the client model spec
+just test //crates/store:                  # the store's reader and writer suite, retention and SQLite file
+just test //crates/ui-state:               # the client model spec
 just test-tui                              # terminal presentation and goldens
 just offline-test                          # workspace tests with isolated config and no network (Linux)
 just journey terminal reach-host           # one terminal journey
@@ -351,7 +343,7 @@ on Linux only; [`scripts/sanitize.py`](../scripts/sanitize.py) says what it got 
 They run every night in the Nightly workflow, as `just miri` does, and not on a push or a landing
 ([CI](CI.md#nightlies)).
 
-`just tests-list` gives the focused recipe for every suite. Recipes carry outer timeouts; a timeout that fires is a
+Recipes carry outer timeouts; a timeout that fires is a
 hang to diagnose, not a limit to raise. On macOS a freshly built test binary can stall before its first
 instruction while the system assesses it; rerun before diagnosing a first-launch timeout.
 
@@ -438,7 +430,7 @@ goldens.
 
 QA sits outside the lanes. Agents playing people (testers) explore the product on their own test networks, with
 real providers, the real terminal client and the phone, and report what would make a person unhappy, with
-evidence. It is not a suite: it asserts nothing, nothing in the catalogue depends on it, and it never runs in CI.
+evidence. It is not a suite: it asserts nothing, no test depends on it, and it never runs in CI.
 It runs by hand, with `just qa`, on a machine with the operator's Claude and Codex logins and, for phone testers,
 simulators. What it produces is findings; each becomes a failing test at the boundary that owns it, in the suites
 above. [QA](QA.md) describes running it and turning findings into tests.

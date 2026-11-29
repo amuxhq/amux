@@ -3,21 +3,19 @@
 # picks its platform.
 load(":defs.bzl", "MODES", "TARGETS", "execution_platform", "execution_platforms", "target_platform")
 
-# One target platform per target, product, purpose and mode, named
-# `<target>-<product>-<purpose>-<mode>`: `macos-cli-shipping-dev` is a
-# development build of the desktop product for this Mac.
+# One target platform per target, purpose and mode, named
+# `<target>-<purpose>-<mode>`: `macos-shipping-dev` is a development build,
+# as it ships, for this Mac.
 [
     target_platform(
-        name = "{}-{}-{}-{}".format(target, product, purpose, mode),
+        name = "{}-{}-{}".format(target, purpose, mode),
         constraints = constraints + [
-            "root//build/constraints:" + product,
             "root//build/constraints:" + purpose,
             "root//build/constraints:" + mode,
         ],
         visibility = ["PUBLIC"],
     )
     for target, constraints in TARGETS.items()
-    for product in ["cli", "app"]
     for purpose in ["shipping", "testing"]
     for mode in MODES
 ]
@@ -25,9 +23,8 @@ load(":defs.bzl", "MODES", "TARGETS", "execution_platform", "execution_platforms
 # The extension's WebAssembly as it ships, built on a Linux worker for the
 # JavaScript's Linux targets (build/constraints:on-linux).
 target_platform(
-    name = "wasm-app-shipping-wasm-on-linux",
+    name = "wasm-shipping-wasm-on-linux",
     constraints = TARGETS["wasm"] + [
-        "root//build/constraints:app",
         "root//build/constraints:shipping",
         "root//build/constraints:wasm",
         "root//build/constraints:on-linux",
@@ -40,10 +37,9 @@ target_platform(
 # (build/constraints:measured).
 [
     target_platform(
-        name = "{}-app-shipping-measured".format(target),
+        name = "{}-shipping-measured".format(target),
         constraints = TARGETS[target] + [
-            "root//build/constraints:app",
-            "root//build/constraints:shipping",
+                "root//build/constraints:shipping",
             "root//build/constraints:phone-dev",
             "root//build/constraints:measured",
         ],
@@ -56,7 +52,6 @@ target_platform(
 # platform, so they are built as tools: a development build, with test
 # features on.
 TOOL_CONSTRAINTS = [
-    "root//build/constraints:cli",
     "root//build/constraints:testing",
     "root//build/constraints:dev",
 ]

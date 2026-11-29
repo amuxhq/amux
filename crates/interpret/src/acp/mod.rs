@@ -52,7 +52,7 @@ use wire::{
     acp_ask, acp_input, acp_item, ask_item as wire_ask_item,
 };
 
-use crate::claude_common::{clip, describe_cause, or_dash};
+use crate::describe::{clip, describe_cause, or_dash};
 use crate::serde_pb::{self, to_hex};
 use crate::shared::{
     AMUX_TOOL_SERVER, EarlyBoundary, agent_message_body, agent_message_key, provider_text,
@@ -2425,7 +2425,7 @@ fn describe_snapshot(body: &[u8]) -> SnapshotView {
             snapshot
                 .plan
                 .as_ref()
-                .map_or("?".to_owned(), crate::claude_common::describe_tasks),
+                .map_or("?".to_owned(), crate::describe::describe_tasks),
             tokens(usage.input_tokens),
             tokens(usage.output_tokens),
             tokens(usage.thought_tokens),

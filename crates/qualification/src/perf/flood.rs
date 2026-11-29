@@ -18,10 +18,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use jiff::Timestamp;
+use net_harness::observe::{self, Mark, marks};
+use net_harness::{AgentDecl, ClockMode, HostDecl, Net, NetOptions, PATIENCE, Topology};
 use node::Launch;
 use provider_fakes::script::{Script, Step};
-use testnet::observe::{self, Mark, marks};
-use testnet::{AgentDecl, ClockMode, HostDecl, Net, NetOptions, PATIENCE, Topology};
 use wire::{InventoryEvent, SessionEvent, inventory_event};
 
 use super::{Metric, MetricRun, Sample, Statistic, Unit, Workload, sample_memory};
@@ -709,7 +709,7 @@ fn journals(net: &Net, names: &[String]) -> Result<Vec<u64>> {
 /// then restores it and measures until the chat's next CaughtUp.
 async fn catch_up(
     net: &mut Net,
-    observer: &mut testnet::Observer,
+    observer: &mut net_harness::Observer,
     agent: &str,
     distance: u64,
     name: &'static str,

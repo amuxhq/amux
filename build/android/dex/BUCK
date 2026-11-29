@@ -9,7 +9,7 @@
 # build/toolchains/BUCK puts the tools in the Android toolchain in place of
 # the prelude's. Bump them with buck2.
 
-_PLATFORM = "root//build/platforms:linux-app-shipping-dev"
+_PLATFORM = "root//build/platforms:linux-shipping-dev"
 
 _DEX = "prelude//toolchains/android/src/com/facebook/buck/android/dex"
 

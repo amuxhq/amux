@@ -597,10 +597,10 @@ target platform picks the configuration:
 
 | Platform | Configuration |
 | --- | --- |
-| `//build/platforms:ios-sim-app-shipping-phone-dev` | Debug, the default: the driving tools compiled in (`AMUX_DEBUG_TOOLS`) and the bridge built with them |
-| `//build/platforms:ios-sim-app-shipping-measured` | Measured: optimised Swift, the same bridge |
-| `//build/platforms:ios-sim-app-shipping-release` | Release: no `Amux/Debug/`, no `AmuxTestSupport`, the shipping bridge |
-| `//build/platforms:ios-app-shipping-...` | The same three for a phone |
+| `//build/platforms:ios-sim-shipping-phone-dev` | Debug, the default: the driving tools compiled in (`AMUX_DEBUG_TOOLS`) and the bridge built with them |
+| `//build/platforms:ios-sim-shipping-measured` | Measured: optimised Swift, the same bridge |
+| `//build/platforms:ios-sim-shipping-release` | Release: no `Amux/Debug/`, no `AmuxTestSupport`, the shipping bridge |
+| `//build/platforms:ios-shipping-...` | The same three for a phone |
 
 A build for a phone comes out of Buck2 unsigned, since a signature names a
 certificate in this Mac's keychain, which no build can declare as an input;
@@ -789,7 +789,7 @@ prose are judged on their name only and listed in the record, which lands in
 
 | Recipe | Runs |
 | --- | --- |
-| `just ios gate` | Lint, script tests, bridge graph check, simulator, one build of the app and every suite, then the unit suites. CI's iPhone app job runs the same suites on every push ([CI](CI.md)). |
+| `just ios gate` | Lint, script tests, simulator, one build of the app and every suite, then the unit suites. CI's iPhone app job runs the same suites on every push ([CI](CI.md)). |
 | `just ios captures` | The store suite on the simulator, journeys and the accessibility audit. On demand in CI. |
 | `just ios shipping` | The Release scope audit. `just ios release` audits the bundle it signs the same way. |
 | `just ios measured` | The phone measured on this Mac: `just ios perf`, on an enrolled Mac only ([Performance](PERFORMANCE.md)). |

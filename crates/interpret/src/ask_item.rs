@@ -13,8 +13,6 @@ use wire::{
     Question, QuestionAnswer, QuestionAsk, QuestionResponse, ReplyInstead, ask_item,
 };
 
-use crate::claude_common::AnswerNote;
-
 /// The key of the item an ask that is the work is drawn on.
 pub(crate) fn key(ask_key: &str) -> String {
     format!("ask:{ask_key}")
@@ -561,6 +559,13 @@ pub(crate) fn describe(item: &AskItem) -> String {
         ));
     }
     text
+}
+
+/// The note on one answered question.
+#[derive(Deserialize)]
+pub(crate) struct AnswerNote {
+    #[serde(default)]
+    pub notes: String,
 }
 
 #[cfg(test)]

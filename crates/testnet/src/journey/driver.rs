@@ -17,12 +17,12 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use net_harness::Binaries;
+use net_harness::door::{Control, Readiness};
 use serde_json::{Value, json};
 
 use super::phone::{AppError, Drawn, Launch, Printing};
 use super::{Record, door};
-use crate::Binaries;
-use crate::door::{Control, Readiness};
 
 /// Which phone a driver drives, for the few acts one platform has and the
 /// other does not.

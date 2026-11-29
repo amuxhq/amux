@@ -410,6 +410,10 @@ public final class ChatModel {
             early.append(delta)
             return
         }
+        Intervals.measure(.deltaApply) { applyNow(delta) }
+    }
+
+    private func applyNow(_ delta: ChatDelta) {
         if delta.keys != nil || !delta.rows.isEmpty {
             Signposts.emit(.transcriptCommit)
         }
@@ -433,8 +437,8 @@ public final class ChatModel {
     /// the rows read here are mostly ones it parsed already.
     public func cell(for id: String) -> RowCell {
         if let cell = cells[id] { return cell }
-        let cell = RowCell(
-            id: id, row: source.rows(for: [id]).first, revision: revision)
+        let row = Intervals.measure(.cellRead) { source.rows(for: [id]).first }
+        let cell = RowCell(id: id, row: row, revision: revision)
         cells[id] = cell
         return cell
     }

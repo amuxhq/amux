@@ -729,7 +729,7 @@ public final class Profile: @unchecked Sendable {
     /// applied, so the first read is right even with the agent's host away.
     public func openChat(_ agent: AgentKey, tail: UInt32 = 0) throws(RuntimeFailure) -> Chat {
         let agent = Bridge.json(agent)
-        let opened = loop.blocking { [self] () -> Result<Live, RuntimeFailure> in
+        let opened = Intervals.measure(.chatOpen) { loop.blocking { [self] () -> Result<Live, RuntimeFailure> in
             var error: UnsafeMutablePointer<CChar>?
             let opened = call(nil) { live in
                 agent.withCString { amux_session_open(live, $0, tail, &error) }
@@ -738,7 +738,7 @@ public final class Profile: @unchecked Sendable {
                 return .failure(Bridge.failure(error, otherwise: "the chat did not open"))
             }
             return .success(Live(opened))
-        }
+        } }
         return Chat(handle: try opened.get().pointer, loop: loop)
     }
 

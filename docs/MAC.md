@@ -121,13 +121,15 @@ panel, repository tiles, rows, tabs, chips, cards).
   host's repositories, its recent folders, then where Claude Code and
   Codex ran, read from the host's entry and searched as typed; a pin on
   each row under the pointer keeps it among the host's repositories or
-  lets it go; Add repository… on this Mac; and a typed path), a new worktree as a toggle of its own, and at the far end the
+  lets it go; Add repository… on this Mac; and a typed path), New workspace as a switch of its own (a git worktree on a new branch today), and at the far end the
   permission. Folders that are repositories carry their tile. As the
   window narrows the chips give way to their icons, the folder last. The
   recent folders sit under the strip as one line of chips. Return starts
   the agent on the host the placeholder names, opens its chat, and sends
-  the message as its first prompt once the chat is ready for it. A refusal
-  is said under the composer in the host's words.
+  the message as its first prompt once the chat is ready for it; with no
+  folder chosen yet it opens the folder popover instead. A folder dragged
+  from Finder onto the page is the folder, when the agent runs on this
+  Mac. A refusal is said under the composer in the host's words.
 - **The chat** fills the centre down a 736-point reading column. The
   prompt is a bubble on the right; the answer is prose on the ground, not
   in a bubble. A finished turn reads answer first: the prompt, a "Worked

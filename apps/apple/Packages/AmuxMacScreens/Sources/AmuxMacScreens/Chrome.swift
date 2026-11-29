@@ -17,8 +17,15 @@ enum Metrics {
     static let railButton: CGFloat = 36
     /// The frame showing at the panel's right and bottom edges.
     static let gap: CGFloat = 6
+    /// The title row's height, which the window's title bar is made to
+    /// match: the system's own is 28 points, which leaves the window's
+    /// buttons and the row's against the window's top edge.
+    static let titleRow: CGFloat = 48
+    /// The window's buttons' first one, from the window's left edge: the
+    /// same as the space above it, so the three sit evenly in the corner.
+    static let windowButtonsInset: CGFloat = 17
     /// Where the title row's own buttons start: past the window's buttons,
-    /// which end 69 points in.
+    /// which end 71 points in.
     static let windowButtons: CGFloat = 80
     /// A bar across the top of a column inside the panel: the sidebar's
     /// search, a tool's own toolbar.
@@ -253,6 +260,16 @@ private struct WindowChrome: NSViewRepresentable {
                         MainActor.assumeIsolated { self?.fullScreen?.wrappedValue = on }
                     })
             }
+            for name in [
+                NSWindow.didResizeNotification, NSWindow.didEndLiveResizeNotification,
+                NSWindow.didExitFullScreenNotification, NSWindow.didBecomeKeyNotification,
+                NSWindow.didResignKeyNotification,
+            ] {
+                watching.append(
+                    center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                        MainActor.assumeIsolated { self?.placeButtons() }
+                    })
+            }
             fullScreen?.wrappedValue = window.styleMask.contains(.fullScreen)
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
@@ -263,7 +280,39 @@ private struct WindowChrome: NSViewRepresentable {
             // so the title row's buttons would light up and do nothing, and
             // on macOS 26 it lays its glass over the row.
             window.toolbar = nil
+            placeButtons()
+        }
 
+        override func layout() {
+            super.layout()
+            placeButtons()
+        }
+
+        /// Makes the title bar the title row's height and centres the
+        /// window's buttons in it, as an app drawing its own title row does
+        /// (Electron's traffic-light position). Only a toolbar makes the
+        /// system's title bar taller, and a toolbar takes every press over
+        /// it. The system lays the buttons out again on a resize, a change
+        /// of key window and leaving full screen, so they are placed again
+        /// after each. In full screen the system shows them its own way.
+        func placeButtons() {
+            guard let window, !window.styleMask.contains(.fullScreen),
+                let close = window.standardWindowButton(.closeButton),
+                let titleBar = close.superview, let container = titleBar.superview,
+                let frame = container.superview
+            else { return }
+            let height = Metrics.titleRow
+            let placed = NSRect(x: 0, y: frame.bounds.height - height, width: frame.bounds.width, height: height)
+            if container.frame != placed { container.frame = placed }
+            if titleBar.frame != container.bounds { titleBar.frame = container.bounds }
+            let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+            for (index, kind) in kinds.enumerated() {
+                guard let button = window.standardWindowButton(kind) else { continue }
+                let origin = NSPoint(
+                    x: Metrics.windowButtonsInset + CGFloat(index) * 20,
+                    y: ((height - button.frame.height) / 2).rounded())
+                if button.frame.origin != origin { button.setFrameOrigin(origin) }
+            }
         }
     }
 }

@@ -35,6 +35,24 @@ final class TitleRowClicks: XCTestCase {
         XCTAssertFalse(held.place.sidebar, "a click on the sidebar toggle hides the sidebar")
     }
 
+    /// The window's buttons sit in the middle of the title row, as far in
+    /// from the left as from the top, not against the window's top edge
+    /// where the system's 28-point title bar leaves them; and they are put
+    /// back after a resize, which lays them out again.
+    func testTheWindowButtonsSitInTheMiddleOfTheTitleRow() async throws {
+        let window = await open(Held())
+        defer { close(window) }
+
+        for size in [CGSize(width: 1000, height: 700), CGSize(width: 1200, height: 800)] {
+            window.setContentSize(size)
+            try? await Task.sleep(for: .milliseconds(100))
+            let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
+            let frame = close.convert(close.bounds, to: nil)
+            XCTAssertEqual(window.frame.height - frame.midY, Metrics.titleRow / 2, accuracy: 1)
+            XCTAssertEqual(frame.minX, Metrics.windowButtonsInset, accuracy: 1)
+        }
+    }
+
     /// The same click on the rail, under the title row, as a check on the
     /// clicking itself.
     func testARailButtonTakesAClick() async {

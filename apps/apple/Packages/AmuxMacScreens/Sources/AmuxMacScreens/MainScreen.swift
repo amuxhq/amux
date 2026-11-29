@@ -208,10 +208,10 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
 
     public var body: some View {
         GeometryReader { window in
-            // The system's title bar, whose middle is the window buttons'
-            // line; the row is a little taller, its buttons on that line.
-            let titleBar = window.safeAreaInsets.top > 0 ? window.safeAreaInsets.top : 32
-            let bar = max(titleBar, 38)
+            // The title bar, made the row's height, its middle the window
+            // buttons' line.
+            let titleBar = Metrics.titleRow
+            let bar = titleBar
             let layout = ColumnLayout(
                 width: window.size.width - Metrics.rail - Metrics.gap,
                 sidebar: place.sidebar ? sidebarWidth + 1 : 0,
@@ -355,7 +355,9 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 toolToggle
             }
         }
-        .padding(.trailing, Metrics.gap)
+        // The last button's glyph as far from the window's right edge as
+        // the window's buttons are from its left.
+        .padding(.trailing, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         // No drag of its own: one over the whole row takes every press, its
         // buttons' too. The row's empty parts let a press through to the

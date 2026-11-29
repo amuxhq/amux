@@ -11,6 +11,9 @@ enum FeedItem: Hashable {
     case older
     /// The chat still empty a moment after opening.
     case loading
+    /// The chat has no history and nothing under way, so the feed says so
+    /// rather than standing blank.
+    case blank
     case row(String)
     /// "Working for" under the prompt of the turn at work.
     case working
@@ -174,6 +177,11 @@ public final class ChatFeedView: NSScrollView {
         if chat.olderNotice != nil { items.append(.older) }
         if chat.empty, chat.loadingHint { items.append(.loading) }
         let activity = chat.frame?.composer.activity
+        if chat.empty, let frame = chat.frame, frame.caughtUp, frame.composer.mode == .send, chat.landing.isEmpty,
+            activity == nil
+        {
+            items.append(.blank)
+        }
         let working = activity == nil ? nil : workingPrompt(of: chat)
         let asked = chat.ask?.itemKey
         let ids = chat.ids

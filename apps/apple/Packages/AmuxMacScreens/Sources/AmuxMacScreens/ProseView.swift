@@ -194,7 +194,7 @@ private struct CodeBlock: View {
             .padding(.leading, 12)
             .padding(.trailing, 4)
             .frame(height: 26)
-            ScrollView(.horizontal, showsIndicators: false) {
+            ScrollView(.horizontal) {
                 Text(code)
                     .font(.mono(.callout))
                     .lineSpacing(5)

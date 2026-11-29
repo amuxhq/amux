@@ -478,6 +478,23 @@ struct Working: View {
     }
 }
 
+extension View {
+    /// A tooltip only where there are words for one: an empty `help`
+    /// still hangs an empty tooltip on the view.
+    @ViewBuilder func help(_ words: String?) -> some View {
+        if let words { help(Text(words)) } else { self }
+    }
+
+    /// Sits the view's middle on the lowercase middle of system text at
+    /// `size`, in a row aligned on its first baseline. A dot reads as a
+    /// bullet, which belongs there whatever the line's height.
+    func onLowercaseMiddle(_ size: TextSize) -> some View {
+        alignmentGuide(.firstTextBaseline) {
+            $0[VerticalAlignment.center] + NSFont.systemFont(ofSize: size.rawValue).xHeight / 2
+        }
+    }
+}
+
 /// One of the app's icons: Lucide's line drawings, which the system draws
 /// from their SVG and tints like text. Named as Lucide names them.
 ///

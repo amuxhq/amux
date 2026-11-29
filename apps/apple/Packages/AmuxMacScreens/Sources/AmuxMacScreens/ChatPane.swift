@@ -92,7 +92,7 @@ private struct ToNewest: View {
                     .elevation(.raised)
                     .contentShape(Capsule())
                 }
-                .help("Go to the newest activity")
+                .help("Go to newest")
             case .arrow?:
                 Button { chat.jumpToNewest() } label: {
                     Icon("arrow-down", size: 14)
@@ -142,6 +142,12 @@ struct FeedCellContent: View {
             .font(.ui(.body))
             .frame(maxWidth: .infinity)
             .padding(.top, 40)
+        case .blank:
+            Text("Nothing here yet. Write to the agent below to start.")
+                .font(.ui(.body))
+                .foregroundStyle(Palette.textTertiary)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 40)
         case .row(let id):
             RowCell(chat: chat, id: id, live: live, openChanges: openChanges, openAgent: openAgent)
         case .working:
@@ -420,10 +426,10 @@ private struct QueueList: View {
                     Text(ChatWords.queued(queued)).foregroundStyle(Palette.textTertiary)
                     Spacer()
                     if queued.canSendNow {
-                        Button("Send now") { chat.sendNow(queued) }.buttonStyle(.link)
+                        Button("Send Now") { chat.sendNow(queued) }.buttonStyle(.link)
                     }
                     if queued.canWithdraw {
-                        Button("Take back") { chat.withdraw(queued) }.buttonStyle(.link)
+                        Button("Take Back") { chat.withdraw(queued) }.buttonStyle(.link)
                     }
                 }
                 .font(.ui(.meta))
@@ -503,6 +509,18 @@ private struct AnswerFoot: View {
     /// The most files the card lists before it counts the rest.
     private static let listed = 6
 
+    /// When a turn ended: the time alone today, with the day before that,
+    /// and with the year once it is another year's.
+    static func stamp(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) {
+            return date.formatted(.dateTime.hour().minute())
+        }
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) {
+            return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        }
+        return date.formatted(.dateTime.day().month(.abbreviated).year().hour().minute())
+    }
+
     var body: some View {
         if !files.isEmpty || !answer.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
@@ -518,10 +536,11 @@ private struct AnswerFoot: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(HoverButtonStyle())
-                        .help(copied ? "Copied" : "Copy")
+                        .help(copied ? "Copied" : "Copy answer")
+                        .accessibilityLabel(copied ? "Copied" : "Copy answer")
                     }
                     if atMs > 0 {
-                        Text(Date(timeIntervalSince1970: Double(atMs) / 1000), format: .dateTime.hour().minute())
+                        Text(Self.stamp(Date(timeIntervalSince1970: Double(atMs) / 1000)))
                             .font(.ui(.meta))
                             .foregroundStyle(Palette.textTertiary)
                     }

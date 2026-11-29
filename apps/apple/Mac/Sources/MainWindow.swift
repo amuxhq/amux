@@ -54,8 +54,10 @@ struct AppWindow: View {
     @ViewBuilder private var detail: some View {
         if model.place.surface == .agents, let chat = model.chat, let agent = model.place.agent {
             let row = model.row(agent)
-            ChatPane(chat: chat, row: row, actions: agentActions(agent))
-                .id(agent)
+            // One pane for every chat, so switching keeps the window's
+            // layout and the kept feeds; what is the chat's own (the
+            // composer, the ask) is made anew per chat inside it.
+            ChatPane(chat: chat, row: row, feed: model.feed, actions: agentActions(agent))
         } else if model.place.surface == .agents, model.place.agent == nil {
             newAgentPage
         } else if model.place.surface == .hosts, let id = model.place.host, let host = host(id) {
@@ -96,8 +98,8 @@ struct AppWindow: View {
         var actions = AgentActions(
             openChanges: { model.place.changes = true }, openAgent: { model.openChat($0) },
             editor: AppModel.editor?.name ?? "Editor",
-            editorIcon: AppModel.editor.map { NSWorkspace.shared.icon(forFile: $0.url.path) },
-            terminalIcon: AppModel.appIcon("com.apple.Terminal"), finderIcon: AppModel.appIcon("com.apple.finder"))
+            editorIcon: AppModel.editorIcon,
+            terminalIcon: AppModel.appIcon(AppModel.barApps[0]), finderIcon: AppModel.appIcon(AppModel.barApps[1]))
         if model.attachable(agent) {
             actions.openTerminal = { model.openTerminal(agent) }
         }

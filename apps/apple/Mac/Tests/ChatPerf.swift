@@ -25,6 +25,14 @@ import XCTest
 /// where its report lands:
 ///
 ///     AMUX_MAC_PERF=/tmp/mac-perf xcrun xctest -XCTest AmuxMacTests.ChatPerf <bundle>
+///
+/// `AMUX_MAC_PERF_SAMPLES` sets how many warm switches each way (3),
+/// `AMUX_MAC_PERF_NO_SCROLL` leaves out the scroll, which suits a profile of
+/// switching, and `AMUX_MAC_PERF_PHOTOS` photographs every step of the
+/// scroll and counts the frames in which the feed shows a dark band, as a
+/// row flashing black would (slow, so its timings are not the walk's).
+/// `AMUX_MAC_PERF_KEEP` keeps the scratch daemon, `AMUX_MAC_PERF_TRACE`
+/// says what the walk waits on.
 @MainActor
 final class ChatPerf: XCTestCase {
     private var daemon: ScratchDaemon?
@@ -107,7 +115,9 @@ final class ChatPerf: XCTestCase {
         model.openChat(long)
         try await until("the long chat") { model.chat?.frame?.agent == long }
         try await quiet(meter)
-        report.add(try await scrollUp(stage, model: model, meter: meter))
+        if ProcessInfo.processInfo.environment["AMUX_MAC_PERF_NO_SCROLL"] == nil {
+            report.add(try await scrollUp(stage, model: model, meter: meter))
+        }
 
         print(report.text)
         let folder = URL(filePath: out)
@@ -338,6 +348,7 @@ final class ChatPerf: XCTestCase {
         var fetching = false
         var stuck = 0
         var held = startRows
+        var dark = 0
         while steps < 1500 {
             let clip = scroll.contentView
             let y = clip.bounds.origin.y
@@ -350,8 +361,13 @@ final class ChatPerf: XCTestCase {
                 stuck += 1
                 next = top + 400
             }
-            clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: next))
-            scroll.reflectScrolledClipView(clip)
+            // As the person's wheel: a move the list makes itself says
+            // nothing about where the reader is, so it would not leave the
+            // bottom.
+            ReaderWheel.scroll(scroll, up: y - next)
+            if ProcessInfo.processInfo.environment["AMUX_MAC_PERF_PHOTOS"] != nil {
+                dark += Self.darkBands(in: stage.window, over: scroll)
+            }
             try await Task.sleep(for: .milliseconds(16))
             steps += 1
             fetching = chat.olderNotice != nil
@@ -367,7 +383,38 @@ final class ChatPerf: XCTestCase {
         measured.note =
             "\(steps) steps of 120 pt in \(String(format: "%.1f", Date().timeIntervalSince(began))) s, "
             + "\(pages) pages, \(startRows) → \(chat.ids.count) rows, stuck at the top \(stuck) times"
+        if ProcessInfo.processInfo.environment["AMUX_MAC_PERF_PHOTOS"] != nil {
+            measured.note += ", \(dark) frames with a dark band"
+        }
         return measured
+    }
+
+    /// Photographs the window and says whether the feed shows a dark band
+    /// (a run of near-black pixels across at least 200 points), which on a
+    /// light window no row draws: what a row flashing black would show.
+    private static func darkBands(in window: NSWindow, over scroll: NSScrollView) -> Int {
+        let photograph = unsafeBitCast(
+            dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
+            to: (@convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?).self)
+        guard let image = photograph(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0 | 1 << 3)?
+            .takeRetainedValue(),
+            let data = image.dataProvider?.data, let bytes = CFDataGetBytePtr(data)
+        else { return 0 }
+        let scale = CGFloat(image.width) / window.frame.width
+        let inWindow = scroll.convert(scroll.bounds, to: nil)
+        let x0 = Int(inWindow.minX * scale), x1 = Int(inWindow.maxX * scale)
+        let y0 = Int((window.frame.height - inWindow.maxY) * scale), y1 = Int((window.frame.height - inWindow.minY) * scale)
+        let run = Int(200 * scale)
+        let stride = image.bytesPerRow, step = image.bitsPerPixel / 8
+        for y in max(0, y0)..<min(image.height, y1) {
+            var length = 0
+            for x in max(0, x0)..<min(image.width, x1) {
+                let p = bytes + y * stride + x * step
+                if Int(p[0]) + Int(p[1]) + Int(p[2]) < 90 { length += 1 } else { length = 0 }
+                if length >= run { return 1 }
+            }
+        }
+        return 0
     }
 
     /// The tallest scrolling view under `view`: the chat's feed.

@@ -45,6 +45,14 @@ final class AppModel {
     }
     /// The open agent's chat, while one is open.
     private(set) var chat: MacChat?
+    /// The open chat's feed, its rows laid out.
+    private(set) var feed: ChatFeedView?
+    /// The chats opened lately, newest last, each with its feed: going back
+    /// to one while its session is held hands the pane the same feed, laid
+    /// out and with the reader's place where they left it.
+    @ObservationIgnored private var recent: [(agent: AgentKey, chat: MacChat, feed: ChatFeedView)] = []
+    /// How many chats keep their feed.
+    static let keptFeeds = 6
     /// The new-agent page's store, while the page is open.
     var starting: MacNewAgent?
     @ObservationIgnored private var firstMessage: Task<Void, Never>?
@@ -88,6 +96,7 @@ final class AppModel {
     /// and attaches to it.
     func start() async {
         guard runtime == nil else { return }
+        Self.warmIcons()
         // Before anything that can fail: an app that cannot install or
         // attach to the amux it finds may be the one a newer app fixes.
         checkForUpdates()
@@ -148,6 +157,8 @@ final class AppModel {
         setup?.close()
         setup = nil
         chat = nil
+        feed = nil
+        recent = []
         stores?.closeChats()
         stores?.attach(nil)
         stores = nil
@@ -231,11 +242,22 @@ final class AppModel {
     private func showChat(_ agent: AgentKey?, leaving old: AgentKey?) {
         if let old { stores?.leave(old) }
         chat = nil
+        feed = nil
         guard let agent, let stores else { return }
         do {
             let model = try stores.chat(agent)
-            let host = self.row(agent).map { PlaceNames.host($0.hostName) } ?? "its device"
-            chat = MacChat(model: model, host: host)
+            // A chat whose session closed meanwhile has a new model, and
+            // draws anew.
+            let kept = recent.firstIndex { $0.agent == agent && $0.chat.model === model }
+            let entry = kept.map { recent.remove(at: $0) } ?? {
+                let host = self.row(agent).map { PlaceNames.host($0.hostName) } ?? "its device"
+                return (agent, MacChat(model: model, host: host), ChatFeedView())
+            }()
+            recent.removeAll { $0.agent == agent }
+            recent.append(entry)
+            if recent.count > Self.keptFeeds { recent.removeFirst(recent.count - Self.keptFeeds) }
+            chat = entry.chat
+            feed = entry.feed
         } catch {
             problem = error.description
         }
@@ -369,12 +391,44 @@ final class AppModel {
         return nil
     }()
 
-    /// An installed app's own icon, for the line that opens it.
+    /// An installed app's own icon, for the line that opens it. Looked up
+    /// once per app: the window's body asks on every run, and a Launch
+    /// Services lookup each time cost a third of switching chats.
     static func appIcon(_ bundle: String) -> NSImage? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle).map {
+        if let known = icons[bundle] { return known }
+        let icon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle).map {
             NSWorkspace.shared.icon(forFile: $0.path)
         }
+        icons[bundle] = .some(icon)
+        return icon
     }
+
+    /// The apps an open chat's bar shows, by bundle.
+    nonisolated static let barApps = ["com.apple.Terminal", "com.apple.finder"]
+
+    /// Looks the bar's icons up away from the main thread, so the first
+    /// chat opened does not wait on Launch Services for them.
+    static func warmIcons() {
+        Task.detached(priority: .utility) {
+            var found: [(String, NSImage?)] = []
+            for bundle in barApps {
+                let icon = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle).map {
+                    NSWorkspace.shared.icon(forFile: $0.path)
+                }
+                found.append((bundle, icon))
+            }
+            nonisolated(unsafe) let icons = found
+            await MainActor.run {
+                for (bundle, icon) in icons where Self.icons[bundle] == nil { Self.icons[bundle] = .some(icon) }
+                _ = Self.editorIcon
+            }
+        }
+    }
+
+    /// The editor's icon, looked up once.
+    static let editorIcon: NSImage? = editor.map { NSWorkspace.shared.icon(forFile: $0.url.path) }
+
+    private static var icons: [String: NSImage?] = [:]
 
     /// What the card offers for an agent on this Mac: its folder in Finder
     /// and in the editor. An agent elsewhere has neither here.

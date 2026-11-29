@@ -46,9 +46,13 @@ final class StillChat: ChatSurface {
     }
 
     var ids: [String] { rows.map(\.id) }
+    /// Moved by every toggle: any row may draw differently after one.
+    private(set) var revision = 0
+    func revision(of id: String) -> Int { revision }
 
     func toggleTurn(_ turn: TurnPlace) {
         if openTurns.remove(turn.end) == nil { openTurns.insert(turn.end) }
+        revision += 1
     }
     /// A row as the runtime hands it over: a story's turn placements are
     /// authored closed, and its work folds until the turn is opened.
@@ -83,11 +87,13 @@ final class StillChat: ChatSurface {
 
     func toggle(_ id: String) {
         if open.contains(id) { open.remove(id) } else { open.insert(id) }
+        revision += 1
     }
 
     func toggleRun(_ run: Run) {}
     func toggleGroup(_ group: SubagentGroup) {
         if openGroups.remove(group.first) == nil { openGroups.insert(group.first) }
+        revision += 1
     }
     func opened(by row: Row) -> OpenedAgent? {
         row.opens.flatMap { id in agents.agents.first { $0.agent.agent == id } }
@@ -103,6 +109,7 @@ final class StillChat: ChatSurface {
     var olderNotice: String? { nil }
     var notice: String? { nil }
     var following: Bool { true }
+    var newActivity: Bool { false }
     var toNewest: Int { 0 }
     func reading(atNewest: Bool) {}
     func jumpToNewest() {}

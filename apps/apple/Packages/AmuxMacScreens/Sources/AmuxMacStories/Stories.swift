@@ -32,7 +32,8 @@ public struct Story: Identifiable, Sendable {
         self.window = window
         self.build = {
             switch window {
-            case .main: AnyView(build().frame(minWidth: MainWindowSize.least.width, minHeight: MainWindowSize.least.height))
+            case .main: AnyView(build().frame(
+                minWidth: MainWindowSize.least(tools: true).width, minHeight: MainWindowSize.least(tools: true).height))
             case .settings, .sheet: AnyView(build())
             }
         }

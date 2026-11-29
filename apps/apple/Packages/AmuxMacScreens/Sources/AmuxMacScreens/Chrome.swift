@@ -178,19 +178,42 @@ extension View {
     /// background of its own, as Mac apps with a sidebar draw theirs: the
     /// window's buttons sit on the sidebar, and each column's top bar is
     /// the title bar's height.
-    func windowChrome() -> some View {
-        background(WindowChrome())
+    /// `fullScreen` follows whether the window is in full screen.
+    func windowChrome(fullScreen: Binding<Bool> = .constant(false)) -> some View {
+        background(WindowChrome(fullScreen: fullScreen))
     }
 }
 
 private struct WindowChrome: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { ChromeView() }
-    func updateNSView(_ view: NSView, context: Context) {}
+    let fullScreen: Binding<Bool>
+
+    func makeNSView(context: Context) -> NSView {
+        let view = ChromeView()
+        view.fullScreen = fullScreen
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        (view as? ChromeView)?.fullScreen = fullScreen
+    }
 
     final class ChromeView: NSView {
+        var fullScreen: Binding<Bool>?
+        private var watching: [NSObjectProtocol] = []
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            watching.forEach(NotificationCenter.default.removeObserver)
+            watching = []
             guard let window else { return }
+            let center = NotificationCenter.default
+            for (name, on) in [(NSWindow.didEnterFullScreenNotification, true), (NSWindow.willExitFullScreenNotification, false)] {
+                watching.append(
+                    center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                        MainActor.assumeIsolated { self?.fullScreen?.wrappedValue = on }
+                    })
+            }
+            fullScreen?.wrappedValue = window.styleMask.contains(.fullScreen)
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.titlebarSeparatorStyle = .none

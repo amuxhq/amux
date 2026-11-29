@@ -38,6 +38,8 @@ final class AppModel {
     var place = Place() {
         didSet {
             guard place.agent != oldValue.agent else { return }
+            // A note says why an agent opened; another agent makes it old.
+            note = nil
             showChat(place.agent, leaving: oldValue.agent)
             // Leaving the new-agent page leaves what was typed there.
             if place.agent != nil { starting = nil }
@@ -370,6 +372,8 @@ final class AppModel {
     }
 
     func dismissProblem() { problem = nil }
+
+    func dismissNote() { note = nil }
 
     /// Stops trusting a paired host, leaving its page.
     func revoke(_ host: [UInt8]) {

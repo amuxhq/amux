@@ -7,6 +7,8 @@ import SwiftUI
 /// it is under way, then the profiles and their agents. The screens are
 /// drawn from what the model holds and report back to it.
 struct AppWindow: View {
+    static let id = "main"
+
     @Bindable var model: AppModel
 
     var body: some View {
@@ -151,6 +153,7 @@ struct AppWindow: View {
                 return await stores.deleteWarning(agent).mapError { $0 }
             },
             dismissProblem: { model.dismissProblem() },
+            dismissNote: { model.dismissNote() },
             openTerminal: { model.openTerminal($0) },
             runsHere: { model.runsHere($0) },
             reveals: { model.local($0) != nil },

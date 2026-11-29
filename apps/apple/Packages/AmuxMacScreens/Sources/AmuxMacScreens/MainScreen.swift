@@ -105,6 +105,8 @@ public struct MainActions {
     public var deleteWarning: DeleteWarningAsk
     /// Takes the line saying something went wrong away.
     public var dismissProblem: @MainActor () -> Void
+    /// Takes the line saying why an agent opened away.
+    public var dismissNote: @MainActor () -> Void
     /// The agent's own interface in Terminal.
     public var openTerminal: @MainActor (AgentKey) -> Void
     /// Whether the agent runs on this Mac: `amux attach` opens an agent's
@@ -128,6 +130,7 @@ public struct MainActions {
         act: @escaping @MainActor (AgentAct, AgentKey) -> Void = { _, _ in },
         deleteWarning: @escaping DeleteWarningAsk = { _ in .failure(DeleteUnasked()) },
         dismissProblem: @escaping @MainActor () -> Void = {},
+        dismissNote: @escaping @MainActor () -> Void = {},
         openTerminal: @escaping @MainActor (AgentKey) -> Void = { _ in },
         runsHere: @escaping @MainActor (AgentKey) -> Bool = { _ in true },
         reveals: @escaping @MainActor (AgentKey) -> Bool = { _ in false },
@@ -144,6 +147,7 @@ public struct MainActions {
         self.act = act
         self.deleteWarning = deleteWarning
         self.dismissProblem = dismissProblem
+        self.dismissNote = dismissNote
         self.openTerminal = openTerminal
         self.runsHere = runsHere
         self.reveals = reveals
@@ -168,8 +172,15 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     let detail: Detail
     let inspector: Inspector
 
-    @State private var sidebarWidth = Metrics.sidebar
-    @State private var inspectorWidth = Metrics.inspector
+    /// The columns' widths as the person last dragged them, kept across
+    /// launches.
+    @AppStorage("sidebarWidth") private var storedSidebar = Double(Metrics.sidebar)
+    @AppStorage("inspectorWidth") private var storedInspector = Double(Metrics.inspector)
+    private var sidebarWidth: CGFloat { CGFloat(storedSidebar) }
+    private var inspectorWidth: CGFloat { CGFloat(storedInspector) }
+    /// In full screen the window's buttons are gone from the title row, and
+    /// so is the room the row keeps for them.
+    @State private var fullScreen = false
     /// What the agents are searched for. Held here, not in the sidebar,
     /// because the runtime keeps filtering the list while the sidebar is
     /// hidden or another surface is showing.
@@ -228,7 +239,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             .focusedSceneValue(\.mainCommands, commands(layout))
         }
         .textTiers()
-        .windowChrome()
+        .windowChrome(fullScreen: $fullScreen)
         // A search narrows the agents; another surface starts it afresh, so
         // nothing there is listed through a filter no field shows.
         // Another profile's fleet starts unfiltered, and so does the field.
@@ -305,7 +316,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// divider, the tools' tabs. Every button is centred on the window
     /// buttons' centre line, and the window drags from the rest.
     private func titleRow(_ layout: ColumnLayout, width: CGFloat) -> some View {
-        let left = max(Metrics.rail + layout.sidebar, Self.leftCluster)
+        let left = max(Metrics.rail + layout.sidebar, fullScreen ? Self.leftCluster - Metrics.windowButtons + 12 : Self.leftCluster)
         return HStack(spacing: 0) {
             HStack(spacing: 6) {
                 BarButton(
@@ -316,7 +327,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 }
                 history
             }
-            .padding(.leading, Metrics.windowButtons)
+            .padding(.leading, fullScreen ? 12 : Metrics.windowButtons)
             .frame(width: left, alignment: .leading)
             chatToolbar()
                 .padding(.leading, 10)
@@ -396,17 +407,21 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     .frame(maxHeight: .infinity)
                     .background(Palette.sidebar)
                     .clipped()
-                ColumnEdge(width: $sidebarWidth, range: Metrics.sidebarRange)
+                ColumnEdge(width: width($storedSidebar), range: Metrics.sidebarRange)
             }
             centre
                 .frame(minWidth: ColumnLayout.centre, maxWidth: .infinity)
             if inspecting {
-                ColumnEdge(width: $inspectorWidth, range: Metrics.inspectorRange, trailing: true)
+                ColumnEdge(width: width($storedInspector), range: Metrics.inspectorRange, trailing: true)
                 inspector
                     .frame(width: layout.inspector - 1)
                     .frame(maxHeight: .infinity)
             }
         }
+    }
+
+    private func width(_ stored: Binding<Double>) -> Binding<CGFloat> {
+        Binding(get: { CGFloat(stored.wrappedValue) }, set: { stored.wrappedValue = Double($0) })
     }
 
     @ViewBuilder private var surfaceSidebar: some View {
@@ -533,7 +548,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
             Notice(text: problem, symbol: "triangle-alert", tint: Palette.failure, dismiss: actions.dismissProblem)
         }
         if let note = content.note {
-            Notice(text: note, symbol: "circle-check", tint: Palette.textSecondary)
+            Notice(text: note, symbol: "circle-check", tint: Palette.textSecondary, dismiss: actions.dismissNote)
         }
     }
 }
@@ -611,7 +626,8 @@ public struct EmptyCentre: View {
 /// widths: the tool window gives way to its narrowest first, then the
 /// sidebar to its own, then the sidebar steps aside, so the chat never
 /// drops below a readable width. The window's least width fits the rail,
-/// the chat and the narrowest tool window (`MainWindowSize.least`).
+/// the chat, and the narrowest tool window while it is open
+/// (`MainWindowSize.least`).
 /// `width` is the frame's room past the rail and the right-hand gap; the
 /// sidebar's and the tool column's widths include their hairlines.
 struct ColumnLayout {
@@ -633,10 +649,17 @@ struct ColumnLayout {
 
 /// The smallest the main window goes.
 public enum MainWindowSize {
-    /// Wide enough for the rail, a readable chat and the narrowest tool
-    /// window beside it; tall enough for setting up's screens.
-    public static let least = CGSize(
-        width: Metrics.rail + ColumnLayout.centre + ColumnLayout.narrowestInspector + Metrics.gap, height: 560)
+    /// Wide enough for the rail and a readable chat, and the narrowest tool
+    /// window beside it while it is open; tall enough for setting up's
+    /// screens. Without the tools it fits half a 13-inch screen.
+    public static func least(tools: Bool) -> CGSize {
+        CGSize(
+            width: Metrics.rail + ColumnLayout.centre + (tools ? ColumnLayout.narrowestInspector : 0) + Metrics.gap,
+            height: 560)
+    }
+
+    /// The window's size the first time it opens.
+    public static let first = CGSize(width: 1280, height: 820)
 }
 
 /// Opens an agent's rename and delete, which the window asks about in its

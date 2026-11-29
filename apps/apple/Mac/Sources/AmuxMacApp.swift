@@ -24,11 +24,19 @@ struct AmuxMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("amux") {
+        // One window holds the whole app: a second would show the same
+        // place, so there is no New Window and no tabs, and ⌘N reopens
+        // this one when it was closed.
+        Window("amux", id: AppWindow.id) {
+            let least = MainWindowSize.least(tools: model.changesShown)
             AppWindow(model: model)
-                .frame(minWidth: MainWindowSize.least.width, minHeight: MainWindowSize.least.height)
+                .frame(minWidth: least.width, minHeight: least.height)
+                // Not drawn, the title bar being the app's own, but the
+                // Window menu and Mission Control name the window by it.
+                .navigationTitle(model.place.agent.flatMap { model.row($0)?.name } ?? "amux")
                 .environment(\.codeHighlighting, .bridge)
         }
+        .defaultSize(MainWindowSize.first)
         .windowResizability(.contentMinSize)
         .commands { AppCommands(model: model) }
         Settings {
@@ -41,6 +49,12 @@ struct AmuxMacApp: App {
 /// a pairing window setting up holds open first.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var model: AppModel?
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // One window, so View › Show Tab Bar would only make a second one
+        // showing the same place.
+        NSWindow.allowsAutomaticWindowTabbing = false
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
@@ -86,13 +100,18 @@ private struct AppCommands: Commands {
     @Bindable var model: AppModel
     /// The window in front's open agent and sidebar.
     @FocusedValue(\.mainCommands) private var main
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         // One window holds the whole app, so ⌘N starts an agent.
         CommandGroup(replacing: .newItem) {
-            Button("New Agent") { model.newAgent() }
-                .keyboardShortcut("n")
-                .disabled(!ready || (model.place.surface == .agents && model.place.agent == nil))
+            Button("New Agent") {
+                model.newAgent()
+                // With the window closed, ⌘N brings it back on the page.
+                openWindow(id: AppWindow.id)
+            }
+            .keyboardShortcut("n")
+            .disabled(!ready || (main != nil && model.place.surface == .agents && model.place.agent == nil))
         }
         CommandGroup(before: .toolbar) {
             // As the window shows it: its width can have set the sidebar

@@ -13,7 +13,7 @@ enum StorySize: String, CaseIterable, Codable {
     var points: CGSize {
         switch self {
         case .regular: CGSize(width: 900, height: 640)
-        case .smallest: MainWindowSize.least
+        case .smallest: MainWindowSize.least(tools: true)
         case .large: CGSize(width: 1280, height: 860)
         }
     }

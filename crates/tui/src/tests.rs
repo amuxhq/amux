@@ -438,7 +438,7 @@ fn codex_moves_mode_with_shift_tab_and_permission_from_the_settings_key() {
 
 /// Headless Claude's permission and whether it plans are two settings,
 /// and Ctrl+S then p opens one picker with a section for each, its
-/// current values marked: the key line names both, a pick in the mode
+/// current values marked: the key line names the permission, a pick in the mode
 /// section sends the mode, and one in the permission section the
 /// permission, though both sections hold a `default`.
 #[test]
@@ -450,7 +450,7 @@ fn claudes_permission_key_opens_its_permission_and_mode() {
     feed(&mut view, &state);
     view.key(&state, ctrl('s'), theme());
     let (screen, _) = feed(&mut view, &state);
-    assert!(screen.contains("p permission and mode"), "{screen}");
+    assert!(screen.contains("p permission"), "{screen}");
     view.key(&state, key(KeyCode::Char('p')), theme());
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("╭─ Permission and mode"), "{screen}");
@@ -494,7 +494,7 @@ fn a_new_claudes_permission_key_opens_its_permission_and_mode() {
         .offer(b"a", "claude", &[1; 32], &claude_offer());
     home.key(&fleet, ctrl('s'));
     let screen = home_screen(&mut home, &fleet, theme());
-    assert!(screen.contains("p permission and mode"), "{screen}");
+    assert!(screen.contains("p permission"), "{screen}");
     home.key(&fleet, key(KeyCode::Char('p')));
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(screen.contains("╭─ Permission and mode"), "{screen}");

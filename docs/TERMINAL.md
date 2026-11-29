@@ -175,7 +175,7 @@ chats with their agents, the installation's `ui.chat_in`:
   or Claude's permissions that still ask, as in a chat; an ACP agent starts on its own mode until one is picked.
   `p` opens one panel for the permission and the mode, a headed section for each the agent offers (both for
   Claude, Codex and Antigravity; the modes alone for OpenCode and Grok, whose modes are not permissions), and the
-  key line names what it holds: `p permission and mode`, `p permission` or `p mode`. A permission picked while the
+  key line names it `p permission` where there is a permission section and `p mode` where there are only modes. A permission picked while the
   agent is to plan, where plan shares the permission's cycle (Claude, Antigravity), starts it not planning. Once the host
   has said, a setting it offers nothing for is left out of the letters and opens nothing: no model list for an ACP
   agent before its first conversation on that host, which starts on its own model, and no Shift+Tab in the key line
@@ -479,7 +479,7 @@ running agent's model or effort where it lets a client change them, and `p` open
 and mode, a section headed `Permission` and one headed `Mode` for each it can set from here, each marking its
 current value, numbered through; it never filters, so every choice keeps its number. A pick sends that one
 setting, and where the agent holds plan in its permission's cycle, picking a permission ends planning as it does
-in the agent. The key line names what `p` holds (`p permission and mode`, `p permission`, `p mode`); where
+in the agent. The key line reads `p permission` where there is a permission section, `p mode` where there are only modes; where
 neither can change from here it says how (terminal Claude's model and effort change by typing its own `/model`
 or `/effort`, its permission only by cycling). Each model in the list carries the agent's own line on it, which says what an alias such as Claude's
 Default stands for. The composer's edge names the permission and the mode when they are not the agent's normal

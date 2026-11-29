@@ -766,14 +766,16 @@ pub(crate) fn controls_picker(view: &SettingsView) -> Option<Picker> {
 }
 
 /// What [`controls_picker`] holds for `view`, as the key opening it is
-/// hinted: "permission", "mode", or both.
+/// hinted: "permission" wherever it has a permission section, "mode" where
+/// it has only modes. The hint stays one word so the New Agent key line
+/// keeps every key at 80 columns; the picker's title names both sections,
+/// and Shift+Tab's hint already names the mode.
 pub(crate) fn controls_words(view: &SettingsView) -> Option<&'static str> {
     match (
         view.changeable.permission == Changeable::Pick,
         view.changeable.mode == Changeable::Pick,
     ) {
-        (true, true) => Some("permission and mode"),
-        (true, false) => Some("permission"),
+        (true, _) => Some("permission"),
         (false, true) => Some("mode"),
         (false, false) => None,
     }

@@ -759,7 +759,7 @@ fn the_new_agents_settings_line_keeps_its_keys_at_80_columns() {
     let screen = home_at(&mut home, &fleet, 80, 24);
     let line = screen
         .lines()
-        .find(|line| line.contains("n name") && line.contains("permission"))
+        .find(|line| line.contains("permission") && line.contains("d folder"))
         .unwrap_or_else(|| panic!("no settings line:\n{screen}"));
     assert!(
         (line.contains("a agent") && line.contains("esc back")) || line.contains('…'),

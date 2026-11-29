@@ -128,8 +128,8 @@ its folder and device, how much of its context it has used, and
   the box gets a heavy yellow border.
 - **Ctrl+S** then `m`, `e` or `p` changes the agent's model, effort, or
   permission and mode. `p` lists the permissions and the modes in one list,
-  each under its heading, with the current ones ticked; the hint at the
-  bottom says which of the two the agent has.
+  each under its heading, with the current ones ticked. For an agent with
+  only modes, such as OpenCode, the hint at the bottom reads `p mode`.
 - **Ctrl+V** attaches an image or file from the clipboard, in a new agent's
   first message too. An agent that can't take images or files says so at once. A long paste becomes a single chip rather than filling
   the box.

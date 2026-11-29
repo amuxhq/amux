@@ -157,7 +157,11 @@ impl Client {
                 .ok_or_else(|| "not listed".to_owned())
         })
         .await;
-        let chat = self.runtime.open_chat(agent, DEFAULT_TAIL).await.unwrap();
+        let chat = self
+            .runtime
+            .open_chat(agent, DEFAULT_TAIL, false)
+            .await
+            .unwrap();
         chat.opening();
         self.chats.push(chat.clone());
         chat

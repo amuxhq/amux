@@ -83,12 +83,14 @@ enum Palette {
     static let line = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08)))
     /// A row or button under the pointer, pressed, and a row selected:
     /// neutral, so blue keeps meaning work.
-    static let hover = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.045, 0.07)))
+    static let hover = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.045, 0.06)))
     static let pressed = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.1)))
     /// A selected row: lifted in dark, a white card in light, which takes
     /// `selectionRing` round it.
-    static let selection = Color(nsColor: dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, alpha: (1, 0.1)))
-    static let selectionRing = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0)))
+    /// In dark it is lifted further than hover and ringed, so the row open
+    /// and the row under the pointer are not mistaken for each other.
+    static let selection = Color(nsColor: dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, alpha: (1, 0.12)))
+    static let selectionRing = Color(nsColor: dynamic(light: 0x000000, dark: 0xFFFFFF, alpha: (0.08, 0.08)))
 
     /// Text, from what is read to what is barely there.
     static let text = Color(nsColor: dynamic(light: 0x18181B, dark: 0xF5F5F5))
@@ -107,8 +109,15 @@ enum Palette {
     // orange for a permission that never asks. The tones are softened
     // from full saturation so they sit on the near-black ground without
     // glowing.
-    /// The send button, the expected answer, focus, links.
+    /// Focus, links, a choice made, and the person's turn where it is a
+    /// state rather than a button.
     static let accent = Color(nsColor: dynamic(light: 0x2563EB, dark: 0x3E7BEE))
+    /// The action expected, and a control switched on: the text's ink, as
+    /// the tools beside this app draw them, so a button never borrows a
+    /// state's colour and blue keeps meaning the person's turn.
+    static let primary = text
+    /// What is drawn on `primary`: the panel's ground.
+    static let onPrimary = content
     /// An agent at work: neutral, since work going on is not news.
     static let working = textSecondary
     /// The person: whatever needs them, as words and marks.
@@ -151,15 +160,15 @@ enum Palette {
     private static let syntaxComment = Color(nsColor: dynamic(light: 0x63646F, dark: 0x9798A3))
 
     /// The repository tints, by the index every client agrees on: indigo,
-    /// violet, magenta, sand, jade, teal, steel, lime. None is a state's
-    /// colour, and none is grey: a grey swatch reads as disabled.
+    /// violet, pink, amber, teal, olive, brown and cyan, eight hues spread
+    /// round the wheel so two repositories rarely look alike. None is a
+    /// state's colour, and none is grey: a grey swatch reads as disabled.
+    /// A tile is filled with its tint and lettered in white, so each holds
+    /// 4.5:1 or more under white in both appearances.
     static func tint(_ index: UInt8) -> Color {
-        let tints: [(Int, Int)] = [
-            (0x4F46E5, 0x8E8CFF), (0x7C3AED, 0xB98CFF), (0xBE185D, 0xF07BCB), (0x8C6A2F, 0xD9B77E),
-            (0x0F7A5C, 0x4FC7A0), (0x0E7C8A, 0x46C6D6), (0x4A5A7A, 0x94A9D6), (0x5E8A12, 0xA9D46B),
-        ]
-        let (light, dark) = tints[Int(index) % tints.count]
-        return Color(nsColor: dynamic(light: light, dark: dark))
+        let tints: [Int] = [0x5856D6, 0x8E44D0, 0xC7337F, 0xA85A0A, 0x0E7A70, 0x56731A, 0x82603F, 0x0B6F94]
+        let hex = tints[Int(index) % tints.count]
+        return Color(nsColor: dynamic(light: hex, dark: hex))
     }
 
     private static func dynamic(light: Int, dark: Int, alpha: (CGFloat, CGFloat) = (1, 1)) -> NSColor {
@@ -681,8 +690,8 @@ enum Icons {
     }
 }
 
-/// The window's one button: a pill, the action expected filled in the
-/// accent as the send button is, whether or not the window is in front
+/// The window's one button: a pill, the action expected filled in ink as
+/// the send button is, whether or not the window is in front
 /// (the system's prominent style goes grey there); the others quiet fills;
 /// a destructive one red words on the quiet fill, or filled red when it is
 /// the expected one.
@@ -703,7 +712,8 @@ struct PillButtonStyle: ButtonStyle {
         configuration.label
             .font(.ui(small ? .meta : .body, weight: prominent ? .medium : .regular))
             .lineLimit(1)
-            .foregroundStyle(prominent ? Color.white : (destructive ? Palette.failure : Color.primary))
+            .foregroundStyle(
+                prominent ? (destructive ? Color.white : Palette.onPrimary) : (destructive ? Palette.failure : Color.primary))
             .padding(.horizontal, small ? 10 : 12)
             .frame(height: small ? 24 : 28)
             .background(shape.fill(fill))
@@ -714,7 +724,7 @@ struct PillButtonStyle: ButtonStyle {
 
     private var fill: Color {
         if prominent {
-            return (destructive ? Palette.failure : Palette.accent).opacity(hovering && enabled ? 0.88 : 1)
+            return (destructive ? Palette.failure : Palette.primary).opacity(hovering && enabled ? 0.85 : 1)
         }
         return Color.primary.opacity(hovering && enabled ? 0.1 : 0.065)
     }

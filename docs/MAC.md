@@ -245,15 +245,21 @@ app's own (`Palette.text`, `textSecondary`, `textTertiary`,
 style is set above them, so under any single colour they turn into a
 translucent version of it. `textTiers()` at each screen's root only keeps
 system controls in step. The answer's prose is a touch softer than the
-text tier. One hue carries attention: blue is the person's turn — send,
-the expected answer, an agent that needs them (a question and a
-permission told apart by their glyphs), the rail's count, focus, links,
-the update. An agent at work is neutral, since work going on is not
-news; selection is neutral. Red is failure only, orange a permission
-that never asks, and green and red otherwise only in diffs. The tones
-are softened from full saturation so they sit on near-black without
-glowing. Repository tints avoid those, so identity
-never reads as state. The palette is `Palette` in `Chrome.swift`.
+text tier. The action expected (send, a pill such as Allow, a switch or
+checkbox that is on) is drawn in the text's ink with the panel's ground on
+it, as the tools beside this app draw theirs, so a button never borrows a
+state's colour. One hue carries attention: blue is the person's turn — an
+agent that needs them (a question and a permission told apart by their
+glyphs), the rail's count, focus, links, the update. An agent at work is
+neutral, since work going on is not news; selection is neutral. Red is
+failure only, orange a permission that never asks, and green and red
+otherwise only in diffs. The tones are softened from full saturation so
+they sit on near-black without glowing. A repository's tile is lettered
+in white on one of eight tints spread round the wheel, none of them a
+state's, so identity never reads as state; the tile keeps its colour
+wherever it is drawn, and a row at rest dims its words instead. A
+provider's mark takes its own colour only where the provider is chosen,
+and the text's ink on the sidebar's rows. The palette is `Palette` in `Chrome.swift`.
 
 **Sizes** come from `Tokens.swift`: every text size is a step of `TextSize`
 (`Font.ui` and `Font.mono`; the system face takes whole points only, and

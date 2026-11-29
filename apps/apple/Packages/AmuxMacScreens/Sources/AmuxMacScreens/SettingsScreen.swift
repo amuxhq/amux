@@ -429,7 +429,7 @@ func tilde(_ path: String) -> String {
     return "~" + path.dropFirst(home.count)
 }
 
-/// A switch in the accent whether or not the window is in front, as the
+/// A switch in ink whether or not the window is in front, as the
 /// main window's controls are; the system's goes grey in a background
 /// window. It draws the switch alone: the row says what it switches, and
 /// the label stays as its accessible name.
@@ -437,10 +437,10 @@ struct AccentSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack {
             Capsule()
-                .fill(configuration.isOn ? Palette.accent : Color.primary.opacity(0.16))
+                .fill(configuration.isOn ? Palette.primary : Color.primary.opacity(0.16))
                 .frame(width: 34, height: 20)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                    Circle().fill(.white).frame(width: 16, height: 16).padding(2)
+                    Circle().fill(configuration.isOn ? Palette.onPrimary : .white).frame(width: 16, height: 16).padding(2)
                         .shadow(color: .black.opacity(0.2), radius: 1, y: 0.5)
                 }
                 .animation(.snappy(duration: 0.15), value: configuration.isOn)

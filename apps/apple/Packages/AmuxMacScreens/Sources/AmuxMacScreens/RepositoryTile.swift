@@ -2,15 +2,17 @@ import AmuxValues
 import AmuxWords
 import SwiftUI
 
-/// A repository's tile: the first and last letter of its name on its tint,
-/// the same for every checkout of it, on every client. An agent outside any
+/// A repository's tile: the first and last letter of its name in white on
+/// its tint, the same for every checkout of it, on every client, and the
+/// same wherever it is drawn: a row at rest dims its words, not its tile,
+/// so a repository keeps one colour across the window. An agent outside any
 /// folder a tile can name gets a plain folder, and a provider subagent,
 /// which has no folder, its provider's bot.
 struct RepositoryTile: View {
     let repository: Repository?
     var size: CGFloat = 28
     var native = false
-    /// Settled and finished agents' tiles go quiet with their rows.
+    /// A settled agent's tile, a step back with its row, its colour kept.
     var quiet = false
 
     var body: some View {
@@ -18,14 +20,14 @@ struct RepositoryTile: View {
         Group {
             if let repository {
                 Text(repository.mark.uppercased())
-                    .font(.system(size: max(6.5, size * 0.46), weight: .bold, design: .rounded))
+                    .font(.system(size: max(7, size * 0.5), weight: .bold, design: .rounded))
                     .tracking(-0.2)
-                    .foregroundStyle(Palette.tint(repository.tint))
+                    .foregroundStyle(.white)
                     // Rounded capitals centred by their line sit high in a
                     // small tile.
                     .offset(y: size <= 14 ? 0.5 : 0)
                     .frame(width: size, height: size)
-                    .background(shape.fill(Palette.tint(repository.tint).opacity(0.18)))
+                    .background(shape.fill(Palette.tint(repository.tint)))
             } else {
                 Icon(native ? "bot" : "folder", size: size * 0.5, optical: false)
                     .foregroundStyle(Palette.textSecondary)
@@ -33,8 +35,7 @@ struct RepositoryTile: View {
                     .background(shape.fill(Palette.well))
             }
         }
-        .saturation(quiet ? 0 : 1)
-        .opacity(quiet ? 0.6 : 1)
+        .opacity(quiet ? 0.7 : 1)
         // Beside a name, set a little low as icons are, so it sits with
         // lowercase words rather than on their capitals' middle.
         .offset(y: size <= 16 ? 1 : 0)

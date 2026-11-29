@@ -338,9 +338,9 @@ struct RoundButton: View {
                     Icon(face == .resume ? "play" : "arrow-up", size: 13, optical: false)
                 }
             }
-            // Ready: blue, the window's one coloured control. Stopping: the
-            // text's ink, as the phone draws it — stopping is ordinary, not
-            // an alarm. Not ready: a grey disc, there but not asking.
+            // Ready or stopping: the text's ink, the action expected, its
+            // glyph saying which; stopping is ordinary, not an alarm. Not
+            // ready: a grey disc, there but not asking.
             .foregroundStyle(glyph)
             .frame(width: Metrics.send, height: Metrics.send)
             .background(Circle().fill(fill))
@@ -355,12 +355,12 @@ struct RoundButton: View {
 
     private var fill: Color {
         guard enabled else { return Color.primary.opacity(0.12) }
-        return face == .stop ? Palette.text : Palette.accent
+        return Palette.primary
     }
 
     private var glyph: Color {
         guard enabled else { return Palette.textSecondary }
-        return face == .stop ? Palette.content : .white
+        return Palette.onPrimary
     }
 }
 

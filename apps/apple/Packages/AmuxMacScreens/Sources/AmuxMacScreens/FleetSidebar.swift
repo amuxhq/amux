@@ -335,7 +335,7 @@ struct FleetRowView: View {
     private var fullBody: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                RepositoryTile(repository: row.card.repository, size: 14, native: row.native, quiet: dimmed)
+                RepositoryTile(repository: row.card.repository, size: 14, native: row.native)
                 Text(repositoryName)
                     .font(.ui(.meta))
                     .foregroundStyle(Palette.textSecondary)
@@ -357,7 +357,9 @@ struct FleetRowView: View {
                 Spacer(minLength: 4)
                 if !row.native {
                     if let glyph = ProviderMark.glyph(row.card.provider) {
-                        Icon(glyph, size: 12, brand: true)
+                        // In ink: the provider's colour is for where it is
+                        // chosen, not repeated down every row.
+                        Icon(glyph, size: 12)
                             .foregroundStyle(Palette.textTertiary)
                             .help(row.card.providerName)
                     } else {

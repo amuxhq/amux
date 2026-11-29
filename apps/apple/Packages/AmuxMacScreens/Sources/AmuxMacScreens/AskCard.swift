@@ -192,13 +192,13 @@ struct AskCardView: View {
                                 }
                             } label: {
                                 Icon("chevron-down", size: 12)
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(Palette.onPrimary)
                                     .frame(width: 26, height: 28)
                                     .background(
                                         UnevenRoundedRectangle(
                                             bottomTrailingRadius: Radius.control, topTrailingRadius: Radius.control,
                                             style: .continuous
-                                        ).fill(Palette.accent))
+                                        ).fill(Palette.primary))
                                     .contentShape(Rectangle())
                             }
                             .menuStyle(.button)

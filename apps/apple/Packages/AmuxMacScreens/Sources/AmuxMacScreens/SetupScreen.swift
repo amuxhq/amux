@@ -751,19 +751,19 @@ private struct FirstAgent: View {
     }
 }
 
-/// A checkbox in the accent whether or not the window is in front; the
+/// A checkbox in ink whether or not the window is in front; the
 /// system's goes grey in a background window.
 struct AccentCheckbox: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(configuration.isOn ? Palette.accent : Color.clear)
+                .fill(configuration.isOn ? Palette.primary : Color.clear)
                 .overlay(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .strokeBorder(configuration.isOn ? Color.clear : Color.primary.opacity(0.3)))
                 .overlay {
                     if configuration.isOn {
-                        Icon("check", size: 11).foregroundStyle(.white)
+                        Icon("check", size: 11).foregroundStyle(Palette.onPrimary)
                     }
                 }
                 .frame(width: 16, height: 16)

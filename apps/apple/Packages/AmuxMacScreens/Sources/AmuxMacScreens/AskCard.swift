@@ -17,6 +17,11 @@ struct AskCardView: View {
     /// where they say something else.
     @State private var replying = false
     @State private var reply = ""
+    /// A text field outside the card has the keys: Return and Escape are
+    /// its own, never an answer.
+    @State private var typingElsewhere = false
+    /// The view with the keys uses Return and Escape itself.
+    @FocusedValue(\.keepsAnswerKeys) private var keysKept
 
     /// It asks a question rather than for leave.
     private var asks: Bool {
@@ -52,8 +57,18 @@ struct AskCardView: View {
         // The hand says it waits on the person; the card itself stays calm.
         .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Palette.edge))
         .elevation(.floating)
+        .background(KeysReader { _, elsewhere in typingElsewhere = elsewhere })
         .onChange(of: card.key, initial: true) { _, _ in reset() }
     }
+
+    /// Return and Escape answer only while nothing else wants them: no text
+    /// field outside the card has the keys, and no view that takes them
+    /// itself, such as the review's lines. So a search, a comment or a
+    /// draft never allows or refuses a command by accident.
+    private var keysFree: Bool { !typingElsewhere && keysKept != true }
+
+    /// `key`, while the card may have it.
+    private func shortcut(_ key: KeyboardShortcut) -> KeyboardShortcut? { keysFree ? key : nil }
 
     private func reset() {
         noting = nil
@@ -161,15 +176,16 @@ struct AskCardView: View {
                     .onSubmit { send(index) }
                 Button("Cancel") { noting = nil }
                     .buttonStyle(PillButtonStyle())
+                    .keyboardShortcut(shortcut(.cancelAction))
                 Button(ChatWords.button(card.choices[index]).replacingOccurrences(of: "…", with: "")) { send(index) }
                     .buttonStyle(PillButtonStyle(prominent: true))
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(shortcut(.defaultAction))
             }
         } else {
-            // One row at the right, a refusal first and on Escape, the
-            // expected answer last and on Return, as a Mac dialog orders
-            // its buttons. The other answers ride on the expected one's
-            // chevron, so the row never wraps.
+            // One row at the right, the refusals first and the first of
+            // them on Escape, the expected answer last and on Return, as a
+            // Mac dialog orders its buttons. The other answers ride on the
+            // expected one's chevron, so the row never wraps.
             HStack(spacing: 8) {
                 // An agent that takes the person's own words in place of
                 // any answer (an ACP agent's) offers them on every ask.
@@ -180,7 +196,7 @@ struct AskCardView: View {
                 }
                 Spacer(minLength: 0)
                 ForEach(refusals, id: \.self) { index in
-                    choiceButton(index, hint: "Esc")
+                    choiceButton(index, hint: index == refusals.first ? "Esc" : nil)
                 }
                 if let primary {
                     HStack(spacing: 1) {
@@ -251,7 +267,15 @@ struct AskCardView: View {
         }
         .buttonStyle(PillButtonStyle(prominent: prominent, joined: split))
         .disabled(card.state == .sending)
-        .modifier(ChoiceKey(prominent: prominent, refuses: Self.refuses(choice)))
+        .keyboardShortcut(key(for: index))
+    }
+
+    /// The key a choice answers to: Return for the expected one, Escape for
+    /// the first refusal; one choice to each, so the key always answers.
+    private func key(for index: Int) -> KeyboardShortcut? {
+        if index == primary { return shortcut(.defaultAction) }
+        if index == refusals.first { return shortcut(.cancelAction) }
+        return nil
     }
 
     /// The choices in a dialog's order: refusals first, the expected one
@@ -306,9 +330,10 @@ struct AskCardView: View {
                 .onSubmit { sendReply(soFar: soFar) }
             Button("Cancel") { replying = false }
                 .buttonStyle(PillButtonStyle())
+                .keyboardShortcut(shortcut(.cancelAction))
             Button("Reply") { sendReply(soFar: soFar) }
                 .buttonStyle(PillButtonStyle(prominent: true))
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(shortcut(.defaultAction))
                 .disabled(reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
@@ -338,7 +363,7 @@ struct AskCardView: View {
                 chat.answer(responses: responses(questions))
             }
             .buttonStyle(PillButtonStyle(prominent: true))
-            .keyboardShortcut(.defaultAction)
+            .keyboardShortcut(shortcut(.defaultAction))
             .disabled(card.state == .sending)
         }
     }
@@ -439,19 +464,61 @@ private struct Mono: View {
     }
 }
 
-/// The key a choice answers to: Return for the expected one, Escape for a
-/// refusal.
-private struct ChoiceKey: ViewModifier {
-    let prominent: Bool
-    let refuses: Bool
+/// Published by a view with the keys that uses Return and Escape itself,
+/// as the review's lines do to comment and to let go of what is picked:
+/// an ask beside it leaves those keys to it.
+struct KeepsAnswerKeys: FocusedValueKey {
+    typealias Value = Bool
+}
 
-    func body(content: Content) -> some View {
-        if prominent {
-            content.keyboardShortcut(.defaultAction)
-        } else if refuses {
-            content.keyboardShortcut(.cancelAction)
-        } else {
-            content
+extension FocusedValues {
+    var keepsAnswerKeys: Bool? {
+        get { self[KeepsAnswerKeys.self] }
+        set { self[KeepsAnswerKeys.self] = newValue }
+    }
+}
+
+/// Reads, behind a view, the window it is in and whether a text field
+/// outside the view has that window's keys, again each time the keys move.
+/// SwiftUI says what has focus only among the views that ask; the window's
+/// first responder says it for every field, the sidebar's search and a
+/// review comment as much as the view's own.
+struct KeysReader: NSViewRepresentable {
+    let changed: (_ window: NSWindow?, _ typingElsewhere: Bool) -> Void
+
+    func makeNSView(context: Context) -> Reader { Reader() }
+
+    func updateNSView(_ view: Reader, context: Context) { view.changed = changed }
+
+    final class Reader: NSView {
+        var changed: (NSWindow?, Bool) -> Void = { _, _ in }
+        private var watch: NSKeyValueObservation?
+        private var said: (window: ObjectIdentifier?, elsewhere: Bool)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            watch = window?.observe(\.firstResponder, options: [.initial, .new]) { [weak self] _, _ in
+                // Told while the keys move, so said once they have.
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.report() } }
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        private func report() {
+            let now = (window: window.map(ObjectIdentifier.init), elsewhere: typingElsewhere)
+            guard said.map({ $0.window != now.window || $0.elsewhere != now.elsewhere }) ?? true else { return }
+            said = now
+            changed(window, now.elsewhere)
+        }
+
+        /// A field's text view — the field editor standing in a text field,
+        /// or a text view of its own — has the keys, and lies outside this
+        /// view.
+        var typingElsewhere: Bool {
+            guard let window, let text = window.firstResponder as? NSText, text.window === window else { return false }
+            let field = text.convert(text.bounds, to: nil)
+            return !convert(bounds, to: nil).contains(CGPoint(x: field.midX, y: field.midY))
         }
     }
 }

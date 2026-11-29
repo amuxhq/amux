@@ -304,9 +304,21 @@ fn a_new_agents_image_is_refused_before_the_agent_is_made() {
     );
 }
 
+/// The number a picker on `screen` gives the choice labelled `label`.
+pub(crate) fn number_of(screen: &str, label: &str) -> char {
+    screen
+        .lines()
+        .find_map(|line| {
+            let at = line.find(&format!(". {label}"))?;
+            line[..at].chars().next_back().filter(char::is_ascii_digit)
+        })
+        .unwrap_or_else(|| panic!("no {label} to pick: {screen}"))
+}
+
 /// A built-in ACP agent whose modes say how much it may do lists them as
-/// its permissions: Ctrl+S p in its chat opens them, and the one picked
-/// goes to the agent as its permission. Plan is not among them.
+/// its permissions, and its other modes, plan among them, as modes: Ctrl+S
+/// p in its chat opens one picker with a section for each, and a pick in
+/// either goes to the agent as that setting alone.
 #[test]
 fn an_acp_agents_permission_key_picks_its_permission() {
     let (state, at) = fixtures::frame_where(Kind::Acp, "agy-prompt", |state| {
@@ -322,15 +334,11 @@ fn an_acp_agents_permission_key_picks_its_permission() {
     view.key(&state, key(KeyCode::Char('p')), theme());
     let (buffer, _) = draw(&mut view, &state, at, W, H, theme());
     let screen = text(&buffer);
-    assert!(screen.contains("╭─ Permission"), "{screen}");
-    assert!(!screen.contains(". plan"), "{screen}");
-    let auto = screen
-        .lines()
-        .find_map(|line| {
-            let at = line.find(". auto")?;
-            line[..at].chars().next_back().filter(char::is_ascii_digit)
-        })
-        .unwrap_or_else(|| panic!("no auto to pick: {screen}"));
+    assert!(screen.contains("╭─ Permission and mode"), "{screen}");
+    let permission_at = screen.find("│   Permission").expect("a permission heading");
+    let mode_at = screen.find("│   Mode").expect("a mode heading");
+    assert!(permission_at < mode_at, "{screen}");
+    let auto = number_of(&screen, "auto");
     let effects = view.key(&state, key(KeyCode::Char(auto)), theme());
     let [ChatEffect::Answer(input)] = effects.as_slice() else {
         panic!("{effects:?}");
@@ -342,10 +350,31 @@ fn an_acp_agents_permission_key_picks_its_permission() {
         panic!("not an ACP permission: {input:?}");
     };
     assert_eq!(permission.value, "auto");
+
+    view.key(
+        &state,
+        KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
+        theme(),
+    );
+    view.key(&state, key(KeyCode::Char('p')), theme());
+    let (buffer, _) = draw(&mut view, &state, at, W, H, theme());
+    let plan = number_of(&text(&buffer), "plan");
+    let effects = view.key(&state, key(KeyCode::Char(plan)), theme());
+    let [ChatEffect::Answer(input)] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    let Some(wire::KindInput::Acp(wire::AcpInput {
+        of: Some(wire::acp_input::Of::Mode(mode)),
+    })) = input.decode_body()
+    else {
+        panic!("not an ACP mode: {input:?}");
+    };
+    assert_eq!(mode.value, "plan");
 }
 
-/// New Agent for an ACP agent: Ctrl+S p opens the agent's modes, which
-/// are what it has in place of permissions.
+/// New Agent for OpenCode, whose build and plan are modes and which has no
+/// permission: Ctrl+S names p as its mode and p opens the modes alone, and
+/// a pick there is its mode.
 #[test]
 fn a_new_acp_agents_permission_key_picks_its_mode() {
     use crate::setup::Item;
@@ -366,10 +395,19 @@ fn a_new_acp_agents_permission_key_picks_its_mode() {
         &fleet,
         KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
     );
+    let screen = home_screen(&mut home, &fleet, theme());
+    assert!(screen.contains("p mode"), "{screen}");
+    assert!(!screen.contains("p permission"), "{screen}");
     home.key(&fleet, key(KeyCode::Char('p')));
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(screen.contains("╭─ Mode"), "{screen}");
-    assert!(screen.contains("plan"), "{screen}");
+    assert!(!screen.contains("Permission"), "{screen}");
+    home.key(&fleet, key(KeyCode::Char(number_of(&screen, "plan"))));
+    let setup = home.open_setup().unwrap();
+    assert_eq!(
+        (setup.permission.as_deref(), setup.mode.as_deref()),
+        (None, Some("plan"))
+    );
 }
 
 /// New Agent on a host that knows no models for the agent yet (an ACP

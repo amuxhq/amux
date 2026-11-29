@@ -436,6 +436,91 @@ fn codex_moves_mode_with_shift_tab_and_permission_from_the_settings_key() {
     assert!(screen.contains("· full access · plan"), "{screen}");
 }
 
+/// Headless Claude's permission and whether it plans are two settings,
+/// and Ctrl+S then p opens one picker with a section for each, its
+/// current values marked: the key line names both, a pick in the mode
+/// section sends the mode, and one in the permission section the
+/// permission, though both sections hold a `default`.
+#[test]
+fn claudes_permission_key_opens_its_permission_and_mode() {
+    let state = offering(Kind::ClaudeSdk, "recorded_controls", |state| {
+        state.agent_state().permission.as_deref() == Some("acceptEdits")
+    });
+    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    feed(&mut view, &state);
+    view.key(&state, ctrl('s'), theme());
+    let (screen, _) = feed(&mut view, &state);
+    assert!(screen.contains("p permission and mode"), "{screen}");
+    view.key(&state, key(KeyCode::Char('p')), theme());
+    let (screen, _) = feed(&mut view, &state);
+    assert!(screen.contains("╭─ Permission and mode"), "{screen}");
+    assert!(screen.contains("accept edits ✓"), "{screen}");
+    assert!(screen.contains("normal ✓"), "{screen}");
+    let plan = crate::tests::acp::number_of(&screen, "plan");
+    let effects = view.key(&state, key(KeyCode::Char(plan)), theme());
+    let Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
+        of: Some(wire::claude_sdk_input::Of::Mode(mode)),
+    })) = sent(&effects)
+    else {
+        panic!("{effects:?}");
+    };
+    assert_eq!(mode.value, "plan");
+
+    view.key(&state, ctrl('s'), theme());
+    view.key(&state, key(KeyCode::Char('p')), theme());
+    let (screen, _) = feed(&mut view, &state);
+    let ask = crate::tests::acp::number_of(&screen, "ask");
+    let effects = view.key(&state, key(KeyCode::Char(ask)), theme());
+    let Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
+        of: Some(wire::claude_sdk_input::Of::Permission(permission)),
+    })) = sent(&effects)
+    else {
+        panic!("{effects:?}");
+    };
+    assert_eq!(permission.value, "default");
+}
+
+/// New Agent's p opens the same picker for Claude: a mode picked there is
+/// the new agent's mode, and a permission picked while it is to plan
+/// starts it not planning, as choosing one leaves plan in a chat.
+#[test]
+fn a_new_claudes_permission_key_opens_its_permission_and_mode() {
+    let fleet = home_fleet();
+    let mut home = new_home();
+    home.key(&fleet, key(KeyCode::Char('n')));
+    home_screen(&mut home, &fleet, theme());
+    home.open_setup()
+        .unwrap()
+        .offer(b"a", "claude", &[1; 32], &claude_offer());
+    home.key(&fleet, ctrl('s'));
+    let screen = home_screen(&mut home, &fleet, theme());
+    assert!(screen.contains("p permission and mode"), "{screen}");
+    home.key(&fleet, key(KeyCode::Char('p')));
+    let screen = home_screen(&mut home, &fleet, theme());
+    assert!(screen.contains("╭─ Permission and mode"), "{screen}");
+    home.key(
+        &fleet,
+        key(KeyCode::Char(crate::tests::acp::number_of(&screen, "plan"))),
+    );
+    let setup = home.open_setup().unwrap();
+    assert_eq!(setup.mode.as_deref(), Some("plan"));
+    home.key(&fleet, ctrl('s'));
+    home.key(&fleet, key(KeyCode::Char('p')));
+    let screen = home_screen(&mut home, &fleet, theme());
+    home.key(
+        &fleet,
+        key(KeyCode::Char(crate::tests::acp::number_of(
+            &screen,
+            "accept edits",
+        ))),
+    );
+    let setup = home.open_setup().unwrap();
+    assert_eq!(
+        (setup.permission.as_deref(), setup.mode.as_deref()),
+        (Some("acceptEdits"), None)
+    );
+}
+
 /// Terminal Claude's permissions are reached only by its own cycle key:
 /// Shift+Tab presses it, and Ctrl+S then p says so.
 #[test]

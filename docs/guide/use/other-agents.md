@@ -84,9 +84,11 @@ in amux's log and is printed by `amux config edit`.
 
 ## What's different about these agents
 
-An agent's modes, such as OpenCode's build and plan, stand where Claude's
-permissions do. Shift+Tab steps through them, and in the terminal `ctrl+s`
-then `p` opens the list. Antigravity plans as Claude does: Shift+Tab steps
+An agent's modes, such as OpenCode's build and plan, are what it has in
+place of Claude's permissions. Shift+Tab steps through them, and in the
+terminal `ctrl+s` then `p` lists them under Mode; an agent that has
+permissions too, such as Antigravity, lists those above them under
+Permission. Antigravity plans as Claude does: Shift+Tab steps
 through its permissions and plan, and when it stops planning it goes back
 to the permission it planned under. An agent without modes, such as Grok,
 has nothing to step. When an agent asks before running a command or editing a file, you

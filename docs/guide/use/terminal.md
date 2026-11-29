@@ -76,7 +76,8 @@ letter to change one:
 | Key | Changes |
 |---|---|
 | `a` | The agent: Claude, Codex, or another agent set up on that device, such as OpenCode |
-| `m`, `e`, `p` | The model, the reasoning effort, and the permission |
+| `m`, `e` | The model and the reasoning effort |
+| `p` | The permission and the mode, such as plan, in one list with a section for each the agent has |
 | `d` | The folder. Your repositories come first, then folders your agents used lately, or type a path. |
 | `h` | The device, to start the agent on another of your devices |
 | `w` | A new worktree of the folder's repository, so the agent works without touching your checkout |
@@ -125,6 +126,10 @@ its folder and device, how much of its context it has used, and
   off plan goes to the next permission. For Codex it steps between planning
   and not. When a permission lets the agent act without asking you first,
   the box gets a heavy yellow border.
+- **Ctrl+S** then `m`, `e` or `p` changes the agent's model, effort, or
+  permission and mode. `p` lists the permissions and the modes in one list,
+  each under its heading, with the current ones ticked; the hint at the
+  bottom says which of the two the agent has.
 - **Ctrl+V** attaches an image or file from the clipboard, in a new agent's
   first message too. An agent that can't take images or files says so at once. A long paste becomes a single chip rather than filling
   the box.

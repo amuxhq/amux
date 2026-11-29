@@ -389,11 +389,16 @@ fn new_settings(
         let not_planning = planning
             .filter(|planning| !planning.shares_permission)
             .map(|planning| planning.normal);
-        if permission == wire::permissions::PLAN || Some(permission) == not_planning {
+        let name = wire::agents::name_or_id(agent.provider());
+        if permission == wire::permissions::PLAN {
             bail!(
-                "{permission} is a mode, not a permission: whether {} plans is chosen with \
-                 --mode {permission}",
-                wire::agents::name_or_id(agent.provider())
+                "plan is a mode, not a permission: whether {name} plans is chosen with --mode plan"
+            );
+        }
+        if Some(permission) == not_planning {
+            bail!(
+                "{permission} is one of {name}'s modes, not a permission: choose it with --mode \
+                 {permission}"
             );
         }
     }
@@ -668,8 +673,15 @@ mod tests {
         assert_eq!(
             asked("opencode", Some("build"), None),
             Err(
-                "build is a mode, not a permission: whether OpenCode plans is chosen with \
-                 --mode build"
+                "build is one of OpenCode's modes, not a permission: choose it with --mode build"
+                    .to_owned()
+            ),
+        );
+        assert_eq!(
+            asked("opencode", Some("plan"), None),
+            Err(
+                "plan is a mode, not a permission: whether OpenCode plans is chosen with --mode \
+                 plan"
                     .to_owned()
             ),
         );

@@ -586,11 +586,13 @@ impl ChatView {
             for (setting, pair) in [
                 (&view.changeable.model, ("m", "model")),
                 (&view.changeable.effort, ("e", "effort")),
-                (&view.changeable.permission, ("p", "permission")),
             ] {
                 if *setting == Changeable::Pick {
                     pairs.push(pair);
                 }
+            }
+            if let Some(controls) = crate::setup::controls_words(&view) {
+                pairs.push(("p", controls));
             }
             hint = if pairs.is_empty() {
                 Hint::Sentence(

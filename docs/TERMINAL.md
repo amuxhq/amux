@@ -165,7 +165,7 @@ chats with their agents, the installation's `ui.chat_in`:
   `+ Name │ Claude · Opus (high) · ask │ ~/source/amux │ laptop`, that is the name (named automatically
   unless given one), the agent with its model, effort and permission (and Codex's mode when it is not the default),
   the folder and the host. `ctrl+s` then a letter opens one in a small panel rising from its place on the edge: `n`
-  name, `m` model, `e` effort, `p` permission, `d` folder, `h` host, `a` agent (every agent the host offers, by name: Claude, Codex and the ACP agents set up there); clicking an item
+  name, `m` model, `e` effort, `p` permission and mode, `d` folder, `h` host, `a` agent (every agent the host offers, by name: Claude, Codex and the ACP agents set up there); clicking an item
   does the same. The models, efforts, permissions and modes are what the chosen host says that agent offers there,
   asked of the host before any agent runs on it; until it answers a model can be typed by name. Another model starts
   at its own default effort, and a permission it does not take gives way to the normal one. An agent the host
@@ -173,7 +173,10 @@ chats with their agents, the installation's `ui.chat_in`:
   signing in (`not signed in · Run codex login.`). Long lists filter as you type; the folder's panel lists the
   host's folders as its entry says them (repositories, then where its agents and Claude Code and Codex ran lately), and takes a typed path; hosts that are away cannot be picked. Shift+Tab steps Codex's or an ACP agent's mode,
   or Claude's permissions that still ask, as in a chat; an ACP agent starts on its own mode until one is picked.
-  An ACP agent's modes stand for its permissions, so for one that offers modes `p` opens its modes. Once the host
+  `p` opens one panel for the permission and the mode, a headed section for each the agent offers (both for
+  Claude, Codex and Antigravity; the modes alone for OpenCode and Grok, whose modes are not permissions), and the
+  key line names what it holds: `p permission and mode`, `p permission` or `p mode`. A permission picked while the
+  agent is to plan, where plan shares the permission's cycle (Claude, Antigravity), starts it not planning. Once the host
   has said, a setting it offers nothing for is left out of the letters and opens nothing: no model list for an ACP
   agent before its first conversation on that host, which starts on its own model, and no Shift+Tab in the key line
   for an agent with nothing to step, such as Grok.
@@ -471,10 +474,14 @@ An agent's own settings come from its catalogue. Shift+Tab steps one cycle throu
 ask before acting and then plan where the agent holds both in one setting (headless Claude and Antigravity, as
 Claude's own Shift+Tab: ask, accept edits, plan, and back, stepping off plan onto a permission); otherwise it moves
 the agent to its next mode where it offers modes (Codex: default and plan), and otherwise to its next permission
-that still asks before acting (terminal Claude: Claude's own cycle key). `ctrl+s` then `m`, `e` or `p`
-changes a running agent's model, effort or permission where it lets a client change them, and otherwise says how
-(terminal Claude's model and effort change by typing its own `/model` or `/effort`, its permission only by
-cycling). An ACP agent offers modes rather than permissions, so for one with modes `p` opens its modes; each model in the list carries the agent's own line on it, which says what an alias such as Claude's
+that still asks before acting (terminal Claude: Claude's own cycle key). `ctrl+s` then `m` or `e` changes a
+running agent's model or effort where it lets a client change them, and `p` opens one picker for its permission
+and mode, a section headed `Permission` and one headed `Mode` for each it can set from here, each marking its
+current value, numbered through; it never filters, so every choice keeps its number. A pick sends that one
+setting, and where the agent holds plan in its permission's cycle, picking a permission ends planning as it does
+in the agent. The key line names what `p` holds (`p permission and mode`, `p permission`, `p mode`); where
+neither can change from here it says how (terminal Claude's model and effort change by typing its own `/model`
+or `/effort`, its permission only by cycling). Each model in the list carries the agent's own line on it, which says what an alias such as Claude's
 Default stands for. The composer's edge names the permission and the mode when they are not the agent's normal
 ones, and Codex settings that match no named permission read custom; the phone's model chip says the same. The
 phone's settings sheet offers every model, effort, permission and mode the agent offers.

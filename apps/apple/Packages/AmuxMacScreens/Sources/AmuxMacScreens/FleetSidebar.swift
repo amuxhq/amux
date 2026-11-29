@@ -560,6 +560,7 @@ struct FleetRowView: View {
                     }
                     .buttonStyle(HoverButtonStyle())
                     .help(action.help)
+                    .accessibilityLabel(action.help)
                 }
             }
             // Buttons with no words: centred on the row's words, not hung
@@ -640,8 +641,9 @@ struct FleetRowView: View {
     }
 
     /// The row in full, for the tooltip: its state, host and folder.
+    /// The row's tooltip, its name first: the one line the row cuts short.
     private var described: String {
-        [said.text, "\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))"]
+        [row.name, said.text, "\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))"]
             .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 

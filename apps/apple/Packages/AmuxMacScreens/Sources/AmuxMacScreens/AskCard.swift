@@ -190,7 +190,7 @@ struct AskCardView: View {
                 // An agent that takes the person's own words in place of
                 // any answer (an ACP agent's) offers them on every ask.
                 if card.replyInstead {
-                    Button("Reply instead") { replying = true }
+                    Button("Reply Instead") { replying = true }
                         .buttonStyle(PillButtonStyle())
                         .disabled(card.state == .sending)
                 }
@@ -349,7 +349,7 @@ struct AskCardView: View {
     private func answerButtons(_ questions: [QuestionView]) -> some View {
         HStack(spacing: 8) {
             if card.questionReply {
-                Button("Reply instead") { replying = true }
+                Button("Reply Instead") { replying = true }
                     .buttonStyle(PillButtonStyle())
             }
             Spacer()

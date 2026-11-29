@@ -59,6 +59,7 @@ struct Composer: View {
                 }
                 .buttonStyle(HoverButtonStyle())
                 .help("Attach files")
+                .accessibilityLabel("Attach files")
             }
             Spacer(minLength: 8)
             model
@@ -394,8 +395,19 @@ struct RoundButton: View {
         .buttonStyle(.plain)
         // Not ready is drawn as such, not dimmed again by disabling.
         .allowsHitTesting(enabled)
-        .accessibilityAddTraits(enabled ? [] : .isStaticText)
+        .accessibilityRespondsToUserInteraction(enabled)
+        .accessibilityLabel(spoken)
         .help(help)
+    }
+
+    /// What VoiceOver calls it: its glyph says it to the eye.
+    private var spoken: String {
+        switch face {
+        case .send: "Send"
+        case .resume: "Resume"
+        case .stop: "Stop"
+        case .starting: "Starting"
+        }
     }
 
     private var fill: Color {

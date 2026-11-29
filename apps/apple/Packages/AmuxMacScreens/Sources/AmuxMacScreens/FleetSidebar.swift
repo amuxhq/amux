@@ -14,10 +14,8 @@ struct FleetSidebar: View {
     @Binding var place: Place
     @Binding var search: String
     let actions: MainActions
+    let edits: AgentEdits
 
-    @State private var renaming: FleetRow?
-    @State private var newName = ""
-    @State private var deleting: FleetRow?
     @FocusState private var listFocused: Bool
     @FocusState private var searching: Bool
     /// The bar shows the search field in place of its title.
@@ -50,21 +48,6 @@ struct FleetSidebar: View {
                 .opacity(0)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
-        }
-        .alert("Rename agent", isPresented: isRenaming, presenting: renaming) { row in
-            TextField("Name", text: $newName)
-            Button("Rename") { actions.act(.rename(newName), row.card.agent) }
-            Button("Cancel", role: .cancel) {}
-        }
-        .sheet(isPresented: isDeleting) {
-            if let row = deleting {
-                DeleteSheet(card: row.card, ask: actions.deleteWarning) {
-                    deleting = nil
-                } confirm: { act in
-                    deleting = nil
-                    actions.act(act, row.card.agent)
-                }
-            }
         }
     }
 
@@ -225,7 +208,7 @@ struct FleetSidebar: View {
             place.agent = row.card.agent
             listFocused = true
         }
-        .contextMenu { menu(row) }
+        .contextMenu { AgentMenu(row: row, actions: actions, edits: edits) }
     }
 
     /// The row lit for the open agent: its own, or its family head's.
@@ -266,38 +249,6 @@ struct FleetSidebar: View {
         return quick
     }
 
-    @ViewBuilder private func menu(_ row: FleetRow) -> some View {
-        let agent = row.card.agent
-        if row.pinned {
-            Button("Unpin") { actions.act(.unfile, agent) }
-        } else if row.pinnable {
-            Button("Pin") { actions.act(.pin, agent) }
-        }
-        if row.closed {
-            Button("Unsettle") { actions.act(.unfile, agent) }
-        } else if row.card.closeHeld {
-            Button("Don’t settle") { actions.act(.cancelClose, agent) }
-        } else {
-            Button("Settle") { actions.act(.close, agent) }
-        }
-        Button("Rename…") {
-            newName = row.card.name
-            renaming = row
-        }
-        // A provider subagent goes with its parent, which deletes it.
-        if !row.native {
-            Divider()
-            Button("Delete…", role: .destructive) { deleting = row }
-        }
-    }
-
-    private var isRenaming: Binding<Bool> {
-        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
-    }
-
-    private var isDeleting: Binding<Bool> {
-        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
-    }
 
     @ViewBuilder private var empty: some View {
         if !fleet.loaded {

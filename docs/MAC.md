@@ -27,7 +27,14 @@ phone's screens made larger.
 The frame's geometry follows the system's window buttons, which are never
 moved: everything on the title row is centred on their centre line, and
 the panel starts under the title row and sits a few points in from the
-window's right and bottom edges. One shape rule holds across the window:
+window's right and bottom edges. The window has no toolbar, not even an
+empty one to make its title bar taller: AppKit takes every press over a
+toolbar as the window's, so the row's buttons would light up and do
+nothing, and on macOS 26 it lays its glass over the row. The row is a few
+points taller than the system's title bar and draws its buttons in the
+title bar's height: a row no taller than the title bar takes no clicks at
+all. `TitleRowClicks` in the Mac tests holds both. One shape rule holds
+across the window:
 circles are live things and people (the window buttons, counts, the
 profile picture, send and stop); rounded squares are places and things (the
 panel, repository tiles, rows, tabs, chips, cards).
@@ -36,23 +43,27 @@ panel, repository tiles, rows, tabs, chips, cards).
   forward through the agents opened (⌘[ and ⌘]) after the window buttons.
   Over the chat it is the chat's toolbar, a path to where the open agent
   is: its repository's tile and name, the agent that started it (a click
-  opens it) when it has a parent, and its own name as a menu to pin,
-  settle and attach it and to open its relatives; then its branch, and its
-  host when that is not this Mac. As the window narrows the repository's
-  name goes first, then the host, then the branch, and the agent's name
-  truncates last. At its end, one button with the editor's own icon opens
-  the folder in the first editor installed (VS Code, Cursor, Zed, Sublime
-  Text, Xcode), and its menu shows it in Finder or attaches it in Terminal
-  (⇧⌘T), which runs `amux attach <agent> --in native` for the agent's own
-  interface. Restart to Update shows as a blue pill when an update is
-  ready. At the far right is the tool window's toggle (⌥⌘I), which carries
-  the open agent's change counts while the tool window is closed. The
-  window drags from the row's empty parts and the frame's.
+  opens it) when it has a parent, and its own name as the agent's menu
+  (below) with its relatives added; then its branch, and its host when
+  that is not this Mac. As the window narrows the repository's name goes
+  first, then the host, then the branch, and the agent's name truncates
+  last. Restart to Update shows as a blue pill when an update is ready. At
+  the far right is the tool window's toggle (⌥⌘I), which carries the open
+  agent's change counts while the tool window is closed. The window drags
+  from the row's empty parts and the frame's, and a double-click there does
+  what Desktop & Dock sets for a title bar (zoom, minimise or nothing).
+- **The agent's menu** is one menu wherever it shows: on the agent's name
+  in the title row, on a sidebar card's right-click, and as the menu bar's
+  Agent menu. It opens the agent's own interface in Terminal (⇧⌘T, which
+  runs `amux attach <agent> --in native`) when it has one on this Mac, shows
+  its folder in Finder (⌥⌘R) when the folder is on this Mac, then pins,
+  settles, renames and deletes it. Rename and Delete ask in the window,
+  whichever menu they came from.
 - **The tool window's tabs** stand on the title row over the tool column
-  while it is open: Review is the only tool today, with a + menu to open a
-  tool (Review, or the agent in Terminal) and room for terminals and
-  browsers as tabs later. The open tab is lifted on a faint fill with a
-  hairline ring; a tab's × shows on the open tab and under the pointer.
+  while it is open: Review is the only tool today, with room for terminals
+  and browsers as tabs later; a + to open a tool comes with the second
+  tool. The open tab is lifted on a faint fill with a hairline ring; its ×
+  closes the tool window.
 - **The rail** down the frame's left edge switches between surfaces:
   Agents and Devices today, with room for more. Its buttons are 36-point
   rounded squares; the open surface's sits on the hover fill. Its foot
@@ -76,8 +87,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   its name; an agent at rest recedes a step. The third is what it is doing,
   asking, or why it stopped, and at rest its branch and its host when that
   is not this Mac, with the provider's glyph at the end. Hovering a card
-  swaps its age for pin and settle buttons; its menu pins, settles, renames
-  and deletes. Delete asks in a sheet rather than a system dialog, because
+  swaps its age for pin and settle buttons; its right-click menu is the
+  agent's menu. Delete asks in a sheet rather than a system dialog, because
   its words change once the agent's host has looked at the worktree: it
   says what goes in the phone's words (`DeleteWords`, from the runtime's
   delete warning), with a spinner while the host is checking. The agents

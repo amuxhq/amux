@@ -111,6 +111,10 @@ public struct MainActions {
     /// own interface only on the machine it runs on, so Terminal is offered
     /// for no agent elsewhere.
     public var runsHere: @MainActor (AgentKey) -> Bool
+    /// Whether the agent's folder is on this Mac, for Show in Finder.
+    public var reveals: @MainActor (AgentKey) -> Bool
+    /// The agent's folder in Finder.
+    public var reveal: @MainActor (AgentKey) -> Void
 
     public init(
         openProfile: @escaping @MainActor (String) -> Void = { _ in },
@@ -125,7 +129,9 @@ public struct MainActions {
         deleteWarning: @escaping DeleteWarningAsk = { _ in .failure(DeleteUnasked()) },
         dismissProblem: @escaping @MainActor () -> Void = {},
         openTerminal: @escaping @MainActor (AgentKey) -> Void = { _ in },
-        runsHere: @escaping @MainActor (AgentKey) -> Bool = { _ in true }
+        runsHere: @escaping @MainActor (AgentKey) -> Bool = { _ in true },
+        reveals: @escaping @MainActor (AgentKey) -> Bool = { _ in false },
+        reveal: @escaping @MainActor (AgentKey) -> Void = { _ in }
     ) {
         self.openProfile = openProfile
         self.signIn = signIn
@@ -140,6 +146,8 @@ public struct MainActions {
         self.dismissProblem = dismissProblem
         self.openTerminal = openTerminal
         self.runsHere = runsHere
+        self.reveals = reveals
+        self.reveal = reveal
     }
 }
 
@@ -166,6 +174,11 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// because the runtime keeps filtering the list while the sidebar is
     /// hidden or another surface is showing.
     @State private var search = ""
+    /// The agent being renamed or deleted, asked about here so every menu
+    /// that offers it (the row's, the title's, the menu bar's) asks alike.
+    @State private var renaming: FleetRow?
+    @State private var newName = ""
+    @State private var deleting: FleetRow?
 
     public init(
         content: MainContent, place: Binding<Place>, actions: MainActions = MainActions(),
@@ -212,6 +225,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 Palette.frame.overlay { WindowGround() }
             }
             .ignoresSafeArea(.container, edges: .top)
+            .focusedSceneValue(\.mainCommands, commands(layout))
         }
         .textTiers()
         .windowChrome()
@@ -227,6 +241,49 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
         }
         .animation(.snappy(duration: 0.2), value: place.sidebar)
         .animation(.snappy(duration: 0.2), value: place.changes)
+        .alert("Rename agent", isPresented: isRenaming, presenting: renaming) { row in
+            TextField("Name", text: $newName)
+            Button("Rename") { actions.act(.rename(newName), row.card.agent) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .sheet(isPresented: isDeleting) {
+            if let row = deleting {
+                DeleteSheet(card: row.card, ask: actions.deleteWarning) {
+                    deleting = nil
+                } confirm: { act in
+                    deleting = nil
+                    actions.act(act, row.card.agent)
+                }
+            }
+        }
+    }
+
+    private var edits: AgentEdits {
+        AgentEdits(
+            rename: { row in
+                newName = row.card.name
+                renaming = row
+            },
+            delete: { deleting = $0 })
+    }
+
+    private var isRenaming: Binding<Bool> {
+        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+    }
+
+    private var isDeleting: Binding<Bool> {
+        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
+    }
+
+    /// What the menu bar's commands act on: the open agent, and the sidebar
+    /// as this window shows it.
+    private func commands(_ layout: ColumnLayout) -> MainCommands {
+        let binding = $place
+        let shown = layout.showsSidebar
+        return MainCommands(
+            row: place.surface == .agents ? place.agent.flatMap { content.row($0) } : nil, actions: actions,
+            edits: edits, sidebarShown: shown,
+            toggleSidebar: { binding.wrappedValue.toggleSidebar(shown: shown) })
     }
 
     private var inspecting: Bool { content.showsChanges(place) }
@@ -255,14 +312,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     symbol: layout.showsSidebar ? "panel-left-close" : "panel-left-open",
                     help: layout.showsSidebar ? "Hide sidebar (⌃⌘S)" : "Show sidebar (⌃⌘S)"
                 ) {
-                    if layout.showsSidebar {
-                        place.sidebar = false
-                    } else {
-                        // A sidebar set aside for the tools comes back in
-                        // their place.
-                        if place.sidebar { place.changes = false }
-                        place.sidebar = true
-                    }
+                    place.toggleSidebar(shown: layout.showsSidebar)
                 }
                 history
             }
@@ -281,7 +331,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 Rectangle().fill(Palette.line).frame(width: 1, height: 16)
                 ToolStrip(
                     tabs: [ToolTabItem(symbol: "file-diff", title: "Review", counts: nil)],
-                    selected: 0, close: { place.changes = false }, tools: toolsMenu
+                    selected: 0, close: { place.changes = false }
                 ) {
                     toolToggle
                 }
@@ -299,17 +349,6 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
 
     /// The room the window's buttons, the sidebar toggle and history take.
     private static var leftCluster: CGFloat { Metrics.windowButtons + 3 * 28 + 2 * 6 + 8 }
-
-    /// The tools that can open in the tool column, for its +.
-    private var toolsMenu: ToolsMenu {
-        var terminal: (@MainActor () -> Void)?
-        if let agent = ownAgent, content.row(agent)?.card.attachable == true, actions.runsHere(agent) {
-            let open = actions.openTerminal
-            terminal = { open(agent) }
-        }
-        let binding = $place
-        return ToolsMenu(reviewOpen: inspecting, openReview: { binding.wrappedValue.changes = true }, openTerminal: terminal)
-    }
 
     /// Shows or hides the tool window; while it is hidden, the open agent's
     /// change counts ride on it, so what the window would show is in view.
@@ -338,10 +377,10 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     /// Back and forward through the agents opened.
     private var history: some View {
         HStack(spacing: 6) {
-            BarButton(symbol: "arrow-left", help: "Back (⌘[)", disabled: !place.canGoBack) {
+            BarButton(symbol: "arrow-left", help: "Back (⌘[)", disabled: !place.canGoBack(where: exists)) {
                 place.goBack(where: exists)
             }
-            BarButton(symbol: "arrow-right", help: "Forward (⌘])", disabled: !place.canGoForward) {
+            BarButton(symbol: "arrow-right", help: "Forward (⌘])", disabled: !place.canGoForward(where: exists)) {
                 place.goForward(where: exists)
             }
         }
@@ -373,7 +412,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
     @ViewBuilder private var surfaceSidebar: some View {
         switch place.surface {
         case .agents:
-            FleetSidebar(content: content, place: $place, search: $search, actions: actions)
+            FleetSidebar(content: content, place: $place, search: $search, actions: actions, edits: edits)
         case .hosts:
             HostsSidebar(content: content, place: $place)
         }
@@ -406,9 +445,6 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                     agentPath(row, repository: false, host: false, branch: false, truncating: true)
                 }
                 Spacer(minLength: 8)
-                if ownAgent != nil, let opened = content.opened, opened.actions.opens {
-                    OpenMenu(actions: opened.actions)
-                }
             }
             .font(.ui(.prose))
             .help("\(PlaceNames.host(row.hostName)) · \(PlaceNames.path(row.workingDirectory))")
@@ -446,7 +482,7 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
                 separator
             }
             Menu {
-                AgentMenu(row: row, actions: actions)
+                AgentMenu(row: row, actions: actions, edits: edits)
                 LineageItems(family: content.opened?.family) { place.agent = $0 }
             } label: {
                 HStack(spacing: 4) {
@@ -603,19 +639,37 @@ public enum MainWindowSize {
         width: Metrics.rail + ColumnLayout.centre + ColumnLayout.narrowestInspector + Metrics.gap, height: 560)
 }
 
-/// What can be done to an agent, for its title's menu and its row's.
+/// Opens an agent's rename and delete, which the window asks about in its
+/// own alert and sheet whichever menu asked.
+struct AgentEdits {
+    let rename: @MainActor (FleetRow) -> Void
+    let delete: @MainActor (FleetRow) -> Void
+}
+
+/// What can be done to an agent: one menu, for its row, its title and the
+/// menu bar's Agent menu, so each offers the same things in the same order.
 struct AgentMenu: View {
     let row: FleetRow
     let actions: MainActions
+    let edits: AgentEdits
+    /// In the menu bar, where the items show their shortcuts.
+    var menuBar = false
 
     var body: some View {
         let agent = row.card.agent
         // Only an agent with a terminal interface of its own has one to
         // attach to, and only on the machine it runs on.
-        if !row.native, row.card.attachable, actions.runsHere(agent) {
+        let terminal = !row.native && row.card.attachable && actions.runsHere(agent)
+        let finder = actions.reveals(agent)
+        if terminal {
             Button("Open in Terminal") { actions.openTerminal(agent) }
-            Divider()
+                .keyboardShortcut(menuBar ? KeyboardShortcut("t", modifiers: [.shift, .command]) : nil)
         }
+        if finder {
+            Button("Show in Finder") { actions.reveal(agent) }
+                .keyboardShortcut(menuBar ? KeyboardShortcut("r", modifiers: [.option, .command]) : nil)
+        }
+        if terminal || finder { Divider() }
         if row.pinned {
             Button("Unpin") { actions.act(.unfile, agent) }
         } else if row.pinnable {
@@ -624,9 +678,53 @@ struct AgentMenu: View {
         if row.closed {
             Button("Unsettle") { actions.act(.unfile, agent) }
         } else if row.card.closeHeld {
-            Button("Don’t settle") { actions.act(.cancelClose, agent) }
+            Button("Don’t Settle") { actions.act(.cancelClose, agent) }
         } else {
             Button("Settle") { actions.act(.close, agent) }
+        }
+        Button("Rename…") { edits.rename(row) }
+        // A provider subagent goes with its parent, which deletes it.
+        if !row.native {
+            Divider()
+            Button("Delete…", role: .destructive) { edits.delete(row) }
+        }
+    }
+}
+
+/// What the menu bar acts on in the window in front: its open agent, and
+/// its sidebar as the window shows it, which the window's width can have
+/// set aside for the tools.
+public struct MainCommands {
+    let row: FleetRow?
+    let actions: MainActions
+    let edits: AgentEdits
+    public let sidebarShown: Bool
+    public let toggleSidebar: @MainActor () -> Void
+}
+
+extension FocusedValues {
+    @Entry public var mainCommands: MainCommands?
+}
+
+/// The menu bar's Agent menu: the open agent's menu, or its items greyed
+/// out when no agent is open.
+public struct AgentCommandItems: View {
+    let commands: MainCommands?
+
+    public init(commands: MainCommands?) {
+        self.commands = commands
+    }
+
+    public var body: some View {
+        if let commands, let row = commands.row {
+            AgentMenu(row: row, actions: commands.actions, edits: commands.edits, menuBar: true)
+        } else {
+            Button("Open in Terminal") {}
+                .keyboardShortcut("t", modifiers: [.shift, .command])
+                .disabled(true)
+            Button("Show in Finder") {}
+                .keyboardShortcut("r", modifiers: [.option, .command])
+                .disabled(true)
         }
     }
 }

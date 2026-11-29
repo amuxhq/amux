@@ -1143,10 +1143,7 @@ private struct MainStory: View {
     }
 
     private var actions: AgentActions {
-        AgentActions(
-            openChanges: { place.changes = true }, reveal: {}, openEditor: {}, editor: "VS Code",
-            editorIcon: appIcon("com.microsoft.VSCode"), terminalIcon: appIcon("com.apple.Terminal"),
-            finderIcon: appIcon("com.apple.finder"))
+        AgentActions(openChanges: { place.changes = true })
     }
 
     let content: MainContent
@@ -1183,14 +1180,6 @@ private struct MainStory: View {
                 ChangesPane(chat: chat)
             }
         }
-    }
-}
-
-/// An installed app's icon, as the app's own card shows it.
-@MainActor
-private func appIcon(_ bundle: String) -> NSImage? {
-    NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle).map {
-        NSWorkspace.shared.icon(forFile: $0.path)
     }
 }
 

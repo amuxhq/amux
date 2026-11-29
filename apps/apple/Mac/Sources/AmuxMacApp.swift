@@ -84,6 +84,8 @@ private final class QuitReply {
 /// app use for it.
 private struct AppCommands: Commands {
     @Bindable var model: AppModel
+    /// The window in front's open agent and sidebar.
+    @FocusedValue(\.mainCommands) private var main
 
     var body: some Commands {
         // One window holds the whole app, so ⌘N starts an agent.
@@ -93,8 +95,12 @@ private struct AppCommands: Commands {
                 .disabled(!ready || (model.place.surface == .agents && model.place.agent == nil))
         }
         CommandGroup(before: .toolbar) {
-            Button(model.place.sidebar ? "Hide Sidebar" : "Show Sidebar") { model.place.sidebar.toggle() }
-                .keyboardShortcut("s", modifiers: [.control, .command])
+            // As the window shows it: its width can have set the sidebar
+            // aside for the tools while it is on.
+            Button((main?.sidebarShown ?? model.place.sidebar) ? "Hide Sidebar" : "Show Sidebar") {
+                if let main { main.toggleSidebar() } else { model.place.sidebar.toggle() }
+            }
+            .keyboardShortcut("s", modifiers: [.control, .command])
             Button(model.changesShown ? "Hide Tools" : "Show Tools") { model.place.changes.toggle() }
                 .keyboardShortcut("i", modifiers: [.option, .command])
                 .disabled(!ready || model.place.agent.flatMap { model.row($0) }.map { $0.native } ?? true)
@@ -108,15 +114,13 @@ private struct AppCommands: Commands {
         CommandMenu("Go") {
             Button("Back") { model.place.goBack(where: exists) }
                 .keyboardShortcut("[")
-                .disabled(!model.place.canGoBack)
+                .disabled(!model.place.canGoBack(where: exists))
             Button("Forward") { model.place.goForward(where: exists) }
                 .keyboardShortcut("]")
-                .disabled(!model.place.canGoForward)
+                .disabled(!model.place.canGoForward(where: exists))
         }
         CommandMenu("Agent") {
-            Button("Open in Terminal") { if let agent = model.place.agent { model.openTerminal(agent) } }
-                .keyboardShortcut("t", modifiers: [.shift, .command])
-                .disabled(!ready || !(model.place.agent.map(model.attachable) ?? false))
+            AgentCommandItems(commands: ready ? main : nil)
         }
     }
 

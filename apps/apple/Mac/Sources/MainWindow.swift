@@ -93,19 +93,11 @@ struct AppWindow: View {
     /// What the card and the chat can do about the open agent.
     private func agentActions(_ agent: AgentKey) -> AgentActions {
         let model = model
-        var actions = AgentActions(
-            openChanges: { model.place.changes = true }, openAgent: { model.openChat($0) },
-            editor: AppModel.editor?.name ?? "Editor",
-            editorIcon: AppModel.editor.map { NSWorkspace.shared.icon(forFile: $0.url.path) },
-            terminalIcon: AppModel.appIcon("com.apple.Terminal"), finderIcon: AppModel.appIcon("com.apple.finder"))
-        if model.attachable(agent) {
-            actions.openTerminal = { model.openTerminal(agent) }
-        }
-        if let folder = model.local(agent) {
-            actions.reveal = { model.reveal(folder) }
-            actions.openEditor = { model.openInEditor(folder) }
-        }
-        return actions
+        // A provider subagent has no folder, so no changes pane to open:
+        // the choice would only carry over to the next agent opened.
+        return AgentActions(
+            openChanges: { if model.row(agent)?.native != true { model.place.changes = true } },
+            openAgent: { model.openChat($0) })
     }
 
     /// A host on the hosts surface, this Mac among them.
@@ -160,7 +152,9 @@ struct AppWindow: View {
             },
             dismissProblem: { model.dismissProblem() },
             openTerminal: { model.openTerminal($0) },
-            runsHere: { model.runsHere($0) })
+            runsHere: { model.runsHere($0) },
+            reveals: { model.local($0) != nil },
+            reveal: { agent in model.local(agent).map { model.reveal($0) } })
     }
 }
 

@@ -154,6 +154,7 @@ final class AppModel {
         profile?.close()
         profile = nil
         place.agent = nil
+        place.forgetHistory()
         place.host = nil
         place.settled = false
         guard let id, let runtime else { return }
@@ -355,27 +356,8 @@ final class AppModel {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    /// The editor a developer most likely uses, among those installed.
-    static let editor: (name: String, url: URL)? = {
-        let known = [
-            ("VS Code", "com.microsoft.VSCode"), ("Cursor", "com.todesktop.230313mzl4w4u92"), ("Zed", "dev.zed.Zed"),
-            ("Sublime Text", "com.sublimetext.4"), ("Xcode", "com.apple.dt.Xcode"),
-        ]
-        for (name, id) in known {
-            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return (name, url) }
-        }
-        return nil
-    }()
-
-    /// An installed app's own icon, for the line that opens it.
-    static func appIcon(_ bundle: String) -> NSImage? {
-        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle).map {
-            NSWorkspace.shared.icon(forFile: $0.path)
-        }
-    }
-
-    /// What the card offers for an agent on this Mac: its folder in Finder
-    /// and in the editor. An agent elsewhere has neither here.
+    /// The agent's folder, when it is on this Mac, for Show in Finder. An
+    /// agent elsewhere has none here.
     func local(_ agent: AgentKey) -> String? {
         guard let local = stores?.hosts.local?.hostId, agent.host == local,
             let row = self.row(agent), !row.workingDirectory.isEmpty
@@ -385,12 +367,6 @@ final class AppModel {
 
     func reveal(_ path: String) {
         NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
-    }
-
-    func openInEditor(_ path: String) {
-        guard let editor = Self.editor else { return reveal(path) }
-        NSWorkspace.shared.open(
-            [URL(filePath: path)], withApplicationAt: editor.url, configuration: NSWorkspace.OpenConfiguration())
     }
 
     func dismissProblem() { problem = nil }

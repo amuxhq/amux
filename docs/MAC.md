@@ -263,7 +263,7 @@ panel, repository tiles, rows, tabs, chips, cards).
 **Repository tiles** come from the runtime, the same on every client: the
 repository's name is the last segment of its origin remote (else the
 folder's name), its mark the first and last letters of that name, its
-tint one of eight picked by a hash of the remote, and its colour that
+tint one of twelve picked by a hash of the remote, and its colour that
 tint's entry in `REPOSITORY_COLOURS` (`crates/ui-view/src/repository.rs`),
 so every client draws a repository in the same colour from one table.
 Checkouts of one
@@ -296,11 +296,11 @@ neutral, since work going on is not news; selection is neutral. Red is
 failure only, orange a permission that never asks, and green and red
 otherwise only in diffs. The tones are softened from full saturation so
 they sit on near-black without glowing. A repository's tile is lettered
-in white on one of eight tints spread round the wheel, none of them a
+in white on one of twelve tints spread round the wheel, none of them a
 state's, so identity never reads as state; the tile keeps its colour
 wherever it is drawn, and a row at rest dims its words instead. A
-provider's mark takes its own colour only where the provider is chosen,
-and the text's ink on the sidebar's rows. The palette is `Palette` in `Chrome.swift`.
+provider's mark takes its own colour where the provider is chosen or
+named, the sidebar's rows among them. The palette is `Palette` in `Chrome.swift`.
 
 **Sizes** come from `Tokens.swift`: every text size is a step of `TextSize`
 (`Font.ui` and `Font.mono`; the system face takes whole points only, and

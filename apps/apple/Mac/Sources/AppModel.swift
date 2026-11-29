@@ -158,6 +158,8 @@ final class AppModel {
         place.settled = false
         guard let id, let runtime else { return }
         let stores = StoreBundle(account: AccountId(id))
+        // A desktop reads each finished turn answer first; its chats open so.
+        stores.foldsTurns = true
         if let account = profiles.first(where: { $0.id == id })?.account {
             stores.show(account: account)
         }

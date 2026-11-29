@@ -22,7 +22,7 @@ use crate::run::Run;
 use crate::segments::{ProsePart, prose_parts, segments};
 use crate::subagents::{Groups, SubagentGroup};
 use crate::text::{terminal_text, within, without_direction_controls};
-use crate::turn::{TurnPart, TurnPlace, Turns};
+use crate::turn::{TurnCache, TurnPart, TurnPlace};
 
 /// How many lines of a command's output a row carries.
 pub const OUTPUT_HEAD_LINES: usize = 3;
@@ -548,14 +548,24 @@ pub enum DecisionView {
 
 /// Rows for these keys, in order, skipping keys not held.
 pub fn chat_rows_for(state: &SessionState, keys: &[Key], tools: ToolRows) -> Vec<Row> {
+    chat_rows_cached(state, keys, tools, &mut TurnCache::default())
+}
+
+/// [`chat_rows_for`], placing rows in their turns from `turns`, which keeps
+/// what it read for the next read while the transcript stays as it is.
+pub fn chat_rows_cached(
+    state: &SessionState,
+    keys: &[Key],
+    tools: ToolRows,
+    turns: &mut TurnCache,
+) -> Vec<Row> {
     let transcript = state.transcript();
     let mut held: Vec<&Held> = keys.iter().filter_map(|key| transcript.get(key)).collect();
     held.sort_by_key(|held| held.item.order);
     held.dedup_by_key(|held| held.item.order);
-    let mut turns = Turns::default();
     let mut groups = Groups::default();
     held.into_iter()
-        .map(|held| row(state, held, tools, &mut turns, &mut groups))
+        .map(|held| row(state, held, tools, turns, &mut groups))
         .collect()
 }
 
@@ -563,7 +573,7 @@ fn row(
     state: &SessionState,
     held: &Held,
     tools: ToolRows,
-    turns: &mut Turns,
+    turns: &mut TurnCache,
     groups: &mut Groups,
 ) -> Row {
     let item = &held.item;

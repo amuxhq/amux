@@ -39,7 +39,7 @@ final class ReviewPageChoice: XCTestCase {
 
     private func delta(review: ReviewPage) -> ChatDelta {
         ChatDelta(
-            chat: 1, rows: [], agents: nil, ask: nil, frame: nil, keys: nil, overview: nil, review: review,
+            chat: 1, rows: [], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: nil, overview: nil, review: review,
             settings: nil)
     }
 
@@ -62,7 +62,7 @@ final class ReviewPageChoice: XCTestCase {
 private final class Silent: ChatSource {
     func opening() -> ChatDelta {
         ChatDelta(
-            chat: 1, rows: [], agents: nil, ask: nil, frame: nil, keys: .reload([]), overview: nil, review: nil,
+            chat: 1, rows: [], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: .reload([]), overview: nil, review: nil,
             settings: nil)
     }
     func follow(_ following: Bool) {}

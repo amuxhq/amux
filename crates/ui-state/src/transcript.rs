@@ -43,6 +43,34 @@ pub struct Transcript {
     by_input: BTreeMap<Vec<u8>, Key>,
     exhausted: bool,
     runs: RunIndex,
+    revision: Revision,
+}
+
+/// Which change a transcript is at: a number no other change of any
+/// transcript in this process was given, so a reader can keep what it read
+/// from one and know it still holds. It says nothing about what the
+/// transcript holds, so two transcripts holding the same items are equal and
+/// print alike whatever their histories.
+#[derive(Clone, Copy, Default)]
+struct Revision(u64);
+
+impl Revision {
+    fn next() -> Revision {
+        static CHANGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Revision(CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
+impl PartialEq for Revision {
+    fn eq(&self, _: &Revision) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for Revision {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("_")
+    }
 }
 
 /// What an append did.
@@ -68,7 +96,15 @@ impl Transcript {
             by_input: BTreeMap::new(),
             exhausted: false,
             runs: RunIndex::default(),
+            revision: Revision::next(),
         }
+    }
+
+    /// Which change the transcript is at: it moves with every change to
+    /// what it holds and is never the same for two different holdings, so a
+    /// reading kept with it is current while the two agree.
+    pub fn revision(&self) -> u64 {
+        self.revision.0
     }
 
     /// A transcript holding `items` as they are, with its indexes rebuilt
@@ -90,6 +126,7 @@ impl Transcript {
             transcript.items.insert(held.item.order, held);
         }
         transcript.runs = RunIndex::rebuild(&transcript);
+        transcript.revision = Revision::next();
         transcript
     }
 
@@ -229,6 +266,7 @@ impl Transcript {
             }
         }
         if exhausted && !self.exhausted {
+            self.revision = Revision::next();
             // Ruling out older history clears the open-below mark of the run
             // at the low edge.
             let before = self.runs.first(self);
@@ -268,6 +306,7 @@ impl Transcript {
         if self.items.len() <= cap {
             return;
         }
+        self.revision = Revision::next();
         let first_before = self.runs.first(self);
         while self.items.len() > cap {
             let Some((_, held)) = self.items.pop_first() else {
@@ -349,6 +388,7 @@ impl Transcript {
     }
 
     fn insert(&mut self, item: Item, changed: &mut Changed) {
+        self.revision = Revision::next();
         let order = item.order;
         let held = Held::new(self.kind, item);
         // What passes through a run, arriving at the head, moves none.
@@ -399,6 +439,7 @@ impl Transcript {
     }
 
     fn replace(&mut self, order: u64, item: Item, changed: &mut Changed) {
+        self.revision = Revision::next();
         let held = Held::new(self.kind, item);
         let old = &self.items[&order];
         if old.item.input_id != held.item.input_id {

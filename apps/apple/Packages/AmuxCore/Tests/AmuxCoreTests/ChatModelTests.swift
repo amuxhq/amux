@@ -83,6 +83,10 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
     private var sentOffered: SettingsView??
     private var sentAgents: ChatAgents?
 
+    /// Whether every key handed over comes with its row, as the runtime
+    /// hands them over; off, it hands over keys alone, as a source may.
+    var handsOverRows = false
+
     init(rows: [Row], frame: ChatFrame) {
         ordered = rows
         current = frame
@@ -94,7 +98,8 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
         (sentFrame, sentCard, sentFacts, sentOffered) = (Self.drawn(current), card, facts, offered)
         sentAgents = agents
         return ChatDelta(
-            chat: 0, rows: [], agents: agents, ask: AskMoved(card: card), frame: current,
+            chat: 0, rows: handsOverRows ? ordered : [], agents: agents, ask: AskMoved(card: card), frame: current,
+            keptDraft: nil,
             keys: .reload(sentKeys), overview: facts, review: nil, settings: offered)
     }
 
@@ -108,9 +113,11 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
             if !above.isEmpty || !below.isEmpty || dropped > 0 {
                 keys = .edges(above: above, below: below, dropped: UInt32(dropped))
             }
-            wanted = Set(pending.keys).intersection(now).subtracting(below).subtracting(above)
+            wanted = Set(pending.keys).intersection(now)
+            if !handsOverRows { wanted.subtract(below + above) }
         } else if pending.reloaded || !sentKeys.isEmpty || !now.isEmpty {
             keys = .reload(now)
+            if handsOverRows { wanted = Set(now) }
         }
         sentKeys = now
         let rows = ordered.filter { wanted.contains($0.id) }
@@ -130,7 +137,7 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
             || settings != nil || agents != nil || review != nil
         else { return nil }
         return ChatDelta(
-            chat: 0, rows: rows, agents: agents, ask: ask, frame: frame, keys: keys, overview: overview,
+            chat: 0, rows: rows, agents: agents, ask: ask, frame: frame, keptDraft: nil, keys: keys, overview: overview,
             review: review, settings: settings)
     }
 
@@ -514,6 +521,29 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(model.ids, ["a", "b", "c"])
     }
 
+    /// The runtime hands over the row of every key it hands over, built off
+    /// the main actor: the model makes their cells as they come, so drawing
+    /// the chat or scrolling it reads nothing on the main actor.
+    func testRowsHandedOverWithTheirKeysAreDrawnWithoutAReadAsTheyCome() {
+        let source = FakeChat(rows: [row("a", 1), row("b", 2)], frame: frame(hasOlder: true))
+        source.handsOverRows = true
+        source.earlier = [row("o", 0)]
+        let model = ChatModel(source: source)
+        XCTAssertEqual(model.cell(for: "a").row?.id, "a")
+        let opened = model.revision(of: "b")
+        XCTAssertGreaterThan(opened, 0, "a cell made from a handed-over row is stamped for the list to measure")
+
+        source.arrive([row("c", 3)])
+        source.deliver(to: model)
+        source.ordered.insert(contentsOf: source.earlier, at: 0)
+        source.pending = ChatChanges(keys: ["o"], reloaded: false, session: false)
+        source.deliver(to: model)
+        XCTAssertEqual(model.ids, ["o", "a", "b", "c"])
+        for id in model.ids { XCTAssertEqual(model.cell(for: id).row?.id, id) }
+        XCTAssertEqual(model.revision(of: "b"), opened, "a cell handed nothing new keeps its revision")
+        XCTAssertEqual(source.fetched, [], "no row was read by key")
+    }
+
     func testAResetInHistoryFollowsTheNewestRowAgain() {
         let source = FakeChat(rows: numbered(1...600), frame: frame())
         let model = ChatModel(source: source)
@@ -829,7 +859,7 @@ final class ChatModelTests: XCTestCase {
         later.refused = [RefusedPrompt(inputId: [1], reason: Refusal(reason: .unsupported, detail: nil))]
         source.drafts[[1]] = Draft(words: "What is this?", attachments: [])
         model.apply(ChatDelta(
-            chat: 0, rows: [], agents: nil, ask: nil, frame: later, keys: nil, overview: nil, review: nil,
+            chat: 0, rows: [], agents: nil, ask: nil, frame: later, keptDraft: nil, keys: nil, overview: nil, review: nil,
             settings: nil))
         XCTAssertEqual(model.draft, "What is this?", "the draft came back twice")
     }
@@ -839,7 +869,7 @@ final class ChatModelTests: XCTestCase {
     /// A row's change, as the session reports an attachment landing.
     private func landing(on model: ChatModel) {
         model.apply(ChatDelta(
-            chat: 0, rows: [row("r1", 1, "words")], agents: nil, ask: nil, frame: nil, keys: nil, overview: nil,
+            chat: 0, rows: [row("r1", 1, "words")], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: nil, overview: nil,
             review: nil, settings: nil))
     }
 
@@ -875,7 +905,7 @@ final class ChatModelTests: XCTestCase {
         let cell = model.cell(for: "r1")
         let before = cell.attachmentRevision
         model.apply(ChatDelta(
-            chat: 0, rows: [held], agents: nil, ask: nil, frame: nil, keys: nil, overview: nil, review: nil, settings: nil))
+            chat: 0, rows: [held], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: nil, overview: nil, review: nil, settings: nil))
         XCTAssertGreaterThan(cell.attachmentRevision, before)
     }
 

@@ -24,14 +24,14 @@ final class CaughtUpSession: OpenChat, @unchecked Sendable {
     func close() { closed = true }
     func opening() -> ChatDelta {
         ChatDelta(
-            chat: id, rows: [], agents: nil, ask: AskMoved(card: nil), frame: frame(), keys: .reload(["a"]),
+            chat: id, rows: [], agents: nil, ask: AskMoved(card: nil), frame: frame(), keptDraft: nil, keys: .reload(["a"]),
             overview: nil, review: nil, settings: nil)
     }
 
     /// The frame as it now stands, as the delta that hands it over.
     func moved() -> ChatDelta {
         ChatDelta(
-            chat: id, rows: [], agents: nil, ask: nil, frame: frame(), keys: nil, overview: nil, review: nil, settings: nil)
+            chat: id, rows: [], agents: nil, ask: nil, frame: frame(), keptDraft: nil, keys: nil, overview: nil, review: nil, settings: nil)
     }
 
     func follow(_ following: Bool) {}

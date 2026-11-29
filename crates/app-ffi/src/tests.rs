@@ -321,7 +321,7 @@ impl Phone {
     fn open_chat(&self, profile: *const AmuxProfile, agent: &CStr, tail: u32) -> *mut AmuxChat {
         let mut error = std::ptr::null_mut();
         // SAFETY: the profile is open; the strings live for the call.
-        let chat = unsafe { amux_session_open(profile, agent.as_ptr(), tail, &mut error) };
+        let chat = unsafe { amux_session_open(profile, agent.as_ptr(), tail, false, &mut error) };
         if chat.is_null() {
             return chat;
         }
@@ -1157,7 +1157,7 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     let mut error = std::ptr::null_mut();
     let not_json = c("not json");
     // SAFETY: the runtime is live; the string lives for the call.
-    let chat = unsafe { amux_session_open(phone.profile, not_json.as_ptr(), 0, &mut error) };
+    let chat = unsafe { amux_session_open(phone.profile, not_json.as_ptr(), 0, false, &mut error) };
     assert!(chat.is_null());
     assert!(!error.is_null());
     // SAFETY: returned by the library, freed once.
@@ -1165,7 +1165,7 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     let nobody = c(&json!({"host": [1], "agent": [2]}).to_string());
     let mut error = std::ptr::null_mut();
     // SAFETY: the runtime is live; the string lives for the call.
-    let chat = unsafe { amux_session_open(phone.profile, nobody.as_ptr(), 0, &mut error) };
+    let chat = unsafe { amux_session_open(phone.profile, nobody.as_ptr(), 0, false, &mut error) };
     assert!(chat.is_null());
     // SAFETY: returned by the library.
     let reason = unsafe { CStr::from_ptr(error) }

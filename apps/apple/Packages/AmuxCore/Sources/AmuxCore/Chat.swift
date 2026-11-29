@@ -47,8 +47,8 @@ public final class Chat: ChatSource, @unchecked Sendable {
 
     public func opening() -> ChatDelta {
         let closed = ChatDelta(
-            chat: id, rows: [], agents: nil, ask: nil, frame: nil, keys: .reload([]), overview: nil,
-            review: nil, settings: nil)
+            chat: id, rows: [], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: .reload([]),
+            overview: nil, review: nil, settings: nil)
         return Intervals.measure(.chatOpening) {
             call(closed) { live in
                 Bridge.read(ChatDelta.self, amux_session_opening(live)) ?? closed

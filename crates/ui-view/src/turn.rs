@@ -71,7 +71,7 @@ pub struct Worked {
     pub failed: bool,
 }
 
-/// A finished turn, read once for every row of it a call places.
+/// A finished turn, read once for every row of it the reads place.
 struct Finished {
     span: RangeInclusive<u64>,
     end: Key,
@@ -79,17 +79,32 @@ struct Finished {
     answer: Vec<u64>,
     answer_keys: Vec<Key>,
     files: Vec<FileRow>,
-    open: bool,
 }
 
-/// The finished turns one read of rows has met, so a turn is walked once
-/// however many of its rows the read places.
+/// The turns a chat's reads have met: each finished turn walked once, and
+/// each stretch in no finished turn found once, for as long as the
+/// transcript has not changed. A chat keeps one across its reads, so a row
+/// read on its own costs its turn once rather than once per row; whether
+/// the reader opened a turn is asked at each read, so opening one keeps it.
 #[derive(Default)]
-pub(crate) struct Turns {
+pub struct TurnCache {
+    /// The transcript revision what is kept was read at.
+    revision: u64,
     met: Vec<Finished>,
+    /// Orders known to sit in no finished turn the window holds whole.
+    unfinished: Vec<RangeInclusive<u64>>,
 }
 
-impl Turns {
+impl TurnCache {
+    /// Forgets what was read from an earlier transcript.
+    fn current(&mut self, transcript: &Transcript) {
+        if self.revision != transcript.revision() {
+            self.met.clear();
+            self.unfinished.clear();
+            self.revision = transcript.revision();
+        }
+    }
+
     /// The place of the item `held` in its finished turn, when it is in one
     /// the window holds whole; `kept` is whether its own row stays in view
     /// whatever the fold.
@@ -101,15 +116,33 @@ impl Turns {
         kept: bool,
         open: &HashSet<Key>,
     ) -> Option<TurnPlace> {
+        self.current(state.transcript());
         let order = held.item.order;
+        if self
+            .unfinished
+            .iter()
+            .any(|stretch| stretch.contains(&order))
+        {
+            return None;
+        }
         let index = match self.met.iter().position(|turn| turn.span.contains(&order)) {
             Some(index) => index,
-            None => {
-                let span = finished_span(state.transcript(), order)?;
-                let turn = finished(state, span, open)?;
-                self.met.push(turn);
-                self.met.len() - 1
-            }
+            None => match turn_of(state.transcript(), order) {
+                Ok(span) => match finished(state, span.clone()) {
+                    Some(turn) => {
+                        self.met.push(turn);
+                        self.met.len() - 1
+                    }
+                    None => {
+                        self.unfinished.push(span);
+                        return None;
+                    }
+                },
+                Err(stretch) => {
+                    self.unfinished.push(stretch);
+                    return None;
+                }
+            },
         };
         let turn = &self.met[index];
         let part = if order == *turn.span.start() {
@@ -130,7 +163,7 @@ impl Turns {
         };
         Some(TurnPlace {
             end: turn.end.clone(),
-            open: turn.open,
+            open: open.contains(&turn.end),
             part,
         })
     }
@@ -168,22 +201,50 @@ fn opens_turn(class: &ItemClass) -> bool {
 /// From what opened the turn the item at `order` sits in to the turn end
 /// that closed it, when the window holds both.
 fn finished_span(transcript: &Transcript, order: u64) -> Option<RangeInclusive<u64>> {
-    let held = transcript.at(order)?;
+    turn_of(transcript, order).ok()
+}
+
+/// The finished turn the item at `order` sits in, from what opened it to
+/// the end that closed it; or, when it sits in none the window holds
+/// whole, the stretch of orders around it that sit in none for the same
+/// reason, so a reader finds every one of them at once.
+fn turn_of(
+    transcript: &Transcript,
+    order: u64,
+) -> Result<RangeInclusive<u64>, RangeInclusive<u64>> {
+    let Some(held) = transcript.at(order) else {
+        return Err(order..=order);
+    };
+    let (Some(oldest), Some(head)) = (transcript.oldest_held(), transcript.head()) else {
+        return Err(order..=order);
+    };
+    let next_bound =
+        |after: u64| between(transcript, after + 1, head).find(|held| bounds_turn(&held.class));
     let start = if opens_turn(&held.class) {
         order
     } else {
-        let oldest = transcript.oldest_held()?;
-        let before = between(transcript, oldest, order.checked_sub(1)?)
-            .rev()
-            .find(|held| bounds_turn(&held.class))?;
-        if !opens_turn(&before.class) {
-            return None;
+        let before = order.checked_sub(1).and_then(|before| {
+            between(transcript, oldest, before)
+                .rev()
+                .find(|held| bounds_turn(&held.class))
+        });
+        match before {
+            Some(before) if opens_turn(&before.class) => before.item.order,
+            // After a turn's end and before what opens the next, or before
+            // any bound the window holds: in no turn.
+            before => {
+                let lo = before.map_or(oldest, |before| before.item.order + 1);
+                let hi = next_bound(order).map_or(head, |bound| bound.item.order.saturating_sub(1));
+                return Err(lo.min(order)..=hi.max(order));
+            }
         }
-        before.item.order
     };
-    let head = transcript.head()?;
-    let end = between(transcript, start + 1, head).find(|held| bounds_turn(&held.class))?;
-    (end.class == ItemClass::Turn).then_some(start..=end.item.order)
+    match next_bound(start) {
+        Some(end) if end.class == ItemClass::Turn => Ok(start..=end.item.order),
+        // A steer or a prompt cut it short, or it is still under way.
+        Some(cut) => Err(start..=cut.item.order.saturating_sub(1).max(order)),
+        None => Err(start..=head),
+    }
 }
 
 /// How an item takes part in the answer, read from its class alone: the
@@ -209,11 +270,7 @@ fn reading(held: &Held) -> Reading {
 }
 
 /// Reads the turn over `span`; None for a turn that was stopped.
-fn finished(
-    state: &SessionState,
-    span: RangeInclusive<u64>,
-    open: &HashSet<Key>,
-) -> Option<Finished> {
+fn finished(state: &SessionState, span: RangeInclusive<u64>) -> Option<Finished> {
     let transcript = state.transcript();
     let end = transcript.at(*span.end())?;
     let (duration_ms, failed) = match kind_of(state, end).0 {
@@ -269,7 +326,6 @@ fn finished(
         .collect();
     Some(Finished {
         end: end.item.key.clone(),
-        open: open.contains(&end.item.key),
         worked: worked.then_some(Worked {
             duration_ms,
             failed,

@@ -34,7 +34,7 @@ final class ChatPerf: XCTestCase {
     }
 
     override func tearDown() async throws {
-        daemon?.stop()
+        if ProcessInfo.processInfo.environment["AMUX_MAC_PERF_KEEP"] == nil { daemon?.stop() }
         daemon = nil
     }
 
@@ -125,8 +125,8 @@ final class ChatPerf: XCTestCase {
         try await until("setting up") { builder.setup?.step != nil }
         while builder.setup?.step != nil { builder.setup?.later() }
         builder.setup?.close()
-        let stage = Stage(AppWindow(model: builder))
-        defer { stage.close() }
+        // No window: nothing draws these chats, so nothing takes the reader
+        // out of the newest rows while the turns play.
         let stores = try XCTUnwrap(builder.stores)
         try await until("this Mac lists both agents") {
             let offered = stores.hosts.local?.providers.map(\.provider) ?? []
@@ -137,7 +137,7 @@ final class ChatPerf: XCTestCase {
         for turn in 2...turns {
             let chat = try XCTUnwrap(builder.chat)
             chat.draft = "Turn \(turn)"
-            chat.send()
+            try await until("turn \(turn) sent") { chat.model.send() != nil }
             try await turnEnded(builder, turn: turn)
         }
         let short = try await start("short", saying: "Turn 1", in: builder)
@@ -167,7 +167,24 @@ final class ChatPerf: XCTestCase {
 
     /// The turn's answer is in and the agent is at rest.
     private func turnEnded(_ model: AppModel, turn: Int) async throws {
-        try await until("turn \(turn)'s end", within: 120) {
+        defer {
+            if let chat = model.chat, ProcessInfo.processInfo.environment["AMUX_MAC_PERF_TRACE"] != nil {
+                let last = chat.ids.suffix(4).map { id in chat.row(id).map { "\($0.kind)".prefix(60) } ?? "nil" }
+                print("turn \(turn): \(chat.ids.count) ids, caught up \(chat.frame?.caughtUp ?? false), activity \(String(describing: chat.frame?.composer.activity).prefix(80)), notice \(chat.notice ?? "-"), draft \(chat.draft), queue \(chat.frame?.queue.count ?? -1), underway \(chat.frame?.underway.count ?? -1), phase \(String(describing: chat.frame?.phase)), last \(last)")
+            }
+        }
+        let commits = Signposts.count(.transcriptCommit)
+        defer {
+            if let chat = model.chat, ProcessInfo.processInfo.environment["AMUX_MAC_PERF_TRACE"] != nil {
+                let source = chat.model.source
+                let held: [String]
+                if case .reload(let keys)? = source.opening().keys { held = keys } else { held = [] }
+                let last = source.rows(for: Array(held.suffix(3))).map { "\($0.kind)".prefix(50) }
+                print("  commits \(Signposts.count(.transcriptCommit) - commits); runtime holds \(held.count), last \(last)")
+                print("  daemon dir \(self.daemon?.dir.path ?? "-")")
+            }
+        }
+        try await until("turn \(turn)'s end", within: 60) {
             guard let chat = model.chat, chat.frame?.composer.activity == nil, chat.frame?.caughtUp == true
             else { return false }
             return chat.ids.suffix(8).contains { id in
@@ -380,6 +397,7 @@ final class ChatPerf: XCTestCase {
 
     private func until(_ what: String, within seconds: TimeInterval = 30, _ check: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(seconds)
+        if ProcessInfo.processInfo.environment["AMUX_MAC_PERF_TRACE"] != nil { print("waiting for \(what)") }
         while !check() {
             if Date() > deadline { throw Waited(what: what) }
             try await Task.sleep(for: .milliseconds(20))

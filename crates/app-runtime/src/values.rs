@@ -153,9 +153,10 @@ pub struct ChatDelta {
     /// The chat's id within its fleet.
     pub chat: u64,
     pub keys: Option<KeysMoved>,
-    /// The rows that changed among those the host held, each run folded as
-    /// the reader left it. A row new at either edge, or held through a
-    /// reload, is read when it is drawn.
+    /// The rows of every key handed over (new at either edge, or in a
+    /// reload) and of those that changed among the keys the host held, each
+    /// run folded as the reader left it: the host holds a row for every key
+    /// and reads none as it draws.
     pub rows: Vec<Row>,
     pub frame: Option<ChatFrame>,
     pub ask: Option<AskMoved>,
@@ -168,6 +169,10 @@ pub struct ChatDelta {
     /// The review page open on the chat, whole, when it moved: the rows an
     /// anchor's indices count are those of the page handed over last.
     pub review: Option<ReviewPage>,
+    /// The draft this device kept for the agent, once, when it has been
+    /// read: the chat opens without waiting for it, and the host puts it
+    /// back if nothing has been typed meanwhile.
+    pub kept_draft: Option<Draft>,
 }
 
 /// How the window's keys moved. Row ids are item keys and never move, so

@@ -36,7 +36,7 @@ AmuxRuntime *rt = amux_runtime_start(config_json, &error);
 int fd = amux_runtime_wake_fd(rt);                   /* watch for readable */
 char *stepped = amux_runtime_step(rt);               /* on every wake */
 AmuxProfile *p = amux_profile_open(rt, profile_id, &error);
-AmuxChat *chat = amux_session_open(p, agent_key_json, 0, &error);
+AmuxChat *chat = amux_session_open(p, agent_key_json, 0, false, &error);
 ...
 amux_session_close(chat);
 amux_profile_close(p);
@@ -77,8 +77,11 @@ steps them on the calling thread while it waits, so it may be made from the
 queue that steps. `amux_profile_open` opens one
 profile's fleet and blocks until it has caught up with that profile's store;
 the app keeps only the profile on screen open. `amux_session_open` blocks
-until the chat's snapshot and the rows this device holds are applied, so its
-opening is whole even with the agent's host away. Close every chat
+until the chat's session is widened with the rows this device holds, never on
+the agent's host: the rest of its tail arrives as a page and the kept draft in
+a delta's `kept_draft`, so it may be called off the main thread without holding
+anything up. Every delta, the opening too, carries the rows of the keys it
+hands over. Close every chat
 before its profile, and every profile before stopping the runtime.
 
 ## The profile registry

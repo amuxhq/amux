@@ -36,7 +36,7 @@ pub use ui_runtime::OpenError;
 use ui_runtime::{Fleet, Window};
 use ui_state::AgentKey;
 use ui_view::{FamilyHeader, FleetCard, FleetView, Repository, SettleWarning};
-use values::{AgentAct, Directories, Directory, Draft, HostProvider, NewAgent};
+use values::{AgentAct, Directories, Directory, HostProvider, NewAgent};
 pub use values::{FleetDelta, HostView};
 use wire::{DumpRequest, Filing, Kind};
 
@@ -124,25 +124,23 @@ impl AppRuntime {
     }
 
     /// Opens a chat on a fleet agent: the fleet's session for it, widened
-    /// to `tail` rows. Resolves once the snapshot and those rows are
-    /// applied, so the host's first read is correct: at once for rows this
-    /// device already holds, even with the agent's host away. Dropping the
-    /// chat narrows the session again.
-    pub async fn open_chat(&self, agent: &AgentKey, tail: u32) -> Result<Arc<Chat>, OpenError> {
+    /// to `tail` rows, each finished turn folded to its answer when
+    /// `folds_turns`. Resolves as soon as the session is widened, with the
+    /// rows this device already holds: the rest of the tail arrives as a
+    /// page, and the draft this device kept for the agent in a later delta,
+    /// so opening never waits on a round trip. Dropping the chat narrows
+    /// the session again.
+    pub async fn open_chat(
+        &self,
+        agent: &AgentKey,
+        tail: u32,
+        folds_turns: bool,
+    ) -> Result<Arc<Chat>, OpenError> {
         let window = Window {
             tail,
             cap: DEFAULT_CAP.max(tail),
         };
-        let session = self.fleet.open(agent, window).await?;
-        // Read after this agent's earlier saves, so a chat reopened at once
-        // finds what was left in it. A draft that cannot be read is one the
-        // person never sees again, not a chat that cannot open.
-        let kept = self
-            .fleet
-            .kept_draft(agent)
-            .await
-            .map(|draft| Draft::kept(&draft))
-            .filter(|draft| !draft.parts.is_empty());
+        let session = self.fleet.open_at_once(agent, window).await?;
         let id = self.next_chat.fetch_add(1, Ordering::Relaxed);
         let wake = self.wake.clone();
         let chat = Chat::start(
@@ -152,8 +150,9 @@ impl AppRuntime {
             Arc::downgrade(&self.fleet),
             Arc::new(move || wake(Wake::Chat(id))),
             self.clock.clone(),
-            kept,
+            folds_turns,
         );
+        chat.read_kept_draft();
         Ok(chat)
     }
 

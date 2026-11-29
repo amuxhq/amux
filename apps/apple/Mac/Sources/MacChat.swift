@@ -19,8 +19,6 @@ final class MacChat: ChatSurface {
     init(model: ChatModel, host: String) {
         self.model = model
         self.host = host
-        // A desktop reads each finished turn answer first.
-        model.foldTurns(true)
     }
 
     // MARK: The rows

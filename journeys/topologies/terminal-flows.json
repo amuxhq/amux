@@ -10,7 +10,7 @@
     {
       "name": "planner",
       "host": "desk",
-      "permission": "plan",
+      "mode": "plan",
       "kind": "claude_sdk",
       "script": {"steps": [
         {"tool": {"name": "Write", "class": "consequential", "input": {"file_path": "/home/person/.claude/plans/move-the-journal.md", "content": "# Move the journal\n\n1. Copy the journal to the new store.\n2. Point the daemon at it.\n3. Delete the old journal."}}},
@@ -24,7 +24,7 @@
     {
       "name": "planner-pty",
       "host": "desk",
-      "permission": "plan",
+      "mode": "plan",
       "kind": "claude_pty",
       "script": {"steps": [
         {"tool": {"name": "Write", "class": "consequential", "input": {"file_path": "/home/person/.claude/plans/move-the-journal.md", "content": "# Move the journal\n\n1. Copy the journal to the new store.\n2. Point the daemon at it.\n3. Delete the old journal."}}},

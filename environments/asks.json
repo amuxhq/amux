@@ -16,7 +16,7 @@
     },
     {
       "name": "licence-plan", "host": "studio", "kind": "claude_sdk", "repository": "app",
-      "permission": "plan",
+      "mode": "plan",
       "prompt": "Plan how you would add an MIT licence file and a licence section in the README. MIT is decided; ask me nothing, and present the plan."
     },
     {

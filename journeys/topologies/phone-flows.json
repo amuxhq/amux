@@ -17,7 +17,7 @@
     {
       "name": "planner",
       "host": "desk",
-      "permission": "plan",
+      "mode": "plan",
       "kind": "claude_sdk",
       "script": {
         "steps": [
@@ -69,7 +69,7 @@
     {
       "name": "planner-pty",
       "host": "desk",
-      "permission": "plan",
+      "mode": "plan",
       "kind": "claude_pty",
       "script": {
         "steps": [

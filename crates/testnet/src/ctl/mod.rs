@@ -383,12 +383,10 @@ pub struct SpawnArgs {
     /// The model it starts on: haiku for Claude, gpt-5.6-luna for Codex.
     #[arg(long)]
     pub model: Option<String>,
-    /// The permission it starts with, as the provider names it
-    /// (`plan` starts Claude planning).
+    /// The permission it starts with, as the provider names it.
     #[arg(long)]
     pub permission: Option<String>,
-    /// Codex's collaboration mode to start in (`plan` starts Codex
-    /// planning).
+    /// The mode it starts in (`plan` starts it planning).
     #[arg(long)]
     pub mode: Option<String>,
     /// A parent agent, for a family.

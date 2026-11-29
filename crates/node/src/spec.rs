@@ -749,6 +749,30 @@ mod tests {
         assert_eq!(resolved.settings.permission.as_deref(), Some("acceptEdits"));
     }
 
+    /// Claude holds plan and its permission in one setting: started in
+    /// mode plan it launches planning, the permission kept in its settings
+    /// for the interpreter to go back to; a resume that left plan starts on
+    /// the permission alone, with no stale plan argument.
+    #[test]
+    fn a_claude_started_planning_launches_in_plan_and_keeps_its_permission() {
+        for kind in [Kind::ClaudeSdk, Kind::ClaudePty] {
+            let resolved = resolve(
+                kind,
+                "claude",
+                &settings(None, None, Some("acceptEdits"), Some("plan")),
+                &[],
+            );
+            assert_eq!(resolved.provider_args, ["--permission-mode", "plan"]);
+            assert_eq!(resolved.settings.permission.as_deref(), Some("acceptEdits"));
+            assert_eq!(resolved.settings.mode.as_deref(), Some("plan"));
+            let resumed = carry(
+                &previous(kind, resolved),
+                &settings(None, None, Some("acceptEdits"), Some("default")),
+            );
+            assert_eq!(resumed.provider_args, ["--permission-mode", "acceptEdits"]);
+        }
+    }
+
     #[test]
     fn a_codex_permission_is_the_settings_it_names_and_its_mode_rides_along() {
         let resolved = resolve(

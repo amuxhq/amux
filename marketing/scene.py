@@ -67,7 +67,7 @@ AGENTS = [
                   "and start a subagent to rewrite the error copy.",
     }),
     ("db-migration", "laptop", "claude_sdk", {
-        "permission": "plan",
+        "mode": "plan",
         "prompt": "Plan moving invoice line items out of the JSONB column into their own table.",
     }),
     ("flaky-sync-test", "build", "codex", {

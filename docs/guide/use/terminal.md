@@ -100,11 +100,14 @@ You can also start an agent from the shell, in the current folder:
 amux new claude --prompt "Find out why the login test is flaky"
 amux new codex --cwd ~/source/app --name reviewer
 amux new claude --worktree --name fix-scroll
+amux new claude --mode plan --permission acceptEdits
 ```
 
 `--worktree` is the `w` key: the agent starts in a new worktree of the
 folder's repository, on a new branch named after it, and amux says where the
-worktree is.
+worktree is. `--permission` and `--mode` take the agent program's own
+values: `--mode plan` starts it planning, and the permission is the one it
+goes back to when you approve the plan.
 
 ## Chatting
 

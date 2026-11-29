@@ -353,8 +353,56 @@ pub struct Create {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub permission: Option<String>,
+    pub mode: Option<String>,
     pub prompt: Option<String>,
     pub args: Vec<String>,
+}
+
+impl CliAgent {
+    /// The provider id the agent is created under.
+    fn provider(&self) -> &str {
+        match self {
+            Self::Claude => wire::agents::CLAUDE,
+            Self::Codex => wire::agents::CODEX,
+            Self::Other(id) => id,
+        }
+    }
+}
+
+/// The settings `amux new` asks for, each by the provider's own value: the
+/// permission as the permission and the mode as the mode, for every
+/// provider. Whether an agent plans first is a mode, never a permission,
+/// so a planning mode named as the permission is refused with the flag
+/// that sets it; nothing else is checked here, since the host's
+/// catalogue says what the provider offers.
+fn new_settings(
+    agent: &CliAgent,
+    model: Option<String>,
+    effort: Option<String>,
+    permission: Option<String>,
+    mode: Option<String>,
+) -> Result<wire::AgentSettings> {
+    if let Some(permission) = permission.as_deref() {
+        let planning = wire::permissions::planning(agent.provider());
+        // OpenCode's not-planning mode is no permission either, where
+        // Claude's and Antigravity's share their value with one.
+        let not_planning = planning
+            .filter(|planning| !planning.shares_permission)
+            .map(|planning| planning.normal);
+        if permission == wire::permissions::PLAN || Some(permission) == not_planning {
+            bail!(
+                "{permission} is a mode, not a permission: whether {} plans is chosen with \
+                 --mode {permission}",
+                wire::agents::name_or_id(agent.provider())
+            );
+        }
+    }
+    Ok(wire::AgentSettings {
+        model,
+        effort,
+        permission,
+        mode,
+    })
 }
 
 /// `amux new`: an agent as the terminal app starts one, made on `host`.
@@ -365,9 +413,13 @@ pub async fn create(client: &Client, host: &[u8], create: Create) -> Result<()> 
         Some(cwd) => std::path::absolute(cwd)?,
         None => std::env::current_dir()?,
     };
-    let model = create.model.clone();
-    let effort = create.effort.clone();
-    let permission = create.permission.clone();
+    let settings = new_settings(
+        &create.agent,
+        create.model.clone(),
+        create.effort.clone(),
+        create.permission.clone(),
+        create.mode.clone(),
+    )?;
     let published = match create.agent {
         CliAgent::Claude if create.interface.is_none() => {
             published_claude_kind(client, host).await?
@@ -377,35 +429,14 @@ pub async fn create(client: &Client, host: &[u8], create: Create) -> Result<()> 
     if !create.args.is_empty() && !matches!(create.agent, CliAgent::Claude) {
         bail!("only Claude takes extra arguments");
     }
-    let settings = |permission: Option<String>, mode: Option<String>| wire::AgentSettings {
-        model: model.clone(),
-        effort: effort.clone(),
-        permission,
-        mode,
+    let kind = match &create.agent {
+        CliAgent::Claude => match kind_for(&create.agent, create.interface, published) {
+            Kind::ClaudePty => Kind::ClaudePty,
+            _ => Kind::ClaudeSdk,
+        },
+        CliAgent::Codex | CliAgent::Other(_) => Kind::Unspecified,
     };
-    let (provider, kind, settings) = match &create.agent {
-        CliAgent::Claude => (
-            wire::agents::CLAUDE.to_owned(),
-            match kind_for(&create.agent, create.interface, published) {
-                Kind::ClaudePty => Kind::ClaudePty,
-                _ => Kind::ClaudeSdk,
-            },
-            settings(permission.clone(), None),
-        ),
-        CliAgent::Codex => (
-            wire::agents::CODEX.to_owned(),
-            Kind::Unspecified,
-            settings(permission.clone(), None),
-        ),
-        // Another agent's permission is the mode it offers, by its own
-        // name for it (`default`, `plan`); the agent's own settings choose
-        // one when none is given.
-        CliAgent::Other(id) => (
-            id.clone(),
-            Kind::Unspecified,
-            settings(None, permission.clone()),
-        ),
-    };
+    let provider = create.agent.provider().to_owned();
     let agent = client
         .host(host)
         .agents()
@@ -581,6 +612,68 @@ pub async fn dump(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `--permission` is the permission and `--mode` the mode, for every
+    /// provider; plan, and OpenCode's build, named as the permission are
+    /// refused, saying to use `--mode`.
+    #[test]
+    fn new_sends_the_permission_as_the_permission_and_plan_as_the_mode() {
+        let agent = |id: &str| id.parse::<CliAgent>().unwrap();
+        let asked = |id: &str, permission: Option<&str>, mode: Option<&str>| {
+            new_settings(
+                &agent(id),
+                None,
+                None,
+                permission.map(str::to_owned),
+                mode.map(str::to_owned),
+            )
+            .map(|settings| (settings.permission, settings.mode))
+            .map_err(|refused| refused.to_string())
+        };
+        let some = |value: &str| Some(value.to_owned());
+        for id in ["claude", "antigravity", "opencode", "codex"] {
+            assert_eq!(
+                asked(id, None, Some("plan")),
+                Ok((None, some("plan"))),
+                "{id}"
+            );
+        }
+        assert_eq!(
+            asked("claude", Some("acceptEdits"), Some("plan")),
+            Ok((some("acceptEdits"), some("plan"))),
+            "planning, with a permission to go back to"
+        );
+        assert_eq!(
+            asked("antigravity", Some("accept-edits"), None),
+            Ok((some("accept-edits"), None)),
+            "Antigravity's accept-edits is a permission, not a mode"
+        );
+        assert_eq!(
+            asked("claude", Some("default"), None),
+            Ok((some("default"), None))
+        );
+        for (id, name) in [
+            ("claude", "Claude"),
+            ("antigravity", "Antigravity"),
+            ("codex", "Codex"),
+        ] {
+            assert_eq!(
+                asked(id, Some("plan"), None),
+                Err(format!(
+                    "plan is a mode, not a permission: whether {name} plans is chosen with \
+                     --mode plan"
+                )),
+            );
+        }
+        assert_eq!(
+            asked("opencode", Some("build"), None),
+            Err(
+                "build is a mode, not a permission: whether OpenCode plans is chosen with \
+                 --mode build"
+                    .to_owned()
+            ),
+        );
+    }
 
     /// Claude runs as its host publishes unless the command names the
     /// interface for this one agent.

@@ -918,6 +918,48 @@ fn some(permission: &str, mode: &str) -> (Option<String>, Option<String>) {
     (Some(permission.into()), Some(mode.into()))
 }
 
+/// OpenCode's build and plan are modes, neither a permission: created in
+/// mode plan, its session is set to plan and the agent reports that mode
+/// with no permission.
+#[test]
+fn opencode_created_planning_starts_in_plan() {
+    let options =
+        |mode: &str| serde_json::json!([select("mode", "mode", mode, &["build", "plan"])]);
+    let mut created = spec("opencode");
+    created.config = Some(wire::EffectiveConfig {
+        settings: Some(wire::AgentSettings {
+            mode: Some("plan".into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    });
+    let (mut state, _) = Acp::initial(&created);
+    let opened = Acp::step(
+        &mut state,
+        rpc(
+            serde_json::json!({"jsonrpc": "2.0", "id": interpret::acp::NEW_SESSION_REQUEST,
+            "result": {"sessionId": "s1", "configOptions": options("build")}}),
+        ),
+    );
+    let catalogue = published_catalogue(&opened.effects).expect("a catalogue");
+    assert!(catalogue.permissions.is_empty());
+    let modes: Vec<&str> = catalogue
+        .modes
+        .iter()
+        .map(|mode| mode.value.as_str())
+        .collect();
+    assert_eq!(modes, ["build", "plan"]);
+    assert_eq!(writes(&opened.effects)[0]["params"]["value"], "plan");
+    let planning = Acp::step(
+        &mut state,
+        rpc(
+            serde_json::json!({"jsonrpc": "2.0", "id": "amux-apply-mode",
+            "result": {"configOptions": options("plan")}}),
+        ),
+    );
+    assert_eq!(said_settings(&planning), (None, Some("plan".into())));
+}
+
 /// Antigravity holds plan in the one ACP mode that holds its permission.
 /// Plan is offered as a mode beside one that does not plan; while it plans
 /// the agent reports the permission it planned under, and the mode that

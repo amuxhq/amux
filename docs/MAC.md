@@ -230,15 +230,18 @@ panel, repository tiles, rows, tabs, chips, cards).
 
 **Repository tiles** come from the runtime, the same on every client: the
 repository's name is the last segment of its origin remote (else the
-folder's name), its mark the first and last letters of that name, and its
-tint one of eight picked by a hash of the remote. Checkouts of one
+folder's name), its mark the first and last letters of that name, its
+tint one of eight picked by a hash of the remote, and its colour that
+tint's entry in `REPOSITORY_COLOURS` (`crates/ui-view/src/repository.rs`),
+so every client draws a repository in the same colour from one table.
+Checkouts of one
 repository — worktrees, and the same repository on another machine — share
 a tile because they share a remote; a fork has its own. Agents carry it on
 their fleet card; folders a host lists for New Agent and setting up carry
 it too, from the folder's checkout (`Folder.checkout`; outside Git, the
 folder's path names it). The
-Mac draws it as a small rounded square with the mark in the tint on a
-wash of it.
+Mac draws it as a small rounded square of its colour with the mark in
+white.
 
 **Colour** is neutral: true black for the panel and a step up for the
 frame in dark, near-white columns on a light grey frame in light — no hue

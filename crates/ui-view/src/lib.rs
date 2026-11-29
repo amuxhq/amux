@@ -64,7 +64,7 @@ pub use overview::{
     ServerView, TaskLine, TaskMark, TasksView, UsageLabel, UsageView, UsageWindowView, changes,
     lists_changes, overview, usage_windows,
 };
-pub use repository::{REPOSITORY_TINTS, Repository};
+pub use repository::{REPOSITORY_COLOURS, REPOSITORY_TINTS, Repository};
 pub use review_page::*;
 pub use rows::{
     AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,

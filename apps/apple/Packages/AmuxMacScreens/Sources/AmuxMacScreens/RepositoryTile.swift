@@ -27,7 +27,7 @@ struct RepositoryTile: View {
                     // small tile.
                     .offset(y: size <= 14 ? 0.5 : 0)
                     .frame(width: size, height: size)
-                    .background(shape.fill(Palette.tint(repository.tint)))
+                    .background(shape.fill(Palette.tint(repository)))
             } else {
                 Icon(native ? "bot" : "folder", size: size * 0.5, optical: false)
                     .foregroundStyle(Palette.textSecondary)
@@ -57,7 +57,7 @@ struct RepositorySwatch: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-            .fill(repository.map { Palette.tint($0.tint) } ?? Palette.textQuaternary)
+            .fill(repository.map(Palette.tint) ?? Palette.textQuaternary)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

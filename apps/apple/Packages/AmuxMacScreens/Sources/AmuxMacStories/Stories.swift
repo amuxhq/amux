@@ -174,15 +174,17 @@ public enum Stories {
 
     /// The repository the runtime would name for a folder under /src, as if
     /// each had an origin at github.com/amuxhq: the tints are the runtime's
-    /// for those remotes.
+    /// for those remotes, and the colours its `REPOSITORY_COLOURS`.
     static func repository(_ cwd: String) -> Repository? {
         let name = (cwd as NSString).lastPathComponent
         let tints: [String: UInt8] = ["amux": 5, "website": 7, "console": 6, "amuxcloud": 0, "skills": 3]
+        let colours: [UInt32] = [0x5856D6, 0x8E44D0, 0xC7337F, 0xA85A0A, 0x0E7A70, 0x56731A, 0x82603F, 0x0B6F94]
         let letters = name.filter { $0.isLetter || $0.isNumber }.lowercased()
         guard let first = letters.first, let last = letters.last else { return nil }
+        let tint = tints[name] ?? UInt8(name.unicodeScalars.reduce(0) { $0 + Int($1.value) } % colours.count)
         return Repository(
             key: "github.com/amuxhq/\(name)", name: name,
-            mark: letters.count == 1 ? String(first) : "\(first)\(last)", tint: tints[name] ?? 7)
+            mark: letters.count == 1 ? String(first) : "\(first)\(last)", tint: tint, colour: colours[Int(tint)])
     }
 
     private static func row(

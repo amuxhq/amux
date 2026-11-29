@@ -159,16 +159,13 @@ enum Palette {
     private static let syntaxFunction = Color(nsColor: dynamic(light: 0x4D4FB8, dark: 0xA8ABFA))
     private static let syntaxComment = Color(nsColor: dynamic(light: 0x63646F, dark: 0x9798A3))
 
-    /// The repository tints, by the index every client agrees on: indigo,
-    /// violet, pink, amber, teal, olive, brown and cyan, eight hues spread
-    /// round the wheel so two repositories rarely look alike. None is a
-    /// state's colour, and none is grey: a grey swatch reads as disabled.
-    /// A tile is filled with its tint and lettered in white, so each holds
-    /// 4.5:1 or more under white in both appearances.
-    static func tint(_ index: UInt8) -> Color {
-        let tints: [Int] = [0x5856D6, 0x8E44D0, 0xC7337F, 0xA85A0A, 0x0E7A70, 0x56731A, 0x82603F, 0x0B6F94]
-        let hex = tints[Int(index) % tints.count]
-        return Color(nsColor: dynamic(light: hex, dark: hex))
+    /// A repository's tile colour, as the runtime gives it so every client
+    /// draws the same: lettered in white, in light and dark alike.
+    static func tint(_ repository: Repository) -> Color {
+        let hex = repository.colour
+        return Color(
+            .sRGB, red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255)
     }
 
     private static func dynamic(light: Int, dark: Int, alpha: (CGFloat, CGFloat) = (1, 1)) -> NSColor {

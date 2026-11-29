@@ -7,9 +7,19 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// How many tints a repository's tile can take. Each client draws them in
-/// its own palette; the index is what they agree on.
-pub const REPOSITORY_TINTS: u8 = 8;
+/// The colours a repository's tile can take, as sRGB `0xRRGGBB`, by tint:
+/// indigo, violet, pink, amber, teal, olive, brown and cyan, spread round
+/// the wheel so two repositories rarely look alike. Every client draws a
+/// tile in its repository's colour with white letters, in light and dark
+/// alike, so each holds 4.5:1 or more under white. None is a colour a
+/// client gives a state (the person's blue, done's green, failure's red,
+/// the orange of a permission that never asks), and none is grey, which
+/// reads as disabled.
+pub const REPOSITORY_COLOURS: [u32; 8] =
+    [0x5856D6, 0x8E44D0, 0xC7337F, 0xA85A0A, 0x0E7A70, 0x56731A, 0x82603F, 0x0B6F94];
+
+/// How many tints a repository's tile can take.
+pub const REPOSITORY_TINTS: u8 = REPOSITORY_COLOURS.len() as u8;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
@@ -23,6 +33,9 @@ pub struct Repository {
     pub mark: String,
     /// Below [`REPOSITORY_TINTS`], the same for every checkout of it.
     pub tint: u8,
+    /// The tile's colour, sRGB `0xRRGGBB`: [`REPOSITORY_COLOURS`] at
+    /// `tint`, carried so every client draws the same colour from one table.
+    pub colour: u32,
 }
 
 impl Repository {
@@ -53,11 +66,13 @@ impl Repository {
             [only] => only.to_lowercase().collect(),
             [first, .., last] => first.to_lowercase().chain(last.to_lowercase()).collect(),
         };
+        let tint = tint(key);
         Some(Self {
             key: key.to_owned(),
             name,
             mark,
-            tint: tint(key),
+            tint,
+            colour: REPOSITORY_COLOURS[usize::from(tint)],
         })
     }
 }
@@ -111,5 +126,11 @@ mod tests {
             .map(|name| super::tint(&format!("github.com/amuxhq/{name}")))
             .collect();
         assert_eq!(tints, [5, 7, 6, 3, 0, 1]);
+    }
+
+    #[test]
+    fn the_colour_is_the_tints() {
+        let amux = Repository::of(Some("github.com/amuxhq/amux"), "/src/amux").unwrap();
+        assert_eq!(amux.colour, super::REPOSITORY_COLOURS[usize::from(amux.tint)]);
     }
 }

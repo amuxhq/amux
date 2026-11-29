@@ -24,16 +24,27 @@ window quiet. It is designed as a desktop app — menus, shortcuts, hover,
 drag and drop, the person's own Terminal, Finder and editor — not as the
 phone's screens made larger.
 
-The frame's geometry follows the system's window buttons, which are never
-moved: everything on the title row is centred on their centre line, and
-the panel starts under the title row and sits a few points in from the
-window's right and bottom edges. The window has no toolbar, not even an
-empty one to make its title bar taller: AppKit takes every press over a
-toolbar as the window's, so the row's buttons would light up and do
-nothing, and on macOS 26 it lays its glass over the row. The row is a few
-points taller than the system's title bar and draws its buttons in the
-title bar's height: a row no taller than the title bar takes no clicks at
-all. `TitleRowClicks` in the Mac tests holds both. One shape rule holds
+The app draws its own title row; the system draws nothing there but the
+window buttons. The window chrome makes the title bar 48 points, the row's
+height, and centres the window buttons in it 17 points in, placing them again
+whenever the system lays them out anew (a resize, a change of key window,
+leaving full screen). Everything on the row is centred on their line, and the
+panel starts under the row and sits a few points in from the window's right
+and bottom edges. Three things the system offers are kept off on purpose:
+
+- **A toolbar**, even an empty one, though it is the only way the system
+  makes a title bar taller: AppKit takes every press over a toolbar as the
+  window's, so the row's buttons light up and do nothing, and on macOS 26 it
+  lays its glass over the row.
+- **SwiftUI's `navigationTitle`**: it takes over the title bar and draws the
+  system's title and a band over the row. The window is named with
+  `windowTitle`, which sets the title the Window menu and Mission Control
+  read without drawing it, and the scene declares a hidden title bar.
+- **A drag gesture over the row**: it takes the row's buttons' presses too.
+  The row's empty parts let a press through to the frame under it, which
+  drags the window and answers a double-click as System Settings says.
+
+`TitleRowClicks` in the Mac tests holds these. One shape rule holds
 across the window:
 circles are live things and people (the window buttons, counts, the
 profile picture, send and stop); rounded squares are places and things (the

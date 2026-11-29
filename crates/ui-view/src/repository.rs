@@ -15,8 +15,9 @@ use serde::{Deserialize, Serialize};
 /// client gives a state (the person's blue, done's green, failure's red,
 /// the orange of a permission that never asks), and none is grey, which
 /// reads as disabled.
-pub const REPOSITORY_COLOURS: [u32; 8] =
-    [0x5856D6, 0x8E44D0, 0xC7337F, 0xA85A0A, 0x0E7A70, 0x56731A, 0x82603F, 0x0B6F94];
+pub const REPOSITORY_COLOURS: [u32; 8] = [
+    0x5856D6, 0x8E44D0, 0xC7337F, 0xA85A0A, 0x0E7A70, 0x56731A, 0x82603F, 0x0B6F94,
+];
 
 /// How many tints a repository's tile can take.
 pub const REPOSITORY_TINTS: u8 = REPOSITORY_COLOURS.len() as u8;
@@ -131,6 +132,9 @@ mod tests {
     #[test]
     fn the_colour_is_the_tints() {
         let amux = Repository::of(Some("github.com/amuxhq/amux"), "/src/amux").unwrap();
-        assert_eq!(amux.colour, super::REPOSITORY_COLOURS[usize::from(amux.tint)]);
+        assert_eq!(
+            amux.colour,
+            super::REPOSITORY_COLOURS[usize::from(amux.tint)]
+        );
     }
 }

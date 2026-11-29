@@ -14,25 +14,42 @@ if [ "$#" -lt 2 ]; then
     exit 64
 fi
 
-if command -v timeout >/dev/null 2>&1; then
-    exec timeout "$@"
-fi
-if command -v gtimeout >/dev/null 2>&1; then
-    exec gtimeout "$@"
+# Run from a terminal, the command stays in its foreground process group.
+# GNU timeout otherwise moves it into a group of its own: the first time it
+# touches the terminal (buck2's live console does) it is stopped, and Ctrl-C
+# never reaches it. In the foreground a timeout ends only the command, not
+# what it started, which a person at the terminal can see and stop.
+foreground=
+if [ -t 0 ]; then
+    foreground=--foreground
 fi
 
-exec python3 - "$@" <<'PY'
+if command -v timeout >/dev/null 2>&1; then
+    exec timeout $foreground "$@"
+fi
+if command -v gtimeout >/dev/null 2>&1; then
+    exec gtimeout $foreground "$@"
+fi
+
+# The supervisor's code is an argument, not stdin, so the command keeps
+# the caller's stdin.
+exec python3 -c '
 import os, signal, subprocess, sys
+
+foreground = sys.argv.pop(1) == "--foreground"
 
 seconds = float(sys.argv[1])
 command = sys.argv[2:]
 windows = os.name == "nt"
-child = subprocess.Popen(command, start_new_session=not windows)
+group = not windows and not foreground
+child = subprocess.Popen(command, start_new_session=group)
 
 
 def stop(sig):
     if windows:
         child.kill()
+    elif not group:
+        child.send_signal(sig)
     else:
         os.killpg(child.pid, sig)
 
@@ -52,4 +69,4 @@ except KeyboardInterrupt:
     stop(signal.SIGINT)
     child.wait()
     sys.exit(130)
-PY
+' "$foreground" "$@"

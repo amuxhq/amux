@@ -215,6 +215,17 @@ fn ended(chat: &Chat) -> bool {
     frame.caught_up && matches!(frame.phase, PhaseView::Idle)
 }
 
+/// Opens every finished turn the chat draws folded, so its work draws.
+fn open_finished_turns(chat: &Chat) {
+    for row in chat.rows_for(&chat.keys()) {
+        if let RowKind::TurnLine(line) = row.kind
+            && !line.open
+        {
+            chat.toggle_turn_id(line.turn);
+        }
+    }
+}
+
 fn says(chat: &Chat, wanted: &str) -> bool {
     let keys = chat.keys();
     chat.rows_for(&keys)
@@ -326,13 +337,7 @@ async fn changes_wait_for_the_hosts_turn_and_rows_are_read_by_key() {
     // The call's row is in the turn's work, which folds away once the
     // turn ends: open every finished turn to find it.
     until(&mut host, &chat, "the decision as a row", |chat| {
-        for row in chat.rows_for(&chat.keys()) {
-            if let RowKind::TurnLine(line) = row.kind
-                && !line.open
-            {
-                chat.toggle_turn_id(line.turn);
-            }
-        }
+        open_finished_turns(chat);
         chat.rows_for(&chat.keys())
             .iter()
             .any(|row| row.decision.is_some())
@@ -371,14 +376,16 @@ async fn changes_wait_for_the_hosts_turn_and_rows_are_read_by_key() {
         chat.answer_questions(&card.key, &given).await,
         ActOutcome::Done
     );
+    // The answered question is in the turn's work too, folded away if the
+    // turn has ended by the time its answer is read.
     until(&mut host, &chat, "the answers", |chat| {
-        chat.ask_card().is_none() && says(chat, "answered")
+        open_finished_turns(chat);
+        chat.ask_card().is_none()
+            && says(chat, "answered")
+            && says(chat, "full")
+            && says(chat, "windows")
     })
     .await;
-    let rows = chat.rows_for(&chat.keys());
-    let answered = format!("{rows:?}");
-    assert!(answered.contains("full"), "{answered}");
-    assert!(answered.contains("windows"), "{answered}");
 
     drop(chat);
     net.shutdown().await.unwrap();

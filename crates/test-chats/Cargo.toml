@@ -1,0 +1,16 @@
+[package]
+name = "test-chats"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "The chats the benchmarks play into every client: a seeded generator of realistic turns, their JSON form, and the script a fake provider plays them from"
+publish = false
+
+[dependencies]
+jiff = { workspace = true }
+provider-script = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

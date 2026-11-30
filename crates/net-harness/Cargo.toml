@@ -32,6 +32,7 @@ serde_json = { workspace = true }
 settings = { workspace = true }
 store = { workspace = true }
 tempfile = { workspace = true }
+test-chats = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 toml = { workspace = true }

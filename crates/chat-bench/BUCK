@@ -1,0 +1,13 @@
+load("//build:rust.bzl", "amux_rust_binary", "cargo_deps")
+
+DEPS = cargo_deps()
+
+# Run by hand through `just bench-tui` and `just bench-wire`, never in
+# premerge or CI: its numbers are the machine's (docs/PERFORMANCE.md).
+amux_rust_binary(
+    name = "chat-bench",
+    crate_root = "src/main.rs",
+    deps = DEPS,
+    tool = True,
+    link_library = False,
+)

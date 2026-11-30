@@ -1068,7 +1068,7 @@ impl Net {
         )?)
     }
 
-    fn ack(&self, installed: String) -> Ack {
+    pub(crate) fn ack(&self, installed: String) -> Ack {
         Ack {
             installed,
             at_ms: self.clock.now_ms(),

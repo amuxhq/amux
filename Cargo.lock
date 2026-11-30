@@ -728,6 +728,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "chat-bench"
+version = "0.1.0"
+dependencies = [
+ "agent-dir",
+ "anyhow",
+ "clap",
+ "client",
+ "crossterm",
+ "jiff",
+ "net-harness",
+ "qualification",
+ "ratatui",
+ "serde",
+ "serde_json",
+ "settings",
+ "tempfile",
+ "test-chats",
+ "tokio",
+ "tonic",
+ "tui",
+ "ui-runtime",
+ "wire",
+]
+
+[[package]]
 name = "choice"
 version = "0.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2643,6 +2668,7 @@ dependencies = [
  "settings",
  "store",
  "tempfile",
+ "test-chats",
  "thiserror 2.0.20",
  "tokio",
  "toml",
@@ -4588,6 +4614,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "test-chats"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "provider-script",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "testnet"
 version = "0.1.0"
 dependencies = [
@@ -4606,6 +4642,7 @@ dependencies = [
  "shot",
  "source-tree",
  "tempfile",
+ "test-chats",
  "tokio",
  "tracing-subscriber",
  "tui",

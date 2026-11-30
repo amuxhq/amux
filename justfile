@@ -586,3 +586,52 @@ perf-profile TEMPLATE LIMIT="300s":
 # --baseline records, --compare judges within noise (docs/PERFORMANCE.md).
 relay-curve *ARGS:
     set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 2400 cargo build --locked --release -p qualification --bin relay-curve --features perf; {{bounded}} 1200 target/release/relay-curve "$@"
+
+# The chat benchmarks (docs/PERFORMANCE.md, "The chat benchmarks"): the same
+# seeded chats played into each client and measured through it, three runs
+# by default, medians to target/bench/<client>.json with a table. By hand
+# only, never in premerge or CI: the numbers are this machine's.
+# Benchmark the terminal client's chat: open, switch, scroll, unfold, stream.
+bench-tui *ARGS:
+    set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 cargo build --locked --release -p chat-bench -p testnet -p amux -p provider-fakes --bins; {{bounded}} 3600 target/release/chat-bench tui "$@"
+
+# Benchmark the daemon's wire: bytes to open a chat here and on a copy, and a copy's catch-up.
+bench-wire *ARGS:
+    set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 cargo build --locked --release -p chat-bench -p testnet -p amux -p provider-fakes --bins; {{bounded}} 3600 target/release/chat-bench wire "$@"
+
+# Benchmark the Android app's chat on the pinned emulator, as `bench-tui` does the terminal's.
+bench-android *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    AMUX_ANDROID_APK=$({{bounded}} 3000 scripts/built //apps/android/app:debug)
+    {{bounded}} 3600 cargo build --locked --release -p testnet -p amux -p provider-fakes --bins
+    TESTNET_BINARIES=$PWD/target/release
+    export AMUX_ANDROID_APK TESTNET_BINARIES
+    exec {{bounded}} 3600 target/release/testnet journey android-bench "$@"
+
+# Write the benchmark chats as JSON, for a client that plays them its own way.
+bench-chats OUT="target/bench/chats":
+    {{bounded}} 1800 cargo run --locked --release -p chat-bench -- fixture --out "{{OUT}}"
+
+# Run every chat benchmark this machine can: the terminal's and the wire's,
+# Android's where its emulator is set up, and the Mac's and the iPhone's
+# where those recipes exist.
+# Run every chat benchmark this machine can.
+bench:
+    #!/usr/bin/env sh
+    set -eu
+    just bench-tui
+    just bench-wire
+    if command -v emulator >/dev/null 2>&1 && emulator -list-avds 2>/dev/null | grep -qx amux-android-1; then
+        just bench-android
+    else
+        echo "bench-android: skipped, no amux-android-1 emulator here (just android emulator makes it)"
+    fi
+    for recipe in bench-mac bench-phone; do
+        if just --summary | tr ' ' '\n' | grep -qx "$recipe"; then
+            just "$recipe"
+        else
+            echo "$recipe: skipped, no such recipe in this checkout"
+        fi
+    done

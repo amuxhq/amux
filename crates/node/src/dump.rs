@@ -1065,6 +1065,50 @@ mod tests {
         assert_eq!(aliased[0], aliased[1], "one hash, one alias");
     }
 
+    /// A step that ends a turn names its items by key, as an item does
+    /// its own: through the core's structure the keys stay, so a replay
+    /// folds the turn from the same items and a report of it carries the
+    /// answer's (redacted) words, while the text the keys point at does not.
+    #[test]
+    fn a_frame_that_ends_a_turn_keeps_the_keys_its_record_names() {
+        let item = |key: &str| wire::Item {
+            key: key.to_owned(),
+            text: "a zebra".to_owned(),
+            turn: 3,
+            ..Default::default()
+        };
+        let step = Step {
+            items: vec![item("prompt-1"), item("steer-1"), item("reply-1")],
+            turns: vec![wire::Turn {
+                id: 3,
+                started_at_ms: 1,
+                ended_at_ms: Some(2),
+                outcome: wire::TurnOutcome::Completed as i32,
+                opened_by: vec!["prompt-1".to_owned()],
+                steers: vec!["steer-1".to_owned()],
+                answer: vec!["reply-1".to_owned()],
+                body: wire::TurnBody {
+                    detail: "a zebra".to_owned(),
+                }
+                .encode_to_vec(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let live = journal::encode_frame(&step);
+        let frame = fitted(&Structure::new(), &step, live.len()).expect("the frame fits");
+        let journal::Frame::Whole(recorded, _) = journal::decode_frame(&frame) else {
+            panic!("the frame decodes");
+        };
+        let turn = &recorded.turns[0];
+        assert_eq!(turn.opened_by, ["prompt-1"]);
+        assert_eq!(turn.steers, ["steer-1"]);
+        assert_eq!(turn.answer, ["reply-1"]);
+        assert_eq!(recorded.items[2].key, "reply-1");
+        assert_ne!(recorded.items[2].text, "a zebra");
+        assert!(!String::from_utf8_lossy(&turn.body).contains("zebra"));
+    }
+
     #[test]
     fn a_record_whose_store_passes_the_limit_is_counted_and_not_written() {
         // The window is empty, so the ring's lines fit; the store copy is

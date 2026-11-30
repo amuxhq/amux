@@ -884,6 +884,95 @@ impl Rows<'_> {
         Ok(())
     }
 
+    /// Writes a replica's turn record unless a revision at least as new is
+    /// held, and whether the copy now holds every item of it: as many items
+    /// stamped with it as its orders span, or none when it has none. Only a
+    /// finished turn's is ever read, and its items all came before its end
+    /// record. Returns whether it was written.
+    pub(crate) fn absorb_turn(&self, agent: &AgentKey, turn: &Turn) -> Result<bool, StoreError> {
+        let held: i64 = self
+            .conn
+            .prepare_cached(
+                "SELECT COUNT(*) FROM items \
+                 WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3",
+            )?
+            .query_row(params![agent.host, agent.agent, signed(turn.id)], |row| {
+                row.get(0)
+            })?;
+        let whole = turn.first_order == 0
+            || held as u64 == turn.last_order.saturating_sub(turn.first_order) + 1;
+        let order = |order: u64| (order != 0).then(|| signed(order));
+        let changed = self
+            .conn
+            .prepare_cached(&format!(
+                "INSERT INTO turns (origin_host, agent_id, {TURN_COLUMNS}, whole) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
+                 ON CONFLICT (origin_host, agent_id, turn) DO UPDATE SET \
+                 revision = excluded.revision, first_position = excluded.first_position, \
+                 last_position = excluded.last_position, started_at_ms = excluded.started_at_ms, \
+                 ended_at_ms = excluded.ended_at_ms, outcome = excluded.outcome, \
+                 opened_by = excluded.opened_by, steers = excluded.steers, \
+                 answer = excluded.answer, body = excluded.body, whole = excluded.whole \
+                 WHERE excluded.revision > turns.revision"
+            ))?
+            .execute(params![
+                agent.host,
+                agent.agent,
+                signed(turn.id),
+                signed(turn.revision),
+                order(turn.first_order),
+                order(turn.last_order),
+                turn.started_at_ms,
+                turn.ended_at_ms,
+                turn.outcome,
+                encode_keys(&turn.opened_by),
+                encode_keys(&turn.steers),
+                encode_keys(&turn.answer),
+                (!turn.body.is_empty()).then_some(&turn.body),
+                whole,
+            ])?;
+        Ok(changed > 0)
+    }
+
+    /// Whether the store holds every item of the turn; None when it holds
+    /// no such turn.
+    pub(crate) fn turn_whole(
+        &self,
+        agent: &AgentKey,
+        turn: u64,
+    ) -> Result<Option<bool>, StoreError> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT whole FROM turns WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3",
+            )?
+            .query_row(params![agent.host, agent.agent, signed(turn)], |row| {
+                row.get::<_, i64>(0)
+            })
+            .optional()?
+            .map(|whole| whole != 0))
+    }
+
+    /// Turns whose revision is above `revision`, oldest revision first.
+    pub(crate) fn turns_after(
+        &self,
+        agent: &AgentKey,
+        revision: u64,
+        limit: u32,
+    ) -> Result<Vec<Turn>, StoreError> {
+        let mut statement = self.conn.prepare_cached(&format!(
+            "SELECT {TURN_COLUMNS} FROM turns WHERE origin_host = ?1 AND agent_id = ?2 \
+             AND revision > ?3 ORDER BY revision LIMIT ?4"
+        ))?;
+        let rows = statement
+            .query_map(
+                params![agent.host, agent.agent, signed(revision), limit],
+                turn_row,
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter().map(finish_turn).collect()
+    }
+
     /// The lowest and highest order of the items stamped with `turn`.
     pub(crate) fn turn_span(
         &self,
@@ -1286,6 +1375,15 @@ impl Rows<'_> {
     pub(crate) fn remove_items(&self, agent: &AgentKey) -> Result<(), StoreError> {
         self.conn.execute(
             "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2",
+            params![agent.host, agent.agent],
+        )?;
+        Ok(())
+    }
+
+    /// Removes every turn the agent holds.
+    pub(crate) fn remove_turns(&self, agent: &AgentKey) -> Result<(), StoreError> {
+        self.conn.execute(
+            "DELETE FROM turns WHERE origin_host = ?1 AND agent_id = ?2",
             params![agent.host, agent.agent],
         )?;
         Ok(())

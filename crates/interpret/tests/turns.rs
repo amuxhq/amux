@@ -245,3 +245,46 @@ fn every_recorded_session_keeps_the_providers_turns() {
         "a kind judged by the turn checks broke them, or a capture is neither replayed nor explained: see the tables above"
     );
 }
+
+/// A first prompt drawn while the provider is still starting opens its
+/// turn in every kind: it is the turn's first item and its opener, and
+/// nothing the start writes around it breaks that turn's rules. Each
+/// fixture gives its prompt before the provider takes input; whether or not
+/// the kind is judged by the turn checks yet, these hold. What a fixture
+/// does in later turns is the kind's own to bring to the contract.
+#[test]
+fn a_first_prompt_drawn_while_the_provider_starts_opens_its_turn_in_every_kind() {
+    let fixture = |kind: &str, name: &str| kind_dir(kind).join(format!("{name}.json"));
+    let runs = [
+        (
+            "acp",
+            turn_coverage::<Acp>(&fixture("acp", "authored-starting_prompt")),
+        ),
+        ("codex", turn_coverage::<Codex>(&fixture("codex", "inputs"))),
+        (
+            "claude_sdk",
+            turn_coverage::<ClaudeSdk>(&fixture("claude_sdk", "inputs")),
+        ),
+        (
+            "claude_pty",
+            turn_coverage::<ClaudePty>(&fixture("claude_pty", "inputs")),
+        ),
+    ];
+    for (kind, coverage) in runs {
+        let coverage = coverage.unwrap_or_else(|error| panic!("{kind}: {error}"));
+        assert!(
+            coverage.by_prompt >= 1 && coverage.named >= 1,
+            "{kind}: the drawn prompt opens and is named by its turn"
+        );
+        let first: Vec<&String> = coverage
+            .violations
+            .iter()
+            .filter(|violation| {
+                violation.match_indices("turn 1").any(|(at, found)| {
+                    !violation[at + found.len()..].starts_with(|c: char| c.is_ascii_digit())
+                })
+            })
+            .collect();
+        assert_eq!(first, Vec::<&String>::new(), "{kind}");
+    }
+}

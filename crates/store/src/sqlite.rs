@@ -579,18 +579,39 @@ impl Sqlite {
     }
 
     /// What a peer that holds everything through `revision` is missing:
-    /// every row revised since, in revision order, when there are at most
-    /// `cap` of them; None when there are more, and a tail is the answer.
+    /// every item and turn revised since, in revision order, when there are
+    /// at most `cap` items and `cap` turns; None when there are more, and a
+    /// tail is the answer. The cap weighs a catch-up against a tail of
+    /// `cap` items, so a turn's record, which a tail's turns bring too, is
+    /// not counted against the items.
     pub fn after(
         &self,
         agent: &AgentKey,
         revision: u64,
         cap: u32,
-    ) -> Result<Option<Vec<Item>>, StoreError> {
+    ) -> Result<Option<Vec<Record>>, StoreError> {
         self.read(|rows| {
-            let items = rows.items_after(agent, revision, cap.saturating_add(1))?;
-            Ok((items.len() <= cap as usize).then_some(items))
+            let limit = cap.saturating_add(1);
+            let items = rows.items_after(agent, revision, limit)?;
+            let turns = rows.turns_after(agent, revision, limit)?;
+            if items.len() > cap as usize || turns.len() > cap as usize {
+                return Ok(None);
+            }
+            let mut records: Vec<Record> = items
+                .into_iter()
+                .map(Record::Item)
+                .chain(turns.into_iter().map(Record::Turn))
+                .collect();
+            records.sort_by_key(Record::revision);
+            Ok(Some(records))
         })
+    }
+
+    /// Whether the store holds every item of one of the agent's turns, or
+    /// only some: a copy that joined while it ran, or whose budget trimmed
+    /// it. None when it holds no such turn.
+    pub fn turn_whole(&self, agent: &AgentKey, turn: u64) -> Result<Option<bool>, StoreError> {
+        self.read(|rows| rows.turn_whole(agent, turn))
     }
 
     pub fn set_marker(&mut self, agent: &AgentKey, marker: Option<Marker>) {
@@ -1489,9 +1510,9 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                             Record::Snapshot(snapshot)
                         })
                     }
-                    // The store holds no turns yet, and a copy follows its
-                    // source by items, so no source sends one.
-                    Record::Turn(_) => None,
+                    Record::Turn(turn) => rows
+                        .absorb_turn(agent, &turn)?
+                        .then_some(Record::Turn(turn)),
                 };
                 if let Some(record) = record {
                     if live {
@@ -1509,6 +1530,7 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
             let fresh = generation != row.source_generation;
             if fresh {
                 rows.remove_items(agent)?;
+                rows.remove_turns(agent)?;
                 row.source_cursor = 0;
                 row.source_generation = generation;
             }

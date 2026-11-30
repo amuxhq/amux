@@ -289,6 +289,7 @@ fn trim_rounds(
 /// the origin stops listing the agent or its host rewinds.
 fn evict_replica(tables: &Rows<'_>, row: &AgentRow) -> Result<(), StoreError> {
     tables.remove_items(&row.agent)?;
+    tables.remove_turns(&row.agent)?;
     let mut row = row.clone();
     row.complete_from_order = None;
     row.exhausted = false;

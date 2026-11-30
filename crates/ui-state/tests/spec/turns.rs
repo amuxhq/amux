@@ -315,6 +315,37 @@ fn the_window_cap_trims_whole_entries() {
     }
 }
 
+/// Closing the running turn's earlier work while the window holds fewer of
+/// its items than an opening's tail (the cap trimmed it, as a page's byte
+/// budget may) lets go of nothing more: the gap stays as it was.
+#[test]
+fn closing_earlier_work_short_of_a_tail_keeps_what_is_held() {
+    for kind in KINDS {
+        let mut state = SessionState::new(agent(kind), 2);
+        apply_block(
+            &mut state,
+            ev_snapshot(snapshot(kind, 1, Phase::Working, &[], &[])),
+        );
+        apply_block(&mut state, ev_turn(&Record::open(1, 1, 1_000), vec![]));
+        apply_block(
+            &mut state,
+            ev_item(of_turn(prompt(kind, 1, 2, "go", b"p1"), 1)),
+        );
+        for order in 2..=5 {
+            apply_block(
+                &mut state,
+                ev_item(of_turn(read(kind, order, order + 1), 1)),
+            );
+        }
+        apply_block(&mut state, ev_item(of_turn(text(kind, 6, 7, "done"), 1)));
+        assert_eq!(state.transcript().running_gap(), Some(2..=5));
+        apply_block(&mut state, Msg::TurnClosed { turn: 1 });
+        assert_eq!(held_keys(&state), ["k1", "k6"]);
+        assert_eq!(state.transcript().running_gap(), Some(2..=5));
+        assert_eq!(state.transcript().check(), Ok(()));
+    }
+}
+
 /// A re-tail after a reconnect brings the running turn as an opening does:
 /// its record with its prompt, then its newest items. Meeting the window
 /// they continue it; past a gap they go above a gap of the turn's own, the

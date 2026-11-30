@@ -799,12 +799,15 @@ impl Transcript {
         };
         let inputs = Self::inputs(turn);
         let first = *span.start();
+        // Holding no more than a tail past the first item (the window's cap
+        // or a page's byte budget kept fewer), there is nothing to let go.
         let newest = self
             .items
             .range(span.clone())
             .rev()
             .nth(wire::RUNNING_TURN_TAIL as usize - 1)
-            .map_or(first, |(&order, _)| order);
+            .map_or(first, |(&order, _)| order)
+            .max(first + 1);
         let work: Vec<u64> = self
             .items
             .range(first + 1..newest)

@@ -27,12 +27,16 @@
     13 turn-line:4 ── Worked for 2s ⌄
     14 stream:416ba2a2-43fb-44d6-a1ea-f2211e80fb1b Prose { text: [Text("FOUR FIVE SIX")], streaming: false, working_note: false }
 == feed of sub-96dfec72, folded
-     1 turn-line:1 ── Worked for 1s ›
-     3 turn-line:2 ── Worked for 3s ›
-== feed of sub-96dfec72, every turn open
-     1 turn-line:1 ── Worked for 1s ⌄
      1 c1daf31c-1aff-421e-acf0-e22b3bca810c Prompt { text: [Text("Count and report as your task requires. Reply with your answer.")], steered: false }
+     1 turn-line:1 ── Worked for 1s ›
      2 msg_011Ch5dxAGv3Tq7PYBjghU94:0 Prose { text: [Text("ONE TWO THREE")], streaming: false, working_note: false }
-     3 turn-line:2 ── Worked for 3s ⌄
      3 a9694a22-3d9a-4887-80ec-84035679f537 Prompt { text: [Text("Please go on.")], steered: false }
+     3 turn-line:2 ── Worked for 3s ›
+     4 msg_011Ch5dxgTsB4rDbJb2st9jW:0 Prose { text: [Text("FOUR FIVE SIX")], streaming: false, working_note: false }
+== feed of sub-96dfec72, every turn open
+     1 c1daf31c-1aff-421e-acf0-e22b3bca810c Prompt { text: [Text("Count and report as your task requires. Reply with your answer.")], steered: false }
+     1 turn-line:1 ── Worked for 1s ⌄
+     2 msg_011Ch5dxAGv3Tq7PYBjghU94:0 Prose { text: [Text("ONE TWO THREE")], streaming: false, working_note: false }
+     3 a9694a22-3d9a-4887-80ec-84035679f537 Prompt { text: [Text("Please go on.")], steered: false }
+     3 turn-line:2 ── Worked for 3s ⌄
      4 msg_011Ch5dxgTsB4rDbJb2st9jW:0 Prose { text: [Text("FOUR FIVE SIX")], streaming: false, working_note: false }

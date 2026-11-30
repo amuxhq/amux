@@ -25,7 +25,7 @@
 == chat
      1 boundary:1 Hidden collapsed
      2 prompt:7031 Prompt { text: [Text("Start one agent that runs sleep 97, then wait for it.")], steered: false }
-     3 call-spawn [opens=sub-4453d686] Subagent { description: "", continued: false, state: Succeeded, answer: "", duration_ms: None }
+     3 call-spawn [opens=sub-4453d686] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      4 call-wait Hidden collapsed
      5 um-1 Prompt { text: [Text("I stopped the agent Lovelace you started; it will not answer. Stop waiting for it and go on without it.")], steered: true }
      6 msg-1 Prose { text: [Text("Stopped waiting.")], streaming: false, working_note: false }
@@ -41,7 +41,7 @@
 == agent sub-4453d686 "Lovelace" started by host/call-spawn
   composer Native { stop: Unavailable } phase=Exited { cause: Ended }
 == chat
-     1 exec-1 Background { command: "sleep 97; echo LATE", description: "", running: false, duration_ms: None } run[exec-1..ended:exec-1 x2 recent=1 live shown]
-     2 ended:exec-1 Background { command: "sleep 97; echo LATE", description: "", running: false, duration_ms: Some(0) } run[exec-1..ended:exec-1 x2 recent=0 live shown RunCounts { commands: 2, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] attention
+     1 exec-1 Background { command: "sleep 97; echo LATE", description: "", running: false, duration_ms: None } run[exec-1..exec-1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
+     2 ended:exec-1 Task { description: "sleep 97; echo LATE", state: Failed, result: "", exit_code: Some(-1) } attention
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0

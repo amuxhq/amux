@@ -24,8 +24,9 @@
     16 1d9e8672-abca-46f4-b8f4-6ae90ee9df11 Thinking { text: "", open: false, duration_ms: None }
     15 stream:d2752819-6aa4-4bc3-a0da-83f898c48928 Prose { text: [Text("STOPPED")], streaming: false, working_note: false }
 == feed of sub-c8ed6646, folded
+     1 87839e17-235c-47ff-b481-67139cd7e78a Prompt { text: [Text("Wait a long time, then report.")], steered: false }
      1 turn-line:1 ── Stopped after 11s ›
 == feed of sub-c8ed6646, every turn open
-     1 turn-line:1 ── Stopped after 11s ⌄
      1 87839e17-235c-47ff-b481-67139cd7e78a Prompt { text: [Text("Wait a long time, then report.")], steered: false }
+     1 turn-line:1 ── Stopped after 11s ⌄
      2 toolu_01EUTiGSEoNcribSDAnyffWQ Command { command: "python3 -c 'import select; select.select([], [], [], 120)'; echo WOKE", description: "Wait 120 seconds via select, then print WOKE", state: Cancelled, exit_code: None, output_head: ["The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what…

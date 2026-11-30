@@ -9,8 +9,10 @@
      6 notification:6df25af8-5553-4d7a-8549-7e8ea48dda52 Task { description: "Run counter subagent", state: Succeeded, result: "ONE TWO THREE", exit_code: None }
      7 msg_011CgZkUceLXT9mEkW4mUDRn:0 Prose { text: [Text("The `counter` subagent is running in the background. I'll reply with its exact output once its completion notification arrives.")], streaming: false, working_note: false }
 == feed of sub-df8e53a5, folded
-     1 turn-line:1 ── Worked for 1s ›
-== feed of sub-df8e53a5, every turn open
-     1 turn-line:1 ── Worked for 1s ⌄
      1 prompt:toolu_012VXWzW2WdrKc71g3eWUc4e Prompt { text: [Text("Count to three and report the result.")], steered: false }
+     1 turn-line:1 ── Worked for 1s ›
+     2 msg_011CgZkUcTgnvFgTmE99hYH6:0 Prose { text: [Text("ONE TWO THREE")], streaming: false, working_note: false }
+== feed of sub-df8e53a5, every turn open
+     1 prompt:toolu_012VXWzW2WdrKc71g3eWUc4e Prompt { text: [Text("Count to three and report the result.")], steered: false }
+     1 turn-line:1 ── Worked for 1s ⌄
      2 msg_011CgZkUcTgnvFgTmE99hYH6:0 Prose { text: [Text("ONE TWO THREE")], streaming: false, working_note: false }

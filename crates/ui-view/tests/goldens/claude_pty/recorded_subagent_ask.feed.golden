@@ -14,10 +14,12 @@
      6 turn-line:2 ── Worked for 1s ⌄
      7 stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556 Prose { text: [Text("DONE")], streaming: false, working_note: false }
 == feed of sub-c7bc14b0, folded
-     1 turn-line:1 ── Worked for 4s ›
-== feed of sub-c7bc14b0, every turn open
-     1 turn-line:1 ── Worked for 4s ⌄
      1 00f1373e-6f3e-45d1-aaa0-3531934951dd Prompt { text: [Text("Run your single command and report its result.")], steered: false }
+     1 turn-line:1 ── Worked for 4s ›
+     4 msg_011Ch5duXdxNeywf1cTjEP2t:1 Prose { text: [Text("DONE")], streaming: false, working_note: false }
+== feed of sub-c7bc14b0, every turn open
+     1 00f1373e-6f3e-45d1-aaa0-3531934951dd Prompt { text: [Text("Run your single command and report its result.")], steered: false }
+     1 turn-line:1 ── Worked for 4s ⌄
      2 toolu_01DUTwXcG93nCqtpjah9JknP Command { command: "touch sub-asked.txt", description: "Create empty file sub-asked.txt in current directory", state: Succeeded, exit_code: None, output_head: ["(Bash completed with no output)"], more_lines: 0, output_trimmed: false, output_tail: ["(Bash completed with no output)"], output_lines: 1, duration_ms: Some(309) } run[toolu_01DUTwXcG93nCqtpjah9JknP..to…
      3 msg_011Ch5duXdxNeywf1cTjEP2t:0 Thinking { text: "", open: false, duration_ms: Some(2352) }
      4 msg_011Ch5duXdxNeywf1cTjEP2t:1 Prose { text: [Text("DONE")], streaming: false, working_note: false }

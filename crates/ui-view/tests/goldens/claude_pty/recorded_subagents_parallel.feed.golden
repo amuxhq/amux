@@ -22,25 +22,31 @@
     13 turn-line:3 ── Worked for 1s ⌄
     14 stream:ded85e6a-02b3-48cc-b466-036b442c7a90 Prose { text: [Text("ALPHA BRAVO CHARLIE")], streaming: false, working_note: false }
 == feed of sub-8f4c80a2, folded
-     1 turn-line:1 ── Worked for 3s ›
-== feed of sub-8f4c80a2, every turn open
-     1 turn-line:1 ── Worked for 3s ⌄
      1 cb0105d7-9cab-4830-9d22-9b412dc8f825 Prompt { text: [Text("Read the file a.txt in the working directory <MACHINE_PATH> (use the absolute path <MACHINE_PATH>) and report the word in it.")], steered: false }
+     1 turn-line:1 ── Worked for 3s ›
+     4 msg_011Ch6c1TYbGEUq7ShFrdFRd:1 Prose { text: [Text("ALPHA")], streaming: false, working_note: false }
+== feed of sub-8f4c80a2, every turn open
+     1 cb0105d7-9cab-4830-9d22-9b412dc8f825 Prompt { text: [Text("Read the file a.txt in the working directory <MACHINE_PATH> (use the absolute path <MACHINE_PATH>) and report the word in it.")], steered: false }
+     1 turn-line:1 ── Worked for 3s ⌄
      2 toolu_01JVyPfBbkZ4k8qXiKzQ8cLV Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_01JVyPfBbkZ4k8qXiKzQ8cLV..toolu_01JVyPfBbkZ4k8qXiKzQ8cLV x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] folded[1 reads]
      3 msg_011Ch6c1TYbGEUq7ShFrdFRd:0 Thinking { text: "", open: false, duration_ms: Some(1898) }
      4 msg_011Ch6c1TYbGEUq7ShFrdFRd:1 Prose { text: [Text("ALPHA")], streaming: false, working_note: false }
 == feed of sub-b9d113db, folded
-     1 turn-line:1 ── Worked for 3s ›
-== feed of sub-b9d113db, every turn open
-     1 turn-line:1 ── Worked for 3s ⌄
      1 5c5627b3-e793-43d4-bb6d-68044977a274 Prompt { text: [Text("Read the file b.txt in the working directory <MACHINE_PATH> (use the absolute path <MACHINE_PATH>) and report the word in it.")], steered: false }
+     1 turn-line:1 ── Worked for 3s ›
+     4 msg_011Ch6c1UjX8VqzS2sqSPMsV:1 Prose { text: [Text("BRAVO")], streaming: false, working_note: false }
+== feed of sub-b9d113db, every turn open
+     1 5c5627b3-e793-43d4-bb6d-68044977a274 Prompt { text: [Text("Read the file b.txt in the working directory <MACHINE_PATH> (use the absolute path <MACHINE_PATH>) and report the word in it.")], steered: false }
+     1 turn-line:1 ── Worked for 3s ⌄
      2 toolu_01X8mpULPA5r9NxrhXnQeWZ4 Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_01X8mpULPA5r9NxrhXnQeWZ4..toolu_01X8mpULPA5r9NxrhXnQeWZ4 x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] folded[1 reads]
      3 msg_011Ch6c1UjX8VqzS2sqSPMsV:0 Thinking { text: "", open: false, duration_ms: Some(1639) }
      4 msg_011Ch6c1UjX8VqzS2sqSPMsV:1 Prose { text: [Text("BRAVO")], streaming: false, working_note: false }
 == feed of sub-724016b2, folded
-     1 turn-line:1 ── Worked for 9s ›
-== feed of sub-724016b2, every turn open
-     1 turn-line:1 ── Worked for 9s ⌄
      1 da9abe68-ec2d-4e90-98a0-2a1a04e85830 Prompt { text: [Text("Read the file c.txt in the working directory <MACHINE_PATH> (use the absolute path <MACHINE_PATH>) and report the word in it.")], steered: false }
+     1 turn-line:1 ── Worked for 9s ›
+     6 msg_011Ch6c22Q2DQqqANETHW7Rc:0 Prose { text: [Text("CHARLIE")], streaming: false, working_note: false }
+== feed of sub-724016b2, every turn open
+     1 da9abe68-ec2d-4e90-98a0-2a1a04e85830 Prompt { text: [Text("Read the file c.txt in the working directory <MACHINE_PATH> (use the absolute path <MACHINE_PATH>) and report the word in it.")], steered: false }
+     1 turn-line:1 ── Worked for 9s ⌄
      5 toolu_01TGnuCGHJg4CGJULoencBWo Command { command: "touch c-read.txt", description: "Create c-read.txt in the working directory", state: Succeeded, exit_code: None, output_head: ["(Bash completed with no output)"], more_lines: 0, output_trimmed: false, output_tail: ["(Bash completed with no output)"], output_lines: 1, duration_ms: Some(158) } run[toolu_019Pj9TVAQbJHvYGZPuUQBYo..toolu_01TGnuCGH…
      6 msg_011Ch6c22Q2DQqqANETHW7Rc:0 Prose { text: [Text("CHARLIE")], streaming: false, working_note: false }

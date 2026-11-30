@@ -34,7 +34,7 @@
      8 unrecognized:3 Unrecognized { what: "item/somethingNew", summary: "a notification amux does not read" }
      9 msg-1 Prose { text: [Text("The lexer is split.")], streaming: false, working_note: false }
     10 turn:1 TurnEnd { duration_ms: Some(4000), failed: false }
-    11 ended:cmd-1 Background { command: "cargo watch", description: "", running: false, duration_ms: Some(9000) } run[ended:cmd-1..ended:cmd-1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
+    11 ended:cmd-1 Task { description: "cargo watch", state: Succeeded, result: "[watching]\n[done]", exit_code: Some(0) }
     12 prompt:7032 Prompt { text: [Text("Run the tests.")], steered: false }
     13 error:turn-2 Error { error_kind: "other", message: "stream closed", attempts: 0, gave_up: true } attention
     14 turn:2 TurnEnd { duration_ms: Some(0), failed: true }

@@ -15,9 +15,11 @@
      8 10144b40-8da7-4a9c-ba93-1ff93909ae70 Thinking { text: "", open: false, duration_ms: None }
      7 stream:55ac50a4-3a66-4925-a338-b3fb250a14b5 Prose { text: [Text("DONE")], streaming: false, working_note: false }
 == feed of sub-4a624cb0, folded
-     1 turn-line:1 ── Worked for 5s ›
-== feed of sub-4a624cb0, every turn open
-     1 turn-line:1 ── Worked for 5s ⌄
      1 2f0ef270-5422-417b-a06f-96aee3283aa1 Prompt { text: [Text("Report your status through amux and list the fleet, as your role describes. Return your report.")], steered: false }
+     1 turn-line:1 ── Worked for 5s ›
+     4 msg_011Ch5dvYEDB9YPiMzqM6NGq:1 Prose { text: [Text("DONE")], streaming: false, working_note: false }
+== feed of sub-4a624cb0, every turn open
+     1 2f0ef270-5422-417b-a06f-96aee3283aa1 Prompt { text: [Text("Report your status through amux and list the fleet, as your role describes. Return your report.")], steered: false }
+     1 turn-line:1 ── Worked for 5s ⌄
      3 msg_011Ch5dvYEDB9YPiMzqM6NGq:0 Thinking { text: "", open: false, duration_ms: Some(3245) }
      4 msg_011Ch5dvYEDB9YPiMzqM6NGq:1 Prose { text: [Text("DONE")], streaming: false, working_note: false }

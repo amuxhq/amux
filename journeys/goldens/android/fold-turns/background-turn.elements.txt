@@ -29,7 +29,7 @@ chat.row.msg_fake<run>0000000000000042:0 |  |  | 16,597,379,54
 chat.row.kind.prose |  |  | 16,597,379,42
 markdown.root | The nightly build is running in the background; I'll say when it finishes. |  | 16,597,379,42
 chat.row.notification:<id> |  |  | 16,651,379,48
-chat.row.kind.task | Background task finished, Run the nightly build |  | 16,651,379,48
+chat.row.kind.task | Background task finished: Run the nightly build |  | 16,651,379,48
 chat.row.turn-line:7 | Worked for <t> |  | 16,699,379,48
 chat.row.turn-line | <volatile>
 chat.row.msg_fake<run>0000000000000044:0 |  |  | 16,747,379,32

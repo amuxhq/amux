@@ -647,6 +647,31 @@ class ChatRowsTest {
     }
 
     @Test
+    fun aBackgroundTasksEndReadsAsOneLineAndOpensToItsWords() {
+        var expanded by mutableStateOf(false)
+        val row = makeRow(
+            id = "task-1",
+            kind = RowKind.Task(
+                description = "Run the nightly build\nwith every suite",
+                state = CallPhase.Succeeded,
+                result = "all 214 tests passed",
+            ),
+        )
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ChatRowView(row = row, expanded = expanded)
+            }
+        }
+
+        composeRule.onNodeWithText("Background task finished: Run the nightly build", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("all 214 tests passed", useUnmergedTree = true).assertDoesNotExist()
+        expanded = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("all 214 tests passed", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
     fun aTurnsClosingWordsDrawUnderTheRowTheyAreGiven() {
         val answer = makeRow(
             id = "answer",

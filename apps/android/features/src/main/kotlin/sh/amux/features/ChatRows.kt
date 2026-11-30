@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FrontHand
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stop
@@ -467,15 +468,17 @@ private fun ChatRowKindView(
         // The notification that background work ended, often what opens a
         // turn: how the work ended and what it was for, its words opened.
         is RowKind.Task -> {
+            // One line, as the terminal says it: "Background task finished:
+            // Run the nightly build". Its glyph is a bell: a triangle there
+            // would read as a second disclosure mark beside the chevron.
+            val subject = ChatWords.firstLine(kind.description)
+            val verb = ChatWords.task(kind.state)
             GridRow(
                 kindTag = "task",
-                glyph = Icons.Outlined.PlayArrow,
+                glyph = Icons.Outlined.Notifications,
                 failed = kind.state == CallPhase.Failed,
                 rail = rail,
-                verb = ChatWords.task(kind.state),
-                subject = ChatWords.firstLine(kind.description),
-                subjectMono = false,
-                subjectEmphasis = true,
+                verb = if (subject.isEmpty()) verb else "$verb: $subject",
                 meta = RowMeta(
                     kind.exitCode?.takeIf { kind.state == CallPhase.Failed }
                         ?.let { stringResource(R.string.chat_row_command_exit, it) }

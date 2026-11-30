@@ -359,6 +359,16 @@ pub struct Settings {
     /// The newest rows a replica keeps, K: no tail a stream opens with is
     /// longer.
     pub tail_rows: u32,
+    /// The newest outline entries a stream that reads by entries opens
+    /// with at most, and that a copy following by entries asks for: K in
+    /// entries, a finished turn one of them. Beside `tail_rows` while item
+    /// streams last.
+    pub tail_entries: u32,
+    /// Copies follow their sources by outline entries: a tail and a
+    /// catch-up of entries, finished turns as their outline. Off, they
+    /// follow by items, as every copy must while any client still reads by
+    /// item; it goes once every reader opens by entries.
+    pub outline_sources: bool,
     /// How long a lost source or inventory stream waits before it is
     /// opened again, doubling after each loss up to the ceiling, and
     /// starting afresh once a stream has caught up.
@@ -382,6 +392,8 @@ impl Default for Settings {
             push_retry_ms: 60_000,
             checkpoint_interval_ms: 60_000,
             tail_rows: 200,
+            tail_entries: 48,
+            outline_sources: false,
             source_backoff_ms: 1_000,
             source_backoff_max_ms: 30_000,
             start_deadline_ms: 20_000,
@@ -824,6 +836,7 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: vec![1, 2],
                     tail: 6,
+                    outline: false,
                 },
             },
             Input::PeerCall {

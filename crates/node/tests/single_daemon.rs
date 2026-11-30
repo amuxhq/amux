@@ -266,7 +266,7 @@ async fn cut_run(cut: Cut, at: usize) -> Held {
         }
         Cut::CommitFailsAtItemWrite | Cut::CommitFailsAtCursorWrite => {
             let mut subscription = runtime
-                .subscribe_session(agent.id.as_bytes(), 0)
+                .subscribe_session(agent.id.as_bytes(), 0, false)
                 .await
                 .unwrap();
             let mut opening = Vec::new();
@@ -357,7 +357,7 @@ async fn torn_tails_are_never_read_whether_the_writer_lives_or_dies() {
     agent.go_live();
     let (daemon, runtime) = start(&install, "boot-1", quiet_launch()).await;
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 10)
+        .subscribe_session(agent.id.as_bytes(), 10, false)
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -400,7 +400,7 @@ async fn torn_tails_are_never_read_whether_the_writer_lives_or_dies() {
         .unwrap();
     let (daemon, runtime) = start(&install, "boot-1", quiet_launch()).await;
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 10)
+        .subscribe_session(agent.id.as_bytes(), 10, false)
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -464,11 +464,11 @@ async fn a_lagging_subscriber_is_closed_with_lagged_and_ingest_never_waits() {
     };
     let (daemon, runtime) = start(&install, "boot-1", launch).await;
     let mut stalled = runtime
-        .subscribe_session(agent.id.as_bytes(), 10)
+        .subscribe_session(agent.id.as_bytes(), 10, false)
         .await
         .unwrap();
     let mut keeping_up = runtime
-        .subscribe_session(agent.id.as_bytes(), 10)
+        .subscribe_session(agent.id.as_bytes(), 10, false)
         .await
         .unwrap();
     let mut kept = Vec::new();
@@ -514,7 +514,7 @@ async fn a_lagging_subscriber_is_closed_with_lagged_and_ingest_never_waits() {
 
     // Re-tailing through the ordinary path reads the store.
     let mut again = runtime
-        .subscribe_session(agent.id.as_bytes(), 3)
+        .subscribe_session(agent.id.as_bytes(), 3, false)
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -578,7 +578,7 @@ async fn a_withdrawn_prompt_is_never_read_as_queued() {
     let (daemon, runtime) = start(&install, "boot-1", quiet_launch()).await;
     write_and_ingest(&runtime, &mut agent, &[queued.clone(), withdrawn.clone()]).await;
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 10)
+        .subscribe_session(agent.id.as_bytes(), 10, false)
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -603,7 +603,7 @@ async fn a_withdrawn_prompt_is_never_read_as_queued() {
     write_and_ingest(&runtime, &mut agent, &[queued]).await;
     agent.append(&withdrawn);
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 10)
+        .subscribe_session(agent.id.as_bytes(), 10, false)
         .await
         .unwrap();
     runtime.ingest(agent.id).await.unwrap();
@@ -763,7 +763,7 @@ async fn a_journal_cut_below_a_durable_cursor_rewinds_it_and_re_derived_steps_co
     );
 
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 10)
+        .subscribe_session(agent.id.as_bytes(), 10, false)
         .await
         .unwrap();
     let mut opening = Vec::new();
@@ -848,7 +848,7 @@ async fn a_batch_that_fails_on_a_later_frame_commits_and_broadcasts_none_of_it()
     let steps = steps();
     write_and_ingest(&runtime, &mut agent, &steps[..1]).await;
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 0)
+        .subscribe_session(agent.id.as_bytes(), 0, false)
         .await
         .unwrap();
     let mut opening = Vec::new();
@@ -954,7 +954,7 @@ async fn the_sweep_ingests_a_finished_childs_journal_before_marking_it_exited() 
         "one finished delivery and no failed one"
     );
     let mut subscription = runtime
-        .subscribe_session(child.id.as_bytes(), 10)
+        .subscribe_session(child.id.as_bytes(), 10, false)
         .await
         .unwrap();
     let mut opening = Vec::new();
@@ -1550,7 +1550,7 @@ async fn a_backlog_is_committed_in_batches_and_caught_up_once_at_its_end() {
     agent.go_live();
     let (daemon, runtime) = start(&install, "boot-1", quiet_launch()).await;
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 0)
+        .subscribe_session(agent.id.as_bytes(), 0, false)
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -1701,7 +1701,7 @@ async fn a_subscribes_opening_reaches_its_reader_whole() {
     runtime.ingest(agent.id).await.unwrap();
     for opening in 0..20 {
         let mut subscription = runtime
-            .subscribe_session(agent.id.as_bytes(), ROWS)
+            .subscribe_session(agent.id.as_bytes(), ROWS, false)
             .await
             .unwrap();
         let mut seen = Vec::new();

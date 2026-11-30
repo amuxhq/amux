@@ -618,6 +618,7 @@ impl Machine for SingleDaemon {
                 let request = ClientRequest::SubscribeSession {
                     agent_id: AGENT.0.to_vec(),
                     tail: TAIL,
+                    outline: false,
                 };
                 let input = Input::ClientCall { call, request };
                 self.step(&mut next, input, false);

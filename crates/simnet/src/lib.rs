@@ -1000,6 +1000,7 @@ impl World for SimNet {
             ClientRequest::SubscribeSession {
                 agent_id: id.as_bytes().to_vec(),
                 tail,
+                outline: false,
             },
             |response| match response {
                 Response::Session(event) => Some(SessionEvent::clone(event)),

@@ -7,7 +7,10 @@ use daemon_core::payload::{CallError, PeerRead, Response, Status};
 pub use daemon_core::serve::MAX_PAGE;
 use link_layer::routing::core_host;
 use store::{AgentKey, StoreError};
-use wire::{Agent, ErrorCode, GetItemRequest, Item, ListItemsRequest, ListItemsResponse};
+use wire::{
+    Agent, ErrorCode, GetItemRequest, Item, ListEntriesRequest, ListEntriesResponse,
+    ListItemsRequest, ListItemsResponse,
+};
 
 use crate::driver::{Answers, Ask, Delivered};
 use crate::runtime::{ProfileRuntime, to_wire};
@@ -30,6 +33,8 @@ pub enum ServeError {
     },
     #[error("the agent holds no item {0}")]
     NoItem(String),
+    #[error("the agent has no turn {0}")]
+    NoTurn(u64),
     #[error("older history is held by the agent's host, which cannot be reached")]
     OriginUnreachable,
     #[error("the store: {0}")]
@@ -53,6 +58,7 @@ impl From<Status> for ServeError {
             Status::Ok => ServeError::Stopped,
             Status::Failed(CallError::NoAgent) => ServeError::NoAgent,
             Status::Failed(CallError::NoItem(key)) => ServeError::NoItem(key),
+            Status::Failed(CallError::NoTurn(turn)) => ServeError::NoTurn(turn),
             Status::Failed(CallError::OriginUnreachable) => ServeError::OriginUnreachable,
             Status::Failed(CallError::Store(why)) => ServeError::Failed(why),
             Status::Failed(
@@ -73,7 +79,9 @@ impl ServeError {
     /// The error as the wire carries it: a code and the message.
     pub fn to_wire(&self) -> wire::Error {
         let code = match self {
-            Self::NoAgent | Self::NoAgentNamed(_) | Self::NoItem(_) => ErrorCode::NotFound,
+            Self::NoAgent | Self::NoAgentNamed(_) | Self::NoItem(_) | Self::NoTurn(_) => {
+                ErrorCode::NotFound
+            }
             Self::Ambiguous { .. } => ErrorCode::FailedPrecondition,
             Self::OriginUnreachable => {
                 return wire::Error::because(wire::ErrorReason::HostUnreachable, self.to_string());
@@ -98,8 +106,36 @@ impl ProfileRuntime {
         fetched(answers).await
     }
 
-    /// A page of older items of one of this host's own agents, for the
-    /// paired host `from`. An agent this host only replicates is not found.
+    /// A page of older outline entries, newest first, as `list_items` pages
+    /// items: held entries answer it, and below a replica's block the
+    /// origin is asked, and an origin that cannot be asked is an error.
+    pub async fn list_entries(
+        &self,
+        request: &ListEntriesRequest,
+    ) -> Result<ListEntriesResponse, ServeError> {
+        let answers = self
+            .driver()
+            .call(Ask::ListEntries(request.clone()), 1)
+            .await;
+        entries(answers).await
+    }
+
+    /// A page of older outline entries of one of this host's own agents,
+    /// for the paired host `from`. An agent this host only replicates is
+    /// not found.
+    pub(crate) async fn peer_list_entries(
+        &self,
+        from: crate::HostId,
+        request: ListEntriesRequest,
+    ) -> Result<ListEntriesResponse, ServeError> {
+        let request = PeerRead::ListEntries(request);
+        let answers = self.driver().peer_call(core_host(from), request, 1).await;
+        entries(answers).await
+    }
+
+    /// A page of older items of one of this host's own agents, or of one
+    /// turn's items, for the paired host `from`. An agent this host only
+    /// replicates is not found.
     pub(crate) async fn peer_list_items(
         &self,
         from: crate::HostId,
@@ -237,6 +273,13 @@ fn is_short_id(reference: &str) -> bool {
 async fn fetched(answers: Answers) -> Result<ListItemsResponse, ServeError> {
     match unary(answers).await? {
         Response::Fetched(page) => Ok(page),
+        _ => Err(ServeError::Stopped),
+    }
+}
+
+async fn entries(answers: Answers) -> Result<ListEntriesResponse, ServeError> {
+    match unary(answers).await? {
+        Response::Entries(page) => Ok(page),
         _ => Err(ServeError::Stopped),
     }
 }

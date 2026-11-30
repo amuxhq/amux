@@ -88,17 +88,22 @@ pub enum ChannelError {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PublicKey(pub Vec<u8>);
 
-/// Where a Subscribe stream starts.
+/// Where a Subscribe stream starts, and whether it reads by outline
+/// entries: the tail and the cap then count entries, and a finished turn
+/// is one `turn` event with the items it draws folded. Read by items, the
+/// opening still names the turns its items belong to. Item streams go
+/// once every reader opens by entries.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) enum Opening {
-    /// A client's: the newest `tail` rows.
-    Tail(u32),
+    /// A client's, or a copy's with no block: the newest `tail` rows.
+    Tail { tail: u32, outline: bool },
     /// A peer source's: what came after the revision it holds, taken
     /// under `generation` of this origin, when there are at most `cap`.
     After {
         revision: u64,
         cap: u32,
         generation: u64,
+        outline: bool,
     },
 }
 
@@ -109,10 +114,16 @@ pub enum ClientRequest {
     /// every change.
     SubscribeSession {
         agent_id: Vec<u8>,
-        /// How many of the newest rows it opens with.
+        /// How many of the newest rows it opens with; with `outline`,
+        /// entries.
         tail: u32,
+        /// Open by outline entries rather than items.
+        #[serde(default)]
+        outline: bool,
     },
-    /// A page of older items.
+    /// A page of older outline entries.
+    ListEntries(#[serde(with = "codec::message")] wire::ListEntriesRequest),
+    /// A page of older items, or of one turn's items.
     ListItems(#[serde(with = "codec::message")] wire::ListItemsRequest),
     /// One item in full.
     GetItem(#[serde(with = "codec::message")] wire::GetItemRequest),
@@ -269,9 +280,13 @@ pub enum PeerRequest {
     /// called host. The host it reaches hands it on as a message from the
     /// child, as [`report_envelope`] spells it.
     DeliverReport(#[serde(with = "codec::message")] wire::DeliverReportRequest),
-    /// PeerService.ListItems: a page of one of this host's agents' older
-    /// items, whose request is this one field for field.
+    /// PeerService.FetchItems: a page of one of this host's agents' older
+    /// items, or of one turn's items, whose request is this one field for
+    /// field.
     ListItems(#[serde(with = "codec::message")] wire::ListItemsRequest),
+    /// PeerService.FetchEntries: a page of one of this host's agents' older
+    /// outline entries, whose request is this one field for field.
+    ListEntries(#[serde(with = "codec::message")] wire::ListEntriesRequest),
 }
 
 /// A paired host's call as it reaches this host's core: only its reads.
@@ -283,8 +298,10 @@ pub enum PeerRead {
     FollowAgents,
     /// PeerService.FollowSession.
     FollowSession(#[serde(with = "codec::message")] wire::FollowSessionRequest),
-    /// PeerService.ListItems.
+    /// PeerService.FetchItems.
     ListItems(#[serde(with = "codec::message")] wire::ListItemsRequest),
+    /// PeerService.FetchEntries.
+    ListEntries(#[serde(with = "codec::message")] wire::ListEntriesRequest),
 }
 
 impl PeerRequest {
@@ -295,6 +312,7 @@ impl PeerRequest {
             PeerRequest::FollowAgents => Ok(PeerRead::FollowAgents),
             PeerRequest::FollowSession(request) => Ok(PeerRead::FollowSession(request)),
             PeerRequest::ListItems(request) => Ok(PeerRead::ListItems(request)),
+            PeerRequest::ListEntries(request) => Ok(PeerRead::ListEntries(request)),
             PeerRequest::DeliverReport(report) => Err(Box::new(report)),
         }
     }
@@ -335,6 +353,8 @@ pub fn report_envelope(
 pub enum PeerReply {
     /// A page, for ListItems.
     Fetched(#[serde(with = "codec::message")] wire::ListItemsResponse),
+    /// A page of entries, for ListEntries.
+    Entries(#[serde(with = "codec::message")] wire::ListEntriesResponse),
     /// DeliverReport answers with nothing.
     Done,
 }
@@ -384,6 +404,7 @@ pub enum Response {
     Session(Arc<wire::SessionEvent>),
     Inventory(Arc<wire::InventoryEvent>),
     Fetched(wire::ListItemsResponse),
+    Entries(wire::ListEntriesResponse),
     Item(wire::Item),
     /// A blob written, for PutBlob.
     Written(wire::BlobRef),
@@ -424,6 +445,8 @@ pub enum CallError {
     NoAgent,
     /// The agent holds no item with this key.
     NoItem(String),
+    /// The agent has no turn with this id.
+    NoTurn(u64),
     /// Older history is held by the agent's host, which cannot be reached.
     OriginUnreachable,
     /// The store failed, in its own words.

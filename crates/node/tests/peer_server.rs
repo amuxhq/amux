@@ -88,7 +88,7 @@ impl Pair {
         // A person on the laptop opens the desk's agent: the laptop's
         // replica now holds its rows.
         let mut session = laptop_runtime
-            .subscribe_session(coder.id.as_bytes(), 10)
+            .subscribe_session(coder.id.as_bytes(), 10, false)
             .await
             .unwrap();
         let mut seen = Vec::new();

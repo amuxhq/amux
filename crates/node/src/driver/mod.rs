@@ -157,7 +157,9 @@ pub(crate) enum Ask {
     SubscribeSession {
         agent_id: Vec<u8>,
         tail: u32,
+        outline: bool,
     },
+    ListEntries(wire::ListEntriesRequest),
     ListItems(ListItemsRequest),
     GetItem(GetItemRequest),
     SubscribeInventory,
@@ -777,7 +779,7 @@ impl CoreThread {
                 let stream = match &request {
                     PeerRead::FollowAgents => Some("inventory"),
                     PeerRead::FollowSession(_) => Some("session"),
-                    PeerRead::ListItems(_) => None,
+                    PeerRead::ListItems(_) | PeerRead::ListEntries(_) => None,
                 };
                 if let Some(stream) = stream {
                     tracing::debug!(
@@ -1205,7 +1207,11 @@ impl CoreThread {
                         tokio::spawn(origin::stream(runtime, host, call, request, inputs))
                     }
                     request => tokio::spawn(async move {
-                        let answer = if matches!(request, PeerRequest::ListItems(_)) {
+                        let page = matches!(
+                            request,
+                            PeerRequest::ListItems(_) | PeerRequest::ListEntries(_)
+                        );
+                        let answer = if page {
                             tokio::time::timeout(PAGE_PATIENCE, call_peer(runtime, host, request))
                                 .await
                                 .unwrap_or(Some(Answer::Failed(PeerFailure::Uncertain)))
@@ -1684,9 +1690,21 @@ impl ProfileRuntime {
     /// point the core answers it.
     fn client_request(&self, store: &Sqlite, ask: Ask) -> ClientRequest {
         match ask {
-            Ask::SubscribeSession { agent_id, tail } => {
+            Ask::SubscribeSession {
+                agent_id,
+                tail,
+                outline,
+            } => {
                 self.used(store, &agent_id);
-                ClientRequest::SubscribeSession { agent_id, tail }
+                ClientRequest::SubscribeSession {
+                    agent_id,
+                    tail,
+                    outline,
+                }
+            }
+            Ask::ListEntries(request) => {
+                self.used(store, &request.agent_id);
+                ClientRequest::ListEntries(request)
             }
             Ask::ListItems(request) => {
                 self.used(store, &request.agent_id);

@@ -938,11 +938,12 @@ calls in full):
 | --- | --- | --- | --- |
 | Local | `InventoryService` (hosts, agent rows, names resolved), `SessionService` (conversations and their files), `DraftService` (unsent drafts) | The node the client is attached to, from what it holds, its own agents and its copies alike, whether or not any other host is reachable | The profile socket, the phone's entry in memory, an agent's tools socket; never a link |
 | Host | `AgentService` (an agent's lifecycle, the delete preview, input, messages, files put), `HostService` (catalogues, pinning folders), `ReviewService` (changes) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
-| Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchBlob`, `DeliverReport`) | A host, to a paired daemon asking for itself | Link streams only |
+| Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchBlob`, `DeliverReport`) | A host, to a paired daemon asking for itself | Link streams only |
 
 Each local read has its feed in the peer service: a node keeps its copy of
 another host's inventory from `FollowAgents`, a conversation from
-`FollowSession`, older pages from `FetchItems` and files from `FetchBlob`.
+`FollowSession`, older pages from `FetchItems` and `FetchEntries`, a turn's
+items from `FetchItems` by turn, and files from `FetchBlob`.
 Replication is a daemon calling the peer service of its peer. A page older
 than the copy holds, and a file not fetched yet, make the node ask the owner
 while a client waits; that is the copy filling itself, asked as the node, and

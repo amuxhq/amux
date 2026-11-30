@@ -207,6 +207,7 @@ mod tests {
         let subscribe = ClientRequest::SubscribeSession {
             agent_id: AGENT.to_vec(),
             tail: 10,
+            outline: false,
         };
         step(
             &mut daemon,

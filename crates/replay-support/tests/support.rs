@@ -404,6 +404,7 @@ pub fn core_violation() -> Dumped {
         request: ClientRequest::SubscribeSession {
             agent_id: agent.to_vec(),
             tail: 16,
+            outline: false,
         },
     };
     let run = |generation| StartOptions {

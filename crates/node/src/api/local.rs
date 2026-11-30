@@ -172,13 +172,8 @@ impl SessionService for Local {
             .reading(&request, &request.get_ref().agent_id, CHATS)
             .await?;
         let request = request.into_inner();
-        if request.outline {
-            return Err(unserved(
-                "this build does not open a session by outline entries",
-            ));
-        }
         let subscription = runtime
-            .subscribe_session(&request.agent_id, request.tail)
+            .subscribe_session(&request.agent_id, request.tail, request.outline)
             .await
             .map_err(|error| status(error.to_wire()))?;
         let stream = futures_util::stream::unfold(subscription, |mut subscription| async move {
@@ -193,9 +188,16 @@ impl SessionService for Local {
 
     async fn list_entries(
         &self,
-        _: Request<ListEntriesRequest>,
+        request: Request<ListEntriesRequest>,
     ) -> Result<Response<ListEntriesResponse>, Status> {
-        Err(unserved("this build does not page outline entries"))
+        let runtime = self
+            .reading(&request, &request.get_ref().agent_id, CHATS)
+            .await?;
+        runtime
+            .list_entries(&request.into_inner())
+            .await
+            .map(Response::new)
+            .map_err(|error| status(error.to_wire()))
     }
 
     async fn list_items(
@@ -205,9 +207,6 @@ impl SessionService for Local {
         let runtime = self
             .reading(&request, &request.get_ref().agent_id, CHATS)
             .await?;
-        if request.get_ref().turn != 0 {
-            return Err(unserved("this build does not page one turn's items"));
-        }
         runtime
             .list_items(&request.into_inner())
             .await
@@ -380,11 +379,4 @@ impl ProfileRuntime {
             }),
         }
     }
-}
-
-/// What this build's store cannot read yet: the store holds no turns, so a
-/// read by turn or by outline entry is refused rather than answered from
-/// items as if the chat had none.
-fn unserved(why: &'static str) -> Status {
-    status(wire_error(ErrorCode::Unimplemented, why))
 }

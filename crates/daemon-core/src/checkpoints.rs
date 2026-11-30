@@ -138,6 +138,7 @@ fn writes(input: &Input, copying: JobId) -> bool {
         Input::ClientCall { request, .. } => !matches!(
             request,
             ClientRequest::SubscribeSession { .. }
+                | ClientRequest::ListEntries(_)
                 | ClientRequest::ListItems(_)
                 | ClientRequest::GetItem(_)
                 | ClientRequest::SubscribeInventory
@@ -485,6 +486,7 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: before.0.to_vec(),
                     tail: 8,
+                    outline: false,
                 },
             },
         );

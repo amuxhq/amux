@@ -81,11 +81,6 @@ impl PeerService for Peer {
         let PairedDaemon(from) = PairedDaemon::of(&request)?;
         let request = request.into_inner();
         agent_id(&request.agent_id)?;
-        if request.outline {
-            return Err(unserved(
-                "this build does not follow a session by outline entries",
-            ));
-        }
         let subscription = self
             .runtime()?
             .peer_subscribe_session(from, request)
@@ -101,12 +96,30 @@ impl PeerService for Peer {
         Ok(Response::new(Box::pin(stream)))
     }
 
+    /// A page of one of this host's own agents' older outline entries.
     async fn fetch_entries(
         &self,
         request: Request<FetchEntriesRequest>,
     ) -> Result<Response<FetchEntriesResponse>, Status> {
-        PairedDaemon::of(&request)?;
-        Err(unserved("this build does not page outline entries"))
+        let PairedDaemon(from) = PairedDaemon::of(&request)?;
+        let request = request.into_inner();
+        agent_id(&request.agent_id)?;
+        let page = self
+            .runtime()?
+            .peer_list_entries(
+                from,
+                wire::ListEntriesRequest {
+                    agent_id: request.agent_id,
+                    before_order: request.before_order,
+                    page_size: request.page_size,
+                },
+            )
+            .await
+            .map_err(|error| status(error.to_wire()))?;
+        Ok(Response::new(FetchEntriesResponse {
+            entries: page.entries,
+            exhausted: page.exhausted,
+        }))
     }
 
     async fn fetch_items(
@@ -116,9 +129,6 @@ impl PeerService for Peer {
         let PairedDaemon(from) = PairedDaemon::of(&request)?;
         let request = request.into_inner();
         agent_id(&request.agent_id)?;
-        if request.turn != 0 {
-            return Err(unserved("this build does not page one turn's items"));
-        }
         let page = self
             .runtime()?
             .peer_list_items(
@@ -127,7 +137,8 @@ impl PeerService for Peer {
                     agent_id: request.agent_id,
                     before_order: request.before_order,
                     page_size: request.page_size,
-                    ..wire::ListItemsRequest::default()
+                    turn: request.turn,
+                    after_order: request.after_order,
                 },
             )
             .await
@@ -193,11 +204,4 @@ impl PeerService for Peer {
             .map(|_| Response::new(DeliverReportResponse {}))
             .map_err(|error| status(error.to_wire()))
     }
-}
-
-/// What this build's store cannot read yet: the store holds no turns, so a
-/// read by turn or by outline entry is refused rather than answered from
-/// items as if the chat had none.
-fn unserved(why: &'static str) -> Status {
-    status(wire_error(ErrorCode::Unimplemented, why))
 }

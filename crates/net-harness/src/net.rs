@@ -3432,7 +3432,7 @@ impl Net {
         }
         let mut subscription = self
             .runtime(host)?
-            .subscribe_session(id.as_bytes(), tail)
+            .subscribe_session(id.as_bytes(), tail, false)
             .await?;
         let (sender, incoming) = mpsc::unbounded_channel();
         let reader = tokio::spawn(async move {

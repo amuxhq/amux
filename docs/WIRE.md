@@ -348,11 +348,12 @@ suspended agent wakes it the same way.
 ## Subscribe
 
 ```proto
-message SubscribeSessionRequest { bytes agent_id = 1; uint32 tail = 2; }
+message SubscribeSessionRequest { bytes agent_id = 1; uint32 tail = 2; bool outline = 3; }
 
 message FollowSessionRequest {               // PeerService: a paired daemon's copy
   bytes agent_id = 1;
   oneof from { uint32 tail = 2; After after = 3; }
+  bool outline = 4;
 }
 ```
 
@@ -365,6 +366,24 @@ with `ListItems`. A paired daemon's copy follows its origin with
 resumes toward an origin, with the revision it holds, a cap, and the origin
 generation that revision was taken under. The events are the same on both.
 
+With `outline` the stream opens by outline entries instead of items, and the
+tail counts entries, capped at 48 (`Settings.tail_entries`). A chat's
+outline is its finished turns, each one entry, and every other item (a loose
+row, or one of the running turn's) an entry of its own. A finished turn
+arrives as one `Turn` event whose `shown` carries in full the items a folded
+turn draws (its openers, steers and answer); its other items are read only
+when the turn is opened (`ListItems` with `turn`). The running turn's record
+comes just before its first item, and is the newest entry while it has none.
+A finished turn with no items is no entry. An `after` that follows by outline
+replays outline records since the cursor: a turn that ended since arrives as
+its entry, not as its items. A copy follows by items until
+`Settings.outline_sources` is on.
+
+A stream opened by items carries the record of each turn its items belong to,
+as a `Turn` event just before the first of them, and live, every stream
+carries each turn record as it is committed: the turn's open before the items
+after it, its end with its shown items.
+
 A stream is `SessionEvent`s:
 
 | Event | Meaning |
@@ -372,6 +391,7 @@ A stream is `SessionEvent`s:
 | `Opening` | The origin generation the stream's rows belong to. Always first; a client that reopens under another generation than its last `Opening` or `Reset` named rebuilds as at a `Reset`. |
 | `Snapshot` | Everything needed to draw the agent without items. Second. |
 | `Item` | One item, full state at its revision |
+| `Turn` | A turn's record, and when it has ended the items its fold draws |
 | `Append` | Text added to an item the client holds |
 | `CaughtUp` | You hold what the origin holds as of now |
 | `Detached` | The origin is not being followed; rows may be stale |
@@ -658,21 +678,38 @@ below it.
 ## Paging: Fetch and Get
 
 ```proto
-message ListItemsRequest  { bytes agent_id = 1; optional uint64 before_order = 2; uint32 page_size = 3; }
-message ListItemsResponse { repeated Item items = 1; bool exhausted = 2; }
+message ListItemsRequest  { bytes agent_id = 1; optional uint64 before_order = 2; uint32 page_size = 3;
+                            uint64 turn = 4; uint64 after_order = 5; }
+message ListItemsResponse { repeated Item items = 1; bool exhausted = 2; bool done = 3; repeated Turn turns = 4; }
+message ListEntriesRequest  { bytes agent_id = 1; optional uint64 before_order = 2; uint32 page_size = 3; }
+message ListEntriesResponse { repeated Entry entries = 1; bool exhausted = 2; }
 ```
 
 `ListItems` returns items by order, newest first, strictly below `before_order`,
 or the newest `page_size` items when it is absent. `exhausted` means no older
 history exists anywhere. A page is capped at 500 items (`MAX_PAGE` in
 [`crates/node/src/serve.rs`](../crates/node/src/serve.rs)); a client asks
-again below the oldest item it got.
+again below the oldest item it got. A page also carries the records of the
+turns its items belong to, in `turns`.
+
+`ListEntries` pages a chat's outline as `ListItems` pages its items: entries
+wholly below `before_order`, newest first, an entry an item or a turn with its
+shown items. `ListItems` with a nonzero `turn` reads that turn's items instead,
+oldest first above `after_order` (zero from its first), with `done` once the
+turn's last item is in the page. Either page is cut at 256 KiB of rows as well
+as at its count (`PAGE_BYTES` in
+[`crates/store/src/lib.rs`](../crates/store/src/lib.rs)).
 
 `ListItems` is a store read and never touches the agent. For a paired host's agent
 the part of a page below what this machine holds comes from the origin and is
 kept for next time. An origin that cannot be reached is an error
 (reason `HOST_UNREACHABLE`) when nothing is held, never an empty page; when some rows are
 held they are returned with `exhausted` false, and the next page asks again.
+`ListEntries` does the same. A copy holds each finished turn whole or as its
+outline; opening a whole one (or the running turn) is answered from the
+copy, opening an outline one asks the origin and keeps the answer, so the
+turn is whole from then on, and with the origin out of reach it is the same
+error, never the outline passed off as the turn.
 
 `GetItem(agent_id, key)` returns one held item in full. It is how a client
 recovers when an append's base does not match the revision it holds.

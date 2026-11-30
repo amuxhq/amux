@@ -55,15 +55,19 @@ impl InventorySubscription {
 impl ProfileRuntime {
     /// Opens a Subscribe stream on an agent: its Opening, its Snapshot,
     /// the newest `tail` rows of its block (at most K), its marker if one
-    /// is set, then every change committed after it.
+    /// is set, then every change committed after it. With `outline` the
+    /// tail is outline entries: a finished turn one `turn` event with the
+    /// items it draws folded.
     pub async fn subscribe_session(
         &self,
         agent_id: &[u8],
         tail: u32,
+        outline: bool,
     ) -> Result<Subscription, ServeError> {
         let ask = Ask::SubscribeSession {
             agent_id: agent_id.to_vec(),
             tail,
+            outline,
         };
         let room = self.launch().fanout_capacity;
         let mut answers = self.driver().call(ask, room).await;

@@ -11,7 +11,7 @@
 
 use daemon_core::payload::{Answer, PeerFailure, PeerReply, PeerRequest};
 use tonic::{Code, Status};
-use wire::{ErrorCode, FetchBlobRequest, FetchItemsRequest};
+use wire::{ErrorCode, FetchBlobRequest, FetchEntriesRequest, FetchItemsRequest};
 
 use crate::HostId;
 use crate::blobs::BlobError;
@@ -48,6 +48,21 @@ impl ProfileRuntime {
                             exhausted: page.exhausted,
                             done: page.done,
                             turns: page.turns,
+                        })
+                    }),
+                PeerRequest::ListEntries(request) => client
+                    .peer
+                    .fetch_entries(FetchEntriesRequest {
+                        agent_id: request.agent_id,
+                        before_order: request.before_order,
+                        page_size: request.page_size,
+                    })
+                    .await
+                    .map(|page| {
+                        let page = page.into_inner();
+                        PeerReply::Entries(wire::ListEntriesResponse {
+                            entries: page.entries,
+                            exhausted: page.exhausted,
                         })
                     }),
                 PeerRequest::DeliverReport(report) => client

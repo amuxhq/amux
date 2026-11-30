@@ -679,7 +679,7 @@ async fn terminal_claude_offers_what_its_hosts_claude_offers() {
         .await
         .unwrap();
     let mut subscription = runtime
-        .subscribe_session(&agent.agent_id, 10)
+        .subscribe_session(&agent.agent_id, 10, false)
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -790,7 +790,7 @@ async fn terminal_claude_offers_the_commands_of_the_project_it_runs_in() {
         .await
         .unwrap();
     let mut subscription = runtime
-        .subscribe_session(&agent.agent_id, 10)
+        .subscribe_session(&agent.agent_id, 10, false)
         .await
         .unwrap();
     let mut seen = Vec::new();

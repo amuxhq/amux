@@ -2684,6 +2684,7 @@ fn addressed_to_process(delivery: &Delivery) -> Option<usize> {
 fn reply_of(response: Response) -> Option<PeerReply> {
     match response {
         Response::Fetched(fetched) => Some(PeerReply::Fetched(fetched)),
+        Response::Entries(entries) => Some(PeerReply::Entries(entries)),
         _ => None,
     }
 }
@@ -2696,6 +2697,7 @@ pub fn wire_error(error: &CallError) -> wire::Error {
     let code = match error {
         CallError::NoAgent
         | CallError::NoItem(_)
+        | CallError::NoTurn(_)
         | CallError::NoBlob(_)
         | CallError::Message(MessageRefusal::NoAgent | MessageRefusal::Stale) => {
             ErrorCode::NotFound
@@ -2721,6 +2723,7 @@ fn peer_request(request: &PeerRequest) -> &'static str {
         PeerRequest::FollowSession(_) => "FollowSession",
         PeerRequest::DeliverReport(_) => "DeliverReport",
         PeerRequest::ListItems(_) => "ListItems",
+        PeerRequest::ListEntries(_) => "ListEntries",
     }
 }
 

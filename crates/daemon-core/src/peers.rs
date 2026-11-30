@@ -53,19 +53,43 @@ pub(crate) enum Waiting {
     },
 }
 
-/// A client's Fetch that went below a replica's block: the call it
-/// answers, where the origin's page joins the block, the host session it
-/// was asked under, the held items that lead the origin's, and whether a
-/// Reset has replaced the block since.
+/// A client's page that a replica asked its origin for: the call it
+/// answers, what was asked, the host session it was asked under, and
+/// whether a Reset has replaced the block since.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Page {
     pub(crate) call: CallId,
     pub(crate) agent: Key,
-    pub(crate) before_order: Option<u64>,
     pub(crate) session: u64,
-    #[serde(with = "codec::messages")]
-    pub(crate) held: Vec<wire::Item>,
+    pub(crate) asked: Asked,
     pub(crate) replaced: bool,
+}
+
+/// What a replica asked its origin for on a client's behalf.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) enum Asked {
+    /// Items below the block, joined to it at `before_order`, led by the
+    /// held items and the records of their turns.
+    Items {
+        before_order: Option<u64>,
+        #[serde(with = "codec::messages")]
+        held: Vec<wire::Item>,
+        #[serde(with = "codec::messages")]
+        turns: Vec<wire::Turn>,
+    },
+    /// Outline entries below the block, joined to it at `before_order`, led
+    /// by the held entries.
+    Entries {
+        before_order: Option<u64>,
+        #[serde(with = "codec::messages")]
+        held: Vec<wire::Entry>,
+    },
+    /// A page of a turn the replica holds as its outline.
+    TurnItems {
+        turn: u64,
+        after_order: u64,
+        page_size: u32,
+    },
 }
 
 impl PeerCalls {
@@ -135,14 +159,18 @@ impl Daemon {
         let answered = match request {
             PeerRead::FollowAgents => self.subscribe_inventory(call, Some(own), out),
             PeerRead::FollowSession(request) => {
+                let outline = request.outline;
                 let from = match request.from {
                     Some(follow_session_request::From::After(after)) => Opening::After {
                         revision: after.revision,
                         cap: after.cap,
                         generation: after.generation,
+                        outline,
                     },
-                    Some(follow_session_request::From::Tail(tail)) => Opening::Tail(tail),
-                    None => Opening::Tail(0),
+                    Some(follow_session_request::From::Tail(tail)) => {
+                        Opening::Tail { tail, outline }
+                    }
+                    None => Opening::Tail { tail: 0, outline },
                 };
                 self.own(&request.agent_id)
                     .and_then(|()| self.subscribe_session(call, &request.agent_id, from, out))
@@ -150,6 +178,9 @@ impl Daemon {
             PeerRead::ListItems(request) => self
                 .own(&request.agent_id)
                 .and_then(|()| self.list_items(call, &request, out)),
+            PeerRead::ListEntries(request) => self
+                .own(&request.agent_id)
+                .and_then(|()| self.list_entries(call, &request, out)),
         };
         self.end_unanswered(call, answered, out);
     }

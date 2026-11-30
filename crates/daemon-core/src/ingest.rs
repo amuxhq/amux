@@ -565,6 +565,7 @@ mod tests {
         let subscribe = ClientRequest::SubscribeSession {
             agent_id: AGENT.0.to_vec(),
             tail: 10,
+            outline: false,
         };
         let call = CallId(1);
         step(
@@ -778,6 +779,7 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: AGENT.0.to_vec(),
                     tail: 10,
+                    outline: false,
                 },
             },
         );
@@ -886,6 +888,7 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: AGENT.0.to_vec(),
                     tail: 10,
+                    outline: false,
                 },
             },
         );
@@ -1198,5 +1201,223 @@ mod tests {
         };
         assert_eq!(violation.invariant, crate::NEW_ITEM_IN_ENDED_TURN);
         assert!(violation.detail.contains("late"), "{violation}");
+    }
+
+    /// A client's stream opened by `tail` rows or, with `outline`, entries.
+    fn subscribed_by(daemon: &mut Daemon, call: CallId, tail: u32, outline: bool) -> Vec<Output> {
+        step(
+            daemon,
+            Input::ClientCall {
+                call,
+                request: ClientRequest::SubscribeSession {
+                    agent_id: AGENT.0.to_vec(),
+                    tail,
+                    outline,
+                },
+            },
+        )
+    }
+
+    /// What `answered` says, the opening's frame named rather than spelled.
+    fn told(out: &[Output], to: CallId) -> Vec<String> {
+        answered(out, to)
+            .into_iter()
+            .map(|told| match told {
+                told if told.starts_with("Some(Opening(") => "opening".into(),
+                told if told.starts_with("Some(Snapshot(") => "snapshot".into(),
+                told => told,
+            })
+            .collect()
+    }
+
+    /// Commits each frame, in order, as one ingest.
+    fn ingested(rig: &mut Rig, frames: Vec<Step>) -> Vec<Output> {
+        step(&mut rig.daemon, Input::AgentHello { agent: AGENT });
+        for frame in frames {
+            rig.journal
+                .append(&frame)
+                .expect("the journal takes a step");
+        }
+        step(&mut rig.daemon, Input::Nudge { agent: AGENT })
+    }
+
+    /// A loose row, two finished turns and a running one, with a snapshot.
+    fn three_turns() -> Vec<Step> {
+        vec![
+            Step {
+                items: vec![stamped("hello", 0, 900)],
+                snapshot: Some(wire::Snapshot {
+                    kind: wire::Kind::Codex as i32,
+                    body: vec![7],
+                    ..wire::Snapshot::default()
+                }),
+                ..Step::default()
+            },
+            Step {
+                items: vec![stamped("p1", 1, 1_000), stamped("w1", 1, 1_100)],
+                turns: vec![opened(1, 1_000)],
+                ..Step::default()
+            },
+            Step {
+                items: vec![stamped("a1", 1, 1_200)],
+                turns: vec![ended(1, 1_200, &["p1"], &["a1"])],
+                ..Step::default()
+            },
+            Step {
+                items: vec![stamped("p2", 2, 1_300), stamped("a2", 2, 1_400)],
+                turns: vec![opened(2, 1_300)],
+                ..Step::default()
+            },
+            Step {
+                turns: vec![wire::Turn {
+                    started_at_ms: 1_300,
+                    ..ended(2, 1_400, &["p2"], &["a2"])
+                }],
+                ..Step::default()
+            },
+            Step {
+                items: vec![stamped("p3", 3, 1_500), stamped("w3", 3, 1_600)],
+                turns: vec![opened(3, 1_500)],
+                ..Step::default()
+            },
+        ]
+    }
+
+    /// An outline opening is the snapshot, then the newest entries oldest
+    /// first: a finished turn as one event with the items it draws, the
+    /// running turn's record (an entry of its own) before its items, a
+    /// loose row as itself.
+    #[test]
+    fn an_outline_opening_is_the_snapshot_then_the_newest_entries() {
+        let mut rig = rig();
+        let out = ingested(&mut rig, three_turns());
+        assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
+        let opened = subscribed_by(&mut rig.daemon, CallId(1), 4, true);
+        assert_eq!(
+            told(&opened, CallId(1)),
+            [
+                "opening",
+                "snapshot",
+                "turn 2 TURN_OUTCOME_COMPLETED [p2 a2]",
+                "turn 3 open",
+                "p3",
+                "w3",
+                "caught_up r14",
+            ]
+        );
+        let whole = subscribed_by(&mut rig.daemon, CallId(2), 48, true);
+        assert_eq!(
+            told(&whole, CallId(2)),
+            [
+                "opening",
+                "snapshot",
+                "hello",
+                "turn 1 TURN_OUTCOME_COMPLETED [p1 a1]",
+                "turn 2 TURN_OUTCOME_COMPLETED [p2 a2]",
+                "turn 3 open",
+                "p3",
+                "w3",
+                "caught_up r14",
+            ]
+        );
+    }
+
+    /// A stream by outline entries hears each turn open and end as the
+    /// commit makes them, and the running turn's items as they land.
+    #[test]
+    fn a_turn_event_announces_each_turn_open_and_end() {
+        let mut rig = rig();
+        subscribed_by(&mut rig.daemon, CallId(1), 48, true);
+        let out = ingested(&mut rig, three_turns());
+        let told = told(&out, CallId(1));
+        let turns: Vec<&str> = told
+            .iter()
+            .map(String::as_str)
+            .filter(|told| told.starts_with("turn "))
+            .collect();
+        assert_eq!(
+            turns,
+            [
+                "turn 1 open",
+                "turn 1 TURN_OUTCOME_COMPLETED [p1 a1]",
+                "turn 2 open",
+                "turn 2 TURN_OUTCOME_COMPLETED [p2 a2]",
+                "turn 3 open",
+            ],
+            "{told:?}"
+        );
+        assert!(told.contains(&"w3".to_owned()), "{told:?}");
+    }
+
+    /// A turn's ending event carries in full the items its fold draws (its
+    /// openers, steers and answer), and none of its work.
+    #[test]
+    fn the_ending_turn_event_carries_its_shown_items() {
+        let mut rig = rig();
+        subscribed_by(&mut rig.daemon, CallId(1), 48, true);
+        let out = ingested(
+            &mut rig,
+            vec![
+                Step {
+                    items: vec![stamped("p1", 1, 1_000), stamped("w1", 1, 1_100)],
+                    turns: vec![opened(1, 1_000)],
+                    ..Step::default()
+                },
+                Step {
+                    items: vec![stamped("s1", 1, 1_150), stamped("a1", 1, 1_200)],
+                    turns: vec![wire::Turn {
+                        steers: vec!["s1".into()],
+                        ..ended(1, 1_200, &["p1"], &["a1"])
+                    }],
+                    ..Step::default()
+                },
+            ],
+        );
+        let key = AgentKey::new(OWN, AGENT.0);
+        let entry = out
+            .iter()
+            .find_map(|output| match output {
+                Output::Answer {
+                    call: CallId(1),
+                    response: Response::Session(event),
+                } => match &event.of {
+                    Some(session_event::Of::Turn(entry))
+                        if entry.turn.as_ref().is_some_and(|t| t.ended_at_ms.is_some()) =>
+                    {
+                        Some(entry.clone())
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("the turn's end is told: {out:?}"));
+        let stored: Vec<Item> = ["p1", "s1", "a1"]
+            .iter()
+            .map(|key_of| rig.daemon.store.get(&key, key_of).unwrap().unwrap())
+            .collect();
+        assert_eq!(entry.shown, stored);
+    }
+
+    /// A stream opened by item rows learns each turn its rows belong to,
+    /// the turn's record just before the first of them, even a turn whose
+    /// opener fell outside the tail.
+    #[test]
+    fn item_mode_openings_carry_the_records_of_the_turns_they_touch() {
+        let mut rig = rig();
+        ingested(&mut rig, three_turns());
+        let opened = subscribed_by(&mut rig.daemon, CallId(1), 3, false);
+        assert_eq!(
+            told(&opened, CallId(1)),
+            [
+                "opening",
+                "snapshot",
+                "turn 2 TURN_OUTCOME_COMPLETED [p2 a2]",
+                "a2",
+                "turn 3 open",
+                "p3",
+                "w3",
+                "caught_up r14",
+            ]
+        );
     }
 }

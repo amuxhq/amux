@@ -327,7 +327,7 @@ fn finished_turn(id: u64, bytes: usize) -> [wire::Step; 2] {
     };
     // Text the link's compression cannot fold away, as tool output is.
     let noise = |n: usize| {
-        let mut state = (id as u64) << 32 | n as u64;
+        let mut state = (id << 32) | n as u64;
         (0..bytes)
             .map(|_| {
                 state ^= state << 13;

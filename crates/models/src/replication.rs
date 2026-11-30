@@ -1479,8 +1479,8 @@ pub(crate) const FINISHED_STAYS: &str = "a finished turn never changes: within o
      store holds finished keeps its record";
 
 /// Of the origin's `rows`, what a copy holds of them: all of each turn it
-/// holds whole, and only the items its fold draws of a finished turn it
-/// holds as its outline.
+/// holds whole or that is still running, and only the items its fold draws
+/// of a finished turn it holds as its outline.
 fn as_copied(origin: &Sqlite, replica: &Sqlite, agent: &AgentKey, rows: Vec<Item>) -> Vec<Item> {
     rows.into_iter()
         .filter(|item| {
@@ -1488,8 +1488,10 @@ fn as_copied(origin: &Sqlite, replica: &Sqlite, agent: &AgentKey, rows: Vec<Item
                 return true;
             }
             match origin.turn(agent, item.turn).unwrap() {
-                Some(turn) => TurnEntry::shown_keys(&turn).contains(&item.key.as_str()),
-                None => true,
+                Some(turn) if turn.ended_at_ms.is_some() => {
+                    TurnEntry::shown_keys(&turn).contains(&item.key.as_str())
+                }
+                _ => true,
             }
         })
         .collect()

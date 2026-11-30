@@ -260,7 +260,7 @@ fn units(tables: &Rows<'_>, agent: &AgentKey, floor: u64) -> Result<Vec<Unit>, S
     let turns: HashMap<u64, (u64, bool, u64)> = tables
         .turns_weighed(agent)?
         .into_iter()
-        .map(|(id, first, ended, whole, bytes)| (id, (first, ended && whole, bytes)))
+        .map(|turn| (turn.id, (turn.first, turn.ended && turn.whole, turn.bytes)))
         .collect();
     let mut units: Vec<Unit> = Vec::new();
     for (order, bytes, turn) in tables.items_weighed(agent, floor)? {

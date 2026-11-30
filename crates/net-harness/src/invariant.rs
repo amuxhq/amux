@@ -70,12 +70,16 @@ pub fn turns(
 }
 
 /// The origin's rows as a copy holding `replica_turns` should hold them:
-/// of a turn it holds as its outline, only the items the turn's fold draws.
+/// of a finished turn it holds as its outline, only the items the turn's
+/// fold draws. An unfinished turn has no outline: a copy that joined it
+/// midway holds it from where it joined, as it holds any block.
 pub fn as_copied(origin: &[Item], replica_turns: &BTreeMap<u64, (Turn, bool)>) -> Vec<Item> {
     origin
         .iter()
         .filter(|item| match replica_turns.get(&item.turn) {
-            Some((turn, false)) => TurnEntry::shown_keys(turn).contains(&item.key.as_str()),
+            Some((turn, false)) if turn.ended_at_ms.is_some() => {
+                TurnEntry::shown_keys(turn).contains(&item.key.as_str())
+            }
             _ => true,
         })
         .cloned()

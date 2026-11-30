@@ -46,6 +46,18 @@ fn item_bytes(row: &str) -> String {
     ITEM_BYTES.replace("{row}", row)
 }
 
+/// A turn as retention weighs it.
+pub(crate) struct WeighedTurn {
+    pub(crate) id: u64,
+    /// Its first item's order, zero with none.
+    pub(crate) first: u64,
+    pub(crate) ended: bool,
+    /// Held with every item.
+    pub(crate) whole: bool,
+    /// Its row's [`TURN_BYTES`].
+    pub(crate) bytes: u64,
+}
+
 /// What one held turn row costs against a retention budget, as
 /// [`ITEM_BYTES`] counts an item's: its key lists and body, and a fixed 48
 /// for its integers and index entries.
@@ -1581,13 +1593,8 @@ impl Rows<'_> {
         Ok(rows)
     }
 
-    /// Each of the agent's turns, as retention weighs it: its id, its first
-    /// order (zero with none), whether it has ended, whether it is held
-    /// whole, and its [`TURN_BYTES`].
-    pub(crate) fn turns_weighed(
-        &self,
-        agent: &AgentKey,
-    ) -> Result<Vec<(u64, u64, bool, bool, u64)>, StoreError> {
+    /// Each of the agent's turns, as retention weighs it.
+    pub(crate) fn turns_weighed(&self, agent: &AgentKey) -> Result<Vec<WeighedTurn>, StoreError> {
         let mut statement = self.conn.prepare_cached(&format!(
             "SELECT turn, IFNULL(first_position, 0), ended_at_ms IS NOT NULL, whole, {} \
              FROM turns WHERE origin_host = ?1 AND agent_id = ?2 ORDER BY turn",
@@ -1595,13 +1602,13 @@ impl Rows<'_> {
         ))?;
         let rows = statement
             .query_map(params![agent.host, agent.agent], |row| {
-                Ok((
-                    row.get::<_, i64>(0)? as u64,
-                    row.get::<_, i64>(1)? as u64,
-                    row.get(2)?,
-                    row.get::<_, i64>(3)? != 0,
-                    row.get::<_, i64>(4)? as u64,
-                ))
+                Ok(WeighedTurn {
+                    id: row.get::<_, i64>(0)? as u64,
+                    first: row.get::<_, i64>(1)? as u64,
+                    ended: row.get(2)?,
+                    whole: row.get::<_, i64>(3)? != 0,
+                    bytes: row.get::<_, i64>(4)? as u64,
+                })
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)

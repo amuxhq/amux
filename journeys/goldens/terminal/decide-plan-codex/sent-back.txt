@@ -1,6 +1,8 @@
 
   planner-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                   2 / 258k │ [Diff] │ [Home]
 
+    Implement the plan.                                                                              hh:mm
+
     Worked <t>
 
 
@@ -21,8 +23,6 @@
     1. Rotate the daemon's log every night.
     2. Compress rotated logs.
     3. Delete logs older than a month.
-
-    Worked <t>
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ ● Plan ready                                                                                           │

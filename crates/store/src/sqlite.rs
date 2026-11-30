@@ -319,13 +319,36 @@ fn migrate(conn: &mut Connection, name: &str, migrations: &[&str]) -> Result<(),
     Ok(())
 }
 
-/// The lowest order the block counts from.
+/// The lowest order the block counts from as items: every item from here
+/// up is held, which is where an item reader's pages stop.
 pub(crate) fn block_floor(row: &AgentRow, own: bool) -> Option<u64> {
     match (own, row.complete_from_order) {
         (_, Some(order)) => Some(order),
         (true, None) => Some(0),
         (false, None) => None,
     }
+}
+
+/// The lowest order the block counts from as entries: the item floor,
+/// unless a finished turn reaches across it, and then that turn's first
+/// order. A copy that joined while a turn ran holds its items from where it
+/// joined and, from its end, the items it draws folded: all an outline
+/// holds of it. The outline's block is whole entries, so it starts at the
+/// turn, and only the outline's: below the item floor the turn's items may
+/// have gaps an item reader must not page over.
+pub(crate) fn entries_floor(
+    rows: &Rows<'_>,
+    agent: &AgentKey,
+    row: &AgentRow,
+    own: bool,
+) -> Result<Option<u64>, StoreError> {
+    let Some(floor) = block_floor(row, own) else {
+        return Ok(None);
+    };
+    Ok(Some(
+        rows.turn_across(agent, floor)?
+            .map_or(floor, |turn| turn.first_order),
+    ))
 }
 
 /// The revision of the snapshot a row holds; 0 before its first.
@@ -426,7 +449,7 @@ fn entries(
     } else {
         PageEnd::Boundary
     };
-    let Some(floor) = block_floor(&row, own) else {
+    let Some(floor) = entries_floor(rows, agent, &row, own)? else {
         return Ok(EntryPage {
             entries: Vec::new(),
             end: PageEnd::Boundary,
@@ -476,7 +499,9 @@ fn entries(
     candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.place()));
     // The running turn's record before its first item rides beside the
     // entries counted: a tail of n entries holds n items or finished turns,
-    // so a copy that opens with it learns where its block begins.
+    // so a copy that opens with it learns where its block begins. For the
+    // same reason the budget lets the first counted entry through, not the
+    // record: a page of the record alone has no order to page below.
     let itemless =
         |candidate: &Candidate| matches!(candidate, Candidate::Turn(turn) if turn.first_order == 0);
     let mut entries = Vec::new();
@@ -488,16 +513,17 @@ fn entries(
             end = PageEnd::More;
             break;
         }
-        counted += usize::from(!itemless(&candidate));
+        let counts = !itemless(&candidate);
         let entry = match candidate {
             Candidate::Item(item) => Entry::Item(item),
             Candidate::Turn(turn) => Entry::Turn(turn_entry(rows, agent, turn)?),
         };
         let len = entry.encoded_len();
-        if !entries.is_empty() && bytes + len > budget {
+        if counts && counted > 0 && bytes + len > budget {
             end = PageEnd::More;
             break;
         }
+        counted += usize::from(counts);
         bytes += len;
         entries.push(entry);
     }
@@ -1788,18 +1814,29 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
         joined: true,
     };
     let absorb_item = |item: &Item| rows.absorb_item(agent, item);
-    // A turn's record, held whole when every item of it is: what a stream
-    // that carried each of its items in order, or each revised since the
-    // copy last heard, leaves.
-    let absorb_turn = |turn: &Turn| -> Result<bool, StoreError> {
-        let whole = rows.holds_every_item(agent, turn)?;
-        rows.absorb_turn(agent, turn, whole)
-    };
+    let absorb_turn = |turn: &Turn| rows.absorb_turn(agent, turn);
     let keep_shown = |shown: &[Item]| -> Result<(), StoreError> {
         for item in shown {
             absorb_item(item)?;
         }
         Ok(())
+    };
+    // What a copy holds of a finished turn is in its final state, so it is
+    // whole exactly when it holds every item. A stream carries each item
+    // revised since the copy last heard, which keeps that; a turn's entry
+    // carries only the items it draws folded. A turn that ended where the
+    // copy did not hear it end keeps those alone: any other item of it the
+    // copy heard while it ran may have changed since.
+    let absorb_entry = |TurnEntry { turn, shown }: TurnEntry| -> Result<Option<Turn>, StoreError> {
+        let heard_end = rows
+            .turn(agent, turn.id)?
+            .is_some_and(|held| held.ended_at_ms.is_some());
+        if turn.ended_at_ms.is_some() && !heard_end {
+            let brought: Vec<&str> = shown.iter().map(|item| item.key.as_str()).collect();
+            rows.keep_of_turn(agent, turn.id, &brought)?;
+        }
+        keep_shown(&shown)?;
+        Ok(absorb_turn(&turn)?.then_some(turn))
     };
     match what {
         Absorb::Delta {
@@ -1854,18 +1891,10 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                             absorbed.stored.push(Record::Item(item));
                         }
                     }
-                    Entry::Turn(TurnEntry { turn, shown }) => {
-                        keep_shown(&shown)?;
-                        let span = turn.last_order.saturating_sub(turn.first_order) + 1;
-                        let brought: BTreeSet<&str> = shown
-                            .iter()
-                            .filter(|item| item.turn == turn.id)
-                            .map(|item| item.key.as_str())
-                            .collect();
-                        let whole = turn.first_order == 0 || brought.len() as u64 == span;
-                        if rows.absorb_turn(agent, &turn, whole)? {
-                            absorbed.stored.push(Record::Turn(turn));
-                        }
+                    Entry::Turn(entry) => {
+                        absorbed
+                            .stored
+                            .extend(absorb_entry(entry)?.map(Record::Turn));
                     }
                 }
             }
@@ -1882,6 +1911,11 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                 rows.remove_turns(agent)?;
                 row.source_cursor = 0;
                 row.source_generation = generation;
+            } else {
+                // The tail replaces what the copy heard of a turn still
+                // running: below the tail it may have changed since, and a
+                // turn that ends after must not count it as final.
+                rows.remove_unfinished_items(agent)?;
             }
             let oldest = tail
                 .iter()
@@ -1898,11 +1932,10 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                     absorbed.stored.push(Record::Item(item));
                 }
             }
-            for TurnEntry { turn, shown } in turns {
-                keep_shown(&shown)?;
-                if absorb_turn(&turn)? {
-                    absorbed.stored.push(Record::Turn(turn));
-                }
+            for entry in turns {
+                absorbed
+                    .stored
+                    .extend(absorb_entry(entry)?.map(Record::Turn));
             }
             row.complete_from_order = Some(floor);
             row.exhausted = false;
@@ -1945,8 +1978,21 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
             entries,
             exhausted,
         } => {
-            let below = |entry: &Entry| entry.order() != 0 && entry.order() < before_order;
-            if row.complete_from_order != Some(before_order) || !entries.iter().all(below) {
+            // Wholly below the cursor, which meets the block: at its item
+            // floor, or down to the first order of a turn reaching across it.
+            let below = |entry: &Entry| {
+                let last = match entry {
+                    Entry::Item(item) => item.order,
+                    Entry::Turn(entry) => entry.turn.last_order,
+                };
+                entry.order() != 0 && last < before_order
+            };
+            let meets = match row.complete_from_order {
+                Some(items) => entries_floor(rows, agent, &row, false)?
+                    .is_some_and(|entries| (entries..=items).contains(&before_order)),
+                None => false,
+            };
+            if !meets || !entries.iter().all(below) {
                 absorbed.joined = false;
                 return Ok(absorbed);
             }
@@ -1960,30 +2006,22 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                             absorbed.stored.push(Record::Item(item));
                         }
                     }
-                    Entry::Turn(TurnEntry { turn, shown }) => {
-                        keep_shown(&shown)?;
-                        if absorb_turn(&turn)? {
-                            absorbed.stored.push(Record::Turn(turn));
-                        }
+                    Entry::Turn(entry) => {
+                        absorbed
+                            .stored
+                            .extend(absorb_entry(entry)?.map(Record::Turn));
                     }
                 }
             }
             row.exhausted = exhausted;
         }
-        Absorb::TurnItems { turn, items, done } => {
+        // Fetched pages are the turn's items in their final state; once
+        // every item is held the turn is whole.
+        Absorb::TurnItems { items } => {
             for item in items {
                 if absorb_item(&item)? {
                     absorbed.stored.push(Record::Item(item));
                 }
-            }
-            // Fetched pages are the turn's items in their final state,
-            // replacing any older state a copy held of them.
-            if done
-                && let Some(held) = rows.turn(agent, turn)?
-                && held.ended_at_ms.is_some()
-                && rows.holds_every_item(agent, &held)?
-            {
-                rows.set_whole(agent, turn, true)?;
             }
         }
         Absorb::CaughtUp(revision) => {

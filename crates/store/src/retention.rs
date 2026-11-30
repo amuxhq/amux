@@ -27,13 +27,15 @@
 //! History is weighed and cut in entries: a loose item, or a turn with every
 //! item of it held here, the running turn included. A cut never splits a
 //! turn, and a turn row goes with the last of its items; the bytes counted
-//! are its items' and its row's.
+//! are its items' and its row's. The entries counted start where an
+//! outline's block does, so a finished turn reaching across a copy's item
+//! floor is one of them, held as it is, never rows left below the block.
 
 use std::collections::{HashMap, HashSet};
 
 use crate::rows::{self, BLOCK, EVICTED, Rows};
-use crate::sqlite::block_floor;
-use crate::{AgentKey, AgentRow, StoreError};
+use crate::sqlite::entries_floor;
+use crate::{AgentKey, AgentRow, StoreError, TurnEntry};
 
 /// What a sweep did, in order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -244,6 +246,8 @@ fn empty_subagent(
 struct Unit {
     /// Where it starts: the item's order, or the turn's first item's.
     first: u64,
+    /// Its newest item's order held.
+    last: u64,
     /// Its items' bytes, and its turn row's.
     bytes: u64,
     items: u64,
@@ -268,6 +272,7 @@ fn units(tables: &Rows<'_>, agent: &AgentKey, floor: u64) -> Result<Vec<Unit>, S
             Some(unit) if turn != 0 && unit.turn == turn => {
                 unit.bytes += bytes;
                 unit.items += 1;
+                unit.last = order;
             }
             _ => {
                 let held = turns.get(&turn).filter(|_| turn != 0);
@@ -276,6 +281,7 @@ fn units(tables: &Rows<'_>, agent: &AgentKey, floor: u64) -> Result<Vec<Unit>, S
                         Some((first, ..)) if *first != 0 => (*first).min(order),
                         _ => order,
                     },
+                    last: order,
                     bytes: bytes + held.map_or(0, |(.., row)| *row),
                     items: 1,
                     turn,
@@ -318,7 +324,7 @@ fn trim_rounds(
             break;
         };
         let mut row = tables.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
-        let floor = block_floor(&row, own).unwrap_or(0);
+        let floor = entries_floor(tables, agent, &row, own)?.unwrap_or(0);
         let units = units(tables, agent, floor)?;
         if units.len() <= floor_k {
             at_floor.insert(agent);
@@ -336,7 +342,12 @@ fn trim_rounds(
                 break;
             }
         }
-        let from_order = units[removed].first;
+        // The block starts at the oldest entry kept, or with none kept past
+        // the newest removed.
+        let from_order = match units.get(removed) {
+            Some(kept) => kept.first,
+            None => units[removed - 1].last + 1,
+        };
         tables.remove_items_below(agent, from_order)?;
         tables.remove_turns_below(agent, from_order)?;
         row.complete_from_order = Some(from_order);
@@ -376,7 +387,7 @@ fn outline_rounds(
     by_size.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
     for (_, agent) in by_size {
         let row = tables.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
-        let Some(floor) = block_floor(&row, false) else {
+        let Some(floor) = entries_floor(tables, agent, &row, false)? else {
             continue;
         };
         let units = units(tables, agent, floor)?;
@@ -388,7 +399,7 @@ fn outline_rounds(
             let Some(turn) = tables.turn(agent, unit.turn)? else {
                 continue;
             };
-            let rows = tables.trim_to_outline(agent, &turn)?;
+            let rows = tables.keep_of_turn(agent, turn.id, &TurnEntry::shown_keys(&turn))?;
             let after = tables.pool_bytes(false)?;
             sweep.steps.push(SweepStep::Outlined {
                 agent: agent.clone(),
@@ -480,13 +491,15 @@ pub(crate) fn sweep_replicas(
         // the rounds then trim is the block alone, and its boundary can
         // only move up to a row inside it: counting a stale row as the
         // block's oldest would leave the boundary claiming contiguity over
-        // the hole between it and the block.
+        // the hole between it and the block. A finished turn reaching
+        // across the floor is the block's, as an outline counts it: its
+        // items below the floor stay.
         for agent in &candidates {
             if pool <= budget {
                 break;
             }
             let row = tables.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
-            let floor = match row.complete_from_order {
+            let floor = match entries_floor(tables, agent, &row, false)? {
                 Some(floor) => floor,
                 // No block yet: nothing held is part of one.
                 None => tables.max_position(agent)?.map_or(0, |order| order + 1),

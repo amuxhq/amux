@@ -31,6 +31,13 @@ const ITEM_COLUMNS: &str =
 const TURN_COLUMNS: &str = "turn, revision, first_position, last_position, started_at_ms, \
     ended_at_ms, outcome, opened_by, steers, answer, body";
 
+/// Whether a row of `turns` is held with every item: as many items stamped
+/// with it as its orders span, or it has none. Items of a turn are
+/// contiguous by order, so the count says it.
+const WHOLE: &str = "(first_position IS NULL OR (SELECT COUNT(*) FROM items i \
+    WHERE i.origin_host = turns.origin_host AND i.agent_id = turns.agent_id \
+    AND i.turn = turns.turn) = last_position - first_position + 1)";
+
 /// What one held row costs against a retention budget: the byte lengths
 /// (not character counts) of its variable fields, 4 bytes for its kind and
 /// a fixed 48 for the other integers and the index entries beside them.
@@ -52,7 +59,7 @@ pub(crate) struct WeighedTurn {
     /// Its first item's order, zero with none.
     pub(crate) first: u64,
     pub(crate) ended: bool,
-    /// Held with every item.
+    /// Held with every item: as many stamped with it as its orders span.
     pub(crate) whole: bool,
     /// Its row's [`TURN_BYTES`].
     pub(crate) bytes: u64,
@@ -933,69 +940,21 @@ impl Rows<'_> {
         Ok(())
     }
 
-    /// Whether the copy holds as many items stamped with the turn as its
-    /// orders span, or the turn has none.
-    pub(crate) fn holds_every_item(
-        &self,
-        agent: &AgentKey,
-        turn: &Turn,
-    ) -> Result<bool, StoreError> {
-        Ok(turn.first_order == 0
-            || self.held_of_turn(agent, turn.id)?
-                == turn.last_order.saturating_sub(turn.first_order) + 1)
-    }
-
-    /// How many items stamped with the turn are held.
-    pub(crate) fn held_of_turn(&self, agent: &AgentKey, turn: u64) -> Result<u64, StoreError> {
-        let held: i64 = self
-            .conn
-            .prepare_cached(
-                "SELECT COUNT(*) FROM items \
-                 WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3",
-            )?
-            .query_row(params![agent.host, agent.agent, signed(turn)], |row| {
-                row.get(0)
-            })?;
-        Ok(held as u64)
-    }
-
-    /// Marks whether the copy holds every item of the turn.
-    pub(crate) fn set_whole(
-        &self,
-        agent: &AgentKey,
-        turn: u64,
-        whole: bool,
-    ) -> Result<(), StoreError> {
-        self.conn
-            .prepare_cached(
-                "UPDATE turns SET whole = ?4 WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3",
-            )?
-            .execute(params![agent.host, agent.agent, signed(turn), whole])?;
-        Ok(())
-    }
-
     /// Writes a replica's turn record unless a revision at least as new is
-    /// held, with whether the copy holds every item of it in its final
-    /// state, which only a finished turn's is ever read for. Returns whether
-    /// it was written.
-    pub(crate) fn absorb_turn(
-        &self,
-        agent: &AgentKey,
-        turn: &Turn,
-        whole: bool,
-    ) -> Result<bool, StoreError> {
+    /// held. Returns whether it was written.
+    pub(crate) fn absorb_turn(&self, agent: &AgentKey, turn: &Turn) -> Result<bool, StoreError> {
         let order = |order: u64| (order != 0).then(|| signed(order));
         let changed = self
             .conn
             .prepare_cached(&format!(
-                "INSERT INTO turns (origin_host, agent_id, {TURN_COLUMNS}, whole) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
+                "INSERT INTO turns (origin_host, agent_id, {TURN_COLUMNS}) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
                  ON CONFLICT (origin_host, agent_id, turn) DO UPDATE SET \
                  revision = excluded.revision, first_position = excluded.first_position, \
                  last_position = excluded.last_position, started_at_ms = excluded.started_at_ms, \
                  ended_at_ms = excluded.ended_at_ms, outcome = excluded.outcome, \
                  opened_by = excluded.opened_by, steers = excluded.steers, \
-                 answer = excluded.answer, body = excluded.body, whole = excluded.whole \
+                 answer = excluded.answer, body = excluded.body \
                  WHERE excluded.revision > turns.revision"
             ))?
             .execute(params![
@@ -1012,13 +971,14 @@ impl Rows<'_> {
                 encode_keys(&turn.steers),
                 encode_keys(&turn.answer),
                 (!turn.body.is_empty()).then_some(&turn.body),
-                whole,
             ])?;
         Ok(changed > 0)
     }
 
-    /// Whether the store holds every item of the turn; None when it holds
-    /// no such turn.
+    /// Whether the store holds every item of the turn: as many stamped with
+    /// it as its orders span, or it has none. What a copy holds of a
+    /// finished turn is always in its final state, so that is whole. None
+    /// when it holds no such turn.
     pub(crate) fn turn_whole(
         &self,
         agent: &AgentKey,
@@ -1026,14 +986,31 @@ impl Rows<'_> {
     ) -> Result<Option<bool>, StoreError> {
         Ok(self
             .conn
-            .prepare_cached(
-                "SELECT whole FROM turns WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3",
-            )?
+            .prepare_cached(&format!(
+                "SELECT {WHOLE} FROM turns WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3"
+            ))?
             .query_row(params![agent.host, agent.agent, signed(turn)], |row| {
-                row.get::<_, i64>(0)
+                row.get(0)
             })
-            .optional()?
-            .map(|whole| whole != 0))
+            .optional()?)
+    }
+
+    /// The finished turn the copy holds whose orders reach across `floor`
+    /// from below it, if any: turns never overlap, so it can only be the
+    /// one that starts last below it.
+    pub(crate) fn turn_across(
+        &self,
+        agent: &AgentKey,
+        floor: u64,
+    ) -> Result<Option<Turn>, StoreError> {
+        Ok(self
+            .turns_where(
+                agent,
+                "AND first_position < ?3 ORDER BY first_position DESC LIMIT 1",
+                &[&signed(floor)],
+            )?
+            .into_iter()
+            .find(|turn| turn.ended_at_ms.is_some() && turn.last_order >= floor))
     }
 
     /// Items stamped with a turn from `lo` to `hi`, with
@@ -1092,8 +1069,8 @@ impl Rows<'_> {
         rows.into_iter().map(finish_turn).collect()
     }
 
-    /// Finished turns with items whose first order is in
-    /// `floor <= first < below`, newest first.
+    /// Finished turns with items from `floor` up and wholly below `below`
+    /// (their last order too), newest first.
     pub(crate) fn finished_turns_desc(
         &self,
         agent: &AgentKey,
@@ -1104,7 +1081,7 @@ impl Rows<'_> {
         self.turns_where(
             agent,
             "AND ended_at_ms IS NOT NULL AND first_position >= ?3 AND first_position < ?4 \
-             ORDER BY first_position DESC LIMIT ?5",
+             AND last_position < ?4 ORDER BY first_position DESC LIMIT ?5",
             &[&signed(floor), &signed(below), &limit],
         )
     }
@@ -1596,7 +1573,7 @@ impl Rows<'_> {
     /// Each of the agent's turns, as retention weighs it.
     pub(crate) fn turns_weighed(&self, agent: &AgentKey) -> Result<Vec<WeighedTurn>, StoreError> {
         let mut statement = self.conn.prepare_cached(&format!(
-            "SELECT turn, IFNULL(first_position, 0), ended_at_ms IS NOT NULL, whole, {} \
+            "SELECT turn, IFNULL(first_position, 0), ended_at_ms IS NOT NULL, {WHOLE}, {} \
              FROM turns WHERE origin_host = ?1 AND agent_id = ?2 ORDER BY turn",
             turn_bytes("")
         ))?;
@@ -1606,7 +1583,7 @@ impl Rows<'_> {
                     id: row.get::<_, i64>(0)? as u64,
                     first: row.get::<_, i64>(1)? as u64,
                     ended: row.get(2)?,
-                    whole: row.get::<_, i64>(3)? != 0,
+                    whole: row.get(3)?,
                     bytes: row.get::<_, i64>(4)? as u64,
                 })
             })?
@@ -1632,11 +1609,15 @@ impl Rows<'_> {
         Ok(())
     }
 
-    /// Removes a turn's items but those a folded turn draws, and marks it
-    /// held as its outline. Returns how many it removed.
-    pub(crate) fn trim_to_outline(&self, agent: &AgentKey, turn: &Turn) -> Result<u64, StoreError> {
-        let keep = crate::TurnEntry::shown_keys(turn);
-        let held = self.items_where(agent, "AND turn = ?3", &[&signed(turn.id)])?;
+    /// Removes a turn's items but those keyed in `keep`. Returns how many
+    /// it removed.
+    pub(crate) fn keep_of_turn(
+        &self,
+        agent: &AgentKey,
+        turn: u64,
+        keep: &[&str],
+    ) -> Result<u64, StoreError> {
+        let held = self.items_where(agent, "AND turn = ?3", &[&signed(turn)])?;
         let mut removed = 0;
         for item in held
             .iter()
@@ -1647,8 +1628,20 @@ impl Rows<'_> {
                 params![agent.host, agent.agent, item.key],
             )? as u64;
         }
-        self.set_whole(agent, turn.id, false)?;
         Ok(removed)
+    }
+
+    /// Removes the items of every turn not held finished: what a copy heard
+    /// of a turn while it ran, which may have changed since.
+    pub(crate) fn remove_unfinished_items(&self, agent: &AgentKey) -> Result<(), StoreError> {
+        self.conn.execute(
+            "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND turn != 0 \
+             AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.origin_host = items.origin_host \
+             AND t.agent_id = items.agent_id AND t.turn = items.turn \
+             AND t.ended_at_ms IS NOT NULL)",
+            params![agent.host, agent.agent],
+        )?;
+        Ok(())
     }
 
     pub(crate) fn remove_items_below(

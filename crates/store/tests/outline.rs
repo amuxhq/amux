@@ -478,7 +478,7 @@ fn a_copy_that_joined_mid_turn_keeps_the_opener_its_end_carries() {
 }
 
 #[test]
-fn an_outline_catch_up_holds_an_ended_turn_whole_only_if_it_brought_every_item() {
+fn an_outline_catch_up_keeps_only_what_it_brought_of_a_turn_that_ended() {
     let mut origin = origin();
     let dir = tempfile::tempdir().unwrap();
     let mut copy = copy(&dir);
@@ -515,11 +515,12 @@ fn an_outline_catch_up_holds_an_ended_turn_whole_only_if_it_brought_every_item()
     assert_eq!(
         copy.turn_whole(&agent(), 1).unwrap(),
         Some(false),
-        "w1 as the copy holds it may be stale"
+        "w1 as the copy held it may be stale"
     );
     assert_eq!(
-        copy.get(&agent(), "w1").unwrap().unwrap().text,
-        "text of w1"
+        copy.get(&agent(), "w1").unwrap(),
+        None,
+        "so it goes, and what is held of the turn is final"
     );
     assert_eq!(copy.turn_whole(&agent(), 2).unwrap(), Some(true));
 }
@@ -559,30 +560,16 @@ fn a_fetched_turn_makes_an_outline_turn_whole() {
         .unwrap()
         .unwrap();
     let after = first.items.last().unwrap().order;
-    copy.absorb(
-        &agent(),
-        Absorb::TurnItems {
-            turn: 1,
-            items: first.items,
-            done: first.done,
-        },
-    )
-    .unwrap();
+    copy.absorb(&agent(), Absorb::TurnItems { items: first.items })
+        .unwrap();
     assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(false));
     let rest = origin
         .store
         .turn_items(&agent(), 1, after, 10, ALL)
         .unwrap()
         .unwrap();
-    copy.absorb(
-        &agent(),
-        Absorb::TurnItems {
-            turn: 1,
-            items: rest.items,
-            done: rest.done,
-        },
-    )
-    .unwrap();
+    copy.absorb(&agent(), Absorb::TurnItems { items: rest.items })
+        .unwrap();
     assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(true));
     assert_eq!(
         copy.turn_items(&agent(), 1, 0, 10, ALL).unwrap(),
@@ -853,4 +840,337 @@ fn shown_items_never_hide_an_items_own_record_in_the_same_delta() {
         .collect();
     assert_eq!(stored, ["a1"]);
     assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(true));
+}
+
+/// Whether what `copy` holds of a turn it calls whole is exactly the
+/// origin's, every item in its final state.
+fn whole_is_exact(origin: &Origin, copy: &Sqlite, turn: u64) -> bool {
+    copy.turn_whole(&agent(), turn).unwrap() != Some(true)
+        || copy.turn_items(&agent(), turn, 0, 100, ALL).unwrap()
+            == origin
+                .store
+                .turn_items(&agent(), turn, 0, 100, ALL)
+                .unwrap()
+}
+
+/// A copy that joined while a turn ran, at an order past its first, holds
+/// it once it ends as an outline holds it: its record and the items its end
+/// draws. Its first order is below the copy's block, and it is still the
+/// outline's oldest entry; a page from the origin below it joins there.
+#[test]
+fn a_finished_turn_reaching_across_a_copys_floor_is_in_its_outline() {
+    let mut origin = origin();
+    origin.turn(1, 0);
+    origin.open(2);
+    origin.commit(Step {
+        items: vec![item("w2", 2)],
+        ..Step::default()
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    let tail = origin.store.cut(&agent(), 1).unwrap();
+    copy.absorb(
+        &agent(),
+        Absorb::Reset {
+            tail: tail.held,
+            turns: Vec::new(),
+            snapshot: wire::Snapshot::default(),
+            generation: 1,
+        },
+    )
+    .unwrap();
+    let records = origin.commit(Step {
+        items: vec![item("a2", 2)],
+        turns: vec![end(2, &["p2"], &["a2"])],
+        ..Step::default()
+    });
+    let shown = vec![
+        origin.store.get(&agent(), "p2").unwrap().unwrap(),
+        origin.store.get(&agent(), "a2").unwrap().unwrap(),
+    ];
+    copy.absorb(
+        &agent(),
+        Absorb::Delta {
+            events: records,
+            shown,
+            live: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        copy.agent(&agent()).unwrap().unwrap().complete_from_order,
+        Some(4),
+        "items are contiguous from where it joined"
+    );
+    let page = copy.entries(&agent(), None, 10, ALL).unwrap();
+    assert_eq!(shapes(&page.entries), ["turn 2@3 [p2 a2]"]);
+    assert_eq!(page.end, PageEnd::Boundary);
+    let cut = copy.cut_entries(&agent(), 10, ALL).unwrap();
+    assert_eq!(shapes(&cut.held), ["turn 2@3 [p2 a2]"]);
+
+    // A reader pages on from the turn's first order.
+    let older = origin.store.entries(&agent(), Some(3), 10, ALL).unwrap();
+    let absorbed = copy
+        .absorb(
+            &agent(),
+            Absorb::Entries {
+                before_order: 3,
+                entries: older.entries,
+                exhausted: true,
+            },
+        )
+        .unwrap();
+    assert!(absorbed.joined, "the outline's block starts at the turn");
+    let page = copy.entries(&agent(), None, 10, ALL).unwrap();
+    assert_eq!(
+        shapes(&page.entries),
+        ["turn 2@3 [p2 a2]", "turn 1@1 [p1 a1]"]
+    );
+    assert_eq!(page.end, PageEnd::Exhausted);
+}
+
+/// A turn a copy holds whole whose first items lie below its block (it
+/// joined while the turn ran and fetched the rest) is still whole after
+/// retention sweeps what lies below the block: those items are the turn's,
+/// not rows a reset left behind.
+#[test]
+fn sweeping_below_a_copys_floor_keeps_a_turn_that_reaches_across_it() {
+    let mut origin = origin();
+    origin.open(1);
+    origin.commit(Step {
+        items: vec![item("w1a", 1), item("w1b", 1)],
+        ..Step::default()
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    let tail = origin.store.cut(&agent(), 1).unwrap();
+    copy.absorb(
+        &agent(),
+        Absorb::Reset {
+            tail: tail.held,
+            turns: Vec::new(),
+            snapshot: wire::Snapshot::default(),
+            generation: 1,
+        },
+    )
+    .unwrap();
+    let records = origin.commit(Step {
+        items: vec![item("a1", 1)],
+        turns: vec![end(1, &["p1"], &["a1"])],
+        ..Step::default()
+    });
+    let shown = vec![
+        origin.store.get(&agent(), "p1").unwrap().unwrap(),
+        origin.store.get(&agent(), "a1").unwrap().unwrap(),
+    ];
+    copy.absorb(
+        &agent(),
+        Absorb::Delta {
+            events: records,
+            shown,
+            live: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(false));
+    let fetched = origin
+        .store
+        .turn_items(&agent(), 1, 0, 10, ALL)
+        .unwrap()
+        .unwrap();
+    copy.absorb(
+        &agent(),
+        Absorb::TurnItems {
+            items: fetched.items,
+        },
+    )
+    .unwrap();
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(true));
+
+    let sourced = HashSet::from([agent()]);
+    let pool = copy.pool_bytes(false).unwrap();
+    copy.sweep_replicas(pool - 1, 2, &sourced, &HashMap::new())
+        .unwrap();
+    assert!(whole_is_exact(&origin, &copy, 1));
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(true));
+    assert_eq!(
+        shapes(&copy.entries(&agent(), None, 10, ALL).unwrap().entries),
+        ["turn 1@1 [p1 a1]"]
+    );
+}
+
+/// What a copy holds of a finished turn is final. An outline catch-up of a
+/// turn that ended while the copy was away brings only the items it draws,
+/// so the copy drops the others it held of it, which may have changed
+/// since: a fetch of the turn's last page alone cannot then make it whole
+/// over one of them.
+#[test]
+fn a_turn_is_whole_only_over_items_in_their_final_state() {
+    let mut origin = origin();
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    let records = origin.open(1);
+    copy.absorb(&agent(), live(records)).unwrap();
+    let records = origin.commit(Step {
+        items: vec![item("w1", 1)],
+        ..Step::default()
+    });
+    copy.absorb(&agent(), live(records)).unwrap();
+    let held = origin.newest();
+    origin.commit(Step {
+        items: vec![Item {
+            text: "w1 as it finished".into(),
+            ..item("w1", 1)
+        }],
+        ..Step::default()
+    });
+    origin.commit(Step {
+        items: vec![item("a1", 1)],
+        turns: vec![end(1, &["p1"], &["a1"])],
+        ..Step::default()
+    });
+    let missing = origin
+        .store
+        .after_entries(&agent(), held, 10)
+        .unwrap()
+        .unwrap();
+    copy.absorb(&agent(), Absorb::Outline { entries: missing })
+        .unwrap();
+    let w1 = origin.store.get(&agent(), "w1").unwrap().unwrap().order;
+    let last = origin
+        .store
+        .turn_items(&agent(), 1, w1, 10, ALL)
+        .unwrap()
+        .unwrap();
+    assert!(last.done);
+    copy.absorb(&agent(), Absorb::TurnItems { items: last.items })
+        .unwrap();
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(false));
+    assert!(whole_is_exact(&origin, &copy, 1));
+
+    let all = origin
+        .store
+        .turn_items(&agent(), 1, 0, 10, ALL)
+        .unwrap()
+        .unwrap();
+    copy.absorb(&agent(), Absorb::TurnItems { items: all.items })
+        .unwrap();
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(true));
+    assert!(whole_is_exact(&origin, &copy, 1));
+}
+
+/// A reset replaces the block with a fresh tail: what the copy held below
+/// it of a turn still running may have changed since, so it goes, and the
+/// turn's end cannot make it whole over a stale item.
+#[test]
+fn a_reset_drops_what_a_copy_held_of_a_running_turn_below_its_tail() {
+    let (mut origin, mut copy, _dir) = followed(0, 0);
+    let records = origin.open(1);
+    copy.absorb(&agent(), live(records)).unwrap();
+    let records = origin.commit(Step {
+        items: vec![item("w1a", 1), item("w1b", 1)],
+        ..Step::default()
+    });
+    copy.absorb(&agent(), live(records)).unwrap();
+    origin.commit(Step {
+        items: vec![Item {
+            text: "w1a as it finished".into(),
+            ..item("w1a", 1)
+        }],
+        ..Step::default()
+    });
+    let tail = origin.store.cut(&agent(), 1).unwrap();
+    copy.absorb(
+        &agent(),
+        Absorb::Reset {
+            tail: tail.held,
+            turns: Vec::new(),
+            snapshot: wire::Snapshot::default(),
+            generation: 1,
+        },
+    )
+    .unwrap();
+    let records = origin.commit(Step {
+        items: vec![item("a1", 1)],
+        turns: vec![end(1, &["p1"], &["a1"])],
+        ..Step::default()
+    });
+    let shown = vec![
+        origin.store.get(&agent(), "p1").unwrap().unwrap(),
+        origin.store.get(&agent(), "a1").unwrap().unwrap(),
+    ];
+    copy.absorb(
+        &agent(),
+        Absorb::Delta {
+            events: records,
+            shown,
+            live: true,
+        },
+    )
+    .unwrap();
+    assert!(whole_is_exact(&origin, &copy, 1));
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(false));
+}
+
+/// A tail's byte budget lets its first entry through whatever its size; the
+/// running turn's record with no items yet rides beside the entries and is
+/// not that first one, so it never leaves a tail with no order to page
+/// below.
+#[test]
+fn a_tail_holds_an_entry_beside_the_running_turns_itemless_record() {
+    let mut origin = origin();
+    origin.turn(1, 0);
+    origin.commit(Step {
+        turns: vec![Turn {
+            id: 2,
+            started_at_ms: 30,
+            ..Turn::default()
+        }],
+        ..Step::default()
+    });
+    let cut = origin.store.cut_entries(&agent(), 10, 1).unwrap();
+    assert_eq!(shapes(&cut.held), ["turn 1@1 [p1 a1]", "turn 2@0 running"]);
+}
+
+/// An entry page below an order holds only entries wholly below it: a
+/// finished turn that reaches the order is not older history.
+#[test]
+fn an_entry_page_holds_only_entries_wholly_below_its_cursor() {
+    let origin = chat();
+    let page = origin.store.entries(&agent(), Some(7), 10, ALL).unwrap();
+    assert_eq!(shapes(&page.entries), ["l1@4", "turn 1@1 [p1 a1]"]);
+}
+
+/// A sweep may remove every entry an agent holds, own or a copy's, and its
+/// block then starts past the last of them.
+#[test]
+fn a_sweep_that_removes_every_entry_moves_the_floor_past_them() {
+    let mut origin = origin();
+    origin.turn(1, 1);
+    origin.loose("l1");
+    let sweep = origin.store.sweep_own(0, u64::MAX, 0).unwrap();
+    assert!(
+        sweep.steps.contains(&SweepStep::Trimmed {
+            agent: agent(),
+            rows: 4,
+            bytes: sweep.pool_before - sweep.pool_after,
+            from_order: 5,
+        }),
+        "{sweep:?}"
+    );
+    let page = origin.store.entries(&agent(), None, 10, ALL).unwrap();
+    assert!(page.entries.is_empty());
+    assert_eq!(page.end, PageEnd::Exhausted);
+
+    let (_origin, mut copy, _dir) = followed(2, 1);
+    let sourced = HashSet::from([agent()]);
+    copy.sweep_replicas(0, 0, &sourced, &HashMap::new())
+        .unwrap();
+    assert_eq!(
+        copy.agent(&agent()).unwrap().unwrap().complete_from_order,
+        Some(7)
+    );
+    let page = copy.entries(&agent(), None, 10, ALL).unwrap();
+    assert!(page.entries.is_empty());
+    assert_eq!(page.end, PageEnd::Boundary);
 }

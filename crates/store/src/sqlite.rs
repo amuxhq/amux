@@ -549,8 +549,12 @@ fn entries(
     // they are served as the running turn's once were; with one running
     // they ride with its newest items.
     let max = rows.max_turn(agent)?;
-    if running.is_none() && max < i64::MAX as u64 {
-        items((max + 1, i64::MAX as u64))?;
+    if running.is_none() {
+        candidates.extend(
+            rows.items_past_turn_desc(agent, max, below, floor, limit)?
+                .into_iter()
+                .map(Candidate::Item),
+        );
     }
     for turn in broken {
         let placed = match turn.first_order {

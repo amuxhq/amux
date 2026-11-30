@@ -368,22 +368,30 @@ generation that revision was taken under. The events are the same on both.
 
 With `outline` the stream opens by outline entries instead of items, and the
 tail counts entries, capped at 48 (`Settings.tail_entries`). A chat's
-outline is its finished turns, each one entry, and every other item (a loose
-row, or one of the running turn's) an entry of its own. A finished turn
-arrives as one `Turn` event whose `shown` carries in full the items a folded
-turn draws (its openers, steers and answer); its other items are read only
-when the turn is opened (`ListItems` with `turn`). The running turn's record
-comes just before its first item, and is the newest entry while it has none,
-carried beside the entries the tail counts.
+outline is its turns, each one entry, and its loose items, each an entry of
+its own. A finished turn arrives as one `Turn` event whose `shown` carries in
+full the items a folded turn draws (its openers, steers and answer); its
+other items are read only when the turn is opened (`ListItems` with `turn`).
+The running turn is the newest entry, however long it has run: its `Turn`
+event, whose `shown` carries what opened and steered it so far (those its
+newest items do not already carry), then its newest items as `Item` events,
+at most 24 (`wire::RUNNING_TURN_TAIL`) and within the page's byte budget,
+always at least the newest. The work between them is its earlier work, read
+only when the reader asks for it, with `ListItems` of the turn from its top
+as opening a finished turn reads; it is never an entry, so `ListEntries`
+never returns it. A running turn with no items yet is its record alone.
+Everything after the opening streams live as below.
 A finished turn with no items is no entry. An `after` that follows by outline
 replays outline records since the cursor: a turn that ended since arrives as
-its entry, not as its items. A copy follows by items until
-`Settings.outline_sources` is on.
+its entry, not as its items; a resumed copy falling back to a tail gets the
+opening above. A copy follows by items until `Settings.outline_sources` is on.
 
 A stream opened by items carries the record of each turn its items belong to,
 as a `Turn` event just before the first of them, and live, every stream
-carries each turn record as it is committed: the turn's open before the items
-after it, its end with its shown items.
+carries each turn record as it is committed, with its shown items: the turn's
+open before the items after it, its record again as each input joins it (its
+opener, a steer), so a reader knows what opened and steered the turn it
+joined late, and its end.
 
 A stream is `SessionEvent`s:
 
@@ -392,7 +400,7 @@ A stream is `SessionEvent`s:
 | `Opening` | The origin generation the stream's rows belong to. Always first; a client that reopens under another generation than its last `Opening` or `Reset` named rebuilds as at a `Reset`. |
 | `Snapshot` | Everything needed to draw the agent without items. Second. |
 | `Item` | One item, full state at its revision |
-| `Turn` | A turn's record, and when it has ended the items its fold draws |
+| `Turn` | A turn's record, with the items its fold draws: what opened and steered it, and once it has ended its answer |
 | `Append` | Text added to an item the client holds |
 | `CaughtUp` | You hold what the origin holds as of now |
 | `Detached` | The origin is not being followed; rows may be stale |
@@ -694,8 +702,9 @@ again below the oldest item it got. A page also carries the records of the
 turns its items belong to, in `turns`.
 
 `ListEntries` pages a chat's outline as `ListItems` pages its items: entries
-wholly below `before_order`, newest first, an entry an item or a turn with its
-shown items. `ListItems` with a nonzero `turn` reads that turn's items instead,
+wholly below `before_order`, newest first, an entry a loose item or a finished
+turn with its shown items. It never returns the running turn or its items:
+older than any opening is finished turns and loose items only. `ListItems` with a nonzero `turn` reads that turn's items instead,
 oldest first above `after_order` (zero from its first), with `done` once the
 turn's last item is in the page. Either page is cut at 256 KiB of rows as well
 as at its count (`PAGE_BYTES` in
@@ -707,10 +716,12 @@ kept for next time. An origin that cannot be reached is an error
 (reason `HOST_UNREACHABLE`) when nothing is held, never an empty page; when some rows are
 held they are returned with `exhausted` false, and the next page asks again.
 `ListEntries` does the same. A copy holds each finished turn whole or as its
-outline; opening a whole one (or the running turn) is answered from the
-copy, opening an outline one asks the origin and keeps the answer, so the
-turn is whole from then on, and with the origin out of reach it is the same
-error, never the outline passed off as the turn.
+outline, and the running turn whole from its first item to its newest or,
+having opened on it mid-way, as an opening carries it; opening a whole one is
+answered from the copy, opening an outline one (or the running turn's earlier
+work) asks the origin and keeps the answer, so the turn is whole from then on,
+and with the origin out of reach it is the same error, never the outline
+passed off as the turn.
 
 `GetItem(agent_id, key)` returns one held item in full. It is how a client
 recovers when an append's base does not match the revision it holds.

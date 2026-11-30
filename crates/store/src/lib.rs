@@ -240,9 +240,9 @@ impl Record {
     }
 }
 
-/// One entry of a chat's outline: a loose item or one of the unfinished
-/// turn's, or a turn. An outline pages a chat by entries, so a finished
-/// turn of any length is one entry.
+/// One entry of a chat's outline: a loose item, or a turn. An outline
+/// pages a chat by entries, so a turn of any length is one entry; the
+/// running turn's items are read with the turn, never paged as entries.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
     Item(Item),
@@ -251,8 +251,9 @@ pub enum Entry {
 
 /// A turn as an outline carries it: a finished turn with the items a folded
 /// turn draws, each in full and once, its openers, steers and answer in that
-/// order; or the unfinished turn's record, with none, its items being
-/// entries of their own.
+/// order; or the running turn's record with what opened and steered it so
+/// far, its newest items following it as items of their own (see
+/// [`EntryCut`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TurnEntry {
     pub turn: Turn,
@@ -323,13 +324,11 @@ impl TurnEntry {
     }
 
     /// The keys of the items a folded turn draws, each once, in the order
-    /// it draws them: openers, steers, then the answer. None while the turn
-    /// runs: its items are entries of their own.
+    /// it draws them: openers, steers, then the answer. While the turn runs
+    /// its record names no answer, so these are what opened and steered it
+    /// so far: what draws above its earlier work.
     pub fn shown_keys(turn: &Turn) -> Vec<&str> {
         let mut keys: Vec<&str> = Vec::new();
-        if turn.ended_at_ms.is_none() {
-            return keys;
-        }
         for key in turn
             .opened_by
             .iter()
@@ -454,10 +453,13 @@ pub enum Absorb {
     /// have changed since, unless `generation` is not the one the block was
     /// taken under: then every held row goes, because the origin numbers
     /// orders and revisions afresh after an unclean reboot and nothing
-    /// held compares with the tail. `turns` are the finished turns of an
-    /// outline's tail, each an entry of it: the block counts from the
-    /// oldest entry, a turn's first order among them. An item tail carries
-    /// none; the turns its items touch come as records after it.
+    /// held compares with the tail. `turns` are the turns of an outline's
+    /// tail, each an entry of it, the running one with what opened and
+    /// steered it: the block counts from the oldest entry, a turn's first
+    /// order among them, so a running turn the tail carries only the newest
+    /// items of is held as its outline is, its earlier work at the origin.
+    /// An item tail carries none; the turns its items touch come as records
+    /// after it.
     Reset {
         tail: Vec<Item>,
         turns: Vec<TurnEntry>,
@@ -526,9 +528,10 @@ pub struct Cut {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EntryCut {
     pub snapshot: Option<Snapshot>,
-    /// The newest entries of the block, oldest first. The unfinished turn's
-    /// record comes before the first of its items held here, even when its
-    /// own place is older than the oldest entry.
+    /// The newest entries of the block, oldest first. The running turn is
+    /// the newest of them and one entry however long it has run: its
+    /// record with what opened and steered it, then its newest items (at
+    /// most [`wire::RUNNING_TURN_TAIL`]), each an `Entry::Item`.
     pub held: Vec<Entry>,
     pub marker: Option<Marker>,
 }

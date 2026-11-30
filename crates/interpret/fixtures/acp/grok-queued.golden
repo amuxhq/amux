@@ -32,7 +32,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: one\",\"type\":\"text\"}],\"sessionId\":\"01a1fa62-7550-7093-9d32-6aa80fa08d46\"}}"
 item prompt:70312d33 prompt final input=p1-3 at=353 text="Reply with exactly the word: one" turn=1
 snapshot WORKING queue=[] working_on=- at=353 conversation=01a1fa62-7550-7093-9d32-6aa80fa08d46 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=353
+turn 1 open at=353 opened_by=[prompt:70312d33]
 ## 62 recorded 61: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=482 conversation=01a1fa62-7550-7093-9d32-6aa80fa08d46 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH]
 ## 64 recorded 63: fact Rpc method=_x.ai/mcp/server_status
@@ -56,7 +56,7 @@ effect reply p1-4 accepted
 effect write "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: two\",\"type\":\"text\"}],\"sessionId\":\"01a1fa62-7550-7093-9d32-6aa80fa08d46\"}}"
 item prompt:70312d34 prompt final input=p1-4 at=2353 text="Reply with exactly the word: two" turn=2
 snapshot WORKING queue=[] working_on=- at=2353 conversation=01a1fa62-7550-7093-9d32-6aa80fa08d46 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20858/256000 plan=? usage=in:20818/out:31/thought:30/total:20858 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
-turn 2 open at=2353
+turn 2 open at=2353 opened_by=[prompt:70312d34]
 ## 97 recorded 96: fact Rpc method=session/update
 item message:2 message open at=4188 text="two" turn=2
 snapshot WORKING queue=[] working_on=- at=4188 conversation=01a1fa62-7550-7093-9d32-6aa80fa08d46 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21005/256000 plan=? usage=in:20818/out:31/thought:30/total:20858 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]

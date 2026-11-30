@@ -1,5 +1,8 @@
 package sh.amux.features
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
@@ -11,6 +14,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import sh.amux.values.TurnLine
+import sh.amux.values.TurnEnding
+import androidx.compose.ui.test.assert
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,7 +59,6 @@ import sh.amux.values.RunCounts
 import sh.amux.values.Segment
 import sh.amux.values.SendState
 import sh.amux.values.SubagentGroup
-import sh.amux.words.RunPlacement
 import sh.amux.values.ProsePart
 import sh.amux.testsupport.plainMarkdown
 import sh.amux.testsupport.OptionView
@@ -193,14 +198,12 @@ class ChatRowsTest {
                 result = "permission denied",
             ),
             run = foldedRun,
-        )
-        val placement = RunPlacement.of(exploreFailure, open = false) { counts }
+        ).copy(placement = Placement.Folded(counts))
 
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 ChatRowView(
                     row = exploreFailure,
-                    placement = placement,
                     callbacks = ChatRowCallbacks(onToggleRun = { toggledRuns += it }),
                 )
             }
@@ -213,7 +216,7 @@ class ChatRowsTest {
     }
 
     @Test
-    fun rendersCommandWithOutputTrimmedMoreLinesAndDecision() {
+    fun aCommandDrawsNoOutputUntilOpenedThenItsTailUnderTheLinesBefore() {
         val commandRow = makeRow(
             id = "cmd1",
             kind = RowKind.Command(
@@ -235,19 +238,25 @@ class ChatRowsTest {
             ),
         )
 
+        var expanded by mutableStateOf(false)
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                ChatRowView(row = commandRow, expanded = false)
+                ChatRowView(row = commandRow, expanded = expanded)
             }
         }
 
         composeRule.onNodeWithText("Run store unit tests").assertIsDisplayed()
         composeRule.onNodeWithText("$ cargo test -p store").assertIsDisplayed()
+        composeRule.onNodeWithText("running 3 tests").assertDoesNotExist()
+        composeRule.onNodeWithText("summary: 1 failed", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag(ChatRowTags.COMMAND_EARLIER_LINES, useUnmergedTree = true).assertDoesNotExist()
+
+        expanded = true
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag(ChatRowTags.COMMAND_OUTPUT_TRIMMED, useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("running 3 tests").assertIsDisplayed()
-        composeRule.onNodeWithTag(ChatRowTags.COMMAND_MORE_LINES, useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("··· earlier output trimmed").assertIsDisplayed()
-        composeRule.onNodeWithText("··· 12 more lines").assertIsDisplayed()
+        composeRule.onNodeWithText("··· 14 earlier lines", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("summary: 1 failed", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("running 3 tests", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -425,7 +434,7 @@ class ChatRowsTest {
     }
 
     @Test
-    fun rendersAgentMessageAskRowsErrorCompactionTurnEndAndUnrecognized() {
+    fun rendersAgentMessageAskRowsErrorCompactionTurnLineAndUnrecognized() {
         val openedImages = mutableListOf<Pair<List<Int>, String>>()
         val rows = listOf(
             makeRow(
@@ -501,7 +510,18 @@ class ChatRowsTest {
             ),
             makeRow(
                 id = "te1",
-                kind = RowKind.TurnEnd(failed = false, durationMs = 102_000L),
+                kind = RowKind.TurnLine(
+                    TurnLine(
+                        turn = 3L,
+                        outcome = TurnEnding.Completed,
+                        detail = "",
+                        open = false,
+                        loading = false,
+                        unreachable = false,
+                        failed = false,
+                        durationMs = 102_000L,
+                    ),
+                ),
             ),
             makeRow(
                 id = "unrec1",
@@ -586,21 +606,95 @@ class ChatRowsTest {
     }
 
     @Test
-    fun hiddenAndCollapsedRowsEmitNothing() {
-        val hidden = makeRow(id = "h1", kind = RowKind.Hidden)
-        val collapsed = makeRow(id = "c1", kind = RowKind.Stopped, collapsed = true)
-
+    fun aFinishedTurnsLineOpensOnTapAndSaysWhenItCannot() {
+        val toggled = mutableListOf<Long>()
+        fun line(open: Boolean = false, unreachable: Boolean = false, failed: Boolean = false) = makeRow(
+            id = "turn-line:4",
+            kind = RowKind.TurnLine(
+                TurnLine(
+                    turn = 4L,
+                    outcome = TurnEnding.Failed,
+                    detail = "API error: overloaded",
+                    open = open,
+                    loading = false,
+                    unreachable = unreachable,
+                    failed = failed,
+                    durationMs = 40_000L,
+                ),
+            ),
+        )
+        var row by mutableStateOf(line())
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                Column {
-                    ChatRowView(row = hidden)
-                    ChatRowView(row = collapsed)
-                }
+                ChatRowView(row = row, host = "desk", callbacks = ChatRowCallbacks(onToggleTurn = { toggled += it }))
             }
         }
 
-        assertEquals(0, composeRule.onAllNodesWithTag(ChatRowTags.row("h1")).fetchSemanticsNodes().size)
-        assertEquals(0, composeRule.onAllNodesWithTag(ChatRowTags.row("c1")).fetchSemanticsNodes().size)
+        composeRule.onNodeWithTag(ChatRowTags.TURN_LINE).assertIsDisplayed()
+        composeRule.onNodeWithText("Failed after 40s", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag(ChatRowTags.TURN_LINE)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+        composeRule.onNodeWithTag(ChatRowTags.TURN_LINE).performClick()
+        assertEquals(listOf(4L), toggled)
+
+        row = line(unreachable = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("· Can’t reach desk", useUnmergedTree = true).assertIsDisplayed()
+
+        row = line(failed = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("· Couldn’t load this turn", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun aBackgroundTasksEndReadsAsOneLineAndOpensToItsWords() {
+        var expanded by mutableStateOf(false)
+        val row = makeRow(
+            id = "task-1",
+            kind = RowKind.Task(
+                description = "Run the nightly build\nwith every suite",
+                state = CallPhase.Succeeded,
+                result = "all 214 tests passed",
+            ),
+        )
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ChatRowView(row = row, expanded = expanded)
+            }
+        }
+
+        composeRule.onNodeWithText("Background task finished: Run the nightly build", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("all 214 tests passed", useUnmergedTree = true).assertDoesNotExist()
+        expanded = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("all 214 tests passed", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun aTurnsClosingWordsDrawUnderTheRowTheyAreGiven() {
+        val answer = makeRow(
+            id = "answer",
+            kind = RowKind.Prose(listOf(ProsePart.Text(plainMarkdown("Partly done."))), false, false),
+        )
+        val note = TurnLine(
+            turn = 4L,
+            outcome = TurnEnding.Exited,
+            detail = "Claude exited: exit code 1",
+            open = false,
+            loading = false,
+            unreachable = false,
+            failed = false,
+            durationMs = 180_000L,
+        )
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ChatRowView(row = answer, note = note)
+            }
+        }
+        composeRule.onNodeWithText("Partly done.", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag(ChatRowTags.TURN_NOTE, useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Claude exited: exit code 1", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -630,7 +724,7 @@ class ChatRowsTest {
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 Column {
-                    ChatRowView(row = childStep, shown = true)
+                    ChatRowView(row = childStep)
                     ChatRowView(row = formRow)
                 }
             }

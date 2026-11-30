@@ -32,7 +32,7 @@ effect reply 0xd98b66cba80349fda2db2fe70921e474 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"d98b66cba80349fda2db2fe70921e474\",\"input\":[{\"text\":\"Reply with exactly UNREACHABLE.\",\"text_elements\":[],\"type\":\"text\"}],\"model\":\"amux-live-no-such-model\",\"threadId\":\"01a191d1-a0a0-76c3-98b8-8c5f0762c878\"}}"
 item prompt:d98b66cba80349fda2db2fe70921e474 prompt final input=0xd98b66cba80349fda2db2fe70921e474 at=1793447796954 text="Reply with exactly UNREACHABLE." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447796954 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
-turn 1 open at=1793447796954
+turn 1 open at=1793447796954 opened_by=[prompt:d98b66cba80349fda2db2fe70921e474]
 ## 25 recorded 24: fact Rpc method=thread/settings/updated
 snapshot settings model=amux-live-no-such-model effort=? permission=read-only mode=default
 snapshot WORKING queue=[] working_on=- at=1793447796958 conversation=01a191d1-a0a0-76c3-98b8-8c5f0762c878 model_name="Amux Live No Such Model" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]

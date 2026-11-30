@@ -342,7 +342,7 @@ pub(crate) fn interrupt(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["C-x"])?;
     journey.wait(
         &pane,
-        |frame| at_rest(frame, &[LONG_STARTED]) && frame.contains("You stopped it"),
+        |frame| at_rest(frame, &[LONG_STARTED, "Stopped after"]),
         "the turn interrupted",
     )?;
     journey.frame(&pane, "interrupted")?;

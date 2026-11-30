@@ -69,7 +69,9 @@ import sh.amux.values.Refusal
 import sh.amux.values.RefusalReason
 import sh.amux.values.RouteKind
 import sh.amux.values.Row
+import sh.amux.values.ProsePart
 import sh.amux.values.RowKind
+import sh.amux.values.TurnEnding
 import sh.amux.values.Scope
 import sh.amux.values.Segment
 import sh.amux.values.ServerView
@@ -259,6 +261,14 @@ internal object CatalogFixtures {
         state = CallPhase.Succeeded,
     )
 
+    /** A prompt in words the markdown fixtures do not hold, drawn as plain text. */
+    private fun said(text: String): RowKind =
+        RowKind.Prompt(text = listOf(ProsePart.Text(plainMarkdown(text))), steered = false)
+
+    /** The agent's words, drawn as plain text. */
+    private fun says(text: String): RowKind =
+        RowKind.Prose(text = listOf(ProsePart.Text(plainMarkdown(text))), streaming = false, workingNote = false)
+
     private fun prompt(text: String): RowKind = RowKind.Prompt(text = listOf(prosePart(text)), steered = false)
 
     private fun prose(text: String): RowKind =
@@ -268,13 +278,14 @@ internal object CatalogFixtures {
         RowKind.Explore(verb = verb, subject = subject, state = state, result = "")
 
     /**
-     * A finished turn: the prompt, one run of steps the agent took (a failed
-     * check it fixed, a lint it left failing, a command the person refused)
-     * and its answer.
+     * A finished turn: the prompt, its line, one run of steps the agent took
+     * (a failed check it fixed, a lint it left failing, a command the person
+     * refused) folded away under the line, and its answer.
      */
     val conversation: List<Row> = listOf(
         r("c02", 2, prompt("Collapse the pairing errors onto one string.")),
-    ) + ScriptedChat.run(
+        ScriptedChat.turnLine(1L, order = 2, endedOrder = 15, durationMs = 102_000L),
+    ) + ScriptedChat.finished(1L, ScriptedChat.run(
         listOf(
             r("c03", 3, RowKind.Thinking(text = "", open = false, durationMs = 8_000L)),
             r("c04", 4, explore(ExploreVerb.Search, "INVALID_PIN")),
@@ -314,9 +325,38 @@ internal object CatalogFixtures {
             ),
         ),
         failed = setOf("c13"),
-    ) + listOf(
+    )) + listOf(
         r("c15", 15, prose("Done. The three arms are one now, and the new test asserts on the single string. Clippy still flags an unused import I left for you to decide on.")),
-        r("c16", 16, RowKind.TurnEnd(failed = false, durationMs = 102_000L)),
+    )
+
+    /**
+     * The finished turn, then one the person stopped, one that failed with
+     * the provider's words, and one the provider exited under.
+     */
+    val endings: List<Row> = conversation + listOf(
+        r("s01", 30, said("Soak the relay for an hour.")),
+        ScriptedChat.turnLine(2L, order = 30, endedOrder = 31, outcome = TurnEnding.Stopped, durationMs = 12_000L),
+    ) + ScriptedChat.finished(2L, listOf(r("s02", 31, command("scripts/soak --for 1h", CallPhase.Failed, exit = null, description = "Soak the relay")))) + listOf(
+        r("f01", 40, said("Publish the notes.")),
+        ScriptedChat.turnLine(
+            3L,
+            order = 40,
+            endedOrder = 40,
+            outcome = TurnEnding.Failed,
+            durationMs = 2_000L,
+            detail = "Invalid API key \u00b7 Please run /login",
+        ),
+        r("x01", 50, said("Tidy the stale fixtures.")),
+        ScriptedChat.turnLine(
+            4L,
+            order = 50,
+            endedOrder = 52,
+            outcome = TurnEnding.Exited,
+            durationMs = 180_000L,
+            detail = "Claude exited: exit code 1",
+        ),
+    ) + ScriptedChat.finished(4L, listOf(r("x02", 51, explore(ExploreVerb.Read, "fixtures/stale.json")))) + listOf(
+        r("x03", 52, says("Two fixtures are stale; removing them next.")),
     )
 
     /** The finished turn, then a second one the agent is still at: five steps in, its newest running. */

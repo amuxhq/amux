@@ -15,7 +15,7 @@ effect user ca2704ca-814f-41fc-80bc-7190e0aff054 "Use AskUserQuestion to ask one
 item boundary:1 boundary final at=1793423400443 text="" BOUNDARY_KIND_STARTED
 item ca2704ca-814f-41fc-80bc-7190e0aff054 prompt final input=0xca2704ca814f41fc80bc7190e0aff054 at=1793423400443 text="Use AskUserQuestion to ask one single-select question with header Color, question 'Which color do you prefer?', and options Red and Blue." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423400443 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793423400443
+turn 1 open at=1793423400443 opened_by=[ca2704ca-814f-41fc-80bc-7190e0aff054]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=cc93519d-c6fd-41d0-9880-2d527599aa25
 item boundary:1 boundary final at=1793423400464 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default

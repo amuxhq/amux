@@ -399,7 +399,7 @@ pub(super) fn pair_by_code<D: Driver>(journey: &mut D, host: &str) -> Result<(),
     pairing.wait(Duration::from_secs(30))
 }
 
-fn open_agent<D: Driver>(journey: &mut D, name: &str) -> Result<String, String> {
+pub(super) fn open_agent<D: Driver>(journey: &mut D, name: &str) -> Result<String, String> {
     let agent = journey.agent_id(name);
     journey.tab(Tab::Agents)?;
     journey.wait_for(&[&format!("home.row.{agent}")])?;
@@ -647,10 +647,10 @@ fn reach_host<D: Driver>(journey: &mut D) -> Proved {
     )?;
     journey.tap(&agent_row)?;
     journey.wait(
-        |drawn| drawn.has("chat.row.turn-end") && labelled(drawn, reply),
+        |drawn| drawn.has("chat.row.turn-line") && labelled(drawn, reply),
         "the chat opened again",
     )?;
-    journey.screen("usable-chat", &["chat.row.turn-end"])?;
+    journey.screen("usable-chat", &["chat.row.turn-line"])?;
     journey.back()?;
     journey.wait(
         |drawn| drawn.has(&agent_row) && !drawn.has("chat.field"),
@@ -724,10 +724,10 @@ fn conversation_decision<D: Driver>(journey: &mut D, agent: &str, provider_logs:
     leave_chat(journey)?;
     journey.tap(&format!("home.row.{agent_id}"))?;
     journey.wait(
-        |drawn| drawn.has("chat.row.turn-end") && labelled(drawn, REPLY),
+        |drawn| drawn.has("chat.row.turn-line") && labelled(drawn, REPLY),
         "the chat opened again",
     )?;
-    journey.screen("settled", &["chat.row.turn-end"])?;
+    journey.screen("settled", &["chat.row.turn-line"])?;
     Ok(proved)
 }
 
@@ -785,9 +785,9 @@ fn decide_plan<D: Driver>(journey: &mut D, agent: &str, headless: bool) -> Prove
         ))?);
     }
     no_plan_file(reopen(journey, &agent_id, |drawn| {
-        labelled(drawn, PLAN_DONE) && drawn.has("chat.row.turn-end")
+        labelled(drawn, PLAN_DONE) && drawn.has("chat.row.turn-line")
     })?)?;
-    journey.screen("approved", &["chat.row.turn-end"])?;
+    journey.screen("approved", &["chat.row.turn-line"])?;
     Ok(proved)
 }
 
@@ -822,7 +822,7 @@ fn decide_plan_codex<D: Driver>(journey: &mut D) -> Proved {
     journey.screen("plan-ready", &[])?;
     journey.tap("ask.approve")?;
     journey.wait(
-        |drawn| !drawn.has("ask") && labelled(drawn, PLAN_DONE) && drawn.has("chat.row.turn-end"),
+        |drawn| !drawn.has("ask") && labelled(drawn, PLAN_DONE) && drawn.has("chat.row.turn-line"),
         "the implemented plan's work",
     )?;
     // A second plan, sent back with a note: Codex plans again on it.
@@ -940,9 +940,9 @@ fn answer_questions<D: Driver>(journey: &mut D) -> Proved {
     )?;
     journey.wait_chat("desk", "asker", |chat| phase(chat) == "IDLE", "answered")?;
     reopen(journey, &asker, |drawn| {
-        labelled(drawn, done) && drawn.has("chat.row.turn-end")
+        labelled(drawn, done) && drawn.has("chat.row.turn-line")
     })?;
-    journey.screen("answered", &["chat.row.turn-end"])?;
+    journey.screen("answered", &["chat.row.turn-line"])?;
 
     // A second ask, replied to instead in the person's own words.
     send(journey, PALETTE)?;
@@ -972,7 +972,7 @@ fn answer_questions<D: Driver>(journey: &mut D) -> Proved {
     reopen(journey, &asker, |drawn| {
         labelled(drawn, later) && labelled(drawn, QUESTION_REPLY)
     })?;
-    journey.screen("replied", &["chat.row.turn-end"])?;
+    journey.screen("replied", &["chat.row.turn-line"])?;
     let decisions = control_responses(&journey.provider_input("asker", "answers")?)?;
     answered(&decisions, &answers())?;
     replied(&decisions, QUESTION_REPLY)?;
@@ -1025,9 +1025,9 @@ fn tool_server_asks<D: Driver>(journey: &mut D) -> Proved {
     )?;
     journey.wait_chat("desk", "filer", |chat| phase(chat) == "IDLE", "filed")?;
     reopen(journey, &filer, |drawn| {
-        labelled(drawn, filed) && drawn.has("chat.row.turn-end")
+        labelled(drawn, filed) && drawn.has("chat.row.turn-line")
     })?;
-    journey.screen("form-sent", &["chat.row.turn-end"])?;
+    journey.screen("form-sent", &["chat.row.turn-line"])?;
     let decisions = control_responses(&journey.provider_input("filer", "form-answer")?)?;
     form_sent(&decisions, &form())?;
     let mut wrong = form();
@@ -1061,9 +1061,9 @@ fn tool_server_asks<D: Driver>(journey: &mut D) -> Proved {
     let results = codex_results(&journey.provider_input("linker", "link-answers")?)?;
     link_done(&results)?;
     reopen(journey, &linker, |drawn| {
-        labelled(drawn, reply) && drawn.has("chat.row.turn-end")
+        labelled(drawn, reply) && drawn.has("chat.row.turn-line")
     })?;
-    journey.screen("link-done", &["chat.row.turn-end"])?;
+    journey.screen("link-done", &["chat.row.turn-line"])?;
     Ok(vec![
         "the form asked for title, team and estimate in the server's order and showed the answers before they went".to_owned(),
         "leaving the chat mid-form and coming back found the values typed".to_owned(),
@@ -1135,9 +1135,9 @@ fn queue_and_steer<D: Driver>(journey: &mut D) -> Proved {
     never_sent(&settled, WITHDRAWN)?;
     let control = negative_control(never_sent(&settled, STEER))?;
     reopen(journey, &worker, |drawn| {
-        labelled(drawn, "The run finished.") && drawn.has("chat.row.turn-end")
+        labelled(drawn, "The run finished.") && drawn.has("chat.row.turn-line")
     })?;
-    journey.screen("finished", &["chat.row.turn-end"])?;
+    journey.screen("finished", &["chat.row.turn-line"])?;
     Ok(vec![
         "two prompts sent while the agent worked queued under the feed".to_owned(),
         "withdrawn, the newest came back to the composer as a draft and was cleared; the desk never received it".to_owned(),
@@ -1180,7 +1180,7 @@ fn send_while_away<D: Driver>(journey: &mut D) -> Proved {
     )?;
     journey.tap("chat.send")?;
     journey.wait(
-        |drawn| labelled(drawn, BACKUP_DONE) && drawn.has("chat.row.turn-end"),
+        |drawn| labelled(drawn, BACKUP_DONE) && drawn.has("chat.row.turn-line"),
         "the reply",
     )?;
     let heard = journey.wait_chat(
@@ -1192,9 +1192,9 @@ fn send_while_away<D: Driver>(journey: &mut D) -> Proved {
     reflected_once(&heard, BACKUP)?;
     let control = negative_control(never_sent(&heard, BACKUP))?;
     reopen(journey, &backups, |drawn| {
-        labelled(drawn, BACKUP_DONE) && drawn.has("chat.row.turn-end")
+        labelled(drawn, BACKUP_DONE) && drawn.has("chat.row.turn-line")
     })?;
-    journey.screen("sent", &["chat.row.turn-end"])?;
+    journey.screen("sent", &["chat.row.turn-line"])?;
     Ok(vec![
         "with the cabin out of reach, Send was off and the message stayed in the composer, unsent, across leaving the chat".to_owned(),
         format!(
@@ -1225,7 +1225,7 @@ fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
     journey.screen("limit", &["chat.field"])?;
     send(journey, "Try again.")?;
     journey.wait(
-        |drawn| labelled(drawn, "Done after the limit.") && drawn.has("chat.row.turn-end"),
+        |drawn| labelled(drawn, "Done after the limit.") && drawn.has("chat.row.turn-line"),
         "the reply past the limit",
     )?;
     let past = journey.wait_chat(
@@ -1257,7 +1257,7 @@ fn composer_limits<D: Driver>(journey: &mut D) -> Proved {
     journey.wait(|drawn| !drawn.has("chat") && drawn.has(&row), "the fleet")?;
     journey.tap(&row)?;
     journey.wait(asked, "the chat again")?;
-    journey.screen("sign-in", &["chat.row.turn-end"])?;
+    journey.screen("sign-in", &["chat.row.turn-line"])?;
     send(journey, "Try them again.")?;
     journey.wait(
         |drawn| labelled(drawn, "Links checked.") && !drawn.has("chat.foot.sign-in"),
@@ -1324,11 +1324,11 @@ fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
     journey.wait_for(&["chat.field"])?;
     send(journey, HELLO)?;
     journey.wait(
-        |drawn| replies(drawn, READY) == 1 && drawn.has("chat.row.turn-end"),
+        |drawn| replies(drawn, READY) == 1 && drawn.has("chat.row.turn-line"),
         "the first reply",
     )?;
     reopen(journey, &id, |drawn| replies(drawn, READY) == 1)?;
-    journey.screen("created", &["chat.row.turn-end"])?;
+    journey.screen("created", &["chat.row.turn-line"])?;
 
     // Renamed from the chat's menu: the desk lists the same agent under it.
     journey.tap("chat.more")?;
@@ -1416,10 +1416,10 @@ fn manage_agent<D: Driver>(journey: &mut D) -> Proved {
     journey.wait(|drawn| drawn.has(&row), "the fleet with it")?;
     journey.tap(&row)?;
     journey.wait(
-        |drawn| replies(drawn, READY) == 2 && drawn.has("chat.row.turn-end"),
+        |drawn| replies(drawn, READY) == 2 && drawn.has("chat.row.turn-line"),
         "the chat again",
     )?;
-    journey.screen("resumed", &["chat.row.turn-end"])?;
+    journey.screen("resumed", &["chat.row.turn-line"])?;
 
     // Deleted, explicitly: only a settled agent offers it, so settled again
     // first, then gone from the Settled page and from the desk.
@@ -1606,9 +1606,9 @@ fn attachment_or_review<D: Driver>(journey: &mut D) -> Proved {
 
     // Opened again, the chat shows what was sent and the reply.
     reopen(journey, &reviewer, |drawn| {
-        labelled(drawn, "I read the review.") && drawn.has("chat.row.turn-end")
+        labelled(drawn, "I read the review.") && drawn.has("chat.row.turn-line")
     })?;
-    journey.screen("reopened", &["chat.row.turn-end"])?;
+    journey.screen("reopened", &["chat.row.turn-line"])?;
 
     // The chat's overview names the branch its folder is on.
     journey.tap("chat.more")?;
@@ -1667,7 +1667,7 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
     pair_by_code(journey, "desk")?;
     let keeper = open_agent(journey, "keeper")?;
     journey.wait(
-        |drawn| labelled(drawn, FIRST) && drawn.has("chat.row.turn-end"),
+        |drawn| labelled(drawn, FIRST) && drawn.has("chat.row.turn-line"),
         "the first turn",
     )?;
     journey.quit()?;
@@ -1721,7 +1721,7 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
     if replies(&detached, FIRST) == 0 || labelled(&detached, SECOND) {
         return Err("the chat opened again is not the cached tail out of reach".to_owned());
     }
-    journey.screen("cached-offline", &["chat.row.turn-end"])?;
+    journey.screen("cached-offline", &["chat.row.turn-line"])?;
     journey.record().observations.insert(
         "seconds-out-of-reach".to_owned(),
         json!((away.elapsed().as_secs_f64() * 10.0).round() / 10.0),
@@ -1789,7 +1789,7 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
     reflected_once(&after, DRAFT)?;
     let control = negative_control(reflected_once(&after, &format!("{DRAFT} (a wrong draft)")))?;
     reopen(journey, &keeper, |drawn| replies(drawn, THIRD) > 0)?;
-    journey.screen("reconciled", &["chat.row.turn-end"])?;
+    journey.screen("reconciled", &["chat.row.turn-line"])?;
 
     // The desk loses power back to a checkpoint: the phone's replica is
     // Reset, and its rows stay on screen until the rebuilt chat swaps in.
@@ -1830,7 +1830,7 @@ fn leave_and_recover<D: Driver>(journey: &mut D) -> Proved {
     reopen(journey, &keeper, |drawn| {
         replies(drawn, THIRD) > 0 && stopped_with_amux(drawn)
     })?;
-    journey.screen("after-reset", &["chat.row.turn-end"])?;
+    journey.screen("after-reset", &["chat.row.turn-line"])?;
     Ok(vec![
         "opened again with the desk out of reach, the app painted the cached chat from its own store, without the turn it never received, and did not read current".to_owned(),
         "the draft typed while out of reach was kept".to_owned(),
@@ -2002,10 +2002,10 @@ fn keep_authority<D: Driver>(journey: &mut D) -> Proved {
     leave_chat(journey)?;
     journey.tap(&row)?;
     journey.wait(
-        |drawn| labelled(drawn, "The relay carries us again.") && drawn.has("chat.row.turn-end"),
+        |drawn| labelled(drawn, "The relay carries us again.") && drawn.has("chat.row.turn-line"),
         "the chat again",
     )?;
-    journey.screen("recovered", &["chat.row.turn-end"])?;
+    journey.screen("recovered", &["chat.row.turn-line"])?;
     Ok(vec![
         "a second account opened on its own profile, with an empty fleet that knows no desk".to_owned(),
         format!("through the relay the desk received {} once and answered", quoted(asked)),
@@ -2152,7 +2152,7 @@ fn round_trip<D: Driver>(
     let agent_id = open_agent(journey, agent)?;
     send(journey, prompt)?;
     journey.wait(
-        |drawn| labelled(drawn, reply) && drawn.has("chat.row.turn-end"),
+        |drawn| labelled(drawn, reply) && drawn.has("chat.row.turn-line"),
         &format!("{reply:?} on the phone"),
     )?;
     let heard = journey.wait_chat(
@@ -2163,7 +2163,7 @@ fn round_trip<D: Driver>(
     )?;
     reflected_once(&heard, prompt)?;
     reopen(journey, &agent_id, |drawn| {
-        labelled(drawn, reply) && drawn.has("chat.row.turn-end")
+        labelled(drawn, reply) && drawn.has("chat.row.turn-line")
     })?;
     Ok(agent_id)
 }
@@ -2235,7 +2235,7 @@ fn account_sign_in<D: Driver>(journey: &mut D) -> Proved {
     trusted_as(&drawn, &desk, "desk")?;
     journey.screen("hosts", &[])?;
     round_trip(journey, "desk-work", RELAYED, THROUGH_RELAY)?;
-    journey.screen("reached", &["chat.row.turn-end"])?;
+    journey.screen("reached", &["chat.row.turn-line"])?;
     leave_chat(journey)?;
 
     // Signed out and signing back in as ada, the browser comes back as
@@ -2430,7 +2430,7 @@ fn purchase_restore(journey: &mut PhoneJourney) -> Proved {
     let drawn = journey.wait_for(&[&format!("hosts.row.{desk}")])?;
     trusted_as(&drawn, &desk, "desk")?;
     round_trip(journey, "desk-work", RELAYED, THROUGH_RELAY)?;
-    journey.screen("reached", &["chat.row.turn-end"])?;
+    journey.screen("reached", &["chat.row.turn-line"])?;
     leave_chat(journey)?;
     Ok(vec![
         "signed in with nothing bought, the link the desk printed was answered with the offer of a subscription".to_owned(),
@@ -2620,12 +2620,12 @@ fn accessibility<D: Driver>(journey: &mut D) -> Proved {
         return Err(format!("the provider did not receive one allow: {lines:?}"));
     }
     reopen(journey, &agent, |drawn| {
-        labelled(drawn, REPLY) && drawn.has("chat.row.turn-end")
+        labelled(drawn, REPLY) && drawn.has("chat.row.turn-line")
     })?;
     // The command's row says how long it ran, which at this size is wide
     // enough to move more than the comparison allows; the desk's record of
     // the call is checked above.
-    journey.screen("settled", &["chat.row.turn-end", "chat.row.command"])?;
+    journey.screen("settled", &["chat.row.turn-line", "chat.row.command"])?;
 
     // Hosts and Settings at the same size: every control whole across the
     // screen, and the Appearance control's choices clear of one another.
@@ -2786,7 +2786,7 @@ fn local_network(journey: &mut PhoneJourney) -> Proved {
         "Hello from the phone.",
         "The desk is reachable.",
     )?;
-    journey.screen("reached", &["chat.row.turn-end"])?;
+    journey.screen("reached", &["chat.row.turn-line"])?;
     leave_chat(journey)?;
     Ok(lines(&[
         "with the local network refused the Hosts tab said so, offered Settings and listed no machine",
@@ -2975,7 +2975,7 @@ fn push_wake(journey: &mut PhoneJourney) -> Proved {
         |drawn| drawn.has("ask") && labelled(drawn, "deploy --prod") && desk_away(drawn),
         "the asker's ask, fetched by the push, with the desk away",
     )?;
-    journey.screen("warmed", &["chat.row.turn-end"])?;
+    journey.screen("warmed", &["chat.row.turn-line"])?;
     back_to_fleet(journey)?;
     journey.tap(&bystander_row)?;
     let drawn = journey.wait(
@@ -2992,7 +2992,7 @@ fn push_wake(journey: &mut PhoneJourney) -> Proved {
             "the bystander had not answered at the desk when the push went, so its chat lacking the answer proves nothing".to_owned(),
         );
     }
-    journey.screen("not-warmed", &["chat.row.turn-end"])?;
+    journey.screen("not-warmed", &["chat.row.turn-line"])?;
     leave_chat(journey)?;
 
     // In the foreground every agent is listed again: the desk back, the
@@ -3037,11 +3037,11 @@ fn push_wake(journey: &mut PhoneJourney) -> Proved {
     // the link is up; it is photographed once the desk reads live.
     reopen(journey, &asker, |drawn| {
         labelled(drawn, "Deployed to production.")
-            && drawn.has("chat.row.turn-end")
+            && drawn.has("chat.row.turn-line")
             && drawn.value("chat.header") == "live"
     })?;
     // The command row's duration is how long the ask waited on the phone.
-    journey.screen("answered", &["chat.row.turn-end", "chat.row.command"])?;
+    journey.screen("answered", &["chat.row.turn-line", "chat.row.command"])?;
     journey.back()?;
     Ok(lines(&[
         "put away, the desk's asker came to need the person and the bystander answered",

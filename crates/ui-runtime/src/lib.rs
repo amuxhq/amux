@@ -20,8 +20,8 @@ use std::path::Path;
 
 pub use fleet::{Close, Fleet, FleetGuard, HELD_ENTRIES, HELD_ROWS, OpenError, Window};
 pub use session::{
-    Changes, InputError, OPEN_TAIL_ENTRIES, PAGE_ENTRIES, PAGE_ENTRIES_MAX, PageError, Paging,
-    Sent, Session, StateGuard, TRANSCRIPT_CHECK, TRANSCRIPT_DUMP, TURN_PAGE_ITEMS,
+    Changes, InputError, OPEN_TAIL_ENTRIES, PAGE_ENTRIES, PageError, Paging, Sent, Session,
+    StateGuard, TRANSCRIPT_CHECK, TRANSCRIPT_DUMP, TURN_PAGE_ITEMS,
 };
 pub use trace::{
     DriverError, DriverEvent, DriverTrace, Structure, TRACE_EVENTS, TraceEvent, Traced,

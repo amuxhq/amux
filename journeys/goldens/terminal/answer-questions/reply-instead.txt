@@ -3,6 +3,8 @@
 
     Add a settings screen.                                                                           hh:mm
 
+
+  │ Answered 2 of 3 questions
   │ How should the settings screen be laid out?
   │   → Stacked
   │ Where should the screen open from?
@@ -11,8 +13,6 @@
   │   → skipped
 
     Thanks, I'll build it that way.
-
-    Worked <t>
 
 
     Pick the palette too.                                                                            hh:mm

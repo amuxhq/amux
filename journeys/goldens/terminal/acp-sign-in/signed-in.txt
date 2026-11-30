@@ -15,17 +15,17 @@
     Are you there?                                                                                   hh:mm
 
 
-    Signed in and ready.
+    Worked for <t> ›
 
-    Worked <t>
+    Signed in and ready.
 
 
     Now read this too.                                                                               hh:mm
 
 
-    Read the second message too.
+    Worked for <t> ›
 
-    Worked <t>
+    Read the second message too.
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message locked                                                                                       │

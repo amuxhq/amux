@@ -9,6 +9,7 @@ snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_
 turn 1 open at=1000
 ## 3 fact {"channel":"stream","json":{"id":"u1","text":"survey the code","type":"user"}}
 item u1 prompt final input=p1 at=1000 text="survey the code" turn=1
+turn 1 open at=1000 opened_by=[u1]
 ## 4 fact {"channel":"stream","json":{"id":"call-1","name":"Agent","type":"tool"}}
 item call-1 tool final at=1000 text="" Agent TOOL_STATE_RUNNING turn=1
 ## 5 fact {"channel":"stream","json":{"call":"call-1","child":"c1","title":"Survey the code","type":"sub_start"}}

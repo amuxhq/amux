@@ -750,6 +750,10 @@ impl TerminalJourney {
             .map_err(|error| error.to_string())?;
         std::fs::write(actual.join(format!("{label}.styles")), &styles)
             .map_err(|error| error.to_string())?;
+        // The frame as the terminal drew it, clock and paths unmasked, for a
+        // picture of it (`just shot frame`) to be made from.
+        std::fs::write(actual.join(format!("{label}.ansi")), &dump)
+            .map_err(|error| error.to_string())?;
         self.record.actions.push(format!("captured {label}"));
         let goldens = root().join("journeys/goldens/terminal").join(&self.name);
         compare_golden(&goldens.join(format!("{label}.txt")), &text)?;

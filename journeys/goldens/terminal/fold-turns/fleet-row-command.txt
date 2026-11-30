@@ -1,0 +1,34 @@
+
+  amux                                                                                             1 working
+
+  + New Agent
+
+
+  ▾ Live 2 ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+  › ● tour  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                     [x]
+      Lint the store crate
+
+    ○ quiet  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                    now
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  enter open   / filter   n new   ? keys

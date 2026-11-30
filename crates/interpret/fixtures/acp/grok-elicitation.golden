@@ -36,7 +36,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Call the ask_the_operator tool from the spec tool server with the word kiwi, then reply with exactly what it returned.\",\"type\":\"text\"}],\"sessionId\":\"01a1fe54-79dd-75d3-9713-f2f8d3b671d6\"}}"
 item prompt:70312d33 prompt final input=p1-3 at=582 text="Call the ask_the_operator tool from the spec tool server with the word kiwi, then reply with exactly what it returned." turn=1
 snapshot WORKING queue=[] working_on=- at=582 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,spec:READY]
-turn 1 open at=582
+turn 1 open at=582 opened_by=[prompt:70312d33]
 ## 64 recorded 63: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=624 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH]
 ## 72 recorded 71: fact Rpc method=_x.ai/mcp/server_status

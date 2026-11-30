@@ -16,7 +16,7 @@ snapshot IDLE queue=[] working_on=- at=1793454880088 conversation=85327afd-9223-
 ## 13 recorded 11: fact Transcript type=user uuid=3d00e6a7-a5ff-40ec-8878-d3205387bcb6
 item 3d00e6a7-a5ff-40ec-8878-d3205387bcb6 prompt final at=1793454880315 text="Write three short paragraphs about the history of rope-making." turn=1
 snapshot WORKING queue=[] working_on=- at=1793454880315 conversation=85327afd-9223-451a-b1cc-4b539831d962 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793454880315
+turn 1 open at=1793454880315 opened_by=[3d00e6a7-a5ff-40ec-8878-d3205387bcb6]
 ## 43 recorded 41: fact Hook hook_event_name=MessageDisplay
 item stream:7c35f49e-797d-4a04-8177-c686eb905aa4 message open at=1793454882136 text="Rope-making is one of the oldest crafts in human history, with evidence stretching back tens of thousands of years. Archaeologists have found twisted plant fibers at sites such as Lubang Jeriji Saléh in Borneo, and fragments of cordage impressed into Paleolithic pottery and clay, suggesting that early people were spinning and plying fibers from grasses, bark, and sinew long before the invention of agriculture. Because natural fibers decay quickly, the surviving record is sparse, but impressions and a few preserved pieces show that the basic principle of twisting short fibers into a continuous strand was understood very early.\n\n" turn=1
 ## 45 recorded 43: fact Hook hook_event_name=MessageDisplay
@@ -38,7 +38,7 @@ turn_end 1 last=stream:7c35f49e-797d-4a04-8177-c686eb905aa4
 ## 72 recorded 70: fact Transcript type=user uuid=3bd614e4-f5dd-4afd-8dab-8d23dbe0c7a7
 item 3bd614e4-f5dd-4afd-8dab-8d23dbe0c7a7 prompt final at=1793454885061 text="Now two short paragraphs about knots." turn=2
 snapshot WORKING queue=[] working_on=- at=1793454884928 conversation=85327afd-9223-451a-b1cc-4b539831d962 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35584/? tasks=? active=[] usage=? servers=[]
-turn 2 open at=1793454884928
+turn 2 open at=1793454884928 opened_by=[3bd614e4-f5dd-4afd-8dab-8d23dbe0c7a7]
 ## 76 recorded 74: fact Hook hook_event_name=MessageDisplay
 item stream:0966ee93-522b-4deb-83ae-2c62a8df6583 message open at=1793454886624 text="Knots are almost as old as rope itself. Early humans tied fibers together to make nets, snares, baskets, and clothing, and the oldest knotted objects that survive are a few thousand years old, found in Egyptian and Peruvian contexts. Knot tying developed into a practical skill across cultures, with sailors, climbers, fishers, and craftspeople each building up their own repertoires. Many familiar knots, such as the bowline, the clove hitch, and the sheet bend, were refined through generations of use, and they were valued because they could be tied quickly, held under load, and untied when needed.\n\n" turn=2
 ## 78 recorded 76: fact Hook hook_event_name=MessageDisplay

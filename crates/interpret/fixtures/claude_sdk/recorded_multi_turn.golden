@@ -12,7 +12,7 @@ effect user ae1326f8-4a06-40d5-b7ee-a1b1051b94cc "Remember the word ALBATROSS. R
 item boundary:1 boundary final at=1793423388033 text="" BOUNDARY_KIND_STARTED
 item ae1326f8-4a06-40d5-b7ee-a1b1051b94cc prompt final input=0xae1326f84a0640d5b7eea1b1051b94cc at=1793423388033 text="Remember the word ALBATROSS. Reply with exactly REMEMBERED." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423388033 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793423388033
+turn 1 open at=1793423388033 opened_by=[ae1326f8-4a06-40d5-b7ee-a1b1051b94cc]
 ## 6 recorded 5: fact Stream type=control_response
 snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
 snapshot WORKING queue=[] working_on=- at=1793423388185 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -45,7 +45,7 @@ effect reply 0x97894390abd44c99aa9435d3d48b5eb4 accepted
 effect user 97894390-abd4-4c99-aa94-35d3d48b5eb4 "What word did I ask you to remember? Reply with just that word."
 item 97894390-abd4-4c99-aa94-35d3d48b5eb4 prompt final input=0x97894390abd44c99aa9435d3d48b5eb4 at=1793423389377 text="What word did I ask you to remember? Reply with just that word." turn=2
 snapshot WORKING queue=[] working_on=- at=1793423389377 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20377/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 open at=1793423389377
+turn 2 open at=1793423389377 opened_by=[97894390-abd4-4c99-aa94-35d3d48b5eb4]
 ## 42 recorded 41: fact Stream type=system subtype=status uuid=1ed30851-949b-498f-9ded-2804b395e661
 item 1ed30851-949b-498f-9ded-2804b395e661 status final at=1793423389384 text="" SDK_STATUS_UNSPECIFIED requesting turn=2
 ## 45 recorded 44: fact Stream type=stream_event uuid=00f92482-6ea0-4761-a86c-c7f72bd89a2d

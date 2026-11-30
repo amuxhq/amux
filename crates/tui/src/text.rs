@@ -617,6 +617,18 @@ pub(crate) fn ran_for(ms: i64) -> String {
     }
 }
 
+/// How long a finished turn ran, to the second while it is under an hour:
+/// "40s", "1m 31s", "3m", "2h 5m".
+pub(crate) fn took(ms: i64) -> String {
+    let secs = ms.max(0) / 1_000;
+    match secs {
+        0..60 => format!("{}s", secs.max(1)),
+        60..3_600 if secs % 60 == 0 => format!("{}m", secs / 60),
+        60..3_600 => format!("{}m {}s", secs / 60, secs % 60),
+        _ => format!("{}h {}m", secs / 3_600, secs % 3_600 / 60),
+    }
+}
+
 /// The end of `text` in at most `max` cells, "…" where it is cut.
 pub(crate) fn tail(text: &str, max: usize) -> String {
     if str_width(text) <= max {

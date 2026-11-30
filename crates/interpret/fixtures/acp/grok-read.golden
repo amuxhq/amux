@@ -32,7 +32,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Read the file notes.txt in the current folder and reply with only the secret word it contains.\",\"type\":\"text\"}],\"sessionId\":\"01a1fa61-8e52-7281-9678-9facb99bdf27\"}}"
 item prompt:70312d33 prompt final input=p1-3 at=361 text="Read the file notes.txt in the current folder and reply with only the secret word it contains." turn=1
 snapshot WORKING queue=[] working_on=- at=361 conversation=01a1fa61-8e52-7281-9678-9facb99bdf27 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=361
+turn 1 open at=361 opened_by=[prompt:70312d33]
 ## 62 recorded 61: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=430 conversation=01a1fa61-8e52-7281-9678-9facb99bdf27 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH]
 ## 63 recorded 62: fact Rpc method=_x.ai/mcp/server_status

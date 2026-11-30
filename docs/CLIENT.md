@@ -186,6 +186,18 @@ order in `[oldest_held, head]`. Each item is decoded once per revision into a `H
 - `has_older()` is true while the oldest held order is above 1 and neither a page came back exhausted nor the
   window was trimmed since. Orders start at one and are dense, so a window that reaches order one has everything.
 - The window also indexes items by input id (a prompt's reflection).
+- **The running turn is one unit**, as an opening by entries carries it: what opened and steered it, its earlier
+  work, and its newest items. A chat that opened on it mid-way holds a gap where the earlier work is: between the
+  turn's first order and the head the orders not held form at most one stretch (`Transcript::running_gap`), and
+  the only items held inside it are the turn's steers; above it every order is held. `check()` checks this. The
+  feed draws the gap as one row (below); expanding it reads the earlier work from the turn's top with
+  `open_turn` as opening a finished turn does, each page landing in the gap, and from the first page the window
+  keeps all of the turn (`HeldTurn::kept`) until the reader closes it, which lets the earlier work go again,
+  keeping the turn's newest 24 items (`wire::RUNNING_TURN_TAIL`). While the reader follows, the cap counts each
+  held item of the running turn and trims its oldest work into the gap, never its first item or what opened and
+  steered it; a turn the reader expanded is not trimmed. When the turn ends it folds as any turn. No run spans
+  a gap. A re-tail lets go of the running turn's work below its newest items, which may have been revised while
+  the stream was down.
 
 **Runs.** A run is two or more consecutive held tool items whose class says they only looked (a read, search,
 listing, fetch or web search, each by its verb). [`RunIndex`](../crates/ui-state/src/transcript.rs) keeps run
@@ -284,7 +296,8 @@ already in hand. The first render is therefore correct at once: from the runtime
 host, and from its replica for another host's agent even while that host is away. CaughtUp may follow later.
 `Session::open_paged(client, agent, paging, tail, cap, clock)` opens it reading as `paging` says: `Paging::Items`
 (what `open` does) or `Paging::Entries`, which subscribes by outline entries (a finished turn is one entry, its
-record and the items its fold draws) with `tail` and `cap` counted in entries; a client drawing the feed reads so,
+record and the items its fold draws; the running turn is one entry, its record, what opened and steered it, and
+its newest items) with `tail` and `cap` counted in entries; a client drawing the feed reads so,
 and opens with `OPEN_TAIL_ENTRIES` (24). Both fill the same window and carry every record live, so a session can
 change how it reads (the fleet's `Window` says) and the change takes effect at its next page and its next opening.
 
@@ -295,7 +308,7 @@ change how it reads (the fleet's `Window` says) and the change takes effect at i
 | `take_changes()` | `Changes { keys, turns, reloaded, session }` since the last take, each key and turn once: what a retained list needs to reconfigure only changed cells (a turn's record moving changes the line a feed draws for it without changing an item). |
 | `set_entry(agent)`, `set_host(host)` | Feed the chat its inventory row and host from the fleet. |
 | `page_older(n)` | Fetch older history: by items up to `n` rows, by entries a size of its own; see [paging](#paging). |
-| `open_turn(turn)`, `close_turn(turn)` | Read a finished turn's work the reader opened, or stop; see [opening a turn](#opening-a-turn). |
+| `open_turn(turn)`, `close_turn(turn)` | Read a finished turn's work the reader opened, or the running turn's earlier work, or stop; see [opening a turn](#opening-a-turn). |
 | `paging()` | How the session reads its chat now. |
 | `send(input)`, `send_prompt(text, attachments)` | Send under a fresh input id; returns `Sent { id, outcome }`. |
 | `resume_with(draft)` | ResumeAgent with the draft as the next incarnation's first prompt; on failure the draft is discarded from the state and handed back to the composer. |
@@ -660,10 +673,10 @@ By items, `page_older(n)` sends `ListItems { before_order: oldest_order, page_si
 turn's record, which an item opening carries for a turn whose first items it cut, says nothing of the items between
 its opener and that edge. By entries it sends `ListEntries { before_order: oldest_entry, page_size }` below the
 outline's low edge (`Transcript::oldest_held`) and applies the response as `Msg::Entries`; the session picks the
-size: `PAGE_ENTRIES` (24), asked again at twice the size while a page adds no row the feed draws (hidden status
-rows, more steps of a folded run), up to `PAGE_ENTRIES_MAX` (500). A client paging by entries passes no size of its
-own. Opening a chat (`Fleet::open`) is the exception: it knows how many entries its tail lacks below a warm
-session's and asks for exactly that many, once; the doubling is for the reader scrolling back.
+size: `PAGE_ENTRIES` (24). Older than any opening are finished turns and loose items only (the running turn's earlier
+work is never an entry), and a finished turn always draws its line, so a page draws and one size serves. A client
+paging by entries passes no size of its own. Opening a chat (`Fleet::open`) is the exception: it knows how many
+entries its tail lacks below a warm session's and asks for exactly that many, once.
 Rows merge downward below the window, keep their ids, and never land above the head; a page that comes back
 `exhausted` rules out older history and clears the `open_below` mark of the run at the low edge. Scrolling back
 down fetches nothing: in history the window only grows, and the rows paged in stay.
@@ -674,12 +687,13 @@ fits under the cap (`SessionState::page_room`) and nothing once the window is fu
 fetches rows the next live row would trim. By items, when the top visible row is a collapsed run marked
 `open_below`, a client asks for a larger page, up to a cap (1000 rows, `RUN_PAGE_CAP` in the terminal and
 `largestPage` on the phone), so a run of two thousand calls costs a few round trips rather than fifty; by entries
-the doubling above does the same in the session.
+a run never reaches below the running turn's gap, whose work the reader expands instead.
 
 ### Opening a turn
 
-A finished turn a session reads by entries holds only what its fold draws. `open_turn(turn)` reads the rest from
-the turn's top: `ListItems { turn, after_order, page_size: TURN_PAGE_ITEMS }` (200) after the items held from its
+A finished turn a session reads by entries holds only what its fold draws, and a running turn the chat opened on
+mid-way only what opened and steered it and its newest items. `open_turn(turn)` reads the rest from the turn's
+top, for the running turn up to the newest item held while new ones go on arriving live: `ListItems { turn, after_order, page_size: TURN_PAGE_ITEMS }` (200) after the items held from its
 top (`Work::Folded { through }`), each page applied as `Msg::TurnItems` as it lands, until the answer says `done`
 or the window holds the turn whole (`Work::Whole`). A turn already whole, already being read, or not a finished
 turn the window holds reads nothing. A read that fails marks the turn unread with why (`Msg::TurnUnread`,
@@ -688,7 +702,17 @@ returns `PageError::OriginUnreachable`), and `Unread::Failed` for anything else,
 no longer keeps the turn, or an answer that says `done` yet leaves the turn short. Either way it stays folded and
 its line says so (the feed's `TurnLine.unreachable` or `TurnLine.failed`, never `loading`), and it is not asked
 again until `close_turn(turn)`, which also stops a read after the page in flight; a failure that answers after
-the close marks nothing. Closing a turn keeps its items while it is in the window.
+the close marks nothing. Closing a finished turn keeps its items while it is in the window; closing the running
+turn's earlier work lets it go back into the gap.
+
+The feed draws the running turn's gap as one row, `RowKind::EarlierWork { turn, open, loading, unreachable,
+failed }` (id `earlier-work:<turn>`), worded "Earlier work" with no count (the runtime counts items, not the
+steps and runs a reader sees): under what opened the turn and the steers from its earlier work (plain bubbles),
+above its newest items. A client opens and closes it as it does a turn's line (`toggle_turn_id(turn)` on a feed
+chat), and the same rules hold: the row stays where it is, reading open at once and `loading` until the work is
+whole; each page's rows go in under it, above the newest items, without moving anything on screen; closing
+collapses them; an owner out of reach or a failed read keep it closed, saying so. A running turn the window holds
+from its first item draws its items as they came, with no such row.
 
 ### Resets and reconnects
 

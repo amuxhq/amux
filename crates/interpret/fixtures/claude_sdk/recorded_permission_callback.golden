@@ -15,7 +15,7 @@ effect user b179bed0-8ba8-4918-856e-1378bec65f8f "Run exactly this shell command
 item boundary:1 boundary final at=1793424138190 text="" BOUNDARY_KIND_STARTED
 item b179bed0-8ba8-4918-856e-1378bec65f8f prompt final input=0xb179bed08ba84918856e1378bec65f8f at=1793424138190 text="Run exactly this shell command once, with your shell tool, and nothing else: touch decided.txt. Then reply with the single word done." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424138190 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793424138190
+turn 1 open at=1793424138190 opened_by=[b179bed0-8ba8-4918-856e-1378bec65f8f]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=bc9d5ce8-6438-40e3-84c7-84f4cc84c277
 item boundary:1 boundary final at=1793424138239 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default

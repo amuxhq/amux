@@ -14,7 +14,7 @@ snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=
 ## 4 fact {"channel":"transcript","json":{"message":{"content":"clean up","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.010Z","type":"user","uuid":"u1"}}
 item u1 prompt final at=1800000000010 text="clean up" turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000010 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1800000000010
+turn 1 open at=1800000000010 opened_by=[u1]
 ## 5 tick 1800000000100
 ## 6 fact {"channel":"hook","json":{"hook_event_name":"PreToolUse","tool_input":{"command":"rm -rf build"},"tool_name":"Bash","tool_use_id":"t1"}}
 snapshot WORKING queue=[] working_on=- at=1800000000100 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[] running=t1 Bash since=1800000000100
@@ -71,6 +71,7 @@ notice ask ask:4 run "cargo test" why="" more=0
 effect hook 4 released
 item u2 prompt final at=1800000600600 text="never mind" turn=1
 snapshot WORKING queue=[] working_on=- at=1800000600100 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[] running=t3 Edit since=1800000600100 running=t4 Bash since=1800000600100
+turn 1 open at=1800000000010 opened_by=[u1] steers=[u2]
 ## 24 fact {"channel":"transcript","json":{"durationMs":600690,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:10:00.700Z","type":"system","uuid":"d1"}}
 item turn:1 turn final at=1800000600700 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000010 turn=1
 snapshot IDLE queue=[] working_on=- at=1800000600100 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]

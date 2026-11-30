@@ -14,7 +14,7 @@ snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=
 ## 4 fact {"channel":"transcript","json":{"message":{"content":"file the crash","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.010Z","type":"user","uuid":"u1"}}
 item u1 prompt final at=1800000000010 text="file the crash" turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000010 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1800000000010
+turn 1 open at=1800000000010 opened_by=[u1]
 ## 5 tick 1800000000100
 ## 6 fact {"channel":"hook","json":{"cwd":"/w","hook_event_name":"PreToolUse","permission_mode":"default","session_id":"s1","tool_input":{"title":"Crash on launch"},"tool_name":"mcp__github__create_issue","tool_use_id":"t1","transcript_path":"/t/s1.jsonl"}}
 snapshot WORKING queue=[] working_on=- at=1800000000100 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[] running=t1 create_issue since=1800000000100
@@ -92,7 +92,7 @@ turn_end 1 last=a3
 ## 32 fact {"channel":"transcript","json":{"message":{"content":"try again","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:40.000Z","type":"user","uuid":"u2"}}
 item u2 prompt final at=1800000040000 text="try again" turn=2
 snapshot WORKING queue=[] working_on=- at=1800000040000 conversation=s1 model_name="Opus 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 2 open at=1800000040000
+turn 2 open at=1800000040000 opened_by=[u2]
 ## 33 fact {"channel":"hook","json":{"cwd":"/w","hook_event_name":"PreToolUse","permission_mode":"default","session_id":"s1","tool_input":{"title":"Crash on launch"},"tool_name":"mcp__github__create_issue","tool_use_id":"t5","transcript_path":"/t/s1.jsonl"}}
 snapshot WORKING queue=[] working_on=- at=1800000040000 conversation=s1 model_name="Opus 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[] running=t5 create_issue since=1800000040000
 ## 34 fact {"channel":"hook","json":{"amux_reply":105,"cwd":"/w","hook_event_name":"Elicitation","mcp_server_name":"github","message":"github needs your input","mode":"form","permission_mode":"default","requested_schema":{"properties":{"repo":{"type":"string"}},"required":["repo"],"type":"object"},"session_id":"s1","transcript_path":"/t/s1.jsonl"}}
@@ -105,6 +105,7 @@ snapshot WORKING queue=[] working_on=- at=1800000040000 conversation=s1 model_na
 ## 36 tick 1800000050000
 ## 37 fact {"channel":"transcript","json":{"message":{"content":"once more","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:50.000Z","type":"user","uuid":"u3"}}
 item u3 prompt final at=1800000050000 text="once more" turn=2
+turn 2 open at=1800000040000 opened_by=[u2] steers=[u3]
 ## 38 fact {"channel":"hook","json":{"cwd":"/w","hook_event_name":"PreToolUse","permission_mode":"default","session_id":"s1","tool_input":{"title":"Crash on launch"},"tool_name":"mcp__github__create_issue","tool_use_id":"t6","transcript_path":"/t/s1.jsonl"}}
 snapshot WORKING queue=[] working_on=- at=1800000050000 conversation=s1 model_name="Opus 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[] running=t5 create_issue since=1800000040000 running=t6 create_issue since=1800000050000
 ## 39 fact {"channel":"hook","json":{"amux_reply":106,"cwd":"/w","elicitation_id":"e6","hook_event_name":"Elicitation","mcp_server_name":"github","message":"github needs your input","mode":"url","permission_mode":"default","session_id":"s1","transcript_path":"/t/s1.jsonl","url":"https://github.example/sign-in"}}

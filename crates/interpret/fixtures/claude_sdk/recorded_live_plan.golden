@@ -15,7 +15,7 @@ effect user a36c0888-d548-4025-99fd-8fe49922087f "Plan changing README.md's only
 item boundary:1 boundary final at=1793424945535 text="" BOUNDARY_KIND_STARTED
 item a36c0888-d548-4025-99fd-8fe49922087f prompt final input=0xa36c0888d548402599fd8fe49922087f at=1793424945535 text="Plan changing README.md's only line from CURRENT to UPDATED. It is a one-step plan: do not ask me anything, and put the plan to me for approval with the ExitPlanMode tool." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424945535 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793424945535
+turn 1 open at=1793424945535 opened_by=[a36c0888-d548-4025-99fd-8fe49922087f]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=48d0c0a8-fdf9-4b46-a98b-5afeacb8c4c9
 item boundary:1 boundary final at=1793424945583 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default

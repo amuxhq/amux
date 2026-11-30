@@ -15,7 +15,7 @@ effect user b020901a-329a-4aeb-82fb-28c089afec4d "Reply with the single word one
 item boundary:1 boundary final at=1793424141276 text="" BOUNDARY_KIND_STARTED
 item b020901a-329a-4aeb-82fb-28c089afec4d prompt final input=0xb020901a329a4aeb82fb28c089afec4d at=1793424141276 text="Reply with the single word one and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424141276 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793424141276
+turn 1 open at=1793424141276 opened_by=[b020901a-329a-4aeb-82fb-28c089afec4d]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=178d0847-9c1d-4413-85f0-c9f3572bb381
 item boundary:1 boundary final at=1793424141463 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
@@ -45,7 +45,7 @@ effect reply 0x7993eb0a746c40d49d83421a60f4b63e accepted
 effect user 7993eb0a-746c-40d4-9d83-421a60f4b63e "Reply with the single word two and nothing else."
 item 7993eb0a-746c-40d4-9d83-421a60f4b63e prompt final input=0x7993eb0a746c40d49d83421a60f4b63e at=1793424142504 text="Reply with the single word two and nothing else." turn=2
 snapshot WORKING queue=[] working_on=- at=1793424142504 conversation=1c7bb24b-9cb4-4b58-95ae-cd203ccae5a2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20357/1000000 tasks=? active=[] usage=ok 5h:20%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 open at=1793424142504
+turn 2 open at=1793424142504 opened_by=[7993eb0a-746c-40d4-9d83-421a60f4b63e]
 ## 40 recorded 39: fact Stream type=system subtype=status uuid=d9bc0ce7-afe8-4088-a455-45d888330209
 item d9bc0ce7-afe8-4088-a455-45d888330209 status final at=1793424142504 text="" SDK_STATUS_UNSPECIFIED requesting turn=2
 ## 43 recorded 42: fact Stream type=stream_event uuid=d1b14a58-2899-4fa8-b562-58d03bfee04c

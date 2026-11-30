@@ -13,19 +13,19 @@
     Run the soak.                                                                                    hh:mm
 
 
+    Worked for <t> ›
+
     Starting the soak.
 
     The soak finished.
-
-    Worked <t>
 
 
     Then log the peak.                                                                               hh:mm
 
 
-    Logged the peak.
+    Worked for <t> ›
 
-    Worked <t>
+    Logged the peak.
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message soaker                                                                                       │

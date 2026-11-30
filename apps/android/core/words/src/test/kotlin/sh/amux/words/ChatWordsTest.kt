@@ -62,6 +62,8 @@ import sh.amux.values.Row
 import sh.amux.values.RowKind
 import sh.amux.values.Run
 import sh.amux.values.RunCounts
+import sh.amux.values.TurnEnding
+import sh.amux.values.TurnLine
 import sh.amux.values.Scope
 import sh.amux.values.Markdown
 import sh.amux.values.ProsePart
@@ -141,8 +143,6 @@ class ChatWordsTest {
             "Compacted · automatic",
             ChatWords.compaction(before = null, after = null, automatic = true, idle = false),
         )
-        assertEquals("Worked for 1m 42s", ChatWords.turnEnd(durationMs = 102_000L, failed = false))
-        assertEquals("Turn ended · failed", ChatWords.turnEnd(durationMs = null, failed = true))
         assertEquals("Thought for 8s", ChatWords.thinking(open = false, durationMs = 8_000L))
         assertEquals("Thinking", ChatWords.thinking(open = true, durationMs = 8_000L))
         assertEquals("Thought", ChatWords.thinking(open = false, durationMs = null))
@@ -208,54 +208,42 @@ class ChatWordsTest {
     }
 
     @Test
-    fun runPlacementHandlesOwnOpenLiveFoldedAndFailed() {
-        val counts = RunCounts(commands = 1, edits = 0, reads = 2, searches = 0, lists = 0, fetches = 0, subagents = 0, other = 0, denied = 0)
-        val hiddenCounts = RunCounts(commands = 0, edits = 0, reads = 1, searches = 0, lists = 0, fetches = 0, subagents = 0, other = 0, denied = 0)
+    fun aBackgroundTasksNotificationSaysHowItEnded() {
+        assertEquals("Background task finished", ChatWords.task(CallPhase.Succeeded))
+        assertEquals("Background task failed", ChatWords.task(CallPhase.Failed))
+        assertEquals("Background task stopped", ChatWords.task(CallPhase.Cancelled))
+    }
 
-        assertEquals(RunPlacement.Own, RunPlacement.of(row(RowKind.Stopped), open = false) { null })
-
-        val openRun = Run(
-            first = "r1",
-            last = "r3",
-            steps = 3,
-            live = false,
-            openBelow = false,
-            liveShown = false,
-            unresolvedFailure = false,
-            open = true,
-            counts = counts,
-            hidden = null,
-            recent = 0,
+    @Test
+    fun theTurnLineSaysHowEachTurnEnded() {
+        fun line(outcome: TurnEnding, durationMs: Long? = 91_000L) = TurnLine(
+            turn = 1L,
+            outcome = outcome,
+            detail = "",
+            open = false,
+            loading = false,
+            unreachable = false,
+            failed = false,
+            durationMs = durationMs,
+        )
+        assertEquals("Worked for 1m 31s", ChatWords.turnLine(line(TurnEnding.Completed)))
+        assertEquals("Stopped after 1m 31s", ChatWords.turnLine(line(TurnEnding.Stopped)))
+        assertEquals("Failed after 40s", ChatWords.turnLine(line(TurnEnding.Failed, 40_000L)))
+        assertEquals("Ended after 3m", ChatWords.turnLine(line(TurnEnding.Exited, 180_000L)))
+        assertEquals("Ended after 3m", ChatWords.turnLine(line(TurnEnding.Ended, 180_000L)))
+        assertEquals("Worked", ChatWords.turnLine(line(TurnEnding.Completed, null)))
+        assertNull(ChatWords.turnLineState(line(TurnEnding.Completed), host = "desk"))
+        assertEquals(
+            "Loading…",
+            ChatWords.turnLineState(line(TurnEnding.Completed).copy(open = true, loading = true), host = "desk"),
         )
         assertEquals(
-            RunPlacement.Step(RunPlacement.Header("Read 2 files, ran 1 command", open = true)),
-            RunPlacement.of(row(RowKind.Stopped, id = "r1", run = openRun), open = true) { counts },
+            "Can’t reach desk",
+            ChatWords.turnLineState(line(TurnEnding.Completed).copy(unreachable = true), host = "desk"),
         )
         assertEquals(
-            RunPlacement.Own,
-            RunPlacement.of(row(RowKind.Stopped, id = "r2", run = openRun), open = true) { counts },
-        )
-
-        val liveRun = openRun.copy(live = true, open = false, hidden = hiddenCounts)
-        assertEquals(
-            RunPlacement.Step(RunPlacement.Header("Read 1 file", open = false)),
-            RunPlacement.of(row(RowKind.Stopped, id = "r2", run = liveRun), open = false) { counts },
-        )
-        assertEquals(
-            RunPlacement.Own,
-            RunPlacement.of(row(RowKind.Stopped, id = "r3", run = liveRun.copy(hidden = null)), open = false) { counts },
-        )
-
-        val foldedRun = openRun.copy(live = false, open = false, recent = 0)
-        assertEquals(
-            RunPlacement.Folded("Read 2 files, ran 1 command"),
-            RunPlacement.of(row(RowKind.Stopped, id = "r3", run = foldedRun), open = false) { counts },
-        )
-
-        val failedRun = openRun.copy(live = false, open = false, recent = 1)
-        assertEquals(
-            RunPlacement.Failed,
-            RunPlacement.of(row(RowKind.Stopped, id = "r2", run = failedRun), open = false) { counts },
+            "Couldn’t load this turn",
+            ChatWords.turnLineState(line(TurnEnding.Completed).copy(failed = true), host = "desk"),
         )
     }
 

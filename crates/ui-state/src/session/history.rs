@@ -81,6 +81,7 @@ impl SessionState {
                 .filter_map(|turn| {
                     Some(HeldTurn {
                         unread: from_unread(turn.unread()),
+                        kept: turn.kept,
                         record: turn.record?,
                     })
                 })
@@ -278,6 +279,7 @@ fn transcript(transcript: &Transcript) -> ClientTranscript {
             .map(|turn| ClientTurn {
                 record: Some(turn.record.clone()),
                 unread: unread(turn.unread) as i32,
+                kept: turn.kept,
             })
             .collect(),
     }

@@ -12,7 +12,7 @@ effect reply p1 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7031\",\"input\":[{\"text\":\"Deploy it.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
 item prompt:7031 prompt final input=p1 at=1800000000000 text="Deploy it." turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 1 open at=1800000000000
+turn 1 open at=1800000000000 opened_by=[prompt:7031]
 ## 3 fact {"channel":"rpc","json":{"id":"amux-1","result":{"turn":{"id":"turn-1"}}}}
 ## 4 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-1","status":"inProgress"}}}}
 ## 5 fact {"channel":"rpc","json":{"id":9,"method":"item/tool/requestUserInput","params":{"itemId":"call-1","questions":[{"header":"Env","id":"env","isOther":false,"isSecret":false,"options":[{"description":"Safe first.","label":"staging (Recommended)"},{"description":"Live.","label":"production"}],"question":"Which environment?"},{"header":"Window","id":"window","isOther":false,"isSecret":false,"options":[{"description":"","label":"now"},{"description":"","label":"tonight"}],"question":"When should it go out?"},{"header":"Tag","id":"tag","isOther":true,"isSecret":false,"options":null,"question":"Which tag?"}],"threadId":"t1","turnId":"turn-1"}}}
@@ -41,5 +41,5 @@ item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_COMPLETED starte
 item prompt:6132 prompt final input=a2 at=1800000000000 text="Hold the deploy until Monday." turn=2
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[] answer=[ask:10]
-turn 2 open at=1800000000000
+turn 2 open at=1800000000000 opened_by=[prompt:6132]
 turn_end 1 last=ask:10

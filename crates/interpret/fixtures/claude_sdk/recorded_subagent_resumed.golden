@@ -15,7 +15,7 @@ effect user 47b2cdc4-eb9b-46f8-81f6-20d4f1cfe956 "Use the Agent tool once, with 
 item boundary:1 boundary final at=1794832341589 text="" BOUNDARY_KIND_STARTED
 item 47b2cdc4-eb9b-46f8-81f6-20d4f1cfe956 prompt final input=0x47b2cdc4eb9b46f881f620d4f1cfe956 at=1794832341589 text="Use the Agent tool once, with run_in_background set to true, to start one general-purpose subagent whose task is exactly: run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground and report what it printed. Then reply with the single word STARTED." turn=1
 snapshot WORKING queue=[] working_on=- at=1794832341589 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1794832341589
+turn 1 open at=1794832341589 opened_by=[47b2cdc4-eb9b-46f8-81f6-20d4f1cfe956]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=de50ef51-af4b-4d6e-aab8-59094740d7a7
 item boundary:1 boundary final at=1794832341612 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
@@ -37,6 +37,7 @@ agent sub-b7ece70b item prompt:toolu_01FFZk6JxqFayjKY3WESx4HR prompt final at=17
 agent sub-b7ece70b snapshot capabilities stops_job model=- effort=- permission=- mode=-
 agent sub-b7ece70b snapshot WORKING queue=[] working_on=- at=1794832344485 conversation=? model_name=? sign_in=? background=[-:"Run delayed echo command"@1794832344485] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-b7ece70b turn 1 open at=1794832344485
+agent sub-b7ece70b turn 1 open at=1794832344485 opened_by=[prompt:toolu_01FFZk6JxqFayjKY3WESx4HR]
 ## 55 recorded 54: fact Stream type=user uuid=f0197f11-1e3b-4833-9e88-aa9440af1732
 item toolu_01FFZk6JxqFayjKY3WESx4HR tool final at=1794832343904 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-b7ece70b ended=1794832344489 input=subagent:"Run delayed echo command" turn=1
 ## 60 recorded 59: fact Stream type=rate_limit_event uuid=7480b5ba-f654-48fc-8449-3d278cf85615
@@ -66,7 +67,7 @@ agent sub-b7ece70b item toolu_01Tdy1MaTiYsNJHgDLtSoPSp tool final at=17948323466
 ## 85 recorded 84: fact Stream type=system subtype=task_notification uuid=eb9bea59-6b52-4ac3-86c3-be615b61814c
 item notification:eb9bea59-6b52-4ac3-86c3-be615b61814c task final at=1794832346641 text="Background agent \"Run delayed echo command\" didn't finish before the previous session ended" af2e79073c2b02ec2 TASK_STATE_STOPPED "Run delayed echo command" tools=0 last=- tokens=0 turn=2
 snapshot WORKING queue=[] working_on=- at=1794832346641 conversation=0dd2c472-dd57-411e-94f3-fcb6a410741c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21227/1000000 tasks=? active=[] usage=ok 7d:27%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 open at=1794832346641
+turn 2 open at=1794832346641 opened_by=[notification:eb9bea59-6b52-4ac3-86c3-be615b61814c]
 agent sub-b7ece70b item toolu_01Tdy1MaTiYsNJHgDLtSoPSp tool final at=1794832346638 text="" Bash TOOL_STATE_CANCELLED ended=1794832346641 input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE" turn=1
 agent sub-b7ece70b snapshot WORKING queue=[] working_on=- at=1794832346641 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-b7ece70b turn 1 ended stopped at=1794832346641 started=1794832344485 opened_by=[prompt:toolu_01FFZk6JxqFayjKY3WESx4HR] steers=[] answer=[]
@@ -83,7 +84,7 @@ effect reply 0x3187c8aa6de6411581db066a6195f393 accepted
 effect user 3187c8aa-6de6-4115-81db-066a6195f393 "Is the subagent you started still running? Answer from what you know. Then use the SendMessage tool to send it, by its agent id, this message: reply with the single word BACK. When it has answered, or if it cannot be reached, reply with the single word DONE."
 item 3187c8aa-6de6-4115-81db-066a6195f393 prompt final input=0x3187c8aa6de6411581db066a6195f393 at=1794832346641 text="Is the subagent you started still running? Answer from what you know. Then use the SendMessage tool to send it, by its agent id, this message: reply with the single word BACK. When it has answered, or if it cannot be reached, reply with the single word DONE." turn=3
 snapshot WORKING queue=[] working_on=- at=1794832346641 conversation=0dd2c472-dd57-411e-94f3-fcb6a410741c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21227/1000000 tasks=? active=[] usage=ok 7d:27%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 3 open at=1794832346641
+turn 3 open at=1794832346641 opened_by=[3187c8aa-6de6-4115-81db-066a6195f393]
 ## 94 recorded 93: fact Stream type=system subtype=status uuid=1766db2c-bfb5-4d6e-9c61-24de64c9bd14
 item 1766db2c-bfb5-4d6e-9c61-24de64c9bd14 status final at=1794832346641 text="" SDK_STATUS_UNSPECIFIED requesting turn=3
 ## 96 recorded 95: fact Stream type=stream_event uuid=ee68351e-e5e2-41c3-adb2-8f4a1fec0668
@@ -149,6 +150,7 @@ agent sub-b7ece70b item prompt:toolu_01KJ1SozFVSeMr46dJHvHAa1 prompt final at=17
 agent sub-b7ece70b snapshot settings none
 agent sub-b7ece70b snapshot WORKING queue=[] working_on=- at=1794832346641 conversation=? model_name=? sign_in=? background=[-:"Run delayed echo command"@1794832346641] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-b7ece70b turn 2 open at=1794832346641
+agent sub-b7ece70b turn 2 open at=1794832346641 opened_by=[prompt:toolu_01KJ1SozFVSeMr46dJHvHAa1]
 ## 149 recorded 148: fact Stream type=user uuid=83640eb9-6266-4867-a631-7e577dbd3eda
 item toolu_01KJ1SozFVSeMr46dJHvHAa1 tool final at=1794832346641 text="" SendMessage TOOL_STATE_SUCCEEDED background opens=sub-b7ece70b ended=1794832346641 input="{\"content\":\"BACK\",\"message\":\"BACK\",\"recipient\":\"af2e79073c2b…" turn=3
 ## 152 recorded 151: fact Stream type=system subtype=status uuid=e307a1f1-fba0-4ff1-9ea7-5e66d4f483c2

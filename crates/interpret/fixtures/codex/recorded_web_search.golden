@@ -28,7 +28,7 @@ effect reply 0x1a103d21cc9f4df28765b36283769981 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"1a103d21cc9f4df28765b36283769981\",\"input\":[{\"text\":\"Use your web search tool to look up the capital city of Australia, then reply with the city name only.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191d1-a75b-70e2-98a1-6ad8984f4a56\"}}"
 item prompt:1a103d21cc9f4df28765b36283769981 prompt final input=0x1a103d21cc9f4df28765b36283769981 at=1793447798677 text="Use your web search tool to look up the capital city of Australia, then reply with the city name only." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447798677 conversation=01a191d1-a75b-70e2-98a1-6ad8984f4a56 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
-turn 1 open at=1793447798677
+turn 1 open at=1793447798677 opened_by=[prompt:1a103d21cc9f4df28765b36283769981]
 ## 30 recorded 29: fact Rpc method=account/updated
 snapshot WORKING queue=[] working_on=- at=1793447798854 conversation=01a191d1-a75b-70e2-98a1-6ad8984f4a56 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 32 recorded 31: fact Rpc method=mcpServer/startupStatus/updated

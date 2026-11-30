@@ -233,6 +233,26 @@ pub enum RowKind {
     /// the turn and its answer: "Worked for 1m 31s ›". Its id is
     /// `turn-line:<turn>`. Only the feed draws it.
     TurnLine(TurnLine),
+    /// The running turn's work older than its newest items, which a chat
+    /// that opened on the turn does not hold: one row between what opened
+    /// and steered the turn and its newest items, worded "Earlier work"
+    /// with no count. Opening it reads that work from the turn's top, its
+    /// rows arriving under this one as the pages land, and it stays where
+    /// it is. Its id is `earlier-work:<turn>`. Only the feed draws it.
+    EarlierWork {
+        turn: u64,
+        /// The reader opened it: the turn's earlier work draws under it.
+        open: bool,
+        /// Opened, and not all of the work is held yet.
+        loading: bool,
+        /// The work could not be read, the agent's owner being out of
+        /// reach: it stays closed, and the row says so.
+        unreachable: bool,
+        /// The work could not be read for another reason: it stays
+        /// closed, and the row says it couldn't be loaded. Opened again,
+        /// it is read again.
+        failed: bool,
+    },
     TurnEnd {
         duration_ms: Option<i64>,
         failed: bool,

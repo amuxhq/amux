@@ -15,7 +15,7 @@ effect user bc33b008-46dd-4552-87f7-69962790a749 "Reply with the single word pon
 item boundary:1 boundary final at=1793423347783 text="" BOUNDARY_KIND_STARTED
 item bc33b008-46dd-4552-87f7-69962790a749 prompt final input=0xbc33b00846dd455287f769962790a749 at=1793423347783 text="Reply with the single word pong and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423347783 conversation=? model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793423347783
+turn 1 open at=1793423347783 opened_by=[bc33b008-46dd-4552-87f7-69962790a749]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=c1ddf116-945b-498c-b54d-807f12c83ac3
 item boundary:1 boundary final at=1793423347818 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-sonnet-5-5 effort=low permission=default mode=default
@@ -46,7 +46,7 @@ effect reply 0x7e2eddb9f81f4336a64956df771bb86a accepted
 effect user 7e2eddb9-f81f-4336-a649-56df771bb86a "Reply with the single word pong and nothing else."
 item 7e2eddb9-f81f-4336-a649-56df771bb86a prompt final input=0x7e2eddb9f81f4336a64956df771bb86a at=1793423349441 text="Reply with the single word pong and nothing else." turn=2
 snapshot WORKING queue=[] working_on=- at=1793423349441 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19533/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 open at=1793423349441
+turn 2 open at=1793423349441 opened_by=[7e2eddb9-f81f-4336-a649-56df771bb86a]
 ## 38 recorded 37: fact Stream type=control_response
 snapshot settings model=claude-sonnet-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423349457 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19533/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]

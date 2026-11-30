@@ -16,7 +16,7 @@ snapshot IDLE queue=[] working_on=- at=1793452887126 conversation=31016e9f-552e-
 ## 12 recorded 10: fact Transcript type=user uuid=485cd404-2f04-4307-a76c-a148bacdb5bb
 item 485cd404-2f04-4307-a76c-a148bacdb5bb prompt final at=1793452887453 text="Reply with the single word pong and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793452887453 conversation=31016e9f-552e-4825-98ea-40f92ed8bedd model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793452887453
+turn 1 open at=1793452887453 opened_by=[485cd404-2f04-4307-a76c-a148bacdb5bb]
 ## 40 recorded 38: fact Hook hook_event_name=Stop
 snapshot WORKING queue=[] working_on=- at=1793452888068 conversation=31016e9f-552e-4825-98ea-40f92ed8bedd model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 42 recorded 40: fact Hook hook_event_name=MessageDisplay

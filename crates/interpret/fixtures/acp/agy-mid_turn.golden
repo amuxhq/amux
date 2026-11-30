@@ -30,7 +30,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Write a 500-word story about a lighthouse keeper. Do not use any tools.\",\"type\":\"text\"}],\"sessionId\":\"f20dec95-3ea9-4156-9692-7781d7cbfd5e\"}}"
 item prompt:70312d33 prompt final input=p1-3 at=942 text="Write a 500-word story about a lighthouse keeper. Do not use any tools." turn=1
 snapshot WORKING queue=[] working_on=- at=942 conversation=f20dec95-3ea9-4156-9692-7781d7cbfd5e model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=942
+turn 1 open at=942 opened_by=[prompt:70312d33]
 ## 16 recorded 15: fact Rpc method=session/update
 effect catalogue 24764d94 models=[gemini-4-neon{low/medium/high},gemini-4-argon{low/medium/high},gemini-4-hydrogen{low/medium/high},gemini-pro-orchestrator-neon{low/medium/high},gemini-pro-orchestrator-g1-pro{low/medium/high},gemini-3.8-flash{low/medium/high},claude-opus-5-5{low/medium/high},claude-sonnet-5-5{low/medium/high},gpt-oss-120b-medium{low/medium/high}] commands=13 permissions=[default,accept-edits,auto] modes=[default,plan]
 snapshot catalogue 24764d94
@@ -52,6 +52,7 @@ snapshot WORKING queue=[p1-4(steered)] working_on=- at=2876 conversation=f20dec9
 item message:1 message final at=2876 text="The spiral staircase was seventy-four steps of cold cast iron, and Arthur climbed them three" turn=1
 item prompt:70312d34 steer final input=p1-4 at=2878 text="Stop the story now and reply with exactly the word: steered" turn=1
 snapshot WORKING queue=[] working_on=- at=2878 conversation=f20dec95-3ea9-4156-9692-7781d7cbfd5e model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
+turn 1 open at=942 opened_by=[prompt:70312d33] steers=[prompt:70312d34]
 ## 31 recorded 30: fact Rpc method=session/update
 item message:2 message open at=3224 text=" times every night. His boots made no sound against the metal; after thirty years on the ragged spit called Crow’s Tooth" turn=1
 ## 33 recorded 32: fact Rpc method=session/update

@@ -15,17 +15,17 @@
 
 
 
+
+
+
+
+
     Check the relay's error rate.                                                                    hh:mm
 
 
-  ▸ Used 1 tool
-
-  │ Opened grafana's link
-  │ Grafana needs you to sign in before I can read its dashboards.
+    Worked for <t> ›
 
     I'll read the dashboards another way.
-
-    Worked <t>
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message linker                                                                                       │

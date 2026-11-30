@@ -32,7 +32,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Write a 500-word story about a lighthouse keeper. Do not use any tools.\",\"type\":\"text\"}],\"sessionId\":\"01a1fa62-4f96-7cb1-934f-e89eb12d95ad\"}}"
 item prompt:70312d33 prompt final input=p1-3 at=340 text="Write a 500-word story about a lighthouse keeper. Do not use any tools." turn=1
 snapshot WORKING queue=[] working_on=- at=340 conversation=01a1fa62-4f96-7cb1-934f-e89eb12d95ad model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=340
+turn 1 open at=340 opened_by=[prompt:70312d33]
 ## 60 recorded 59: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=391 conversation=01a1fa62-4f96-7cb1-934f-e89eb12d95ad model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH]
 ## 62 recorded 61: fact Rpc method=_x.ai/mcp/server_status
@@ -76,7 +76,7 @@ effect reply p1-5 accepted
 effect write "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: after\",\"type\":\"text\"}],\"sessionId\":\"01a1fa62-4f96-7cb1-934f-e89eb12d95ad\"}}"
 item prompt:70312d35 prompt final input=p1-5 at=4355 text="Reply with exactly the word: after" turn=2
 snapshot WORKING queue=[] working_on=- at=4355 conversation=01a1fa62-4f96-7cb1-934f-e89eb12d95ad model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1430/256000 plan=? usage=in:?/out:?/thought:?/total:1325 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
-turn 2 open at=4355
+turn 2 open at=4355 opened_by=[prompt:70312d35]
 ## 105 recorded 104: fact Rpc method=session/update
 item thought:3 thought open at=5718 text="The reply will be exactly" turn=2
 snapshot WORKING queue=[] working_on=- at=5718 conversation=01a1fa62-4f96-7cb1-934f-e89eb12d95ad model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1578/256000 plan=? usage=in:?/out:?/thought:?/total:1325 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]

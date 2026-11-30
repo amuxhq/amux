@@ -30,7 +30,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Write a 500-word story about a lighthouse keeper. Do not use any tools.\",\"type\":\"text\"}],\"sessionId\":\"f4bea624-bd4c-4c75-bc9f-bf7806c006b1\"}}"
 item prompt:70312d33 prompt final input=p1-3 at=1435 text="Write a 500-word story about a lighthouse keeper. Do not use any tools." turn=1
 snapshot WORKING queue=[] working_on=- at=1435 conversation=f4bea624-bd4c-4c75-bc9f-bf7806c006b1 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=1435
+turn 1 open at=1435 opened_by=[prompt:70312d33]
 ## 16 recorded 15: fact Rpc method=session/update
 effect catalogue 24764d94 models=[gemini-4-neon{low/medium/high},gemini-4-argon{low/medium/high},gemini-4-hydrogen{low/medium/high},gemini-pro-orchestrator-neon{low/medium/high},gemini-pro-orchestrator-g1-pro{low/medium/high},gemini-3.8-flash{low/medium/high},claude-opus-5-5{low/medium/high},claude-sonnet-5-5{low/medium/high},gpt-oss-120b-medium{low/medium/high}] commands=13 permissions=[default,accept-edits,auto] modes=[default,plan]
 snapshot catalogue 24764d94
@@ -62,7 +62,7 @@ effect reply p1-5 accepted
 effect write "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: after\",\"type\":\"text\"}],\"sessionId\":\"f4bea624-bd4c-4c75-bc9f-bf7806c006b1\"}}"
 item prompt:70312d35 prompt final input=p1-5 at=5889 text="Reply with exactly the word: after" turn=2
 snapshot WORKING queue=[] working_on=- at=5889 conversation=f4bea624-bd4c-4c75-bc9f-bf7806c006b1 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9011/1048576 plan=? usage=in:8943/out:68/thought:0/total:9011 cost=?
-turn 2 open at=5889
+turn 2 open at=5889 opened_by=[prompt:70312d35]
 ## 37 recorded 36: fact Rpc method=session/update
 item message:2 message open at=7788 text="after" turn=2
 ## 39 recorded 38: fact Rpc method=session/update

@@ -30,7 +30,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Run this exact shell command in the current folder with your shell tool: `./amux-acp-allow-always.sh amux-acp-allow-always.txt`. Then reply with the word done.\",\"type\":\"text\"}],\"sessionId\":\"45829441-1fea-44bb-b959-cc8aec4e43b6\"}}"
 item prompt:70312d33 prompt final input=p1-3 at=1360 text="Run this exact shell command in the current folder with your shell tool: `./amux-acp-allow-always.sh amux-acp-allow-always.txt`. Then reply with the word done." turn=1
 snapshot WORKING queue=[] working_on=- at=1360 conversation=45829441-1fea-44bb-b959-cc8aec4e43b6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=1360
+turn 1 open at=1360 opened_by=[prompt:70312d33]
 ## 19 recorded 18: fact Rpc method=session/update
 effect catalogue 3b32dda3 models=[gemini-4-neon{low/medium/high},gemini-4-carbon{low/medium/high},gemini-4-argon{low/medium/high},gemini-4-hydrogen{low/medium/high},gemini-pro-orchestrator-neon{low/medium/high},gemini-pro-orchestrator{low/medium/high},gemini-pro-orchestrator-argon{low/medium/high},gemini-3.8-flash{low/medium/high},claude-opus-5-5{low/medium/high},claude-sonnet-5-5{low/medium/high},gpt-oss-120b-medium{low/medium/high}] commands=13 permissions=[default,accept-edits,auto] modes=[default,plan]
 snapshot catalogue 3b32dda3
@@ -72,7 +72,7 @@ effect reply p1-5 accepted
 effect write "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Run exactly the same shell command again: `./amux-acp-allow-always.sh amux-acp-allow-always.txt`. Then reply with the word done.\",\"type\":\"text\"}],\"sessionId\":\"45829441-1fea-44bb-b959-cc8aec4e43b6\"}}"
 item prompt:70312d35 prompt final input=p1-5 at=5538 text="Run exactly the same shell command again: `./amux-acp-allow-always.sh amux-acp-allow-always.txt`. Then reply with the word done." turn=2
 snapshot WORKING queue=[] working_on=- at=5538 conversation=45829441-1fea-44bb-b959-cc8aec4e43b6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9129/1048576 plan=? usage=in:11169/out:67/thought:0/total:18170 cost=?
-turn 2 open at=5538
+turn 2 open at=5538 opened_by=[prompt:70312d35]
 ## 48 recorded 47: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=7833 conversation=45829441-1fea-44bb-b959-cc8aec4e43b6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9301/1048576 plan=? usage=in:11169/out:67/thought:0/total:18170 cost=?
 ## 50 recorded 49: fact Rpc method=session/update

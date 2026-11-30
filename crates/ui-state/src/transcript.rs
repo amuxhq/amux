@@ -30,15 +30,23 @@ impl Held {
 }
 
 /// A contiguous window of a chat's outline by order: every entry the client
-/// holds with order in `[oldest_held, head]`. An entry is an item, or a
+/// holds with order in `[oldest_held, head]`. An entry is an item, a
 /// finished turn the window holds the record of, which stands for every
 /// order from its first item's to its last's whether or not the window
-/// holds those items: a folded turn holds only what it draws (its opener,
-/// its steers, its answer), a turn the reader opened or watched happen
-/// holds all of them. Items file under their turn by `Item.turn`; the
-/// running turn's items are entries of their own, and its record sits
-/// apart until it ends. With no records, as on a stream paged by item, the
-/// window is the items alone.
+/// holds those items (a folded turn holds only what it draws: its opener,
+/// its steers, its answer; a turn the reader opened or watched happen holds
+/// all of them), or the running turn, from its first order to the head.
+/// Items file under their turn by `Item.turn`. With no records, as on a
+/// stream paged by item, the window is the items alone.
+///
+/// The running turn is held as one unit, as a chat opens on it: what opened
+/// and steered it, its earlier work or a gap where that is not held, and
+/// its newest items. Between its first order and the head the orders not
+/// held form at most one stretch, its gap, and the only items held inside
+/// that stretch are its steers; above it every order is held. The gap is
+/// read only when the reader asks for the earlier work, from the turn's
+/// top (see [`Transcript::work`]), and a window following a long turn
+/// trims its oldest work into the gap rather than the turn's prompt.
 ///
 /// A row above the head appends; inside the window it upserts by key if
 /// newer, else is ignored, which absorbs the overlap between a store read
@@ -100,6 +108,10 @@ pub struct HeldTurn {
     /// Reading its work failed, and why; cleared when its work is whole or
     /// the reader closes it.
     pub unread: Option<Unread>,
+    /// The running turn's earlier work was read because the reader asked
+    /// for it: the window keeps all of the turn, as it keeps an opened
+    /// finished turn, until the reader closes it.
+    pub kept: bool,
 }
 
 /// Why reading a finished turn's work failed. Either way the turn stays
@@ -166,6 +178,13 @@ pub enum Entry<'a> {
     Item(&'a Held),
     /// A finished turn, at its first item's order.
     Turn(&'a HeldTurn),
+    /// The running turn, from its first order to the head: the newest
+    /// entry.
+    Running {
+        turn: &'a HeldTurn,
+        first: u64,
+        head: u64,
+    },
 }
 
 impl Entry<'_> {
@@ -174,6 +193,7 @@ impl Entry<'_> {
         match self {
             Entry::Item(held) => held.item.order..=held.item.order,
             Entry::Turn(turn) => turn.record.first_order..=turn.record.last_order,
+            Entry::Running { first, head, .. } => *first..=*head,
         }
     }
 }
@@ -264,16 +284,27 @@ impl Transcript {
         self.items.len()
     }
 
-    /// How many entries its outline has: what the window's cap counts.
+    /// How many entries its outline has: what the window's cap counts. The
+    /// running turn counts each item of it held, so a long one following
+    /// the newest row is trimmed like any flood, unless the reader asked
+    /// for its earlier work.
     pub fn entries_len(&self) -> usize {
-        self.entries().count()
+        self.entries()
+            .map(|entry| match entry {
+                Entry::Running { turn, first, head } if !turn.kept => {
+                    self.items.range(first..=head).count()
+                }
+                _ => 1,
+            })
+            .sum()
     }
 
     /// The oldest order the outline covers: the page-older cursor.
     pub fn oldest_held(&self) -> Option<u64> {
         let item = self.items.keys().next().copied();
         let turn = self.placed.keys().next().copied();
-        item.into_iter().chain(turn).min()
+        let running = self.running().map(|(_, span)| *span.start());
+        item.into_iter().chain(turn).chain(running).min()
     }
 
     /// The newest order the outline covers.
@@ -288,10 +319,22 @@ impl Transcript {
     }
 
     /// The outline, oldest first: each finished turn whose record is held
-    /// once, at its first order, and every other held item as itself.
+    /// once, at its first order, every other held item below the running
+    /// turn as itself, and the running turn last.
     pub fn entries(&self) -> impl Iterator<Item = Entry<'_>> {
-        let mut items = self.items.values().peekable();
-        let mut turns = self.placed.values().map(|id| &self.turns[id]).peekable();
+        let running = self.running();
+        let until = running.as_ref().map_or(u64::MAX, |(_, span)| *span.start());
+        let mut running = running.map(|(turn, span)| Entry::Running {
+            turn,
+            first: *span.start(),
+            head: *span.end(),
+        });
+        let mut items = self.items.range(..until).map(|(_, held)| held).peekable();
+        let mut turns = self
+            .placed
+            .range(..until)
+            .map(|(_, id)| &self.turns[id])
+            .peekable();
         std::iter::from_fn(move || match (items.peek(), turns.peek()) {
             (held, Some(turn))
                 if held.is_none_or(|held| turn.record.first_order <= held.item.order) =>
@@ -306,7 +349,7 @@ impl Transcript {
                 Some(Entry::Turn(turn))
             }
             (Some(_), _) => items.next().map(Entry::Item),
-            (None, _) => None,
+            (None, _) => running.take(),
         })
     }
 
@@ -328,6 +371,55 @@ impl Transcript {
             .filter(|turn| !turn.finished())
     }
 
+    /// The running turn and the orders it takes in the window, from its
+    /// first to the head; None while it has no item at or below the head.
+    /// Its first order is its record's, or for a record written before the
+    /// turn had items, the first of its items held: the window keeps that
+    /// item (see [`Transcript::trim`]).
+    pub fn running(&self) -> Option<(&HeldTurn, RangeInclusive<u64>)> {
+        let turn = self.running_turn()?;
+        let first = match turn.record.first_order {
+            0 => {
+                self.items
+                    .values()
+                    .find(|held| held.item.turn == turn.id())?
+                    .item
+                    .order
+            }
+            first => first,
+        };
+        let head = self.items.keys().next_back().copied()?;
+        (first <= head).then_some((turn, first..=head))
+    }
+
+    /// The running turn's gap: the orders from the first of its earlier
+    /// work the window lacks to the last, inside which it holds only its
+    /// steers. None when it holds all of the turn.
+    pub fn running_gap(&self) -> Option<RangeInclusive<u64>> {
+        let (_, span) = self.running()?;
+        let mut expected = *span.start();
+        let mut gap: Option<RangeInclusive<u64>> = None;
+        for &order in self.items.range(span).map(|(order, _)| order) {
+            if order > expected {
+                let from = gap.as_ref().map_or(expected, |gap| *gap.start());
+                gap = Some(from..=order - 1);
+            }
+            expected = order + 1;
+        }
+        gap
+    }
+
+    /// The keys of what draws of a turn above its work: its openers and
+    /// steers.
+    fn inputs(turn: &HeldTurn) -> BTreeSet<Key> {
+        turn.record
+            .opened_by
+            .iter()
+            .chain(&turn.record.steers)
+            .cloned()
+            .collect()
+    }
+
     /// The finished turn whose orders hold `order`, when its record is held.
     pub fn finished_at(&self, order: u64) -> Option<&HeldTurn> {
         let (_, id) = self.placed.range(..=order).next_back()?;
@@ -335,19 +427,37 @@ impl Transcript {
         (turn.record.last_order >= order).then_some(turn)
     }
 
-    /// How much of a finished turn's work is held; None for a turn the
-    /// window holds no finished record of.
+    /// How much of a finished turn's work is held, or of the running
+    /// turn's up to the head; None for a turn the window holds no record
+    /// of, or a running one with nothing held yet.
     pub fn work(&self, id: u64) -> Option<Work> {
-        let turn = self.turns.get(&id).filter(|turn| turn.finished())?;
-        let span = turn.span()?;
+        let span = self.work_span(id)?;
         let mut through = 0;
-        for order in span.clone() {
-            if !self.items.contains_key(&order) {
+        let mut expected = *span.start();
+        for &order in self.items.range(span.clone()).map(|(order, _)| order) {
+            if order != expected {
                 return Some(Work::Folded { through });
             }
             through = order;
+            expected = order + 1;
         }
-        Some(Work::Whole)
+        Some(if expected > *span.end() {
+            Work::Whole
+        } else {
+            Work::Folded { through }
+        })
+    }
+
+    /// The orders a turn's work takes that the window reads it into: a
+    /// finished turn's, or the running turn's up to the head.
+    fn work_span(&self, id: u64) -> Option<RangeInclusive<u64>> {
+        match self.turns.get(&id)? {
+            turn if turn.finished() => turn.span(),
+            _ => self
+                .running()
+                .filter(|(turn, _)| turn.id() == id)
+                .map(|(_, span)| span),
+        }
     }
 
     /// Whether the turn the item at `order` belongs to has ended: its
@@ -560,9 +670,12 @@ impl Transcript {
         {
             self.placed.remove(span.start());
         }
+        let kept =
+            record.ended_at_ms.is_none() && self.turns.get(&id).is_some_and(|held| held.kept);
         let turn = HeldTurn {
             record,
             unread: None,
+            kept,
         };
         let finished = turn.finished();
         match turn.span() {
@@ -595,20 +708,36 @@ impl Transcript {
     }
 
     /// Lets go of what the window holds of a turn's work, keeping what it
-    /// draws folded (`shown`): items held of it that may no longer be what
-    /// its owner holds, so a read of it starts after its opener again.
+    /// draws folded (`shown`) and, of the running turn, its first item:
+    /// items held of it that may no longer be what its owner holds, so a
+    /// read of it starts after its opener again.
     pub(crate) fn forget_work(&mut self, id: u64, shown: &[&Key], changed: &mut Changed) {
+        let first = self
+            .running()
+            .filter(|(turn, _)| turn.id() == id)
+            .map(|(_, span)| *span.start());
         let work: Vec<u64> = self
             .items
             .values()
             .filter(|held| held.item.turn == id && !shown.contains(&&held.item.key))
             .map(|held| held.item.order)
+            .filter(|order| Some(*order) != first)
             .collect();
-        if work.is_empty() {
+        if let Some(turn) = self.turns.get_mut(&id) {
+            turn.kept = false;
+        }
+        self.let_go(work, changed);
+        changed.turn(id);
+    }
+
+    /// Lets go of the held items at `orders`, keeping the indexes and the
+    /// runs around them current.
+    fn let_go(&mut self, orders: Vec<u64>, changed: &mut Changed) {
+        if orders.is_empty() {
             return;
         }
         let first_before = self.runs.first(self);
-        for order in work {
+        for order in orders {
             self.remove(order, changed);
         }
         // The window's oldest run may read open below now, or no longer.
@@ -617,20 +746,24 @@ impl Transcript {
         {
             self.runs.members(&run, self, changed);
         }
-        changed.turn(id);
     }
 
-    /// A page of one finished turn's items, read from its top: each lands
-    /// inside the turn's orders, where it upserts by key if newer.
+    /// A page of one turn's items, read from its top because the reader
+    /// opened it, or asked for the running turn's earlier work: each lands
+    /// inside the turn's orders (the running turn's up to the head), where
+    /// it upserts by key if newer. The running turn is kept whole from now
+    /// until the reader closes it.
     pub(crate) fn turn_items(&mut self, id: u64, items: Vec<Item>, changed: &mut Changed) {
-        let Some(span) = self
-            .turns
-            .get(&id)
-            .filter(|turn| turn.finished())
-            .and_then(HeldTurn::span)
-        else {
+        let Some(span) = self.work_span(id) else {
             return;
         };
+        if let Some(turn) = self.turns.get_mut(&id)
+            && !turn.finished()
+            && !turn.kept
+        {
+            self.revision = Revision::next();
+            turn.kept = true;
+        }
         for item in items {
             if !span.contains(&item.order) {
                 continue;
@@ -653,6 +786,37 @@ impl Transcript {
         {
             turn.unread = None;
         }
+    }
+
+    /// The reader closed a turn: one whose read failed is read again when
+    /// it opens next, and the running turn's earlier work goes back into
+    /// its gap, the window keeping what opened and steered it and its
+    /// newest [`wire::RUNNING_TURN_TAIL`] items, as a chat opens on it.
+    pub(crate) fn close(&mut self, id: u64, changed: &mut Changed) {
+        self.unread(id, None, changed);
+        let Some((turn, span)) = self.running().filter(|(turn, _)| turn.id() == id) else {
+            return;
+        };
+        let inputs = Self::inputs(turn);
+        let first = *span.start();
+        let newest = self
+            .items
+            .range(span.clone())
+            .rev()
+            .nth(wire::RUNNING_TURN_TAIL as usize - 1)
+            .map_or(first, |(&order, _)| order);
+        let work: Vec<u64> = self
+            .items
+            .range(first + 1..newest)
+            .filter(|(_, held)| !inputs.contains(&held.item.key))
+            .map(|(&order, _)| order)
+            .collect();
+        if let Some(turn) = self.turns.get_mut(&id) {
+            turn.kept = false;
+        }
+        self.revision = Revision::next();
+        self.let_go(work, changed);
+        changed.turn(id);
     }
 
     /// Why the turn's work could not be read, or None: the reader closed
@@ -698,19 +862,50 @@ impl Transcript {
     /// finished turn with its record and every item of it held. Older
     /// history then exists again, and the run at the new low edge reads
     /// open below; its indexes forget the dropped rows, so a later revision
-    /// of one is ignored like any row below the window.
+    /// of one is ignored like any row below the window. Past the entries
+    /// below the running turn it drops that turn's oldest work into its
+    /// gap, keeping its first item, what opened and steered it and its
+    /// newest item; the reader's earlier work, once read, is not trimmed.
     pub(crate) fn trim(&mut self, cap: usize, changed: &mut Changed) {
         let count = self.entries_len();
         if count <= cap {
             return;
         }
-        let Some(cut) = self
+        let mut excess = count - cap;
+        let starts: Vec<u64> = self
             .entries()
-            .nth(count - cap)
+            .filter(|entry| !matches!(entry, Entry::Running { .. }))
             .map(|entry| *entry.span().start())
-        else {
+            .collect();
+        let whole = excess.min(starts.len());
+        if whole > 0 {
+            let cut = match starts.get(whole) {
+                Some(&start) => start,
+                None => self.running().map_or(u64::MAX, |(_, span)| *span.start()),
+            };
+            self.cut_below(cut, changed);
+            excess -= whole;
+        }
+        let Some((turn, span)) = self.running().filter(|(turn, _)| !turn.kept) else {
             return;
         };
+        if excess == 0 {
+            return;
+        }
+        let inputs = Self::inputs(turn);
+        let work: Vec<u64> = self
+            .items
+            .range(*span.start() + 1..*span.end())
+            .filter(|(_, held)| !inputs.contains(&held.item.key))
+            .map(|(&order, _)| order)
+            .take(excess)
+            .collect();
+        self.revision = Revision::next();
+        self.let_go(work, changed);
+    }
+
+    /// Drops every entry below `cut`.
+    fn cut_below(&mut self, cut: u64, changed: &mut Changed) {
         self.revision = Revision::next();
         let first_before = self.runs.first(self);
         while let Some((_, id)) = self
@@ -773,8 +968,9 @@ impl Transcript {
     }
 
     /// Checks the block invariant: the outline's orders contiguous, every
-    /// item inside a finished turn's orders that turn's, and every index
-    /// naming only held rows.
+    /// item inside a finished turn's orders that turn's, the running turn
+    /// held as its unit (one gap at most, holding only its steers), and
+    /// every index naming only held rows.
     pub fn check(&self) -> Result<(), String> {
         let mut next = self.oldest_held();
         for entry in self.entries() {
@@ -808,6 +1004,24 @@ impl Transcript {
                 ));
             }
         }
+        if let Some((turn, _)) = self.running()
+            && let Some(gap) = self.running_gap()
+        {
+            let inputs = Self::inputs(turn);
+            if let Some((_, stray)) = self
+                .items
+                .range(gap.clone())
+                .find(|(_, held)| !inputs.contains(&held.item.key))
+            {
+                return Err(format!(
+                    "the running turn {} holds {} inside the earlier work it lacks ({}..={})",
+                    turn.id(),
+                    stray.item.key,
+                    gap.start(),
+                    gap.end()
+                ));
+            }
+        }
         for (key, order) in &self.by_key {
             if self.items.get(order).map(|held| &held.item.key) != Some(key) {
                 return Err(format!("key {key} indexed at {order}, which holds another"));
@@ -837,9 +1051,10 @@ impl Transcript {
         self.revision = Revision::next();
         let order = item.order;
         let held = Held::new(self.kind, item);
-        // What passes through a run, arriving at the head, moves none.
+        // What passes through a run, arriving at the head, moves none; past
+        // a gap it ends the run below the gap.
         let quiet =
-            held.class.fold() == Fold::Through && self.head().is_none_or(|head| order > head);
+            held.class.fold() == Fold::Through && self.head().is_none_or(|head| order == head + 1);
         let turns = bounds_turn(&held.class).then(|| self.turn_steps(order));
         let before = (!quiet).then(|| self.runs.capture(order, self));
         self.by_key.insert(held.item.key.clone(), order);
@@ -1091,7 +1306,16 @@ impl RunIndex {
 
     fn reindex(&mut self, order: u64, inserted: bool, transcript: &Transcript) {
         // Fast path: a new head item extends, starts or closes the last run.
+        // One past a gap closes it first: no run spans a gap.
         if inserted && transcript.head() == Some(order) {
+            let gap = transcript
+                .items
+                .range(..order)
+                .next_back()
+                .is_some_and(|(&below, _)| below + 1 != order);
+            if gap && let Some((_, segment)) = self.segments.iter_mut().next_back() {
+                segment.closed = true;
+            }
             let last = self.segments.iter_mut().next_back();
             match (transcript.items[&order].class.fold(), last) {
                 (Fold::Through, _) => {}
@@ -1134,11 +1358,22 @@ impl RunIndex {
 
     /// Scans from `lo` up to the first item at or past `through` that ends
     /// a run, or the head, and replaces every run starting in what it read.
+    /// A gap in what is held ends a run as anything that ends one does: the
+    /// running turn's newest items are not one run with what sits below
+    /// its gap.
     fn scan(&mut self, lo: u64, through: u64, transcript: &Transcript) {
         let mut found = Vec::new();
         let mut open: Option<(u64, Segment)> = None;
         let mut read = lo;
+        let mut below: Option<u64> = None;
         for (&order, held) in transcript.items.range(lo..) {
+            if below.is_some_and(|below| below + 1 != order)
+                && let Some((start, mut segment)) = open.take()
+            {
+                segment.closed = true;
+                found.push((start, segment));
+            }
+            below = Some(order);
             read = order;
             match held.class.fold() {
                 Fold::Step => {

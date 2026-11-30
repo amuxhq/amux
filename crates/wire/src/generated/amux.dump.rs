@@ -118,6 +118,9 @@ pub struct ClientTurn {
     /// Why its work could not be read, if it could not.
     #[prost(enumeration = "ClientUnread", tag = "2")]
     pub unread: i32,
+    /// The running turn's earlier work was read: the window keeps all of it.
+    #[prost(bool, tag = "3")]
+    pub kept: bool,
 }
 impl ::prost::Name for ClientTurn {
     const NAME: &'static str = "ClientTurn";

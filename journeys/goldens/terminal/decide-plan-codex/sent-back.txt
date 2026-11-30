@@ -3,16 +3,16 @@
 
     Implement the plan.                                                                              hh:mm
 
-    Worked <t>
+    Moving the journal as planned.
 
 
     Rotate the logs.                                                                                 hh:mm
 
 
+    Worked for <t> ›
+
   ▸ Plan · Rotate the logs · sent back ─────────────────────────────────────────────────────────────────────
     “Keep a month of logs, compressed.”
-
-    Worked <t>
 
 
     Keep a month of logs, compressed.                                                                hh:mm

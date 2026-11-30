@@ -9,6 +9,7 @@ snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_
 turn 1 open at=1000
 ## 3 fact {"channel":"stream","json":{"id":"u1","text":"go","type":"user"}}
 item u1 prompt final input=p1 at=1000 text="go" turn=1
+turn 1 open at=1000 opened_by=[u1]
 ## 4 fact {"channel":"stream","json":{"id":"s1","input":{"working_on":"auditing the queue"},"name":"set_working_on","server":"amux","type":"tool"}}
 item s1 tool final at=1000 text="" set_working_on TOOL_STATE_RUNNING turn=1
 snapshot WORKING queue=[] working_on="auditing the queue" at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
@@ -18,6 +19,7 @@ effect reply env-1 queued
 item agent-message:656e762d31 agent_message final input=env-1 at=1000 text="also check withdraws" turn=1
 pending [env-1]
 accepted [env-1]
+turn 1 open at=1000 opened_by=[u1] steers=[agent-message:656e762d31]
 ## 6 fact {"channel":"stream","json":{"delta":"Done.","id":"m1","type":"text"}}
 item m1 message open at=1000 text="Done." turn=1
 ## 7 fact {"channel":"stream","json":{"id":"m1","type":"text_done"}}

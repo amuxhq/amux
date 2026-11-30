@@ -81,6 +81,7 @@ import sh.amux.values.Reach
 import sh.amux.values.RouteKind
 import sh.amux.values.SentPrompt
 import sh.amux.values.SettingChange
+import sh.amux.values.TurnLine
 import sh.amux.values.SettingsView
 import sh.amux.values.Waiting
 import sh.amux.words.ChatWords
@@ -206,6 +207,8 @@ data class ChatScreenState(
     val liveSubagents: GroupState = EMPTY_GROUP_STATE,
     val groupStates: Map<String, GroupState> = emptyMap(),
     val expanded: Set<String> = emptySet(),
+    /** Each finished turn's closing words, by the row they draw under. */
+    val turnNotes: Map<String, TurnLine> = emptyMap(),
     val paging: ChatPagingUi = ChatPagingUi.Idle,
     val loadingHint: Boolean = false,
     val following: Boolean = true,
@@ -278,11 +281,13 @@ fun defaultValidateAgentName(name: String): AgentNameProblem? {
 data class ChatScreenCallbacks(
     val onBack: () -> Unit = {},
     val onReadingChange: (atNewest: Boolean) -> Unit = {},
-    val onReachedTop: (firstVisibleIndex: Int) -> Unit = {},
+    val onReachedTop: () -> Unit = {},
     val onJumpToNewest: () -> Unit = {},
     val onToggleExpand: (rowId: String) -> Unit = {},
     val onToggleRun: (rowId: String) -> Unit = {},
     val onToggleGroup: (rowId: String) -> Unit = {},
+    /** Opens or closes a finished turn, by its id, from its line. */
+    val onToggleTurn: (turn: Long) -> Unit = {},
     val onOpenAgent: (AgentKey) -> Unit = {},
     /**
      * Opens the agent's review page: from the changes capsule and its menu
@@ -342,7 +347,12 @@ data class ChatScreenCallbacks(
     val validateAgentName: (String) -> AgentNameProblem? = ::defaultValidateAgentName,
 )
 
-private const val TOP_PAGING_THRESHOLD: Int = 40
+/**
+ * How few rows may stay above the first one on screen before older history
+ * is read: about a screen of folded turns, so the page lands before the
+ * reader reaches the top.
+ */
+private const val TOP_PAGING_THRESHOLD: Int = 12
 
 /** How much of the transcript stays in sight above a docked ask. */
 private val FeedGlimpse = 48.dp
@@ -479,6 +489,7 @@ private fun ChatScreenContent(
     val currentKeysAnchor by rememberUpdatedState(
         Triple(state.keys.firstOrNull(), state.keys.lastOrNull(), totalTailAnchor),
     )
+    val currentKeys by rememberUpdatedState(state.keys)
 
     suspend fun pinTranscriptToBottom(lastIndex: Int) {
         if (lastIndex < 0) return
@@ -499,15 +510,16 @@ private fun ChatScreenContent(
         }
     }
 
-    // Follows the tail row's identity and its streaming revision, so
-    // cap-scrolling (same key count, new tail key) and a reply growing as it
-    // streams keep the newest row in view. The revision is read here, in the
-    // effect, rather than in composition, so a streamed token re-pins the
-    // list without recomposing the screen.
+    // Follows the keys and the tail row's streaming revision, so a splice
+    // anywhere (rows in above the newest as others leave the top keep the
+    // count and the tail) and a reply growing as it streams keep the newest
+    // row in view. The revision is read here, in the effect, rather than in
+    // composition, so a streamed token re-pins the list without recomposing
+    // the screen.
     LaunchedEffect(
         state.following,
         state.toNewest,
-        lastKey,
+        state.keys,
         lastLandingId,
         totalTailAnchor,
     ) {
@@ -549,8 +561,12 @@ private fun ChatScreenContent(
     // Any scroll outside our own auto-follow calls (touch drag, wheel, keyboard,
     // accessibility actions) updates reading/following state, while frame-0 layout,
     // programmatic scrollToItem, cap-scrolling, and IME viewport shrink do not.
+    // The place read is the first row on screen by key, not by index: rows
+    // spliced in or out above it move its index while the reader stays put,
+    // and the list lays the splice out a frame after the keys change, so the
+    // keys' anchor alone can't tell that apart from a scroll.
     LaunchedEffect(listState) {
-        var settledPosition: Pair<Int, Int>? = null
+        var settledPosition: Pair<Any?, Int>? = null
         var settledAnchor: Triple<String?, String?, Int>? = null
         var settledEpoch = programmaticScrollEpoch
         snapshotFlow {
@@ -559,7 +575,7 @@ private fun ChatScreenContent(
                 programmatic = programmaticScrollCount,
                 epoch = programmaticScrollEpoch,
                 atBottom = isNearTranscriptBottom(listState),
-                firstIndex = listState.firstVisibleItemIndex,
+                firstKey = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key,
                 firstOffset = listState.firstVisibleItemScrollOffset,
                 followReady = initialFollowDone,
                 anchor = currentKeysAnchor,
@@ -567,7 +583,7 @@ private fun ChatScreenContent(
         }
             .distinctUntilChanged()
             .collect { obs ->
-                val pos = obs.firstIndex to obs.firstOffset
+                val pos = obs.firstKey to obs.firstOffset
                 if (!obs.followReady || obs.programmatic > 0) {
                     settledPosition = pos
                     settledAnchor = obs.anchor
@@ -590,9 +606,15 @@ private fun ChatScreenContent(
                     settledAnchor = obs.anchor
                     settledEpoch = obs.epoch
                 } else if (settledPosition != null && pos != settledPosition) {
+                    // The row that was first on screen went with a splice:
+                    // the list moved to what replaced it, the reader didn't.
+                    val gone = settledPosition?.first.let { it !is String || it !in currentKeys }
+                    val moved = pos.first == settledPosition?.first || !gone
                     settledPosition = pos
-                    userHasInteracted = true
-                    currentCallbacks.onReadingChange(obs.atBottom)
+                    if (moved) {
+                        userHasInteracted = true
+                        currentCallbacks.onReadingChange(obs.atBottom)
+                    }
                 } else {
                     settledPosition = pos
                 }
@@ -617,7 +639,7 @@ private fun ChatScreenContent(
                     state.frame?.hasOlder == true &&
                     state.paging is ChatPagingUi.Idle
                 ) {
-                    currentCallbacks.onReachedTop(firstVisible)
+                    currentCallbacks.onReachedTop()
                 }
             }
     }
@@ -627,6 +649,7 @@ private fun ChatScreenContent(
             onToggleExpand = callbacks.onToggleExpand,
             onToggleRun = callbacks.onToggleRun,
             onToggleGroup = callbacks.onToggleGroup,
+            onToggleTurn = callbacks.onToggleTurn,
             onOpenAgent = callbacks.onOpenAgent,
             onOpenImage = { hash, label ->
                 val blob = BlobRef(hash = hash, name = label, mime = "image/png", size = 0L)
@@ -738,7 +761,7 @@ private fun ChatScreenContent(
                                 rowSource = rowSource,
                                 listState = listState,
                                 callbacks = rowCallbacks,
-                                onRetryPaging = { callbacks.onReachedTop(0) },
+                                onRetryPaging = { callbacks.onReachedTop() },
                             )
 
                             if (state.newActivity) {
@@ -957,7 +980,7 @@ private data class TranscriptScrollObservation(
     val programmatic: Int,
     val epoch: Int,
     val atBottom: Boolean,
-    val firstIndex: Int,
+    val firstKey: Any?,
     val firstOffset: Int,
     val followReady: Boolean,
     val anchor: Triple<String?, String?, Int>,

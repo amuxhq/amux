@@ -34,7 +34,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: one\",\"type\":\"text\"}],\"sessionId\":\"01a1fa64-1bf8-7073-b8b9-f78f6d121812\"}}"
 item prompt:70312d33 prompt final input=p1-3 at=870 text="Reply with exactly the word: one" turn=1
 snapshot WORKING queue=[] working_on=- at=870 conversation=01a1fa64-1bf8-7073-b8b9-f78f6d121812 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH]
-turn 1 open at=870
+turn 1 open at=870 opened_by=[prompt:70312d33]
 ## 83 recorded 82: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=1218 conversation=01a1fa64-1bf8-7073-b8b9-f78f6d121812 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 84 recorded 83: fact Rpc method=_x.ai/mcp/server_status
@@ -56,7 +56,7 @@ effect reply p1-4 accepted
 effect write "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"/compact\",\"type\":\"text\"}],\"sessionId\":\"01a1fa64-1bf8-7073-b8b9-f78f6d121812\"}}"
 item prompt:70312d34 prompt final input=p1-4 at=2893 text="/compact" turn=2
 snapshot WORKING queue=[] working_on=- at=2893 conversation=01a1fa64-1bf8-7073-b8b9-f78f6d121812 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20859/256000 plan=? usage=in:20824/out:28/thought:27/total:20859 cost=? servers=[linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH,posthog:NEEDS_AUTH]
-turn 2 open at=2893
+turn 2 open at=2893 opened_by=[prompt:70312d34]
 ## 110 recorded 109: fact Rpc method=_x.ai/session_notification
 item compaction:auto:2 compaction final at=5548 text="" before=20859 after=20859 automatic=true turn=2
 ## 119 recorded 118: fact Rpc "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"m…

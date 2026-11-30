@@ -28,7 +28,7 @@ effect reply 0xcaf6a4e0d0844c94a1ebf545c07549d5 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"caf6a4e0d0844c94a1ebf545c07549d5\",\"input\":[{\"text\":\"Run exactly this shell command once: ls does-not-exist. Then tell me whether it failed.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191d0-45f6-75a3-8f95-bd970a8300a9\"}}"
 item prompt:caf6a4e0d0844c94a1ebf545c07549d5 prompt final input=0xcaf6a4e0d0844c94a1ebf545c07549d5 at=1793447708210 text="Run exactly this shell command once: ls does-not-exist. Then tell me whether it failed." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447708210 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
-turn 1 open at=1793447708210
+turn 1 open at=1793447708210 opened_by=[prompt:caf6a4e0d0844c94a1ebf545c07549d5]
 ## 29 recorded 28: fact Rpc method=account/updated
 snapshot WORKING queue=[] working_on=- at=1793447708387 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 31 recorded 30: fact Rpc method=mcpServer/startupStatus/updated

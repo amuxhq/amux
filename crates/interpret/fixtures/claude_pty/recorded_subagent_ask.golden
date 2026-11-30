@@ -16,7 +16,7 @@ snapshot IDLE queue=[] working_on=- at=1794787836724 conversation=5b75ebef-f349-
 ## 13 recorded 11: fact Transcript type=user uuid=226f8ce8-6c73-4d3a-9edc-e968e85d438f
 item 226f8ce8-6c73-4d3a-9edc-e968e85d438f prompt final at=1794787836899 text="Launch the `toucher` subagent and wait for it. When it has reported, reply with exactly what it said." turn=1
 snapshot WORKING queue=[] working_on=- at=1794787836899 conversation=5b75ebef-f349-424a-84c4-a069db75643c model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1794787836899
+turn 1 open at=1794787836899 opened_by=[226f8ce8-6c73-4d3a-9edc-e968e85d438f]
 ## 40 recorded 38: fact Hook hook_event_name=SubagentStart
 effect follow subagent aec59f8070eabeb38
 ## 46 recorded 44: fact Transcript type=assistant uuid=c12859e4-b165-4335-953b-89b614b19a16
@@ -31,6 +31,7 @@ agent sub-c7bc14b0 turn 1 open at=1794787838847
 item toolu_01U1ghx1wqq2KycPjx9ZhiAa tool final at=1794787838921 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-c7bc14b0 started=1794787838921 ended=1794787838968 input=subagent:"Run toucher subagent" turn=1
 ## 52 recorded 50: fact SubagentTranscript type=user uuid=00f1373e-6f3e-45d1-aaa0-3531934951dd
 agent sub-c7bc14b0 item 00f1373e-6f3e-45d1-aaa0-3531934951dd prompt final at=1794787838947 text="Run your single command and report its result." turn=1
+agent sub-c7bc14b0 turn 1 open at=1794787838847 opened_by=[00f1373e-6f3e-45d1-aaa0-3531934951dd]
 ## 63 recorded 61: fact Hook hook_event_name=PermissionRequest
 agent sub-c7bc14b0 snapshot NEEDS_YOU queue=[] working_on=- at=1794787840662 conversation=? model_name=? sign_in=? background=[] asks=[ask:1->- permission:Bash/session <MACHINE_PATH>/session mode=acceptEdits] context=? tasks=? active=[] usage=? servers=[]
 agent sub-c7bc14b0 notice ask ask:1 run "touch sub-asked.txt" why="Create empty file sub-asked.txt in current directory" more=0
@@ -63,6 +64,7 @@ snapshot WORKING queue=[] working_on=- at=1794787843106 conversation=5b75ebef-f3
 turn 2 open at=1794787843106
 ## 92 recorded 90: fact Transcript type=user uuid=586fab8a-ec55-4666-a8c3-056d1e502f3e
 item notification:586fab8a-ec55-4666-a8c3-056d1e502f3e task final at=1794787843264 text="DONE" aec59f8070eabeb38 TASK_STATE_COMPLETED "Run toucher subagent" tools=0 last=- tokens=0 turn=2
+turn 2 open at=1794787843106 opened_by=[notification:586fab8a-ec55-4666-a8c3-056d1e502f3e]
 ## 94 recorded 92: fact SubagentTranscript type=assistant uuid=d847e09a-4fcd-4b27-837d-cf6861532d6b
 agent sub-c7bc14b0 item msg_011Ch5duXdxNeywf1cTjEP2t:0 thinking final at=1794787843194 text="" turn=1
 ## 95 recorded 93: fact SubagentTranscript type=assistant uuid=ef9a3d8f-4d7a-4c08-8d9d-6b12c004fc3a

@@ -28,7 +28,7 @@ effect reply p1-2 accepted
 effect write "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Write a 500-word story about a lighthouse keeper. Do not use any tools.\",\"type\":\"text\"}],\"sessionId\":\"ses_e059da7b3ffeLJwsZ0DP8xw7z3\"}}"
 item prompt:70312d32 prompt final input=p1-2 at=995 text="Write a 500-word story about a lighthouse keeper. Do not use any tools." turn=1
 snapshot WORKING queue=[] working_on=- at=995 conversation=ses_e059da7b3ffeLJwsZ0DP8xw7z3 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=995
+turn 1 open at=995 opened_by=[prompt:70312d32]
 ## 13 recorded 12: fact Rpc method=session/update
 item thought:1 thought open at=2956 text="The" turn=1
 ## 14 recorded 13: input p1-3
@@ -758,7 +758,7 @@ item turn:1 turn final at=11631 text="" #1 TURN_OUTCOME_COMPLETED started=995 tu
 item prompt:70312d33 prompt final input=p1-3 at=11631 text="Stop the story now and reply with exactly the word: steered" turn=2
 snapshot WORKING queue=[] working_on=- at=11631 conversation=ses_e059da7b3ffeLJwsZ0DP8xw7z3 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13609/200000 plan=? usage=in:809/out:4/thought:?/total:13613 cost=0USD
 turn 1 ended completed at=11631 started=995 opened_by=[prompt:70312d32] steers=[] answer=[message:2]
-turn 2 open at=11631
+turn 2 open at=11631 opened_by=[prompt:70312d33]
 turn_end 1 last=message:2
 ## 693 recorded 692: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item turn:2 turn final at=11631 text="" #2 TURN_OUTCOME_COMPLETED started=11631 turn=2

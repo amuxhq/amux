@@ -23,7 +23,7 @@
     Read the store's migrations and list any that rewrite a table.                                   hh:mm
 
 
-  ▸ Read 2 files, ran 1 command, searched once
+    Stopped after <t> ›
 
   stopped ──────────────────────────────────────────────────────────────────────────────────────────────────
 

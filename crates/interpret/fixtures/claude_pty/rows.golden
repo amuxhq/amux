@@ -13,7 +13,7 @@ snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=
 ## 3 fact {"channel":"transcript","json":{"message":{"content":"go","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.000Z","type":"user","uuid":"u1"}}
 item u1 prompt final at=1800000000000 text="go" turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1800000000000
+turn 1 open at=1800000000000 opened_by=[u1]
 ## 4 fact {"channel":"transcript","json":{"message":{"content":[{"signature":"sig","thinking":"The parser is the slow part.","type":"thinking"}],"id":"m1","model":"claude-opus-5-5","role":"assistant"},"sessionId":"s1","timestamp":"2027-01-15T08:00:08.000Z","type":"assistant","uuid":"a1"}}
 item a1 thinking final at=1800000008000 text="The parser is the slow part." turn=1
 ## 5 fact {"channel":"transcript","json":{"message":{"content":[{"text":"Starting.","type":"text"},{"id":"t1","input":{"working_on":"Rewriting the parser"},"name":"mcp__amux__set_working_on","type":"tool_use"}],"id":"m1","model":"claude-opus-5-5","role":"assistant"},"sessionId":"s1","timestamp":"2027-01-15T08:00:08.100Z","type":"assistant","uuid":"a2"}}

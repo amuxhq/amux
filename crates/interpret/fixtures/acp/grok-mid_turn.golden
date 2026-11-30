@@ -32,7 +32,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Write a 500-word story about a lighthouse keeper. Do not use any tools.\",\"type\":\"text\"}],\"sessionId\":\"01a1fa62-9f44-7330-8704-81bcbb12473e\"}}"
 item prompt:70312d33 prompt final input=p1-3 at=367 text="Write a 500-word story about a lighthouse keeper. Do not use any tools." turn=1
 snapshot WORKING queue=[] working_on=- at=367 conversation=01a1fa62-9f44-7330-8704-81bcbb12473e model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=367
+turn 1 open at=367 opened_by=[prompt:70312d33]
 ## 59 recorded 58: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=397 conversation=01a1fa62-9f44-7330-8704-81bcbb12473e model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH]
 ## 61 recorded 60: fact Rpc method=_x.ai/mcp/server_status
@@ -1431,7 +1431,7 @@ item turn:1 turn final at=15634 text="" #1 TURN_OUTCOME_COMPLETED started=367 tu
 item prompt:70312d34 prompt final input=p1-4 at=15634 text="Stop the story now and reply with exactly the word: steered" turn=2
 snapshot WORKING queue=[] working_on=- at=15634 conversation=01a1fa62-9f44-7330-8704-81bcbb12473e model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21551/256000 plan=? usage=in:20829/out:713/thought:29/total:21551 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 turn 1 ended completed at=15634 started=367 opened_by=[prompt:70312d33] steers=[] answer=[message:2]
-turn 2 open at=15634
+turn 2 open at=15634 opened_by=[prompt:70312d34]
 turn_end 1 last=message:2
 ## 1377 recorded 1376: fact Rpc method=session/update
 item message:3 message open at=17467 text="ste" turn=2

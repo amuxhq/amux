@@ -110,9 +110,9 @@ pub fn draw(
     width: u16,
     height: u16,
     theme: Theme,
-) -> (Buffer, Option<u32>) {
+) -> (Buffer, bool) {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal");
-    let mut page = None;
+    let mut page = false;
     terminal
         .draw(|frame| {
             let area = frame.area();

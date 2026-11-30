@@ -4,7 +4,7 @@ snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_na
 ## 1 tick 1800000000000
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
 item prompt:696e697469616c prompt final input=initial at=1800000000000 text="Review the parser." turn=1
-turn 1 open at=1800000000000
+turn 1 open at=1800000000000 opened_by=[prompt:696e697469616c]
 ## 2 tick 1800000002000
 ## 3 fact {"channel":"rpc","json":{"id":"agent-initialize","jsonrpc":"2.0","result":{"agentCapabilities":{"loadSession":true},"protocolVersion":1}}}
 ## 4 fact {"channel":"rpc","json":{"id":"agent-session","jsonrpc":"2.0","result":{"sessionId":"s1"}}}

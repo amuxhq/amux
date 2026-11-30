@@ -23,7 +23,9 @@ snapshot NEEDS_YOU queue=[] working_on=- at=1800000000000 conversation=s1 model_
 notice ask ask:1 run "rm -rf build" why="" more=0
 ## 7 fact {"channel":"transcript","json":{"message":{"content":"clean up","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.010Z","type":"user","uuid":"u1"}}
 item u1 prompt final input=p1 at=1800000000010 text="clean up" turn=1
+turn 1 open at=1800000000000 opened_by=[u1]
 ## 8 fact {"channel":"transcript","json":{"message":{"content":"never mind","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:05.000Z","type":"user","uuid":"u2"}}
 effect hook 1 released
 item u2 prompt final at=1800000005000 text="never mind" turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[] running=t1 Bash since=1800000000000
+turn 1 open at=1800000000000 opened_by=[u1] steers=[u2]

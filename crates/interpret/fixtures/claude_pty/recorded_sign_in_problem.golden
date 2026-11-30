@@ -16,7 +16,7 @@ snapshot IDLE queue=[] working_on=- at=1793453926449 conversation=8aa35055-14b3-
 ## 13 recorded 11: fact Transcript type=user uuid=f7b2c700-f151-42f9-83a3-b4956894f91d
 item f7b2c700-f151-42f9-83a3-b4956894f91d prompt final at=1793453926682 text="Reply with the single word pong and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793453926682 conversation=8aa35055-14b3-4882-ba9d-57426b8c7a0b model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793453926682
+turn 1 open at=1793453926682 opened_by=[f7b2c700-f151-42f9-83a3-b4956894f91d]
 ## 35 recorded 33: fact Transcript type=assistant uuid=0a03504d-2392-4617-b402-3201912adafc
 item 0a03504d-2392-4617-b402-3201912adafc api_error final at=1793453932061 text="" authentication_failed "Invalid API key · Fix external API key" retry=false 0/0 turn=1
 ## 37 recorded 35: fact Transcript type=system subtype=turn_duration uuid=451e0229-99df-41ac-9f95-b1d3828256d6

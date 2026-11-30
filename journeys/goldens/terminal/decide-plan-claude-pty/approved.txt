@@ -15,17 +15,17 @@
 
 
 
+
+
+
+
+
     Move the journal.                                                                                hh:mm
 
 
-  ▸ Plan · Move the journal · sent back ────────────────────────────────────────────────────────────────────
-    “Check the copy before switching.”
-
-  ▸ Plan · Move the journal · approved ─────────────────────────────────────────────────────────────────────
+    Worked for <t> ›
 
     Moving the journal as planned.
-
-    Worked <t>
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message planner-pty                                                                                  │

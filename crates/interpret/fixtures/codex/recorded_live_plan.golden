@@ -32,7 +32,7 @@ effect reply 0xebf50cf21cee419fa9c7cabd536c4edf accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"ebf50cf21cee419fa9c7cabd536c4edf\",\"collaborationMode\":{\"mode\":\"plan\",\"settings\":{\"developer_instructions\":null,\"model\":\"gpt-6.1-sol\",\"reasoning_effort\":null}},\"input\":[{\"text\":\"Plan changing README.md's only line from CURRENT to UPDATED. It is a one-step plan: do not ask me anything, and put the plan to me for approval.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191cf-a9c6-78f1-ab06-127b7943a6b3\"}}"
 item prompt:ebf50cf21cee419fa9c7cabd536c4edf prompt final input=0xebf50cf21cee419fa9c7cabd536c4edf at=1793447668223 text="Plan changing README.md's only line from CURRENT to UPDATED. It is a one-step plan: do not ask me anything, and put the plan to me for approval." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447668223 conversation=01a191cf-a9c6-78f1-ab06-127b7943a6b3 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING]
-turn 1 open at=1793447668223
+turn 1 open at=1793447668223 opened_by=[prompt:ebf50cf21cee419fa9c7cabd536c4edf]
 ## 31 recorded 30: fact Rpc method=account/updated
 snapshot WORKING queue=[] working_on=- at=1793447668426 conversation=01a191cf-a9c6-78f1-ab06-127b7943a6b3 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING]
 ## 33 recorded 32: fact Rpc method=mcpServer/startupStatus/updated
@@ -135,7 +135,7 @@ item prompt:08d2481069b34dad9a08d62e8a5c13f5 prompt final input=0x08d2481069b34d
 snapshot settings model=gpt-6.1-sol effort=? permission=read-only mode=default
 snapshot WORKING queue=[] working_on=- at=1793447674285 conversation=01a191cf-a9c6-78f1-ab06-127b7943a6b3 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=17064/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793447674285 started=1793447668223 opened_by=[prompt:ebf50cf21cee419fa9c7cabd536c4edf] steers=[] answer=[01a191cf-aa00-7c50-9dee-eb6cc43f6f66-plan]
-turn 2 open at=1793447674285
+turn 2 open at=1793447674285 opened_by=[prompt:08d2481069b34dad9a08d62e8a5c13f5]
 turn_end 1 last=01a191cf-aa00-7c50-9dee-eb6cc43f6f66-plan
 ## 117 recorded 116: fact Rpc method=item/started
 item msg_0b58a38fe8255793016ae5d6fc5e708191bd555d9ce01be7cd working_note open at=1793447676389 text="" turn=2

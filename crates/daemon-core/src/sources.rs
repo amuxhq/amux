@@ -1512,12 +1512,10 @@ impl Daemon {
         if catch_up.reset {
             let mut tail = Vec::new();
             let mut turns = Vec::new();
-            let mut running = Vec::new();
             for entry in &entries {
                 match entry.clone() {
                     Entry::Item(item) => tail.push(item),
-                    Entry::Turn(entry) if entry.turn.ended_at_ms.is_some() => turns.push(entry),
-                    Entry::Turn(entry) => running.push(Record::Turn(entry.turn)),
+                    Entry::Turn(entry) => turns.push(entry),
                 }
             }
             let (_, snapshot, appends) = fold_tail(records, row);
@@ -1531,12 +1529,11 @@ impl Daemon {
                 },
             )?;
             self.pending.peers.block_replaced(&Key::from(key));
-            running.extend(appends);
-            if !running.is_empty() {
+            if !appends.is_empty() {
                 self.store.absorb(
                     key,
                     Absorb::Delta {
-                        events: running,
+                        events: appends,
                         shown: Vec::new(),
                         live: false,
                     },
@@ -2598,13 +2595,12 @@ mod tests {
                 session_event::Of::Item(item) => item.key.clone(),
                 session_event::Of::Turn(entry) => {
                     let turn = entry.turn.as_ref().expect("a turn event carries its turn");
+                    let shown: Vec<&str> =
+                        entry.shown.iter().map(|item| item.key.as_str()).collect();
                     match turn.ended_at_ms {
-                        None => format!("turn {} open", turn.id),
-                        Some(_) => {
-                            let shown: Vec<&str> =
-                                entry.shown.iter().map(|item| item.key.as_str()).collect();
-                            format!("turn {} [{}]", turn.id, shown.join(" "))
-                        }
+                        None if shown.is_empty() => format!("turn {} open", turn.id),
+                        None => format!("turn {} open [{}]", turn.id, shown.join(" ")),
+                        Some(_) => format!("turn {} [{}]", turn.id, shown.join(" ")),
                     }
                 }
                 session_event::Of::Reset(_) => "reset".into(),
@@ -2706,6 +2702,140 @@ mod tests {
             "the outline is contiguous"
         );
         assert_eq!(row.source_cursor, 13);
+    }
+
+    /// A copy that opens on a turn already running holds it as its origin's
+    /// opening carries it: the prompt with the record, the newest items,
+    /// its earlier work at the origin. Its own readers open on it the
+    /// same, page older to finished turns only, and expanding the earlier
+    /// work asks the origin for the turn from its top.
+    #[test]
+    fn a_copy_opening_mid_turn_holds_and_serves_the_running_turn_as_one_entry() {
+        let mut daemon = daemon();
+        daemon.settings.outline_sources = true;
+        let (_, source) = sourced(&mut daemon);
+        let running = wire::Turn {
+            id: 2,
+            revision: 400,
+            first_order: 4,
+            last_order: 304,
+            started_at_ms: 3,
+            opened_by: vec!["p2".into()],
+            ..Default::default()
+        };
+        let mut opening = vec![
+            session_event::Of::Opening(Opening { generation: 3 }),
+            session_event::Of::Turn(wire::TurnEntry {
+                turn: Some(finished(1, 5, (1, 3), "p1", "a1")),
+                shown: vec![of_turn(item("p1", 1, 1), 1), of_turn(item("a1", 3, 3), 1)],
+            }),
+            session_event::Of::Turn(wire::TurnEntry {
+                turn: Some(running),
+                shown: vec![of_turn(item("p2", 4, 6), 2)],
+            }),
+        ];
+        let newest: Vec<String> = (276..300).map(|n| format!("w{n}")).collect();
+        for (n, key) in (276..300).zip(&newest) {
+            opening.push(session_event::Of::Item(of_turn(
+                item(key, n + 5, n + 100),
+                2,
+            )));
+        }
+        opening.push(session_event::Of::CaughtUp(CaughtUp { revision: 400 }));
+        for of in opening {
+            step(&mut daemon, session(source, of));
+        }
+        assert_eq!(daemon.store.turn_whole(&key(), 2).unwrap(), Some(false));
+        assert!(daemon.store.get(&key(), "w275").unwrap().is_none());
+
+        let opened = step(
+            &mut daemon,
+            Input::ClientCall {
+                call: WATCHING,
+                request: ClientRequest::SubscribeSession {
+                    agent_id: THEIRS.to_vec(),
+                    tail: 24,
+                    outline: true,
+                },
+            },
+        );
+        let told = shapes(&answered_to_watching(&opened));
+        assert_eq!(
+            told[1..4],
+            ["snapshot", "turn 1 [p1 a1]", "turn 2 open [p2]"]
+        );
+        assert_eq!(told[4..28], newest[..]);
+        assert_eq!(told.len(), 29, "then its marker: {told:?}");
+
+        // Paging older from the opening reads the finished turn; what the
+        // copy holds is all of it, the origin asked only below.
+        let paged = step(
+            &mut daemon,
+            Input::ClientCall {
+                call: CallId(60),
+                request: ClientRequest::ListEntries(wire::ListEntriesRequest {
+                    agent_id: THEIRS.to_vec(),
+                    before_order: Some(281),
+                    page_size: 24,
+                }),
+            },
+        );
+        let below = match calls(&paged).as_slice() {
+            [(below, PeerRequest::ListEntries(request))] => {
+                assert_eq!(request.before_order, Some(1));
+                *below
+            }
+            other => panic!("the origin is asked below the block: {other:?}"),
+        };
+        let answered = step(
+            &mut daemon,
+            Input::PeerAnswer {
+                call: below,
+                answer: Answer::Reply(Box::new(PeerReply::Entries(wire::ListEntriesResponse {
+                    entries: Vec::new(),
+                    exhausted: true,
+                }))),
+            },
+        );
+        let page = answered
+            .iter()
+            .find_map(|output| match output {
+                Output::Answer {
+                    call: CallId(60),
+                    response: Response::Entries(page),
+                } => Some(page.clone()),
+                _ => None,
+            })
+            .expect("the client is answered");
+        let turns: Vec<u64> = page
+            .entries
+            .iter()
+            .map(|entry| match &entry.of {
+                Some(wire::entry::Of::Turn(entry)) => entry.turn.as_ref().unwrap().id,
+                other => panic!("only finished turns are older: {other:?}"),
+            })
+            .collect();
+        assert_eq!(turns, [1]);
+
+        // Its earlier work is the origin's to read, from the turn's top.
+        let expanded = step(
+            &mut daemon,
+            Input::ClientCall {
+                call: CallId(61),
+                request: ClientRequest::ListItems(wire::ListItemsRequest {
+                    agent_id: THEIRS.to_vec(),
+                    turn: 2,
+                    page_size: 200,
+                    ..wire::ListItemsRequest::default()
+                }),
+            },
+        );
+        match calls(&expanded).as_slice() {
+            [(_, PeerRequest::ListItems(request))] => {
+                assert_eq!((request.turn, request.after_order), (2, 0));
+            }
+            other => panic!("the origin is asked for the turn: {other:?}"),
+        }
     }
 
     /// Opening a turn a copy holds as its outline asks the origin for the

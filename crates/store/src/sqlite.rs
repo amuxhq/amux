@@ -399,14 +399,59 @@ fn copy_envelope(row: &mut AgentRow, snapshot: &Snapshot) {
     row.snapshot = Some(snapshot.clone());
 }
 
-/// A turn as an outline carries it: finished, with the items a folded turn
-/// draws that are held; unfinished, its record alone.
+/// A turn as an outline carries it, with the items it draws above its work
+/// that are held: a finished turn's openers, steers and answer, the running
+/// turn's openers and steers so far.
 fn turn_entry(rows: &Rows<'_>, agent: &AgentKey, turn: Turn) -> Result<TurnEntry, StoreError> {
     let mut shown = Vec::new();
     for key in TurnEntry::shown_keys(&turn) {
         shown.extend(rows.item(agent, key)?);
     }
     Ok(TurnEntry { turn, shown })
+}
+
+/// The agent's running turn: its newest, while it has not ended.
+fn running_turn(rows: &Rows<'_>, agent: &AgentKey) -> Result<Option<Turn>, StoreError> {
+    Ok(rows
+        .newest_turn(agent)?
+        .filter(|turn| turn.ended_at_ms.is_none()))
+}
+
+/// The running turn as an opening carries it, oldest first: its record with
+/// what opened and steered it (those its newest items do not already
+/// carry), then its newest [`wire::RUNNING_TURN_TAIL`] items, and with them
+/// any of a turn after it whose record has not come yet. The items stop
+/// before the one that would take the entry past `budget` bytes, but never
+/// short of the newest. Returns the bytes it takes too.
+fn running_entry(
+    rows: &Rows<'_>,
+    agent: &AgentKey,
+    mut turn: TurnEntry,
+    budget: usize,
+) -> Result<(Vec<Entry>, usize), StoreError> {
+    let newest = rows.items_of_turns_desc(
+        agent,
+        (turn.turn.id, i64::MAX as u64),
+        u64::MAX,
+        0,
+        wire::RUNNING_TURN_TAIL,
+    )?;
+    let mut bytes = Entry::Turn(turn.clone()).encoded_len();
+    let mut tail = Vec::new();
+    for item in newest {
+        let len = item.encoded_len();
+        if !tail.is_empty() && bytes + len > budget {
+            break;
+        }
+        bytes += len;
+        tail.push(item);
+    }
+    if let Some(oldest) = tail.last().map(|item| item.order) {
+        turn.shown.retain(|item| item.order < oldest);
+    }
+    let mut entries = vec![Entry::Turn(turn)];
+    entries.extend(tail.into_iter().rev().map(Entry::Item));
+    Ok((entries, bytes))
 }
 
 /// An entry an outline page may hold, before its turn's shown items are
@@ -418,7 +463,7 @@ enum Candidate {
 
 impl Candidate {
     /// Where it sorts, oldest first: by order, a turn's record before its
-    /// first item at the same order, and the unfinished turn with no items
+    /// first item at the same order, and an unfinished turn with no items
     /// yet newest of all.
     fn place(&self) -> (u64, u8) {
         match self {
@@ -429,12 +474,17 @@ impl Candidate {
     }
 }
 
-/// The block's outline entries below `before`, newest first: loose items and
-/// the unfinished turn's, that turn's record, and each finished turn with
-/// items, cut at `limit` entries or before the entry that would take the
-/// page past `budget` bytes, never below one entry. Three walks down the
-/// indexes, each at most `limit` long, merged: the newest `limit` of them
-/// all are among them.
+/// The block's outline entries below `before`, newest first: loose items,
+/// and each finished turn with items, cut at `limit` entries or before the
+/// entry that would take the page past `budget` bytes, never below one
+/// entry. The running turn is never among them: it is the opening's to
+/// carry, and its items are read with it (`turn_items`), so paging older
+/// from any opening meets finished turns and loose items only. Neither are
+/// the items of a turn after it whose record has not come yet. A turn a
+/// copy holds unfinished below the running one (its origin's end never
+/// reached it) is paged as the running turn once was: its record, and its
+/// items as entries. Walks down the indexes, each at most `limit` long,
+/// merged: the newest `limit` of them all are among them.
 fn entries(
     rows: &Rows<'_>,
     agent: &AgentKey,
@@ -472,17 +522,23 @@ fn entries(
         Ok(())
     };
     items((0, 0))?;
-    let unfinished = rows.unfinished_turns(agent)?;
-    for turn in &unfinished {
+    let running = running_turn(rows, agent)?.map(|turn| turn.id);
+    let broken: Vec<Turn> = rows
+        .unfinished_turns(agent)?
+        .into_iter()
+        .filter(|turn| Some(turn.id) != running)
+        .collect();
+    for turn in &broken {
         items((turn.id, turn.id))?;
     }
-    // Items of a turn whose record has not come yet are served as the
-    // running turn's are.
+    // Items of a turn whose record has not come yet: with none running
+    // they are served as the running turn's once were; with one running
+    // they ride with its newest items.
     let max = rows.max_turn(agent)?;
-    if max < i64::MAX as u64 {
+    if running.is_none() && max < i64::MAX as u64 {
         items((max + 1, i64::MAX as u64))?;
     }
-    for turn in unfinished {
+    for turn in broken {
         let placed = match turn.first_order {
             0 => before.is_none(),
             first => first >= floor && first < below,
@@ -497,37 +553,27 @@ fn entries(
             .map(Candidate::Turn),
     );
     candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.place()));
-    // The running turn's record before its first item rides beside the
-    // entries counted: a tail of n entries holds n items or finished turns,
-    // so a copy that opens with it learns where its block begins. For the
-    // same reason the budget lets the first counted entry through, not the
-    // record: a page of the record alone has no order to page below.
-    let itemless =
-        |candidate: &Candidate| matches!(candidate, Candidate::Turn(turn) if turn.first_order == 0);
     let mut entries = Vec::new();
-    let mut counted = 0;
     let mut bytes = 0;
     let mut end = bottom;
     for candidate in candidates {
-        if counted == limit as usize {
+        if entries.len() == limit as usize {
             end = PageEnd::More;
             break;
         }
-        let counts = !itemless(&candidate);
         let entry = match candidate {
             Candidate::Item(item) => Entry::Item(item),
             Candidate::Turn(turn) => Entry::Turn(turn_entry(rows, agent, turn)?),
         };
         let len = entry.encoded_len();
-        if counts && counted > 0 && bytes + len > budget {
+        if !entries.is_empty() && bytes + len > budget {
             end = PageEnd::More;
             break;
         }
-        counted += usize::from(counts);
         bytes += len;
         entries.push(entry);
     }
-    if counted == limit as usize {
+    if entries.len() == limit as usize {
         end = PageEnd::More;
     }
     Ok(EntryPage { entries, end })
@@ -793,9 +839,11 @@ impl Sqlite {
 
     /// The snapshot, the newest `n` outline entries, oldest first, past the
     /// first no more than `budget` bytes, and the marker, read together.
-    /// The unfinished turn's record comes before the first of its items
-    /// held, even when its own place is older than the oldest entry, so a
-    /// reader always knows the turn it watches run.
+    /// The running turn is the newest entry, as [`EntryCut::held`] says, and
+    /// takes the budget first: the entries before it get what it leaves,
+    /// and none when the next would not fit. A running turn with no items
+    /// yet has no order to page below, so it takes neither: the `n` entries
+    /// before it come as though it were not there.
     pub fn cut_entries(
         &self,
         agent: &AgentKey,
@@ -805,25 +853,37 @@ impl Sqlite {
         let marker = self.markers.get(agent).copied();
         self.read(|rows| {
             let row = rows.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
-            let mut held = entries(rows, agent, None, n, budget)?.entries;
-            held.reverse();
-            for open in rows.unfinished_turns(agent)? {
-                let recorded = held
-                    .iter()
-                    .any(|entry| matches!(entry, Entry::Turn(entry) if entry.turn.id == open.id));
-                let first = held
-                    .iter()
-                    .position(|entry| matches!(entry, Entry::Item(item) if item.turn == open.id));
-                if let (false, Some(first)) = (recorded, first) {
-                    held.insert(
-                        first,
-                        Entry::Turn(TurnEntry {
-                            turn: open,
-                            shown: Vec::new(),
-                        }),
-                    );
+            let in_block = entries_floor(rows, agent, &row, rows.is_own(agent))?.is_some();
+            let running = match running_turn(rows, agent)? {
+                Some(turn) if n > 0 && in_block => Some(turn_entry(rows, agent, turn)?),
+                _ => None,
+            };
+            let (mut held, newest) = match running {
+                None => (entries(rows, agent, None, n, budget)?.entries, Vec::new()),
+                Some(turn) => {
+                    let before = (turn.turn.first_order > 0).then_some(turn.turn.first_order);
+                    let (newest, bytes) = running_entry(rows, agent, turn, budget)?;
+                    let room = budget.saturating_sub(bytes);
+                    // A running turn with no items yet has no order to page
+                    // below, so the copy's block starts at the entries
+                    // before it: they come as though it were not there,
+                    // whatever the first one's size.
+                    let paged_below = newest.len() > 1;
+                    let count = if paged_below { n - 1 } else { n };
+                    let mut older = entries(rows, agent, before, count, room)?.entries;
+                    if paged_below
+                        && older
+                            .first()
+                            .is_some_and(|entry| entry.encoded_len() > room)
+                    {
+                        older.clear();
+                    }
+                    (older, newest)
                 }
-            }
+            };
+            // Newest first until here.
+            held.reverse();
+            held.extend(newest);
             Ok(EntryCut {
                 snapshot: row.snapshot,
                 held,
@@ -891,9 +951,28 @@ impl Sqlite {
 
     /// Whether the store holds every item of one of the agent's turns, or
     /// only some: a copy that joined while it ran, or whose budget trimmed
-    /// it. None when it holds no such turn.
+    /// it. For the running turn, every item from its first to the newest
+    /// held: a copy that opened on it holds what opened it and its newest
+    /// items, its earlier work at the origin. None when it holds no such
+    /// turn.
     pub fn turn_whole(&self, agent: &AgentKey, turn: u64) -> Result<Option<bool>, StoreError> {
-        self.read(|rows| rows.turn_whole(agent, turn))
+        self.read(|rows| match rows.turn(agent, turn)? {
+            None => Ok(None),
+            Some(held) if held.ended_at_ms.is_some() => rows.turn_whole(agent, turn),
+            // A copy's record of the running turn keeps the last order it
+            // was sent with, which the items after it moved only at the
+            // origin, so what is held is counted from its first.
+            Some(held) => {
+                let (lowest, highest, count) = rows.turn_held(agent, turn)?;
+                let from = match held.first_order {
+                    0 => lowest,
+                    first => first,
+                };
+                Ok(Some(
+                    count == 0 || (lowest == from && count == highest - from + 1),
+                ))
+            }
+        })
     }
 
     pub fn set_marker(&mut self, agent: &AgentKey, marker: Option<Marker>) {
@@ -1587,23 +1666,9 @@ fn end_turn(
         None => None,
     };
     turn.ended_at_ms = Some(newest.unwrap_or(turn.started_at_ms).max(turn.started_at_ms));
+    // What opened and steered it the running record already names: the
+    // interpreter writes it again as each input joins.
     turn.outcome = outcome as i32;
-    // An open record names none of its inputs; the interpreter states them
-    // with the end it never wrote. What the store can tell is which items
-    // reflect an input: those it began with opened it, any later one
-    // steered it. Without them a folded turn would draw no prompt.
-    if turn.opened_by.is_empty() && turn.steers.is_empty() {
-        let mut opening = true;
-        for (key, input) in rows.turn_inputs(agent, turn.id)? {
-            opening &= input;
-            if input {
-                match opening {
-                    true => turn.opened_by.push(key),
-                    false => turn.steers.push(key),
-                }
-            }
-        }
-    }
     if !detail.is_empty() {
         turn.body = wire::TurnBody {
             detail: detail.to_owned(),

@@ -142,6 +142,7 @@ object ChatMappers {
             liveSubagents = chat.liveSubagents,
             groupStates = chat.groupStates,
             expanded = chat.expanded,
+            turnNotes = chat.turnNotes,
             paging = pagingUi,
             loadingHint = chat.loadingHint,
             following = chat.following,

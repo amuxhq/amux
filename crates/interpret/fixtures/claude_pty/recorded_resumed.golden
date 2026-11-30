@@ -16,7 +16,7 @@ snapshot IDLE queue=[] working_on=- at=1793452833115 conversation=a3084bda-d119-
 ## 14 recorded 12: fact Transcript type=user uuid=03ec20dc-2545-421c-9348-34286b607a15
 item 03ec20dc-2545-421c-9348-34286b607a15 prompt final at=1793452833264 text="Reply with the single word one and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793452833264 conversation=a3084bda-d119-4383-ae59-39b823d3dda1 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793452833264
+turn 1 open at=1793452833264 opened_by=[03ec20dc-2545-421c-9348-34286b607a15]
 ## 37 recorded 35: fact Hook hook_event_name=Stop
 snapshot WORKING queue=[] working_on=- at=1793452833908 conversation=a3084bda-d119-4383-ae59-39b823d3dda1 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 39 recorded 37: fact Hook hook_event_name=MessageDisplay
@@ -36,7 +36,7 @@ item boundary:2 boundary final at=1793452846315 text="" BOUNDARY_KIND_RESUMED
 ## 125 recorded 123: fact Transcript type=user uuid=7d0e91fd-4d69-4af8-b7e7-34ddc08c2e81
 item 7d0e91fd-4d69-4af8-b7e7-34ddc08c2e81 prompt final at=1793452836697 text="Reply with the single word two and nothing else." turn=2
 snapshot WORKING queue=[] working_on=- at=1793452918241 conversation=a3084bda-d119-4383-ae59-39b823d3dda1 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35576/? tasks=? active=[] usage=? servers=[]
-turn 2 open at=1793452918241
+turn 2 open at=1793452918241 opened_by=[7d0e91fd-4d69-4af8-b7e7-34ddc08c2e81]
 ## 129 recorded 127: fact Hook hook_event_name=MessageDisplay
 item stream:257b60ed-3de6-45be-842a-821295df892d message open at=1793452921157 text="two" turn=2
 ## 133 recorded 131: fact Transcript type=assistant uuid=a5293524-b3ad-48a4-9f0b-fbdc849c6bd0

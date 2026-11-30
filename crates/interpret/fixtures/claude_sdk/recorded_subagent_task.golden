@@ -12,7 +12,7 @@ effect user b6abf140-06d3-4c66-98d9-5f197546f4a5 "Delegate to the `counter` suba
 item boundary:1 boundary final at=1793423938839 text="" BOUNDARY_KIND_STARTED
 item b6abf140-06d3-4c66-98d9-5f197546f4a5 prompt final input=0xb6abf14006d34c6698d95f197546f4a5 at=1793423938839 text="Delegate to the `counter` subagent, then reply with exactly what it said." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423938839 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793423938839
+turn 1 open at=1793423938839 opened_by=[b6abf140-06d3-4c66-98d9-5f197546f4a5]
 ## 6 recorded 5: fact Stream type=control_response
 snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
 snapshot WORKING queue=[] working_on=- at=1793423938871 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -37,6 +37,7 @@ agent sub-df8e53a5 item prompt:toolu_012VXWzW2WdrKc71g3eWUc4e prompt final at=17
 agent sub-df8e53a5 snapshot capabilities stops_job model=- effort=- permission=- mode=-
 agent sub-df8e53a5 snapshot WORKING queue=[] working_on=- at=1793423940385 conversation=? model_name=? sign_in=? background=[-:"Run counter subagent"@1793423940385] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-df8e53a5 turn 1 open at=1793423940385
+agent sub-df8e53a5 turn 1 open at=1793423940385 opened_by=[prompt:toolu_012VXWzW2WdrKc71g3eWUc4e]
 ## 42 recorded 41: fact Stream type=user uuid=cc105e65-2b88-467c-9773-bbebb3a57bf4
 item toolu_012VXWzW2WdrKc71g3eWUc4e tool final at=1793423939972 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-df8e53a5 ended=1793423940389 input=subagent:"Run counter subagent" turn=1
 ## 47 recorded 46: fact Stream type=rate_limit_event uuid=0a8f20d7-672f-43cb-9a69-45f10ca1c449

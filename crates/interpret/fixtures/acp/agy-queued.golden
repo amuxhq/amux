@@ -30,7 +30,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: one\",\"type\":\"text\"}],\"sessionId\":\"203ea196-941d-4d3f-a401-252ea4a1b47e\"}}"
 item prompt:70312d33 prompt final input=p1-3 at=1065 text="Reply with exactly the word: one" turn=1
 snapshot WORKING queue=[] working_on=- at=1065 conversation=203ea196-941d-4d3f-a401-252ea4a1b47e model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=1065
+turn 1 open at=1065 opened_by=[prompt:70312d33]
 ## 16 recorded 15: fact Rpc method=session/update
 effect catalogue 24764d94 models=[gemini-4-neon{low/medium/high},gemini-4-argon{low/medium/high},gemini-4-hydrogen{low/medium/high},gemini-pro-orchestrator-neon{low/medium/high},gemini-pro-orchestrator-g1-pro{low/medium/high},gemini-3.8-flash{low/medium/high},claude-opus-5-5{low/medium/high},claude-sonnet-5-5{low/medium/high},gpt-oss-120b-medium{low/medium/high}] commands=13 permissions=[default,accept-edits,auto] modes=[default,plan]
 snapshot catalogue 24764d94
@@ -53,7 +53,7 @@ effect reply p1-4 accepted
 effect write "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: two\",\"type\":\"text\"}],\"sessionId\":\"203ea196-941d-4d3f-a401-252ea4a1b47e\"}}"
 item prompt:70312d34 prompt final input=p1-4 at=3199 text="Reply with exactly the word: two" turn=2
 snapshot WORKING queue=[] working_on=- at=3199 conversation=203ea196-941d-4d3f-a401-252ea4a1b47e model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8942/1048576 plan=? usage=in:8941/out:1/thought:0/total:8942 cost=?
-turn 2 open at=3199
+turn 2 open at=3199 opened_by=[prompt:70312d34]
 ## 31 recorded 30: fact Rpc method=session/update
 item message:2 message open at=5889 text="two" turn=2
 ## 33 recorded 32: fact Rpc method=session/update

@@ -9,6 +9,7 @@ snapshot WORKING queue=[] working_on=- at=1100 conversation=? model_name=? sign_
 turn 1 open at=1100
 ## 4 fact {"channel":"stream","json":{"id":"u1","text":"before the provider is up","type":"user"}}
 item u1 prompt final input=early at=1100 text="before the provider is up" turn=1
+turn 1 open at=1100 opened_by=[u1]
 ## 5 fact {"channel":"stream","json":{"type":"turn_end"}}
 item turn:1 turn final at=1100 text="" #1 started=1100 turn=1
 snapshot IDLE queue=[] working_on=- at=1100 conversation=? model_name=? sign_in=? background=? asks=[]
@@ -33,6 +34,7 @@ snapshot WORKING queue=[p2] working_on=- at=2000 conversation=? model_name=? sig
 effect reply w2 rejected:NOT_QUEUED
 ## 12 fact {"channel":"stream","json":{"id":"u2","text":"first","type":"user"}}
 item u2 prompt final input=p1 at=2000 text="first" turn=2
+turn 2 open at=2000 opened_by=[u2]
 ## 13 fact {"channel":"stream","json":{"delta":"done","id":"m1","type":"text"}}
 item m1 message open at=2000 text="done" turn=2
 ## 14 fact {"channel":"stream","json":{"id":"m1","type":"text_done"}}
@@ -49,6 +51,7 @@ turn_end 2 last=m1
 effect reply w3 rejected:NOT_QUEUED
 ## 18 fact {"channel":"stream","json":{"id":"u3","text":"from the phone","type":"user"}}
 item u3 prompt final input=p2 at=3000 text="from the phone" turn=3
+turn 3 open at=3000 opened_by=[u3]
 ## 19 fact {"channel":"stream","json":{"type":"turn_end"}}
 item turn:3 turn final at=3000 text="" #3 started=3000 turn=3
 snapshot said "done"

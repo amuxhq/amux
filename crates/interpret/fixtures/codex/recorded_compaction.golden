@@ -28,7 +28,7 @@ effect reply 0x806d3aa66cd540099f63c391f52d932d accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"806d3aa66cd540099f63c391f52d932d\",\"input\":[{\"text\":\"Reply with exactly BEFORE_COMPACT and nothing else.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191d1-762a-7022-8b94-19cc3f4254a4\"}}"
 item prompt:806d3aa66cd540099f63c391f52d932d prompt final input=0x806d3aa66cd540099f63c391f52d932d at=1793447786087 text="Reply with exactly BEFORE_COMPACT and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447786087 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
-turn 1 open at=1793447786087
+turn 1 open at=1793447786087 opened_by=[prompt:806d3aa66cd540099f63c391f52d932d]
 ## 29 recorded 28: fact Rpc method=account/updated
 snapshot WORKING queue=[] working_on=- at=1793447786416 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 31 recorded 30: fact Rpc method=mcpServer/startupStatus/updated
@@ -60,7 +60,7 @@ effect reply stdin-9 accepted
 effect write "{\"id\":\"amux-2\",\"method\":\"thread/compact/start\",\"params\":{\"threadId\":\"01a191d1-762a-7022-8b94-19cc3f4254a4\"}}"
 item prompt:737464696e2d39 prompt final input=stdin-9 at=1793447791242 text="/compact" turn=2
 snapshot WORKING queue=[] working_on=- at=1793447791242 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15311/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn 2 open at=1793447791242
+turn 2 open at=1793447791242 opened_by=[prompt:737464696e2d39]
 ## 63 recorded 62: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447796735 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=20080/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 67 recorded 66: fact Rpc method=item/completed

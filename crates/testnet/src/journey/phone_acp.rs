@@ -176,11 +176,11 @@ pub(super) fn conversation(journey: &mut PhoneJourney) -> Proved {
 
     send(journey, HELLO_ACP)?;
     journey.wait(
-        |drawn| replies(drawn, HELLO_REPLY) == 1 && drawn.has("chat.row.turn-end"),
+        |drawn| replies(drawn, HELLO_REPLY) == 1 && drawn.has("chat.row.turn-line"),
         "the first reply",
     )?;
     reopen(journey, &id, |drawn| replies(drawn, HELLO_REPLY) == 1)?;
-    journey.screen("replied", &["chat.row.turn-end"])?;
+    journey.screen("replied", &["chat.row.turn-line"])?;
 
     // Antigravity's two choices: allow once or deny.
     send(journey, RUN_SUITE)?;
@@ -227,9 +227,9 @@ pub(super) fn conversation(journey: &mut PhoneJourney) -> Proved {
         ));
     }
     reopen(journey, &id, |drawn| {
-        labelled(drawn, LEFT_ALONE) && drawn.has("chat.row.turn-end")
+        labelled(drawn, LEFT_ALONE) && drawn.has("chat.row.turn-line")
     })?;
-    journey.screen("answered", &["chat.row.turn-end"])?;
+    journey.screen("answered", &["chat.row.turn-line"])?;
     Ok(vec![
         format!("New Agent listed the host's added agent as {AGENT_NAME:?}; picked by that name, it made an ACP agent the desk lists, and its chat opened"),
         format!("{} was answered {}", quoted(HELLO_ACP), quoted(HELLO_REPLY)),
@@ -340,9 +340,9 @@ pub(super) fn interrupt_and_queue(journey: &mut PhoneJourney) -> Proved {
         ));
     }
     reopen(journey, &id, |drawn| {
-        labelled(drawn, NOTED) && drawn.has("chat.row.turn-end")
+        labelled(drawn, NOTED) && drawn.has("chat.row.turn-line")
     })?;
-    journey.screen("finished", &["chat.row.turn-end"])?;
+    journey.screen("finished", &["chat.row.turn-line"])?;
     Ok(vec![
         "Interrupt ended the running turn: the agent was sent session/cancel, the chat shows it stopped and the host never holds what came after".to_owned(),
         "two prompts sent while the agent worked queued under the feed with Withdraw and without Send now".to_owned(),
@@ -369,7 +369,7 @@ pub(super) fn unresumable(journey: &mut PhoneJourney) -> Proved {
     let name = "oneshot";
     send(journey, ONE_THING)?;
     journey.wait(
-        |drawn| replies(drawn, DONE_HERE) == 1 && drawn.has("chat.row.turn-end"),
+        |drawn| replies(drawn, DONE_HERE) == 1 && drawn.has("chat.row.turn-line"),
         "the reply",
     )?;
     // Settling it ends the conversation for good, so the chat asks first,
@@ -470,7 +470,7 @@ pub(super) fn signed_out(journey: &mut PhoneJourney) -> Proved {
         ));
     }
     reopen(journey, &id, |drawn| replies(drawn, SIGNED_IN_REPLY) == 1)?;
-    journey.screen("signed-in", &["chat.row.turn-end"])?;
+    journey.screen("signed-in", &["chat.row.turn-line"])?;
     Ok(vec![
         format!(
             "created signed out, the chat said {AGENT_NAME} needs signing in, with its own words {:?}, and the host kept it {}",

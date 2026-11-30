@@ -1,9 +1,9 @@
 //! One open chat: the client's view state over a session, the keys that
 //! act on it, and the frame it draws.
 //!
-//! Everything here is ephemeral and the client's own: the anchor, the
-//! expansion set keyed by item keys, the focused row, the draft, the ask
-//! card's picks. Keys turn into [`ChatEffect`]s the event loop carries out
+//! Everything here is ephemeral and the client's own: the anchor, what the
+//! reader opened (turns, runs, groups and rows, one fold value as every
+//! client holds it), the focused row, the draft, the ask card's picks. Keys turn into [`ChatEffect`]s the event loop carries out
 //! against the session; nothing in this module does I/O.
 
 pub mod ask;
@@ -48,7 +48,6 @@ pub(crate) use words::{composer_lines, native_composer_lines, sign_in_composer_l
 use self::ask::AskUi;
 use self::composer::QueueEntry;
 use self::feed::FeedHit;
-pub use self::layout::ToolSteps;
 use self::layout::{Anchor, Frame, Laid, Toggle};
 use self::selection::{FeedSelection, Point, ScreenCells, ScreenSelection};
 use crate::clipboard::{Clip, ClipboardContent};
@@ -116,7 +115,13 @@ pub enum ChatEffect {
     },
     /// Takes Claude's own view back to this agent's conversation.
     SwitchBack,
-    Page(u32),
+    /// Older history: the session picks how much.
+    Page,
+    /// Read the work of a finished turn the reader opened, as much of it
+    /// as is not held.
+    OpenTurn(u64),
+    /// The reader folded a turn: stop reading it.
+    CloseTurn(u64),
     /// Ctrl+V: read the clipboard and attach what it holds.
     Paste,
     /// Store these bytes and attach them at the cursor.
@@ -286,7 +291,18 @@ pub struct FetchKey {
 pub struct ChatView {
     pub agent_id: Vec<u8>,
     pub anchor: Anchor,
-    pub expanded: HashSet<Key>,
+    /// What the reader opened: finished turns by id, runs and groups by a
+    /// member, rows to their detail.
+    pub fold: ui_view::FoldState,
+    /// The feed as last read from the session, which the layout walks.
+    rows: layout::Rows,
+    /// Opened turns whose work is to be read again: a Reset dropped what
+    /// was held of it. The app takes them after each frame.
+    owed_reads: Vec<u64>,
+    /// The turn running when the last frame was drawn, so its end is seen.
+    running_turn: Option<u64>,
+    /// The agent's device by name, as the last frame read it.
+    host: Option<String>,
     pub focus: Option<Key>,
     pub editor: Editor,
     pub ask: AskUi,
@@ -322,11 +338,6 @@ pub struct ChatView {
     pub covered: bool,
     /// The leader key, for the keys the chat names.
     pub leader: char,
-    /// Runs of steps the reader opened, by their ids.
-    pub open_runs: HashSet<Key>,
-    /// Whether tool steps fold, all show or hide: the person's choice,
-    /// kept by the app for this chat.
-    pub tools: ToolSteps,
     /// Whether the agent runs on this machine; the header names its host
     /// only when it does not.
     pub local: bool,
@@ -471,7 +482,11 @@ impl ChatView {
         ChatView {
             agent_id,
             anchor: Anchor::Bottom,
-            expanded: HashSet::new(),
+            fold: ui_view::FoldState::default(),
+            rows: layout::Rows::default(),
+            owed_reads: Vec::new(),
+            running_turn: None,
+            host: None,
             focus: None,
             editor: Editor::default(),
             ask: AskUi::default(),
@@ -488,8 +503,6 @@ impl ChatView {
             reach: Reach::Online(wire::RouteKind::Unspecified),
             agents: ui_view::ChatAgents::default(),
             leader: 'a',
-            open_runs: HashSet::new(),
-            tools: ToolSteps::Collapse,
             local: true,
             comparison: Comparison::Uncommitted,
             changes: None,
@@ -560,18 +573,18 @@ impl ChatView {
     fn frame<'a>(&'a self, theme: Theme) -> Frame<'a> {
         Frame {
             anchor: &self.anchor,
-            expanded: &self.expanded,
+            expanded: &self.fold.expanded,
             focus: self.focus.as_ref(),
             width: self.feed.0,
             height: self.feed.1,
             theme,
             leader: self.leader,
-            open_runs: &self.open_runs,
-            tools: self.tools,
+            rows: &self.rows,
             asking: self.asking.as_ref(),
             tail: &self.feed_tail,
             thumbnails: self.thumbs.enabled() && self.feed.0 >= thumbs::LEAST_FEED_WIDTH,
             agents: &self.agents,
+            host: self.host.as_deref(),
         }
     }
 
@@ -828,13 +841,6 @@ impl ChatView {
         true
     }
 
-    /// Switches how tool steps draw, round from collapse through show all
-    /// and hide, and returns the new choice.
-    pub fn switch_tools(&mut self) -> ToolSteps {
-        self.tools = self.tools.next();
-        self.tools
-    }
-
     /// `<leader> k` / `<leader> j`: focus the older or newer drawn row and
     /// keep it on screen.
     pub fn move_focus(&mut self, state: &SessionState, older: bool, theme: Theme) {
@@ -897,11 +903,11 @@ impl ChatView {
         })
     }
 
-    /// `<leader> o`: a folded run or group of subagents opens, an open
-    /// one's first row folds it again, and any other step opens its detail.
-    /// With no row focused, the newest run or group on screen opens or
-    /// folds, so neither is ever out of the keyboard's reach.
-    pub fn toggle_expanded(&mut self, state: &SessionState) {
+    /// `<leader> o`: a folded turn, run or group of subagents opens, an
+    /// open one's line folds it again, and any other step opens its detail.
+    /// With no row focused, the newest turn, run or group on screen opens
+    /// or folds, so none is ever out of the keyboard's reach.
+    pub fn toggle_expanded(&mut self, state: &SessionState) -> Vec<ChatEffect> {
         let Some(key) = self.focus.clone() else {
             let newest = self
                 .laid
@@ -911,68 +917,54 @@ impl ChatView {
                 .find_map(|block| match &block.toggle {
                     Toggle::Run(id) => Some(FeedHit::Run(id.clone())),
                     Toggle::Group(id) => Some(FeedHit::Group(id.clone())),
+                    Toggle::Turn(id) => Some(FeedHit::Turn(*id)),
                     _ => None,
                 });
-            if let Some(hit) = newest {
-                self.feed_hit(state, hit);
-            }
-            return;
+            return match newest {
+                Some(hit) => self.feed_hit(state, hit),
+                None => vec![],
+            };
         };
-        if let Some(block) = self.laid.blocks.iter().find(|block| block.key == key) {
-            match block.toggle.clone() {
-                Toggle::Row => {}
-                Toggle::Group(member) => {
-                    self.feed_hit(state, FeedHit::Group(member));
-                    return;
-                }
-                Toggle::Run(id) => {
-                    self.feed_hit(state, FeedHit::Run(id));
-                    return;
-                }
-                Toggle::Step(step) => {
-                    let header =
-                        block
-                            .hits
-                            .first()
-                            .and_then(|hits| hits.first())
-                            .and_then(|(_, hit)| match hit {
-                                FeedHit::Run(id) => Some(id.clone()),
-                                _ => None,
-                            });
-                    match header {
-                        Some(id) => self.feed_hit(state, FeedHit::Run(id)),
-                        None => self.feed_hit(state, FeedHit::Step(step)),
-                    };
-                    return;
+        let Some(block) = self.laid.blocks.iter().find(|block| block.key == key) else {
+            return vec![];
+        };
+        match block.toggle.clone() {
+            Toggle::Row => vec![],
+            Toggle::Group(member) => self.feed_hit(state, FeedHit::Group(member)),
+            Toggle::Run(id) => self.feed_hit(state, FeedHit::Run(id)),
+            Toggle::Turn(id) => self.feed_hit(state, FeedHit::Turn(id)),
+            Toggle::Step(step) => {
+                // A step under its run's line folds the run; any other
+                // opens its detail.
+                let header = block.hits.first().and_then(|hits| hits.first()).and_then(
+                    |(_, hit)| match hit {
+                        FeedHit::Run(id) => Some(id.clone()),
+                        _ => None,
+                    },
+                );
+                match header {
+                    Some(id) => self.feed_hit(state, FeedHit::Run(id)),
+                    None => self.feed_hit(state, FeedHit::Step(step)),
                 }
             }
         }
-        let transcript = state.transcript();
-        let run = transcript
-            .get(&key)
-            .and_then(|held| transcript.run_at(held.item.order));
-        match run {
-            Some(run) => {
-                let members: Vec<Key> = transcript
-                    .range(run.oldest..=run.newest)
-                    .map(|held| held.item.key.clone())
-                    .collect();
-                let open = members.iter().any(|member| self.expanded.contains(member));
-                if open {
-                    for member in &members {
-                        self.expanded.remove(member);
-                    }
-                    self.focus = Some(run.newest_key);
-                } else {
-                    self.expanded.insert(key);
-                }
-            }
-            None => {
-                if !self.expanded.remove(&key) {
-                    self.expanded.insert(key);
-                }
-            }
+    }
+
+    /// Opens or folds a finished turn. Opened, its line reads open at once,
+    /// and the session reads whatever of its work is not held; folded, its
+    /// work leaves the feed and any read of it stops.
+    pub(crate) fn toggle_turn(&mut self, turn: u64) -> Vec<ChatEffect> {
+        if self.fold.turns.remove(&turn) {
+            vec![ChatEffect::CloseTurn(turn)]
+        } else {
+            self.fold.turns.insert(turn);
+            vec![ChatEffect::OpenTurn(turn)]
         }
+    }
+
+    /// The opened turns whose work the session is to read again.
+    pub fn owed_reads(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.owed_reads)
     }
 
     /// `<leader> enter`: the chat of the agent the focused row's call
@@ -1150,7 +1142,7 @@ impl ChatView {
 
     /// A page was asked for; another waits until the window grows.
     pub fn page_sent(&mut self, state: &SessionState) {
-        self.page_asked = state.oldest_order();
+        self.page_asked = state.oldest_entry();
     }
 }
 

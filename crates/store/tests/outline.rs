@@ -121,24 +121,26 @@ fn end(id: u64, opened_by: &[&str], answer: &[&str]) -> Turn {
 }
 
 /// Each entry as `key@order` for an item and `turn N@first [shown]` for a
-/// finished turn, `turn N@first running` for the unfinished one.
+/// finished turn, `turn N@first running [shown]` for the running one.
 fn shapes(entries: &[Entry]) -> Vec<String> {
     entries
         .iter()
         .map(|entry| match entry {
             Entry::Item(item) => format!("{}@{}", item.key, item.order),
-            Entry::Turn(TurnEntry { turn, shown }) => match turn.ended_at_ms {
-                None => format!("turn {}@{} running", turn.id, turn.first_order),
-                Some(_) => {
-                    let shown: Vec<&str> = shown.iter().map(|item| item.key.as_str()).collect();
-                    format!(
-                        "turn {}@{} [{}]",
-                        turn.id,
-                        turn.first_order,
-                        shown.join(" ")
-                    )
-                }
-            },
+            Entry::Turn(TurnEntry { turn, shown }) => {
+                let shown: Vec<&str> = shown.iter().map(|item| item.key.as_str()).collect();
+                let running = if turn.ended_at_ms.is_none() {
+                    " running"
+                } else {
+                    ""
+                };
+                format!(
+                    "turn {}@{}{running} [{}]",
+                    turn.id,
+                    turn.first_order,
+                    shown.join(" ")
+                )
+            }
         })
         .collect()
 }
@@ -176,27 +178,25 @@ fn chat() -> Origin {
     origin
 }
 
+/// A page of entries is loose items and finished turns: the running turn
+/// is the opening's to carry and its items are read with it, so no page
+/// holds it or them, from the newest or below any order.
 #[test]
-fn an_entry_page_merges_loose_items_finished_turns_and_the_running_turn() {
+fn an_entry_page_merges_loose_items_and_finished_turns_never_the_running_turn() {
     let origin = chat();
     let page = origin.store.entries(&agent(), None, 10, ALL).unwrap();
     assert_eq!(
         shapes(&page.entries),
-        [
-            "w3@10",
-            "p3@9",
-            "turn 3@9 running",
-            "turn 2@5 [p2 a2]",
-            "l1@4",
-            "turn 1@1 [p1 a1]",
-        ]
+        ["turn 2@5 [p2 a2]", "l1@4", "turn 1@1 [p1 a1]"]
     );
     assert_eq!(page.end, PageEnd::Exhausted);
+    let page = origin.store.entries(&agent(), Some(11), 10, ALL).unwrap();
+    assert_eq!(
+        shapes(&page.entries),
+        ["turn 2@5 [p2 a2]", "l1@4", "turn 1@1 [p1 a1]"]
+    );
 
     // Paged: entries wholly below the oldest held, a turn never split.
-    let page = origin.store.entries(&agent(), None, 3, ALL).unwrap();
-    assert_eq!(shapes(&page.entries), ["w3@10", "p3@9", "turn 3@9 running"]);
-    assert_eq!(page.end, PageEnd::More);
     let page = origin.store.entries(&agent(), Some(9), 2, ALL).unwrap();
     assert_eq!(shapes(&page.entries), ["turn 2@5 [p2 a2]", "l1@4"]);
     assert_eq!(page.end, PageEnd::More);
@@ -211,12 +211,12 @@ fn an_entry_page_stops_at_the_byte_budget_with_at_least_one_entry() {
     let newest = origin.store.entries(&agent(), None, 1, ALL).unwrap();
     let one = newest.entries[0].encoded_len();
     let page = origin.store.entries(&agent(), None, 10, one + 1).unwrap();
-    assert_eq!(shapes(&page.entries), ["w3@10"]);
+    assert_eq!(shapes(&page.entries), ["turn 2@5 [p2 a2]"]);
     assert_eq!(page.end, PageEnd::More);
     let page = origin.store.entries(&agent(), None, 10, 1).unwrap();
     assert_eq!(
         shapes(&page.entries),
-        ["w3@10"],
+        ["turn 2@5 [p2 a2]"],
         "one entry past the budget is still a page"
     );
     assert_eq!(page.end, PageEnd::More);
@@ -235,8 +235,10 @@ fn a_turn_without_items_is_not_an_entry() {
     let page = origin.store.entries(&agent(), None, 10, ALL).unwrap();
     assert_eq!(shapes(&page.entries), ["l2@2", "l1@1"]);
 
-    // The unfinished turn with no items yet is the newest entry, so a
-    // reader knows it runs; below the newest it has no place.
+    // The running turn with no items yet is the opening's newest entry,
+    // so a reader knows it runs; no page holds it. With no order to page
+    // below, it takes none of the opening's count: the entries before it
+    // come as though it were not there.
     origin.commit(Step {
         turns: vec![Turn {
             id: 2,
@@ -246,17 +248,17 @@ fn a_turn_without_items_is_not_an_entry() {
         ..Step::default()
     });
     let page = origin.store.entries(&agent(), None, 10, ALL).unwrap();
-    assert_eq!(shapes(&page.entries), ["turn 2@0 running", "l2@2", "l1@1"]);
-    let page = origin.store.entries(&agent(), Some(3), 10, ALL).unwrap();
     assert_eq!(shapes(&page.entries), ["l2@2", "l1@1"]);
-    // It rides beside the entries a tail counts: a copy that opens with a
-    // tail of one still learns where its block begins.
+    let cut = origin.store.cut_entries(&agent(), 2, ALL).unwrap();
+    assert_eq!(shapes(&cut.held), ["l1@1", "l2@2", "turn 2@0 running []"]);
     let cut = origin.store.cut_entries(&agent(), 1, ALL).unwrap();
-    assert_eq!(shapes(&cut.held), ["l2@2", "turn 2@0 running"]);
+    assert_eq!(shapes(&cut.held), ["l2@2", "turn 2@0 running []"]);
 }
 
+/// An opening counts the running turn as one entry: its record, then its
+/// items, the entries before it counted apart from them.
 #[test]
-fn an_outline_opening_places_the_running_turns_record_before_its_first_item_held() {
+fn an_outline_opening_carries_the_running_turn_as_one_entry() {
     let mut origin = chat();
     origin.commit(Step {
         items: vec![item("w3b", 3), item("w3c", 3)],
@@ -265,15 +267,74 @@ fn an_outline_opening_places_the_running_turns_record_before_its_first_item_held
     let cut = origin.store.cut_entries(&agent(), 2, ALL).unwrap();
     assert_eq!(
         shapes(&cut.held),
-        ["turn 3@9 running", "w3b@11", "w3c@12"],
-        "the record comes though its place is older than the tail"
+        [
+            "turn 2@5 [p2 a2]",
+            "turn 3@9 running []",
+            "p3@9",
+            "w3@10",
+            "w3b@11",
+            "w3c@12"
+        ]
     );
-    let cut = origin.store.cut_entries(&agent(), 4, ALL).unwrap();
+    let cut = origin.store.cut_entries(&agent(), 1, ALL).unwrap();
     assert_eq!(
         shapes(&cut.held),
-        ["turn 3@9 running", "p3@9", "w3@10", "w3b@11", "w3c@12"]
+        ["turn 3@9 running []", "p3@9", "w3@10", "w3b@11", "w3c@12"]
     );
     assert!(cut.snapshot.is_none());
+}
+
+/// A turn running long: what opened and steered it comes with its record
+/// (each one the newest items do not already carry), then its newest
+/// items; nothing older of it, and the entries before it after that.
+#[test]
+fn an_opening_mid_way_through_a_long_running_turn_carries_its_prompt_and_newest_items() {
+    let mut origin = origin();
+    origin.turn(1, 2);
+    let running = Turn {
+        id: 2,
+        started_at_ms: 2,
+        opened_by: vec!["p2".into()],
+        ..Turn::default()
+    };
+    origin.commit(Step {
+        items: vec![prompt("p2", 2)],
+        turns: vec![running.clone()],
+        ..Step::default()
+    });
+    for n in 0..300 {
+        let mut step = Step {
+            items: vec![item(&format!("w2.{n}"), 2)],
+            ..Step::default()
+        };
+        if n == 100 {
+            step.items.push(prompt("s2", 2));
+            step.turns.push(Turn {
+                steers: vec!["s2".into()],
+                ..running.clone()
+            });
+        }
+        origin.commit(step);
+    }
+    let cut = origin
+        .store
+        .cut_entries(&agent(), 24, store::PAGE_BYTES)
+        .unwrap();
+    let opened = shapes(&cut.held);
+    let newest: Vec<String> = (276..300).map(|n| format!("w2.{n}@{}", n + 7)).collect();
+    assert_eq!(
+        opened[..2],
+        ["turn 1@1 [p1 a1]", "turn 2@5 running [p2 s2]"]
+    );
+    assert_eq!(opened[2..], newest[..]);
+    assert_eq!(cut.held.len(), 2 + wire::RUNNING_TURN_TAIL as usize);
+
+    // Older than the opening: the finished turn, never the running one's
+    // items.
+    let page = origin.store.entries(&agent(), Some(283), 24, ALL).unwrap();
+    assert_eq!(shapes(&page.entries), ["turn 1@1 [p1 a1]"]);
+    let page = origin.store.entries(&agent(), Some(5), 24, ALL).unwrap();
+    assert_eq!(shapes(&page.entries), ["turn 1@1 [p1 a1]"]);
 }
 
 #[test]
@@ -360,7 +421,7 @@ fn catch_up_sends_turns_that_ended_since_and_the_running_turns_changes() {
             "l1@11",
             "turn 3@12 [p3 a3]",
             "p4@19",
-            "turn 4@19 running",
+            "turn 4@19 running []",
             "w4@20",
         ],
         "three finished turns are three entries, whatever their work"
@@ -1129,7 +1190,10 @@ fn a_tail_holds_an_entry_beside_the_running_turns_itemless_record() {
         ..Step::default()
     });
     let cut = origin.store.cut_entries(&agent(), 10, 1).unwrap();
-    assert_eq!(shapes(&cut.held), ["turn 1@1 [p1 a1]", "turn 2@0 running"]);
+    assert_eq!(
+        shapes(&cut.held),
+        ["turn 1@1 [p1 a1]", "turn 2@0 running []"]
+    );
 }
 
 /// An entry page below an order holds only entries wholly below it: a

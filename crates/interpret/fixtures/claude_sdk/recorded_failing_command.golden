@@ -12,7 +12,7 @@ effect user 198c87a8-997e-4b96-b648-292fa6fb670d "Run exactly this Bash command 
 item boundary:1 boundary final at=1793423904382 text="" BOUNDARY_KIND_STARTED
 item 198c87a8-997e-4b96-b648-292fa6fb670d prompt final input=0x198c87a8997e4b96b648292fa6fb670d at=1793423904382 text="Run exactly this Bash command once: ls does-not-exist. Then tell me whether it failed." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423904382 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793423904382
+turn 1 open at=1793423904382 opened_by=[198c87a8-997e-4b96-b648-292fa6fb670d]
 ## 6 recorded 5: fact Stream type=control_response
 snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
 snapshot WORKING queue=[] working_on=- at=1793423904764 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]

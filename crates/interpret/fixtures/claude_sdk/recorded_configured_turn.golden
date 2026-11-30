@@ -12,7 +12,7 @@ effect user d41cadcb-777a-4c59-bdb1-01be73043638 "Think it through briefly, then
 item boundary:1 boundary final at=1793424641218 text="" BOUNDARY_KIND_STARTED
 item d41cadcb-777a-4c59-bdb1-01be73043638 prompt final input=0xd41cadcb777a4c59bdb101be73043638 at=1793424641218 text="Think it through briefly, then answer: what is the capital of France?" turn=1
 snapshot WORKING queue=[] working_on=- at=1793424641218 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793424641218
+turn 1 open at=1793424641218 opened_by=[d41cadcb-777a-4c59-bdb1-01be73043638]
 ## 6 recorded 5: fact Stream type=control_response
 snapshot settings model=claude-haiku-4-5-20251001 effort=? permission=? mode=?
 snapshot WORKING queue=[] working_on=- at=1793424641529 conversation=? model_name="Haiku 4.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]

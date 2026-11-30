@@ -23,9 +23,9 @@
     against [review · 1 comment]
 
 
-    I read the review.
+    Worked for <t> ›
 
-    Worked <t>
+    I read the review.
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message reviewer                                                                                     │

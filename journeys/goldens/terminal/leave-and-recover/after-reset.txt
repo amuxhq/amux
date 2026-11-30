@@ -5,25 +5,25 @@
     Remember this recovery turn.                                                                     hh:mm
 
 
-    The recovery state is safely stored.
+    Worked for <t> ›
 
-    Worked <t>
+    The recovery state is safely stored.
 
 
     Carry on.                                                                                        hh:mm
 
 
-    A second turn arrived while you were away.
+    Worked for <t> ›
 
-    Worked <t>
+    A second turn arrived while you were away.
 
 
     Keep this draft through the outage.                                                              hh:mm
 
 
-    Back after the restart.
+    Worked for <t> ›
 
-    Worked <t>
+    Back after the restart.
 
   stopped · while amux was stopped ─────────────────────────────────────────────────────────────────────────
 

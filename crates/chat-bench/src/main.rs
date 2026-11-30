@@ -1,7 +1,7 @@
 //! `chat-bench`: the chat benchmarks of the terminal client and of the
 //! daemon's wire (docs/PERFORMANCE.md, "The chat benchmarks"), and the
-//! benchmark chats written out as JSON for clients that play them their
-//! own way.
+//! benchmark chats written out as JSON, to read what every client's
+//! benchmark plays.
 //!
 //! Each benchmark serves the chats from a net in a process of its own
 //! (`testnet serve`, found beside this binary with amux and the fakes),

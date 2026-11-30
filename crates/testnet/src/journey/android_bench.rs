@@ -449,7 +449,7 @@ fn topology(dir: &Path, short: &Chat, long: &Chat, stream: &Chat) -> Result<Path
     Ok(path)
 }
 
-fn host_model() -> String {
+pub(crate) fn host_model() -> String {
     std::process::Command::new("sysctl")
         .args(["-n", "hw.model"])
         .output()

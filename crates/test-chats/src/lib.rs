@@ -10,8 +10,8 @@
 //! calls, a few messages in between and an answer of half a kilobyte to
 //! four; some turns steered, one failed and one stopped.
 //!
-//! A chat is plain data, written as JSON for clients that play it their own
-//! way ([`Chat`] serialises as it is), and [`Chat::steps`] turns it into the
+//! A chat is plain data ([`Chat`] serialises as it is, for the net's
+//! `PlayChat` and for a reader), and [`Chat::steps`] turns it into the
 //! script a fake provider plays, with a gate wherever a person acts mid-turn
 //! so a player can act at the same point every run. Every turn carries a
 //! mark, words in the last thing it shows, so a player or a client's

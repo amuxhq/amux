@@ -16,9 +16,9 @@ use std::time::Duration;
 use prost::Message as _;
 use test_chats::{Chat, End, Item, steer_gate};
 use uuid::Uuid;
-use wire::{ClaudeSdkInput, Input, SendQueuedNow, SessionEvent, claude_sdk_input, session_event};
+use wire::{SessionEvent, session_event};
 
-use crate::net::{Ack, Net, NetError, prompt};
+use crate::net::{Ack, Net, NetError, interrupt, prompt, send_now};
 use crate::observe::Observer;
 use crate::topology::FakeKind;
 
@@ -62,7 +62,8 @@ impl Net {
             }
             session.until_mentioned(&turn.mark).await?;
             if turn.end == End::Stopped {
-                self.input(agent, interrupt()).await?;
+                self.input(agent, interrupt(kind, Uuid::new_v4().as_bytes()))
+                    .await?;
             }
             session.until_resting().await?;
         }
@@ -78,18 +79,11 @@ impl Net {
     /// sent into the turn, and answered once the provider has read it.
     async fn steer(&self, agent: &str, text: &str) -> Result<(), NetError> {
         let id = Uuid::new_v4();
-        self.input(agent, prompt(FakeKind::ClaudeSdk, id.as_bytes(), text))
-            .await?;
+        let kind = FakeKind::ClaudeSdk;
+        self.input(agent, prompt(kind, id.as_bytes(), text)).await?;
         self.input(
             agent,
-            Input::new(
-                Uuid::new_v4().as_bytes().to_vec(),
-                wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                    of: Some(claude_sdk_input::Of::SendNow(SendQueuedNow {
-                        queued_input_id: id.as_bytes().to_vec(),
-                    })),
-                }),
-            ),
+            send_now(kind, Uuid::new_v4().as_bytes(), id.as_bytes()),
         )
         .await?;
         crate::observe::until_within("the provider to read the steer", TURN_PATIENCE, || {
@@ -107,15 +101,6 @@ impl Net {
         .await?;
         Ok(())
     }
-}
-
-fn interrupt() -> Input {
-    Input::new(
-        Uuid::new_v4().as_bytes().to_vec(),
-        wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-            of: Some(claude_sdk_input::Of::Interrupt(wire::Interrupt {})),
-        }),
-    )
 }
 
 /// One turn's session stream, read once: what has been scanned for words

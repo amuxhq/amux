@@ -72,22 +72,17 @@ enum Suite {
     Accessibility,
     /// The Mac app's chat benchmarks (docs/PERFORMANCE.md, "The chat
     /// benchmarks"): the bench bundle, run once per run against a served
-    /// host holding the test chats.
+    /// host holding the benchmark chats; medians of `runs` runs, written to
+    /// target/bench/mac.json.
     BenchMac {
-        /// Runs to take each metric's median over.
-        #[arg(long, default_value_t = 1)]
+        #[arg(long, default_value_t = 3)]
         runs: usize,
-        /// Read the chats from DIR (short.json, long.json, stream.json)
-        /// instead of dealing them here.
-        #[arg(long, value_name = "DIR")]
-        fixtures: Option<PathBuf>,
     },
-    /// The iPhone app's chat benchmarks on the leased golden simulator.
+    /// The iPhone app's chat benchmarks on the leased golden simulator,
+    /// written to target/bench/phone.json.
     BenchPhone {
-        #[arg(long, default_value_t = 1)]
+        #[arg(long, default_value_t = 3)]
         runs: usize,
-        #[arg(long, value_name = "DIR")]
-        fixtures: Option<PathBuf>,
     },
     /// The optimised app measured on the enrolled Mac's simulator against
     /// the served performance network; budgets and drift per
@@ -156,12 +151,8 @@ pub fn main(arguments: Vec<String>) -> ExitCode {
         Suite::Android { stories } => android::run(stories),
         Suite::AndroidBench { runs, out } => android_bench::run(runs, out),
         Suite::Accessibility => accessibility::run(),
-        Suite::BenchMac { runs, fixtures } => {
-            apple_bench::mac::run(apple_bench::mac::Asked { runs, fixtures })
-        }
-        Suite::BenchPhone { runs, fixtures } => {
-            apple_bench::phone::run(apple_bench::phone::Asked { runs, fixtures })
-        }
+        Suite::BenchMac { runs } => apple_bench::mac::run(runs),
+        Suite::BenchPhone { runs } => apple_bench::phone::run(runs),
         Suite::Perf {
             describe,
             only,

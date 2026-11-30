@@ -39,7 +39,8 @@ extension DoorHost {
             guard case .benchmark(var values) = await open(
                 row.id, composition: composition, stores: stores, meter: meter)
             else { return .error("the switch never drew the other chat") }
-            values["longest stretch"] = max(values["longest stretch"] ?? 0, back.longest * 1000)
+            values["longest main-thread stretch"] = max(
+                values["longest main-thread stretch"] ?? 0, back.longest * 1000)
             values["bytes received"] = nil
             return .benchmark(values)
         case "expand":
@@ -98,10 +99,10 @@ extension DoorHost {
         await meter.quiet()
         let span = meter.stop()
         return .benchmark([
-            "first frame": ((drawn.at ?? began) - began) * 1000,
-            "longest stretch": span.longest * 1000,
+            "time to drawn frame": ((drawn.at ?? began) - began) * 1000,
+            "longest main-thread stretch": span.longest * 1000,
             "settled": span.settled * 1000,
-            "bytes received": Double(Bridge.bytesReceived - bytes) / 1024,
+            "bytes received": Double(Bridge.bytesReceived - bytes),
         ])
     }
 
@@ -167,8 +168,8 @@ extension DoorHost {
             await meter.quiet()
         }
         return .benchmark([
-            "rows drawn": BenchMeter.median(times),
-            "longest stretch": longest * 1000,
+            "time to rows drawn": BenchMeter.median(times),
+            "longest main-thread stretch": longest * 1000,
             "opened": Double(times.count),
             "folded turns": kind == "turn" ? 1 : 0,
         ])
@@ -211,9 +212,9 @@ extension DoorHost {
         }
         return .benchmark([
             "pages": Double(times.count),
-            "per page": BenchMeter.median(times),
+            "time per page": BenchMeter.median(times),
             "slowest page": times.max() ?? 0,
-            "longest stretch": longest * 1000,
+            "longest main-thread stretch": longest * 1000,
             "reached the start": model.frame?.hasOlder == true ? 0 : 1,
         ])
     }
@@ -235,12 +236,12 @@ extension DoorHost {
         let span = meter.stop()
         let elapsed = BenchMeter.now - began
         return .benchmark([
-            "busy": span.busy / elapsed * 1000,
+            "main-thread busy": span.busy / elapsed * 1000,
             "frames over budget": Double(span.over),
-            "longest stretch": span.longest * 1000,
+            "longest main-thread stretch": span.longest * 1000,
             "hitch time": hitch,
             "memory growth": Footprint.megabytes() - memory,
-            "bytes received": Double(Bridge.bytesReceived - bytes) / 1024,
+            "bytes received": Double(Bridge.bytesReceived - bytes),
             "revisions": Double(model.revision - revision),
             "following": model.following ? 1 : 0,
         ])

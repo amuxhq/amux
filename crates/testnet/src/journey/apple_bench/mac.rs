@@ -6,18 +6,20 @@
 
 use std::fs::File;
 use std::io::{BufRead as _, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use net_harness::Binaries;
 use net_harness::door::{Control, Readiness};
+use test_chats::bench::Recorder;
 
 use super::{
-    Fixtures, HOST, Output, Sample, await_mark, build_chats, report, samples_of, stream_done,
-    stream_gate, write_topology,
+    HOST, Output, Sample, chats_note, play_chats, record, report, settle_stream, start_stream,
+    write_topology,
 };
+use crate::journey::android_bench::host_model;
 use crate::journey::{door, root};
 
 /// The bench bundle `just bench-mac` builds: the app's sources and the
@@ -28,13 +30,8 @@ const SCRATCH: &str = "/tmp/amux-bench-mac";
 /// The longest one run may take.
 const RUN_LIMIT: Duration = Duration::from_secs(20 * 60);
 
-pub(crate) struct Asked {
-    pub runs: usize,
-    pub fixtures: Option<PathBuf>,
-}
-
-pub(crate) fn run(asked: Asked) -> ExitCode {
-    match measure(asked) {
+pub(crate) fn run(runs: usize) -> ExitCode {
+    match measure(runs) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("bench-mac: {error}");
@@ -43,7 +40,7 @@ pub(crate) fn run(asked: Asked) -> ExitCode {
     }
 }
 
-fn measure(asked: Asked) -> Result<(), String> {
+fn measure(runs: usize) -> Result<(), String> {
     let root = root();
     let bundle = root.join(BUNDLE);
     if !bundle.is_dir() {
@@ -53,12 +50,11 @@ fn measure(asked: Asked) -> Result<(), String> {
         ));
     }
     let output = Output::new("mac")?;
-    let fixtures = Fixtures::load(asked.fixtures.as_deref(), &output.work.join("fixtures"))?;
-    let (topology, plans) = write_topology(&fixtures, &output.work, asked.runs)?;
-    let marks = output.work.join("marks");
+    let topology = write_topology(&output.work, runs)?;
     let mut served = Served::start(&topology, &output.client)?;
+    let mut recorder = Recorder::new("mac");
     let measured = (|| {
-        build_chats(served.ready.control, &plans, &marks)?;
+        play_chats(served.ready.control, &output.work)?;
         door(
             served.ready.control,
             &Control::SetUp {
@@ -74,31 +70,30 @@ fn measure(asked: Asked) -> Result<(), String> {
             .find(|host| host.name == HOST)
             .map(|host| host.config.clone())
             .ok_or("the served net has no host")?;
-        let mut runs = Vec::new();
-        for run in 1..=asked.runs {
+        for run in 1..=runs {
             let samples = one_run(run, &bundle, &config, &served.ready, &output.client)?;
-            await_mark(&stream_done(&marks, run))?;
-            runs.push(samples);
+            record(&mut recorder, &samples);
         }
-        Ok::<_, String>(runs)
+        Ok::<_, String>(())
     })();
     served.shutdown();
-    let runs = measured?;
-    report(
-        "mac",
-        &runs,
-        &[
-            "the Mac app's sources and the benchmark built optimised (the bench bundle), attached to \
-             a served host whose daemon is the checkout's debug build"
-                .to_owned(),
-            "each run is a fresh test process: its first opens are cold".to_owned(),
-        ],
-        &output,
-    )
+    measured?;
+    chats_note(&mut recorder);
+    recorder.note(
+        "the Mac app's sources and the benchmark built optimised (the bench bundle), attached to \
+         a served host whose daemon is the checkout's debug build; each run is a fresh test \
+         process, so its first opens are cold",
+    );
+    recorder.note(
+        "warm opens are from a third chat (the stream's), switches by the sidebar; scroll back \
+         is up to 20 pages",
+    );
+    report(&recorder, runs, &host_model(), &output)
 }
 
-/// One run of the bench in a test runner of its own: the stream's gate is
-/// opened when the run says it is watching.
+/// One run of the bench in a test runner of its own: the run's streaming
+/// turn is sent when the run says it is watching, and has ended before the
+/// next run starts.
 fn one_run(
     run: usize,
     bundle: &Path,
@@ -120,20 +115,13 @@ fn one_run(
         .spawn()
         .map_err(|error| format!("xcrun xctest: {error}"))?;
     let began = Instant::now();
-    let mut cued = false;
+    let mut streaming = None;
     let status = loop {
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
             break status;
         }
-        if !cued && dir.join("cue-stream").exists() {
-            door(
-                ready.control,
-                &Control::OpenGate {
-                    name: stream_gate(run),
-                },
-                Duration::from_secs(30),
-            )?;
-            cued = true;
+        if streaming.is_none() && dir.join("cue-stream").exists() {
+            streaming = Some(start_stream(ready.control)?);
         }
         if began.elapsed() > RUN_LIMIT {
             let _ = child.kill();
@@ -146,6 +134,9 @@ fn one_run(
         }
         std::thread::sleep(Duration::from_millis(20));
     };
+    if let Some(input) = streaming {
+        settle_stream(ready.control, input)?;
+    }
     let samples = dir.join("samples.json");
     if !status.success() || !samples.is_file() {
         return Err(format!(
@@ -154,12 +145,13 @@ fn one_run(
         ));
     }
     let text = std::fs::read_to_string(&samples).map_err(|error| error.to_string())?;
-    let value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    let samples =
+        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", samples.display()))?;
     println!(
         "bench-mac: run {run} took {:.0} s",
         began.elapsed().as_secs_f64()
     );
-    samples_of(&value)
+    Ok(samples)
 }
 
 /// `testnet serve` on the bench's topology, in a process of its own.

@@ -2,22 +2,23 @@
 //! leased golden simulator. The served host is built once; each run installs
 //! the optimised `Measured` app afresh, pairs it with the host by the link
 //! the host prints, and plays the steps through the door's `bench` verb,
-//! which times each inside the app.
+//! which times each inside the app and names its numbers as every client's
+//! benchmark does.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use net_harness::door::Control;
 use serde_json::{Value, json};
+use test_chats::bench::Recorder;
 
 use super::{
-    Fixtures, HOST, LONG, Output, SHORT, STREAM, Sample, await_mark, build_chats, report,
-    stream_done, stream_gate, write_topology,
+    HOST, LONG, Output, SHORT, STREAM, Sample, chats_note, play_chats, record, report,
+    settle_stream, start_stream, write_topology,
 };
+use crate::journey::android_bench::host_model;
 use crate::journey::driver::Driver as _;
 use crate::journey::phone::{Launch, PhoneJourney, Setup, Target, ask, golden_device};
-use crate::journey::{door, root};
+use crate::journey::root;
 
 /// The optimised app `just bench-phone` builds, as the phone's performance
 /// suite measures it.
@@ -27,13 +28,8 @@ const REPEATS: usize = 5;
 const PAGES: usize = 20;
 const STREAM_SECONDS: f64 = 30.0;
 
-pub(crate) struct Asked {
-    pub runs: usize,
-    pub fixtures: Option<PathBuf>,
-}
-
-pub(crate) fn run(asked: Asked) -> ExitCode {
-    match measure(asked) {
+pub(crate) fn run(runs: usize) -> ExitCode {
+    match measure(runs) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("bench-phone: {error}");
@@ -42,7 +38,7 @@ pub(crate) fn run(asked: Asked) -> ExitCode {
     }
 }
 
-fn measure(asked: Asked) -> Result<(), String> {
+fn measure(runs: usize) -> Result<(), String> {
     let app = root().join(APP);
     if !app.is_dir() {
         return Err(format!(
@@ -51,9 +47,7 @@ fn measure(asked: Asked) -> Result<(), String> {
         ));
     }
     let output = Output::new("phone")?;
-    let fixtures = Fixtures::load(asked.fixtures.as_deref(), &output.work.join("fixtures"))?;
-    let (topology, plans) = write_topology(&fixtures, &output.work, asked.runs)?;
-    let marks = output.work.join("marks");
+    let topology = write_topology(&output.work, runs)?;
     let (device, udid) = golden_device()?;
     let mut journey = PhoneJourney::serve(
         Setup {
@@ -66,40 +60,42 @@ fn measure(asked: Asked) -> Result<(), String> {
     )?;
     // Measured as it ships, glass and all.
     journey.flat = false;
+    let mut recorder = Recorder::new("phone");
     let measured = (|| {
-        build_chats(journey.ready.control, &plans, &marks)?;
-        let mut runs = Vec::new();
-        for run in 1..=asked.runs {
-            let samples = one_run(&mut journey, run)?;
-            await_mark(&stream_done(&marks, run))?;
+        play_chats(journey.ready.control, &output.work)?;
+        for run in 1..=runs {
+            let samples = one_run(&mut journey)?;
+            record(&mut recorder, &samples);
             println!("bench-phone: run {run} done");
-            runs.push(samples);
         }
-        Ok::<_, String>(runs)
+        Ok::<_, String>(())
     })();
     match &measured {
         Ok(_) => journey.finish(&[]),
         Err(error) => journey.fail(error),
     }
     let closed = journey.close();
-    let runs = measured?;
+    measured?;
     closed?;
+    chats_note(&mut recorder);
+    recorder.note(format!(
+        "the Measured app (optimised Swift, the development bridge) on {device}; each run installs \
+         the app afresh and pairs it with the served host over its LAN listener, whose daemon is \
+         the checkout's debug build, so its first opens are cold"
+    ));
+    recorder.note(
+        "warm opens are from home, switches back through home; scroll back is up to 20 pages; \
+         the phone folds runs of steps but not finished turns today, so its folded part is a run",
+    );
     report(
-        "phone",
-        &runs,
-        &[
-            format!("the Measured app (optimised Swift, the development bridge) on {device}"),
-            "each run installs the app afresh and pairs it with the served host over its LAN \
-             listener, whose daemon is the checkout's debug build: its first opens are cold"
-                .to_owned(),
-            "the phone folds runs of steps but not finished turns today: its folded part is a run"
-                .to_owned(),
-        ],
+        &recorder,
+        runs,
+        &format!("{device} on {}", host_model()),
         &output,
     )
 }
 
-fn one_run(journey: &mut PhoneJourney, run: usize) -> Result<Vec<Sample>, String> {
+fn one_run(journey: &mut PhoneJourney) -> Result<Vec<Sample>, String> {
     journey.launch(Launch {
         geometry: false,
         ..Launch::default()
@@ -119,12 +115,11 @@ fn one_run(journey: &mut PhoneJourney, run: usize) -> Result<Vec<Sample>, String
     )?;
     std::thread::sleep(Duration::from_secs(2));
     let mut samples = Vec::new();
-    let mut take = |case: &str, variant: &str, values: &Value| {
+    let mut take = |case: &str, values: &Value| {
         for (metric, value) in values.as_object().into_iter().flatten() {
             if let Some(value) = value.as_f64() {
                 samples.push(Sample {
                     case: case.to_owned(),
-                    variant: variant.to_owned(),
                     metric: metric.clone(),
                     unit: unit(metric).to_owned(),
                     value,
@@ -141,28 +136,18 @@ fn one_run(journey: &mut PhoneJourney, run: usize) -> Result<Vec<Sample>, String
 
     // 1. Opening: each chat cold, then warm from home.
     step(journey, "home", None, None)?;
-    take(
-        "open",
-        "cold long",
-        &step(journey, "open", Some(LONG), None)?,
-    );
+    take("open cold long", &step(journey, "open", Some(LONG), None)?);
     step(journey, "home", None, None)?;
     take(
-        "open",
-        "cold short",
+        "open cold short",
         &step(journey, "open", Some(SHORT), None)?,
     );
     for _ in 0..REPEATS {
         step(journey, "home", None, None)?;
-        take(
-            "open",
-            "warm long",
-            &step(journey, "open", Some(LONG), None)?,
-        );
+        take("open warm long", &step(journey, "open", Some(LONG), None)?);
         step(journey, "home", None, None)?;
         take(
-            "open",
-            "warm short",
+            "open warm short",
             &step(journey, "open", Some(SHORT), None)?,
         );
     }
@@ -171,13 +156,11 @@ fn one_run(journey: &mut PhoneJourney, run: usize) -> Result<Vec<Sample>, String
     // chat's row, as a phone switches.
     for _ in 0..REPEATS {
         take(
-            "switch",
-            "to long",
+            "switch short to long",
             &step(journey, "switch", Some(LONG), None)?,
         );
         take(
-            "switch",
-            "to short",
+            "switch long to short",
             &step(journey, "switch", Some(SHORT), None)?,
         );
     }
@@ -185,8 +168,7 @@ fn one_run(journey: &mut PhoneJourney, run: usize) -> Result<Vec<Sample>, String
     // 5. The long chat's newest folded parts.
     step(journey, "switch", Some(LONG), None)?;
     take(
-        "expand",
-        "folded run, long",
+        "open folded long",
         &step(journey, "expand", None, Some(REPEATS))?,
     );
 
@@ -194,13 +176,12 @@ fn one_run(journey: &mut PhoneJourney, run: usize) -> Result<Vec<Sample>, String
     step(journey, "home", None, None)?;
     step(journey, "open", Some(LONG), None)?;
     take(
-        "scroll",
-        "long, up to 20 pages",
+        "scroll back long",
         &step(journey, "scroll", None, Some(PAGES))?,
     );
 
-    // 3. Streaming into the live turn while the reader follows: the watch
-    // starts, then the stretch's gate opens.
+    // 3. Streaming into the long chat's copy while the reader follows: the
+    // watch starts, then the run's streaming turn is sent.
     step(journey, "home", None, None)?;
     step(journey, "open", Some(STREAM), None)?;
     let address = journey.door();
@@ -212,17 +193,12 @@ fn one_run(journey: &mut PhoneJourney, run: usize) -> Result<Vec<Sample>, String
         )
     });
     std::thread::sleep(Duration::from_millis(300));
-    door(
-        journey.ready.control,
-        &Control::OpenGate {
-            name: stream_gate(run),
-        },
-        Duration::from_secs(30),
-    )?;
+    let input = start_stream(journey.ready.control)?;
     let watched = watching
         .join()
         .map_err(|_| "the stream's watch panicked".to_owned())??;
-    take("stream", "live turn, 30 s", &values(&watched)?);
+    take("stream into long", &values(&watched)?);
+    settle_stream(journey.ready.control, input)?;
     journey.quit()?;
     Ok(samples)
 }
@@ -242,9 +218,9 @@ fn values(reply: &Value) -> Result<Value, String> {
 
 fn unit(metric: &str) -> &'static str {
     match metric {
-        "bytes received" => "KB",
-        "busy" | "hitch time" => "ms/s",
-        "memory growth" => "MB",
+        "bytes received" => "bytes",
+        "main-thread busy" | "hitch time" => "ms/s",
+        "memory growth" => "MiB",
         "pages" | "opened" | "frames over budget" | "revisions" | "following" | "folded turns"
         | "reached the start" => "count",
         _ => "ms",

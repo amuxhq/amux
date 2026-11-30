@@ -443,9 +443,11 @@ only, never in premerge or CI.
 just bench-tui               # the terminal client
 just bench-wire              # the daemon's bytes, on this host and on a copy
 just bench-android           # the Android app on the pinned emulator
-just bench                   # every one this machine can, the Mac's and iPhone's recipes where they exist
+just bench-mac               # the Mac app, drawn offscreen
+just bench-phone             # the iPhone app on the leased golden simulator
+just bench                   # every one this machine can
 just bench-tui --runs 5      # more runs; three by default
-just bench-chats             # the benchmark chats as JSON, in target/bench/chats
+just bench-chats             # the benchmark chats as JSON, in target/bench/chats, to read
 ```
 
 Each benchmark writes `target/bench/<client>.json` and prints a table. Every row of the JSON is one metric of one
@@ -471,16 +473,21 @@ same chat on any build. The last thing each turn shows carries some fixed words,
 benchmark knows a turn has been drawn when those words are on screen, so it needs to know nothing about how a client
 builds its rows.
 
+The terminal and Android benchmarks start a fresh net for each run and stream into the long chat itself. The Mac and
+iPhone benchmarks build their host once per invocation and measure each run in a fresh client, so their host holds a
+second copy of the long chat for the stream. Each run sends one more streaming turn into that copy, and the long chat
+that the opens measure stays the same from run to run.
+
 ### The cases
 
 | Case | What it measures |
 | --- | --- |
 | `open cold <chat>` | A client that has opened no chat yet opens one. Measures the time to the first frame that shows the newest turn's words, the longest stretch the client's main thread is busy until then, and the bytes the client receives by that frame and over the next second of quiet |
-| `open warm <chat>` | The same, for a chat this client opened before and left |
-| `switch short to long`, `switch long to short` | Going from one open chat to the other. The terminal client goes there directly; the phone goes back through the fleet |
-| `scroll back long` | Thirty pages back from the newest turn, each page timed from the key or scroll to the first frame that moved. Measures the median page, the slowest page, the longest main-thread stretch and the bytes the older rows cost |
-| `open folded long` | The newest folded row on screen, opened by a click or tap. Measures the time until the frame changes. A folded row is a folded run of steps today, and a turn's line once finished turns fold; the benchmark finds it by its fold mark (`▸` or `›`) in the terminal and by its tag on Android |
-| `stream into long` | The streaming turn arriving while the reader follows the newest row. Measures main-thread busy time per second, frames whose work took more than the 16.7 ms of a 60 Hz frame, the longest stretch, and memory growth |
+| `open warm <chat>` | The same, for a chat this client opened before and left. The Mac opens it from a third chat and the iPhone from home, five times a run |
+| `switch short to long`, `switch long to short` | Going from one open chat to the other. The terminal client and the Mac go there directly; the phones go back through the fleet. The Apple clients switch five times each way a run |
+| `scroll back long` | Pages back from the newest turn, each timed from the key or scroll to the first frame that moved: thirty pages, or twenty on the Apple clients. Measures the median page, the slowest page, the longest main-thread stretch and the bytes the older rows cost |
+| `open folded long` | The newest folded row on screen, opened by a click or tap. Measures the time until the frame changes. A folded row is a folded run of steps today, and a turn's line once finished turns fold; the benchmark finds it by its fold mark (`▸` or `›`) in the terminal and by its tag on Android. The Mac opens up to five folded turns (among the rows it opened with) and the iPhone up to five runs, and both count how many they opened |
+| `stream into long` | The streaming turn arriving while the reader follows the newest row. Measures main-thread busy time per second, frames whose work took more than the 16.7 ms of a 60 Hz frame, the longest stretch, and memory growth. The Apple clients watch for 30 s from the moment the turn is sent |
 | `copy up to date with <chat>` | Bytes on the link between two paired hosts while a copy catches up with a chat it last saw empty. A copy keeps itself up to date with its peer's agents before anyone opens a chat, so this is the main cost of a chat to a copy |
 | `open on this node <chat>`, `open on a copy <chat>` | Bytes a client receives opening the chat on the chat's own host and on a copy, and the bytes the copy's link carries for the open |
 | `copy catch-up after 3 heavy turns` | The long chat is open on a copy, the link is cut, three heavy turns play, and the link comes back. Measures the link's bytes and the client's bytes until the copy shows the third turn's answer |
@@ -518,73 +525,25 @@ receives almost nothing over the network. Opening a chat is timed to its first f
 first frame showing the newest turn. A chat that opens away from its newest turn shows only the first and says so in
 a note.
 
-**The Mac and the iPhone** have recipes of their own (`bench-mac`, `bench-phone`) where they exist. They play the same
-chats from `just bench-chats` and write the same JSON.
-The chat benchmarks say how a chat feels to read: opening one, switching between two, following one that streams,
-paging back through its history and opening a folded part of it. They are comparisons, not gates: no budget, no
-baseline in the tree, never in premerge or CI. A change to how chats are stored, sent or drawn is run before and
-after on the same machine, and the two tables are read side by side. Each client has its own recipe; this section
-covers the Apple clients.
+**The Mac and the iPhone** (`testnet journey bench-mac`, `bench-phone`) measure inside the app. The Mac runs the
+app's sources and the benchmark (`apps/apple/Mac/Tests/ChatBench.swift`) optimised into a bundle of their own
+(`//apps/apple:AmuxMacBench`), attached to the host as the Mac app attaches to its daemon, with its window drawn past
+the edge of every display so nothing reaches the desktop. The iPhone installs the optimised `Measured` app on the
+leased simulator and pairs it with the host over its LAN listener; the driving door's `bench` verb
+(`apps/apple/Amux/Debug/DoorBench.swift`) times each step. Each run is a fresh process or a fresh install, so its
+first opens are cold.
 
-```sh
-just bench-mac                  # the Mac app, one run
-just bench-mac --runs 3         # each metric's median over three runs, and their spread
-just bench-phone --runs 3       # the iPhone app on the leased golden simulator
-just bench-mac --fixtures DIR   # play the chats in DIR (short.json, long.json, stream.json) instead
-```
+The main thread is watched from its run loop. A stretch is one pass from waking to waiting again; under 4 ms it is
+the loop's own housekeeping and not counted. The time to a drawn frame runs from the act to the end of the run loop
+pass whose Core Animation commit first carried the change: an observer runs after the commit in the same pass and
+asks whether the chat's list holds rows (opening and switching, rather than the newest turn's words), the page's
+rows have landed (scrolling) or the opened part's rows are in the chat (unfolding). `settled` is the end of the last
+stretch before the main thread went a third of a second without one. Bytes received is what the app read from the
+hosts over the same time (`amux_bytes_received` in the bridge): the Mac's from its daemon's socket, the phone's off
+its links. The stream adds `revisions` (the chat's changes taken); the phone adds `hitch time` (its display link's
+missed frames, a proxy on the simulator; see [The phone](#the-phone)) and `following` (1 if the reader was still at
+the bottom).
 
-Each writes `target/bench/<client>.json` (every metric's `case`, `variant`, `client`, `metric`, `value` (the median
-over the runs), `unit`, the `runs` themselves, `min`, `max`, `spread_percent`, `git_sha` and `date`; the document
-also names the machine, says whether the tree was dirty and carries the run's notes), the same table as
-`target/bench/<client>.md`, and prints it.
-
-### The chats
-
-Every client's benchmark plays the same three chats, dealt from a fixed seed by
-`crates/testnet/src/journey/apple_bench/fixture.rs` and written to `target/bench/<client>-work/fixtures/` as JSON,
-so another generator can stand in for it (`--fixtures`):
-
-- **short**: 5 turns of 4 to 12 tool calls each.
-- **long**: 80 turns of 30 to 80 tool calls each, about 4,500 calls and 5,500 items in all. Tool output is the bulk,
-  as it is in a real store: a few hundred bytes to 20 KB a call, spread on a log scale (mean about 3 KB, 14 MB in
-  all), from reads, searches, commands with test logs, edits and the odd fetch. Each turn has two to five messages
-  between its calls, some thinking, and an answer of half a kilobyte to four of markdown with lists, code and
-  tables. Six turns are steered part way, turn 37 fails on an API error and turn 58 is stopped by the person.
-- **stream**: 8 finished turns of the long chat's shape, then a turn still running: 120 calls in, it waits. Each
-  run lets it go for 30 s: nine calls a second with output and a message whose words arrive in pieces, and a burst
-  of 50 calls every sixth second.
-
-The chats live on one host of a served test network ([TestNet](TESTNET.md)), with headless Claude's fake playing
-them. They are built once per invocation as a person builds a chat: each turn sent once the last one has ended,
-the steers sent while their turn runs (the net's `Steer` verb, a queued prompt sent now) and the stopped turn
-interrupted (`Interrupt`). Then each run measures in a fresh client: on the Mac the bench bundle in a test runner
-of its own, attached to the host as the Mac app attaches to its daemon; on the phone the `Measured` app installed
-afresh and paired with the host over its LAN listener. So every run's first opens are cold.
-
-### The cases
-
-| Case | What is done | Metrics |
-| --- | --- | --- |
-| `open` | Each chat opened cold (first time in the process), long then short; then each opened warm five times, from a third chat on the Mac and from home on the phone | `first frame`, `longest stretch`, `settled` (ms), `bytes received` (KB) |
-| `switch` | Five switches each way between the long and the short chat, as each client switches: the sidebar's move on the Mac; on the phone back to home and the other chat's row, its longest stretch covering both and its first frame the opening's | `first frame`, `longest stretch`, `settled` (ms) |
-| `stream` | The streaming chat open at its bottom while its 30 s stretch arrives | `busy` (ms of main-thread work per second), `frames over budget` (stretches longer than 16.7 ms), `longest stretch` (ms), `memory growth` (MB), `bytes received` (KB), `revisions` (the chat's changes taken); the phone adds `hitch time` (ms/s, its display link's missed frames) and `following` (1 if the reader was still at the bottom) |
-| `scroll` | The long chat paged back from its newest row, up to 20 pages: the list taken to its top as a reader's wheel or swipe does, and each page timed from there to the frame that drew it | `pages`, `per page` (median ms), `slowest page`, `longest stretch` (ms) |
-| `expand` | Up to five of the long chat's newest folded parts opened one at a time and folded again: a finished turn on the Mac, which folds turns (only those among the rows the chat opened with, two today); a run of steps on the phone, which folds runs but not turns today | `rows drawn` (median ms), `longest stretch` (ms), `opened` (how many parts were opened) |
-
-What each number is, on both clients: the main thread is watched from its run loop. A **stretch** is one pass from
-waking to waiting again, the main thread's work without coming back to draw; under 4 ms it is the loop's own
-housekeeping and not counted. The **first frame** is the time from the act to the end of the run loop pass whose
-Core Animation commit first carried the change: an observer runs after the commit in the same pass and asks
-whether the chat's list holds rows (opening, switching), the page's rows have landed (scrolling) or the opened
-part's rows are in the chat (expanding). **Settled** is the end of the last stretch before the main thread went a
-third of a second without one. **Bytes received** is what the app's process read from the hosts it reaches over
-the same time (`amux_bytes_received` in the bridge): the Mac's from its daemon's socket, the phone's off its links.
-
-Read a difference against the spread: the table gives each metric's runs and how far apart they were. Opening and
-switching are medians of five within a run before the median over runs; cold opens and the stream are one sample
-a run, so take three runs for those. The served host's daemon is the checkout's debug build, so a cold open's
-first frame includes a debug daemon reading the chat; compare runs of one build against another, not against a
-release. On the phone, hitch time is the simulator's display-link accounting, a proxy (see [The phone](#the-phone)).
-The steps the phone plays are the driving door's `bench` verb (`apps/apple/Amux/Debug/DoorBench.swift`); the Mac's
-are `apps/apple/Mac/Tests/ChatBench.swift`, built optimised into its own bundle (`//apps/apple:AmuxMacBench`) with
-its window drawn past the edge of every display, so nothing reaches the desktop.
+The served host's daemon is the checkout's debug build, so a cold open includes a debug daemon reading the chat.
+Warm opens and switches are medians of five within a run before the median over runs; cold opens and the stream are
+one sample a run.

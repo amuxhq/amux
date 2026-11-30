@@ -581,12 +581,9 @@ perf *ARGS:
 perf-profile TEMPLATE LIMIT="300s":
     set -e; {{bounded}} 2400 cargo build --locked --release -p qualification --bin perf --features perf; {{bounded}} 2400 cargo build --locked --release -p amux -p provider-fakes --bins; mkdir -p target/perf-profile; out="target/perf-profile/$(date +%Y%m%d-%H%M%S)"; window=; case "{{TEMPLATE}}" in "System Trace") window="--window 300s" ;; esac; {{bounded}} 1800 xcrun xctrace record --template "{{TEMPLATE}}" $window --no-prompt --time-limit "{{LIMIT}}" --env TESTNET_BINARIES="$PWD/target/release" --target-stdout "$out.log" --output "$out.trace" --launch -- "$PWD/target/release/perf" --only flood || echo "xctrace exited $? (a time limit ends the run this way)"; pkill -9 -f "$PWD/target/release/amux agent" || true; pkill -9 -f "$PWD/target/release/fake-" || true; pkill -9 -f "$PWD/target/release/perf --cluster-warmer" || true; test -d "$out.trace"; echo "$out.trace"
 
-# The Mac app's chat benchmarks (docs/PERFORMANCE.md, "The chat benchmarks"):
-# opening, switching, streaming into, paging back through and opening a
-# folded turn of a served chat, measured in the app's own model with its
-# window drawn off every display. By hand only, never in premerge or CI.
-# `--runs 3` takes each metric's median over three runs; writes
-# target/bench/mac.json and prints a table.
+# The Mac app's chat benchmarks (docs/PERFORMANCE.md, "The chat benchmarks"),
+# measured in the app's own model with its window drawn off every display;
+# writes target/bench/mac.json.
 # Measure how chats feel in the Mac app.
 bench-mac *ARGS:
     set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 1800 cargo build --locked -p testnet -p amux -p provider-fakes --bins; {{bounded}} 3600 {{buck2}} build //apps/apple:AmuxMacBench --out target/mac/AmuxMacBench.xctest; {{bounded}} 7200 target/debug/testnet journey bench-mac "$@"
@@ -626,13 +623,13 @@ bench-android *ARGS:
     export AMUX_ANDROID_APK TESTNET_BINARIES
     exec {{bounded}} 3600 target/release/testnet journey android-bench "$@"
 
-# Write the benchmark chats as JSON, for a client that plays them its own way.
+# Write the benchmark chats as JSON, to read what the benchmarks play.
 bench-chats OUT="target/bench/chats":
     {{bounded}} 1800 cargo run --locked --release -p chat-bench -- fixture --out "{{OUT}}"
 
 # Run every chat benchmark this machine can: the terminal's and the wire's,
-# Android's where its emulator is set up, and the Mac's and the iPhone's
-# where those recipes exist.
+# Android's where its emulator is set up, and on a Mac the Mac app's and the
+# iPhone app's.
 # Run every chat benchmark this machine can.
 bench:
     #!/usr/bin/env sh
@@ -644,10 +641,9 @@ bench:
     else
         echo "bench-android: skipped, no amux-android-1 emulator here (just android emulator makes it)"
     fi
-    for recipe in bench-mac bench-phone; do
-        if just --summary | tr ' ' '\n' | grep -qx "$recipe"; then
-            just "$recipe"
-        else
-            echo "$recipe: skipped, no such recipe in this checkout"
-        fi
-    done
+    if [ "$(uname)" = Darwin ]; then
+        just bench-mac
+        just bench-phone
+    else
+        echo "bench-mac, bench-phone: skipped, they run on a Mac"
+    fi

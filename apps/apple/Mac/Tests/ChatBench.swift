@@ -7,15 +7,16 @@ import XCTest
 
 /// One run of the Mac's chat benchmarks (docs/PERFORMANCE.md, "The chat
 /// benchmarks"): the app's own model attached to a served host that already
-/// holds a long chat, a short one and one still streaming, its window drawn
-/// past the edge of every display. `testnet journey bench-mac` builds the
+/// holds the benchmark chats (a long one, a short one, and a copy of the long
+/// one the driver streams a turn into), its window drawn past the edge of
+/// every display. `testnet journey bench-mac` builds the
 /// host, runs this once per run in a process of its own so every run's first
 /// opens are cold, and gathers what it writes.
 ///
 /// In order: a cold open of the long chat and of the short one, warm opens of
-/// each from a third chat, switches back and forth between the two, the
+/// each from the third chat, switches back and forth between the two, the
 /// newest folded turns of the long chat opened, the long chat paged back,
-/// and thirty seconds of streaming into the live chat while the reader
+/// and thirty seconds of streaming into the third chat while the reader
 /// follows the bottom. Each number is the main thread's, read from its run
 /// loop: when the chat's first frame with its rows was drawn (the end of the
 /// run loop pass whose Core Animation commit carried them), the longest the
@@ -64,19 +65,19 @@ final class ChatBench: XCTestCase {
         try await quiet(meter)
 
         // 1. Opening: each chat cold, then warm from the third chat.
-        try await open(long, "cold long", model, meter)
-        try await open(short, "cold short", model, meter)
+        try await open(long, "open cold long", model, meter)
+        try await open(short, "open cold short", model, meter)
         for _ in 0..<repeats {
             try await visit(stream, model, meter)
-            try await open(long, "warm long", model, meter)
+            try await open(long, "open warm long", model, meter)
             try await visit(stream, model, meter)
-            try await open(short, "warm short", model, meter)
+            try await open(short, "open warm short", model, meter)
         }
 
         // 2. Switching between the two, both ways.
         for _ in 0..<repeats {
-            try await open(long, "to long", model, meter, case: "switch")
-            try await open(short, "to short", model, meter, case: "switch")
+            try await open(long, "switch short to long", model, meter, bytes: false)
+            try await open(short, "switch long to short", model, meter, bytes: false)
         }
 
         // 5. The long chat's newest folded turns, opened one at a time.
@@ -87,11 +88,11 @@ final class ChatBench: XCTestCase {
         try await visit(long, model, meter)
         try await scrollBack(stage, model, meter, pages: 20)
 
-        // 3. Streaming into the live turn while the reader follows.
+        // 3. Streaming into the third chat while the reader follows.
         try await visit(stream, model, meter)
         try await streaming(model, meter, cue: out)
 
-        let data = try JSONEncoder().encode(reduced())
+        let data = try JSONEncoder().encode(samples)
         try data.write(to: out.appending(path: "samples.json"))
         try await photograph(stage, to: out.appending(path: "stream.png"))
     }
@@ -99,11 +100,11 @@ final class ChatBench: XCTestCase {
     // MARK: - Cases
 
     /// Opens `agent`'s chat and measures it to its first drawn frame with
-    /// rows, the longest stretch until the main thread went quiet, and the
-    /// bytes read from the host over the same time.
+    /// rows, the longest stretch until the main thread went quiet, and (with
+    /// `bytes`) the bytes read from the host over the same time.
     private func open(
-        _ agent: AgentKey, _ variant: String, _ model: AppModel, _ meter: MainThreadMeter,
-        case name: String = "open"
+        _ agent: AgentKey, _ name: String, _ model: AppModel, _ meter: MainThreadMeter,
+        bytes counted: Bool = true
     ) async throws {
         try await quiet(meter)
         let bytes = Bridge.bytesReceived
@@ -114,16 +115,16 @@ final class ChatBench: XCTestCase {
         meter.start()
         let began = MainThreadMeter.now
         model.openChat(agent)
-        try await until("\(variant) drawn", within: 120) { drawn.at != nil }
+        try await until("\(name) drawn", within: 120) { drawn.at != nil }
         try await quiet(meter)
         let span = meter.stop()
         drawn.stop()
         let first = (drawn.at ?? began) - began
-        add(name, variant, "first frame", "ms", first * 1000)
-        add(name, variant, "longest stretch", "ms", span.longest * 1000)
-        add(name, variant, "settled", "ms", span.settled * 1000)
-        if name == "open" {
-            add(name, variant, "bytes received", "KB", Double(Bridge.bytesReceived - bytes) / 1024)
+        add(name, "time to drawn frame", "ms", first * 1000)
+        add(name, "longest main-thread stretch", "ms", span.longest * 1000)
+        add(name, "settled", "ms", span.settled * 1000)
+        if counted {
+            add(name, "bytes received", "bytes", Double(Bridge.bytesReceived - bytes))
         }
     }
 
@@ -164,14 +165,14 @@ final class ChatBench: XCTestCase {
             try await quiet(meter)
             let span = meter.stop()
             drawn.stop()
-            add("expand", "folded turn, long", "rows drawn", "ms", ((drawn.at ?? began) - began) * 1000)
-            add("expand", "folded turn, long", "longest stretch", "ms", span.longest * 1000)
+            add("open folded long", "time to rows drawn", "ms", ((drawn.at ?? began) - began) * 1000)
+            add("open folded long", "longest main-thread stretch", "ms", span.longest * 1000)
             if let shut = chat.ids.compactMap({ chat.row($0)?.turn }).first(where: { $0.end == place.end }) {
                 chat.toggleTurn(shut)
             }
             try await quiet(meter)
         }
-        add("expand", "folded turn, long", "opened", "count", Double(opened.count))
+        add("open folded long", "opened", "count", Double(opened.count))
     }
 
     /// From the newest row up, a page at a time: the reader's wheel takes
@@ -208,15 +209,16 @@ final class ChatBench: XCTestCase {
             perPage.append(((drawn.at ?? began) - began) * 1000)
             longest = max(longest, span.longest)
         }
-        add("scroll", "long, up to 20 pages", "pages", "count", Double(landed))
-        add("scroll", "long, up to 20 pages", "per page", "ms", median(perPage))
-        add("scroll", "long, up to 20 pages", "slowest page", "ms", perPage.max() ?? 0)
-        add("scroll", "long, up to 20 pages", "longest stretch", "ms", longest * 1000)
-        add("scroll", "long, up to 20 pages", "reached the start", "count", chat.frame?.hasOlder == true ? 0 : 1)
+        let name = "scroll back long"
+        add(name, "pages", "count", Double(landed))
+        add(name, "time per page", "ms", median(perPage))
+        add(name, "slowest page", "ms", perPage.max() ?? 0)
+        add(name, "longest main-thread stretch", "ms", longest * 1000)
+        add(name, "reached the start", "count", chat.frame?.hasOlder == true ? 0 : 1)
     }
 
-    /// Thirty seconds of arrivals into the live chat, the reader at the
-    /// bottom. The driver opens the stretch's gate when the cue file
+    /// Thirty seconds of arrivals into the streaming chat, the reader at the
+    /// bottom. The driver sends the streaming turn when the cue file
     /// appears, so the meter is already running when the first item lands.
     private func streaming(_ model: AppModel, _ meter: MainThreadMeter, cue out: URL) async throws {
         let chat = try XCTUnwrap(model.chat)
@@ -231,38 +233,20 @@ final class ChatBench: XCTestCase {
         try await Task.sleep(for: .seconds(30))
         let span = meter.stop()
         let seconds = MainThreadMeter.now - began
-        let variant = "live turn, 30 s"
-        add("stream", variant, "busy", "ms/s", span.busy / seconds * 1000)
-        add("stream", variant, "frames over budget", "count", Double(span.over))
-        add("stream", variant, "longest stretch", "ms", span.longest * 1000)
-        add("stream", variant, "memory growth", "MB", Footprint.megabytes() - memory)
-        add("stream", variant, "bytes received", "KB", Double(Bridge.bytesReceived - bytes) / 1024)
-        add("stream", variant, "revisions", "count", Double(chat.revision - revision))
+        let name = "stream into long"
+        add(name, "main-thread busy", "ms/s", span.busy / seconds * 1000)
+        add(name, "frames over budget", "count", Double(span.over))
+        add(name, "longest main-thread stretch", "ms", span.longest * 1000)
+        add(name, "memory growth", "MiB", Footprint.megabytes() - memory)
+        add(name, "bytes received", "bytes", Double(Bridge.bytesReceived - bytes))
+        add(name, "revisions", "count", Double(chat.revision - revision))
         XCTAssertTrue(chat.following, "the reader stayed at the bottom")
     }
 
     // MARK: - Samples
 
-    private func add(_ name: String, _ variant: String, _ metric: String, _ unit: String, _ value: Double) {
-        samples.append(BenchSample(case: name, variant: variant, metric: metric, unit: unit, value: value))
-    }
-
-    /// A run's samples, each metric taken several times in the run reduced
-    /// to its median.
-    private func reduced() -> [BenchSample] {
-        var order: [String] = []
-        var grouped: [String: [BenchSample]] = [:]
-        for sample in samples {
-            let key = "\(sample.case)|\(sample.variant)|\(sample.metric)"
-            if grouped[key] == nil { order.append(key) }
-            grouped[key, default: []].append(sample)
-        }
-        return order.map { key in
-            let all = grouped[key]!
-            var one = all[0]
-            one.value = median(all.map(\.value))
-            return one
-        }
+    private func add(_ name: String, _ metric: String, _ unit: String, _ value: Double) {
+        samples.append(BenchSample(case: name, metric: metric, unit: unit, value: value))
     }
 
     // MARK: - Waiting
@@ -302,13 +286,13 @@ final class ChatBench: XCTestCase {
     }
 }
 
-/// One number, as the driver gathers them across runs.
+/// One number, as the driver gathers them across runs; the driver takes
+/// the median of a metric measured several times in a run.
 struct BenchSample: Codable {
     let `case`: String
-    let variant: String
     let metric: String
     let unit: String
-    var value: Double
+    let value: Double
 }
 
 private func median(_ values: [Double]) -> Double {

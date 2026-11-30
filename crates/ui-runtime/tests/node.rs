@@ -144,7 +144,7 @@ async fn drive(client: Client, net: &Net) {
     // The window started two entries from the head; page it down to order
     // one.
     let mut pages = 0;
-    while session.state().transcript().has_older_entries() {
+    while session.state().transcript().has_older() {
         session
             .page_older()
             .await
@@ -152,7 +152,7 @@ async fn drive(client: Client, net: &Net) {
         pages += 1;
         assert!(pages < 50, "paging never reached the first row");
     }
-    assert_eq!(session.state().oldest_order(), Some(1));
+    assert_eq!(session.state().oldest_entry(), Some(1));
     assert!(says(&session, "turn one"), "paged in from below");
     // Events still arrive (the idle snapshot trails the turn's last row),
     // so the trace and the state it must replay to are read together.

@@ -304,7 +304,7 @@ impl Transcript {
     /// running turn counts once here, as an opening counts it, however
     /// many of its items are held.
     pub fn tail_wanted(&self, tail: usize) -> usize {
-        if !self.has_older_entries() {
+        if !self.has_older() {
             return 0;
         }
         tail.saturating_sub(self.entries().count())
@@ -495,36 +495,11 @@ impl Transcript {
             .is_some_and(HeldTurn::finished)
     }
 
-    /// Whether history older than the window exists. Orders start at one and
-    /// are assigned densely, so a window reaching order one has everything; a
-    /// page that came back exhausted says the rest is gone.
-    ///
-    /// This is the reader paging by items: its cursor is
-    /// [`Transcript::item_floor`], since a turn record placed in the outline
-    /// covers orders whose items it never brought.
-    pub fn has_older(&self) -> bool {
-        !self.exhausted && self.item_floor().is_some_and(|oldest| oldest > 1)
-    }
-
-    /// The low edge of the items held without a gap up to the newest: the
-    /// cursor of a page of older items. Below it the window may hold what a
-    /// finished turn's record brought (its opener), which says nothing of
-    /// the items between. Kept while readers still page by items; the
-    /// outline's cursor is [`Transcript::oldest_held`].
-    pub fn item_floor(&self) -> Option<u64> {
-        let mut floor: Option<u64> = None;
-        for &order in self.items.keys().rev() {
-            if floor.is_some_and(|floor| order + 1 != floor) {
-                break;
-            }
-            floor = Some(order);
-        }
-        floor
-    }
-
     /// Whether outline entries older than the window's exist: what a reader
-    /// paging by entries asks for below [`Transcript::oldest_held`].
-    pub fn has_older_entries(&self) -> bool {
+    /// pages for below [`Transcript::oldest_held`]. Orders start at one and
+    /// are assigned densely, so a window reaching order one has everything;
+    /// a page that came back exhausted says the rest is gone.
+    pub fn has_older(&self) -> bool {
         !self.exhausted && self.oldest_held().is_some_and(|oldest| oldest > 1)
     }
 
@@ -609,7 +584,7 @@ impl Transcript {
 
     /// Extends the low edge with an older page. Rows inside the window upsert
     /// by key if newer; rows below it insert; nothing lands above the head.
-    pub(crate) fn page(&mut self, items: Vec<Item>, exhausted: bool, changed: &mut Changed) {
+    fn merge_older(&mut self, items: Vec<Item>, exhausted: bool, changed: &mut Changed) {
         let head = self.head();
         let mut items = items;
         // Newest first from the store; merge downward so each row lands below
@@ -877,7 +852,7 @@ impl Transcript {
                 None => {}
             }
         }
-        self.page(items, exhausted, changed);
+        self.merge_older(items, exhausted, changed);
     }
 
     /// Drops the oldest entries until at most `cap` remain: an item, or a

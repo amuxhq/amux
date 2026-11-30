@@ -31,7 +31,7 @@ fn pages_extend_the_low_edge_and_never_the_top() {
         ];
         let outcome = apply_page(&mut state, page_items, false);
         assert_eq!(outcome.changed, vec!["k4", "k3"]);
-        assert_eq!(state.oldest_order(), Some(3));
+        assert_eq!(state.oldest_entry(), Some(3));
         assert_eq!(
             state.transcript().head(),
             Some(7),
@@ -175,12 +175,12 @@ fn narrowing_the_window_trims_its_oldest_rows_while_following_and_widening_makes
         let mut state = open_with(kind, 1..=30);
         let outcome = apply_block(&mut state, Msg::Window(8));
         assert_eq!(state.cap(), 8);
-        assert_eq!(state.oldest_order(), Some(23));
+        assert_eq!(state.oldest_entry(), Some(23));
         assert_eq!(outcome.changed.len(), 22, "every trimmed row changed");
         let outcome = apply_block(&mut state, Msg::Window(40));
         assert!(outcome.changed.is_empty(), "widening moves no row");
         assert_eq!(state.page_room(), Some(32));
-        assert_eq!(state.oldest_order(), Some(23));
+        assert_eq!(state.oldest_entry(), Some(23));
     }
 }
 
@@ -190,8 +190,8 @@ fn a_window_narrowed_in_history_trims_only_once_the_reader_returns() {
         let mut state = open_with(kind, 1..=30);
         apply_block(&mut state, Msg::Following(false));
         apply_block(&mut state, Msg::Window(8));
-        assert_eq!(state.oldest_order(), Some(1), "the reader's rows stay");
+        assert_eq!(state.oldest_entry(), Some(1), "the reader's rows stay");
         apply_block(&mut state, Msg::Following(true));
-        assert_eq!(state.oldest_order(), Some(23));
+        assert_eq!(state.oldest_entry(), Some(23));
     }
 }

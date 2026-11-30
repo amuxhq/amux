@@ -309,7 +309,7 @@ fn marked_history() -> ClientSessionHistory {
         at_ms: order as i64,
         turn: 0,
     };
-    let items = vec![
+    let items = [
         item("prompt", 1, Claude::Prompt(Default::default())),
         item(
             "tool",
@@ -492,8 +492,13 @@ fn marked_history() -> ClientSessionHistory {
             hash: hash("image"),
             status: ui_state::BlobStatus::Failed(marked()),
         },
-        Msg::Page {
-            items: items.clone(),
+        Msg::Entries {
+            entries: items
+                .iter()
+                .map(|item| wire::Entry {
+                    of: Some(wire::entry::Of::Item(item.clone())),
+                })
+                .collect(),
             exhausted: true,
             epoch: 0,
         },

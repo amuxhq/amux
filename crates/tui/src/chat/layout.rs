@@ -492,7 +492,7 @@ impl Frame<'_> {
                 lines: vec![Line::default(); self.height],
                 hits: vec![Vec::new(); self.height],
                 at_bottom: true,
-                page: transcript.has_older_entries(),
+                page: transcript.has_older(),
                 ..Laid::default()
             };
         };
@@ -505,8 +505,7 @@ impl Frame<'_> {
         // Following, a page brings only what fits under the cap, so at the
         // cap there is nothing to ask for.
         let top = laid.blocks.first().map_or(0, |block| block.at);
-        laid.page =
-            top < LOOKAHEAD && transcript.has_older_entries() && state.page_room() != Some(0);
+        laid.page = top < LOOKAHEAD && transcript.has_older() && state.page_room() != Some(0);
         laid
     }
 

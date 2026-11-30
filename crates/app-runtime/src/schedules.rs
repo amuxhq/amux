@@ -106,11 +106,17 @@ fn describe(msg: &Msg) -> String {
             Some(Of::Lagged(_)) => "Lagged".into(),
             other => format!("{other:?}"),
         },
-        Msg::Page {
-            items, exhausted, ..
+        Msg::Entries {
+            entries, exhausted, ..
         } => {
-            let keys: Vec<&str> = items.iter().map(|item| item.key.as_str()).collect();
-            format!("Page {keys:?} exhausted {exhausted}")
+            let keys: Vec<&str> = entries
+                .iter()
+                .filter_map(|entry| match &entry.of {
+                    Some(wire::entry::Of::Item(item)) => Some(item.key.as_str()),
+                    _ => None,
+                })
+                .collect();
+            format!("Entries {keys:?} exhausted {exhausted}")
         }
         Msg::Connection(connection) => format!("Connection {connection:?}"),
         Msg::Send(_) => "Send the prompt".into(),

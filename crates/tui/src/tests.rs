@@ -30,6 +30,16 @@ mod selection;
 mod subagents;
 mod text_layout;
 
+/// Items as a page of outline entries, each entry an item.
+fn item_entries(items: Vec<Item>) -> Vec<wire::Entry> {
+    items
+        .into_iter()
+        .map(|item| wire::Entry {
+            of: Some(wire::entry::Of::Item(item)),
+        })
+        .collect()
+}
+
 fn theme() -> Theme {
     Theme::default()
 }
@@ -164,7 +174,7 @@ fn the_feed_follows_the_newest_row() {
 fn fewer_than_a_page_of_held_rows_above_the_screen_asks_for_an_older_page() {
     // Orders 51..=70 held, older history exists.
     let state = chat(replies(51, 70));
-    assert!(state.transcript().has_older_entries());
+    assert!(state.transcript().has_older());
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     let (_, page) = feed(&mut view, &state);
     assert!(page);
@@ -248,8 +258,8 @@ fn a_following_chat_under_live_rows_issues_no_page() {
     assert!(page);
     view.page_sent(&state);
     let epoch = state.epoch();
-    state.update(Msg::Page {
-        items: replies(921, 960),
+    state.update(Msg::Entries {
+        entries: item_entries(replies(921, 960)),
         exhausted: false,
         epoch,
     });
@@ -3949,7 +3959,7 @@ fn an_opened_run_stays_open_as_its_older_steps_page_in() {
         .collect();
     items.extend(replies(61, 61));
     let mut state = chat(items);
-    assert!(state.transcript().has_older_entries());
+    assert!(state.transcript().has_older());
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     let (screen, _) = feed(&mut view, &state);
     click(&mut view, &state, &screen, "Read 20+ files");
@@ -3957,10 +3967,12 @@ fn an_opened_run_stays_open_as_its_older_steps_page_in() {
     assert!(screen.contains("src/file59.rs"), "{screen}");
 
     let epoch = state.epoch();
-    state.update(Msg::Page {
-        items: (21..=40)
-            .map(|order| item(order, Some(&format!("src/file{order}.rs"))))
-            .collect(),
+    state.update(Msg::Entries {
+        entries: item_entries(
+            (21..=40)
+                .map(|order| item(order, Some(&format!("src/file{order}.rs"))))
+                .collect(),
+        ),
         exhausted: false,
         epoch,
     });

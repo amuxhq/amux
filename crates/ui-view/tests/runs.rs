@@ -435,11 +435,13 @@ fn an_opened_run_stays_open_as_older_steps_page_in_below_it() {
     // Older steps of the same run page in below: its oldest step moves,
     // and the run stays open with every step drawn.
     let epoch = state.epoch();
-    state.update(Msg::Page {
-        items: (40..50)
-            .rev()
-            .map(|order| item(order, &It::Read("b.rs")))
-            .collect(),
+    state.update(Msg::Entries {
+        entries: crate::support::item_entries(
+            (40..50)
+                .rev()
+                .map(|order| item(order, &It::Read("b.rs")))
+                .collect(),
+        ),
         exhausted: false,
         epoch,
     });

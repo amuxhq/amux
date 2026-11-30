@@ -994,7 +994,7 @@ impl ChatView {
             }
         }
         let page = if state.transcript().is_empty() {
-            state.transcript().has_older_entries()
+            state.transcript().has_older()
         } else {
             self.laid.page
         };

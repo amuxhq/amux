@@ -8,6 +8,15 @@ use wire::{Kind, Phase};
 
 /// The window's cap: more rows than any case here delivers.
 pub const CAP: usize = 200;
+/// Items as a page of outline entries, each entry an item.
+pub fn item_entries(items: Vec<wire::Item>) -> Vec<wire::Entry> {
+    items
+        .into_iter()
+        .map(|item| wire::Entry {
+            of: Some(wire::entry::Of::Item(item)),
+        })
+        .collect()
+}
 
 /// The agent a session under test is with.
 pub fn agent(kind: Kind, phase: Phase) -> wire::Agent {

@@ -139,7 +139,7 @@ The driver forwards everything as a [`Msg`](../crates/ui-state/src/session.rs):
 | Message | Effect |
 |---|---|
 | `Event(SessionEvent)` | A Snapshot overwrites `AgentState`; an Item or Append goes into the transcript; CaughtUp, Lagged, Reset and Detached move the connection flags. |
-| `Page { items, exhausted, .. }` | An older page merged under the window. A page requested before a Reset's swap is dropped. |
+| `Entries { entries, exhausted, .. }` | An older page of outline entries (items, and finished turns as their records) merged under the window. A page requested before a Reset's swap is dropped. |
 | `Connection(Connection)` | The driver's connection to the runtime. `Reconnecting` clears `caught_up`. |
 | `Send(Input)` | This client is sending an input; its optimistic row exists from now. |
 | `Sent(id, InputOutcome)` | The verdict (`Reply(SendInputResponse)`), or `Lost` when the transport failed first. |
@@ -229,7 +229,7 @@ The state answers the questions every client asks, so no client re-derives them:
 | `queue()` | The agent's shared queue, each entry marked `mine` and `steered`. An entry this client holds as uncertain is drawn once, as not confirmed, instead. |
 | `sending()`, `not_confirmed()` | This client's prompts in flight, and those whose connection dropped before a verdict. |
 | `answering(ask_key)` | This client's newest answer to an ask, while its card shows it. |
-| `oldest_order()` | The page-older cursor. |
+| `oldest_entry()` | The page-older cursor: the oldest order the outline covers. |
 
 The rule for which stream to believe is by owner. For what the agent is doing (phase, open asks, queue, model,
 mode) the chat believes the snapshot, the interpreter's own state. For whether the process exists it believes

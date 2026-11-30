@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use wire::Rejected;
 use wire::dump::{
     ClientBlob, ClientBlobState, ClientCatalogue, ClientConnection, ClientEntries, ClientInput,
-    ClientInputState, ClientPage, ClientSent, ClientSession, ClientSessionMsg, ClientTranscript,
-    ClientTurn, ClientTurnItems, ClientTurnUnread, ClientUnread, client_sent, client_session_msg,
+    ClientInputState, ClientSent, ClientSession, ClientSessionMsg, ClientTranscript, ClientTurn,
+    ClientTurnItems, ClientTurnUnread, ClientUnread, client_sent, client_session_msg,
 };
 
 use super::{Arrivals, Msg, SessionState};
@@ -149,15 +149,6 @@ impl Msg {
         use client_session_msg::Of;
         let of = match self {
             Msg::Event(event) => Of::Event(event.clone()),
-            Msg::Page {
-                items,
-                exhausted,
-                epoch,
-            } => Of::Page(ClientPage {
-                items: items.clone(),
-                exhausted: *exhausted,
-                epoch: *epoch,
-            }),
             Msg::Entries {
                 entries,
                 exhausted,
@@ -218,8 +209,16 @@ impl Msg {
         use client_session_msg::Of;
         Ok(match msg.of.ok_or("a message of no kind")? {
             Of::Event(event) => Msg::Event(event),
-            Of::Page(page) => Msg::Page {
-                items: page.items,
+            // A dump written by a build that paged by items carries its
+            // pages this way; merged as entries of items, they merge alike.
+            Of::Page(page) => Msg::Entries {
+                entries: page
+                    .items
+                    .into_iter()
+                    .map(|item| wire::Entry {
+                        of: Some(wire::entry::Of::Item(item)),
+                    })
+                    .collect(),
                 exhausted: page.exhausted,
                 epoch: page.epoch,
             },

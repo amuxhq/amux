@@ -15,6 +15,15 @@ pub const KINDS: [Kind; 3] = [Kind::ClaudePty, Kind::ClaudeSdk, Kind::Codex];
 /// The window's cap in cases about something else: more rows than any of
 /// them delivers.
 pub const CAP: usize = 200;
+/// Items as a page of outline entries, each entry an item.
+pub fn item_entries(items: Vec<wire::Item>) -> Vec<wire::Entry> {
+    items
+        .into_iter()
+        .map(|item| wire::Entry {
+            of: Some(wire::entry::Of::Item(item)),
+        })
+        .collect()
+}
 
 pub fn agent(kind: Kind) -> Agent {
     Agent {
@@ -525,8 +534,8 @@ pub fn apply_page(state: &mut SessionState, items: Vec<Item>, exhausted: bool) -
     let epoch = state.epoch();
     apply_checked(
         state,
-        Msg::Page {
-            items,
+        Msg::Entries {
+            entries: item_entries(items),
             exhausted,
             epoch,
         },

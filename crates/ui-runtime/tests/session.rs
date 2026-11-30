@@ -1116,7 +1116,7 @@ async fn a_session_opens_with_the_newest_24_entries() {
         let state = session.state();
         assert_eq!(state.transcript().entries_len(), 2);
         assert_eq!(state.oldest_entry(), Some(1));
-        assert!(!state.transcript().has_older_entries());
+        assert!(!state.transcript().has_older());
     }
     calls.none().await;
 }

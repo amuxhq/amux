@@ -480,7 +480,6 @@ pub(crate) fn message_kind(msg: &Msg) -> String {
             }
             None => "an empty event".to_owned(),
         },
-        Msg::Page { items, .. } => format!("Page of {}", items.len()),
         Msg::Entries { entries, .. } => format!("Entries page of {}", entries.len()),
         Msg::TurnItems { turn, items, .. } => format!("Turn {turn}'s items, {}", items.len()),
         Msg::TurnUnread { turn, why, .. } => format!("Turn {turn} unread: {why:?}"),

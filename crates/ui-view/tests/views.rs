@@ -187,8 +187,8 @@ fn caught_up() -> Msg {
 
 fn page(state: &mut SessionState, items: Vec<Item>, exhausted: bool) {
     let epoch = state.epoch();
-    state.update(Msg::Page {
-        items,
+    state.update(Msg::Entries {
+        entries: crate::support::item_entries(items),
         exhausted,
         epoch,
     });
@@ -274,7 +274,7 @@ proptest! {
                 .collect();
             let (order, tool) = match step.arrival {
                 Arrival::Page { exhausted } => {
-                    let oldest = state.oldest_order().unwrap();
+                    let oldest = state.oldest_entry().unwrap();
                     if oldest > 1 {
                         let items = (oldest.saturating_sub(3).max(1)..oldest)
                             .rev()

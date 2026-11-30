@@ -369,13 +369,13 @@ async fn home_and_the_chat_share_one_session_per_live_agent_and_never_subscribe_
     let chat = opened.expect("the chat opens");
     assert!(Arc::ptr_eq(&chat, &held), "the chat reads home's session");
     assert_eq!(chat.state().transcript().len(), 30);
-    assert_eq!(chat.state().oldest_order(), Some(1));
+    assert_eq!(chat.state().oldest_entry(), Some(1));
     calls.none().await;
 
     // Closing the chat narrows the session back to the fleet's rows.
     fleet.close(&key(b"a"));
     assert_eq!(held.state().transcript().len(), HELD_ENTRIES as usize);
-    assert_eq!(held.state().oldest_order(), Some(23));
+    assert_eq!(held.state().oldest_entry(), Some(23));
     assert_eq!(streams.open(b"a"), 1);
 
     // The exited agent's session exists only while a chat shows it.

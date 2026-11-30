@@ -240,7 +240,7 @@ proptest! {
                     (start + at.index((head - start + 1) as usize) as u64, shape)
                 }
                 Arrival::Page { back, shapes, exhausted } => {
-                    let oldest = state.oldest_order().unwrap();
+                    let oldest = state.oldest_entry().unwrap();
                     if oldest > 1 {
                         let items = (oldest.saturating_sub(back).max(1)..oldest)
                             .zip(&shapes)

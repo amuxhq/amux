@@ -356,11 +356,8 @@ impl Chat {
         self.frame_of(&state, ended)
     }
 
-    /// The frame, saying whether older entries exist.
     fn frame_of(&self, state: &SessionState, ended: Option<String>) -> ChatFrame {
-        let mut frame = frame(state, self.clock.now_ms(), ended);
-        frame.has_older = state.transcript().has_older_entries();
-        frame
+        frame(state, self.clock.now_ms(), ended)
     }
 
     /// The chat whole, for the host's model opening on it: every key, the

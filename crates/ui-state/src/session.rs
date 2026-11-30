@@ -21,15 +21,9 @@ use crate::transcript::{Appended, Changed, Held, Transcript, Unread};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Msg {
     Event(SessionEvent),
-    /// An older page, requested under `epoch`. A page requested before a
-    /// Reset swap describes a transcript that is gone and is dropped.
-    Page {
-        items: Vec<Item>,
-        exhausted: bool,
-        epoch: u64,
-    },
-    /// An older page of the outline (`ListEntries`), newest first, under
-    /// `epoch` as a page is.
+    /// An older page of the outline (`ListEntries`), newest first,
+    /// requested under `epoch`. A page requested before a Reset swap
+    /// describes a transcript that is gone and is dropped.
     Entries {
         entries: Vec<wire::Entry>,
         exhausted: bool,
@@ -454,12 +448,6 @@ impl SessionState {
         self.epoch
     }
 
-    /// The cursor of a page of older items (see
-    /// [`Transcript::item_floor`]).
-    pub fn oldest_order(&self) -> Option<u64> {
-        self.transcript.item_floor()
-    }
-
     /// The cursor of a page of older outline entries.
     pub fn oldest_entry(&self) -> Option<u64> {
         self.transcript.oldest_held()
@@ -766,15 +754,6 @@ impl SessionState {
         let mut changed = Changed::default();
         match msg {
             Msg::Event(event) => self.event(event, &mut changed, &mut outcome),
-            Msg::Page {
-                items,
-                exhausted,
-                epoch,
-            } => {
-                if epoch == self.epoch {
-                    self.transcript.page(items, exhausted, &mut changed);
-                }
-            }
             Msg::Entries {
                 entries,
                 exhausted,

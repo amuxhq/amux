@@ -216,7 +216,7 @@ proptest! {
                     }
                 }
                 Happening::Page => {
-                    if let Some(oldest) = state.oldest_order()
+                    if let Some(oldest) = state.oldest_entry()
                         && state.transcript().has_older()
                     {
                         let limit = state.page_room().unwrap_or(3).min(3);
@@ -225,8 +225,8 @@ proptest! {
                             let epoch = state.epoch();
                             apply_block(
                                 &mut state,
-                                Msg::Page {
-                                    items,
+                                Msg::Entries {
+                                    entries: item_entries(items),
                                     exhausted,
                                     epoch,
                                 },

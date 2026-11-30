@@ -468,6 +468,11 @@ fn an_agent_message_claude_takes_later_opens_the_turn_it_is_shown_in() {
     );
     assert!(arrived.step.items.is_empty(), "{:?}", arrived.step.items);
     assert!(arrived.step.turns.is_empty());
+    assert_eq!(
+        arrived.step.accepted,
+        [b"env-1".to_vec()],
+        "accepted as it arrives, though its row waits"
+    );
 
     let shown = ClaudePty::step(
         &mut state,

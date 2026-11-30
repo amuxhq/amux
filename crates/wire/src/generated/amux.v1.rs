@@ -807,6 +807,14 @@ pub struct Step {
     /// happened: a step may end one turn and open the next.
     #[prost(message, repeated, tag = "8")]
     pub turns: ::prost::alloc::vec::Vec<Turn>,
+    /// The agent messages this step accepted, by envelope id: the ones handed
+    /// to the agent and the one its incarnation's spec begins with. A message
+    /// is accepted when the agent takes it into its queue, and its row is drawn
+    /// only when the provider takes it into a turn, which can be long after, so
+    /// the daemon answers the sender from this rather than from the row. A
+    /// message handed over again is accepted again.
+    #[prost(bytes = "vec", repeated, tag = "9")]
+    pub accepted: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
 }
 impl ::prost::Name for Step {
     const NAME: &'static str = "Step";

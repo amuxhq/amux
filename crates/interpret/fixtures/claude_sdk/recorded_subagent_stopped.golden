@@ -83,7 +83,7 @@ snapshot WORKING queue=[] working_on=- at=1794788070422 conversation=fdf952c5-ce
 turn 2 open at=1794788070422
 agent sub-8486cc2a item toolu_01Rio1BxEfGRqAHc3nk7TrWC tool final at=1794788067363 text="" Bash TOOL_STATE_CANCELLED ended=1794788070422 input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE" turn=1
 agent sub-8486cc2a snapshot WORKING queue=[] working_on=- at=1794788070422 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
-agent sub-8486cc2a turn 1 ended stopped at=1794788070422 started=1794788065550 opened_by=[] steers=[] answer=[]
+agent sub-8486cc2a turn 1 ended stopped at=1794788070422 started=1794788065550 opened_by=[prompt:toolu_01G62xuDxvuo9LRNu7oF319q] steers=[] answer=[]
 agent sub-8486cc2a end STOPPED
 ## 111 recorded 110: fact Stream type=system subtype=status uuid=9fb9d4eb-3f1b-44f5-a467-eea27c01be0c
 item 9fb9d4eb-3f1b-44f5-a467-eea27c01be0c status final at=1794788070530 text="" SDK_STATUS_UNSPECIFIED requesting turn=2

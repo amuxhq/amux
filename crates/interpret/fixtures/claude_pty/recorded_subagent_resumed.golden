@@ -65,7 +65,7 @@ effect drain subagent a5f812a60e6bd85c2
 snapshot WORKING queue=[] working_on=- at=1794789006530 conversation=4eaf5bb7-95c7-456a-8256-59bd1bfebc3e model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36570/? tasks=? active=[] usage=? servers=[]
 turn 2 open at=1794789006530
 ## 184 recorded 182: tick 1794789015806
-agent sub-c11f8550 turn 1 ended stopped at=1794789015806 started=1794788315838 opened_by=[] steers=[] answer=[]
+agent sub-c11f8550 turn 1 ended stopped at=1794789015806 started=1794788315838 opened_by=[9b32758b-7f77-44c6-bf15-ae0d85364381] steers=[] answer=[]
 agent sub-c11f8550 end STOPPED
 ## 187 recorded 185: fact Transcript type=user uuid=bd7b9d87-0ed9-4d7c-a93a-e758e6fe24a1
 item notification:bd7b9d87-0ed9-4d7c-a93a-e758e6fe24a1 task final at=1794788328950 text="Background agent \"Run sleeper in background\" didn't finish before the previous session ended" a5f812a60e6bd85c2 TASK_STATE_STOPPED "Run sleeper in background" tools=0 last=- tokens=0 turn=2

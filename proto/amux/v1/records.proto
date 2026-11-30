@@ -151,6 +151,13 @@ message Step {
   // The turns this step opened or ended, each in full, in the order they
   // happened: a step may end one turn and open the next.
   repeated Turn turns = 8;
+  // The agent messages this step accepted, by envelope id: the ones handed
+  // to the agent and the one its incarnation's spec begins with. A message
+  // is accepted when the agent takes it into its queue, and its row is drawn
+  // only when the provider takes it into a turn, which can be long after, so
+  // the daemon answers the sender from this rather than from the row. A
+  // message handed over again is accepted again.
+  repeated bytes accepted = 9;
 }
 
 // One provider subagent's part of a step, filed under the subagent's own

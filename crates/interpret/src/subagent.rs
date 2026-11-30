@@ -187,6 +187,18 @@ impl<A: OpenAsk> Subagent<'_, A> {
         }
     }
 
+    /// The input item just written under `key`, a prompt from its parent's
+    /// model: the run's opener when it is the run's first item, else
+    /// delivered into the running run, as
+    /// [`crate::claude_common::input_written`] reads the agent's own.
+    pub fn input_written(&mut self, key: &str) {
+        if self.turns.current().and_then(|turn| turn.first()) == Some(key) {
+            self.opened_by(key);
+        } else {
+            self.turns.steered(key);
+        }
+    }
+
     /// Emits one of its items at its full current state, as
     /// [`crate::Shared::item`] does the agent's own.
     pub fn item(&mut self, draft: ItemDraft) {
@@ -360,11 +372,12 @@ impl<A: OpenAsk> Subagent<'_, A> {
 
     // --- the end ----------------------------------------------------------
 
-    /// The subagent ended, for `end`'s cause: its last part. Close its
+    /// The subagent's run ended as `run` says: its last part. Close its
     /// items and asks and write its final snapshot first. What is written
     /// for it after this is outside its run until a new
     /// [`start`](Self::start) continues it.
-    pub fn end(mut self, end: IncarnationEnd) {
+    pub fn end(mut self, run: RunEnd) {
+        let RunEnd { end, outcome } = run;
         self.within_run("an end");
         let Some(native) = self.natives.remove(&self.child) else {
             return;
@@ -377,9 +390,7 @@ impl<A: OpenAsk> Subagent<'_, A> {
             );
             self.watch.broke(checks::SUBAGENT_RUN, detail);
         }
-        let ended = self
-            .turns
-            .end(self.now_ms, run_outcome(&end), end.detail.clone());
+        let ended = self.turns.end(self.now_ms, outcome, end.detail.clone());
         if let Some((turn, _)) = &ended {
             opener_first(self.watch, turn);
         }
@@ -391,15 +402,29 @@ impl<A: OpenAsk> Subagent<'_, A> {
     }
 }
 
-/// How a subagent's run ended, as its turn's outcome, from the cause its
-/// end gives.
-fn run_outcome(end: &IncarnationEnd) -> wire::TurnOutcome {
-    use wire::{ExitCause, TurnOutcome};
-    match ExitCause::try_from(end.cause) {
-        Ok(ExitCause::Finished) => TurnOutcome::Completed,
-        Ok(ExitCause::Stopped) => TurnOutcome::Stopped,
-        Ok(ExitCause::CouldNotStart | ExitCause::DirectoryFailed) => TurnOutcome::Failed,
-        _ => TurnOutcome::Exited,
+/// How a subagent's run ended: the end its row takes, and the outcome of
+/// the run's turn as the provider reported it. The two are given apart
+/// because the row's cause says why the subagent stopped running, which a
+/// run that failed can share with one that finished (Codex finishes a child
+/// whose turn failed; Claude ends a failed one as its provider exiting),
+/// while the outcome says how its work went.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunEnd {
+    pub end: IncarnationEnd,
+    pub outcome: wire::TurnOutcome,
+}
+
+impl RunEnd {
+    /// The run went with the incarnation of its host, which ended for
+    /// `end`'s cause: stopped with an agent a person stopped, else cut
+    /// short by its provider's exit.
+    pub fn with_host(end: IncarnationEnd) -> Self {
+        let outcome = if end.cause == wire::ExitCause::Stopped as i32 {
+            wire::TurnOutcome::Stopped
+        } else {
+            wire::TurnOutcome::Exited
+        };
+        Self { end, outcome }
     }
 }
 

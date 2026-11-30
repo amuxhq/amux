@@ -59,6 +59,7 @@ effect reply e1 queued
 item agent-message:6531 agent_message final input=e1 at=1800000000000 text="please look at the diff" turn=3
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 pending [e1]
+accepted [e1]
 turn 3 open at=1800000000000
 ## 17 fact {"channel":"transcript","json":{"isMeta":true,"message":{"content":"Another Claude session sent a message:\n<cross-session-message from=\"amux\" from-name=\"reviewer\">\nplease look at the diff\n</cross-session-message>","role":"user"},"sessionId":"s1","timestamp":"2027-01-15T08:00:00.050Z","type":"user","uuid":"u5"}}
 pending []
@@ -68,6 +69,7 @@ item a5 message final at=1800000000060 text="Looking." turn=3
 effect inject e2 via MessagingSocket
 effect reply e2 queued
 pending [e2]
+accepted [e2]
 ## 20 fact {"channel":"transcript","json":{"isMeta":true,"message":{"content":"Another Claude session sent a message:\nand the tests\n\nThis came from another Claude session — not typed by your user.","role":"user"},"origin":{"kind":"peer"},"sessionId":"s1","timestamp":"2027-01-15T08:00:00.061Z","type":"user","uuid":"u6"}}
 item agent-message:6532 agent_message final input=e2 at=1800000000000 text="and the tests" turn=3
 pending []

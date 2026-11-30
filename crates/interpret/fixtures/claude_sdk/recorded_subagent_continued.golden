@@ -102,7 +102,7 @@ item notification:22ddcf05-9872-474a-82cd-2495c764a299 task final at=17947880911
 snapshot WORKING queue=[] working_on=- at=1794788091154 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21207/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1794788091154
 agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788091154 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
-agent sub-8b600219 turn 1 ended completed at=1794788091154 started=1794788087583 opened_by=[] steers=[] answer=[]
+agent sub-8b600219 turn 1 ended completed at=1794788091154 started=1794788087583 opened_by=[prompt:toolu_01F8e5YXiBSZPM3CvjhngKPs] steers=[] answer=[msg_011Ch5eDyYBkhU47eVtr35Ts:1]
 agent sub-8b600219 end FINISHED
 ## 128 recorded 127: fact Stream type=system subtype=status uuid=edfacd6c-e36a-4171-a285-e13d623e22d3
 item edfacd6c-e36a-4171-a285-e13d623e22d3 status final at=1794788091244 text="" SDK_STATUS_UNSPECIFIED requesting turn=2
@@ -180,7 +180,7 @@ item notification:c79ecc46-cb70-4a98-af2a-c887c5c2a904 task final at=17947880975
 snapshot WORKING queue=[] working_on=- at=1794788097509 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24354/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 3 open at=1794788097509
 agent sub-8b600219 snapshot WORKING queue=[] working_on=- at=1794788097509 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
-agent sub-8b600219 turn 2 ended completed at=1794788097509 started=1794788094623 opened_by=[] steers=[] answer=[]
+agent sub-8b600219 turn 2 ended completed at=1794788097509 started=1794788094623 opened_by=[prompt:toolu_0115dPdfaNpQp5uZ4Cdj5n7t] steers=[] answer=[msg_011Ch5eEUM3uim5t5yGsut2L:0]
 agent sub-8b600219 end FINISHED
 ## 232 recorded 231: fact Stream type=system subtype=status uuid=f3b791f8-246f-4e50-a26d-3d35a76278a6
 item f3b791f8-246f-4e50-a26d-3d35a76278a6 status final at=1794788097567 text="" SDK_STATUS_UNSPECIFIED requesting turn=3

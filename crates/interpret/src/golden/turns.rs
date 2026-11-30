@@ -71,6 +71,17 @@ const AGENT_MESSAGE: &str = "agent_message";
 const TASK: &str = "task";
 const STEER: &str = "steer";
 
+/// Whether a kind's provider answers a background job's end with a turn of
+/// its own, so the job's result always belongs to a turn: Claude does.
+/// Codex runs no turn for it, so the item that says how a command it ran on
+/// in the background ended is written between turns when none runs.
+fn answers_job_ends(kind: wire::Kind) -> bool {
+    matches!(
+        kind,
+        wire::Kind::ClaudePty | wire::Kind::ClaudeSdk | wire::Kind::Unspecified
+    )
+}
+
 /// One agent's turns over a run: its own, or one provider subagent's.
 #[derive(Default)]
 struct Ledger {
@@ -185,7 +196,7 @@ impl Ledger {
                                 item.key
                             ));
                         }
-                        if view.arm == TASK {
+                        if view.arm == TASK && answers_job_ends(I::KIND) {
                             out.push(format!(
                                 "{at}: background task item {} belongs to no turn",
                                 item.key

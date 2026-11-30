@@ -2110,6 +2110,7 @@ fn is_silent(step: &Step) -> bool {
         && step.turn_end.is_none()
         && step.agents.is_empty()
         && step.turns.is_empty()
+        && step.accepted.is_empty()
 }
 
 /// What a rendering carries from frame to frame: repository facts and the
@@ -2158,6 +2159,17 @@ fn render_frame<'a, I: Interpreter>(
             out,
             "pending [{}]",
             pending
+                .iter()
+                .map(|id| display_id(id))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+    }
+    if !step.accepted.is_empty() {
+        let _ = writeln!(
+            out,
+            "accepted [{}]",
+            step.accepted
                 .iter()
                 .map(|id| display_id(id))
                 .collect::<Vec<_>>()

@@ -57,10 +57,10 @@ use wire::{
 };
 
 use super::{Request, State, Sub};
-use crate::Emit;
 use crate::claude_subagent::{
-    Conversation, call_state, end_cause, launched_in_background, returned_status,
+    Conversation, call_state, launched_in_background, returned_status, run_end,
 };
+use crate::{Emit, RunEnd};
 
 /// Claude's task type for a subagent its Agent tool started.
 const AGENT_TASK: &str = "local_agent";
@@ -380,7 +380,7 @@ impl State {
         else {
             return;
         };
-        let end = end_cause(returned_status(is_error, output), &said);
+        let end = run_end(returned_status(is_error, output), &said);
         self.end_subagent(emit, &child, end);
     }
 
@@ -627,7 +627,7 @@ impl State {
         // A subagent of an earlier process ended with that process; Claude
         // resumed reports it only so the model knows.
         if running {
-            let end = end_cause(&task.status, &task.summary);
+            let end = run_end(&task.status, &task.summary);
             self.end_subagent(emit, &task.task_id, end);
             // Claude answers the notice with a turn of its own, there at
             // once when the agent is idle: the agent works from this step,
@@ -735,10 +735,10 @@ impl State {
         true
     }
 
-    /// The subagent `child` ended, for `end`'s cause: its asks close
+    /// The subagent `child` ended as `end` says: its asks close
     /// unanswered, a call still running ends cancelled, its last snapshot
     /// lists nothing, and its part ends.
-    pub(super) fn end_subagent(&mut self, emit: &mut Emit, child: &str, end: wire::IncarnationEnd) {
+    pub(super) fn end_subagent(&mut self, emit: &mut Emit, child: &str, end: RunEnd) {
         if !self.shared.subagent_running(child) {
             if let Some(sub) = self.subagents.get_mut(child) {
                 sub.running = false;
@@ -785,7 +785,7 @@ impl State {
             .map(|(child, _)| child.clone())
             .collect();
         for child in running {
-            self.end_subagent(emit, &child, end.clone());
+            self.end_subagent(emit, &child, RunEnd::with_host(end.clone()));
         }
         self.owned_tasks.clear();
     }

@@ -286,9 +286,14 @@ impl Daemon {
                 .turn_violations
                 .extend(committed.turn_violations);
             self.subagents_committed(&key, &made, committed.changes, out)?;
-            // A message waiting for its acceptance item is answered after
-            // the subscribers were told of the item.
-            self.lane_committed(agent, out);
+            // A message waiting for its acceptance is answered after the
+            // subscribers were told of what the batch committed.
+            let accepted: Vec<Vec<u8>> = batch
+                .frames
+                .iter()
+                .flat_map(|(_, step)| step.accepted.iter().cloned())
+                .collect();
+            self.lane_committed(agent, &accepted, out);
         }
         if at_end && self.journals.caught_up_due.remove(&agent) {
             self.announce_caught_up(&key, out)?;

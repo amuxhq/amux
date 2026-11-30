@@ -198,7 +198,12 @@ journal as one frame; a step with nothing in it writes nothing.
   incarnation finds it open, as completed when it was a local command
   (`turn_abandoned`) or a person replied to its question instead
   (`replied_instead`). A provider subagent's run is one turn of its own,
-  in its part of the step. Whatever opened a turn is its first item, and
+  in its part of the step, opened by the prompt its parent's model gave it
+  and answered by its replies as the agent's own are; the kind gives the
+  run's outcome with its end (`RunEnd`), as the provider reported the run,
+  apart from the cause its row takes (a Codex child whose turn failed
+  finishes, a Claude subagent that failed ends as its provider exiting, and
+  each run reads failed). Whatever opened a turn is its first item, and
   nothing is written into a turn after its end: the `agent.turn_opener_first`
   and `agent.turn_item_after_end` checks, and the goldens' invariants, judge
   every kind.
@@ -225,7 +230,12 @@ agent, resumed for a later incarnation), and held out of the queue until the
 provider is ready; a slash or shell command, or another agent's message, is
 queued instead. Anything else waits in
 the queue, answered accepted and queued, and goes when the provider next becomes
-ready.
+ready. An agent message is accepted as it is handed over, and again each
+time it is handed over again, and the step says so (`Step.accepted`, by
+envelope id), as does the first step of an incarnation whose spec begins
+with one: its row is drawn only when the provider takes it into a turn,
+which for a busy agent can be long after, so the daemon answers its sender
+from the step.
 `Shared` also derives the phase: needs you whenever an ask is open; starting
 until the provider accepts input; working while a turn runs; idle otherwise.
 
@@ -518,7 +528,11 @@ subagent and a shell it started are listed in its own snapshot (see
   interpreter sends `thread/backgroundTerminals/list` (ids
   `amux-jobs-<n>-<page>`, following `nextCursor`) and publishes the commands
   it names. A listed command whose item completes later, outside any turn,
-  leaves the list; a turn's end with nothing still running empties it.
+  leaves the list and is written as an item of its own (`ended:<item id>`,
+  the command's work as it ended: outcome, exit code and its output's
+  tail), in the turn running then, or between turns when none is, since
+  Codex runs no turn for it; a turn's end with nothing still running
+  empties it.
 
 A listed job no call is known to have started shows by its description, from
 when it was first listed. The list is emptied when the provider exits, and a
@@ -1119,7 +1133,8 @@ answer.
   one Codex did end reports its own end): its item is final then, still
   reading running in the background, and the interpreter asks Codex for its
   background terminals, whose list (the snapshot's jobs) is all that its
-  later output and end change. An agent message Codex takes while idle
+  later output changes. Its end is an item of its own (see
+  [background jobs](#background-jobs)). An agent message Codex takes while idle
   begins the empty turn that answers it before its item is written, so it
   opens that turn; one taken mid-turn is a steer of it. A
   prompt starts a turn with `turn/start`, and its item is written then, keyed

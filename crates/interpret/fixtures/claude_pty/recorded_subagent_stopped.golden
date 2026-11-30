@@ -98,7 +98,7 @@ item notification:dc689b27-474e-4a65-b3ea-6878dfe0454c task final at=17947882912
 ## 129 recorded 127: fact SubagentTranscript type=user uuid=8cc47b2a-3d91-4888-8d9c-02a435206721
 agent sub-c8ed6646 item toolu_01EUTiGSEoNcribSDAnyffWQ tool final at=1794788281284 text="" Bash TOOL_STATE_CANCELLED ended=1794788291249 input=shell:"python3 -c 'import select; select.select([], [], [], 120)'; …" out="The user doesn't want to proceed with this tool use. The too…" turn=1
 ## 132 recorded 130: fact Agent type=subagent_drained
-agent sub-c8ed6646 turn 1 ended stopped at=1794788291177 started=1794788279464 opened_by=[] steers=[] answer=[]
+agent sub-c8ed6646 turn 1 ended stopped at=1794788291177 started=1794788279464 opened_by=[87839e17-235c-47ff-b481-67139cd7e78a] steers=[] answer=[]
 agent sub-c8ed6646 end STOPPED
 ## 134 recorded 132: fact Hook hook_event_name=MessageDisplay
 item stream:d2752819-6aa4-4bc3-a0da-83f898c48928 message open at=1794788292585 text="STOPPED" turn=3

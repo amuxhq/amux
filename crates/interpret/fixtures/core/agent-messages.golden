@@ -17,6 +17,7 @@ effect inject env-1 via Stdin
 effect reply env-1 queued
 item agent-message:656e762d31 agent_message final input=env-1 at=1000 text="also check withdraws" turn=1
 pending [env-1]
+accepted [env-1]
 ## 6 fact {"channel":"stream","json":{"delta":"Done.","id":"m1","type":"text"}}
 item m1 message open at=1000 text="Done." turn=1
 ## 7 fact {"channel":"stream","json":{"id":"m1","type":"text_done"}}

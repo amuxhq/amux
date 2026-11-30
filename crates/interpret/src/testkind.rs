@@ -310,15 +310,18 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 sub.note_message(&id);
             }
             "subagent_end" => {
-                let cause = match value.get("cause").and_then(Value::as_str) {
-                    Some("stopped") => wire::ExitCause::Stopped,
-                    _ => wire::ExitCause::Finished,
+                let (cause, outcome) = match value.get("cause").and_then(Value::as_str) {
+                    Some("stopped") => (wire::ExitCause::Stopped, TurnOutcome::Stopped),
+                    _ => (wire::ExitCause::Finished, TurnOutcome::Completed),
                 };
                 shared
                     .subagent(emit, &text_of(&value, "agent"))
-                    .end(wire::IncarnationEnd {
-                        cause: cause as i32,
-                        detail: None,
+                    .end(crate::RunEnd {
+                        end: wire::IncarnationEnd {
+                            cause: cause as i32,
+                            detail: None,
+                        },
+                        outcome,
                     });
             }
             "turn_end" => {
@@ -406,9 +409,12 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 let mut sub = shared.subagent(emit, &text_of(&value, "child"));
                 sub.close_all_asks();
                 sub_snapshot(&mut sub);
-                sub.end(wire::IncarnationEnd {
-                    cause: wire::ExitCause::Finished as i32,
-                    detail: None,
+                sub.end(crate::RunEnd {
+                    end: wire::IncarnationEnd {
+                        cause: wire::ExitCause::Finished as i32,
+                        detail: None,
+                    },
+                    outcome: TurnOutcome::Completed,
                 });
             }
             _ => {}
@@ -993,7 +999,7 @@ mod tests {
             let mut sub = shared.subagent(&mut emit, "a");
             sub.start(start("call"));
             sub.item(message("n", false));
-            sub.end(IncarnationEnd::default());
+            sub.end(crate::RunEnd::with_host(IncarnationEnd::default()));
             let stepped = shared.finish(emit, Vec::new(), None);
             assert_eq!(
                 stepped.broken.map(|broken| broken.detail),
@@ -1007,7 +1013,7 @@ mod tests {
             let mut emit = Emit::default();
             let mut sub = shared.subagent(&mut emit, "a");
             sub.start(start("call"));
-            sub.end(IncarnationEnd::default());
+            sub.end(crate::RunEnd::with_host(IncarnationEnd::default()));
             shared.subagent(&mut emit, "a").start(start("again"));
             let step = shared.finish(emit, Vec::new(), None).step;
             assert_eq!(step.agents.len(), 2);

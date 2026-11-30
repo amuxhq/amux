@@ -211,26 +211,50 @@ internal object BenchDoor {
      * tag starts with one of `tags` (a folded run today; a folded turn's
      * line once turns fold),
      * paging back up to five screens to find one, and answers the time
-     * from the tap to the first frame that changed.
+     * from the tap to the first frame that draws it open. A row that does
+     * not read as open within five seconds of the tap is not found: a tap
+     * that did nothing must not pass for a sample.
      */
     private suspend fun fold(obj: JsonObject): String {
-        val window = DoorHost.benchActivity()?.window ?: return error("no activity on screen")
+        val activity = DoorHost.benchActivity() ?: return error("no activity on screen")
+        val window = activity.window
         val tags = (obj["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             ?: listOf("chat.row.run")
+        // A row that opens in place says whether it is open, in the chat's
+        // own words, looked up by name: the features module's resources are
+        // merged into the app's, whose debug code does not see their class.
+        val word = { name: String ->
+            activity.getString(activity.resources.getIdentifier(name, "string", activity.packageName))
+        }
+        val folded = word("state_collapsed")
+        val open = word("state_expanded")
         for (attempt in 0..5) {
-            val target = lowestTagged(tags)
-            val click = target?.let(::clickable)?.config?.getOrNull(SemanticsActions.OnClick)?.action
-            if (target != null && click != null) {
+            val target = lowestTagged(tags) { it.config.getOrNull(SemanticsProperties.StateDescription) == folded }
+            val opener = target?.let(::clickable)
+            val click = opener?.config?.getOrNull(SemanticsActions.OnClick)?.action
+            if (target != null && opener != null && click != null) {
                 val before = signature()
                 val running = Probe(window).also { it.start() }
                 val began = SystemClock.elapsedRealtimeNanos()
                 click.invoke()
                 val deadline = began + 5_000_000_000L
+                var opened = false
                 while (SystemClock.elapsedRealtimeNanos() < deadline) {
                     awaitFrame()
-                    if (signature() != before) break
+                    if (stateOf(opener.id) == open && signature() != before) {
+                        opened = true
+                        break
+                    }
                 }
                 val drawn = SystemClock.elapsedRealtimeNanos()
+                if (!opened) {
+                    running.stop()
+                    return reply {
+                        put("found", false)
+                        put("tag", target.config.getOrNull(SemanticsProperties.TestTag) ?: "")
+                        put("reason", "the row did not draw open within five seconds of the tap")
+                    }
+                }
                 return reply {
                     put("found", true)
                     put("tag", target.config.getOrNull(SemanticsProperties.TestTag) ?: "")
@@ -254,6 +278,11 @@ internal object BenchDoor {
 
     private fun shows(mark: String): Boolean = roots().any { root -> find(root) { node -> textOf(node).contains(mark) } != null }
 
+    /** The open-or-folded word of the node `id` names, as it is drawn now. */
+    private fun stateOf(id: Int): String? = roots().firstNotNullOfOrNull { root ->
+        find(root) { it.id == id }
+    }?.config?.getOrNull(SemanticsProperties.StateDescription)
+
     private fun feed(): SemanticsNode? = roots().asReversed().firstNotNullOfOrNull { root ->
         find(root) { it.config.getOrNull(SemanticsProperties.TestTag) == FEED }
     }
@@ -271,14 +300,18 @@ internal object BenchDoor {
         return out
     }
 
-    private fun lowestTagged(tags: List<String>): SemanticsNode? {
+    /**
+     * The lowest row on screen tagged with one of `tags` whose tap target
+     * `accepts` says may be tapped.
+     */
+    private fun lowestTagged(tags: List<String>, accepts: (SemanticsNode) -> Boolean): SemanticsNode? {
         val feed = feed() ?: return null
         val visible = feed.boundsInRoot
         var lowest: SemanticsNode? = null
         fun walk(node: SemanticsNode) {
             val tag = node.config.getOrNull(SemanticsProperties.TestTag)
             val bounds = node.boundsInRoot
-            if (tag != null && tags.any { tag.startsWith(it) } && clickable(node) != null &&
+            if (tag != null && tags.any { tag.startsWith(it) } && clickable(node)?.let(accepts) == true &&
                 bounds.top >= visible.top && bounds.bottom <= visible.bottom &&
                 (lowest == null || bounds.top > lowest!!.boundsInRoot.top)
             ) {

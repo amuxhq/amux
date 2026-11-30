@@ -89,7 +89,7 @@ item notification:526dfa73-20bb-4b69-a5bd-4065b6b2ad1c task final at=17947875787
 snapshot WORKING queue=[] working_on=- at=1794787578796 conversation=47ff2ff9-373b-4836-9349-e551238df42b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21150/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1794787578796
 agent sub-9fd6e1c8 snapshot WORKING queue=[] working_on=- at=1794787578796 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
-agent sub-9fd6e1c8 turn 1 ended completed at=1794787578796 started=1794787575264 opened_by=[] steers=[] answer=[]
+agent sub-9fd6e1c8 turn 1 ended completed at=1794787578796 started=1794787575264 opened_by=[prompt:toolu_01WFYCEu3G8Nxh7XvSXTYb5t] steers=[] answer=[msg_011Ch5daBuXTCh99n7kXW94G:0]
 agent sub-9fd6e1c8 end FINISHED
 ## 102 recorded 101: fact Stream type=system subtype=status uuid=2334ce86-9452-4082-ad5d-1552881e0921
 item 2334ce86-9452-4082-ad5d-1552881e0921 status final at=1794787578875 text="" SDK_STATUS_UNSPECIFIED requesting turn=2

@@ -76,6 +76,7 @@ produced:
 | `turn_end` | Set when the step ended a turn: the turn id, the key of the turn's last message, and how the turn ended (a `TurnOutcome`) |
 | `incarnation_end` | Set on the last step of an incarnation: why it ended (an `ExitCause`) and the cause's own words. The daemon copies it onto the row when it commits the step |
 | `turns` | The turns the step opened or ended, each a `Turn` record in full, in the order they happened: a step may end one turn and open the next |
+| `accepted` | The agent messages the step accepted, by envelope id. A message's row is drawn when the provider takes it into a turn, which for a busy agent comes later; its sender is answered once this step has committed (see [messaging lanes](AGENT_TOOLS.md#messaging-lanes)). Commit stores nothing of it |
 | `agents` | The parts of the step that belong to provider subagents, the agents Claude's Agent tool or Codex's child threads start inside this agent's provider process: one `AgentStep` per subagent the step touched, each naming the subagent's agent id and carrying its own items, appends, snapshot, turns and end, and a `NativeStart` where the subagent starts or is continued. An `AgentStep` has no turn end, since a subagent owes nobody a report |
 
 A subagent's parts share its host's frame rather than taking frames of their
@@ -323,9 +324,10 @@ The `deliveries` primary key includes the child's incarnation, kind and turn
 id, and the insert is an upsert, so a turn end committed twice is one row.
 Agent messages are deduplicated by the recipient's daemon against the
 recipient's items by envelope id, using the `items_by_input` index, once
-the acceptance item has committed; a message handed over again before that
-is answered by the recipient's interpreter, which takes each envelope id
-once per incarnation.
+the message's row has committed; a message handed over again before that
+(a busy recipient draws the row only when a turn takes the message, though
+its step says it accepted it at once) is answered by the recipient's
+interpreter, which takes each envelope id once per incarnation.
 
 ### Checkpoints and reclaiming segments
 

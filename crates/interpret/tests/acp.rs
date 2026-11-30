@@ -2569,6 +2569,8 @@ fn message_from(id: &str, text: &str) -> Event {
 /// An agent message that arrives while a turn runs waits for it, as a
 /// person's prompt does: its row is drawn when the agent is given it, as
 /// the first item of the turn it opens, not in the turn it waited behind.
+/// It is accepted as it arrives, and the step says so, so its sender is
+/// answered without waiting for the row.
 #[test]
 fn an_agent_message_behind_a_running_turn_opens_the_next_turn() {
     let mut state = opened("opencode", serde_json::json!({}));
@@ -2576,6 +2578,13 @@ fn an_agent_message_behind_a_running_turn_opens_the_next_turn() {
     assert_eq!(first.step.items[0].turn, 1);
     let waiting = Acp::step(&mut state, message_from("m", "hello"));
     assert!(waiting.step.items.is_empty(), "{:?}", waiting.step.items);
+    assert_eq!(waiting.step.accepted, [b"m".to_vec()]);
+    let again = Acp::step(&mut state, message_from("m", "hello"));
+    assert_eq!(
+        (again.step.accepted.as_slice(), again.step.items.len()),
+        (&[b"m".to_vec()][..], 0),
+        "a second hand-off is accepted again and writes nothing"
+    );
     let next = Acp::step(&mut state, turn_answered("a", "end_turn"));
     assert_eq!(
         ended_turns(&next)

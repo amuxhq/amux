@@ -144,6 +144,9 @@ const TEXT: &[(&str, Text)] = &[
 /// message, which is walked.
 const BYTES_KEPT: &[&str] = &[
     "id",
+    // The envelope ids of the agent messages a step accepted, which the
+    // core matches its messaging lanes by.
+    "accepted",
     "agent",
     "agent_ids",
     "dst",

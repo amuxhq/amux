@@ -1269,18 +1269,27 @@ async fn a_parents_message_resumes_its_exited_child_and_the_child_finishes_again
         runtime.host().as_bytes().to_vec(),
         child.as_bytes().to_vec(),
     );
-    assert!(
-        runtime
-            .read_store(move |store| {
-                store
-                    .item_by_input(&child_key, b"follow-up.......")
-                    .unwrap()
-                    .is_some()
-            })
-            .await
-            .unwrap(),
-        "accepted once the child's item for the message committed"
-    );
+    // Accepted as the new incarnation's first input; its row is drawn when
+    // the child's provider takes it into a turn.
+    until("the child's item for the message to commit", || {
+        let runtime = runtime.clone();
+        let child_key = child_key.clone();
+        async move {
+            runtime
+                .read_store(move |store| {
+                    store
+                        .item_by_input(&child_key, b"follow-up.......")
+                        .unwrap()
+                        .is_some()
+                })
+                .await
+                .unwrap()
+                .then_some(())
+                .ok_or_else(|| "no item yet".to_owned())
+        }
+    })
+    .await
+    .unwrap();
     until("the child's second finished message", || finished(2))
         .await
         .unwrap();

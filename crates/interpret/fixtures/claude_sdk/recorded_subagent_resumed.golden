@@ -69,7 +69,7 @@ snapshot WORKING queue=[] working_on=- at=1794832346641 conversation=0dd2c472-dd
 turn 2 open at=1794832346641
 agent sub-b7ece70b item toolu_01Tdy1MaTiYsNJHgDLtSoPSp tool final at=1794832346638 text="" Bash TOOL_STATE_CANCELLED ended=1794832346641 input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE" turn=1
 agent sub-b7ece70b snapshot WORKING queue=[] working_on=- at=1794832346641 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
-agent sub-b7ece70b turn 1 ended stopped at=1794832346641 started=1794832344485 opened_by=[] steers=[] answer=[]
+agent sub-b7ece70b turn 1 ended stopped at=1794832346641 started=1794832344485 opened_by=[prompt:toolu_01FFZk6JxqFayjKY3WESx4HR] steers=[] answer=[]
 agent sub-b7ece70b end STOPPED
 ## 86 recorded 85: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-2\",\"type\":\"control_request\"}"

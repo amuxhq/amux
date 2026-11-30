@@ -112,6 +112,7 @@ incarnation_end PROVIDER_EXITED "exit code 1"
 ## 33 agent_message {"envelope":"e9","from":"lead","text":"Status?"}
 effect reply e9 queued
 pending [e9]
+accepted [e9]
 ## 34 fact {"channel":"rpc","json":{"id":2,"result":{"approvalPolicy":"on-request","model":"gpt-5.6-luna","reasoningEffort":null,"sandbox":{"type":"workspaceWrite"},"thread":{"cliVersion":"0.157.0","id":"t1","turns":[]}}}}
 effect write "{\"id\":\"amux-8\",\"method\":\"thread/inject_items\",\"params\":{\"items\":[{\"content\":[{\"text\":\"[message from agent lead]\\nStatus?\",\"type\":\"input_text\"}],\"role\":\"user\",\"type\":\"message\"}],\"threadId\":\"t1\"}}"
 effect write "{\"id\":\"amux-9\",\"method\":\"turn/start\",\"params\":{\"input\":[],\"threadId\":\"t1\"}}"

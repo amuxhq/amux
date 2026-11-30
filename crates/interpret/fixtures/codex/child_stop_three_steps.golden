@@ -48,6 +48,7 @@ agent sub-4453d686 snapshot WORKING queue=[] working_on=- at=1800000000000 conve
 ## 16 fact {"channel":"rpc","json":{"id":"amux-child-jobs-4-1","result":{"data":[{"command":"sleep 97; echo LATE","cpuPercent":null,"cwd":"/work","itemId":"exec-1","osPid":null,"processId":"4242","rssKb":null}],"nextCursor":null}}}
 ## 17 fact {"channel":"rpc","json":{"id":"amux-stop-4242","result":{"terminated":true}}}
 ## 18 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"aggregatedOutput":"","command":"/bin/zsh -lc 'sleep 97; echo LATE'","commandActions":[{"command":"sleep 97; echo LATE","type":"unknown"}],"cwd":"/work","durationMs":0,"exitCode":-1,"id":"exec-1","processId":"4242","status":"failed","type":"commandExecution"},"threadId":"c1","turnId":"c-turn"}}}
+agent sub-4453d686 item ended:exec-1 task final at=1800000000000 text="" command "sleep 97; echo LATE" cwd=/work exit=-1 background TOOL_STATE_FAILED started=1800000000000 ended=1800000000000 turn=1
 agent sub-4453d686 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=c1 model_name=? sign_in=? background=[] asks=[] approval=? context=? plan=? usage=? servers=[]
 agent sub-4453d686 turn 1 ended stopped at=1800000000000 started=1800000000000 opened_by=[] steers=[] answer=[]
 agent sub-4453d686 end STOPPED

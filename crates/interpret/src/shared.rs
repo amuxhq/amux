@@ -850,6 +850,12 @@ pub struct Shared<A: OpenAsk> {
     /// hand-off of one is answered without a second inject or item.
     #[serde(with = "serde_pb::bytes_set")]
     taken_messages: BTreeSet<Vec<u8>>,
+    /// The agent messages accepted since the last step was written, by
+    /// envelope id, for that step's `accepted`: what the daemon answers
+    /// their senders by, as a message's row waits for the turn that takes
+    /// it.
+    #[serde(skip)]
+    accepted: Vec<Vec<u8>>,
     working_on: Option<String>,
     /// What a person reads the agent as, when it is not the name.
     title: Option<String>,
@@ -1041,6 +1047,7 @@ impl<A: OpenAsk> Shared<A> {
             asks: Asks::default(),
             pending_messages: BTreeSet::new(),
             taken_messages: BTreeSet::new(),
+            accepted: Vec::new(),
             working_on: None,
             title: spec.title.clone(),
             said: None,
@@ -1140,6 +1147,15 @@ impl<A: OpenAsk> Shared<A> {
                 .opening
                 .as_ref()
                 .is_some_and(|held| held.input_id == entry.input_id);
+        // A parent's message the incarnation begins with is accepted by
+        // being its first input, as a message handed over is by its reply.
+        if let Some(bootstrap::Of::AgentMessage(envelope)) = spec
+            .bootstrap
+            .as_ref()
+            .and_then(|bootstrap| bootstrap.of.as_ref())
+        {
+            self.accepted.push(envelope.id.clone());
+        }
         if held {
             return;
         }
@@ -1186,6 +1202,7 @@ impl<A: OpenAsk> Shared<A> {
     /// its incarnation never ended). An item of a turn that ended here is
     /// final by the step's end.
     fn flush_turns(&mut self, emit: &mut Emit) {
+        emit.step.accepted.append(&mut self.accepted);
         let (records, ending) = self.turn.take_records();
         emit.step.turns.extend(records);
         if let Some(key) = ending.iter().find(|key| self.open_items.contains_key(*key)) {
@@ -1506,7 +1523,8 @@ impl<A: OpenAsk> Shared<A> {
         if let Some(end) = emit.step.incarnation_end.clone() {
             let running: Vec<String> = self.running_subagents().map(str::to_owned).collect();
             for child in running {
-                self.subagent(emit, &child).end(end.clone());
+                self.subagent(emit, &child)
+                    .end(crate::subagent::RunEnd::with_host(end.clone()));
             }
         }
         self.subagents.retain(|_, native| native.started);
@@ -2070,9 +2088,11 @@ impl<A: OpenAsk> Shared<A> {
     // --- agent messages --------------------------------------------------
 
     /// The provider accepted an injected agent message: it waits in the
-    /// pending set until the carrier's consumption point.
+    /// pending set until the carrier's consumption point, and the step says
+    /// it was accepted whenever its row is drawn.
     pub fn message_accepted(&mut self, envelope_id: &[u8]) {
         self.pending_messages.insert(envelope_id.to_vec());
+        self.accepted.push(envelope_id.to_vec());
     }
 
     /// The kind handed an agent message to the provider. An idle provider
@@ -2111,6 +2131,7 @@ impl<A: OpenAsk> Shared<A> {
         if !pending && !self.taken_messages.contains(envelope_id) {
             return false;
         }
+        self.accepted.push(envelope_id.to_vec());
         self.accept(emit, envelope_id, pending);
         true
     }
@@ -3446,9 +3467,12 @@ mod tests {
             ..Default::default()
         });
         view.note_message("reply");
-        view.end(wire::IncarnationEnd {
-            cause: wire::ExitCause::Finished as i32,
-            detail: None,
+        view.end(crate::subagent::RunEnd {
+            end: wire::IncarnationEnd {
+                cause: wire::ExitCause::Finished as i32,
+                detail: None,
+            },
+            outcome: wire::TurnOutcome::Completed,
         });
         let stepped = shared.finish(emit, Vec::new(), None);
         assert_eq!(stepped.broken, None);
@@ -3477,7 +3501,10 @@ mod tests {
             let mut emit = Emit::default();
             let mut view = shared.subagent(&mut emit, "child");
             view.start(wire::NativeStart::default());
-            view.end(stopped.clone());
+            view.end(crate::subagent::RunEnd {
+                end: stopped.clone(),
+                outcome: wire::TurnOutcome::Stopped,
+            });
             let step = shared.finish(emit, Vec::new(), None).step;
             let ids: Vec<_> = step.agents[0]
                 .turns

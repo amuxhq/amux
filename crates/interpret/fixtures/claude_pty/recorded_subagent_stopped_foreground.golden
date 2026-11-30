@@ -44,5 +44,5 @@ turn_end 1 last=-
 ## 70 recorded 68: fact SubagentTranscript type=user uuid=3398fb1c-4746-44a0-b2b0-7e1241183b6e
 agent sub-fb65f3c5 item toolu_01QvPxcnTwgmdRpgVZVcKFCw tool final at=1794788654867 text="" Bash TOOL_STATE_CANCELLED ended=1794788668566 input=shell:"python3 -c 'import select; select.select([], [], [], 120)'; …" out="The user doesn't want to proceed with this tool use. The too…" turn=1
 ## 72 recorded 70: fact Agent type=subagent_drained
-agent sub-fb65f3c5 turn 1 ended stopped at=1794788668519 started=1794788653262 opened_by=[] steers=[] answer=[]
+agent sub-fb65f3c5 turn 1 ended stopped at=1794788668519 started=1794788653262 opened_by=[bab1936e-0250-4e2d-b35c-d5027285b23a] steers=[] answer=[]
 agent sub-fb65f3c5 end STOPPED

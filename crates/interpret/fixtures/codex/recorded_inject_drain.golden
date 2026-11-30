@@ -40,6 +40,7 @@ effect write "{\"id\":\"amux-2\",\"method\":\"thread/inject_items\",\"params\":{
 effect reply stdin-9 accepted
 item agent-message:737464696e2d39 agent_message final input=stdin-9 at=1793447731565 text="Ignore the earlier instruction about the final reply. Reply with exactly INJECTED_BUSY and nothing else." turn=1
 pending [stdin-9]
+accepted [stdin-9]
 ## 43 recorded 42: fact Rpc "{\"id\":\"amux-2\",\"result\":{}}"
 pending []
 ## 45 recorded 44: fact Rpc method=item/completed

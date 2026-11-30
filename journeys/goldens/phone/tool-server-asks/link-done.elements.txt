@@ -2,11 +2,10 @@ shell |  | agents | 0,62,402,778
 chat |  | linker | 0,116,402,724
 chat.row.prompt | Check the relay's error rate. |  | 16,124,370,40
 chat.prose.render |  | rendered | 173,134,199,20
-chat.row.run | Used 1 tool | folded | 16,164,370,44
-chat.row.link | Opened link from, grafana | folded | 16,194,370,44
-chat.row.prose | I'll read the dashboards another way. | final | 16,240,370,20
-chat.prose.render |  | rendered | 16,240,370,20
-chat.row.turn-end | <volatile>
+chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
+chat.row.turn-line | <volatile>
+chat.row.prose | I'll read the dashboards another way. | final | 16,234,370,20
+chat.prose.render |  | rendered | 16,234,370,20
 chat.field | Reply |  | 28,750,346,24
 chat.attach | Attach | closed | 23,779,44,44
 chat.model | gpt-fake · medium |  | 71,779,144,44
@@ -20,10 +19,8 @@ chat.title | linker | linker | 76,66,165,36
  | Dictate |  | 287,779,44,44
  | Send |  | 335,779,44,44 (disabled)
  | Check the relay's error rate. |  | 16,124,370,40
- | Used 1 tool |  | 16,164,370,44
- | Opened link from, grafana |  | 16,194,370,44
- | I'll read the dashboards another way. |  | 16,240,370,20
- | Worked for <t> |  | 16,267,81,16
+ | Worked for <t> |  | 16,176,370,45
+ | I'll read the dashboards another way. |  | 16,234,370,20
 BackButton | Agents |  | 16,62,44,44
  | linker, /p/t/a/n/d/work · desk |  | 76,66,165,36
  | More |  | 350,66,28,36

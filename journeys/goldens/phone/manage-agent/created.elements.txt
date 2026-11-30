@@ -2,9 +2,10 @@ shell |  | agents | 0,62,402,778
 chat |  | Fake session title | 0,116,402,724
 chat.row.prompt | Say hello. |  | 16,124,370,40
 chat.prose.render |  | rendered | 303,134,69,20
-chat.row.prose | Ready when you are. | final | 16,176,370,20
-chat.prose.render |  | rendered | 16,176,370,20
-chat.row.turn-end | <volatile>
+chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
+chat.row.turn-line | <volatile>
+chat.row.prose | Ready when you are. | final | 16,234,370,20
+chat.prose.render |  | rendered | 16,234,370,20
 chat.field | Reply |  | 28,750,346,24
 chat.attach | Attach | closed | 23,779,44,44
 chat.model | claude-fake-1 · medium |  | 71,779,174,44
@@ -18,8 +19,8 @@ chat.title | Fake session title | Fake session title | 76,66,165,36
  | Dictate |  | 287,779,44,44
  | Send |  | 335,779,44,44 (disabled)
  | Say hello. |  | 16,124,370,40
- | Ready when you are. |  | 16,176,370,20
- | Worked for <t> |  | 16,203,81,16
+ | Worked for <t> |  | 16,176,370,45
+ | Ready when you are. |  | 16,234,370,20
 BackButton | Agents |  | 16,62,44,44
  | Fake session title, /p/t/a/n/d/work · desk |  | 76,66,165,36
  | More |  | 350,66,28,36

@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 use wire::{
     Accepted, AgentHello, CtlFrame, Envelope, Input, InventoryEvent, Item, Nudge, Phase,
-    QueuedInput, Rejected, SendInputResponse, SessionEvent, Snapshot, Step, TurnEnd, Verdict,
+    QueuedInput, Rejected, SendInputResponse, SessionEvent, Snapshot, Step, TurnReport, Verdict,
     ctl_frame, send_input_response, session_event,
 };
 
@@ -593,10 +593,8 @@ pub fn turn_end(turn_id: u64, key: &str) -> Step {
             answer: vec![key.to_owned()],
             ..Default::default()
         }],
-        turn_end: Some(TurnEnd {
+        report: Some(TurnReport {
             turn_id,
-            last_message_key: key.to_owned(),
-            outcome: wire::TurnOutcome::Completed as i32,
             last: true,
         }),
         ..snapshot(Phase::Idle, &[], 4_000)

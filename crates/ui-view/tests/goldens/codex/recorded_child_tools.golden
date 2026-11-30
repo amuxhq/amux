@@ -70,7 +70,6 @@
      5 call_138e12130f6347f5b434da1109111041 [opens=sub-06d04fa6] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      6 call_47bf0946f75343a2964fb444bc5ffe45 Hidden collapsed
      7 msg_06c8235076ad9215016afa49179fd487d2a648fa6dd93df926 Prose { text: [Text("process 66980 heard child")], streaming: false, working_note: false }
-     8 turn:1 TurnEnd { duration_ms: Some(21876), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 16118, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings

@@ -31,10 +31,9 @@ item t1 ask final at=1800000000020 text="" question×2 ASK_OUTCOME_REPLIED answe
 ## 9 fact {"channel":"transcript","json":{"message":{"content":[{"content":"The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.","is_error":true,"tool_use_id":"t1","type":"tool_result"}],"role":"user"},"sessionId":"s1","timestamp":"2027-01-15T08:00:00.025Z","toolUseResult":"User rejected tool use","type":"user","uuid":"r1"}}
 snapshot WORKING queue=[] working_on=- at=0 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 10 fact {"channel":"transcript","json":{"message":{"content":[{"text":"[Request interrupted by user for tool use]","type":"text"}],"role":"user"},"sessionId":"s1","timestamp":"2027-01-15T08:00:00.026Z","type":"user","uuid":"i1"}}
-item turn:1 turn final at=1800000000026 text="" #1 TURN_OUTCOME_COMPLETED started=0 turn=1
 snapshot IDLE queue=[] working_on=- at=0 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=0 started=0 opened_by=[u1] steers=[] answer=[t1]
-turn_end 1 last=t1
+report 1
 ## 11 fact {"channel":"transcript","json":{"durationMs":17,"isMeta":false,"messageCount":4,"parentUuid":"i1","sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.027Z","type":"system","uuid":"d1"}}
 ## 12 fact {"channel":"transcript","json":{"message":{"content":"Use the old palette.","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.040Z","type":"user","uuid":"u2"}}
 item u2 prompt final at=1800000000040 text="Use the old palette." turn=2

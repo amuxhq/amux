@@ -1295,7 +1295,6 @@ fn row(kind: RowKind) -> Row {
         collapsed: false,
         decision: None,
         attention: false,
-        parent: None,
         opens: None,
         group: None,
         turn: None,

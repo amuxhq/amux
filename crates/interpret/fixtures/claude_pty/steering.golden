@@ -57,11 +57,10 @@ effect reply p2 queued
 snapshot WORKING queue=[p2] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 20 fact {"channel":"transcript","json":{"durationMs":5,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.080Z","type":"system","uuid":"d1"}}
 effect terminal prompt "Then summarise."
-item turn:1 turn final at=1800000000080 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000075 turn=1
 snapshot said "Built with the staging config."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7030] steers=[q1] answer=[a2]
-turn_end 1 last=a2
+report 1
 ## 21 input {"id":"n4","send_now":{"target":"p2"}}
 effect reply n4 rejected:NOT_QUEUED
 ## 22 fact {"channel":"transcript","json":{"message":{"content":"Then summarise.","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.090Z","type":"user","uuid":"u3"}}
@@ -83,11 +82,10 @@ snapshot WORKING queue=[p3(steered),p4] working_on=- at=1800000000000 conversati
 item a3 message final at=1800000000110 text="Summary." turn=2
 ## 28 fact {"channel":"transcript","json":{"operation":"dequeue","sessionId":"s1","timestamp":"2027-01-15T08:00:00.120Z","type":"queue-operation"}}
 ## 29 fact {"channel":"transcript","json":{"durationMs":5,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.130Z","type":"system","uuid":"d2"}}
-item turn:2 turn final at=1800000000130 text="" #2 TURN_OUTCOME_COMPLETED started=1800000000125 turn=2
 snapshot said "Summary."
 snapshot IDLE queue=[p3(steered),p4] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[u3] steers=[] answer=[a3]
-turn_end 2 last=a3
+report 2
 ## 30 fact {"channel":"transcript","json":{"message":{"content":"Also check the logs.","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.140Z","type":"user","uuid":"u4"}}
 item u4 prompt final input=p3 at=1800000000140 text="Also check the logs." turn=3
 snapshot WORKING queue=[p4] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -96,11 +94,10 @@ turn 3 open at=1800000000000 opened_by=[u4]
 item a4 message final at=1800000000150 text="Logs are clean." turn=3
 ## 32 fact {"channel":"transcript","json":{"durationMs":5,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.160Z","type":"system","uuid":"d3"}}
 effect terminal prompt "And the tests."
-item turn:3 turn final at=1800000000160 text="" #3 TURN_OUTCOME_COMPLETED started=1800000000155 turn=3
 snapshot said "Logs are clean."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[u4] steers=[] answer=[a4]
-turn_end 3 last=a4
+report 3
 ## 33 fact {"channel":"transcript","json":{"message":{"content":"And the tests.","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.170Z","type":"user","uuid":"u5"}}
 item u5 prompt final input=p4 at=1800000000170 text="And the tests." turn=4
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -127,7 +124,6 @@ effect reply n7 accepted
 effect terminal send now "Stop after this."
 snapshot WORKING queue=[p5(steered)] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 41 fact {"channel":"transcript","json":{"message":{"content":[{"text":"[Request interrupted by user]","type":"text"}],"role":"user"},"sessionId":"s1","timestamp":"2027-01-15T08:00:00.190Z","type":"user","uuid":"u6"}}
-item turn:4 turn final at=1800000000190 text="" #4 TURN_OUTCOME_INTERRUPTED started=1800000000000 turn=4
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 4 ended interrupted at=1800000000000 started=1800000000000 opened_by=[u5] steers=[] answer=[]
-turn_end 4 last=-
+report 4

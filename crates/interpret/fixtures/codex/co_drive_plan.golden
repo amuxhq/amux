@@ -26,11 +26,10 @@ snapshot NEEDS_YOU queue=[] working_on=- at=1800000000000 conversation=t1 model_
 notice ask plan:turn-1-plan plan "Write the colour" why="" more=0
 ## 9 fact {"channel":"rpc","json":{"method":"thread/settings/updated","params":{"threadId":"t1","threadSettings":{"approvalPolicy":"on-request","collaborationMode":{"mode":"default","settings":{"model":"gpt-5.6-luna","reasoning_effort":null}},"cwd":"/work","effort":null,"model":"gpt-5.6-luna","sandboxPolicy":{"type":"workspaceWrite"}}}}}
 item turn-1-plan plan final at=1800000000000 text="## Write the colour\n\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n" PLAN_VERDICT_APPROVED turn=1
-item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000 turn=1
 snapshot settings model=gpt-5.6-luna effort=? permission=default mode=default
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[u-1] steers=[] answer=[turn-1-plan]
-turn_end 1 last=turn-1-plan
+report 1
 ## 10 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-2","status":"inProgress"}}}}
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 2 open at=1800000000000
@@ -38,10 +37,9 @@ turn 2 open at=1800000000000
 item u-2 prompt final at=1800000000000 text="Implement the plan." turn=2
 turn 2 open at=1800000000000 opened_by=[u-2]
 ## 12 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-2","status":"completed"}}}}
-item turn:2 turn final at=1800000000000 text="" #2 TURN_OUTCOME_COMPLETED started=1800000000000 turn=2
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[u-2] steers=[] answer=[]
-turn_end 2 last=-
+report 2
 ## 13 fact {"channel":"rpc","json":{"method":"thread/settings/updated","params":{"threadId":"t1","threadSettings":{"approvalPolicy":"on-request","collaborationMode":{"mode":"plan","settings":{"model":"gpt-5.6-luna","reasoning_effort":null}},"cwd":"/work","effort":null,"model":"gpt-5.6-luna","sandboxPolicy":{"type":"workspaceWrite"}}}}}
 snapshot settings model=gpt-5.6-luna effort=? permission=default mode=plan
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
@@ -64,16 +62,14 @@ snapshot NEEDS_YOU queue=[] working_on=- at=1800000000000 conversation=t1 model_
 notice ask plan:turn-3-plan plan "Write the colour and the README" why="" more=0
 ## 21 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-4","status":"inProgress"}}}}
 item turn-3-plan plan final at=1800000000000 text="## Write the colour and the README\n\n- Write `Blue` to `color.txt`.\n- Say so in `README.md`.\n" PLAN_VERDICT_SENT_BACK turn=3
-item turn:3 turn final at=1800000000000 text="" #3 TURN_OUTCOME_COMPLETED started=1800000000000 turn=3
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[u-3] steers=[] answer=[turn-3-plan]
 turn 4 open at=1800000000000
-turn_end 3 last=turn-3-plan
+report 3
 ## 22 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"clientId":"tui-4","content":[{"text":"Leave the README alone.","type":"text"}],"id":"u-4","type":"userMessage"},"threadId":"t1","turnId":"turn-4"}}}
 item u-4 prompt final at=1800000000000 text="Leave the README alone." turn=4
 turn 4 open at=1800000000000 opened_by=[u-4]
 ## 23 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-4","status":"completed"}}}}
-item turn:4 turn final at=1800000000000 text="" #4 TURN_OUTCOME_COMPLETED started=1800000000000 turn=4
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 4 ended completed at=1800000000000 started=1800000000000 opened_by=[u-4] steers=[] answer=[]
-turn_end 4 last=-
+report 4

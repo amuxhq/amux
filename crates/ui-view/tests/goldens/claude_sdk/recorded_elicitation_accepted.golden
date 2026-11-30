@@ -43,7 +43,6 @@
      8 ask:b8573674-6124-4c21-b3bd-58ef4a4bfc44 Ask(Form { server: "external", message: "Confirm the word ALBATROSS.", fields: ["confirmed"], resolution: Answered })
      9 b1d06c3b-6a0b-4d30-a80f-5101f629ecce Hidden collapsed
     10 msg_011CgZnDHp5tCsqDYU6Mg7DY:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
-    11 turn:1 TurnEnd { duration_ms: Some(6125), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20808, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

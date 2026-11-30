@@ -112,7 +112,7 @@ interpreter's clock has passed: it asks to be woken a millisecond on, and
 starts it then.
 
 The compaction is nobody's turn (`Shared::housekeeping_started`): no prompt
-is drawn and no `TurnEnd` is written, so no parent hears a report and no
+is drawn and no turn is opened or reported, so no parent hears a report and no
 one-shot rule fires; the phase reads working and the queue waits until it
 ends. Headless Claude's is a `/compact` user message under a uuid of
 amux's, whose result ends it; Codex's is `thread/compact/start`, whose turn
@@ -770,7 +770,7 @@ transcript row, in transcript order:
 
 The rest of the items a chat shows for terminal Claude do not come from hooks
 either: the agent-message item is written when the interpreter accepts the
-message (Claude's reflection of it only marks it consumed), the turn item
+message (Claude's reflection of it only marks it consumed), the turn's end
 comes from the transcript's own turn-duration row, the folder-trust question
 from the agent's trust-dialog fact, and the exit and daemon-lost boundaries
 from the agent process.
@@ -795,8 +795,8 @@ Hooks carry only what the transcript never does:
 | `SessionEnd` | Closes every open ask with its outcome unknown. |
 
 The turn ends on the transcript's `system` row with subtype `turn_duration`,
-which closes any ask still open and writes the turn item with the duration
-Claude measured and the step's turn end. An interruption row also ends the
+which closes any ask still open and ends the turn: its record and, for a
+parent, the step's report. An interruption row also ends the
 turn, as interrupted. A slash command that runs no model turn ends when its
 output row lands, without a turn end, since no turn happened. The provider
 exiting cuts a turn short with no turn end at all.
@@ -968,7 +968,7 @@ nothing is inferred.
   note on a setting amux changed) draws nothing.
 - **Turns.** A turn starts with a submission or a `message_start`, and ends on
   the `result` line: completed, interrupted, or failed (with an error item
-  for a non-success subtype), with its duration on the turn item.
+  for a non-success subtype), on the turn's record.
   While a message amux handed Claude is unanswered, a result naming none
   of amux's messages (`user_message_uuids`, `user_message_uuid`), or naming
   none and not of a person's origin, ends work of Claude's own (a peer's
@@ -1440,8 +1440,7 @@ completes it with a refusal notice, `max_tokens` and `max_turn_requests`
 complete it with a notice saying which limit stopped it (a stop at a limit
 is not a failure), an error fails it with an error row and the error's
 words on the turn's record. The prompt or agent message sent is the
-turn's opener, each steer the agent took into it is named on its record,
-and the kind's own turn-end row is stamped with the turn it ends. Usage comes
+turn's opener, and each steer the agent took into it is named on its record. Usage comes
 from the answer (`usage`, or Grok's `_meta`); an answer with neither
 clears the turn's token counts and keeps the session's cost. The context
 meter comes from `usage_update`. Calls still running at the turn's end are cancelled and

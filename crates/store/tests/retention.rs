@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use store::{Absorb, AgentKey, AgentRow, BlobLru, CommitClock, PageEnd, Sqlite, Sweep, SweepStep};
-use wire::{Item, Lifecycle, Phase, Snapshot, Step, TurnEnd};
+use wire::{Item, Lifecycle, Phase, Snapshot, Step, TurnReport};
 
 const OWN: &[u8] = b"own-host";
 const PEER: &[u8] = b"peer-host";
@@ -763,10 +763,8 @@ fn retention_of_a_replica_keeps_its_agents_row_for_the_children_here() {
             kind: wire::Kind::Codex as i32,
             ..Default::default()
         }],
-        turn_end: Some(TurnEnd {
+        report: Some(TurnReport {
             turn_id: 9,
-            last_message_key: "final".into(),
-            outcome: wire::TurnOutcome::Completed as i32,
             last: false,
         }),
         ..Default::default()

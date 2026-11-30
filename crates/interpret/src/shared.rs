@@ -15,7 +15,7 @@ pub use wire::AMUX_TOOL_SERVER;
 use wire::{
     ATTACH_TOOL, AgentMessage, AgentSpec, Append, Attachment, Bootstrap, Envelope, Item,
     MESSAGE_TOOL, Notice, Phase, PromptInput, QueuedInput, Refusal, Rejected, Sender, Snapshot,
-    Step, TurnEnd, WORKING_ON_TOOL, bootstrap, child_report, envelope, sender,
+    Step, TurnReport, WORKING_ON_TOOL, bootstrap, child_report, envelope, sender,
 };
 
 use crate::checks::{self, Watch};
@@ -330,7 +330,7 @@ impl Reading {
         };
         match item.kind {
             Some(Kind::Message(_)) => Self::Reply,
-            Some(Kind::Thinking(_) | Kind::Turn(_)) => Self::Quiet,
+            Some(Kind::Thinking(_)) => Self::Quiet,
             Some(Kind::Status(status)) if status.status() != wire::SdkStatus::Compacting => {
                 Self::Quiet
             }
@@ -353,7 +353,7 @@ impl Reading {
         };
         match item.kind {
             Some(Kind::Message(_)) => Self::Reply,
-            Some(Kind::Reasoning(_) | Kind::SafetyCheck(_) | Kind::Turn(_)) => Self::Quiet,
+            Some(Kind::Reasoning(_) | Kind::SafetyCheck(_)) => Self::Quiet,
             _ => Self::Other,
         }
     }
@@ -365,7 +365,7 @@ impl Reading {
         };
         match item.kind {
             Some(Kind::Message(_)) => Self::Reply,
-            Some(Kind::Thought(_) | Kind::Turn(_)) => Self::Quiet,
+            Some(Kind::Thought(_)) => Self::Quiet,
             // A question tool's call is drawn by its ask's row.
             Some(Kind::Tool(tool)) if !tool.ask_item_key.is_empty() => Self::Quiet,
             _ => Self::Other,
@@ -564,10 +564,11 @@ pub struct ItemDraft {
     /// No append will follow. Anything not complete stays open, and a
     /// resume re-emits it in full.
     pub complete: bool,
-    /// The turn it belongs to, for the one item written for a turn that
-    /// already ended: the kind's own turn-end item, written in the end's
-    /// step. None for everything else, which belongs to the turn running
-    /// when it is first written, or to none.
+    /// The turn it belongs to when that is not the one running as it is
+    /// first written: a boundary drawn above a prompt that went in before
+    /// the provider started sits between turns (0). None for everything
+    /// else, which belongs to the turn running when it is first written,
+    /// or to none.
     pub turn: Option<u64>,
 }
 
@@ -2247,9 +2248,8 @@ impl<A: OpenAsk> Shared<A> {
 
     /// The provider reports the turn over, ended as `outcome`, with the
     /// failure's words when it failed: the step carries the turn's end
-    /// record and its TurnEnd, and the record is returned for the kind's
-    /// turn-end item, whose outcome is the record's. None when no turn was
-    /// running.
+    /// record and its report, and the record is returned. None when no turn
+    /// was running.
     pub fn turn_ended(
         &mut self,
         emit: &mut Emit,
@@ -2267,10 +2267,8 @@ impl<A: OpenAsk> Shared<A> {
             _ => outcome,
         };
         let turn = self.close_turn(outcome, detail)?;
-        emit.step.turn_end = Some(TurnEnd {
+        emit.step.report = Some(TurnReport {
             turn_id: turn.id,
-            last_message_key: turn.answer.last().cloned().unwrap_or_default(),
-            outcome: turn.outcome,
             // Marked by the agent process, which alone knows whether the
             // incarnation exits after this turn.
             last: false,
@@ -2309,7 +2307,7 @@ impl<A: OpenAsk> Shared<A> {
 
     /// What began as a turn was a local command (terminal Claude's
     /// /compact runs no model turn): nothing runs any more. Its record was
-    /// written when it began, so it ends completed, but no TurnEnd is
+    /// written when it began, so it ends completed, but no report is
     /// written: no model turn happened, and no parent hears of it.
     pub fn turn_abandoned(&mut self) {
         self.busy = false;
@@ -2384,7 +2382,7 @@ impl<A: OpenAsk> Shared<A> {
     }
 
     /// The provider is gone: no turn runs and nothing is submitted. A turn
-    /// cut short ends as exited, and has no TurnEnd: the daemon reports the
+    /// cut short ends as exited, and has no report: the daemon reports the
     /// incarnation failed.
     pub fn provider_exited(&mut self) -> Option<wire::Turn> {
         self.exited(wire::TurnOutcome::Exited, None)
@@ -3366,8 +3364,8 @@ mod tests {
             wire::TurnBody::decode(turn.body.as_slice()).unwrap().detail,
             "overloaded"
         );
-        let end = step.turn_end.unwrap();
-        assert_eq!((end.turn_id, end.last_message_key.as_str()), (1, "answer"));
+        let report = step.report.unwrap();
+        assert_eq!((report.turn_id, report.last), (1, false));
     }
 
     #[test]
@@ -3424,7 +3422,7 @@ mod tests {
                 .is_none()
         );
         let step = shared.finish(emit, Vec::new(), None).step;
-        assert!(step.turn_end.is_none(), "no parent hears of a cut turn");
+        assert!(step.report.is_none(), "no parent hears of a cut turn");
         assert_eq!(ended(&step).id, 1);
         assert_eq!(shared.phase(), Phase::Starting);
     }
@@ -3462,7 +3460,7 @@ mod tests {
             (turn.id, turn.outcome),
             (1, wire::TurnOutcome::Exited as i32)
         );
-        assert!(resumed.turn_end.is_none());
+        assert!(resumed.report.is_none());
         assert_ne!(shared.phase(), Phase::Working, "no turn runs any more");
         shared.provider_started();
         assert_eq!(
@@ -3480,7 +3478,7 @@ mod tests {
         shared.turn_abandoned();
         let step = shared.finish(Emit::default(), Vec::new(), None).step;
         assert_eq!(ended(&step).outcome, wire::TurnOutcome::Completed as i32);
-        assert!(step.turn_end.is_none());
+        assert!(step.report.is_none());
     }
 
     #[test]
@@ -3499,9 +3497,7 @@ mod tests {
             .unwrap();
         assert_eq!(turn.outcome, wire::TurnOutcome::Completed as i32);
         assert_eq!(turn.answer, ["question"]);
-        let end = emit.step.turn_end.unwrap();
-        assert_eq!(end.outcome, wire::TurnOutcome::Completed as i32);
-        assert_eq!(end.last_message_key, "question");
+        assert_eq!(emit.step.report.map(|report| report.turn_id), Some(turn.id));
     }
 
     #[test]

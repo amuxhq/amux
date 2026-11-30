@@ -1839,24 +1839,7 @@ impl State {
         self.settle_tools(emit);
         self.step_tools.clear();
         self.shared.steers_lost();
-        if let Some(ended) = self.shared.turn_ended(emit, outcome, detail) {
-            // As the turn's record has it (a stopped agent's turn ends
-            // stopped, however the agent words it), and of the turn it ends.
-            self.emit_item(
-                emit,
-                ItemDraft {
-                    key: format!("turn:{}", ended.id),
-                    body: item_body(acp_item::Kind::Turn(wire::TurnItem {
-                        turn_id: ended.id,
-                        outcome: ended.outcome,
-                        started_at_ms: ended.started_at_ms,
-                    })),
-                    complete: true,
-                    turn: Some(ended.id),
-                    ..Default::default()
-                },
-            );
-        }
+        self.shared.turn_ended(emit, outcome, detail);
     }
 }
 

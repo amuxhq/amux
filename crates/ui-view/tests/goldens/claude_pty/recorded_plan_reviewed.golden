@@ -71,7 +71,6 @@
     10 toolu_01ATANapJ4uMBqonv1j4bnRH FileChange { files: [FileRow { path: "<MACHINE_PATH>", change: Edited, added: 1, removed: 1, line: Some(1) }], state: Succeeded } run[toolu_01EiGsVQZghANtQFK36DoKqd..toolu_01NSbxZjmXAYqEJR36ez4sSd x3 recent=1] collapsed
     11 toolu_01NSbxZjmXAYqEJR36ez4sSd Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_01EiGsVQZghANtQFK36DoKqd..toolu_01NSbxZjmXAYqEJR36ez4sSd x3 recent=0 RunCounts { commands: 0, edits: 1, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
     12 stream:b111bff2-063c-4c9e-8ab2-836cd4803d8c Prose { text: [Text("I changed `README.md` from `CURRENT` to `UPDATED`. A read-back confirms the file now contains `UPDATED` on line 1.\n\nThe file is at `<MACHINE_PATH> I did not commit anything, since this directory isn't a git repository.")], streaming: false, working_note: false }
-    13 turn:1 TurnEnd { duration_ms: Some(11530), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 40076, window_tokens: None, percent: None, near_full: false }) sign-in None
 == settings

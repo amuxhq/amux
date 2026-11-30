@@ -145,7 +145,7 @@ async fn a_lost_message_breaks_its_call_and_the_replica_still_catches_up() {
 async fn an_agent_playing_a_recorded_claude_journal_reaches_the_far_host_turn_by_turn() {
     const JOURNAL: &str = "recorded_multi_turn";
     let steps = simnet::recorded_journal(JOURNAL).unwrap();
-    let turns = steps.iter().filter(|step| step.turn_end.is_some()).count();
+    let turns = steps.iter().filter(|step| step.report.is_some()).count();
     let mut keys: Vec<String> = steps
         .iter()
         .flat_map(|step| step.items.iter().map(|item| item.key.clone()))

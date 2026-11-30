@@ -8,8 +8,7 @@
      1 boundary:1 Hidden collapsed
      2 prompt:70312d33 Prompt { text: [Text("What is the main colour of the attached image? Reply with one word."), Attachment(Image(BlobRef { hash: [13, 188, 137, 79, 133, 238, 125, 12, 106, 7, 238, 253, 141, 85, 231, 43, 84, 34, 114, 38, 133, 218, 117, 229, 18, 219, 233, 73, 35, 210, 211, 35], name: "", mime: "image/png", size: 99 }))], steered: false }
      3 message:1 Prose { text: [Text("Red")], streaming: false, working_note: false }
-     4 turn:1 TurnEnd { duration_ms: Some(2051), failed: false }
-     5 boundary:2 Hidden collapsed
+     4 boundary:2 Hidden collapsed
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 10135, window_tokens: Some(1048576), percent: Some(0), near_full: false }) sign-in None
 == settings

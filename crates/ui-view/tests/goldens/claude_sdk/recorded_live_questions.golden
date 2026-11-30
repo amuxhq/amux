@@ -59,7 +59,6 @@
     12 fab0b243-a146-435e-b082-e1cace838ff7 Hidden collapsed
     13 msg_011CgZmMqqm6w3FPc177jsKR:0 Thinking { text: "", open: false, duration_ms: Some(1209) }
     14 msg_011CgZmMqqm6w3FPc177jsKR:1 Prose { text: [Text("I couldn't finish the sequence. The first call returned only your size answer, `Small`. Your colour answer didn't come back, so I don't have it.\n\nThe \"Which shape?\" question failed twice with the message \"Never mind the shape. Reply with the single word done and nothing else.\" That message isn't from you, so I didn't treat it as an ins…
-    15 turn:1 TurnEnd { duration_ms: Some(12737), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 21946, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

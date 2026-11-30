@@ -39,7 +39,7 @@ fn a_bundle_opens_as_the_cores_record_and_the_agents() {
         .unwrap()
         .iter()
         .flat_map(|segment| segment["events"].as_array().unwrap())
-        .filter(|event| !event["step"]["turn_end"].is_null())
+        .filter(|event| !event["step"]["report"].is_null())
         .count();
     assert_eq!(turn_ends, 2, "{}", record.record);
 }

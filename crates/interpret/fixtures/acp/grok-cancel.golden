@@ -66,11 +66,10 @@ append message:2 " the"
 append message:2 " light"
 ## 93 recorded 92: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
 item message:2 message final at=2348 text="Mara kept the light" turn=1
-item turn:1 turn final at=2349 text="" #1 TURN_OUTCOME_INTERRUPTED started=340 turn=1
 snapshot said "Mara kept the light"
 snapshot IDLE queue=[] working_on=- at=2349 conversation=01a1fa62-4f96-7cb1-934f-e89eb12d95ad model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1430/256000 plan=? usage=in:?/out:?/thought:?/total:1325 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 turn 1 ended interrupted at=2349 started=340 opened_by=[prompt:70312d33] steers=[] answer=[message:2]
-turn_end 1 last=message:2
+report 1
 ## 95 recorded 94: input p1-5
 effect reply p1-5 accepted
 effect write "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: after\",\"type\":\"text\"}],\"sessionId\":\"01a1fa62-4f96-7cb1-934f-e89eb12d95ad\"}}"
@@ -89,11 +88,10 @@ item message:4 message open at=6396 text="after" turn=2
 snapshot WORKING queue=[] working_on=- at=6442 conversation=01a1fa62-4f96-7cb1-934f-e89eb12d95ad model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21219/256000 plan=? usage=in:?/out:?/thought:?/total:1325 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 120 recorded 119: fact Rpc "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
 item message:4 message final at=6396 text="after" turn=2
-item turn:2 turn final at=6524 text="" #2 TURN_OUTCOME_COMPLETED started=4355 turn=2
 snapshot said "after"
 snapshot IDLE queue=[] working_on=- at=6524 conversation=01a1fa62-4f96-7cb1-934f-e89eb12d95ad model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21219/256000 plan=? usage=in:20987/out:225/thought:224/total:21219 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 turn 2 ended completed at=6524 started=4355 opened_by=[prompt:70312d35] steers=[] answer=[message:4]
-turn_end 2 last=message:4
+report 2
 ## 125 recorded 124: provider_exit Some(0)
 item boundary:2 boundary final at=9021 text="" BOUNDARY_KIND_EXITED cause=QUIT
 snapshot IDLE queue=[] working_on=- at=9021 conversation=01a1fa62-4f96-7cb1-934f-e89eb12d95ad model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=21219/256000 plan=? usage=in:20987/out:225/thought:224/total:21219 cost=?

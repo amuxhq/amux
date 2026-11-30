@@ -43,11 +43,10 @@ item message:1 message open at=3350 text="pong" turn=1
 snapshot WORKING queue=[] working_on=- at=3370 conversation=76093fea-1d2c-4773-99cc-be04c1b92a15 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8934/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 29 recorded 28: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=3350 text="pong" turn=1
-item turn:1 turn final at=3372 text="" #1 TURN_OUTCOME_COMPLETED started=1254 turn=1
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=3372 conversation=76093fea-1d2c-4773-99cc-be04c1b92a15 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8934/1048576 plan=? usage=in:8933/out:1/thought:0/total:8934 cost=?
 turn 1 ended completed at=3372 started=1254 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
-turn_end 1 last=message:1
+report 1
 ## 32 recorded 31: provider_exit Some(0)
 item boundary:2 boundary final at=5377 text="" BOUNDARY_KIND_EXITED cause=QUIT
 snapshot IDLE queue=[] working_on=- at=5377 conversation=76093fea-1d2c-4773-99cc-be04c1b92a15 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=[] asks=[] context=8934/1048576 plan=? usage=in:8933/out:1/thought:0/total:8934 cost=?

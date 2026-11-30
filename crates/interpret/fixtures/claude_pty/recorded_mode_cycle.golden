@@ -26,8 +26,7 @@ item stream:140a7f9c-32dd-4fff-908e-bcac12337f58 message final at=1793453273041 
 snapshot settings model=claude-haiku-5-5 effort=medium permission=acceptEdits mode=default
 snapshot WORKING queue=[] working_on=- at=1793453273005 conversation=3c0b0145-d26d-47a6-a255-01e469a7e013 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35590/? tasks=? active=[] usage=? servers=[]
 ## 47 recorded 45: fact Transcript type=system subtype=turn_duration uuid=906a33ea-efe2-4a73-8fde-08f4a81a4321
-item turn:1 turn final at=1793453273096 text="" #1 TURN_OUTCOME_COMPLETED started=1793453272197 turn=1
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793453273018 conversation=3c0b0145-d26d-47a6-a255-01e469a7e013 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35590/? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=1793453273018 started=1793453272206 opened_by=[30f539f9-4484-4628-b077-edcb0c8ba864] steers=[] answer=[stream:140a7f9c-32dd-4fff-908e-bcac12337f58]
-turn_end 1 last=stream:140a7f9c-32dd-4fff-908e-bcac12337f58
+report 1

@@ -775,9 +775,11 @@ pub struct Step {
     /// relied on.
     #[prost(message, optional, tag = "3")]
     pub snapshot: ::core::option::Option<Snapshot>,
-    /// Set when this step ended a turn.
+    /// This step ended a model turn, which the agent's parent, when it has
+    /// one, is owed a report of. The outcome and the text come from that
+    /// turn's record in `turns`.
     #[prost(message, optional, tag = "4")]
-    pub turn_end: ::core::option::Option<TurnEnd>,
+    pub report: ::core::option::Option<TurnReport>,
     /// Set on the last step of an incarnation: why it ended, in the agent's
     /// own terms. The daemon copies it onto the row. A journal that stops
     /// without one (the process was killed or crashed) gets the daemon's own
@@ -1672,34 +1674,27 @@ impl ::prost::Name for ChangeTotals {
         "type.googleapis.com/amux.v1.ChangeTotals".into()
     }
 }
-/// What the daemon needs to notify a parent without decoding a body. An ask
-/// is mid-turn and is not a turn end.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct TurnEnd {
-    /// The interpreter's per-agent turn counter; identifies the notification.
+/// A model turn's end, as a parent hears of it: never a local command's, nor
+/// one the provider's exit cut short, which the incarnation's end reports.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TurnReport {
+    /// The turn's id: its record is in the same step.
     #[prost(uint64, tag = "1")]
     pub turn_id: u64,
-    /// The turn's newest complete text item, or empty if the turn ended with
-    /// no assistant text.
-    #[prost(string, tag = "2")]
-    pub last_message_key: ::prost::alloc::string::String,
-    /// How the turn ended; a parent's finished report carries it.
-    #[prost(enumeration = "TurnOutcome", tag = "3")]
-    pub outcome: i32,
     /// The incarnation exits after this turn: a one-shot agent with nothing
-    /// left to do, or an agent already on its way out. Its finished report is
-    /// its incarnation's last.
-    #[prost(bool, tag = "4")]
+    /// left to do, or an agent already on its way out. Its report is its
+    /// incarnation's last. Marked by the agent process, which alone knows.
+    #[prost(bool, tag = "2")]
     pub last: bool,
 }
-impl ::prost::Name for TurnEnd {
-    const NAME: &'static str = "TurnEnd";
+impl ::prost::Name for TurnReport {
+    const NAME: &'static str = "TurnReport";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.TurnEnd".into()
+        "amux.v1.TurnReport".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.TurnEnd".into()
+        "type.googleapis.com/amux.v1.TurnReport".into()
     }
 }
 /// One stretch of the provider's work, full state at its revision. The
@@ -2258,8 +2253,8 @@ impl Phase {
         }
     }
 }
-/// How a turn ended: on its Turn record, on a kind's Turn item, on the
-/// step's TurnEnd, and on a child's finished report to its parent.
+/// How a turn ended: on its Turn record, and on a child's finished report to
+/// its parent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum TurnOutcome {
@@ -2408,9 +2403,6 @@ pub struct ClaudeToolCall {
     /// Started in the background: a shell or task that outlives the call.
     #[prost(bool, tag = "7")]
     pub background: bool,
-    /// The key of the subagent call this step belongs to, for nested steps.
-    #[prost(string, tag = "8")]
-    pub parent_key: ::prost::alloc::string::String,
     /// Live progress of a subagent call.
     #[prost(message, optional, tag = "9")]
     pub subagent: ::core::option::Option<SubagentProgress>,
@@ -2797,30 +2789,6 @@ impl ::prost::Name for AgentMessage {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AgentMessage".into()
-    }
-}
-/// A kind's own item marking a turn's end. Clients fold turns from it until
-/// every client reads the turn record (records.proto's Turn) instead; then it
-/// goes. Named apart from the record, which states the same fact once for
-/// every kind.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct TurnItem {
-    #[prost(uint64, tag = "1")]
-    pub turn_id: u64,
-    #[prost(enumeration = "TurnOutcome", tag = "2")]
-    pub outcome: i32,
-    /// When the turn started; "Worked 1m 42s" is at_ms minus this.
-    #[prost(int64, tag = "3")]
-    pub started_at_ms: i64,
-}
-impl ::prost::Name for TurnItem {
-    const NAME: &'static str = "TurnItem";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.TurnItem".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.TurnItem".into()
     }
 }
 /// What only clients read of a turn record (Turn.body), encoded on its own.
@@ -15826,10 +15794,7 @@ pub mod profile_admin_service_server {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AcpItem {
-    #[prost(
-        oneof = "acp_item::Kind",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13"
-    )]
+    #[prost(oneof = "acp_item::Kind", tags = "1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13")]
     pub kind: ::core::option::Option<acp_item::Kind>,
 }
 /// Nested message and enum types in `AcpItem`.
@@ -15846,8 +15811,6 @@ pub mod acp_item {
         Thought(super::Thinking),
         #[prost(message, tag = "4")]
         Tool(super::AcpTool),
-        #[prost(message, tag = "5")]
-        Turn(super::TurnItem),
         /// A queued prompt sent into the running turn, which the agent folded
         /// into it; the text is the envelope's.
         #[prost(message, tag = "6")]
@@ -17207,7 +17170,7 @@ impl PtyMode {
 pub struct ClaudeItem {
     #[prost(
         oneof = "claude_item::Kind",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17"
+        tags = "1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17"
     )]
     pub kind: ::core::option::Option<claude_item::Kind>,
 }
@@ -17223,8 +17186,6 @@ pub mod claude_item {
         Thinking(super::Thinking),
         #[prost(message, tag = "4")]
         Tool(super::ClaudeToolCall),
-        #[prost(message, tag = "5")]
-        Turn(super::TurnItem),
         #[prost(message, tag = "6")]
         Compaction(super::Compaction),
         #[prost(message, tag = "7")]
@@ -17682,7 +17643,7 @@ impl SdkStatus {
 pub struct CodexItem {
     #[prost(
         oneof = "codex_item::Kind",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17"
+        tags = "1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17"
     )]
     pub kind: ::core::option::Option<codex_item::Kind>,
 }
@@ -17699,8 +17660,6 @@ pub mod codex_item {
         Reasoning(super::Reasoning),
         #[prost(message, tag = "4")]
         Work(super::Work),
-        #[prost(message, tag = "5")]
-        Turn(super::TurnItem),
         /// A prompt delivered into the running turn; the text is the envelope's.
         #[prost(message, tag = "6")]
         Steer(super::Steer),

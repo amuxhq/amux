@@ -4027,58 +4027,6 @@ fn direction_controls_in_names_are_not_drawn_as_direction_changes() {
     );
 }
 
-/// "Reply instead" on a Codex question ends the turn so the words can go
-/// as the next prompt; nobody stopped the agent, so the chat does not say
-/// "You stopped it" there.
-#[test]
-fn a_turn_ended_by_reply_instead_is_not_drawn_as_stopped() {
-    let question = codex_item(
-        1,
-        wire::codex_item::Kind::Ask(wire::AskItem {
-            ask: Some(wire::ask_item::Ask::Question(wire::QuestionAsk {
-                questions: vec![wire::Question {
-                    header: "Colour".into(),
-                    question: "Which colour?".into(),
-                    options: vec![
-                        wire::QuestionOption {
-                            label: "Red".into(),
-                            ..Default::default()
-                        },
-                        wire::QuestionOption {
-                            label: "Blue".into(),
-                            ..Default::default()
-                        },
-                    ],
-                    ..Default::default()
-                }],
-                ..Default::default()
-            })),
-            closed: Some(wire::AskClosed {
-                outcome: wire::AskOutcome::Replied as i32,
-                reply: "green".into(),
-                ..Default::default()
-            }),
-        }),
-    );
-    let turn = codex_item(
-        2,
-        wire::codex_item::Kind::Turn(wire::TurnItem {
-            turn_id: 1,
-            outcome: wire::TurnOutcome::Interrupted as i32,
-            started_at_ms: 500,
-        }),
-    );
-    let state = codex_session(Phase::Working, vec![question, turn]);
-    let kinds: Vec<String> = all_rows(&state, ToolRows::ShowAll)
-        .into_iter()
-        .map(|row| format!("{:?}", row.kind))
-        .collect();
-    assert!(
-        !kinds.iter().any(|kind| kind == "Stopped"),
-        "the reply instead reads as the person stopping the agent: {kinds:?}"
-    );
-}
-
 /// A working Codex agent's row names the command it runs, even once Codex
 /// has written a reasoning item after it, rather than saying "Working"
 /// twice.

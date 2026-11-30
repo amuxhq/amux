@@ -24,7 +24,6 @@
      3 call_9d6187c73a944ce5a77bfe0b3bbf065a [opens=sub-8130de30] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      4 call_54cac0d815d747589d49f51c46ef389d Hidden collapsed
      5 msg_0c6b658a6a75b4bf016ae5d785e6c08191987eb5541bc27c1f Prose { text: [Text("CHILD_DONE")], streaming: false, working_note: false }
-     6 turn:1 TurnEnd { duration_ms: Some(8044), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 15475, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings

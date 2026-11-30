@@ -2705,11 +2705,4 @@ fn a_failed_turn_carries_the_agents_words() {
             .detail,
         "model overloaded"
     );
-    let end_row = failed
-        .step
-        .items
-        .iter()
-        .find(|item| item.key == "turn:1")
-        .unwrap();
-    assert_eq!(end_row.turn, 1);
 }

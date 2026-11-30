@@ -36,8 +36,7 @@ item tool:c1 tool final at=1800000000000 text="￼" attachments=1 OTHER SUCCEEDE
 ## 12 fact {"channel":"rpc","json":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":[{"content":{"data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==","mimeType":"image/png","type":"image"},"type":"content"}],"kind":"read","locations":[{"path":"/work/shot.png"}],"sessionUpdate":"tool_call","status":"completed","title":"read_file","toolCallId":"c2"}}}}
 item tool:c2 tool final at=1800000000000 text="" READ SUCCEEDED "read_file" at=/work/shot.png turn=1
 ## 13 fact {"channel":"rpc","json":{"id":"amux-prompt-7031","jsonrpc":"2.0","result":{"stopReason":"end_turn"}}}
-item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000 turn=1
 snapshot said "Here is the chart , the notes  and the plot plot.png. Also see the site."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[] answer=[message:1]
-turn_end 1 last=message:1
+report 1

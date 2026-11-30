@@ -35,10 +35,9 @@ item u1 prompt final input=p1 at=1800000000010 text="after the restart" turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s2 model_name="Opus 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1800000000000 opened_by=[u1]
 ## 11 fact {"channel":"transcript","json":{"durationMs":10,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.020Z","type":"system","uuid":"d1"}}
-item turn:1 turn final at=1800000000020 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000010 turn=1
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s2 model_name="Opus 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[u1] steers=[] answer=[]
-turn_end 1 last=-
+report 1
 ## 12 provider_exit {}
 item boundary:7 boundary final at=1800000000000 text="" BOUNDARY_KIND_EXITED cause=PROVIDER_EXITED detail="killed by a signal"
 incarnation_end PROVIDER_EXITED "killed by a signal"

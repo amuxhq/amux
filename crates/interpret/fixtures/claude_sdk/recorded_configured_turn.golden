@@ -75,8 +75,7 @@ item msg_011CgZmNJpyUdndWHoftW9Hr:1 message final at=1793424642951 text="The cap
 ## 87 recorded 86: fact Stream type=rate_limit_event uuid=4fa4245d-50fa-4b27-bf30-c67e9bf92248
 snapshot WORKING queue=[] working_on=- at=1793424642968 conversation=9e0487ee-a75e-4fca-b03f-59f54ed80c67 model_name="Haiku 4.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=23815/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 89 recorded 88: fact Stream type=result subtype=success uuid=93eb7fd4-822b-43f7-bdb6-5e51a27164b2
-item turn:1 turn final at=1793424642973 text="" #1 TURN_OUTCOME_COMPLETED started=1793424641556 turn=1
 snapshot said "The capital of France is Paris."
 snapshot IDLE queue=[] working_on=- at=1793424642973 conversation=9e0487ee-a75e-4fca-b03f-59f54ed80c67 model_name="Haiku 4.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=23815/200000 tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793424642973 started=1793424641218 opened_by=[d41cadcb-777a-4c59-bdb1-01be73043638] steers=[] answer=[msg_011CgZmNJpyUdndWHoftW9Hr:1]
-turn_end 1 last=msg_011CgZmNJpyUdndWHoftW9Hr:1
+report 1

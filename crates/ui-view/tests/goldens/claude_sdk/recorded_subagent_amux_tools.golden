@@ -34,7 +34,6 @@
      5 toolu_01HPoM2fY5DMtyR6w3zbpX51 [opens=sub-ed887bd8] Subagent { description: "Check amux status and list agents", continued: false, background: false, state: Succeeded, answer: "Both calls succeeded.\n\n- `mcp__amux__set_working_on` returned `ok` with `working_on` set to \"checking from a subagent\".\n- `mcp__amux__list_agents` listed two agents:\n\nsubagent-amux-tools\nsubagent-resumed\n\nThe…
      6 947ad711-95e6-43bc-9350-d4a3322e7817 Hidden collapsed
      7 msg_011Ch5eT1Pw67jiH328Zkqzy:0 Prose { text: [Text("DONE")], streaming: false, working_note: false }
-     8 turn:1 TurnEnd { duration_ms: Some(8707), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 21549, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

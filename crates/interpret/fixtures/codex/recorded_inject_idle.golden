@@ -55,8 +55,7 @@ snapshot WORKING queue=[] working_on=- at=1793447728382 conversation=01a191d0-89
 ## 47 recorded 46: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1793447728382 conversation=01a191d0-89b3-7a82-8a23-9802729f1cde model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=17492/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 50 recorded 49: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447728385 text="" #1 TURN_OUTCOME_COMPLETED started=1793447725864 turn=1
 snapshot said "INJECTED_IDLE"
 snapshot IDLE queue=[] working_on=- at=1793447728385 conversation=01a191d0-89b3-7a82-8a23-9802729f1cde model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=17492/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793447728385 started=1793447725544 opened_by=[agent-message:737464696e2d38] steers=[] answer=[msg_0877a9e222db66c3016ae5d7304b988191b704b255b80682f6]
-turn_end 1 last=msg_0877a9e222db66c3016ae5d7304b988191b704b255b80682f6
+report 1

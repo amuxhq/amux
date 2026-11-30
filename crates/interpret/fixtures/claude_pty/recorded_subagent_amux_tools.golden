@@ -40,11 +40,10 @@ snapshot WORKING queue=[] working_on=- at=1794787853620 conversation=a48ec55f-d1
 item stream:a9881b96-8ea9-4eb3-bc5b-8092ae7309a2 message final at=1794787853809 text="The reporter subagent is running in the background. I'll reply with its report once it comes back." turn=1
 snapshot WORKING queue=[] working_on=- at=1794787853708 conversation=a48ec55f-d1bd-4f5b-a1f5-80a5d68e5e42 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36592/? tasks=? active=[] usage=? servers=[]
 ## 68 recorded 66: fact Transcript type=system subtype=turn_duration uuid=c3ef65f0-1ed6-4b2a-9806-5ccac7e15e09
-item turn:1 turn final at=1794787853843 text="" #1 TURN_OUTCOME_COMPLETED started=1794787848738 turn=1
 snapshot said "The reporter subagent is running in the background. I'll reply with its report once it comes back."
 snapshot IDLE queue=[] working_on=- at=1794787853708 conversation=a48ec55f-d1bd-4f5b-a1f5-80a5d68e5e42 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36592/? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=1794787853708 started=1794787848750 opened_by=[cec0032a-2385-4859-9900-b27784befebf] steers=[] answer=[stream:a9881b96-8ea9-4eb3-bc5b-8092ae7309a2]
-turn_end 1 last=stream:a9881b96-8ea9-4eb3-bc5b-8092ae7309a2
+report 1
 ## 70 recorded 68: fact Hook hook_event_name=PreToolUse tool_use_id=toolu_017c9Q3iznxLmjdPdMiJj6FU
 agent sub-4a624cb0 snapshot WORKING queue=[] working_on="subagent checking in" at=1794787854592 conversation=? model_name=? sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 81 recorded 79: fact SubagentTranscript type=assistant uuid=5e55da2d-a2c1-4a52-af76-3e4a7e30016a
@@ -75,8 +74,7 @@ snapshot WORKING queue=[] working_on=- at=1794787859778 conversation=a48ec55f-d1
 ## 108 recorded 106: fact Transcript type=assistant uuid=5918e111-48e2-47d3-8caf-00d7dcc68e30
 item stream:55ac50a4-3a66-4925-a338-b3fb250a14b5 message final at=1794787859855 text="DONE" turn=2
 ## 110 recorded 108: fact Transcript type=system subtype=turn_duration uuid=ed77232f-8b7a-4aa8-a658-17dc9c0c8cef
-item turn:2 turn final at=1794787859886 text="" #2 TURN_OUTCOME_COMPLETED started=1794787848737 turn=2
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1794787859779 conversation=a48ec55f-d1bd-4f5b-a1f5-80a5d68e5e42 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=37188/? tasks=? active=[] usage=? servers=[]
 turn 2 ended completed at=1794787859779 started=1794787857948 opened_by=[notification:d3f0ba0f-ea39-423d-ba03-fa5a27b519be] steers=[] answer=[stream:55ac50a4-3a66-4925-a338-b3fb250a14b5]
-turn_end 2 last=stream:55ac50a4-3a66-4925-a338-b3fb250a14b5
+report 2

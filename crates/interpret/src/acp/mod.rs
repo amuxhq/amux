@@ -2407,17 +2407,6 @@ fn describe_item(body: &[u8]) -> ItemView {
         Some(Kind::Message(text)) => ("message", text.complete, String::new()),
         Some(Kind::Thought(text)) => ("thought", text.complete, String::new()),
         Some(Kind::Tool(tool)) => ("tool", finished(tool.state), describe_tool(&tool)),
-        Some(Kind::Turn(turn)) => (
-            "turn",
-            true,
-            format!(
-                "#{} {} started={}",
-                turn.turn_id,
-                wire::TurnOutcome::try_from(turn.outcome)
-                    .map_or("?", |outcome| outcome.as_str_name()),
-                turn.started_at_ms,
-            ),
-        ),
         Some(Kind::Steer(_)) => ("steer", true, String::new()),
         Some(Kind::Compaction(compaction)) => (
             "compaction",

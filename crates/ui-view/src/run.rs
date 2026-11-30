@@ -394,7 +394,7 @@ fn unresolved(state: &SessionState, failed: &Held) -> bool {
     }
     let turn = failed.item.turn;
     for later in transcript.range(failed.item.order + 1..=u64::MAX) {
-        if later.class == ItemClass::Turn || (turn != 0 && later.item.turn != turn) {
+        if later.item.turn != turn {
             break;
         }
         if later.class.fold() != Fold::Step || subject_of(later) != subject {

@@ -39,7 +39,6 @@
      5 toolu_01EKmQfxqunLiRPgSGSEXuRh [opens=sub-615de637] Subagent { description: "Call ask_the_operator with ALBATROSS", continued: false, background: false, state: Succeeded, answer: "ALBATROSS", duration_ms: Some(6226) }
      6 e4536d19-973b-46e2-adac-87a9f1c01d49 Hidden collapsed
      7 msg_011Ch5eUVQvfzwzUtAaoRTBG:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
-     8 turn:1 TurnEnd { duration_ms: Some(9499), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 21342, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

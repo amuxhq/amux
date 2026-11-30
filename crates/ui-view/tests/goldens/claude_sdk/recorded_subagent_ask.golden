@@ -33,11 +33,9 @@
      4 toolu_01WFYCEu3G8Nxh7XvSXTYb5t [opens=sub-9fd6e1c8] Subagent { description: "Create asked.txt file", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(483) }
      5 77a6b336-6398-4a2f-bbee-9e47f2518784 Hidden collapsed
      6 msg_011Ch5da45zATPer2AkrXgzM:0 Prose { text: [Text("The subagent is running in the background. I'll reply with DONE once it reports back.")], streaming: false, working_note: false }
-     7 turn:1 TurnEnd { duration_ms: Some(4074), failed: false }
-     8 notification:526dfa73-20bb-4b69-a5bd-4065b6b2ad1c Task { description: "Create asked.txt file", state: Succeeded, result: "I ran `touch asked.txt` once in `<MACHINE_PATH> It completed with no output. Done.", exit_code: None }
-     9 2334ce86-9452-4082-ad5d-1552881e0921 Hidden collapsed
-    10 msg_011Ch5daJiJG4hks2hEwv7E9:0 Prose { text: [Text("DONE")], streaming: false, working_note: false }
-    11 turn:2 TurnEnd { duration_ms: Some(1523), failed: false }
+     7 notification:526dfa73-20bb-4b69-a5bd-4065b6b2ad1c Task { description: "Create asked.txt file", state: Succeeded, result: "I ran `touch asked.txt` once in `<MACHINE_PATH> It completed with no output. Done.", exit_code: None }
+     8 2334ce86-9452-4082-ad5d-1552881e0921 Hidden collapsed
+     9 msg_011Ch5daJiJG4hks2hEwv7E9:0 Prose { text: [Text("DONE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 21761, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

@@ -28,8 +28,7 @@ append m1 "orld"
 ## 12 fact {"channel":"stream","json":{"id":"m1","type":"text_done"}}
 item m1 message final at=1300 text="Hello world" turn=1
 ## 13 fact {"channel":"stream","json":{"type":"turn_end"}}
-item turn:1 turn final at=1500 text="" #1 started=1000 turn=1
 snapshot said "Hello world"
 snapshot IDLE queue=[] working_on=- at=1500 conversation=? model_name=? sign_in=? background=? asks=[]
 turn 1 ended completed at=1500 started=1000 opened_by=[u1] steers=[] answer=[m1]
-turn_end 1 last=m1
+report 1

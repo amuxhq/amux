@@ -1889,7 +1889,8 @@ impl State {
         proposed.note = note;
         if std::mem::take(&mut self.plan_turn_waits) {
             self.emit_plan(emit);
-            self.end_turn(emit, wire::TurnOutcome::Completed, None, None);
+            self.shared
+                .turn_ended(emit, wire::TurnOutcome::Completed, None);
         }
     }
 
@@ -2538,17 +2539,6 @@ fn describe_item(body: &[u8]) -> ItemView {
             "work",
             work_complete(&work) || backgrounded(&work),
             describe_work(&work),
-        ),
-        Some(Kind::Turn(turn)) => (
-            "turn",
-            true,
-            format!(
-                "#{} {} started={}",
-                turn.turn_id,
-                wire::TurnOutcome::try_from(turn.outcome)
-                    .map_or("?", |outcome| outcome.as_str_name()),
-                turn.started_at_ms,
-            ),
         ),
         Some(Kind::Steer(_)) => ("steer", true, String::new()),
         Some(Kind::Compaction(compaction)) => (

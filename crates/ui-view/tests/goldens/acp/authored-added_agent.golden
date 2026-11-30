@@ -48,21 +48,17 @@
      3 message:1 Prose { text: [Text("Checking.")], streaming: false, working_note: false }
      4 tool:c1 Command { command: "Run cargo test", description: "", state: Cancelled, exit_code: None, output_head: [], more_lines: 0, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[tool:c1..tool:c1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] decision=Decision { outcome: Dismiss…
      5 message:2 Prose { text: [Text(" Stopping.")], streaming: false, working_note: false }
-     6 turn:1 Stopped
-     7 prompt:7031 Prompt { text: [Text("Write the summary.")], steered: false }
-     8 notice:3 Notice { reason: Agent, severity: Warning, title: "Slow", text: "The model is slow today." }
-     9 compaction:k1 Compaction { tokens_before: None, tokens_after: None, automatic: false, idle: false }
-    10 notice:4 Notice { reason: Refusal, severity: Warning, title: "", text: "" }
-    11 turn:2 TurnEnd { duration_ms: Some(0), failed: false }
-    12 prompt:7033 Prompt { text: [Text("Try once more.")], steered: false }
-    13 error:5 Error { error_kind: "-32603", message: "model overloaded", attempts: 0, gave_up: true } attention
-    14 turn:3 TurnEnd { duration_ms: Some(0), failed: true }
-    15 prompt:7034 Prompt { text: [Text("Last try.")], steered: false }
-    16 tool:c2 FileChange { files: [FileRow { path: "/work/notes.md", change: Created { lines: 1 }, added: 1, removed: 0, line: Some(1) }], state: Succeeded } run[tool:c2..tool:c2 x1 recent=0 RunCounts { commands: 0, edits: 1, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
-    17 notice:6 Notice { reason: MaxTokens, severity: Warning, title: "", text: "" }
-    18 turn:4 TurnEnd { duration_ms: Some(0), failed: false }
-    19 ask:ask-2 Ask(Link { server: "my-own-agent", message: "Sign in to the docs server.", url: "https://example.com/sign-in", resolution: Answered })
-    20 boundary:2 Hidden collapsed
+     6 prompt:7031 Prompt { text: [Text("Write the summary.")], steered: false }
+     7 notice:3 Notice { reason: Agent, severity: Warning, title: "Slow", text: "The model is slow today." }
+     8 compaction:k1 Compaction { tokens_before: None, tokens_after: None, automatic: false, idle: false }
+     9 notice:4 Notice { reason: Refusal, severity: Warning, title: "", text: "" }
+    10 prompt:7033 Prompt { text: [Text("Try once more.")], steered: false }
+    11 error:5 Error { error_kind: "-32603", message: "model overloaded", attempts: 0, gave_up: true } attention
+    12 prompt:7034 Prompt { text: [Text("Last try.")], steered: false }
+    13 tool:c2 FileChange { files: [FileRow { path: "/work/notes.md", change: Created { lines: 1 }, added: 1, removed: 0, line: Some(1) }], state: Succeeded } run[tool:c2..tool:c2 x1 recent=0 RunCounts { commands: 0, edits: 1, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
+    14 notice:6 Notice { reason: MaxTokens, severity: Warning, title: "", text: "" }
+    15 ask:ask-2 Ask(Link { server: "my-own-agent", message: "Sign in to the docs server.", url: "https://example.com/sign-in", resolution: Answered })
+    16 boundary:2 Hidden collapsed
 == overview Overview { tasks: Some(TasksView { done: 0, total: 2, current: "Run the tests", entries: [TaskLine { subject: "Run the tests", mark: Current }, TaskLine { subject: "Report", mark: Todo }] }), jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 1200, window_tokens: Some(200000), percent: Some(0), near_full: false }) sign-in None
 == settings

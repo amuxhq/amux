@@ -16,7 +16,6 @@ message CodexItem {
     Text message = 2;
     Reasoning reasoning = 3;
     Work work = 4;
-    TurnItem turn = 5;
     // A prompt delivered into the running turn; the text is the envelope's.
     Steer steer = 6;
     Boundary boundary = 7;

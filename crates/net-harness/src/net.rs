@@ -3677,29 +3677,29 @@ impl Net {
     }
 
     /// [`Net::on_write`] for a process host, whose store the net cannot
-    /// read: follows the agent's rows as a client does, on a Subscribe
-    /// stream, filling in what its opening tail left out with Fetch, and
-    /// asks `probe` again on every row. Each row arrives once, so this
-    /// needs no polling; a stream that ends is opened again. Subscribing
-    /// on a host that only holds a replica can start replicating, which
-    /// the in-process wait does not.
+    /// read: follows the agent's outline as a client does, on a Subscribe
+    /// stream, filling in what its opening tail left out with ListEntries,
+    /// and asks `probe` again on every event. Each event arrives once, so
+    /// this needs no polling; a stream that ends is opened again.
+    /// Subscribing on a host that only holds a replica can start
+    /// replicating, which the in-process wait does not.
     async fn on_rows<T>(
         &self,
         host: &str,
         agent: &NetAgent,
         what: &str,
         patience: Duration,
-        mut probe: impl FnMut(&[wire::Item]) -> Result<T, String>,
+        mut probe: impl FnMut(&Outline) -> Result<T, String>,
     ) -> Result<T, NetError> {
         use futures_util::StreamExt as _;
         let deadline = tokio::time::Instant::now() + patience;
         let mut seen = String::from("nothing yet");
         loop {
             let sessions = self.person(host).await?.sessions();
-            let mut rows: BTreeMap<String, wire::Item> = BTreeMap::new();
+            let mut outline = Outline::default();
             let mut stream = match tokio::time::timeout_at(
                 deadline,
-                sessions.subscribe(agent.id.as_bytes(), 200),
+                sessions.subscribe_outline(agent.id.as_bytes(), 200),
             )
             .await
             {
@@ -3730,31 +3730,33 @@ impl Net {
                     }
                 };
                 match event.of {
-                    Some(wire::session_event::Of::Item(item)) => {
-                        rows.insert(item.key.clone(), item);
-                    }
+                    Some(wire::session_event::Of::Item(item)) => outline.item(item),
+                    Some(wire::session_event::Of::Turn(entry)) => outline.turn(entry),
                     Some(wire::session_event::Of::CaughtUp(_)) => {
                         // The opening is capped: everything older comes
                         // page by page.
-                        let mut before = rows.values().map(|item| item.order).min();
+                        let mut before = outline.oldest();
                         while let Some(order) = before.filter(|order| *order > 1) {
                             let page = sessions
-                                .list_items(agent.id.as_bytes(), Some(order), 500)
+                                .list_entries(agent.id.as_bytes(), Some(order), 500)
                                 .await?;
-                            before = page.items.iter().map(|item| item.order).min();
-                            for item in page.items {
-                                rows.entry(item.key.clone()).or_insert(item);
+                            for entry in page.entries {
+                                match entry.of {
+                                    Some(wire::entry::Of::Item(item)) => outline.item(item),
+                                    Some(wire::entry::Of::Turn(entry)) => outline.turn(entry),
+                                    None => {}
+                                }
                             }
-                            if page.exhausted {
+                            let oldest = outline.oldest();
+                            if page.exhausted || oldest >= before {
                                 break;
                             }
+                            before = oldest;
                         }
                     }
                     _ => continue,
                 }
-                let mut ordered: Vec<wire::Item> = rows.values().cloned().collect();
-                ordered.sort_by_key(|item| item.order);
-                match probe(&ordered) {
+                match probe(&outline) {
                     Ok(found) => return Ok(found),
                     Err(now) => seen = now,
                 }
@@ -3782,8 +3784,8 @@ impl Net {
         let patience = self.patience_for(&at);
         if self.process(host)?.is_some() {
             return self
-                .on_rows(host, &at, &what, patience, |rows| {
-                    match rows.last().map(|item| item.order) {
+                .on_rows(host, &at, &what, patience, |outline| {
+                    match outline.newest() {
                         Some(held) if held >= order => Ok(()),
                         Some(held) => Err(format!("newest order {held}")),
                         None => Err("no rows".to_owned()),
@@ -3798,9 +3800,9 @@ impl Net {
     }
 
     /// Waits until the `k`th turn of `agent` (counting from one) has
-    /// ended on its own host, and returns the order of the row that ended
-    /// it, so another host can be fenced to it. Counts the turn-end rows
-    /// in the block the host holds.
+    /// ended on its own host, and returns the order of its last row, so
+    /// another host can be fenced to it. Counts the ended turn records the
+    /// host holds.
     pub async fn turn_ended(&self, agent: &str, k: usize) -> Result<u64, NetError> {
         assert!(k >= 1, "turns count from one");
         let at = self.agent(agent)?.clone();
@@ -3809,11 +3811,12 @@ impl Net {
         let patience = self.patience_for(&at);
         if self.process(&at.host)?.is_some() {
             return self
-                .on_rows(&at.host, &at, &what, patience, |rows| {
-                    let ends: Vec<u64> = rows
-                        .iter()
-                        .filter(|item| item.key.starts_with("turn:"))
-                        .map(|item| item.order)
+                .on_rows(&at.host, &at, &what, patience, |outline| {
+                    let ends: Vec<u64> = outline
+                        .turns
+                        .values()
+                        .filter(|turn| turn.ended_at_ms.is_some())
+                        .map(|turn| turn.last_order)
                         .collect();
                     ends.get(k - 1)
                         .copied()
@@ -3854,8 +3857,10 @@ impl Net {
         let what = format!("{agent}'s input {} to settle", hex(input_id));
         if self.process(&at.host)?.is_some() {
             return self
-                .on_rows(&at.host, &at, &what, patience, |rows| {
-                    rows.iter()
+                .on_rows(&at.host, &at, &what, patience, |outline| {
+                    outline
+                        .items
+                        .values()
                         .find(|item| item.input_id == input_id)
                         .map(|item| item.order)
                         .ok_or_else(|| "no row carries it".to_owned())
@@ -4627,5 +4632,43 @@ mod teardown_tests {
         drop(child.stdin.take());
         let _ = child.wait();
         assert!(alive, "teardown ended another installation's agent");
+    }
+}
+
+/// What a host's outline of an agent showed a wait: the items it carried
+/// (loose ones, the running turn's, and those a finished turn's fold draws)
+/// by key, and every turn's record by id.
+#[derive(Default)]
+struct Outline {
+    items: BTreeMap<String, wire::Item>,
+    turns: BTreeMap<u64, wire::Turn>,
+}
+
+impl Outline {
+    fn item(&mut self, item: wire::Item) {
+        self.items.insert(item.key.clone(), item);
+    }
+
+    fn turn(&mut self, entry: wire::TurnEntry) {
+        for item in entry.shown {
+            self.item(item);
+        }
+        if let Some(turn) = entry.turn {
+            self.turns.insert(turn.id, turn);
+        }
+    }
+
+    /// The newest order it holds: an item's, or a turn's last.
+    fn newest(&self) -> Option<u64> {
+        let items = self.items.values().map(|item| item.order);
+        let turns = self.turns.values().map(|turn| turn.last_order);
+        items.chain(turns).max()
+    }
+
+    /// The oldest order it holds, below which older entries are paged.
+    fn oldest(&self) -> Option<u64> {
+        let items = self.items.values().map(|item| item.order);
+        let turns = self.turns.values().map(|turn| turn.first_order);
+        items.chain(turns).filter(|order| *order > 0).min()
     }
 }

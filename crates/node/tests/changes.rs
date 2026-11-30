@@ -487,10 +487,9 @@ async fn every_entry_answers_a_person_and_an_agent_only_about_its_children() {
 /// A turn's end, its snapshot carrying no git facts.
 fn turn_ended() -> wire::Step {
     let mut step = snapshot(wire::Phase::Idle, &[], 4_000);
-    step.turn_end = Some(wire::TurnEnd {
+    step.report = Some(wire::TurnReport {
         turn_id: 1,
-        outcome: wire::TurnOutcome::Completed as i32,
-        ..wire::TurnEnd::default()
+        ..wire::TurnReport::default()
     });
     step
 }

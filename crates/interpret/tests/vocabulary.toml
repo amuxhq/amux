@@ -9,8 +9,9 @@
 # A kind whose mark is full or partial names where the row lives in its
 # bodies — `item:<arm>` (or `item:<arm>.<field>` inside that arm) in the
 # kind's item body, `snapshot:<field>` in its snapshot body, `envelope:<field>`
-# (or a path of fields) in the Snapshot every kind's body rides in, `ask:<arm>`
-# in its ask — and a golden line that shows it: every string in `golden` must
+# (or a path of fields) in the Snapshot every kind's body rides in,
+# `step:<field>` (or a path) in the journal step every kind writes, such as a
+# turn's record, `ask:<arm>` in its ask — and a golden line that shows it: every string in `golden` must
 # appear on one line of a golden under fixtures/<kind>/, and none prefixed
 # with `!` may. The vocabulary_coverage test in coverage.rs holds every row
 # to this.
@@ -190,18 +191,18 @@ acp = { mark = "none" }
 [[row]]
 id = "C20"
 item = "Turn finished"
-claude_pty = { mark = "full", carriers = ["item:turn"], golden = [" turn final ", "TURN_OUTCOME_COMPLETED"] }
-claude_sdk = { mark = "full", carriers = ["item:turn"], golden = [" turn final ", "TURN_OUTCOME_COMPLETED"] }
-codex = { mark = "full", carriers = ["item:turn"], golden = [" turn final ", "TURN_OUTCOME_COMPLETED"] }
-acp = { mark = "full", carriers = ["item:turn"], golden = [" turn final ", "TURN_OUTCOME_COMPLETED"] }
+claude_pty = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended completed "] }
+claude_sdk = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended completed "] }
+codex = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended completed "] }
+acp = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended completed "] }
 
 [[row]]
 id = "C21"
 item = "Stopped"
-claude_pty = { mark = "full", carriers = ["item:turn"], golden = [" turn final ", "TURN_OUTCOME_INTERRUPTED"] }
-claude_sdk = { mark = "full", carriers = ["item:turn"], golden = [" turn final ", "TURN_OUTCOME_INTERRUPTED"] }
-codex = { mark = "full", carriers = ["item:turn"], golden = [" turn final ", "TURN_OUTCOME_INTERRUPTED"] }
-acp = { mark = "full", carriers = ["item:turn"], golden = [" turn final ", "TURN_OUTCOME_INTERRUPTED"] }
+claude_pty = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended interrupted "] }
+claude_sdk = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended interrupted "] }
+codex = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended interrupted "] }
+acp = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended interrupted "] }
 
 [[row]]
 id = "C22"

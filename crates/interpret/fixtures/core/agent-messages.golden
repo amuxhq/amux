@@ -25,11 +25,10 @@ item m1 message open at=1000 text="Done." turn=1
 ## 7 fact {"channel":"stream","json":{"id":"m1","type":"text_done"}}
 item m1 message final at=1000 text="Done." turn=1
 ## 8 fact {"channel":"stream","json":{"type":"turn_end"}}
-item turn:1 turn final at=1000 text="" #1 started=1000 turn=1
 snapshot said "Done."
 snapshot IDLE queue=[] working_on="auditing the queue" at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 turn 1 ended completed at=1000 started=1000 opened_by=[u1] steers=[agent-message:656e762d31] answer=[m1]
-turn_end 1 last=m1
+report 1
 ## 9 resume
 snapshot IDLE queue=[] working_on="auditing the queue" at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 10 fact {"channel":"stream","json":{"type":"turn_start"}}
@@ -41,7 +40,6 @@ pending []
 item s2 tool final at=1000 text="" set_working_on TOOL_STATE_RUNNING turn=2
 snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 13 fact {"channel":"stream","json":{"type":"turn_end"}}
-item turn:2 turn final at=1000 text="" #2 started=1000 turn=2
 snapshot IDLE queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 turn 2 ended completed at=1000 started=1000 opened_by=[] steers=[] answer=[]
-turn_end 2 last=-
+report 2

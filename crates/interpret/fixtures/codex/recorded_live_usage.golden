@@ -44,8 +44,7 @@ snapshot WORKING queue=[] working_on=- at=1793447700566 conversation=01a191d0-1b
 ## 43 recorded 42: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1793447700566 conversation=01a191d0-1be9-7fd1-91be-c4b81382bfa0 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15519/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 46 recorded 45: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447700569 text="" #1 TURN_OUTCOME_COMPLETED started=1793447697455 turn=1
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793447700569 conversation=01a191d0-1be9-7fd1-91be-c4b81382bfa0 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15519/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793447700569 started=1793447697450 opened_by=[prompt:f296e02e1eb24445a68239dcefabea46] steers=[] answer=[msg_0276983fdcdfa7ad016ae5d7147c4c8191bfe9a826a9dcd1a2]
-turn_end 1 last=msg_0276983fdcdfa7ad016ae5d7147c4c8191bfe9a826a9dcd1a2
+report 1

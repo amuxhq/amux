@@ -782,13 +782,12 @@ pub fn prompted(order: u64, turn: u64) -> Item {
     }
 }
 
-/// Headless Claude's own turn-end item, which no feed draws: the turn's
-/// line says it.
-pub fn turn_end(order: u64, turn: u64) -> Item {
+/// Headless Claude's status bookkeeping, which no feed draws.
+pub fn undrawn(order: u64, turn: u64) -> Item {
     claude(
         order,
         turn,
-        wire::claude_item::Kind::Turn(wire::TurnItem::default()),
+        wire::claude_item::Kind::Status(wire::ClaudeStatus::default()),
     )
 }
 

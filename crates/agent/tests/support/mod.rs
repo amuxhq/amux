@@ -882,7 +882,7 @@ impl Log {
     pub fn turn_ends(&self) -> usize {
         self.steps
             .iter()
-            .filter(|step| step.turn_end.is_some())
+            .filter(|step| step.report.is_some())
             .count()
     }
 
@@ -910,7 +910,7 @@ impl Log {
                     sequence.push(format!("boundary {boundary}"));
                 }
             }
-            if step.turn_end.is_some() {
+            if step.report.is_some() {
                 sequence.push("turn end".to_owned());
             }
         }

@@ -37,11 +37,10 @@ agent sub-f1f23e64 snapshot WORKING queue=[] working_on=- at=1800000000000 conve
 ## 13 fact {"channel":"transcript","json":{"message":{"content":[{"text":"It is running in the background.","type":"text"}],"id":"m1","role":"assistant"},"sessionId":"s1","timestamp":"2027-01-15T08:00:00.040Z","type":"assistant","uuid":"a1"}}
 item a1 message final at=1800000000040 text="It is running in the background." turn=1
 ## 14 fact {"channel":"transcript","json":{"durationMs":5,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.050Z","type":"system","uuid":"d1"}}
-item turn:1 turn final at=1800000000050 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000045 turn=1
 snapshot said "It is running in the background."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[u1] steers=[] answer=[a1]
-turn_end 1 last=a1
+report 1
 ## 15 input {"id":"p2","prompt":{"text":"Meanwhile, what time is it?"}}
 effect reply p2 accepted
 effect terminal prompt "Meanwhile, what time is it?"
@@ -56,11 +55,10 @@ agent sub-f1f23e64 end FINISHED
 ## 18 fact {"channel":"transcript","json":{"message":{"content":[{"text":"The subagent says it is a command-line multiplexer for agents.","type":"text"}],"id":"m2","role":"assistant"},"sessionId":"s1","timestamp":"2027-01-15T08:00:00.070Z","type":"assistant","uuid":"a2"}}
 item a2 message final at=1800000000070 text="The subagent says it is a command-line multiplexer for agents." turn=2
 ## 19 fact {"channel":"transcript","json":{"durationMs":5,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.080Z","type":"system","uuid":"d2"}}
-item turn:2 turn final at=1800000000080 text="" #2 TURN_OUTCOME_COMPLETED started=1800000000075 turn=2
 snapshot said "The subagent says it is a command-line multiplexer for agents."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[notification:n1] steers=[] answer=[a2]
-turn_end 2 last=a2
+report 2
 ## 20 fact {"channel":"transcript","json":{"message":{"content":"Meanwhile, what time is it?","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.090Z","type":"user","uuid":"u3"}}
 item u3 prompt final input=p2 at=1800000000090 text="Meanwhile, what time is it?" turn=3
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -79,7 +77,6 @@ item q1 steer final input=p3 at=1800000000110 text="Use UTC." turn=3
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 3 open at=1800000000000 opened_by=[u3] steers=[q1]
 ## 25 fact {"channel":"transcript","json":{"durationMs":5,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.120Z","type":"system","uuid":"d3"}}
-item turn:3 turn final at=1800000000120 text="" #3 TURN_OUTCOME_COMPLETED started=1800000000115 turn=3
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[u3] steers=[q1] answer=[]
-turn_end 3 last=-
+report 3

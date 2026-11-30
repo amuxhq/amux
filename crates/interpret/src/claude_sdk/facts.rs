@@ -17,7 +17,7 @@ use wire::claude_item::Kind;
 use wire::{
     BoundaryKind, ClaudePermissionAsk, ClaudeUsage, ClaudeUsageWindow, DecisionOutcome, FormAsk,
     Limit, LinkAsk, SignIn, SignInState, TaskState as WireTaskState, ToolServer, ToolServerStatus,
-    ToolState, TurnItem, TurnOutcome, UsageMeter, UsageState,
+    ToolState, TurnOutcome, UsageMeter, UsageState,
 };
 
 use super::{AskMeta, Request, State, StreamingCall, TaskState, Tool, streamed};
@@ -1478,28 +1478,9 @@ impl State {
             ResultMessage::Success(success) => success.result.clone(),
             _ => errors.join("; "),
         });
-        let Some(turn) = self.shared.turn_ended(emit, outcome, detail) else {
+        if self.shared.turn_ended(emit, outcome, detail).is_none() {
             return;
-        };
-        let at_ms = self.shared.now_ms();
-        let started_at_ms = common.map_or(turn.started_at_ms, |common| {
-            at_ms - common.duration_ms as i64
-        });
-        self.shared.item(
-            emit,
-            ItemDraft {
-                key: format!("turn:{}", turn.id),
-                body: item_body(Kind::Turn(TurnItem {
-                    turn_id: turn.id,
-                    outcome: turn.outcome,
-                    started_at_ms,
-                })),
-                at_ms: Some(at_ms),
-                complete: true,
-                turn: Some(turn.id),
-                ..Default::default()
-            },
-        );
+        }
         // A finished turn's calls never change: work they left running in
         // the background reports in a notification of its own.
         self.tools.clear();

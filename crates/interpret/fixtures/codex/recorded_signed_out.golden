@@ -51,8 +51,7 @@ item error:01a191cd-8e4d-7052-bc16-685dc4f61d2e error final at=1793447543100 tex
 item error:01a191cd-8e4d-7052-bc16-685dc4f61d2e error final at=1793447546233 text="" httpConnectionFailed "unexpected status 401 Unauthorized: Missing bearer or basic authentication in he…" retry=false 0/0 turn=1
 snapshot WORKING queue=[] working_on=- at=1793447546233 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1-Sol" sign_in=FAILED - "unexpected status 401 Unauthorized: Missing bearer or basic …" background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 54 recorded 53: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447546236 text="" #1 TURN_OUTCOME_FAILED started=1793447530064 turn=1
 snapshot IDLE queue=[] working_on=- at=1793447546236 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1-Sol" sign_in=FAILED - "unexpected status 401 Unauthorized: Missing bearer or basic …" background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 notice blocked signed-out
 turn 1 ended failed at=1793447546236 started=1793447530059 opened_by=[prompt:98663ab4362d4fb3a7975e161738cab4] steers=[] answer=[] detail="unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: a532741adb8e3355-CPH, request id: req_77f4bfa714e14d25b47cf205ad72e361"
-turn_end 1 last=-
+report 1

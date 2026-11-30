@@ -19,7 +19,6 @@ message ClaudeItem {
     Text message = 2;
     Thinking thinking = 3;
     ClaudeToolCall tool = 4;
-    TurnItem turn = 5;
     Compaction compaction = 6;
     AgentMessage agent_message = 7;
     ApiError api_error = 8;

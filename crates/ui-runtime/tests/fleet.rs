@@ -889,7 +889,7 @@ async fn a_chat_widening_a_warm_session_by_entries_reads_only_what_its_tail_lack
     // many; the opening has what it asked for.
     let entries = (77..=92)
         .rev()
-        .map(|order| item_entry(turn_end(order, 0)))
+        .map(|order| item_entry(undrawn(order, 0)))
         .collect();
     reply
         .send(Ok(wire::ListEntriesResponse {

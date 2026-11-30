@@ -49,8 +49,7 @@ item stream:055eb7be-2af1-4eae-ae0c-ac9ba21f6af3 message open at=1793453290908 t
 item stream:055eb7be-2af1-4eae-ae0c-ac9ba21f6af3 message final at=1793453291062 text="I didn't create `denied.txt`. The write command was rejected, and you asked for a read-only command instead. I ran `pwd`, which printed `<MACHINE_PATH>, and I've stopped there." turn=1
 snapshot WORKING queue=[] working_on=- at=1793453290978 conversation=281a079a-a330-4817-8b4c-3028321fca36 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36059/? tasks=? active=[] usage=? servers=[]
 ## 78 recorded 76: fact Transcript type=system subtype=turn_duration uuid=95597432-18ba-41bd-bff9-d62a381f6d35
-item turn:1 turn final at=1793453291126 text="" #1 TURN_OUTCOME_COMPLETED started=1793453287158 turn=1
 snapshot said "I didn't create denied.txt. The write command was rejected, and you asked for a read-only command instead. I ran pwd, which printed `<MACHINE_PATH>, and I've stopped there."
 snapshot IDLE queue=[] working_on=- at=1793453290979 conversation=281a079a-a330-4817-8b4c-3028321fca36 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36059/? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=1793453290979 started=1793453287127 opened_by=[844c4a52-4583-45a3-ac0d-e20f60f4f598] steers=[] answer=[stream:055eb7be-2af1-4eae-ae0c-ac9ba21f6af3]
-turn_end 1 last=stream:055eb7be-2af1-4eae-ae0c-ac9ba21f6af3
+report 1

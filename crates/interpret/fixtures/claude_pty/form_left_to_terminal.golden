@@ -80,8 +80,7 @@ item a4 message final at=1800000040100 text="Filed #42." turn=1
 ## 30 fact {"channel":"hook","json":{"background_tasks":[],"cwd":"/w","hook_event_name":"Stop","last_assistant_message":"Filed #42.","permission_mode":"default","session_id":"s1","stop_hook_active":false,"transcript_path":"/t/s1.jsonl"}}
 snapshot WORKING queue=[] working_on=- at=1800000040000 conversation=s1 model_name="Opus 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 31 fact {"channel":"transcript","json":{"durationMs":50,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:40.200Z","type":"system","uuid":"d1"}}
-item turn:1 turn final at=1800000040200 text="" #1 TURN_OUTCOME_COMPLETED started=1800000040150 turn=1
 snapshot said "Filed #42."
 snapshot IDLE queue=[] working_on=- at=1800000040000 conversation=s1 model_name="Opus 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=1800000040000 started=1800000000010 opened_by=[u1] steers=[] answer=[a4]
-turn_end 1 last=a4
+report 1

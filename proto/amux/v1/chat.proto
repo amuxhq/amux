@@ -66,8 +66,6 @@ message ClaudeToolCall {
   ToolDecision decision = 6;
   // Started in the background: a shell or task that outlives the call.
   bool background = 7;
-  // The key of the subagent call this step belongs to, for nested steps.
-  string parent_key = 8;
   // Live progress of a subagent call.
   SubagentProgress subagent = 9;
   // The tool server, for a tool-server call.
@@ -313,17 +311,6 @@ enum SendState {
   // The recipient's provider has it.
   SEND_STATE_SENT = 2;
   SEND_STATE_REJECTED = 3;
-}
-
-// A kind's own item marking a turn's end. Clients fold turns from it until
-// every client reads the turn record (records.proto's Turn) instead; then it
-// goes. Named apart from the record, which states the same fact once for
-// every kind.
-message TurnItem {
-  uint64 turn_id = 1;
-  TurnOutcome outcome = 2;
-  // When the turn started; "Worked 1m 42s" is at_ms minus this.
-  int64 started_at_ms = 3;
 }
 
 // What only clients read of a turn record (Turn.body), encoded on its own.

@@ -208,7 +208,6 @@
         "asks": [],
         "items": [
           "turn-1-plan",
-          "turn:1",
           "prompt:6131"
         ]
       },
@@ -468,7 +467,6 @@
         "asks": [],
         "items": [
           "turn-3-plan",
-          "turn:3",
           "prompt:6132"
         ]
       },
@@ -804,7 +802,6 @@
         "asks": [],
         "items": [
           "turn-5-plan",
-          "turn:5",
           "prompt:7034"
         ]
       },

@@ -2,14 +2,14 @@
      2 prompt:70312d33 Prompt { text: [Text("Write a 500-word story about a lighthouse keeper. Do not use any tools.")], steered: false }
      2 turn-line:1 ── Worked for 15s ›
      4 message:2 Prose { text: [Text("Mara kept the light because the sea kept her father. Twenty years ago he had rowed out after a flare that never came back, and the tower on Blackbar Point had needed someone who would not leave the stairs. She learned the lamp the way other people learn a kitchen: by touch, in the dark, with the wind arguing through the glass.\n\nEach evening she climbed the spi…
-     6 prompt:70312d34 Prompt { text: [Text("Stop the story now and reply with exactly the word: steered")], steered: false }
-     6 turn-line:2 ── Worked for 2s ›
-     7 message:3 Prose { text: [Text("steered")], streaming: false, working_note: false }
+     5 prompt:70312d34 Prompt { text: [Text("Stop the story now and reply with exactly the word: steered")], steered: false }
+     5 turn-line:2 ── Worked for 2s ›
+     6 message:3 Prose { text: [Text("steered")], streaming: false, working_note: false }
 == feed, every turn open
      2 prompt:70312d33 Prompt { text: [Text("Write a 500-word story about a lighthouse keeper. Do not use any tools.")], steered: false }
      2 turn-line:1 ── Worked for 15s ⌄
      3 thought:1 Thinking { text: "I will write a 500-word story about a lighthouse keeper without using any tools.", open: false, duration_ms: Some(2092) }
      4 message:2 Prose { text: [Text("Mara kept the light because the sea kept her father. Twenty years ago he had rowed out after a flare that never came back, and the tower on Blackbar Point had needed someone who would not leave the stairs. She learned the lamp the way other people learn a kitchen: by touch, in the dark, with the wind arguing through the glass.\n\nEach evening she climbed the spi…
-     6 prompt:70312d34 Prompt { text: [Text("Stop the story now and reply with exactly the word: steered")], steered: false }
-     6 turn-line:2 ── Worked for 2s ⌄
-     7 message:3 Prose { text: [Text("steered")], streaming: false, working_note: false }
+     5 prompt:70312d34 Prompt { text: [Text("Stop the story now and reply with exactly the word: steered")], steered: false }
+     5 turn-line:2 ── Worked for 2s ⌄
+     6 message:3 Prose { text: [Text("steered")], streaming: false, working_note: false }

@@ -14,7 +14,6 @@
      3 msg_02da1a5d807eaf4f016ae5d725475881919528b04fff3c8957 Prose { text: [Text("Red. I’ll view square.png to compare it.\n")], streaming: false, working_note: true }
      4 exec-23019b99-5978-462b-8c55-ff5da3bb1554 Image { image: None, path: "<MACHINE_PATH>", generated: false } run[exec-23019b99-5978-462b-8c55-ff5da3bb1554..exec-23019b99-5978-462b-8c55-ff5da3bb1554 x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 1, denied: 0 }]
      5 msg_02da1a5d807eaf4f016ae5d72796808191ba0c2bf450eacba1 Prose { text: [Text("Red. Yes, square.png is the same image.")], streaming: false, working_note: false }
-     6 turn:1 TurnEnd { duration_ms: Some(5536), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 15694, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings

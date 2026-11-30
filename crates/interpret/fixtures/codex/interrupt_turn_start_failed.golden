@@ -17,10 +17,9 @@ turn 1 open at=1800000000000 opened_by=[prompt:7031]
 effect reply i1 accepted
 ## 4 fact {"channel":"rpc","json":{"error":{"code":-32600,"message":"model gpt-5.6 is not available"},"id":"amux-1"}}
 item error:rpc:amux-1 error final at=1800000000000 text="" request "model gpt-5.6 is not available" retry=false 0/0 turn=1
-item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_FAILED started=1800000000000 turn=1
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 1 ended failed at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[] answer=[] detail="model gpt-5.6 is not available"
-turn_end 1 last=-
+report 1
 ## 5 input {"id":"p2","prompt":{"text":"Summarise the plan."}}
 effect reply p2 accepted
 effect write "{\"id\":\"amux-2\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7032\",\"input\":[{\"text\":\"Summarise the plan.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
@@ -30,7 +29,6 @@ turn 2 open at=1800000000000 opened_by=[prompt:7032]
 ## 6 fact {"channel":"rpc","json":{"id":"amux-2","result":{"turn":{"id":"turn-2"}}}}
 ## 7 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-2","status":"inProgress"}}}}
 ## 8 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-2","status":"completed"}}}}
-item turn:2 turn final at=1800000000000 text="" #2 TURN_OUTCOME_COMPLETED started=1800000000000 turn=2
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7032] steers=[] answer=[]
-turn_end 2 last=-
+report 2

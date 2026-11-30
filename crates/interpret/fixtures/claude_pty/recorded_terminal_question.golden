@@ -45,8 +45,7 @@ snapshot WORKING queue=[] working_on=- at=1793453312393 conversation=99e09864-ec
 item stream:beb4f478-6af2-4ff8-b8bc-fbed4900a9c8 message final at=1793453312568 text="You answered: Blue." turn=1
 snapshot WORKING queue=[] working_on=- at=1793453312484 conversation=99e09864-ec9e-4c80-a93b-0ea56091e2eb model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35905/? tasks=? active=[] usage=? servers=[]
 ## 69 recorded 67: fact Transcript type=system subtype=turn_duration uuid=e4cb2721-b1e3-41a3-9d12-6e5058a6fcc5
-item turn:1 turn final at=1793453312613 text="" #1 TURN_OUTCOME_COMPLETED started=1793453310458 turn=1
 snapshot said "You answered: Blue."
 snapshot IDLE queue=[] working_on=- at=1793453312485 conversation=99e09864-ec9e-4c80-a93b-0ea56091e2eb model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35905/? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=1793453312485 started=1793453309285 opened_by=[783a3894-ebef-482c-92f4-3d2ae92787fc] steers=[] answer=[stream:beb4f478-6af2-4ff8-b8bc-fbed4900a9c8]
-turn_end 1 last=stream:beb4f478-6af2-4ff8-b8bc-fbed4900a9c8
+report 1

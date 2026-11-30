@@ -3,12 +3,12 @@
      2 turn-line:1 ── Stopped after 90ms ›
      3 stream:d-a Prose { text: [Text("The river carries the sky,\nand the stones hum along.\nThe sea waits.")], streaming: false, working_note: false }
      4 a2 Prose { text: [Text("Listing them now.")], streaming: false, working_note: false }
-     8 u3 Prompt { text: [Text("carry on")], steered: false }
-     8 turn-line:2 ── Worked for 0ms ›
-     9 stream:d-d Prose { text: [Text("Second reply.")], streaming: false, working_note: false }
-    11 u4 Prompt { text: [Text("and again")], steered: false }
-    11 turn-line:3 ── Worked for 0ms ›
-    12 stream:d-e Prose { text: [Text("Third reply.")], streaming: false, working_note: false }
+     7 u3 Prompt { text: [Text("carry on")], steered: false }
+     7 turn-line:2 ── Worked for 0ms ›
+     8 stream:d-d Prose { text: [Text("Second reply.")], streaming: false, working_note: false }
+     9 u4 Prompt { text: [Text("and again")], steered: false }
+     9 turn-line:3 ── Worked for 0ms ›
+    10 stream:d-e Prose { text: [Text("Third reply.")], streaming: false, working_note: false }
 == feed, every turn open
      2 u1 Prompt { text: [Text("write a short poem, then list the files")], steered: false }
      2 turn-line:1 ── Stopped after 90ms ⌄
@@ -16,9 +16,9 @@
      6 stream:d-c Prose { text: [Text("There is one file:\n")], streaming: false, working_note: false }
      3 stream:d-a Prose { text: [Text("The river carries the sky,\nand the stones hum along.\nThe sea waits.")], streaming: false, working_note: false }
      4 a2 Prose { text: [Text("Listing them now.")], streaming: false, working_note: false }
-     8 u3 Prompt { text: [Text("carry on")], steered: false }
-     8 turn-line:2 ── Worked for 0ms ⌄
-     9 stream:d-d Prose { text: [Text("Second reply.")], streaming: false, working_note: false }
-    11 u4 Prompt { text: [Text("and again")], steered: false }
-    11 turn-line:3 ── Worked for 0ms ⌄
-    12 stream:d-e Prose { text: [Text("Third reply.")], streaming: false, working_note: false }
+     7 u3 Prompt { text: [Text("carry on")], steered: false }
+     7 turn-line:2 ── Worked for 0ms ⌄
+     8 stream:d-d Prose { text: [Text("Second reply.")], streaming: false, working_note: false }
+     9 u4 Prompt { text: [Text("and again")], steered: false }
+     9 turn-line:3 ── Worked for 0ms ⌄
+    10 stream:d-e Prose { text: [Text("Third reply.")], streaming: false, working_note: false }

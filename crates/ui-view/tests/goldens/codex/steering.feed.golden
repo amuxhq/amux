@@ -3,16 +3,16 @@
      3 steer:7031 Prompt { text: [Text("Use the staging config.")], steered: false }
      4 agent-message:6531 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "" }
      2 turn-line:1 ── Worked for 0ms ›
-     6 prompt:7032 Prompt { text: [Text("Then summarise.")], steered: false }
-     6 turn-line:2 ── Worked for 0ms ›
-     8 prompt:7033 Prompt { text: [Text("Also check the logs.")], steered: false }
-     8 turn-line:3 ── Worked for 0ms ›
+     5 prompt:7032 Prompt { text: [Text("Then summarise.")], steered: false }
+     5 turn-line:2 ── Worked for 0ms ›
+     6 prompt:7033 Prompt { text: [Text("Also check the logs.")], steered: false }
+     6 turn-line:3 ── Worked for 0ms ›
 == feed, every turn open
      2 prompt:7030 Prompt { text: [Text("Plan it.")], steered: false }
      2 turn-line:1 ── Worked for 0ms ⌄
      3 steer:7031 Prompt { text: [Text("Use the staging config.")], steered: true }
      4 agent-message:6531 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "" }
-     6 prompt:7032 Prompt { text: [Text("Then summarise.")], steered: false }
-     6 turn-line:2 ── Worked for 0ms ⌄
-     8 prompt:7033 Prompt { text: [Text("Also check the logs.")], steered: false }
-     8 turn-line:3 ── Worked for 0ms ⌄
+     5 prompt:7032 Prompt { text: [Text("Then summarise.")], steered: false }
+     5 turn-line:2 ── Worked for 0ms ⌄
+     6 prompt:7033 Prompt { text: [Text("Also check the logs.")], steered: false }
+     6 turn-line:3 ── Worked for 0ms ⌄

@@ -301,7 +301,7 @@ impl Log {
     }
 
     fn turn_ends(&self) -> usize {
-        self.0.iter().filter(|step| step.turn_end.is_some()).count()
+        self.0.iter().filter(|step| step.report.is_some()).count()
     }
 
     fn has_text(&self, text: &str) -> bool {

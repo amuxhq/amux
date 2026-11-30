@@ -1816,10 +1816,8 @@ impl<T> Tool<T> {
                 class: self.class,
                 decision: self.decision.clone(),
                 background: self.background,
-                // A provider subagent's steps are its own agent's items, and
-                // its live state is its own row's: a call names it by
-                // `child_agent_id` and folds nothing under itself.
-                parent_key: String::new(),
+                // A provider subagent's live state is its own row's: a call
+                // names it by `child_agent_id`.
                 subagent: None,
                 server: self.server.clone(),
                 exit_code: None,
@@ -1864,17 +1862,6 @@ pub(crate) fn describe_item(body: &[u8]) -> ItemView {
                 task.tool_count,
                 or_dash(&task.last_tool),
                 task.tokens,
-            ),
-        ),
-        Some(Kind::Turn(turn)) => (
-            "turn",
-            true,
-            format!(
-                "#{} {} started={}",
-                turn.turn_id,
-                wire::TurnOutcome::try_from(turn.outcome)
-                    .map_or("?", |outcome| outcome.as_str_name()),
-                turn.started_at_ms,
             ),
         ),
         Some(Kind::Status(status)) => (

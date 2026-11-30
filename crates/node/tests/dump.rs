@@ -632,11 +632,11 @@ async fn no_report_carries_a_word_and_an_agents_record_holds_what_its_interprete
         "{text}"
     );
     // Both turns ended in the replay as they did live, and no check broke.
-    let turn_ends = events
+    let reports = events
         .iter()
-        .filter(|fed| !fed["step"]["turn_end"].is_null())
+        .filter(|fed| !fed["step"]["report"].is_null())
         .count();
-    assert_eq!(turn_ends, 2, "{text}");
+    assert_eq!(reports, 2, "{text}");
     assert!(events.iter().all(|fed| fed["broken"].is_null()), "{text}");
 }
 

@@ -29,14 +29,10 @@
      1 boundary:1 Hidden collapsed
      2 u-1 Prompt { text: [Text("Plan the colour change.")], steered: false }
      3 turn-1-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: Approved, mode: "", mode_name: "", note: None, writing: false })
-     4 turn:1 TurnEnd { duration_ms: Some(0), failed: false }
-     5 u-2 Prompt { text: [Text("Implement the plan.")], steered: false }
-     6 turn:2 TurnEnd { duration_ms: Some(0), failed: false }
-     7 u-3 Prompt { text: [Text("Plan the README too.")], steered: false }
-     8 turn-3-plan Ask(Plan { title: Some("Write the colour and the README"), body: "\n- Write `Blue` to `color.txt`.\n- Say so in `README.md`.\n", verdict: SentBack, mode: "", mode_name: "", note: None, writing: false })
-     9 turn:3 TurnEnd { duration_ms: Some(0), failed: false }
-    10 u-4 Prompt { text: [Text("Leave the README alone.")], steered: false }
-    11 turn:4 TurnEnd { duration_ms: Some(0), failed: false }
+     4 u-2 Prompt { text: [Text("Implement the plan.")], steered: false }
+     5 u-3 Prompt { text: [Text("Plan the README too.")], steered: false }
+     6 turn-3-plan Ask(Plan { title: Some("Write the colour and the README"), body: "\n- Write `Blue` to `color.txt`.\n- Say so in `README.md`.\n", verdict: SentBack, mode: "", mode_name: "", note: None, writing: false })
+     7 u-4 Prompt { text: [Text("Leave the README alone.")], steered: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context None sign-in None
 == settings

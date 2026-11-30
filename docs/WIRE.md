@@ -786,9 +786,9 @@ the child incarnation it is from (`from_incarnation`). Its end is one of two:
 
 - `TurnEnded`: the child's turn ended. Its `text` is the child's last
   message, its `outcome` how the turn ended (a `TurnOutcome`: completed,
-  interrupted, stopped or failed), taken from the step's `TurnEnd`, and its
-  `last` says the turn was the incarnation's last (the step's `TurnEnd` was
-  marked `last`: the child exits after that turn).
+  interrupted, stopped or failed), taken from the turn's record, and its
+  `last` says the turn was the incarnation's last (the step's `TurnReport`
+  was marked `last`: the child exits after that turn).
 - `Exited`: the child's incarnation ended without a turn end marked last
   (its turn open, or ended idle, as a stopped subagent waiting on its own
   child is). It carries how as `ended` (an `IncarnationEnd`: the `ExitCause`

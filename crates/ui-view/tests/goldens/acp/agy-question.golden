@@ -22,8 +22,7 @@
      3 tool:call_4107950908435498325 Hidden collapsed
      4 ask:ask-1 Ask(Form { server: "Antigravity", message: "The agent has a question.", fields: ["Do you prefer tea or coffee?", "Other"], resolution: Answered })
      5 message:1 Prose { text: [Text("kiwi")], streaming: false, working_note: false }
-     6 turn:1 TurnEnd { duration_ms: Some(3980), failed: false }
-     7 boundary:2 Hidden collapsed
+     6 boundary:2 Hidden collapsed
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 9091, window_tokens: Some(1048576), percent: Some(0), near_full: false }) sign-in None
 == settings

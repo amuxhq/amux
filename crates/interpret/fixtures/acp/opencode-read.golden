@@ -41,11 +41,10 @@ item message:1 message open at=3696 text="lighthouse" turn=1
 snapshot WORKING queue=[] working_on=- at=3702 conversation=ses_e059e72d9ffeeCOAbC1s6ZHhml model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13090/200000 plan=? usage=in:?/out:?/thought:?/total:? cost=0USD
 ## 23 recorded 22: fact Rpc "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item message:1 message final at=3696 text="lighthouse" turn=1
-item turn:1 turn final at=3702 text="" #1 TURN_OUTCOME_COMPLETED started=977 turn=1
 snapshot said "lighthouse"
 snapshot IDLE queue=[] working_on=- at=3702 conversation=ses_e059e72d9ffeeCOAbC1s6ZHhml model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13090/200000 plan=? usage=in:290/out:4/thought:?/total:13094 cost=0USD
 turn 1 ended completed at=3702 started=977 opened_by=[prompt:70312d32] steers=[] answer=[message:1]
-turn_end 1 last=message:1
+report 1
 ## 26 recorded 25: provider_exit Some(0)
 item boundary:2 boundary final at=5710 text="" BOUNDARY_KIND_EXITED cause=QUIT
 snapshot IDLE queue=[] working_on=- at=5710 conversation=ses_e059e72d9ffeeCOAbC1s6ZHhml model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=[] asks=[] context=13090/200000 plan=? usage=in:290/out:4/thought:?/total:13094 cost=0USD

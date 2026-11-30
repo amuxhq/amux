@@ -53,11 +53,10 @@ item message:2 message open at=2479 text="ok" turn=1
 snapshot WORKING queue=[] working_on=- at=2556 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20930/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 99 recorded 98: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
 item message:2 message final at=2479 text="ok" turn=1
-item turn:1 turn final at=2690 text="" #1 TURN_OUTCOME_COMPLETED started=449 turn=1
 snapshot said "ok"
 snapshot IDLE queue=[] working_on=- at=2690 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20930/256000 plan=? usage=in:20824/out:98/thought:97/total:20930 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 turn 1 ended completed at=2690 started=449 opened_by=[prompt:70312d33] steers=[] answer=[message:2]
-turn_end 1 last=message:2
+report 1
 ## 100 recorded 99: provider_exit Some(0)
 item boundary:2 boundary final at=2690 text="" BOUNDARY_KIND_EXITED cause=QUIT
 snapshot IDLE queue=[] working_on=- at=2690 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=20930/256000 plan=? usage=in:20824/out:98/thought:97/total:20930 cost=?
@@ -88,11 +87,10 @@ snapshot WORKING queue=[] working_on=- at=5829 conversation=01a1fa63-8232-77a3-9
 snapshot WORKING queue=[] working_on=- at=5941 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=21124/256000 plan=? usage=in:20824/out:98/thought:97/total:20930 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 165 recorded 63: fact Rpc "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
 item message:3 message final at=5829 text="kiwi" turn=2
-item turn:2 turn final at=6073 text="" #2 TURN_OUTCOME_COMPLETED started=4236 turn=2
 snapshot said "kiwi"
 snapshot IDLE queue=[] working_on=- at=6073 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=21124/256000 plan=? usage=in:21095/out:22/thought:21/total:21124 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 turn 2 ended completed at=6073 started=4236 opened_by=[prompt:70322d31] steers=[] answer=[message:3]
-turn_end 2 last=message:3
+report 2
 ## 176 recorded 74: provider_exit Some(0)
 item boundary:4 boundary final at=10544 text="" BOUNDARY_KIND_EXITED cause=QUIT
 snapshot IDLE queue=[] working_on=- at=10544 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=21124/256000 plan=? usage=in:21095/out:22/thought:21/total:21124 cost=?

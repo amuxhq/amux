@@ -29,8 +29,8 @@ use wire::{
     AccessGrant, ApiError, BackgroundJob, CodexAsk, CodexDecision, CodexUsage, CodexUsageWindow,
     CommandApproval, DecisionOutcome, FileChangeApproval, FormAsk, Limit, LinkAsk, McpToolApproval,
     OfferedModel, Question, QuestionAsk, QuestionOption, ReviewerVerdict, SignIn, SignInState,
-    TaskListStatus, ToolClass, ToolDecision, ToolServer, ToolServerStatus, ToolState, TurnItem,
-    TurnOutcome, UsageMeter, UsageState, Work, codex_ask, codex_item, work,
+    TaskListStatus, ToolClass, ToolDecision, ToolServer, ToolServerStatus, ToolState, TurnOutcome,
+    UsageMeter, UsageState, Work, codex_ask, codex_item, work,
 };
 
 use super::{
@@ -727,7 +727,7 @@ impl State {
                         // had this turn in mind, never the next one.
                         self.interrupt_pending = false;
                         self.shared.reflect_prompt();
-                        self.end_turn(emit, TurnOutcome::Failed, failed, None);
+                        self.shared.turn_ended(emit, TurnOutcome::Failed, failed);
                         // Nothing will consume them now.
                         for envelope in consumes {
                             self.shared.message_consumed(&envelope);
@@ -736,7 +736,7 @@ impl State {
                     Request::Compact | Request::Review | Request::Clear => {
                         self.interrupt_pending = false;
                         self.compact_asked = false;
-                        self.end_turn(emit, TurnOutcome::Failed, failed, None);
+                        self.shared.turn_ended(emit, TurnOutcome::Failed, failed);
                     }
                     Request::IdleCompact => self.idle_compaction_over(emit),
                     Request::Steer { .. } => {}
@@ -2940,45 +2940,11 @@ impl State {
             self.plan_turn_waits = true;
         } else {
             let detail = detail.filter(|_| outcome == TurnOutcome::Failed);
-            self.end_turn(emit, outcome, detail, turn.duration_ms);
+            self.shared.turn_ended(emit, outcome, detail);
         }
         self.ended_turn = some(&turn_id).or(self.active_turn.take());
         self.active_turn = None;
         self.interrupt_pending = false;
-    }
-
-    /// The running turn is over, as `outcome`, with the failure's words:
-    /// its end record, and the turn-end item of its own that the clients
-    /// still fold by, stamped with the turn it ends and ended as the record
-    /// says (a stop asked for makes it stopped). `duration_ms` is how long
-    /// Codex says it ran, when it says.
-    pub(super) fn end_turn(
-        &mut self,
-        emit: &mut Emit,
-        outcome: TurnOutcome,
-        detail: Option<String>,
-        duration_ms: Option<i64>,
-    ) {
-        let at_ms = self.shared.now_ms();
-        let Some(ended) = self.shared.turn_ended(emit, outcome, detail) else {
-            return;
-        };
-        let started_at_ms = duration_ms.map_or(ended.started_at_ms, |duration| at_ms - duration);
-        self.emit_item(
-            emit,
-            ItemDraft {
-                key: format!("turn:{}", ended.id),
-                body: item_body(codex_item::Kind::Turn(TurnItem {
-                    turn_id: ended.id,
-                    outcome: ended.outcome,
-                    started_at_ms,
-                })),
-                at_ms: Some(at_ms),
-                complete: true,
-                turn: Some(ended.id),
-                ..Default::default()
-            },
-        );
     }
 
     /// At turn end nothing streams any more. A command still running

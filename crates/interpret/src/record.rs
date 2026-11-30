@@ -487,8 +487,8 @@ impl Run {
                 "appends": appends,
                 "snapshot": snapshot,
                 "agents": agents,
-                // The turn's number, its outcome and whether it was the last.
-                "turn_end": step.turn_end.as_ref().map(|end| (end.turn_id, end.outcome, end.last)),
+                // The ended turn's number and whether it was the last.
+                "report": step.report.as_ref().map(|report| (report.turn_id, report.last)),
                 "incarnation_end": step.incarnation_end.as_ref().map(|end| end.cause),
             },
             "effects": stepped

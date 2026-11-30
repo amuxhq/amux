@@ -857,18 +857,26 @@ fn check_own_steps(kind: FakeKind, name: &str, rows: &[Row], said: usize, calls:
     );
 }
 
+/// The turns `agent`'s own host holds for it that have ended, oldest first.
+async fn ended_turns(net: &Net, agent: &str) -> Vec<wire::Turn> {
+    let at = net.agent(agent).unwrap().clone();
+    let key = at.key();
+    net.runtime(&at.host)
+        .unwrap()
+        .read_store(move |store| net_harness::probes::ended_turns(store, &key).unwrap())
+        .await
+        .unwrap()
+}
+
 /// Everything `agent`'s own host holds for it, oldest first.
 async fn items(net: &Net, agent: &str) -> Vec<wire::Item> {
     let at = net.agent(agent).unwrap().clone();
     let key = at.key();
-    let mut items = net
-        .runtime(&at.host)
+    net.runtime(&at.host)
         .unwrap()
-        .read_store(move |store| store.page(&key, None, 1_000).unwrap().items)
+        .read_store(move |store| store.last_n(&key, u32::MAX).unwrap())
         .await
-        .unwrap();
-    items.sort_by_key(|item| item.order);
-    items
+        .unwrap()
 }
 
 /// A one-shot host stays for its background subagent: an amux-spawned
@@ -981,11 +989,10 @@ async fn a_one_shot_host_stays_until_its_background_subagent_and_follow_up_turn_
     .await;
     let row = agent(&desk.runtime, &helper_id).unwrap();
     assert_eq!(row.incarnation, 1, "helper ran in one process throughout");
-    let said: Vec<String> = items(&net, "helper")
+    let said: Vec<u64> = ended_turns(&net, "helper")
         .await
         .iter()
-        .filter(|item| item.key.starts_with("turn:"))
-        .map(|item| item.key.clone())
+        .map(|turn| turn.id)
         .collect();
     assert_eq!(said.len(), 2, "helper's two turns ended: {said:?}");
     println!(

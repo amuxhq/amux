@@ -9,7 +9,6 @@
      2 36275abb-f047-4f1f-ab66-e2843df670ef Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
      3 cfffb0a3-fd37-49be-9ba7-e07d15eba98c Hidden collapsed
      4 msg_011CgZmN5gTNCMsxiwWVz5pj:0 Prose { text: [Text("pong")], streaming: false, working_note: false }
-     5 turn:1 TurnEnd { duration_ms: Some(1048), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20358, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

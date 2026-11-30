@@ -2323,7 +2323,6 @@ fn call_row(kind: ui_view::RowKind) -> ui_view::Row {
         collapsed: false,
         decision: None,
         attention: false,
-        parent: None,
         opens: None,
         group: None,
         turn: None,
@@ -4010,22 +4009,13 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
         .encode_to_vec();
         item
     };
-    let turn_end = |order: u64| {
-        let mut item = item(order, None);
-        item.text = String::new();
-        item.body = wire::ClaudeItem {
-            kind: Some(K::Turn(wire::TurnItem::default())),
-        }
-        .encode_to_vec();
-        item
-    };
     let mut items = replies(1, 1);
     items.push(command(2, "just lint", 1));
     items.push(command(3, "just lint", 0));
     items.push(command(4, "just docs-check", 1));
     items.push(item(5, Some("docs/a.md")));
     items.extend(replies(6, 6));
-    let mut state = chat(items);
+    let state = chat(items.clone());
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("▸ Read 1 file, ran 3 commands"), "{screen}");
@@ -4034,7 +4024,17 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
         "until the turn ends the agent may fix it\n{screen}"
     );
 
-    state.update(event(session_event::Of::Item(turn_end(7))));
+    // The turn ended there: opened, its folded run keeps the failure.
+    let state = turned_chat(vec![Turned::new(1, items, wire::TurnOutcome::Completed)]);
+    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let (screen, _) = feed(&mut view, &state);
+    click(&mut view, &state, &screen, "Worked for");
+    // The line holds its place; at the bottom the whole turn shows.
+    view.key(
+        &state,
+        KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL),
+        theme(),
+    );
     let (screen, _) = feed(&mut view, &state);
     assert!(
         screen.contains("✗ Ran just docs-check · exit 1"),
@@ -4556,15 +4556,16 @@ fn a_described_command_reads_as_its_description_over_the_command() {
         Some(1),
     ));
     items.extend(replies(5, 5));
-    let mut turn_end = item(6, None);
-    turn_end.text = String::new();
-    turn_end.body = wire::ClaudeItem {
-        kind: Some(K::Turn(wire::TurnItem::default())),
-    }
-    .encode_to_vec();
-    items.push(turn_end);
-    let state = chat(items);
+    let state = turned_chat(vec![Turned::new(1, items, wire::TurnOutcome::Completed)]);
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let (screen, _) = feed(&mut view, &state);
+    click(&mut view, &state, &screen, "Worked for");
+    // The line holds its place; at the bottom the whole turn shows.
+    view.key(
+        &state,
+        KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL),
+        theme(),
+    );
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("▸ Read 2 files, ran 1 command"), "{screen}");
     assert!(

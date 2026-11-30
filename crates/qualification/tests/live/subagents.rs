@@ -65,7 +65,7 @@ fn finished(log: &Log, n: usize) -> bool {
     let calls = agent_calls(log);
     log.phase() == Phase::Idle
         && log.state(Kind::ClaudeSdk).asks.is_empty()
-        && !log.turns(Kind::ClaudeSdk).is_empty()
+        && !log.turns().is_empty()
         && calls.len() >= n
         && !calls.iter().any(running)
         && subagent_jobs(log).is_empty()
@@ -405,7 +405,7 @@ impl Install {
         self.listed(&name, "settled").await?;
         self.amux(&["resume", &name]).await?;
         self.listed(&name, "idle").await?;
-        let turns = follow.snapshot().turns(Kind::ClaudeSdk).len();
+        let turns = follow.snapshot().turns().len();
         self.send(
             scenario,
             "Is the subagent you started still running? Answer from what you know. Then use \
@@ -416,7 +416,7 @@ impl Install {
         .await?;
         follow
             .until(READY, "the resumed turn to begin", |log| {
-                log.turns(Kind::ClaudeSdk).len() > turns || log.phase() == Phase::Working
+                log.turns().len() > turns || log.phase() == Phase::Working
             })
             .await?;
         self.quiet(
@@ -424,7 +424,7 @@ impl Install {
             &follow,
             "the resumed host to settle",
             |ask| self.by_the_way(ask),
-            |log| log.turns(Kind::ClaudeSdk).len() > turns && finished(log, 1),
+            |log| log.turns().len() > turns && finished(log, 1),
         )
         .await?;
         // The exit and the resume are the agent process's, not Claude's:

@@ -342,7 +342,7 @@ fn a_stop_after_a_message_handed_to_an_idle_claude_interrupts_its_turn() {
         stream(json!({"type": "result", "subtype": "success", "uuid": "r", "duration_ms": 10})),
     );
     assert_eq!(
-        ended.step.turn_end.map(|end| end.outcome),
+        ended.step.reported().map(|turn| turn.outcome),
         Some(wire::TurnOutcome::Stopped as i32)
     );
 }
@@ -1494,7 +1494,7 @@ fn sdk_snapshot(stepped: &interpret::Stepped) -> Option<(wire::Phase, wire::Clau
     })
 }
 
-fn item_kinds(stepped: &interpret::Stepped) -> Vec<(String, String, String)> {
+fn item_kinds(stepped: &interpret::Stepped) -> Vec<(String, String)> {
     use prost::Message as _;
     stepped
         .step
@@ -1504,10 +1504,6 @@ fn item_kinds(stepped: &interpret::Stepped) -> Vec<(String, String, String)> {
             let kind = wire::ClaudeItem::decode(&item.body[..])
                 .ok()
                 .and_then(|body| body.kind);
-            let parent = match &kind {
-                Some(wire::claude_item::Kind::Tool(tool)) => tool.parent_key.clone(),
-                _ => String::new(),
-            };
             let name = kind
                 .map(|kind| {
                     format!("{kind:?}")
@@ -1517,7 +1513,7 @@ fn item_kinds(stepped: &interpret::Stepped) -> Vec<(String, String, String)> {
                         .to_owned()
                 })
                 .unwrap_or_default();
-            (item.key.clone(), name, parent)
+            (item.key.clone(), name)
         })
         .collect()
 }
@@ -1616,8 +1612,7 @@ fn an_answer_from_the_model_ends_a_failed_sign_in() {
 
 /// A subagent's frames are its own: they start no turn, set no model or
 /// context, and draw nothing at the top level, not its text, thinking,
-/// error or interruption; its tool calls hang under the call that started
-/// it.
+/// error, interruption or tool calls.
 #[test]
 fn a_subagents_frames_leave_the_main_thread_alone() {
     let mut state = idle_on_root();
@@ -1665,12 +1660,11 @@ fn a_subagents_frames_leave_the_main_thread_alone() {
                 Some(wire::SignInState::Failed)
             );
         }
-        for (key, kind, parent) in item_kinds(&stepped) {
-            assert!(
-                kind == "Tool" && parent == "toolu_agent",
-                "only the subagent's tool calls, under its call: {key} {kind} parent={parent:?}"
-            );
-        }
+        assert_eq!(
+            item_kinds(&stepped),
+            [],
+            "the subagent's frames are its own chat's"
+        );
     }
 }
 
@@ -1698,19 +1692,7 @@ fn a_subagents_interruption_does_not_mark_the_turn() {
             "is_error": false, "duration_ms": 10, "num_turns": 1, "result": "done",
         })),
     );
-    use prost::Message as _;
-    let outcomes: Vec<_> = ended
-        .step
-        .items
-        .iter()
-        .filter_map(
-            |item| match wire::ClaudeItem::decode(&item.body[..]).ok()?.kind? {
-                wire::claude_item::Kind::Turn(turn) => Some(turn.outcome()),
-                _ => None,
-            },
-        )
-        .collect();
-    assert_eq!(outcomes, [wire::TurnOutcome::Completed]);
+    assert_eq!(turn_outcomes(&ended), [wire::TurnOutcome::Completed]);
 }
 
 /// Claude names the subagent that asks: the ask and the call it is for
@@ -2400,18 +2382,14 @@ fn result_frame(uuid: &str, extra: Value) -> Event {
     stream(frame)
 }
 
+/// How each turn the step ended ended, by its record.
 fn turn_outcomes(stepped: &interpret::Stepped) -> Vec<wire::TurnOutcome> {
-    use prost::Message as _;
     stepped
         .step
-        .items
+        .turns
         .iter()
-        .filter_map(
-            |item| match wire::ClaudeItem::decode(&item.body[..]).ok()?.kind? {
-                wire::claude_item::Kind::Turn(turn) => Some(turn.outcome()),
-                _ => None,
-            },
-        )
+        .filter(|turn| turn.ended_at_ms.is_some())
+        .map(|turn| turn.outcome())
         .collect()
 }
 
@@ -3593,7 +3571,7 @@ fn big_turn_ending(state: &mut State, at: i64, ttl: &str) -> i32 {
         state,
         stream(json!({"type": "result", "subtype": "success", "uuid": "r1", "duration_ms": 10})),
     );
-    ended.step.turn_end.expect("the turn ends").outcome
+    ended.step.reported().expect("the turn ends").outcome
 }
 
 fn compact_sent(stepped: &interpret::Stepped) -> Option<String> {
@@ -3693,7 +3671,7 @@ fn an_idle_conversation_on_the_hour_cache_is_compacted_before_it_expires() {
             "user_message_uuid": uuid, "user_message_uuids": [uuid]}),
         ),
     );
-    assert_eq!(over.step.turn_end, None, "no turn ends for it");
+    assert_eq!(over.step.report, None, "no turn ends for it");
     assert_eq!(ClaudeSdk::housekeeping(&state), Housekeeping::Settled);
     assert!(
         over.effects

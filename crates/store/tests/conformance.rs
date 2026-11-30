@@ -5,7 +5,7 @@ use store::{
     Absorb, AgentKey, AgentRow, CommitClock, Cut, Delivery, Marker, PageEnd, Record, Sqlite,
     StoreError,
 };
-use wire::{Append, Item, Phase, Snapshot, Step, TurnEnd};
+use wire::{Append, Item, Phase, Snapshot, Step, TurnReport};
 
 const OWN: &[u8] = b"own-host";
 const PEER: &[u8] = b"peer-host";
@@ -395,12 +395,7 @@ fn an_incarnation_owes_its_last_report_until_a_turn_end_marked_last() {
     let owes = |store: &Sqlite| store.agent(&agent).unwrap().unwrap().owes_report;
     assert!(owes(&store), "a new incarnation owes its last report");
     let ended = |phase: Phase, last: bool| Step {
-        turn_end: Some(TurnEnd {
-            turn_id: 1,
-            last_message_key: String::new(),
-            outcome: wire::TurnOutcome::Completed as i32,
-            last,
-        }),
+        report: Some(TurnReport { turn_id: 1, last }),
         ..phase_step(phase)
     };
     store
@@ -475,10 +470,8 @@ fn a_turn_end_with_a_parent_inserts_a_delivery() {
             answer: vec![key.into()],
             ..Default::default()
         }],
-        turn_end: Some(TurnEnd {
+        report: Some(TurnReport {
             turn_id: 7,
-            last_message_key: key.into(),
-            outcome: wire::TurnOutcome::Interrupted as i32,
             last: true,
         }),
         ..Default::default()
@@ -693,10 +686,8 @@ fn delete_removes_an_agent_whole() {
     let step = Step {
         items: vec![item("m", "done")],
         snapshot: noticing(Phase::NeedsYou, Some(ask_notice("ask:1", 0))).snapshot,
-        turn_end: Some(TurnEnd {
+        report: Some(TurnReport {
             turn_id: 1,
-            last_message_key: "m".into(),
-            outcome: wire::TurnOutcome::Completed as i32,
             last: false,
         }),
         ..Default::default()

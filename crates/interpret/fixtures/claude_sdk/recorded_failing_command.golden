@@ -53,8 +53,7 @@ append msg_011CgZkSP8gzB2mYPrFBDnMr:0 " directory`."
 ## 67 recorded 66: fact Stream type=assistant uuid=b5cb58b4-e156-486d-82a6-ffaf5c752326
 item msg_011CgZkSP8gzB2mYPrFBDnMr:0 message final at=1793423911032 text="Yes, it failed. `ls does-not-exist` exited with code 1 and printed `ls: does-not-exist: No such file or directory`." turn=1
 ## 74 recorded 73: fact Stream type=result subtype=success uuid=e6f5b9a6-1eb3-4350-b217-4d8364bbe2bd
-item turn:1 turn final at=1793423911186 text="" #1 TURN_OUTCOME_COMPLETED started=1793423906467 turn=1
 snapshot said "Yes, it failed. ls does-not-exist exited with code 1 and printed ls: does-not-exist: No such file or directory."
 snapshot IDLE queue=[] working_on=- at=1793423911186 conversation=22056a81-197b-4af7-a541-c766980f0268 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20525/1000000 tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793423911186 started=1793423904382 opened_by=[198c87a8-997e-4b96-b648-292fa6fb670d] steers=[] answer=[msg_011CgZkSP8gzB2mYPrFBDnMr:0]
-turn_end 1 last=msg_011CgZkSP8gzB2mYPrFBDnMr:0
+report 1

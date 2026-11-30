@@ -196,8 +196,7 @@
       "expect": {
         "asks": [],
         "items": [
-          "turn-1-plan",
-          "turn:1"
+          "turn-1-plan"
         ]
       },
       "note": "Codex's app chose implement: it leaves plan before its turn starts, so the plan was approved"
@@ -435,8 +434,7 @@
       "expect": {
         "asks": [],
         "items": [
-          "turn-3-plan",
-          "turn:3"
+          "turn-3-plan"
         ]
       },
       "note": "Codex's app stayed in plan and sent a prompt: the turn runs in plan mode, so the plan was sent back"

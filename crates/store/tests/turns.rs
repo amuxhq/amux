@@ -7,7 +7,7 @@ use store::{
     Absorb, AgentKey, AgentRow, CommitClock, Committed, Delivery, Record, Sqlite, TurnBreak,
     TurnViolation,
 };
-use wire::{Append, Item, Step, Turn, TurnEnd, TurnOutcome};
+use wire::{Append, Item, Step, Turn, TurnOutcome, TurnReport};
 
 const OWN: &[u8] = b"own-host";
 const PEER: &[u8] = b"peer-host";
@@ -369,24 +369,18 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
     fresh.commit(vec![Step {
         items: vec![item("p", 3, 1), item("a", 3, 2), item("b", 3, 3)],
         turns: vec![failed],
-        // The turn end names another message and outcome: the record
-        // wins.
-        turn_end: Some(TurnEnd {
+        report: Some(TurnReport {
             turn_id: 3,
-            last_message_key: "p".into(),
-            outcome: TurnOutcome::Completed as i32,
             last: true,
         }),
         ..Default::default()
     }]);
-    // A turn end with no record still reports, so the parent is not left
-    // waiting: no words, the turn end's outcome.
+    // A report with no record still reaches the parent, so it is not left
+    // waiting: no words and no outcome.
     fresh.commit(vec![Step {
         items: vec![item("c", 0, 5)],
-        turn_end: Some(TurnEnd {
+        report: Some(TurnReport {
             turn_id: 4,
-            last_message_key: "c".into(),
-            outcome: TurnOutcome::Interrupted as i32,
             last: false,
         }),
         ..Default::default()
@@ -407,7 +401,7 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
         fresh.store.deliveries().unwrap(),
         [
             report(3, "text of a\n\ntext of b", TurnOutcome::Failed, true),
-            report(4, "", TurnOutcome::Interrupted, false),
+            report(4, "", TurnOutcome::Unspecified, false),
         ]
     );
 }

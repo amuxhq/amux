@@ -414,7 +414,7 @@ The harness owns resources, verbs and observations, never scenarios. Scenarios l
 | `advance(by)` | Move policy time on every host (driven nets only). |
 | `spawn(decl)`, `resume(name, text)` | Start an agent; start an exited agent's next incarnation. |
 | `settle(name)` | Wait until the agent rests on its host: idle or needing the person, nothing queued, so a creation prompt's turn has run. The fleet lists agents of one standing most recently active first; settling each before starting the next fixes that order. `settle_within` and `input_settled_within` take their own deadline; `patience_of(name)` is the agent's usual one. |
-| `turn_ended(name, k)` | Wait until the agent's `k`th turn has ended on its own host; returns the order of the row that ended it. |
+| `turn_ended(name, k)` | Wait until the agent's `k`th turn has ended on its own host; returns the order of its last row. |
 | `input_settled(name, input_id)` | Wait until the input the agent accepted under that id has its reflecting row; returns its order. A rejected input never settles: rejection is the answer `send` and `input` return. |
 | `fence(host, name, order)` | Wait until the host holds the agent's row at that order, on the origin or a replica. After it, what the host holds through that order is what its store reports. |
 | `current(host, name)` | Wait until the host holds what the origin holds: caught up through the origin's newest revision, with the block intact. `current_listed(host, agent)` does the same for an agent the net did not declare, such as a provider's subagent, as the fleet lists it. |

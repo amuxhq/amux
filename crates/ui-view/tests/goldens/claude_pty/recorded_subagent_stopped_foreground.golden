@@ -21,7 +21,6 @@
      1 boundary:1 Hidden collapsed
      2 7f3fe9ea-cae2-4e48-b415-139326dbfb5e Prompt { text: [Text("Launch the `sleeper` subagent in the foreground, with run_in_background set to false, and wait for its answer. Then reply with exactly what it said.")], steered: false }
      3 toolu_01Dd4XtL7LSAFAXjdZCWLXy8 [opens=sub-fb65f3c5] Subagent { description: "Run sleeper subagent in foreground", continued: false, background: false, state: Cancelled, answer: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to …
-     4 turn:1 Stopped
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 33953, window_tokens: None, percent: None, near_full: false }) sign-in None
 == settings

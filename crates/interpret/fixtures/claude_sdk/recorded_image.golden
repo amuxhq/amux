@@ -93,8 +93,7 @@ append msg_011CgZjjPi27jp1BPSTybCcZ:1 " it's the same image."
 ## 100 recorded 99: fact Stream type=assistant uuid=be00a1dc-b167-4053-9b86-a4b3fac4ba48
 item msg_011CgZjjPi27jp1BPSTybCcZ:1 message final at=1793423355414 text="I can't name the color of the attached image because no image came through with your message. If you re-attach it, I'll name its color.\n\n`square.png` is a small solid red square. Since I can't see the attachment, I can't say whether it's the same image." turn=1
 ## 106 recorded 105: fact Stream type=result subtype=success uuid=09cbf313-611d-42da-97b6-91fbd63aca32
-item turn:1 turn final at=1793423355795 text="" #1 TURN_OUTCOME_COMPLETED started=1793423352561 turn=1
 snapshot said "I can't name the color of the attached image because no image came through with your message. If you re-attach it, I'll name its color."
 snapshot IDLE queue=[] working_on=- at=1793423355795 conversation=9883de37-17b7-4175-80dd-43d83b8e021d model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20617/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793423355795 started=1793423352368 opened_by=[36c77189-3182-40a4-b1d7-558bb7f40654] steers=[] answer=[msg_011CgZjjPi27jp1BPSTybCcZ:1]
-turn_end 1 last=msg_011CgZjjPi27jp1BPSTybCcZ:1
+report 1

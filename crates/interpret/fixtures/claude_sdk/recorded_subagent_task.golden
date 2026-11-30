@@ -78,10 +78,9 @@ append msg_011CgZkUceLXT9mEkW4mUDRn:0 "ion notification arrives."
 ## 71 recorded 70: fact Stream type=assistant uuid=0db7ab00-0657-4e25-bf0b-a90bf9e5ea10
 item msg_011CgZkUceLXT9mEkW4mUDRn:0 message final at=1793423941582 text="The `counter` subagent is running in the background. I'll reply with its exact output once its completion notification arrives." turn=1
 ## 76 recorded 75: fact Stream type=result subtype=success uuid=f49078d5-ea51-40ff-addb-80446ac59a83
-item turn:1 turn final at=1793423941587 text="" #1 TURN_OUTCOME_COMPLETED started=1793423938914 turn=1
 snapshot said "The counter subagent is running in the background. I'll reply with its exact output once its completion notification arrives."
 snapshot IDLE queue=[] working_on=- at=1793423941587 conversation=79895c4f-d9bf-4336-8688-b5d2b2d1f834 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20917/1000000 tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793423941587 started=1793423938839 opened_by=[b6abf140-06d3-4c66-98d9-5f197546f4a5] steers=[] answer=[msg_011CgZkUceLXT9mEkW4mUDRn:0]
-turn_end 1 last=msg_011CgZkUceLXT9mEkW4mUDRn:0
+report 1
 ## 81 recorded 80: fact Stream type=system subtype=status uuid=fb9fbbeb-d13d-45ff-95ed-9115e474e348
 item fb9fbbeb-d13d-45ff-95ed-9115e474e348 status final at=1793423941593 text="" SDK_STATUS_UNSPECIFIED requesting

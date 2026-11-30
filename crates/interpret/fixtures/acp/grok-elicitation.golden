@@ -279,11 +279,10 @@ append message:3 "?"
 snapshot WORKING queue=[] working_on=- at=9758 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21479/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 256 recorded 255: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
 item message:3 message final at=9569 text="The call was cancelled before it returned a word. The tool result was:\n\n[grok] MCP server \"spec\" asked the user for input while this call was running and it was cancelled without an answer. Do not assume the requested action was performed; tell the user and ask before retrying.\nelicitation cancel\n\nShould I call `ask_the_operator` again with kiwi?" turn=1
-item turn:1 turn final at=9852 text="" #1 TURN_OUTCOME_COMPLETED started=582 turn=1
 snapshot said "The call was cancelled before it returned a word. The tool result was:"
 snapshot IDLE queue=[] working_on=- at=9852 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21479/256000 plan=? usage=in:21337/out:133/thought:55/total:21479 cost=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 turn 1 ended completed at=9852 started=582 opened_by=[prompt:70312d33] steers=[] answer=[message:3]
-turn_end 1 last=message:3
+report 1
 ## 263 recorded 262: provider_exit Some(0)
 item boundary:2 boundary final at=13751 text="" BOUNDARY_KIND_EXITED cause=QUIT
 snapshot IDLE queue=[] working_on=- at=13751 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=21479/256000 plan=? usage=in:21337/out:133/thought:55/total:21479 cost=?

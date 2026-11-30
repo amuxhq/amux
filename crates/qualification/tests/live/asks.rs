@@ -237,7 +237,7 @@ impl Install {
             return Err(format!("no plan reads approved: {verdicts:?}"));
         }
         expect_outcome(
-            *live.turns(kind).last().ok_or("no turn ended")?,
+            *live.turns().last().ok_or("no turn ended")?,
             wire::TurnOutcome::Completed,
         )?;
         judge(
@@ -397,7 +397,7 @@ fn skipped(answer: &wire::AnsweredQuestion) -> bool {
 
 /// The agent takes input again, nothing is asked and a turn has ended.
 pub(super) fn settled(kind: Kind, log: &Log) -> bool {
-    log.phase() == Phase::Idle && log.state(kind).asks.is_empty() && !log.turns(kind).is_empty()
+    log.phase() == Phase::Idle && log.state(kind).asks.is_empty() && !log.turns().is_empty()
 }
 
 /// Every plan's verdict, in order.

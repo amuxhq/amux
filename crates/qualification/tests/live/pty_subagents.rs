@@ -46,7 +46,7 @@ fn heard_from_all(kind: Kind, turns: usize) -> impl Fn(&Log) -> bool {
             && state.asks.is_empty()
             && state.background.jobs.is_empty()
             && !super::asks::subagent_call_running(kind, log)
-            && log.turns(kind).len() >= turns;
+            && log.turns().len() >= turns;
         let mut last = last.lock().unwrap();
         let seen = (log.ordered().len(), log.snapshots.len());
         if !settled || (last.0, last.1) != seen {
@@ -290,7 +290,7 @@ impl Install {
         .await?;
         follow
             .until(TURN, "the second turn to get under way", |log| {
-                log.phase() == Phase::Working && log.turns(kind).len() == 1
+                log.phase() == Phase::Working && log.turns().len() == 1
             })
             .await?;
         tokio::time::sleep(Duration::from_secs(3)).await;
@@ -392,7 +392,7 @@ impl Install {
             Err(verdict) => return Ok(verdict),
         };
         let kind = self.kind;
-        let turns = follow.snapshot().turns(kind).len();
+        let turns = follow.snapshot().turns().len();
         self.send(
             scenario,
             "Continue that same `counter` subagent, the one that already answered (send it a \
@@ -428,7 +428,7 @@ impl Install {
         tokio::time::sleep(Duration::from_secs(5)).await;
         self.amux(&["resume", &name]).await?;
         self.listed(&name, "idle").await?;
-        let turns = follow.snapshot().turns(kind).len();
+        let turns = follow.snapshot().turns().len();
         self.send(
             scenario,
             "Is the `sleeper` subagent you launched still running? Check, and reply in one \

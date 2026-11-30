@@ -16,8 +16,7 @@
      3 message:1 Prose { text: [Text("The spiral staircase was seventy-four steps of cold cast iron, and Arthur climbed them three")], streaming: false, working_note: false }
      4 prompt:70312d34 Prompt { text: [Text("Stop the story now and reply with exactly the word: steered")], steered: true }
      5 message:2 Prose { text: [Text(" times every night. His boots made no sound against the metal; after thirty years on the ragged spit called Crow’s Tooth, he moved with the hush of an owl.\n\nAt the summit, inside the lantern room, the world opened into blackness and salt spray. The wind shrieked against the curved storm panes, rattling the bronze frames with the frantic energy of something des…
-     6 turn:1 TurnEnd { duration_ms: Some(11722), failed: false }
-     7 boundary:2 Hidden collapsed
+     6 boundary:2 Hidden collapsed
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 9653, window_tokens: Some(1048576), percent: Some(0), near_full: false }) sign-in None
 == settings

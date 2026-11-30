@@ -35,7 +35,6 @@
      8 ask:f478e87e-8aae-4e54-abfb-1b6605a013fc Ask(Link { server: "external", message: "Open the page to confirm.", url: "https://example.com/confirm", resolution: Answered })
      9 5fbe02d6-5b7d-4650-b5a8-08f055a85b70 Hidden collapsed
     10 msg_011CgZmQTyi7UhEhQYN2gEVD:0 Prose { text: [Text("LINK")], streaming: false, working_note: false }
-    11 turn:1 TurnEnd { duration_ms: Some(3848), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20798, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

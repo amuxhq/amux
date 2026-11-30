@@ -2,13 +2,13 @@
      2 03ec20dc-2545-421c-9348-34286b607a15 Prompt { text: [Text("Reply with the single word one and nothing else.")], steered: false }
      2 turn-line:1 ── Worked for 765ms ›
      3 stream:d0242bf7-80b0-4140-8fdc-937a68139159 Prose { text: [Text("one")], streaming: false, working_note: false }
-     6 7d0e91fd-4d69-4af8-b7e7-34ddc08c2e81 Prompt { text: [Text("Reply with the single word two and nothing else.")], steered: false }
-     6 turn-line:2 ── Worked for 3s ›
-     7 stream:257b60ed-3de6-45be-842a-821295df892d Prose { text: [Text("two")], streaming: false, working_note: false }
+     5 7d0e91fd-4d69-4af8-b7e7-34ddc08c2e81 Prompt { text: [Text("Reply with the single word two and nothing else.")], steered: false }
+     5 turn-line:2 ── Worked for 3s ›
+     6 stream:257b60ed-3de6-45be-842a-821295df892d Prose { text: [Text("two")], streaming: false, working_note: false }
 == feed, every turn open
      2 03ec20dc-2545-421c-9348-34286b607a15 Prompt { text: [Text("Reply with the single word one and nothing else.")], steered: false }
      2 turn-line:1 ── Worked for 765ms ⌄
      3 stream:d0242bf7-80b0-4140-8fdc-937a68139159 Prose { text: [Text("one")], streaming: false, working_note: false }
-     6 7d0e91fd-4d69-4af8-b7e7-34ddc08c2e81 Prompt { text: [Text("Reply with the single word two and nothing else.")], steered: false }
-     6 turn-line:2 ── Worked for 3s ⌄
-     7 stream:257b60ed-3de6-45be-842a-821295df892d Prose { text: [Text("two")], streaming: false, working_note: false }
+     5 7d0e91fd-4d69-4af8-b7e7-34ddc08c2e81 Prompt { text: [Text("Reply with the single word two and nothing else.")], steered: false }
+     5 turn-line:2 ── Worked for 3s ⌄
+     6 stream:257b60ed-3de6-45be-842a-821295df892d Prose { text: [Text("two")], streaming: false, working_note: false }

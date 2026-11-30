@@ -13,9 +13,7 @@ use claude_protocol::transcript::{self, AssistantRow, Attachment, Row, SystemRow
 use serde::Deserialize;
 use serde_json::Value;
 use wire::claude_item::Kind;
-use wire::{
-    BoundaryKind, ClaudeAsk, ClaudePermissionAsk, DecisionOutcome, ToolState, TurnItem, TurnOutcome,
-};
+use wire::{BoundaryKind, ClaudeAsk, ClaudePermissionAsk, DecisionOutcome, ToolState, TurnOutcome};
 
 use super::{
     AgentFact, Announced, AskMeta, AskShape, Call, Decision, HeldDisplay, HookRow, PendingMessage,
@@ -1351,7 +1349,7 @@ impl State {
     ) {
         let trimmed = whole.trim_start();
         if trimmed.starts_with(INTERRUPTED) {
-            return self.interrupted(emit, uuid, at_ms);
+            return self.interrupted(emit, uuid);
         }
         if trimmed.starts_with("<local-command-caveat>") {
             return;
@@ -1734,7 +1732,7 @@ impl State {
         crate::claude_common::write_notification(&mut self.shared, emit, uuid, task, said, at_ms);
     }
 
-    fn interrupted(&mut self, emit: &mut Emit, key: String, at_ms: Option<i64>) {
+    fn interrupted(&mut self, emit: &mut Emit, key: String) {
         self.running.clear();
         self.close_own_asks(emit);
         // Claude hands prompts still in its own queue back to its composer.
@@ -1755,17 +1753,11 @@ impl State {
         if let Some(question) = self.replied.take() {
             self.shared.replied_instead(&question);
         }
-        self.end_turn(emit, TurnOutcome::Interrupted, at_ms, None);
+        self.end_turn(emit, TurnOutcome::Interrupted);
         self.interruption = Some(key);
     }
 
-    fn end_turn(
-        &mut self,
-        emit: &mut Emit,
-        outcome: TurnOutcome,
-        at_ms: Option<i64>,
-        duration_ms: Option<i64>,
-    ) {
+    fn end_turn(&mut self, emit: &mut Emit, outcome: TurnOutcome) {
         self.local_turn = false;
         self.replied = None;
         self.running.clear();
@@ -1779,26 +1771,9 @@ impl State {
         self.ended_prompts.drain(..over);
         // A subagent's calls may outlive the turn, in the background.
         self.announced.retain(|call| call.agent.is_some());
-        let Some(turn) = self.shared.turn_ended(emit, outcome, None) else {
+        if self.shared.turn_ended(emit, outcome, None).is_none() {
             return;
-        };
-        let at_ms = at_ms.unwrap_or_else(|| self.shared.now_ms());
-        let started_at_ms = duration_ms.map_or(turn.started_at_ms, |duration| at_ms - duration);
-        self.shared.item(
-            emit,
-            ItemDraft {
-                key: format!("turn:{}", turn.id),
-                body: item_body(Kind::Turn(TurnItem {
-                    turn_id: turn.id,
-                    outcome: turn.outcome,
-                    started_at_ms,
-                })),
-                at_ms: Some(at_ms),
-                complete: true,
-                turn: Some(turn.id),
-                ..Default::default()
-            },
-        );
+        }
         // A finished turn's calls and asks cannot change any more: work they
         // left running in the background reports in a notification of its
         // own.
@@ -1961,8 +1936,7 @@ impl State {
                     return;
                 }
                 self.close_own_asks(emit);
-                let duration = turn.duration_ms.map(|duration| duration as i64);
-                self.end_turn(emit, TurnOutcome::Completed, at_ms, duration);
+                self.end_turn(emit, TurnOutcome::Completed);
             }
             SystemRow::CompactBoundary(boundary) => {
                 let metadata = &boundary.compact_metadata;

@@ -26,11 +26,10 @@ item stream:d0242bf7-80b0-4140-8fdc-937a68139159 message final at=1793452834036 
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793452834015 conversation=a3084bda-d119-4383-ae59-39b823d3dda1 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35576/? tasks=? active=[] usage=? servers=[]
 ## 46 recorded 44: fact Transcript type=system subtype=turn_duration uuid=248eba56-4d3e-4a65-b6b7-29110a71ffbe
-item turn:1 turn final at=1793452834083 text="" #1 TURN_OUTCOME_COMPLETED started=1793452833250 turn=1
 snapshot said "one"
 snapshot IDLE queue=[] working_on=- at=1793452834029 conversation=a3084bda-d119-4383-ae59-39b823d3dda1 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35576/? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=1793452834029 started=1793452833264 opened_by=[03ec20dc-2545-421c-9348-34286b607a15] steers=[] answer=[stream:d0242bf7-80b0-4140-8fdc-937a68139159]
-turn_end 1 last=stream:d0242bf7-80b0-4140-8fdc-937a68139159
+report 1
 ## 57 recorded 55: fact Hook hook_event_name=SessionStart
 item boundary:2 boundary final at=1793452846315 text="" BOUNDARY_KIND_RESUMED
 ## 125 recorded 123: fact Transcript type=user uuid=7d0e91fd-4d69-4af8-b7e7-34ddc08c2e81
@@ -43,8 +42,7 @@ item stream:257b60ed-3de6-45be-842a-821295df892d message open at=1793452921157 t
 item stream:257b60ed-3de6-45be-842a-821295df892d message final at=1793452837486 text="two" turn=2
 snapshot WORKING queue=[] working_on=- at=1793452921285 conversation=a3084bda-d119-4383-ae59-39b823d3dda1 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35619/? tasks=? active=[] usage=? servers=[]
 ## 136 recorded 134: fact Transcript type=system subtype=turn_duration uuid=025b0bf1-37db-42ae-9b12-549cb65d4424
-item turn:2 turn final at=1793452837539 text="" #2 TURN_OUTCOME_COMPLETED started=1793452836691 turn=2
 snapshot said "two"
 snapshot IDLE queue=[] working_on=- at=1793452921286 conversation=a3084bda-d119-4383-ae59-39b823d3dda1 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35619/? tasks=? active=[] usage=? servers=[]
 turn 2 ended completed at=1793452921286 started=1793452918241 opened_by=[7d0e91fd-4d69-4af8-b7e7-34ddc08c2e81] steers=[] answer=[stream:257b60ed-3de6-45be-842a-821295df892d]
-turn_end 2 last=stream:257b60ed-3de6-45be-842a-821295df892d
+report 2

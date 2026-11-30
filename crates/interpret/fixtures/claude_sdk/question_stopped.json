@@ -307,8 +307,7 @@
         "asks": [],
         "phase": "IDLE",
         "items": [
-          "t2",
-          "turn:2"
+          "t2"
         ]
       },
       "note": "a turn that ends with the question open closes it too"

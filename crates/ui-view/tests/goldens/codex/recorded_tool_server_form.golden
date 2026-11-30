@@ -53,7 +53,6 @@
      6 exec-9425b7ae-82a9-4099-b7aa-d3f6392c670c ToolCall { server: "spec", tool: "ask_the_operator", fact: "LINK", state: Succeeded, result: "{\"_meta\":null,\"content\":[{\"text\":\"elicitation cancel\",\"type\":\"text\"}],\"structuredContent\":null}" } run[exec-9425b7ae-82a9-4099-b7aa-d3f6392c670c..exec-9425b7ae-82a9-4099-b7aa-d3f6392c670c x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, …
      7 ask:3 Ask(Link { server: "<REDACTED_IDENTIFIER>", message: "Open the page to confirm.", url: "https://example.com/confirm", resolution: Cancelled })
      8 msg_007f767faa1544dd016ae5d790eb5c81918d0d41497201e890 Prose { text: [Text("- BLUE returned `BLUE`.\n- LINK returned `elicitation cancel`.")], streaming: false, working_note: false }
-     9 turn:1 TurnEnd { duration_ms: Some(10868), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 15641, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings

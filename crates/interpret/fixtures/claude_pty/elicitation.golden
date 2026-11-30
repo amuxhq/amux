@@ -84,10 +84,9 @@ effect hook 104 released
 item ask:ask:4 ask final at=1800000030500 text="" form docs ASK_OUTCOME_DISMISSED turn=1
 snapshot WORKING queue=[] working_on=- at=1800000030500 conversation=s1 model_name="Opus 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 30 fact {"channel":"transcript","json":{"durationMs":50,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:30.600Z","type":"system","uuid":"d1"}}
-item turn:1 turn final at=1800000030600 text="" #1 TURN_OUTCOME_COMPLETED started=1800000030550 turn=1
 snapshot IDLE queue=[] working_on=- at=1800000030500 conversation=s1 model_name="Opus 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=1800000030500 started=1800000000010 opened_by=[u1] steers=[] answer=[a3]
-turn_end 1 last=a3
+report 1
 ## 31 tick 1800000040000
 ## 32 fact {"channel":"transcript","json":{"message":{"content":"try again","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:40.000Z","type":"user","uuid":"u2"}}
 item u2 prompt final at=1800000040000 text="try again" turn=2

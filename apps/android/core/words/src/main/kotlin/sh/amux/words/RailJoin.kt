@@ -33,6 +33,7 @@ data class RailJoin(
             is RowKind.Prompt,
             is RowKind.Prose,
             is RowKind.TurnLine,
+            is RowKind.EarlierWork,
             is RowKind.Compaction,
             is RowKind.Boundary,
             RowKind.Hidden,

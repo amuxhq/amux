@@ -4,18 +4,16 @@ chat.feed |  |  | 0,118,411,510
 chat.row.<id> |  |  | 16,130,379,52
 chat.row.kind.prompt |  |  | 16,130,379,40
 markdown.root | Add a settings screen. |  | 220,140,162,20
-chat.row.toolu_fake<run>0000000000000003 |  |  | 16,182,379,222
-chat.row.kind.question | Answered, 2 of 3 questions, Layout, Stacked, Entry, “From the help panel”, Order, Skipped |  | 16,182,379,222
-chat.row.msg_fake<run>0000000000000005:0 |  |  | 16,404,379,32
-chat.row.kind.prose |  |  | 16,404,379,20
-markdown.root | Thanks, I'll build it that way. |  | 16,404,379,20
-chat.row.turn:1 | Worked for <t> |  | 16,436,379,30
-chat.row.turn-end | Worked for <t> |  | 16,436,81,16
-chat.row.<id> |  |  | 16,466,379,52
-chat.row.kind.prompt |  |  | 16,466,379,40
-markdown.root | Pick the palette too. |  | 235,476,146,20
-chat.row.toolu_fake<run>0000000000000008 |  |  | 16,518,379,34
-chat.row.kind.question | Asking |  | 16,518,379,34
+chat.row.turn-line:1 | Worked for <t> |  | 16,182,379,48
+chat.row.turn-line | Worked for <t> | Collapsed | 16,182,379,48
+chat.row.msg_fake<run>0000000000000005:0 |  |  | 16,230,379,32
+chat.row.kind.prose |  |  | 16,230,379,20
+markdown.root | Thanks, I'll build it that way. |  | 16,230,379,20
+chat.row.<id> |  |  | 16,262,379,52
+chat.row.kind.prompt |  |  | 16,262,379,40
+markdown.root | Pick the palette too. |  | 235,272,146,20
+chat.row.toolu_fake<run>0000000000000008 |  |  | 16,314,379,34
+chat.row.kind.question | Asking |  | 16,314,379,34
 ask | Question, More, Reply in your own words, Back, Send Reply |  | 12,633,387,257
 ask.more | More |  | 345,639,48,48
 ask.reply.back | Back |  | 325,693,58,40

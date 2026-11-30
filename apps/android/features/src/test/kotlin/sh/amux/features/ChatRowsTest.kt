@@ -647,6 +647,42 @@ class ChatRowsTest {
     }
 
     @Test
+    fun theRunningTurnsEarlierWorkOpensOnTapAndSaysWhenItCannot() {
+        val toggled = mutableListOf<Long>()
+        fun earlier(open: Boolean = false, loading: Boolean = false, unreachable: Boolean = false, failed: Boolean = false) =
+            makeRow(
+                id = "earlier-work:6",
+                kind = RowKind.EarlierWork(turn = 6L, open = open, loading = loading, unreachable = unreachable, failed = failed),
+            )
+        var row by mutableStateOf(earlier())
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ChatRowView(row = row, host = "desk", callbacks = ChatRowCallbacks(onToggleTurn = { toggled += it }))
+            }
+        }
+
+        composeRule.onNodeWithText("Earlier work", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag(ChatRowTags.EARLIER_WORK)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+        composeRule.onNodeWithTag(ChatRowTags.EARLIER_WORK).performClick()
+        assertEquals(listOf(6L), toggled)
+
+        row = earlier(open = true, loading = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(ChatRowTags.EARLIER_WORK)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+        composeRule.onNodeWithText("· Loading…", useUnmergedTree = true).assertIsDisplayed()
+
+        row = earlier(unreachable = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("· Can’t reach desk", useUnmergedTree = true).assertIsDisplayed()
+
+        row = earlier(failed = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("· Couldn’t load this turn", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
     fun aBackgroundTasksEndReadsAsOneLineAndOpensToItsWords() {
         var expanded by mutableStateOf(false)
         val row = makeRow(

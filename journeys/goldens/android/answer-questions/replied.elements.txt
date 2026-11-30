@@ -1,26 +1,25 @@
 shell |  |  | 0,0,411,923
-chat |  |  | 0,0,411,923
+chat | Go to Newest |  | 0,0,411,923
 chat.feed |  |  | 0,118,411,674
 chat.row.<id> |  |  | 16,130,379,52
 chat.row.kind.prompt |  |  | 16,130,379,40
 markdown.root | Add a settings screen. |  | 220,140,162,20
-chat.row.toolu_fake<run>0000000000000003 |  |  | 16,182,379,222
-chat.row.kind.question | Answered, 2 of 3 questions, Layout, Stacked, Entry, “From the help panel”, Order, Skipped |  | 16,182,379,222
-chat.row.msg_fake<run>0000000000000005:0 |  |  | 16,404,379,32
-chat.row.kind.prose |  |  | 16,404,379,20
-markdown.root | Thanks, I'll build it that way. |  | 16,404,379,20
-chat.row.turn:1 | Worked for <t> |  | 16,436,379,30
-chat.row.turn-end | <volatile>
-chat.row.<id> |  |  | 16,466,379,52
-chat.row.kind.prompt |  |  | 16,466,379,40
-markdown.root | Pick the palette too. |  | 235,476,146,20
-chat.row.toolu_fake<run>0000000000000008 |  |  | 16,518,379,99
-chat.row.kind.question | Replied instead, Replied: Let me see both palettes on the desk first. |  | 16,518,379,99
-chat.row.msg_fake<run>0000000000000010:0 |  |  | 16,617,379,32
-chat.row.kind.prose |  |  | 16,617,379,20
-markdown.root | I'll leave the palette for later. |  | 16,617,379,20
-chat.row.turn:2 | Worked for <t> |  | 16,649,379,30
-chat.row.turn-end | <volatile>
+chat.row.turn-line:1 | Worked for <t> |  | 16,182,379,48
+chat.row.turn-line | <volatile>
+chat.row.msg_fake<run>0000000000000005:0 |  |  | 16,230,379,32
+chat.row.kind.prose |  |  | 16,230,379,20
+markdown.root | Thanks, I'll build it that way. |  | 16,230,379,20
+chat.row.<id> |  |  | 16,262,379,52
+chat.row.kind.prompt |  |  | 16,262,379,40
+markdown.root | Pick the palette too. |  | 235,272,146,20
+chat.row.turn-line:2 | Worked for <t> |  | 16,314,379,48
+chat.row.turn-line | <volatile>
+chat.row.toolu_fake<run>0000000000000008 |  |  | 16,362,379,99
+chat.row.kind.question | Replied instead, Replied: Let me see both palettes on the desk first. |  | 16,362,379,99
+chat.row.msg_fake<run>0000000000000010:0 |  |  | 16,461,379,32
+chat.row.kind.prose |  |  | 16,461,379,20
+markdown.root | I'll leave the palette for later. |  | 16,461,379,20
+chat.toNewest | Go to Newest |  | 182,736,48,48
 chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,796,387,94
 chat.field | Reply |  | 28,796,355,36
 chat.attach | Attach |  | 21,837,48,48

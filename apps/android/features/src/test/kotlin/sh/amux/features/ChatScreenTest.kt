@@ -841,6 +841,87 @@ class ChatScreenTest {
     }
 
     @Test
+    fun theEarlierWorkRowStaysWhereItWasTappedThroughOpenPagesAndClose() {
+        fun prose(id: String): Row = Row(
+            id = id,
+            order = 0L,
+            atMs = 0L,
+            kind = RowKind.Prose(
+                text = listOf(ProsePart.Text(plainMarkdown("Row $id, with enough words to take up a line or two of the feed."))),
+                streaming = false,
+                workingNote = false,
+            ),
+            placement = Placement.Own,
+            collapsed = false,
+            attention = false,
+        )
+        fun earlier(open: Boolean, loading: Boolean) = Row(
+            id = "earlier-work:7",
+            order = 0L,
+            atMs = 0L,
+            kind = RowKind.EarlierWork(turn = 7L, open = open, loading = loading, unreachable = false, failed = false),
+            placement = Placement.Own,
+            collapsed = false,
+            attention = false,
+        )
+        // A chat opened on a running turn: what came before and the turn's
+        // prompt, the row standing for its earlier work, its newest items.
+        val before = (1..30).map { prose("b$it") }
+        val row = earlier(open = false, loading = false)
+        val newest = (1..3).map { prose("n$it") }
+        val toggled = mutableListOf<Long>()
+        var rows by mutableStateOf(before + row + newest)
+        var screenState by mutableStateOf(
+            ChatScreenState(
+                subject = ChatSubject(name = "long-turn", host = "desk", key = agentKey),
+                keys = rows.map { it.id },
+                frame = baseFrame(name = "long-turn"),
+                following = true,
+            ),
+        )
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ChatScreen(
+                    state = screenState,
+                    rowSource = StaticChatRowSource(rows),
+                    callbacks = ChatScreenCallbacks(
+                        onToggleTurn = { turn ->
+                            toggled += turn
+                            // As the chat's model does: the reader reads the turn now.
+                            screenState = screenState.copy(following = false)
+                        },
+                    ),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        fun rowTop(): Float =
+            composeRule.onNodeWithTag(ChatRowTags.row(row.id)).fetchSemanticsNode().boundsInRoot.top
+        val tapped = rowTop()
+
+        fun show(next: List<Row>) {
+            rows = next
+            screenState = screenState.copy(keys = next.map { it.id })
+            composeRule.waitForIdle()
+        }
+        val opened = earlier(open = true, loading = true)
+        composeRule.onNodeWithTag(ChatRowTags.EARLIER_WORK).performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(7L), toggled)
+        show(before + opened + newest)
+        assertEquals("opened, reading", tapped, rowTop())
+        val first = (1..8).map { prose("w$it") }
+        show(before + opened + first + newest)
+        assertEquals("the first page under the row", tapped, rowTop())
+        val second = (9..16).map { prose("w$it") }
+        val whole = earlier(open = true, loading = false)
+        show(before + whole + first + second + newest)
+        assertEquals("the last page above the newest items", tapped, rowTop())
+        show(before + row + newest)
+        assertEquals("closed", tapped, rowTop())
+    }
+
+    @Test
     fun failedPagingOffersRetryAndSettingsCommandPreservesNonBlankDraft() {
         val retried = mutableListOf<Int>()
         val draftChanges = mutableListOf<String>()

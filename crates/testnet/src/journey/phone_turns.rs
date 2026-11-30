@@ -1,15 +1,18 @@
 //! The Android app's fold of finished turns: one chat that ends a turn every
 //! way a turn ends (`journeys/scripts/turns-tour.json`), drawn folded, with
-//! one turn and one run opened, and the scenes on the way.
+//! one turn and one run opened, and the scenes on the way; then a chat
+//! opened while a long turn runs (`journeys/scripts/turns-long.json`), its
+//! earlier work one row until it is opened.
 //!
 //! The app names each row by its feed id, so a turn's line is
 //! `chat.row.turn-line:<turn>`; the line itself is `chat.row.turn-line`.
 
+use net_harness::door::Control;
 use serde_json::json;
 
 use super::android::AndroidJourney;
 use super::common::*;
-use super::driver::Driver;
+use super::driver::{Driver, Tab};
 use super::phone::{Drawn, labelled};
 use super::phone_stories::{back_to_row, photograph_running, queued, reopen, send};
 use super::{Proved, negative_control, phase, quoted, reflected_once};
@@ -32,6 +35,13 @@ const STARTED: &str = "running in the background";
 const NIGHTLY_DONE: &str = "all 214 tests passed";
 const TIDY: &str = "Tidy the stale fixtures.";
 const TIDYING: &str = "Looking for fixtures nothing reads.";
+const SURVEY: &str = "Read every crate's README and check their links.";
+const SURVEY_FIRST: &str = "Starting with the journal and the store.";
+const SURVEY_NEWEST: &str = "Every README is read; checking their links now.";
+const SURVEYED: &str =
+    "Thirty READMEs, every link sound; three say too little about what their crate is for.";
+/// The running turn's earlier-work row, by its own tag.
+const EARLIER: &str = "chat.row.earlier-work";
 
 /// The chat at rest, showing every one of `words`.
 fn at_rest(drawn: &Drawn, words: &[&str]) -> bool {
@@ -219,6 +229,54 @@ pub(crate) fn fold_turns(journey: &mut AndroidJourney) -> Proved {
     )?;
     journey.screen("empty", &[])?;
 
+    // A long turn, read from a chat opened while it runs: its prompt, one
+    // row for the work the opening left out, and its newest work. Opened,
+    // that work is read in under the row. The fleet streams every live
+    // agent while the app is open, so the prompt is sent on the desk with
+    // the app closed: opened again, it reads the turn mid-way rather than
+    // having watched it.
+    journey.quit()?;
+    journey.request(
+        Control::Send {
+            agent: "quiet".to_owned(),
+            text: SURVEY.to_owned(),
+        },
+        None,
+    )?;
+    journey.wait_chat(
+        "desk",
+        "quiet",
+        |chat| super::holds(chat, SURVEY_NEWEST),
+        "the links being checked",
+    )?;
+    journey.relaunch(super::phone::Launch::plain())?;
+    journey.tab(Tab::Agents)?;
+    let row = format!("home.row.{quiet}");
+    journey.wait_for(&[&row])?;
+    journey.tap(&row)?;
+    journey.wait(
+        |drawn| drawn.has("chat.field") && labelled(drawn, SURVEY_NEWEST),
+        "the long turn opened mid-way",
+    )?;
+    scroll_to(journey, EARLIER)?;
+    journey.wait(
+        |drawn| drawn.has(EARLIER) && labelled(drawn, SURVEY) && !labelled(drawn, SURVEY_FIRST),
+        "the earlier work as one row",
+    )?;
+    photograph_running(journey, "earlier-work")?;
+    journey.tap(EARLIER)?;
+    journey.wait(
+        |drawn| labelled(drawn, SURVEY_FIRST),
+        "the earlier work read in",
+    )?;
+    photograph_running(journey, "earlier-work-opened")?;
+    // The reader is reading the opened work, so the turn's end is read at
+    // the newest row.
+    journey.request(open_gate("survey-done"), None)?;
+    journey.wait(|drawn| !drawn.has("chat.activity"), "the long turn ended")?;
+    journey.app(json!({"kind": "scroll", "identifier": "chat.feed", "direction": "bottom"}))?;
+    journey.wait(|drawn| labelled(drawn, SURVEYED), "the long turn's answer")?;
+
     let chat = journey.wait_chat(
         "desk",
         "tour",
@@ -236,6 +294,7 @@ pub(crate) fn fold_turns(journey: &mut AndroidJourney) -> Proved {
         "the background shell was counted over the composer while it ran, and its end opened a turn of its own".to_owned(),
         "opened, the first turn showed its messages and its run of reads; the commands' run opened to its steps with no output".to_owned(),
         "the agent never prompted opened on an empty chat".to_owned(),
+        "opened while its long turn ran, the chat showed the prompt, Earlier work and the newest work; tapped, the earlier work came in under the row".to_owned(),
         format!(
             "the desk holds each prompt once, the steer {} among them",
             quoted(STEER)

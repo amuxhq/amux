@@ -1687,7 +1687,9 @@ fn pinned(
     // belongs to no turn.
     let transcript = state.transcript();
     let turn_of = |row: &ui_view::Row| match &row.kind {
-        RowKind::TurnLine(line) => Some(line.turn),
+        RowKind::TurnLine(ui_view::TurnLine { turn, .. }) | RowKind::EarlierWork { turn, .. } => {
+            Some(*turn)
+        }
         _ => transcript
             .get(&row.id)
             .map(|held| held.item.turn)

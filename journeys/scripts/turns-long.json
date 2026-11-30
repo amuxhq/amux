@@ -1,14 +1,21 @@
 {
   "steps": [
     {
+      "text": {
+        "chunks": [
+          "Starting with the journal and the store."
+        ]
+      }
+    },
+    {
       "tool": {
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/acp-protocol/src/lib.rs"
+          "file_path": "crates/journal/README.md"
         },
         "outcome": {
-          "output": "//! The acp-protocol crate."
+          "output": "# journal\n\nWhat the journal crate is for."
         }
       }
     },
@@ -17,10 +24,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/agent/src/lib.rs"
+          "file_path": "crates/store/README.md"
         },
         "outcome": {
-          "output": "//! The agent crate."
+          "output": "# store\n\nWhat the store crate is for."
         }
       }
     },
@@ -29,10 +36,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/agent-core/src/lib.rs"
+          "file_path": "crates/wire/README.md"
         },
         "outcome": {
-          "output": "//! The agent-core crate."
+          "output": "# wire\n\nWhat the wire crate is for."
         }
       }
     },
@@ -41,10 +48,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/agent-dir/src/lib.rs"
+          "file_path": "crates/interpret/README.md"
         },
         "outcome": {
-          "output": "//! The agent-dir crate."
+          "output": "# interpret\n\nWhat the interpret crate is for."
         }
       }
     },
@@ -53,10 +60,29 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/amux/src/lib.rs"
+          "file_path": "crates/settings/README.md"
         },
         "outcome": {
-          "output": "//! The amux crate."
+          "output": "# settings\n\nWhat the settings crate is for."
+        }
+      }
+    },
+    {
+      "text": {
+        "chunks": [
+          "Now the views every client shares."
+        ]
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/ui-state/README.md"
+        },
+        "outcome": {
+          "output": "# ui-state\n\nWhat the ui-state crate is for."
         }
       }
     },
@@ -65,10 +91,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/analytics/src/lib.rs"
+          "file_path": "crates/ui-view/README.md"
         },
         "outcome": {
-          "output": "//! The analytics crate."
+          "output": "# ui-view\n\nWhat the ui-view crate is for."
         }
       }
     },
@@ -77,10 +103,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/app-bridge/src/lib.rs"
+          "file_path": "crates/ui-runtime/README.md"
         },
         "outcome": {
-          "output": "//! The app-bridge crate."
+          "output": "# ui-runtime\n\nWhat the ui-runtime crate is for."
         }
       }
     },
@@ -89,10 +115,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/app-embedded/src/lib.rs"
+          "file_path": "crates/app-runtime/README.md"
         },
         "outcome": {
-          "output": "//! The app-embedded crate."
+          "output": "# app-runtime\n\nWhat the app-runtime crate is for."
         }
       }
     },
@@ -101,10 +127,29 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/app-ffi/src/lib.rs"
+          "file_path": "crates/app-ffi/README.md"
         },
         "outcome": {
-          "output": "//! The app-ffi crate."
+          "output": "# app-ffi\n\nWhat the app-ffi crate is for."
+        }
+      }
+    },
+    {
+      "text": {
+        "chunks": [
+          "Next, the daemon and what it runs."
+        ]
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/daemon-core/README.md"
+        },
+        "outcome": {
+          "output": "# daemon-core\n\nWhat the daemon-core crate is for."
         }
       }
     },
@@ -113,10 +158,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/app-jni/src/lib.rs"
+          "file_path": "crates/node/README.md"
         },
         "outcome": {
-          "output": "//! The app-jni crate."
+          "output": "# node\n\nWhat the node crate is for."
         }
       }
     },
@@ -125,10 +170,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/app-runtime/src/lib.rs"
+          "file_path": "crates/relay/README.md"
         },
         "outcome": {
-          "output": "//! The app-runtime crate."
+          "output": "# relay\n\nWhat the relay crate is for."
         }
       }
     },
@@ -137,10 +182,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/attachments/src/lib.rs"
+          "file_path": "crates/supervise/README.md"
         },
         "outcome": {
-          "output": "//! The attachments crate."
+          "output": "# supervise\n\nWhat the supervise crate is for."
         }
       }
     },
@@ -149,10 +194,29 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/browser-core/src/lib.rs"
+          "file_path": "crates/provider-fakes/README.md"
         },
         "outcome": {
-          "output": "//! The browser-core crate."
+          "output": "# provider-fakes\n\nWhat the provider-fakes crate is for."
+        }
+      }
+    },
+    {
+      "text": {
+        "chunks": [
+          "Then the clients."
+        ]
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/tui/README.md"
+        },
+        "outcome": {
+          "output": "# tui\n\nWhat the tui crate is for."
         }
       }
     },
@@ -161,10 +225,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/chat-bench/src/lib.rs"
+          "file_path": "crates/shot/README.md"
         },
         "outcome": {
-          "output": "//! The chat-bench crate."
+          "output": "# shot\n\nWhat the shot crate is for."
         }
       }
     },
@@ -173,10 +237,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/claude-protocol/src/lib.rs"
+          "file_path": "crates/app-jni/README.md"
         },
         "outcome": {
-          "output": "//! The claude-protocol crate."
+          "output": "# app-jni\n\nWhat the app-jni crate is for."
         }
       }
     },
@@ -185,10 +249,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/client/src/lib.rs"
+          "file_path": "crates/ios-tools/README.md"
         },
         "outcome": {
-          "output": "//! The client crate."
+          "output": "# ios-tools\n\nWhat the ios-tools crate is for."
         }
       }
     },
@@ -197,10 +261,29 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/codex-protocol/src/lib.rs"
+          "file_path": "crates/browser/README.md"
         },
         "outcome": {
-          "output": "//! The codex-protocol crate."
+          "output": "# browser\n\nWhat the browser crate is for."
+        }
+      }
+    },
+    {
+      "text": {
+        "chunks": [
+          "The test harnesses come last."
+        ]
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/testnet/README.md"
+        },
+        "outcome": {
+          "output": "# testnet\n\nWhat the testnet crate is for."
         }
       }
     },
@@ -209,10 +292,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/core-ring/src/lib.rs"
+          "file_path": "crates/net-harness/README.md"
         },
         "outcome": {
-          "output": "//! The core-ring crate."
+          "output": "# net-harness\n\nWhat the net-harness crate is for."
         }
       }
     },
@@ -221,10 +304,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/daemon-core/src/lib.rs"
+          "file_path": "crates/models/README.md"
         },
         "outcome": {
-          "output": "//! The daemon-core crate."
+          "output": "# models\n\nWhat the models crate is for."
         }
       }
     },
@@ -233,10 +316,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/exe-resource/src/lib.rs"
+          "file_path": "crates/fixtures/README.md"
         },
         "outcome": {
-          "output": "//! The exe-resource crate."
+          "output": "# fixtures\n\nWhat the fixtures crate is for."
         }
       }
     },
@@ -245,10 +328,29 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/fake-amux/src/lib.rs"
+          "file_path": "crates/bench/README.md"
         },
         "outcome": {
-          "output": "//! The fake-amux crate."
+          "output": "# bench\n\nWhat the bench crate is for."
+        }
+      }
+    },
+    {
+      "text": {
+        "chunks": [
+          "And the odds and ends."
+        ]
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/credentials/README.md"
+        },
+        "outcome": {
+          "output": "# credentials\n\nWhat the credentials crate is for."
         }
       }
     },
@@ -257,10 +359,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/git-facts/src/lib.rs"
+          "file_path": "crates/telemetry/README.md"
         },
         "outcome": {
-          "output": "//! The git-facts crate."
+          "output": "# telemetry\n\nWhat the telemetry crate is for."
         }
       }
     },
@@ -269,10 +371,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/highlight/src/lib.rs"
+          "file_path": "crates/platform/README.md"
         },
         "outcome": {
-          "output": "//! The highlight crate."
+          "output": "# platform\n\nWhat the platform crate is for."
         }
       }
     },
@@ -281,10 +383,10 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/installer/src/lib.rs"
+          "file_path": "crates/dump/README.md"
         },
         "outcome": {
-          "output": "//! The installer crate."
+          "output": "# dump\n\nWhat the dump crate is for."
         }
       }
     },
@@ -293,71 +395,18 @@
         "name": "Read",
         "class": "exploration",
         "input": {
-          "file_path": "crates/interpret/src/lib.rs"
+          "file_path": "crates/repro/README.md"
         },
         "outcome": {
-          "output": "//! The interpret crate."
+          "output": "# repro\n\nWhat the repro crate is for."
         }
       }
     },
     {
-      "tool": {
-        "name": "Read",
-        "class": "exploration",
-        "input": {
-          "file_path": "crates/ios-tools/src/lib.rs"
-        },
-        "outcome": {
-          "output": "//! The ios-tools crate."
-        }
-      }
-    },
-    {
-      "tool": {
-        "name": "Read",
-        "class": "exploration",
-        "input": {
-          "file_path": "crates/journal/src/lib.rs"
-        },
-        "outcome": {
-          "output": "//! The journal crate."
-        }
-      }
-    },
-    {
-      "tool": {
-        "name": "Read",
-        "class": "exploration",
-        "input": {
-          "file_path": "crates/launch/src/lib.rs"
-        },
-        "outcome": {
-          "output": "//! The launch crate."
-        }
-      }
-    },
-    {
-      "tool": {
-        "name": "Read",
-        "class": "exploration",
-        "input": {
-          "file_path": "crates/link-layer/src/lib.rs"
-        },
-        "outcome": {
-          "output": "//! The link-layer crate."
-        }
-      }
-    },
-    {
-      "tool": {
-        "name": "Read",
-        "class": "exploration",
-        "input": {
-          "file_path": "crates/log-file/src/lib.rs"
-        },
-        "outcome": {
-          "output": "//! The log-file crate."
-        }
+      "text": {
+        "chunks": [
+          "Every README is read; checking their links now."
+        ]
       }
     },
     {
@@ -365,19 +414,19 @@
         "name": "Bash",
         "class": "consequential",
         "input": {
-          "command": "cargo build --workspace",
-          "description": "Build the workspace"
+          "command": "scripts/check-links crates/*/README.md",
+          "description": "Check every README's links"
         },
         "outcome": {
-          "output": "    Finished `dev` profile in 41.0s"
+          "output": "30 files, 412 links, none broken"
         },
-        "wait_for": "long-done"
+        "wait_for": "survey-done"
       }
     },
     {
       "text": {
         "chunks": [
-          "Every crate's entry point is read, and the workspace builds."
+          "Thirty READMEs, every link sound; three say too little about what their crate is for."
         ]
       }
     },

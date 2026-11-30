@@ -969,9 +969,16 @@ fn answer_questions<D: Driver>(journey: &mut D) -> Proved {
         |chat| phase(chat) == "IDLE" && prompts(chat, PALETTE).len() == 1,
         "replied",
     )?;
+    // The reply is the turn's work, folded under its line: opened, the turn
+    // shows it between the line and the answer.
     reopen(journey, &asker, |drawn| {
-        labelled(drawn, later) && labelled(drawn, QUESTION_REPLY)
+        labelled(drawn, later) && drawn.has("chat.row.turn-line:2")
     })?;
+    journey.tap("chat.row.turn-line:2")?;
+    journey.wait(
+        |drawn| labelled(drawn, QUESTION_REPLY),
+        "the replied turn opened",
+    )?;
     journey.screen("replied", &["chat.row.turn-line"])?;
     let decisions = control_responses(&journey.provider_input("asker", "answers")?)?;
     answered(&decisions, &answers())?;

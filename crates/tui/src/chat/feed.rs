@@ -64,7 +64,8 @@ pub enum FeedHit {
     Agent(AgentKey),
     /// Fold or unfold the group of subagents this call belongs to.
     Group(Key),
-    /// Open or fold a finished turn, by its id.
+    /// Open or fold a finished turn, or the running turn's earlier work,
+    /// by the turn's id.
     Turn(u64),
 }
 
@@ -426,6 +427,29 @@ pub fn row_lines(
             }
             RowKind::Thinking { .. } | RowKind::Hidden => return None,
             RowKind::TurnLine(turn) => turn_line(&mut drawn, turn, facts, width, theme),
+            // The running turn's work older than what the chat holds of
+            // it: opened, it is read in under this row.
+            RowKind::EarlierWork {
+                turn,
+                open,
+                loading,
+                unreachable,
+                failed,
+            } => Disclosure {
+                turn: *turn,
+                open: *open,
+                loading: *loading,
+                unreachable: *unreachable,
+                failed: *failed,
+            }
+            .draw(
+                &mut drawn,
+                "Earlier work".to_owned(),
+                theme.faint(),
+                facts,
+                width,
+                theme,
+            ),
             // A step outside any run, as one whose run cannot be
             // read: drawn as a step on its own.
             _ if is_step(row) => {
@@ -440,54 +464,86 @@ pub fn row_lines(
 
 /// A finished turn's line, one row between what opened the turn and its
 /// answer: how it ended and how long it ran ("Worked for 1m 31s ›"), the
-/// failure's in the failure ink; "⌄" once opened, with its work under it.
-/// Opened while its work is read, it says so; its device out of reach, it
-/// stays folded and says that instead.
+/// failure's in the failure ink.
 fn turn_line(drawn: &mut Drawn, turn: &TurnLine, facts: &RowFacts, width: usize, theme: Theme) {
     let ink = if turn.outcome == TurnEnding::Failed {
         theme.error()
     } else {
         theme.faint()
     };
-    let mut line = Line::default();
-    pad_to(&mut line, WORDS);
-    push(&mut line, turn_words(turn), ink, width);
-    push(
-        &mut line,
-        if turn.open && !turn.unreachable && !turn.failed {
-            " ⌄"
-        } else {
-            " ›"
-        },
-        ink,
-        width,
-    );
-    if turn.unreachable {
-        let away = match &facts.host {
-            Some(host) => format!(" · can't open it while {host} is away"),
-            None => " · can't open it while its device is away".to_owned(),
-        };
-        push(&mut line, away, theme.faint(), width);
-    } else if turn.failed {
+    Disclosure {
+        turn: turn.turn,
+        open: turn.open,
+        loading: turn.loading,
+        unreachable: turn.unreachable,
+        failed: turn.failed,
+    }
+    .draw(drawn, turn_words(turn), ink, facts, width, theme);
+}
+
+/// A row the reader opens to read a turn's work in place, a finished
+/// turn's line or the running turn's earlier work: its words, "›" folded
+/// and "⌄" once opened with the work under it. Opened while the work is
+/// read, it says so; the agent's device out of reach, it stays folded and
+/// says that instead, and a read that failed says it couldn't load.
+struct Disclosure {
+    turn: u64,
+    open: bool,
+    loading: bool,
+    unreachable: bool,
+    failed: bool,
+}
+
+impl Disclosure {
+    fn draw(
+        &self,
+        drawn: &mut Drawn,
+        words: String,
+        ink: Style,
+        facts: &RowFacts,
+        width: usize,
+        theme: Theme,
+    ) {
+        let mut line = Line::default();
+        pad_to(&mut line, WORDS);
+        push(&mut line, words, ink, width);
         push(
             &mut line,
-            " · couldn't load this turn",
-            theme.faint(),
+            if self.open && !self.unreachable && !self.failed {
+                " ⌄"
+            } else {
+                " ›"
+            },
+            ink,
             width,
         );
-    } else if turn.loading {
-        push(&mut line, " · loading…", theme.faint(), width);
+        if self.unreachable {
+            let away = match &facts.host {
+                Some(host) => format!(" · can't open it while {host} is away"),
+                None => " · can't open it while its device is away".to_owned(),
+            };
+            push(&mut line, away, theme.faint(), width);
+        } else if self.failed {
+            push(
+                &mut line,
+                " · couldn't load this turn",
+                theme.faint(),
+                width,
+            );
+        } else if self.loading {
+            push(&mut line, " · loading…", theme.faint(), width);
+        }
+        drawn.copy.insert(
+            drawn.lines.len(),
+            LineText {
+                from: WORDS,
+                to: LineText::of(&line).to,
+                ..LineText::default()
+            },
+        );
+        drawn.hit_line(line, FeedHit::Turn(self.turn));
+        drawn.blank();
     }
-    drawn.copy.insert(
-        drawn.lines.len(),
-        LineText {
-            from: WORDS,
-            to: LineText::of(&line).to,
-            ..LineText::default()
-        },
-    );
-    drawn.hit_line(line, FeedHit::Turn(turn.turn));
-    drawn.blank();
 }
 
 /// "Worked for 1m 31s", "Stopped after 40s", "Failed after 3s", "Ended

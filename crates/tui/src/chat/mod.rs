@@ -950,9 +950,10 @@ impl ChatView {
         }
     }
 
-    /// Opens or folds a finished turn. Opened, its line reads open at once,
-    /// and the session reads whatever of its work is not held; folded, its
-    /// work leaves the feed and any read of it stops.
+    /// Opens or folds a finished turn, or the running turn's earlier work.
+    /// Opened, its line reads open at once, and the session reads whatever
+    /// of its work is not held; folded, its work leaves the feed and any
+    /// read of it stops.
     pub(crate) fn toggle_turn(&mut self, turn: u64) -> Vec<ChatEffect> {
         if self.fold.turns.remove(&turn) {
             vec![ChatEffect::CloseTurn(turn)]

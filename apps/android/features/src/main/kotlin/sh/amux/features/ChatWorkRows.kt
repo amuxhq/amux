@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -487,12 +488,52 @@ internal fun TurnLineView(
     onToggle: () -> Unit,
 ) {
     val colors = AmuxTheme.colors
+    TurnDisclosure(
+        words = ChatWords.turnLine(line),
+        ink = if (line.outcome == TurnEnding.Failed) colors.removed else colors.inkMuted,
+        open = line.open,
+        state = ChatWords.turnLineState(line, host),
+        tag = ChatRowTags.TURN_LINE,
+        onToggle = onToggle,
+    )
+}
+
+/**
+ * The running turn's earlier work, in a chat opened while the turn ran:
+ * "Earlier work ›" between what opened the turn and its newest items.
+ * Tapped, that work is read in under it, the row saying so as a turn's line
+ * does, and nothing above or below it moves.
+ */
+@Composable
+internal fun EarlierWorkView(
+    row: RowKind.EarlierWork,
+    host: String,
+    onToggle: () -> Unit,
+) {
+    TurnDisclosure(
+        words = ChatWords.EARLIER_WORK,
+        ink = AmuxTheme.colors.inkMuted,
+        open = row.open,
+        state = ChatWords.earlierWorkState(row, host),
+        tag = ChatRowTags.EARLIER_WORK,
+        onToggle = onToggle,
+    )
+}
+
+/** A row that opens a turn's work in place: its words, a chevron, and why the work isn't drawn yet. */
+@Composable
+private fun TurnDisclosure(
+    words: String,
+    ink: Color,
+    open: Boolean,
+    state: String?,
+    tag: String,
+    onToggle: () -> Unit,
+) {
+    val colors = AmuxTheme.colors
     val typography = AmuxTheme.typography
-    val ink = if (line.outcome == TurnEnding.Failed) colors.removed else colors.inkMuted
-    val words = ChatWords.turnLine(line)
-    val state = ChatWords.turnLineState(line, host)
-    val clickLabel = stringResource(if (line.open) R.string.chat_row_collapse else R.string.chat_row_expand)
-    val stateWord = stringResource(if (line.open) R.string.state_expanded else R.string.state_collapsed)
+    val clickLabel = stringResource(if (open) R.string.chat_row_collapse else R.string.chat_row_expand)
+    val stateWord = stringResource(if (open) R.string.state_expanded else R.string.state_collapsed)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -501,7 +542,7 @@ internal fun TurnLineView(
             .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onToggle)
             .semantics(mergeDescendants = true) { stateDescription = stateWord }
             .padding(bottom = Space.xs)
-            .testTag(ChatRowTags.TURN_LINE),
+            .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.xxs),
     ) {
@@ -513,7 +554,7 @@ internal fun TurnLineView(
             overflow = TextOverflow.Ellipsis,
         )
         Icon(
-            imageVector = if (line.open) Icons.Outlined.ExpandMore else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            imageVector = if (open) Icons.Outlined.ExpandMore else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
             contentDescription = null,
             tint = ink,
             modifier = Modifier.size(IconSize.Small),

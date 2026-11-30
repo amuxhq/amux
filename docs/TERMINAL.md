@@ -237,6 +237,10 @@ Enter on a row opens its chat. From top to bottom:
     read as the turn opens (`· loading…` on the line); with the agent's device away the turn stays folded and its
     line says so, and a read that fails otherwise says `couldn't load this turn`. A Reset keeps the open turns
     open and reads their work again. The running turn's end folds it, unless the reader is scrolled into it;
+  - a chat opened while a turn runs holds what opened it, its steers and its newest items: between them its earlier
+    work is one row, `Earlier work ›`, which opens and closes as a turn's line does (click, Enter, the leader then
+    `o`), with the same loading, away and failure words, the work read in under it while the row keeps its screen
+    row;
   - your message is a tinted block with the time at its right; pasted text shows in place, cut after eight lines
     with `… N more lines [Show All]`;
   - the message that started the turn owning the feed's top line stays pinned under the header, cut to one line,

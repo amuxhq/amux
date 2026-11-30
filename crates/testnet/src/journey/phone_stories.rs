@@ -1659,9 +1659,9 @@ fn desk_away(drawn: &Drawn) -> bool {
     drawn.label("chat.header") == "desk · away" && drawn.value("chat.header") == "detached"
 }
 
-/// The open chat's own head says its agent stopped while amux was stopped.
+/// The open chat's own head says its agent ended while amux was stopped.
 fn stopped_with_amux(drawn: &Drawn) -> bool {
-    drawn.label("chat.exited") == "Stopped · while amux was stopped"
+    drawn.label("chat.exited") == "Ended while amux was stopped"
 }
 
 /// The story reads the chat's own rows (`replies`) and head, never any

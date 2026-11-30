@@ -828,6 +828,11 @@ fn at(order: u64, turn: u64, it: It) -> Item {
 /// 1–3), then turn 2, opened by its prompt at 4, `steered` at 100 or not,
 /// and 300 items long, of which the opening carries its newest 24.
 fn opened_mid_turn(steered: bool) -> Chat {
+    opened_mid_turn_on(steered, || It::Say("more"))
+}
+
+/// The same, its newest 24 items each `newest`.
+fn opened_mid_turn_on(steered: bool, newest: impl Fn() -> It) -> Chat {
     let mut chat = Chat::new();
     chat.send(
         wire::Turn {
@@ -866,11 +871,8 @@ fn opened_mid_turn(steered: bool) -> Chat {
         shown,
     );
     for order in 277..=300 {
-        chat.state.update(event(session_event::Of::Item(at(
-            order,
-            2,
-            It::Say("more"),
-        ))));
+        chat.state
+            .update(event(session_event::Of::Item(at(order, 2, newest()))));
     }
     chat
 }
@@ -987,6 +989,68 @@ fn expanding_earlier_work_inserts_between_the_prompt_and_the_newest_items() {
     expected.extend(keys(278..=301));
     assert_eq!(ids(&closed), expected);
     assert_eq!(chat.state.transcript().check(), Ok(()));
+}
+
+/// A run the earlier work cuts can't count its steps, so it says it is cut
+/// and every client words it without numbers; once that work is read in,
+/// the run is whole and counts again. A run that begins after the agent
+/// spoke is not cut.
+#[test]
+fn a_run_the_earlier_work_cuts_is_not_counted() {
+    // The newest items start with a run of reads that the gap cuts.
+    let mut chat = opened_mid_turn_on(false, || It::Read("c.rs"));
+    for (order, it) in [
+        (301, It::Read("a.rs")),
+        (302, It::Think),
+        (303, It::Read("b.rs")),
+        (304, It::Say("now the build")),
+        (305, It::Run("make", 0)),
+        (306, It::Say("done")),
+    ] {
+        chat.state
+            .update(event(session_event::Of::Item(at(order, 2, it))));
+    }
+    let gap_below = |feed: &Feed, key: &str| row(feed, key).run.as_ref().unwrap().gap_below;
+    let folded = chat.feed(&FoldState::default());
+    assert!(gap_below(&folded, "k303"), "{:?}", row(&folded, "k303").run);
+    assert!(!gap_below(&folded, "k305"));
+
+    let epoch = chat.state.epoch();
+    chat.state.update(Msg::TurnItems {
+        turn: 2,
+        items: (5..=276)
+            .map(|order| at(order, 2, It::Say("earlier")))
+            .collect(),
+        done: true,
+        epoch,
+    });
+    assert_eq!(chat.state.transcript().running_gap(), None);
+    let whole = chat.feed(&opening(&[2]));
+    assert!(!gap_below(&whole, "k303"));
+}
+
+/// A failed sign-in fails the turn it cut short with the provider's words:
+/// the turn's line keeps them, as the chat's history, and the notice says
+/// only what to do. Words no turn said stay on the notice.
+#[test]
+fn a_failed_sign_in_says_its_words_once() {
+    let words = "Invalid API key · Please run /login";
+    let mut chat = Chat::with_snapshot(wire::Snapshot {
+        sign_in: Some(wire::SignIn {
+            state: wire::SignInState::Failed as i32,
+            account: "me@example.com".into(),
+            message: words.into(),
+        }),
+        ..wire::Snapshot::default()
+    });
+    assert_eq!(ui_view::sign_in(&chat.state).unwrap().message, words);
+    chat.open();
+    let prompt = chat.add(It::Prompt("publish"));
+    chat.end(TurnOutcome::Failed, words, &[&prompt], &[], &[]);
+    assert_eq!(line(&chat.feed(&FoldState::default()), 1).detail, words);
+    let notice = ui_view::sign_in(&chat.state).unwrap();
+    assert_eq!(notice.message, "");
+    assert_eq!(notice.account, "me@example.com");
 }
 
 /// When the running turn ends it folds as any turn: its prompt, its line

@@ -1024,7 +1024,7 @@ fn reported_kind(state: &SessionState, held: &Held) -> (RowKind, Option<Decision
             }),
             Claude::Turn(turn) => plain(turn_row(state, held, turn)),
             Claude::Status(_) => plain(RowKind::Hidden),
-            Claude::Boundary(b) => plain(boundary(b)),
+            Claude::Boundary(b) => plain(boundary(state, b)),
             Claude::AgentMessage(m) => plain(agent_message(held, m)),
             Claude::ApiError(e) => error(e),
             Claude::Slash(s) => plain(slash(held, s)),
@@ -1063,7 +1063,7 @@ fn reported_kind(state: &SessionState, held: &Held) -> (RowKind, Option<Decision
             }
             Codex::Work(work) => codex_work(state, held, work),
             Codex::Turn(turn) => plain(turn_row(state, held, turn)),
-            Codex::Boundary(b) => plain(boundary(b)),
+            Codex::Boundary(b) => plain(boundary(state, b)),
             Codex::Compaction(c) => plain(compaction(c)),
             Codex::AgentMessage(m) => plain(agent_message(held, m)),
             Codex::Error(e) => error(e),
@@ -1380,12 +1380,12 @@ fn error(e: &wire::ApiError) -> (RowKind, Option<Decision>, bool) {
 /// a rule across it for each said nothing the person acts on; how an exited
 /// agent ended is the composer's to say. A compaction is drawn from its own
 /// row beside the boundary.
-fn boundary(b: &wire::Boundary) -> RowKind {
+fn boundary(state: &SessionState, b: &wire::Boundary) -> RowKind {
     match b.kind() {
         BoundaryKind::Cleared | BoundaryKind::DaemonLost => RowKind::Boundary {
             kind: b.kind(),
             cause: b.exit.as_ref().map_or_else(String::new, |exit| {
-                ui_state::exit_words(exit.cause, exit.detail.as_deref())
+                ui_state::exit_words(&state.provider_name(), exit.cause, exit.detail.as_deref())
             }),
         },
         BoundaryKind::Unspecified

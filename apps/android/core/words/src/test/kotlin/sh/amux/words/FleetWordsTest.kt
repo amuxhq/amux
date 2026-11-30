@@ -123,8 +123,8 @@ class FleetWordsTest {
         assertNull(said(SecondLine.Exited(ExitCause.Ended)))
         assertNull(said(SecondLine.Blank))
         assertNull(said(SecondLine.LastSaid("")))
-        val failed = FleetWords.secondLine(SecondLine.Exited(ExitCause.Failed("code 1")), provider = "Codex", now = now)
-        assertEquals("Stopped · code 1", failed?.text)
+        val failed = FleetWords.secondLine(SecondLine.Exited(ExitCause.Failed("Codex exited: code 1")), provider = "Codex", now = now)
+        assertEquals("Codex exited: code 1", failed?.text)
         assertEquals(FleetWords.Ink.Error, failed?.ink)
         assertEquals("Done: the tests pass.", said(SecondLine.LastSaid("Done: the tests pass.")))
     }

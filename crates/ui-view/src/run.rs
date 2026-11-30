@@ -49,6 +49,11 @@ pub struct Run {
     /// It starts at the oldest held rows and older history exists, so it may
     /// continue below: its counts are a floor.
     pub open_below: bool,
+    /// It starts where the running turn's earlier work, which the window
+    /// does not hold, ends: some of its steps may sit in that work, and
+    /// nothing says how many, so its line says what it did without
+    /// numbers ("Read files, ran commands") until that work is read in.
+    pub gap_below: bool,
     /// For one of the run's two newest steps, how many steps follow it
     /// (none for the newest); absent for the rest.
     pub recent: Option<u32>,
@@ -141,6 +146,7 @@ pub(crate) fn run_of(
         steps: run.steps,
         live,
         open_below: run.open_below,
+        gap_below: gap_below(state, &run),
         recent,
         live_shown,
         hidden,
@@ -184,6 +190,27 @@ pub(crate) fn placement(state: &SessionState, item: &wire::Item, run: Option<&Ru
         },
         _ => Placement::Kept,
     }
+}
+
+/// Whether the run starts at the running turn's earlier work: below its
+/// oldest step, past only what passes through a run, an order of that
+/// turn the window does not hold. Costs those few steps back, never a
+/// walk of the turn.
+fn gap_below(state: &SessionState, run: &ui_state::Run) -> bool {
+    let transcript = state.transcript();
+    let Some((_, span)) = transcript.running() else {
+        return false;
+    };
+    let mut order = run.oldest;
+    while order > *span.start() {
+        order -= 1;
+        match transcript.at(order) {
+            None => return true,
+            Some(held) if held.class.fold() == Fold::Break => return false,
+            Some(_) => {}
+        }
+    }
+    false
 }
 
 /// A live run's step shows when it is the newest or still running, so

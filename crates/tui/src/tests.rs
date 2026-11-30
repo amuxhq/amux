@@ -2481,11 +2481,8 @@ fn an_agent_that_exited_while_the_daemon_was_away_says_exited_once() {
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
-    assert!(
-        screen.contains("stopped · while amux was stopped"),
-        "{screen}"
-    );
-    assert!(!screen.contains("stopped · exited"), "{screen}");
+    assert!(screen.contains("ended while amux was stopped"), "{screen}");
+    assert!(!screen.contains("stopped · "), "{screen}");
 
     let mut fleet = FleetState::new();
     inventory(&mut fleet, host(b"host", "desk", Reads::Online));
@@ -2505,8 +2502,8 @@ fn an_agent_that_exited_while_the_daemon_was_away_says_exited_once() {
         .take(2)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(rows.contains("while amux was stopped"), "{screen}");
-    assert!(!rows.contains("stopped · exited"), "{screen}");
+    assert!(rows.contains("ended while amux was stopped"), "{screen}");
+    assert!(!rows.contains("stopped · "), "{screen}");
 }
 
 /// A settled agent's chat says settled, which is what the person did; one
@@ -2536,7 +2533,9 @@ fn a_settled_agents_chat_says_settled_unless_it_failed() {
     state.update(Msg::Entry(settled));
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
-    assert!(screen.contains("stopped · could not start"), "{screen}");
+    // Nobody stopped it: it could not start.
+    assert!(screen.contains("could not start"), "{screen}");
+    assert!(!screen.contains("stopped"), "{screen}");
 }
 
 /// Thinking is never drawn, with or without a measured time.

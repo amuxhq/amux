@@ -345,7 +345,7 @@ fn second_line(
             .filter(|said| !said.is_empty())
     };
     if attention == Attention::Exited {
-        return match ui_state::exit_cause(agent) {
+        return match ui_state::exit_cause(fleet.host(&agent.host_id), agent) {
             cause @ ExitCause::Failed(_) => SecondLine::Exited(cause),
             cause => recorded().map_or(SecondLine::Exited(cause), SecondLine::LastSaid),
         };
@@ -416,7 +416,8 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> FleetCard {
         provider_name: ui_state::provider_name(fleet.host(&agent.host_id), agent),
         attachable: ui_state::offered_capabilities(fleet.host(&agent.host_id), agent).attachable,
         attention,
-        exit_cause: (attention == Attention::Exited).then(|| ui_state::exit_cause(agent)),
+        exit_cause: (attention == Attention::Exited)
+            .then(|| ui_state::exit_cause(fleet.host(&agent.host_id), agent)),
         branch: agent.git().and_then(|git| git.branch.clone()),
         cwd: agent.cwd.clone(),
         repository: Repository::of_checkout(
@@ -493,8 +494,13 @@ pub fn matches(fleet: &FleetState, agent: &Agent, needle: &str) -> bool {
     // The cause as the row words it, so the filter finds what it shows.
     // Only an exited row shows one: a live row can briefly hold the cause
     // its journal ended with, until the daemon marks it exited.
-    let cause = (agent.lifecycle() == Lifecycle::Exited)
-        .then(|| ui_state::exit_words(agent.exit_cause() as i32, agent.exit_detail()));
+    let cause = (agent.lifecycle() == Lifecycle::Exited).then(|| {
+        ui_state::exit_words(
+            &ui_state::provider_name(fleet.host(&agent.host_id), agent),
+            agent.exit_cause() as i32,
+            agent.exit_detail(),
+        )
+    });
     [
         Some(agent.name.as_str()),
         agent.title(),

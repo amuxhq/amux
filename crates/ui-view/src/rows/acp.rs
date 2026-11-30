@@ -57,7 +57,7 @@ pub(super) fn kind_of(
             }
             plain(row)
         }
-        Acp::Boundary(b) => plain(boundary(b)),
+        Acp::Boundary(b) => plain(boundary(state, b)),
         Acp::Unrecognized(u) => plain(unrecognized(u)),
     }
 }

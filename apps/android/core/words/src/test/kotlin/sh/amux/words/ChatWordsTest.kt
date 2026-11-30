@@ -156,6 +156,7 @@ class ChatWordsTest {
             steps = 6,
             live = false,
             openBelow = false,
+            gapBelow = false,
             liveShown = false,
             unresolvedFailure = false,
             open = false,
@@ -186,6 +187,7 @@ class ChatWordsTest {
             steps = 41,
             live = false,
             openBelow = true,
+            gapBelow = false,
             liveShown = false,
             unresolvedFailure = false,
             open = false,
@@ -205,6 +207,11 @@ class ChatWordsTest {
         )
         assertEquals("Read 40+ files, used 1+ tools", ChatWords.run(open, counts = open.counts))
         assertEquals("Took 41+ steps", ChatWords.run(open, counts = null))
+
+        // Cut by the running turn's unread earlier work: what it did, no numbers.
+        val cut = singleSearch.copy(gapBelow = true, counts = RunCounts(3, 0, 1, 1, 0, 0, 0, 0, 0))
+        assertEquals("Read files, ran commands, searched", ChatWords.run(cut, counts = cut.counts))
+        assertEquals("Took steps", ChatWords.run(cut, counts = null))
     }
 
     @Test
@@ -593,7 +600,8 @@ class ChatWordsTest {
         assertEquals("Finished", ChatWords.exited(ExitCause.Finished))
         assertEquals("Settled", ChatWords.exited(ExitCause.Ended, settled = true))
         assertEquals("Settled", ChatWords.exited(ExitCause.Finished, settled = true))
-        assertEquals("Stopped · code 1", ChatWords.exited(ExitCause.Failed("code 1"), settled = true))
+        assertEquals("Claude exited: code 1", ChatWords.exited(ExitCause.Failed("Claude exited: code 1"), settled = true))
+        assertEquals("Could not start", ChatWords.exited(ExitCause.Failed("could not start")))
     }
 
     @Test

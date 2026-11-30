@@ -119,15 +119,15 @@ pub fn opened_agent(fleet: &FleetState, agent_id: &[u8]) -> Option<OpenedAgent> 
         agent: agent_key(agent),
         name: shown_name(agent).to_owned(),
         kind: agent.kind(),
-        phase: phase_of(agent),
+        phase: phase_of(fleet, agent),
     })
 }
 
 /// An agent's phase from its fleet row alone.
-fn phase_of(agent: &Agent) -> PhaseView {
+fn phase_of(fleet: &FleetState, agent: &Agent) -> PhaseView {
     match attention(agent) {
         Attention::Exited => PhaseView::Exited {
-            cause: exit_cause(agent),
+            cause: exit_cause(fleet.host(&agent.host_id), agent),
         },
         Attention::Idle => PhaseView::Idle,
         Attention::Starting => PhaseView::Starting,

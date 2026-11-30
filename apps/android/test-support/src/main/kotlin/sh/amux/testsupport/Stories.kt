@@ -1535,7 +1535,7 @@ object Stories {
             rows = F.conversation,
             frame = ScriptedChat.frame(
                 name = first.name,
-                phase = PhaseView.Exited(ExitCause.Failed("while amux was stopped")),
+                phase = PhaseView.Exited(ExitCause.Failed("ended while amux was stopped")),
                 mode = Composer.Resume,
             ),
             strip = ScriptedChat.strip(model = "opus 4.6", git = F.git),

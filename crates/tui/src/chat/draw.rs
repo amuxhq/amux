@@ -315,16 +315,13 @@ impl ChatView {
             tail.push(Line::default());
         }
         // An exited agent's feed ends saying so, like a session boundary,
-        // unless the agent wrote that boundary itself.
-        if let PhaseView::Exited { cause } = state.phase()
-            && !ends_with_exit(&self.rows.rows)
-        {
-            tail.push(rows::rule(
-                &exit_words(&cause, settled(state)),
-                feed_width,
-                theme,
-            ));
-            tail.push(Line::default());
+        // unless its last turn's line already says it.
+        if let PhaseView::Exited { cause } = state.phase() {
+            let words = exit_words(&cause, settled(state));
+            if !ends_with_exit(&self.rows.rows, &words) {
+                tail.push(rows::rule(&words, feed_width, theme));
+                tail.push(Line::default());
+            }
         }
         self.feed_tail = tail;
         let mut row_at = None;

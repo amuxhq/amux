@@ -2765,13 +2765,13 @@ fn each_row_says_what_its_state_calls_for() {
     );
     assert_eq!(
         said["crashed-said"],
-        SecondLine::Exited(ExitCause::Failed("the provider exited: exit code 1".into()))
+        SecondLine::Exited(ExitCause::Failed("Claude exited: exit code 1".into()))
     );
     assert_eq!(said["finished"], SecondLine::Exited(ExitCause::Finished));
     assert_eq!(said["stopped"], SecondLine::Exited(ExitCause::Ended));
     assert_eq!(
         said["crashed"],
-        SecondLine::Exited(ExitCause::Failed("the provider exited: exit code 1".into()))
+        SecondLine::Exited(ExitCause::Failed("Claude exited: exit code 1".into()))
     );
     assert_eq!(said["newer"], SecondLine::Exited(ExitCause::Ended));
     assert_eq!(said["newer-value"], SecondLine::Exited(ExitCause::Ended));

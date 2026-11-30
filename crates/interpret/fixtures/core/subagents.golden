@@ -48,9 +48,9 @@ effect reply a3 rejected:UNSUPPORTED
 ## 17 fact {"channel":"stream","json":{"id":"call-1","output":"surveyed","type":"tool_result"}}
 item call-1 tool final at=1000 text="" Agent TOOL_STATE_SUCCEEDED turn=1
 ## 18 fact {"channel":"stream","json":{"type":"turn_end"}}
-item turn:1 turn final at=1000 text="" #1 started=1000
+item turn:1 turn final at=1000 text="" #1 started=1000 turn=1
 snapshot IDLE queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
-turn 1 ended completed at=1000 started=1000 opened_by=[] steers=[] answer=[]
+turn 1 ended completed at=1000 started=1000 opened_by=[u1] steers=[] answer=[]
 turn_end 1 last=-
 ## 19 fact {"channel":"stream","json":{"call":"call-1","child":"c3","title":"Continue the survey","type":"sub_start"}}
 agent sub-1872c15e start child=c3 call=host/call-1 title="Continue the survey"

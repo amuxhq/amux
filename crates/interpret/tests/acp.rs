@@ -2536,3 +2536,170 @@ fn antigravity_update_steps_fills_the_plan_without_a_tool_row() {
             .is_none_or(|_| !snapshot(&call.step).plan.unwrap().known)
     );
 }
+
+/// The answer to prompt `input_id`, ending its turn as `stop_reason` says.
+fn turn_answered(input_id: &str, stop_reason: &str) -> Event {
+    rpc(serde_json::json!({"jsonrpc": "2.0",
+        "id": interpret::acp::prompt_request(input_id.as_bytes()),
+        "result": {"stopReason": stop_reason}}))
+}
+
+/// The turn records a step wrote that say the turn ended.
+fn ended_turns(stepped: &interpret::Stepped) -> Vec<&wire::Turn> {
+    stepped
+        .step
+        .turns
+        .iter()
+        .filter(|turn| turn.ended_at_ms.is_some())
+        .collect()
+}
+
+fn message_from(id: &str, text: &str) -> Event {
+    Event::AgentMessage(wire::Envelope {
+        id: id.as_bytes().to_vec(),
+        body: Some(wire::envelope::Body::Message(wire::MessageBody {
+            text: text.into(),
+            attachments: Vec::new(),
+        })),
+        ..Default::default()
+    })
+}
+
+/// An agent message that arrives while a turn runs waits for it, as a
+/// person's prompt does: its row is drawn when the agent is given it, as
+/// the first item of the turn it opens, not in the turn it waited behind.
+#[test]
+fn an_agent_message_behind_a_running_turn_opens_the_next_turn() {
+    let mut state = opened("opencode", serde_json::json!({}));
+    let first = Acp::step(&mut state, prompt("a", "go"));
+    assert_eq!(first.step.items[0].turn, 1);
+    let waiting = Acp::step(&mut state, message_from("m", "hello"));
+    assert!(waiting.step.items.is_empty(), "{:?}", waiting.step.items);
+    let next = Acp::step(&mut state, turn_answered("a", "end_turn"));
+    assert_eq!(
+        ended_turns(&next)
+            .iter()
+            .map(|turn| (turn.id, turn.opened_by.clone()))
+            .collect::<Vec<_>>(),
+        [(1, vec!["prompt:61".to_owned()])]
+    );
+    let row = next
+        .step
+        .items
+        .iter()
+        .find(|item| item.input_id == b"m")
+        .expect("the message's row is drawn as it goes");
+    assert_eq!(row.turn, 2);
+    let done = Acp::step(&mut state, turn_answered("m", "end_turn"));
+    assert_eq!(
+        ended_turns(&done)[0].opened_by,
+        std::slice::from_ref(&row.key)
+    );
+}
+
+/// A person's words instead of an answer cancel the turn to send them:
+/// the turn ends completed, the ask's row its answer, and the words open
+/// the next.
+#[test]
+fn a_reply_instead_of_an_answer_ends_the_turn_completed_with_the_ask_as_its_answer() {
+    let mut state = opened("opencode", serde_json::json!({}));
+    Acp::step(&mut state, prompt("a", "go"));
+    Acp::step(&mut state, permission(3));
+    Acp::step(
+        &mut state,
+        Event::Input(wire::Input::new(
+            b"r".to_vec(),
+            wire::AcpInput {
+                of: Some(wire::acp_input::Of::Answer(wire::AcpAnswer {
+                    ask_key: "ask-1".to_owned(),
+                    of: Some(wire::acp_answer::Of::Reply(wire::ReplyInstead {
+                        text: "do something else".into(),
+                        answers_so_far: Vec::new(),
+                    })),
+                })),
+            },
+        )),
+    );
+    let ended = Acp::step(&mut state, turn_answered("a", "cancelled"));
+    let turns = ended_turns(&ended);
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].outcome, wire::TurnOutcome::Completed as i32);
+    assert_eq!(turns[0].answer, ["tool:c1"]);
+    let reply = ended
+        .step
+        .items
+        .iter()
+        .find(|item| item.input_id == b"r")
+        .expect("the reply goes as the next prompt");
+    assert_eq!(reply.turn, 2);
+}
+
+/// A provider that exits mid-turn ends the turn exited, with how it exited
+/// in the record's words, and its words and calls settle in that turn.
+#[test]
+fn a_provider_exit_mid_turn_ends_the_turn_exited_with_its_items_settled() {
+    let mut state = opened("opencode", serde_json::json!({}));
+    Acp::step(&mut state, prompt("a", "go"));
+    Acp::step(
+        &mut state,
+        update(
+            serde_json::json!({"sessionUpdate": "tool_call", "toolCallId": "c1",
+            "title": "Run tests", "kind": "execute", "status": "in_progress"}),
+        ),
+    );
+    Acp::step(
+        &mut state,
+        update(serde_json::json!({"sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "Working"}})),
+    );
+    let exited = Acp::step(&mut state, Event::ProviderExit { code: Some(1) });
+    assert_eq!(exited.broken, None);
+    let turns = ended_turns(&exited);
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].outcome, wire::TurnOutcome::Exited as i32);
+    let words = <wire::TurnBody as prost::Message>::decode(turns[0].body.as_slice())
+        .unwrap()
+        .detail;
+    assert!(words.contains("exit code 1"), "{words}");
+    for key in ["message:1", "tool:c1"] {
+        let item = exited
+            .step
+            .items
+            .iter()
+            .find(|item| item.key == key)
+            .unwrap_or_else(|| panic!("{key} settles at the exit"));
+        assert_eq!(item.turn, 1, "{key} belongs to the turn");
+    }
+    let boundary = exited.step.items.last().unwrap();
+    assert!(boundary.key.starts_with("boundary:"));
+    assert_eq!(boundary.turn, 0, "the exit's boundary is between turns");
+}
+
+/// A turn the agent failed carries its words, which the folded turn shows
+/// under its answer; the kind's own turn-end row is the turn's.
+#[test]
+fn a_failed_turn_carries_the_agents_words() {
+    let mut state = opened("opencode", serde_json::json!({}));
+    Acp::step(&mut state, prompt("a", "go"));
+    let failed = Acp::step(
+        &mut state,
+        rpc(serde_json::json!({"jsonrpc": "2.0",
+            "id": interpret::acp::prompt_request(b"a"),
+            "error": {"code": -32603, "message": "model overloaded"}})),
+    );
+    let turn = ended_turns(&failed)[0].clone();
+    assert_eq!(turn.outcome, wire::TurnOutcome::Failed as i32);
+    assert_eq!(
+        <wire::TurnBody as prost::Message>::decode(turn.body.as_slice())
+            .unwrap()
+            .detail,
+        "model overloaded"
+    );
+    let end_row = failed
+        .step
+        .items
+        .iter()
+        .find(|item| item.key == "turn:1")
+        .unwrap();
+    assert_eq!(end_row.turn, 1);
+}

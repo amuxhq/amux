@@ -63,7 +63,12 @@ pub const CHECKS: &[Check] = &[
 /// run. A kind joins this list in the change that brings its interpreter to
 /// the contract; once every kind has, the list and [`keeps_turns`] go and
 /// every kind is judged.
-pub const KEEPS_TURNS: &[wire::Kind] = &[];
+pub const KEEPS_TURNS: &[wire::Kind] = &[
+    wire::Kind::Acp,
+    // The test kind, which the daemon's and the agent process's own tests
+    // run on.
+    wire::Kind::Unspecified,
+];
 
 /// Whether the kind numbered `kind` is judged by the turn checks.
 pub fn keeps_turns(kind: i32) -> bool {

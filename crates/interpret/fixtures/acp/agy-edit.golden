@@ -76,10 +76,10 @@ append message:1 " with \"goodbye\"."
 snapshot WORKING queue=[] working_on=- at=9102 conversation=133c530a-fa15-4e94-9eae-990d725a70d6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9538/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 56 recorded 55: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=8589 text="I have updated [greeting.txt](file://<MACHINE_PATH>dwxmhx0jlclw1xh3hr7zsw0000gn/T/acp-live-agy-edit-Pj94Ck/project/greeting.txt#L1), replacing the word \"hello\" with \"goodbye\"." turn=1
-item turn:1 turn final at=9104 text="" #1 TURN_OUTCOME_COMPLETED started=1307
+item turn:1 turn final at=9104 text="" #1 TURN_OUTCOME_COMPLETED started=1307 turn=1
 snapshot said "I have updated greeting.txt, replacing the word \"hello\" with \"goodbye\"."
 snapshot IDLE queue=[] working_on=- at=9104 conversation=133c530a-fa15-4e94-9eae-990d725a70d6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9538/1048576 plan=? usage=in:13533/out:229/thought:0/total:27749 cost=?
-turn 1 ended completed at=9104 started=1307 opened_by=[] steers=[] answer=[message:1]
+turn 1 ended completed at=9104 started=1307 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 turn_end 1 last=message:1
 ## 59 recorded 58: provider_exit Some(0)
 item boundary:2 boundary final at=11107 text="" BOUNDARY_KIND_EXITED cause=QUIT

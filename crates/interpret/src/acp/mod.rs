@@ -803,6 +803,12 @@ pub struct State {
     /// The agent's request id behind each open ask, by ask key, for the
     /// answer and for the agent withdrawing it.
     ask_requests: BTreeMap<String, String>,
+    /// The row of each agent message waiting to be given to the agent,
+    /// drawn when its prompt goes: a message the agent takes while idle
+    /// opens the turn it starts, so its row is that turn's first item, and
+    /// one that waits behind a running turn opens the next.
+    #[serde(default, with = "serde_pb::msgs")]
+    messages: Vec<wire::Item>,
     /// What the session offers changed in this step, so the catalogue is
     /// published again.
     #[serde(skip)]
@@ -982,6 +988,7 @@ impl State {
             commands: Vec::new(),
             asks_seen: 0,
             ask_requests: BTreeMap::new(),
+            messages: Vec::new(),
             offers_changed: false,
         }
     }
@@ -1629,11 +1636,12 @@ impl State {
         }
     }
 
-    fn prompt_row(&mut self, emit: &mut Emit, entry: QueuedInput) {
+    fn prompt_row(&mut self, emit: &mut Emit, entry: QueuedInput) -> String {
+        let key = prompt_key(&entry.input_id);
         self.emit_item(
             emit,
             ItemDraft {
-                key: prompt_key(&entry.input_id),
+                key: key.clone(),
                 text: entry.text,
                 attachments: entry.attachments,
                 body: item_body(acp_item::Kind::Prompt(self.shared.prompt(&entry.input_id))),
@@ -1642,12 +1650,14 @@ impl State {
                 ..Default::default()
             },
         );
+        key
     }
 
     // --- prompts and the queue -----------------------------------------------
 
-    /// Sends a prompt. A person's draws its row now, since ACP reflects no
-    /// prompt back; an agent message's row was drawn when it arrived.
+    /// Sends a prompt and draws its row, since ACP reflects no prompt back:
+    /// a person's, or an agent message's held since it arrived. A steer's
+    /// row is drawn once the agent takes it into its turn.
     fn submit(&mut self, emit: &mut Emit, entry: QueuedInput, steer: bool) {
         let message = self.shared.pending_messages().contains(&entry.input_id);
         self.shared.reflect_prompt_id(&entry.input_id);
@@ -1676,32 +1686,65 @@ impl State {
                 attachments: entry.attachments.clone(),
             }
         });
-        if !message && !steer && !self.shared.drawn_early(&entry.input_id) {
-            self.prompt_row(emit, entry);
+        if steer {
+            return;
+        }
+        // The turn the prompt starts has begun: its row is the turn's first
+        // item. A first prompt drawn while the agent started is already in
+        // the chat, ahead of the turn.
+        let key = if message {
+            self.message_row(emit, &entry.input_id)
+        } else if self.shared.drawn_early(&entry.input_id) {
+            None
+        } else {
+            Some(self.prompt_row(emit, entry))
+        };
+        if let Some(key) = key {
+            self.shared.opened_by(&key);
         }
     }
 
-    /// An agent message arrives as a prompt: its row now, then it waits in
-    /// the queue like a person's prompt and is consumed when its prompt is
-    /// answered.
+    /// Draws the row of the agent message `input_id` held for its prompt,
+    /// returning its key; None when none is held.
+    fn message_row(&mut self, emit: &mut Emit, input_id: &[u8]) -> Option<String> {
+        let at = self
+            .messages
+            .iter()
+            .position(|held| held.input_id == input_id)?;
+        let held = self.messages.remove(at);
+        let key = held.key.clone();
+        self.emit_item(
+            emit,
+            ItemDraft {
+                key: held.key,
+                text: held.text,
+                attachments: held.attachments,
+                input_id: held.input_id,
+                body: held.body,
+                complete: true,
+                ..Default::default()
+            },
+        );
+        Some(key)
+    }
+
+    /// An agent message arrives as a prompt: it waits in the queue like a
+    /// person's prompt, its row drawn when it is given to the agent, and is
+    /// consumed when its prompt is answered.
     fn agent_message(&mut self, emit: &mut Emit, envelope: Envelope) {
         let id = envelope.id.clone();
         if self.shared.message_repeated(emit, &id) {
             return;
         }
         self.shared.message_accepted(&id);
-        self.emit_item(
-            emit,
-            ItemDraft {
-                key: agent_message_key(&envelope.id),
-                text: crate::shared::words(&envelope),
-                attachments: crate::shared::attachments(&envelope).to_vec(),
-                input_id: envelope.id.clone(),
-                body: item_body(acp_item::Kind::AgentMessage(agent_message_body(&envelope))),
-                complete: true,
-                ..Default::default()
-            },
-        );
+        self.messages.push(wire::Item {
+            key: agent_message_key(&envelope.id),
+            text: crate::shared::words(&envelope),
+            attachments: crate::shared::attachments(&envelope).to_vec(),
+            input_id: envelope.id.clone(),
+            body: item_body(acp_item::Kind::AgentMessage(agent_message_body(&envelope))),
+            ..Default::default()
+        });
         let prompt = wire::PromptInput {
             text: crate::shared::words(&envelope),
             attachments: crate::shared::attachments(&envelope).to_vec(),
@@ -1993,6 +2036,9 @@ impl State {
                         self.emit_ask_item(emit, &ask, Some(ask_item::outcome(AskOutcome::Replied)))
                     }
                 }
+                // The question is the turn's answer: it ends completed,
+                // however the cancel reads.
+                self.shared.replied_instead(&ask.item_key);
                 self.interrupt(emit);
                 let prompt = wire::PromptInput {
                     text: reply.text,

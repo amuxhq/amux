@@ -66,10 +66,10 @@ append message:1 "11-20T20:16:20+01:00\nelicitation cancel"
 snapshot WORKING queue=[] working_on=- at=5804 conversation=5966bbe7-45c2-48d4-9cf4-0c072dde9a53 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9582/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 43 recorded 42: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=5556 text="Created At: 2026-11-20T20:16:20+01:00\nCompleted At: 2026-11-20T20:16:20+01:00\nelicitation cancel" turn=1
-item turn:1 turn final at=5806 text="" #1 TURN_OUTCOME_COMPLETED started=1082
+item turn:1 turn final at=5806 text="" #1 TURN_OUTCOME_COMPLETED started=1082 turn=1
 snapshot said "Created At: 2026-11-20T20:16:20+01:00"
 snapshot IDLE queue=[] working_on=- at=5806 conversation=5966bbe7-45c2-48d4-9cf4-0c072dde9a53 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9582/1048576 plan=? usage=in:11559/out:97/thought:0/total:19018 cost=?
-turn 1 ended completed at=5806 started=1082 opened_by=[] steers=[] answer=[message:1]
+turn 1 ended completed at=5806 started=1082 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 turn_end 1 last=message:1
 ## 46 recorded 45: provider_exit Some(0)
 item boundary:2 boundary final at=7809 text="" BOUNDARY_KIND_EXITED cause=QUIT

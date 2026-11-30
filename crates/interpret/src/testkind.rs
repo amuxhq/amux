@@ -65,13 +65,6 @@ pub struct State<const FORGET: bool> {
     /// a `housekeeping` fact asked for it.
     #[serde(default)]
     housekeep_after: Option<i64>,
-    /// This agent's id, which each subagent's id is derived from.
-    #[serde(default)]
-    host: Vec<u8>,
-    /// The subagents' parts of the step under way, added to the step it
-    /// returns; always empty between steps.
-    #[serde(skip)]
-    parts: Vec<wire::AgentStep>,
 }
 
 impl<const FORGET: bool> State<FORGET> {
@@ -107,36 +100,6 @@ impl<const FORGET: bool> Checkpoint for State<FORGET> {
         let body = self.body();
         let step = self.shared.resume_step(body);
         (self, step)
-    }
-}
-
-/// A provider subagent's agent id: the same for one provider id under one
-/// host, whenever it is asked for.
-fn subagent_id(host: &[u8], provider_id: &str) -> Vec<u8> {
-    use sha2::Digest as _;
-    let digest = sha2::Sha256::new()
-        .chain_update(host)
-        .chain_update(provider_id.as_bytes())
-        .finalize();
-    digest[..16].to_vec()
-}
-
-/// The step's part for the subagent the provider calls `provider_id`.
-fn part<'a>(
-    parts: &'a mut Vec<wire::AgentStep>,
-    host: &[u8],
-    provider_id: &str,
-) -> &'a mut wire::AgentStep {
-    let agent_id = subagent_id(host, provider_id);
-    match parts.iter().position(|part| part.agent_id == agent_id) {
-        Some(at) => &mut parts[at],
-        None => {
-            parts.push(wire::AgentStep {
-                agent_id,
-                ..wire::AgentStep::default()
-            });
-            parts.last_mut().expect("just pushed")
-        }
     }
 }
 
@@ -179,7 +142,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 shared.item(
                     emit,
                     ItemDraft {
-                        key: id,
+                        key: id.clone(),
                         text: text_of(&value, "text"),
                         input_id,
                         body: body(claude_item::Kind::Prompt(wire::Prompt::default())),
@@ -187,6 +150,11 @@ impl<const FORGET: bool> TestKind<FORGET> {
                         ..Default::default()
                     },
                 );
+                // The prompt's submission began the turn its reflection
+                // opens.
+                if shared.turn().is_some_and(|turn| turn.opened_by.is_empty()) {
+                    shared.opened_by(&id);
+                }
             }
             "text" => {
                 let delta = text_of(&value, "delta");
@@ -320,59 +288,59 @@ impl<const FORGET: bool> TestKind<FORGET> {
             "housekeeping" => state.housekeep_after = value.get("after").and_then(Value::as_i64),
             "housekept" => shared.housekeeping_ended(),
             "subagent_start" => {
-                let start = wire::NativeStart {
-                    provider_child_id: text_of(&value, "agent"),
-                    call_agent_id: state.host.clone(),
-                    call_key: text_of(&value, "call"),
-                    title: text_of(&value, "title"),
-                };
-                let provider_id = start.provider_child_id.clone();
-                part(&mut state.parts, &state.host, &provider_id).start = Some(start);
+                let call_agent_id = shared.agent_id().to_vec();
+                shared
+                    .subagent(emit, &text_of(&value, "agent"))
+                    .start(NativeStart {
+                        call_agent_id,
+                        call_key: text_of(&value, "call"),
+                        title: text_of(&value, "title"),
+                        ..Default::default()
+                    });
             }
             "subagent_text" => {
-                let at_ms = shared.now_ms();
-                let part = part(&mut state.parts, &state.host, &text_of(&value, "agent"));
-                part.items.push(wire::Item {
-                    key: id,
+                let mut sub = shared.subagent(emit, &text_of(&value, "agent"));
+                sub.item(ItemDraft {
+                    key: id.clone(),
                     text: text_of(&value, "text"),
-                    kind: Self::KIND as i32,
                     body: body(claude_item::Kind::Message(wire::Text { complete: true })),
-                    at_ms,
-                    ..wire::Item::default()
+                    complete: true,
+                    ..Default::default()
                 });
+                sub.note_message(&id);
             }
             "subagent_end" => {
                 let cause = match value.get("cause").and_then(Value::as_str) {
                     Some("stopped") => wire::ExitCause::Stopped,
                     _ => wire::ExitCause::Finished,
                 };
-                part(&mut state.parts, &state.host, &text_of(&value, "agent")).end =
-                    Some(wire::IncarnationEnd {
+                shared
+                    .subagent(emit, &text_of(&value, "agent"))
+                    .end(wire::IncarnationEnd {
                         cause: cause as i32,
                         detail: None,
                     });
             }
             "turn_end" => {
                 // Only a stop interrupts this kind's turns, so an
-                // interrupted turn reads as stopped, as the step's TurnEnd
-                // records it.
-                let interrupted = std::mem::take(&mut state.interrupted);
-                let (ended, outcome) = if interrupted {
-                    (TurnOutcome::Interrupted, TurnOutcome::Stopped)
+                // interrupted turn's record reads stopped.
+                let outcome = if std::mem::take(&mut state.interrupted) {
+                    TurnOutcome::Interrupted
                 } else {
-                    (TurnOutcome::Completed, TurnOutcome::Completed)
+                    TurnOutcome::Completed
                 };
-                if let Some(turn) = shared.turn_ended(emit, ended, None) {
+                if let Some(turn) = shared.turn_ended(emit, outcome, None) {
                     shared.item(
                         emit,
                         ItemDraft {
                             key: format!("turn:{}", turn.id),
                             body: body(claude_item::Kind::Turn(TurnItem {
                                 turn_id: turn.id,
-                                outcome: outcome as i32,
+                                outcome: turn.outcome,
                                 started_at_ms: turn.started_at_ms,
                             })),
                             complete: true,
+                            turn: Some(turn.id),
                             ..Default::default()
                         },
                     );
@@ -453,6 +421,9 @@ impl<const FORGET: bool> TestKind<FORGET> {
             return;
         }
         shared.message_accepted(&envelope.id);
+        // Taken idle, the message opens the turn it begins; taken while a
+        // turn runs, it joins that turn.
+        let opens = !shared.is_busy();
         shared.message_handed();
         emit.effect(Effect::Inject {
             id: envelope.id.clone(),
@@ -473,6 +444,12 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 ..Default::default()
             },
         );
+        let key = agent_message_key(&envelope.id);
+        if opens {
+            shared.opened_by(&key);
+        } else {
+            shared.steered(&key);
+        }
         shared.accept(emit, &envelope.id, true);
     }
 
@@ -599,8 +576,6 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
             jobs: BTreeSet::new(),
             wake: None,
             housekeep_after: None,
-            host: spec.agent_id.clone(),
-            parts: Vec::new(),
         };
         let step = state.shared.initial_step(Self::unknown_snapshot());
         (state, step)
@@ -609,7 +584,6 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
     fn reincarnate(mut state: Self::State, spec: &AgentSpec) -> (Self::State, Step) {
         state.shared.reincarnate(spec);
         state.jobs.clear();
-        state.host = spec.agent_id.clone();
         state.resume()
     }
 
@@ -679,9 +653,7 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
         state.report();
         let body = state.body();
         let notice = state.shared.notice(crate::notice::claude_ask);
-        let mut stepped = state.shared.finish(emit, body, notice);
-        stepped.step.agents.append(&mut state.parts);
-        stepped
+        state.shared.finish(emit, body, notice)
     }
 
     fn pending_messages(state: &Self::State) -> Vec<Vec<u8>> {
@@ -833,6 +805,38 @@ mod tests {
     #[test]
     fn subagents_write_their_parts_into_the_hosts_steps() {
         run("subagents");
+    }
+
+    /// A provider subagent said whole, as the models' Agent call says one,
+    /// runs as one turn of its own, its words that turn's answer.
+    #[test]
+    fn a_subagent_said_whole_runs_one_turn_of_its_own() {
+        let fact = |json: serde_json::Value| {
+            Event::Fact(Fact {
+                channel: Channel::Stream,
+                payload: json.to_string().into_bytes(),
+            })
+        };
+        let (mut state, _) = TestKind::<false>::initial(&AgentSpec {
+            agent_id: vec![1; 16],
+            ..Default::default()
+        });
+        let mut parts = Vec::new();
+        for said in [
+            serde_json::json!({"type": "subagent_start", "agent": "a", "call": "call"}),
+            serde_json::json!({"type": "subagent_text", "agent": "a", "id": "said", "text": "found it"}),
+            serde_json::json!({"type": "subagent_end", "agent": "a"}),
+        ] {
+            let stepped = TestKind::step(&mut state, fact(said));
+            assert_eq!(stepped.broken, None);
+            parts.extend(stepped.step.agents);
+        }
+        let turns: Vec<_> = parts.iter().flat_map(|part| part.turns.clone()).collect();
+        assert_eq!(turns.len(), 2, "opened, then ended: {turns:?}");
+        assert_eq!(turns[1].outcome, TurnOutcome::Completed as i32);
+        assert_eq!(turns[1].answer, ["said"]);
+        let said = parts.iter().flat_map(|part| &part.items).next().unwrap();
+        assert_eq!(said.turn, 1);
     }
 
     #[test]

@@ -42,9 +42,9 @@ append thought:1 "500-word story about a lighthouse"
 snapshot WORKING queue=[] working_on=- at=2627 conversation=ses_e059de0ebffejHqMn8Dm4S8VzA model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=0/200000 plan=? usage=in:?/out:?/thought:?/total:? cost=0USD
 ## 19 recorded 18: fact Rpc "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item thought:1 thought final at=2608 text="The user asks for a 500-word story about a lighthouse" turn=1
-item turn:1 turn final at=2627 text="" #1 TURN_OUTCOME_INTERRUPTED started=1070
+item turn:1 turn final at=2627 text="" #1 TURN_OUTCOME_INTERRUPTED started=1070 turn=1
 snapshot IDLE queue=[] working_on=- at=2627 conversation=ses_e059de0ebffejHqMn8Dm4S8VzA model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=0/200000 plan=? usage=in:0/out:0/thought:?/total:0 cost=0USD
-turn 1 ended interrupted at=2627 started=1070 opened_by=[] steers=[] answer=[]
+turn 1 ended interrupted at=2627 started=1070 opened_by=[prompt:70312d32] steers=[] answer=[]
 turn_end 1 last=-
 ## 21 recorded 20: input p1-4
 effect reply p1-4 accepted
@@ -131,10 +131,10 @@ item message:3 message open at=6252 text="after" turn=2
 snapshot WORKING queue=[] working_on=- at=6290 conversation=ses_e059de0ebffejHqMn8Dm4S8VzA model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12914/200000 plan=? usage=in:0/out:0/thought:?/total:0 cost=0USD
 ## 89 recorded 88: fact Rpc "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item message:3 message final at=6252 text="after" turn=2
-item turn:2 turn final at=6290 text="" #2 TURN_OUTCOME_COMPLETED started=4630
+item turn:2 turn final at=6290 text="" #2 TURN_OUTCOME_COMPLETED started=4630 turn=2
 snapshot said "after"
 snapshot IDLE queue=[] working_on=- at=6290 conversation=ses_e059de0ebffejHqMn8Dm4S8VzA model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12914/200000 plan=? usage=in:12914/out:3/thought:138/total:13055 cost=0USD
-turn 2 ended completed at=6290 started=4630 opened_by=[] steers=[] answer=[message:3]
+turn 2 ended completed at=6290 started=4630 opened_by=[prompt:70312d34] steers=[] answer=[message:3]
 turn_end 2 last=message:3
 ## 92 recorded 91: provider_exit Some(0)
 item boundary:2 boundary final at=8295 text="" BOUNDARY_KIND_EXITED cause=QUIT

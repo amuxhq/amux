@@ -37,9 +37,9 @@ item t2 tool final at=600000 text="" Write TOOL_STATE_SUCCEEDED turn=1
 snapshot WORKING queue=[p2] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 14 fact {"channel":"stream","json":{"type":"turn_end"}}
 effect write "{\"text\":\"while asked\",\"type\":\"user\"}"
-item turn:1 turn final at=600000 text="" #1 started=1000
+item turn:1 turn final at=600000 text="" #1 started=1000 turn=1
 snapshot WORKING queue=[] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[]
-turn 1 ended completed at=600000 started=1000 opened_by=[] steers=[] answer=[]
+turn 1 ended completed at=600000 started=1000 opened_by=[u1] steers=[] answer=[]
 turn 2 open at=600000
 turn_end 1 last=-
 ## 15 fact {"channel":"stream","json":{"id":"u2","text":"while asked","type":"user"}}
@@ -51,7 +51,7 @@ snapshot NEEDS_YOU queue=[] working_on=- at=600000 conversation=? model_name=? s
 notice ask a3 use "" "Bash" why="" more=0
 ## 18 provider_exit {"code":1}
 snapshot STARTING queue=[] working_on=- at=600000 conversation=? model_name=? sign_in=? background=[] asks=[]
-turn 2 ended exited at=600000 started=600000 opened_by=[] steers=[] answer=[] detail="the provider exited: exit code 1"
+turn 2 ended exited at=600000 started=600000 opened_by=[u2] steers=[] answer=[] detail="the provider exited: exit code 1"
 incarnation_end PROVIDER_EXITED "exit code 1"
 ## 19 input {"answer":{"answer":{"allow":{}},"ask":"a3"},"id":"ans3"}
 effect reply ans3 rejected:CLOSED_ASK

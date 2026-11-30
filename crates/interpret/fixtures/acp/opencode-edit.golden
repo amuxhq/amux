@@ -49,10 +49,10 @@ item message:1 message open at=6171 text="Done." turn=1
 snapshot WORKING queue=[] working_on=- at=6182 conversation=ses_e059e5c05ffe0k16yxztRdzsmX model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13224/200000 plan=? usage=in:?/out:?/thought:?/total:? cost=0USD
 ## 30 recorded 29: fact Rpc "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item message:1 message final at=6171 text="Done." turn=1
-item turn:1 turn final at=6185 text="" #1 TURN_OUTCOME_COMPLETED started=1064
+item turn:1 turn final at=6185 text="" #1 TURN_OUTCOME_COMPLETED started=1064 turn=1
 snapshot said "Done."
 snapshot IDLE queue=[] working_on=- at=6185 conversation=ses_e059e5c05ffe0k16yxztRdzsmX model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13224/200000 plan=? usage=in:168/out:4/thought:?/total:13228 cost=0USD
-turn 1 ended completed at=6185 started=1064 opened_by=[] steers=[] answer=[message:1]
+turn 1 ended completed at=6185 started=1064 opened_by=[prompt:70312d32] steers=[] answer=[message:1]
 turn_end 1 last=message:1
 ## 33 recorded 32: provider_exit Some(0)
 item boundary:2 boundary final at=8198 text="" BOUNDARY_KIND_EXITED cause=QUIT

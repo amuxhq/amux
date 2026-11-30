@@ -86,9 +86,9 @@ snapshot WORKING queue=[] working_on=- at=5666 conversation=ses_e0597a75cffe3aOX
 ## 57 recorded 56: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=5744 conversation=ses_e0597a75cffe3aOXl0XvxpGSY4 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12946/200000 plan=? usage=in:?/out:?/thought:?/total:? cost=0USD
 ## 58 recorded 57: fact Rpc "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
-item turn:1 turn final at=5744 text="" #1 TURN_OUTCOME_COMPLETED started=2766
+item turn:1 turn final at=5744 text="" #1 TURN_OUTCOME_COMPLETED started=2766 turn=1
 snapshot IDLE queue=[] working_on=- at=5744 conversation=ses_e0597a75cffe3aOXl0XvxpGSY4 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12946/200000 plan=? usage=in:11154/out:50/thought:55/total:13051 cost=0USD
-turn 1 ended completed at=5744 started=2766 opened_by=[] steers=[] answer=[]
+turn 1 ended completed at=5744 started=2766 opened_by=[prompt:70312d32] steers=[] answer=[]
 turn_end 1 last=-
 ## 61 recorded 60: provider_exit Some(0)
 item boundary:2 boundary final at=7796 text="" BOUNDARY_KIND_EXITED cause=QUIT

@@ -53,9 +53,9 @@ effect reply p1-4 accepted
 item tool:call_11170335854778236926 tool final at=3221 text="" EXECUTE DENIED "./amux-make-file.sh amux-shell-denied.txt" decision=DENIED input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-denied.txt\",\"WaitMsBeforeAsync\":5…" turn=1
 snapshot WORKING queue=[] working_on=- at=3222 conversation=35ec8ec3-90eb-418a-9ff6-3fef6a716abe model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9038/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 36 recorded 35: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
-item turn:1 turn final at=3224 text="" #1 TURN_OUTCOME_COMPLETED started=1118
+item turn:1 turn final at=3224 text="" #1 TURN_OUTCOME_COMPLETED started=1118 turn=1
 snapshot IDLE queue=[] working_on=- at=3224 conversation=35ec8ec3-90eb-418a-9ff6-3fef6a716abe model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9038/1048576 plan=? usage=in:8983/out:55/thought:0/total:9038 cost=?
-turn 1 ended completed at=3224 started=1118 opened_by=[] steers=[] answer=[]
+turn 1 ended completed at=3224 started=1118 opened_by=[prompt:70312d33] steers=[] answer=[]
 turn_end 1 last=-
 ## 39 recorded 38: provider_exit Some(0)
 item boundary:2 boundary final at=5236 text="" BOUNDARY_KIND_EXITED cause=QUIT

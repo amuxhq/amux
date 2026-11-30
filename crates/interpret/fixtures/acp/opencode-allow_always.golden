@@ -143,10 +143,10 @@ item message:3 message open at=9322 text="done" turn=1
 snapshot WORKING queue=[] working_on=- at=9326 conversation=ses_e05978b1cffefWPIhKFo1pmg03 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13441/200000 plan=? usage=in:?/out:?/thought:?/total:? cost=0USD
 ## 110 recorded 109: fact Rpc "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item message:3 message final at=9322 text="done" turn=1
-item turn:1 turn final at=9327 text="" #1 TURN_OUTCOME_COMPLETED started=2127
+item turn:1 turn final at=9327 text="" #1 TURN_OUTCOME_COMPLETED started=2127 turn=1
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=9327 conversation=ses_e05978b1cffefWPIhKFo1pmg03 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13441/200000 plan=? usage=in:129/out:3/thought:?/total:13444 cost=0USD
-turn 1 ended completed at=9327 started=2127 opened_by=[] steers=[] answer=[message:3]
+turn 1 ended completed at=9327 started=2127 opened_by=[prompt:70312d32] steers=[] answer=[message:3]
 turn_end 1 last=message:3
 ## 111 recorded 110: input p1-5
 effect reply p1-5 accepted
@@ -181,9 +181,9 @@ item message:5 message open at=12468 text="done" turn=2
 snapshot WORKING queue=[] working_on=- at=12503 conversation=ses_e05978b1cffefWPIhKFo1pmg03 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13569/200000 plan=? usage=in:129/out:3/thought:?/total:13444 cost=0USD
 ## 135 recorded 134: fact Rpc "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item message:5 message final at=12468 text="done" turn=2
-item turn:2 turn final at=12504 text="" #2 TURN_OUTCOME_COMPLETED started=9327
+item turn:2 turn final at=12504 text="" #2 TURN_OUTCOME_COMPLETED started=9327 turn=2
 snapshot IDLE queue=[] working_on=- at=12504 conversation=ses_e05978b1cffefWPIhKFo1pmg03 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13569/200000 plan=? usage=in:129/out:3/thought:?/total:13572 cost=0USD
-turn 2 ended completed at=12504 started=9327 opened_by=[] steers=[] answer=[message:5]
+turn 2 ended completed at=12504 started=9327 opened_by=[prompt:70312d35] steers=[] answer=[message:5]
 turn_end 2 last=message:5
 ## 138 recorded 137: provider_exit Some(0)
 item boundary:2 boundary final at=14510 text="" BOUNDARY_KIND_EXITED cause=QUIT

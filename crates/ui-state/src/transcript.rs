@@ -68,6 +68,12 @@ pub struct Transcript {
     /// print alike: the client model tells states apart by their print.
     by_key: BTreeMap<Key, u64>,
     by_input: BTreeMap<Vec<u8>, Key>,
+    /// Revisions of the running turn's earlier work that arrived while the
+    /// window lacked that work, by order, the newest of each: a read of the
+    /// work may have been answered before one arrived and carry an older
+    /// revision, so the read merges these. Never drawn: the gap holds only
+    /// the turn's steers.
+    gap_revisions: BTreeMap<u64, Item>,
     exhausted: bool,
     runs: RunIndex,
     revision: Revision,
@@ -221,6 +227,7 @@ impl Transcript {
             placed: BTreeMap::new(),
             by_key: BTreeMap::new(),
             by_input: BTreeMap::new(),
+            gap_revisions: BTreeMap::new(),
             exhausted: false,
             runs: RunIndex::default(),
             revision: Revision::next(),
@@ -241,10 +248,15 @@ impl Transcript {
         kind: Kind,
         items: Vec<Item>,
         turns: Vec<HeldTurn>,
+        gap_revisions: Vec<Item>,
         exhausted: bool,
     ) -> Transcript {
         let mut transcript = Transcript::new(kind);
         transcript.exhausted = exhausted;
+        transcript.gap_revisions = gap_revisions
+            .into_iter()
+            .map(|item| (item.order, item))
+            .collect();
         for turn in turns {
             if turn.finished()
                 && let Some(span) = turn.span()
@@ -273,6 +285,12 @@ impl Transcript {
     /// Whether the oldest row held is known to be the agent's first.
     pub(crate) fn exhausted(&self) -> bool {
         self.exhausted
+    }
+
+    /// The revisions of earlier work kept for a read of it to merge, oldest
+    /// first.
+    pub(crate) fn gap_revisions(&self) -> impl Iterator<Item = &Item> {
+        self.gap_revisions.values()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -574,7 +592,15 @@ impl Transcript {
                 if self.in_running_gap(&item) {
                     // A revision of earlier work the window lacks (a step
                     // that began before the tail and ends now): it comes
-                    // with the rest when the reader asks for that work.
+                    // with the rest when the reader asks for that work,
+                    // and is kept for that read to merge, which may have
+                    // been answered before it.
+                    match self.gap_revisions.get(&order) {
+                        Some(kept) if kept.key == item.key && kept.revision >= item.revision => {}
+                        _ => {
+                            self.gap_revisions.insert(order, item);
+                        }
+                    }
                     return;
                 }
                 self.insert(item, changed);
@@ -672,6 +698,10 @@ impl Transcript {
             kept,
         };
         let finished = turn.finished();
+        if finished {
+            // A finished turn's work is read whole from its owner.
+            self.gap_revisions.retain(|_, item| item.turn != id);
+        }
         match turn.span() {
             // A finished turn with no items has no place in the outline.
             None if finished => {
@@ -720,6 +750,7 @@ impl Transcript {
         if let Some(turn) = self.turns.get_mut(&id) {
             turn.kept = false;
         }
+        self.gap_revisions.retain(|_, item| item.turn != id);
         self.let_go(work, changed);
         changed.turn(id);
     }
@@ -758,9 +789,17 @@ impl Transcript {
             self.revision = Revision::next();
             turn.kept = true;
         }
-        for item in items {
+        for mut item in items {
             if !span.contains(&item.order) {
                 continue;
+            }
+            // What arrived live for this work while the read was on its
+            // way, when it is newer than what the read brought.
+            if let Some(kept) = self.gap_revisions.remove(&item.order)
+                && kept.key == item.key
+                && kept.revision > item.revision
+            {
+                item = kept;
             }
             match self.by_key.get(&item.key) {
                 Some(&held_order) => {

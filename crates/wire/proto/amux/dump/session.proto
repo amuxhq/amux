@@ -63,6 +63,9 @@ message ClientTranscript {
   // The turn records the window holds: the running turn's, and each
   // finished turn's whose place is in the window.
   repeated ClientTurn turns = 3;
+  // Revisions of the running turn's earlier work that arrived while the
+  // window lacked that work, kept for a read of it to merge.
+  repeated amux.v1.Item gap_revisions = 4;
 }
 
 message ClientTurn {

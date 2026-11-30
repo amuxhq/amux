@@ -435,6 +435,49 @@ fn a_revision_of_earlier_work_the_window_lacks_stays_out_of_the_gap() {
     }
 }
 
+/// The reader asks for the running turn's earlier work, and before the read
+/// comes back the command in that work ends: the read was answered before
+/// the end and carries the command running. The end, kept apart while the
+/// work was not held, is what the read lands as.
+#[test]
+fn a_revision_of_earlier_work_during_its_read_is_what_the_read_lands() {
+    for kind in KINDS {
+        let mut state = opened(kind, CAP);
+        apply_block(&mut state, Msg::Connection(Connection::Reconnecting));
+        let mut record = Record::open(3, 100, 9_000);
+        record.orders = Some((9, 63));
+        record.opened_by = vec!["k9"];
+        apply_block(
+            &mut state,
+            ev_turn(
+                &record,
+                vec![of_turn(prompt(kind, 9, 6, "third", b"p3"), 3)],
+            ),
+        );
+        for order in 40..64 {
+            apply_block(
+                &mut state,
+                ev_item(of_turn(text(kind, order, 200 + order, "newer"), 3)),
+            );
+        }
+        apply_block(&mut state, caught_up(300));
+        assert_eq!(state.transcript().running_gap(), Some(10..=39));
+
+        // The read is on its way; the command's end arrives first.
+        let finished = of_turn(command(kind, 10, 400, ToolState::Succeeded), 3);
+        apply_block(&mut state, ev_item(finished.clone()));
+        assert!(state.transcript().get("k10").is_none(), "held apart");
+        assert_eq!(state.transcript().running_gap(), Some(10..=39));
+
+        let mut read = vec![of_turn(command(kind, 10, 7, ToolState::Running), 3)];
+        read.extend((11..40).map(|order| of_turn(text(kind, order, 10 + order, "more"), 3)));
+        apply_turn_items(&mut state, 3, read, false);
+        assert_eq!(state.transcript().running_gap(), None);
+        assert_eq!(state.transcript().get("k10").unwrap().item, finished);
+        assert_eq!(state.transcript().check(), Ok(()));
+    }
+}
+
 /// A turn that ended while the stream was down, re-tailed while the reader
 /// is in history inside its work: the work stays as they see it, the turn
 /// still drawn running, until they return to the newest row, which reloads

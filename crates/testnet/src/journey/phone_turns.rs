@@ -177,7 +177,10 @@ pub(crate) fn fold_turns(journey: &mut AndroidJourney) -> Proved {
     // command, no output.
     scroll_to(journey, &line(2))?;
     journey.tap(&line(2))?;
-    journey.wait(|drawn| labelled(drawn, "Ran 3 commands"), "the checks turn opened")?;
+    journey.wait(
+        |drawn| labelled(drawn, "Ran 3 commands"),
+        "the checks turn opened",
+    )?;
     journey.tap("chat.row.run")?;
     let opened = journey.wait(
         |drawn| {

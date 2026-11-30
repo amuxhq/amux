@@ -115,6 +115,7 @@ object ChatRowTags {
     const val COMMAND_OUTPUT_TRIMMED: String = "chat.row.command.trimmed"
     const val COMMAND_EARLIER_LINES: String = "chat.row.command.earlier"
     const val TURN_LINE: String = "chat.row.turn-line"
+    const val EARLIER_WORK: String = "chat.row.earlier-work"
     const val TURN_NOTE: String = "chat.row.turn-detail"
     const val COMPACTION: String = "chat.row.compaction"
     const val BOUNDARY: String = "chat.row.boundary"
@@ -608,6 +609,9 @@ private fun ChatRowKindView(
         }
         is RowKind.TurnLine -> {
             TurnLineView(line = kind.value, host = host, onToggle = { callbacks.onToggleTurn(kind.value.turn) })
+        }
+        is RowKind.EarlierWork -> {
+            EarlierWorkView(row = kind, host = host, onToggle = { callbacks.onToggleTurn(kind.turn) })
         }
         is RowKind.Compaction -> {
             FeedRuleRow(

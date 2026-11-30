@@ -445,10 +445,20 @@ object ChatWords {
      * (`"Loading…"`), when [host], which holds it, can’t be reached, or when
      * it could not be read for another reason; null otherwise.
      */
-    fun turnLineState(line: TurnLine, host: String): String? = when {
-        line.unreachable -> "Can’t reach $host"
-        line.failed -> "Couldn’t load this turn"
-        line.loading -> "Loading…"
+    fun turnLineState(line: TurnLine, host: String): String? =
+        readState(line.unreachable, line.failed, line.loading, host)
+
+    /** The running turn's work older than what a chat opened on it holds. */
+    const val EARLIER_WORK: String = "Earlier work"
+
+    /** What the earlier-work row says beside its words, as a turn's line does. */
+    fun earlierWorkState(row: RowKind.EarlierWork, host: String): String? =
+        readState(row.unreachable, row.failed, row.loading, host)
+
+    private fun readState(unreachable: Boolean, failed: Boolean, loading: Boolean, host: String): String? = when {
+        unreachable -> "Can’t reach $host"
+        failed -> "Couldn’t load this turn"
+        loading -> "Loading…"
         else -> null
     }
 

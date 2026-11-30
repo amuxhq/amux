@@ -1,0 +1,7 @@
+== feed, folded
+     2 u1 Prompt { text: [Text("test it")], steered: false }
+     2 turn-line:1 ── Ended after 0ms › [stopped]
+== feed, every turn open
+     2 u1 Prompt { text: [Text("test it")], steered: false }
+     2 turn-line:1 ── Ended after 0ms ⌄ [stopped]
+     3 boundary:2 Boundary { kind: DaemonLost, cause: "" }

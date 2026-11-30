@@ -1,0 +1,9 @@
+== feed, folded
+     2 a7f6352f-3a41-458c-9b7a-1fd1635940f9 Prompt { text: [Text("Use the Bash tool to run exactly: printf allow-scoped > allow-scoped.txt; printf allow-scoped. Then stop.")], steered: false }
+     2 turn-line:1 ── Worked for 2s ›
+     4 stream:3a6167af-f097-4826-9274-ae764043216e Prose { text: [Text("I ran the command. It wrote `allow-scoped` to `allow-scoped.txt` in the working directory and printed `allow-scoped.` to stdout. I didn't run anything else.")], streaming: false, working_note: false }
+== feed, every turn open
+     2 a7f6352f-3a41-458c-9b7a-1fd1635940f9 Prompt { text: [Text("Use the Bash tool to run exactly: printf allow-scoped > allow-scoped.txt; printf allow-scoped. Then stop.")], steered: false }
+     2 turn-line:1 ── Worked for 2s ⌄
+     3 toolu_01L1XAt2Wm51YFSRWJdSQzVJ Command { command: "printf allow-scoped > allow-scoped.txt; printf allow-scoped.", description: "Write allow-scoped.txt and print allow-scoped.", state: Succeeded, exit_code: None, output_head: ["allow-scoped."], more_lines: 0, output_trimmed: false, output_tail: ["allow-scoped."], output_lines: 1, duration_ms: Some(346) } run[toolu_01L1XAt2Wm51YFSRWJdSQzVJ..too…
+     4 stream:3a6167af-f097-4826-9274-ae764043216e Prose { text: [Text("I ran the command. It wrote `allow-scoped` to `allow-scoped.txt` in the working directory and printed `allow-scoped.` to stdout. I didn't run anything else.")], streaming: false, working_note: false }

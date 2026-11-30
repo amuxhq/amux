@@ -53,11 +53,22 @@ message ClientSession {
   bool arrivals_moved_on = 20;
   uint64 arrivals_changes = 21;
   bool reload_owed = 22;
+  // Turn records held above the window while the reader is in history.
+  repeated amux.v1.TurnEntry arrival_turns = 23;
 }
 
 message ClientTranscript {
   repeated amux.v1.Item items = 1;
   bool exhausted = 2;
+  // The turn records the window holds: the running turn's, and each
+  // finished turn's whose place is in the window.
+  repeated ClientTurn turns = 3;
+}
+
+message ClientTurn {
+  amux.v1.Turn record = 1;
+  // Its work could not be read: the agent's owner was out of reach.
+  bool unreachable = 2;
 }
 
 message ClientCatalogue {
@@ -144,7 +155,33 @@ message ClientSessionMsg {
     ClientReloading reloading = 11;
     uint64 window = 12;
     ClientCatalogue catalogue = 13;
+    ClientEntries entries = 14;
+    ClientTurnItems turn_items = 15;
+    ClientTurnUnreachable turn_unreachable = 16;
+    // The reader closed the turn with this id.
+    uint64 turn_closed = 17;
   }
+}
+
+// An older page of the chat's outline, newest first.
+message ClientEntries {
+  repeated amux.v1.Entry entries = 1;
+  bool exhausted = 2;
+  uint64 epoch = 3;
+}
+
+// A page of one finished turn's items, oldest first.
+message ClientTurnItems {
+  uint64 turn = 1;
+  repeated amux.v1.Item items = 2;
+  bool done = 3;
+  uint64 epoch = 4;
+}
+
+// The turn's work could not be read: its owner was out of reach.
+message ClientTurnUnreachable {
+  uint64 turn = 1;
+  uint64 epoch = 2;
 }
 
 message ClientPage {

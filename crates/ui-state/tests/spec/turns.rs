@@ -1,0 +1,368 @@
+//! The outline: finished turns held by their record and what they draw,
+//! the running turn's items as entries of their own, a turn's work read
+//! when the reader opens it, and the window counted and trimmed in entries.
+
+use ui_state::{ActivityKind, Entry, Msg, SessionState, Work};
+use wire::{Kind, Phase, ToolState, TurnOutcome};
+
+use crate::spec::harness::*;
+
+/// The outline's entries, each as its turn's id or its item's key.
+fn outline(state: &SessionState) -> Vec<String> {
+    state
+        .transcript()
+        .entries()
+        .map(|entry| match entry {
+            Entry::Item(held) => held.item.key.clone(),
+            Entry::Turn(turn) => format!("turn {}", turn.id()),
+        })
+        .collect()
+}
+
+fn held_keys(state: &SessionState) -> Vec<String> {
+    state.transcript().keys().cloned().collect()
+}
+
+/// Two finished turns (orders 1–4 and 5–8), then a running third whose
+/// prompt and a running command are held: an outline opening's tail.
+fn opened(kind: Kind, cap: usize) -> SessionState {
+    let mut state = SessionState::new(agent(kind), cap);
+    apply_block(
+        &mut state,
+        ev_snapshot(snapshot(kind, 1, Phase::Working, &[], &[])),
+    );
+    apply_block(
+        &mut state,
+        ev_turn(
+            &Record::done(1, 2, (1, 4), "k1", "k3"),
+            vec![
+                of_turn(prompt(kind, 1, 1, "first", b"p1"), 1),
+                of_turn(text(kind, 3, 1, "first answer"), 1),
+            ],
+        ),
+    );
+    apply_block(
+        &mut state,
+        ev_turn(
+            &Record::done(2, 4, (5, 8), "k5", "k7"),
+            vec![
+                of_turn(prompt(kind, 5, 3, "second", b"p2"), 2),
+                of_turn(text(kind, 7, 3, "second answer"), 2),
+            ],
+        ),
+    );
+    apply_block(&mut state, ev_turn(&Record::open(3, 5, 9_000), vec![]));
+    apply_block(
+        &mut state,
+        ev_item(of_turn(prompt(kind, 9, 6, "third", b"p3"), 3)),
+    );
+    apply_block(
+        &mut state,
+        ev_item(of_turn(command(kind, 10, 7, ToolState::Running), 3)),
+    );
+    apply_block(&mut state, caught_up(7));
+    state
+}
+
+#[test]
+fn an_outline_opening_holds_folded_turns_and_the_running_turns_items() {
+    for kind in KINDS {
+        let state = opened(kind, CAP);
+        let transcript = state.transcript();
+        assert_eq!(outline(&state), ["turn 1", "turn 2", "k9", "k10"]);
+        assert_eq!(held_keys(&state), ["k1", "k3", "k5", "k7", "k9", "k10"]);
+        assert_eq!(transcript.entries_len(), 4);
+        assert_eq!(
+            (transcript.oldest_held(), transcript.head()),
+            (Some(1), Some(10))
+        );
+        assert!(!transcript.has_older(), "the outline reaches order one");
+        // A folded turn holds what it draws, read from its top through its
+        // opener.
+        assert_eq!(transcript.work(1), Some(Work::Folded { through: 1 }));
+        assert_eq!(transcript.work(2), Some(Work::Folded { through: 5 }));
+        assert_eq!(
+            transcript.work(3),
+            None,
+            "the running turn has no work to fold"
+        );
+        assert_eq!(transcript.running_turn().map(|turn| turn.id()), Some(3));
+        assert_eq!(transcript.finished_at(6).map(|turn| turn.id()), Some(2));
+        assert_eq!(transcript.finished_at(9).map(|turn| turn.id()), None);
+        assert!(transcript.turn_ended(3), "an item of a finished turn");
+        assert!(!transcript.turn_ended(10), "a step of the running turn");
+    }
+}
+
+#[test]
+fn a_turn_end_folds_the_running_turn() {
+    for kind in KINDS {
+        let mut state = opened(kind, CAP);
+        apply_block(
+            &mut state,
+            ev_item(of_turn(command(kind, 10, 8, ToolState::Succeeded), 3)),
+        );
+        apply_block(
+            &mut state,
+            ev_item(of_turn(text(kind, 11, 9, "third answer"), 3)),
+        );
+        apply_block(&mut state, ev_item(of_turn(turn(kind, 12, 10), 3)));
+        let mut end = Record::done(3, 11, (9, 12), "k9", "k11");
+        end.started = 9_000;
+        let outcome = apply_block(
+            &mut state,
+            ev_turn(
+                &end,
+                vec![
+                    of_turn(prompt(kind, 9, 6, "third", b"p3"), 3),
+                    of_turn(text(kind, 11, 9, "third answer"), 3),
+                ],
+            ),
+        );
+        assert_eq!(outline(&state), ["turn 1", "turn 2", "turn 3"]);
+        assert_eq!(outcome.turns, [3]);
+        // Every row of the turn may read differently now that it ended.
+        assert_eq!(outcome.changed, ["k9", "k10", "k11", "k12"]);
+        assert_eq!(state.transcript().work(3), Some(Work::Whole));
+        assert!(state.transcript().running_turn().is_none());
+        assert!(state.transcript().turn_ended(10));
+
+        // The record again, as a catch-up resends it, changes nothing.
+        let again = apply_block(&mut state, ev_turn(&end, vec![]));
+        assert!(
+            again.changed.is_empty() && again.turns.is_empty(),
+            "{again:?}"
+        );
+    }
+}
+
+#[test]
+fn opening_a_turn_fills_it_page_by_page() {
+    for kind in KINDS {
+        let mut state = opened(kind, CAP);
+        let outcome = apply_turn_items(
+            &mut state,
+            1,
+            vec![
+                of_turn(prompt(kind, 1, 1, "first", b"p1"), 1),
+                of_turn(read(kind, 2, 1), 1),
+            ],
+            false,
+        );
+        assert_eq!(outcome.changed, ["k2"]);
+        assert_eq!(outcome.turns, [1]);
+        assert_eq!(
+            state.transcript().work(1),
+            Some(Work::Folded { through: 3 })
+        );
+        apply_turn_items(
+            &mut state,
+            1,
+            vec![
+                of_turn(text(kind, 3, 1, "first answer"), 1),
+                of_turn(turn(kind, 4, 1), 1),
+                // Nothing outside the turn's orders lands from its page.
+                of_turn(text(kind, 5, 9, "not this turn's"), 2),
+            ],
+            true,
+        );
+        assert_eq!(state.transcript().work(1), Some(Work::Whole));
+        assert_eq!(state.transcript().get("k5").unwrap().item.text, "second");
+        assert_eq!(outline(&state), ["turn 1", "turn 2", "k9", "k10"]);
+
+        // With the owner out of reach a turn reads unreachable until the
+        // reader closes it, and a page for a turn not held is dropped.
+        let epoch = state.epoch();
+        let outcome = apply_block(&mut state, Msg::TurnUnreachable { turn: 2, epoch });
+        assert_eq!(outcome.turns, [2]);
+        assert!(state.transcript().turn(2).unwrap().unreachable);
+        apply_block(&mut state, Msg::TurnClosed { turn: 2 });
+        assert!(!state.transcript().turn(2).unwrap().unreachable);
+        let outcome = apply_turn_items(&mut state, 7, vec![of_turn(read(kind, 2, 1), 7)], true);
+        assert!(outcome.changed.is_empty() && outcome.turns.is_empty());
+    }
+}
+
+#[test]
+fn a_page_older_extends_the_outline_at_its_low_edge() {
+    for kind in KINDS {
+        let mut state = SessionState::new(agent(kind), CAP);
+        apply_block(
+            &mut state,
+            ev_snapshot(snapshot(kind, 1, Phase::Idle, &[], &[])),
+        );
+        apply_block(
+            &mut state,
+            ev_turn(
+                &Record::done(2, 4, (5, 8), "k5", "k7"),
+                vec![
+                    of_turn(prompt(kind, 5, 3, "second", b"p2"), 2),
+                    of_turn(text(kind, 7, 3, "second answer"), 2),
+                ],
+            ),
+        );
+        apply_block(&mut state, ev_item(text(kind, 9, 5, "a loose note")));
+        apply_block(&mut state, caught_up(5));
+        assert!(state.transcript().has_older());
+        assert_eq!(state.oldest_order(), Some(5));
+
+        // Newest first, wholly below the oldest entry held, and nothing
+        // above the head lands from a page.
+        let outcome = apply_entries(
+            &mut state,
+            vec![
+                turn_entry(
+                    &Record::done(1, 2, (2, 4), "k2", "k3"),
+                    vec![
+                        of_turn(prompt(kind, 2, 1, "first", b"p1"), 1),
+                        of_turn(text(kind, 3, 1, "first answer"), 1),
+                    ],
+                ),
+                item_entry(text(kind, 1, 1, "before any turn")),
+                item_entry(text(kind, 10, 1, "above the head")),
+            ],
+            true,
+        );
+        assert_eq!(outline(&state), ["k1", "turn 1", "turn 2", "k9"]);
+        assert_eq!(outcome.turns, [1]);
+        assert_eq!(outcome.changed, ["k2", "k3", "k1"]);
+        assert!(!state.transcript().has_older());
+    }
+}
+
+#[test]
+fn the_window_cap_trims_whole_entries() {
+    for kind in KINDS {
+        // Four entries under a cap of three: the oldest turn goes with
+        // every item of it held.
+        let state = opened(kind, 3);
+        assert_eq!(outline(&state), ["turn 2", "k9", "k10"]);
+        assert_eq!(held_keys(&state), ["k5", "k7", "k9", "k10"]);
+        assert!(state.transcript().turn(1).is_none());
+        assert!(state.transcript().has_older());
+        assert_eq!(state.page_room(), Some(0));
+
+        // A running turn longer than the cap loses its oldest items while
+        // it runs; its end covers every order of it again, as one entry.
+        let mut state = SessionState::new(agent(kind), 2);
+        apply_block(
+            &mut state,
+            ev_snapshot(snapshot(kind, 1, Phase::Working, &[], &[])),
+        );
+        apply_block(&mut state, ev_turn(&Record::open(1, 1, 1_000), vec![]));
+        apply_block(
+            &mut state,
+            ev_item(of_turn(prompt(kind, 1, 2, "go", b"p1"), 1)),
+        );
+        for order in 2..=5 {
+            apply_block(
+                &mut state,
+                ev_item(of_turn(read(kind, order, order + 1), 1)),
+            );
+        }
+        apply_block(&mut state, ev_item(of_turn(text(kind, 6, 7, "done"), 1)));
+        assert_eq!(held_keys(&state), ["k5", "k6"]);
+        apply_block(&mut state, ev_item(of_turn(turn(kind, 7, 8), 1)));
+        apply_block(
+            &mut state,
+            ev_turn(
+                &Record::done(1, 9, (1, 7), "k1", "k6"),
+                vec![
+                    of_turn(prompt(kind, 1, 2, "go", b"p1"), 1),
+                    of_turn(text(kind, 6, 7, "done"), 1),
+                ],
+            ),
+        );
+        assert_eq!(outline(&state), ["turn 1"]);
+        assert_eq!(held_keys(&state), ["k1", "k6", "k7"]);
+        assert_eq!(
+            state.transcript().work(1),
+            Some(Work::Folded { through: 1 })
+        );
+    }
+}
+
+#[test]
+fn the_running_turns_start_is_its_records() {
+    for kind in KINDS {
+        let mut state = SessionState::new(agent(kind), CAP);
+        apply_block(
+            &mut state,
+            ev_snapshot(snapshot(kind, 1, Phase::Working, &[], &[])),
+        );
+        // The provider began the turn before the item that opened it
+        // landed.
+        apply_block(&mut state, ev_turn(&Record::open(1, 2, 500), vec![]));
+        apply_block(
+            &mut state,
+            ev_item(of_turn(prompt(kind, 1, 3, "go", b"p1"), 1)),
+        );
+        apply_block(&mut state, caught_up(3));
+        let activity = state.activity(10_000).unwrap();
+        assert_eq!(activity.turn_elapsed_ms, 9_500);
+    }
+}
+
+#[test]
+fn a_turn_ending_above_the_window_waits_with_the_rows_held_apart() {
+    for kind in KINDS {
+        let mut state = opened(kind, CAP);
+        apply_block(&mut state, Msg::Following(false));
+        apply_block(
+            &mut state,
+            ev_item(of_turn(text(kind, 11, 8, "third answer"), 3)),
+        );
+        let end = Record::done(3, 9, (9, 11), "k9", "k11");
+        apply_block(&mut state, ev_turn(&end, vec![]));
+        assert_eq!(outline(&state), ["turn 1", "turn 2", "k9", "k10"]);
+        assert!(state.arrivals_held());
+        apply_block(&mut state, Msg::Following(true));
+        assert_eq!(outline(&state), ["turn 1", "turn 2", "turn 3"]);
+    }
+}
+
+#[test]
+fn waiting_on_background_work_reads_as_the_jobs_running() {
+    for kind in KINDS {
+        let mut state = SessionState::new(agent(kind), CAP);
+        let mut working = snapshot(kind, 1, Phase::Working, &[], &[]);
+        working.jobs = Some(wire::BackgroundJobs {
+            known: true,
+            jobs: vec![wire::BackgroundJob {
+                command: "cargo test".into(),
+                kind: wire::BackgroundKind::Shell as i32,
+                ..Default::default()
+            }],
+        });
+        apply_block(&mut state, ev_snapshot(working));
+        apply_block(&mut state, ev_item(prompt(kind, 1, 2, "go", b"p1")));
+        apply_block(
+            &mut state,
+            ev_item(command(kind, 2, 3, ToolState::Succeeded)),
+        );
+        assert_eq!(
+            state.activity(5_000).unwrap().kind,
+            ActivityKind::Background { jobs: 1 }
+        );
+        // Writing to the person is work, whatever runs beside it.
+        apply_block(&mut state, ev_item(streaming(kind, 3, 4, "So far")));
+        assert_eq!(state.activity(5_000).unwrap().kind, ActivityKind::Working);
+    }
+}
+
+#[test]
+fn a_failed_turn_keeps_its_words() {
+    for kind in KINDS {
+        let mut state = SessionState::new(agent(kind), CAP);
+        let mut failed = Record::done(1, 2, (1, 2), "k1", "k2");
+        failed.ended = Some((2_000, TurnOutcome::Failed));
+        failed.detail = "the model is overloaded";
+        apply_block(
+            &mut state,
+            ev_turn(&failed, vec![of_turn(prompt(kind, 1, 1, "go", b"p1"), 1)]),
+        );
+        let turn = state.transcript().turn(1).unwrap();
+        assert_eq!(turn.detail(), "the model is overloaded");
+        assert_eq!(turn.shown().cloned().collect::<Vec<_>>(), ["k1", "k2"]);
+    }
+}

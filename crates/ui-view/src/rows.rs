@@ -18,7 +18,7 @@ pub(crate) mod acp;
 use crate::ask::{QuestionView, Scope, lift_rule, lifted, question, scope_of};
 use crate::code::LineKind;
 use crate::markdown::{InlineRun, Markdown};
-use crate::run::Run;
+use crate::run::{Run, RunCounts};
 use crate::segments::{ProsePart, prose_parts, segments};
 use crate::subagents::{Groups, SubagentGroup};
 use crate::text::{terminal_text, within, without_direction_controls};
@@ -37,6 +37,11 @@ pub struct Row {
     pub at_ms: i64,
     pub kind: RowKind,
     pub run: Option<Run>,
+    /// Where it stands in its run, as every client draws it: on its own,
+    /// under the run's line, as the folded run's one line, or kept in view
+    /// by a folded run. Placed for a view that folds runs; on its own in
+    /// one that shows or hides every step.
+    pub placement: Placement,
     /// The client skips a collapsed row: inside a folded run, or a tool row
     /// when tool rows are hidden, or a row that carries nothing to draw.
     pub collapsed: bool,
@@ -139,9 +144,11 @@ pub enum RowKind {
         /// bounded, so its first lines here are not the command's first.
         output_trimmed: bool,
         /// The output's last lines, for a step opened to show how it
-        /// ended; the lines before them number `more_lines` plus the head,
-        /// less these.
+        /// ended; the lines before them number `output_lines` less these.
         output_tail: Vec<String>,
+        /// How many lines of output it has, all told: a step's row draws
+        /// none of them, and opened it says how many came before its tail.
+        output_lines: u32,
         duration_ms: Option<i64>,
     },
     Explore {
@@ -166,19 +173,49 @@ pub enum RowKind {
         description: String,
         /// It continued a subagent started earlier.
         continued: bool,
+        /// It started the subagent in the background: the call returned
+        /// once the subagent was under way, so it reads as started, never
+        /// as finished. Its notification is a row of its own
+        /// ([`RowKind::Task`]).
+        background: bool,
         state: CallPhase,
         /// What the subagent handed back, once the call returned it.
         answer: String,
         duration_ms: Option<i64>,
     },
+    /// A call that started a shell in the background. The call returns
+    /// once the shell is under way, so once it is done it reads as started
+    /// in the background, never as finished: the job's end is its
+    /// notification's row ([`RowKind::Task`]), and while it runs the
+    /// agent's background count says so.
     Background {
         command: String,
         /// What the agent said the command is for; empty when it said
         /// nothing.
         description: String,
+        /// The starting call itself is still under way.
         running: bool,
-        /// How long it ran, once it ended.
+        /// How long the starting call took.
         duration_ms: Option<i64>,
+    },
+    /// Work started in the background has ended: "Background task
+    /// finished: run tests". Claude says so in a notification of its own,
+    /// the first item of the turn it opens when the agent was idle; for
+    /// Codex it is the command's final state, filed apart from its launch
+    /// in the turn running when it ended or between turns.
+    Task {
+        /// What the job was started to do: its description, else its
+        /// command.
+        description: String,
+        /// How it ended: succeeded, failed, or cancelled when it was
+        /// stopped.
+        state: CallPhase,
+        /// What it said, which an opened row shows: the notification's
+        /// words, or the command's output's tail.
+        result: String,
+        /// The command's exit code, when the provider gives one apart from
+        /// its words.
+        exit_code: Option<i32>,
     },
     Image {
         image: Option<BlobRef>,
@@ -192,6 +229,10 @@ pub enum RowKind {
     },
     /// An ask that is the work: resolves in place.
     Ask(AskRow),
+    /// The line of a finished turn, a row of its own between what opened
+    /// the turn and its answer: "Worked for 1m 31s ›". Its id is
+    /// `turn-line:<turn>`. Only the feed draws it.
+    TurnLine(TurnLine),
     TurnEnd {
         duration_ms: Option<i64>,
         failed: bool,
@@ -254,6 +295,66 @@ pub enum RowKind {
     },
     /// An item that belongs to the overview or the activity line, never a row.
     Hidden,
+}
+
+/// A finished turn's line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct TurnLine {
+    pub turn: u64,
+    /// How long it ran: its end less its start.
+    pub duration_ms: Option<i64>,
+    pub outcome: TurnEnding,
+    /// Why it failed, or how the provider exited, in the provider's or the
+    /// daemon's words; empty otherwise. Drawn under the turn's final
+    /// message.
+    pub detail: String,
+    /// The reader opened it: its work draws between the line and the
+    /// answer.
+    pub open: bool,
+    /// Opened, and not all of its work is held yet: rows appear as its
+    /// pages land.
+    pub loading: bool,
+    /// Its work could not be read, the agent's owner being out of reach:
+    /// it stays folded, and its line says so.
+    pub unreachable: bool,
+}
+
+/// How a finished turn ended, as its line says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum TurnEnding {
+    /// "Worked for": it ended as it meant to, an ask the agent stopped on
+    /// and a reply sent instead of an answer included.
+    Completed,
+    /// "Stopped after": the person interrupted or stopped it.
+    Stopped,
+    /// "Failed after", in the failure colour, its words under the final
+    /// message.
+    Failed,
+    /// "Ended after", with the provider's exit under the final message.
+    Exited,
+    /// "Ended after", with nothing more to say: the store ended a turn its
+    /// interpreter left open.
+    Ended,
+}
+
+/// Where a row stands in its run of tool steps.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum Placement {
+    /// Outside a run, or a step of an opened run below its first: drawn as
+    /// itself.
+    Own,
+    /// A step drawn as itself under its run's line: an opened run's oldest
+    /// step, under the line that folds it again, counting every step; or
+    /// the oldest of a live run's shown steps, under what the steps it no
+    /// longer shows did.
+    Under { counts: RunCounts, open: bool },
+    /// A finished run's newest step, which draws as the run's one line.
+    Folded { counts: RunCounts },
+    /// A step a folded run keeps in view: a failure its turn never fixed.
+    Kept,
 }
 
 /// What a notice is about.
@@ -569,7 +670,7 @@ pub fn chat_rows_cached(
         .collect()
 }
 
-fn row(
+pub(crate) fn row(
     state: &SessionState,
     held: &Held,
     tools: ToolRows,
@@ -630,12 +731,19 @@ fn row(
         .as_ref()
         .is_some_and(|group| !group.open && group.first != item.key);
     let collapsed = collapsed || parent.is_some() || grouped_away;
+    let placement = match tools {
+        ToolRows::ShowAll | ToolRows::Hide => Placement::Own,
+        ToolRows::Collapse { .. } | ToolRows::Turns { .. } => {
+            crate::run::placement(state, item, run.as_ref())
+        }
+    };
     Row {
         id: item.key.clone(),
         order: item.order,
         at_ms: item.at_ms,
         kind,
         run,
+        placement,
         collapsed,
         decision,
         attention: asked || failed,
@@ -810,9 +918,8 @@ pub(crate) fn kind_of(state: &SessionState, held: &Held) -> (RowKind, Option<Dec
             Claude::Tool(tool) => claude_tool(state, held, tool),
             // A background job's notification: its launching call finished
             // as launched, so what the job said is the notification's text.
-            Claude::Task(task) => plain(RowKind::Subagent {
+            Claude::Task(task) => plain(RowKind::Task {
                 description: task.description.clone(),
-                continued: false,
                 state: match task.state() {
                     wire::TaskState::Running if !exited(state) => CallPhase::Running,
                     wire::TaskState::Running => CallPhase::Cancelled,
@@ -820,8 +927,8 @@ pub(crate) fn kind_of(state: &SessionState, held: &Held) -> (RowKind, Option<Dec
                     wire::TaskState::Stopped => CallPhase::Cancelled,
                     _ => CallPhase::Succeeded,
                 },
-                answer: held.item.text.clone(),
-                duration_ms: None,
+                result: held.item.text.clone(),
+                exit_code: None,
             }),
             Claude::Turn(turn) => plain(turn_row(state, held, turn)),
             Claude::Status(_) => plain(RowKind::Hidden),
@@ -1250,7 +1357,7 @@ fn unrecognized(u: &wire::Unrecognized) -> RowKind {
     }
 }
 
-fn lines(text: &str) -> u32 {
+pub(crate) fn lines(text: &str) -> u32 {
     if text.is_empty() {
         0
     } else {
@@ -1374,6 +1481,7 @@ fn claude_tool(
                     more_lines,
                     output_trimmed: false,
                     output_tail: output_tail(&output),
+                    output_lines: lines(&output),
                     duration_ms,
                 }
             }
@@ -1414,6 +1522,7 @@ fn claude_tool(
             Some(claude_tool_input::Of::Subagent(_)) => RowKind::Subagent {
                 description: named.to_owned(),
                 continued: false,
+                background: tool.background,
                 state: view,
                 answer: tool.outcome_text.clone(),
                 duration_ms,
@@ -1424,6 +1533,7 @@ fn claude_tool(
             _ if !tool.child_agent_id.is_empty() => RowKind::Subagent {
                 description: named.to_owned(),
                 continued: true,
+                background: tool.background,
                 state: view,
                 answer: tool.outcome_text.clone(),
                 duration_ms,
@@ -1571,11 +1681,24 @@ fn codex_work(
             state: view,
             result: explore_result(verb, view, &held.item.text),
         },
+        (Some(Of::Command(command)), _)
+            if ui_state::body::background_end(&held.item, &held.body) =>
+        {
+            let output = terminal_text(&held.item.text);
+            RowKind::Task {
+                description: command.command.clone(),
+                state: view,
+                result: output_tail(&output).join("\n"),
+                exit_code: command.exit_code,
+            }
+        }
         (of, _) => match of {
+            // Codex reports the command itself, which runs on after its
+            // turn ends: the launch is over once that turn is.
             Some(Of::Command(command)) if command.background => RowKind::Background {
                 command: command.command.clone(),
                 description: String::new(),
-                running: view.in_flight(),
+                running: view.in_flight() && !state.transcript().turn_ended(held.item.order),
                 duration_ms,
             },
             Some(Of::Command(command)) => {
@@ -1590,6 +1713,7 @@ fn codex_work(
                     more_lines,
                     output_trimmed: command.output_dropped_bytes > 0,
                     output_tail: output_tail(&output),
+                    output_lines: lines(&output),
                     duration_ms,
                 }
             }
@@ -1657,6 +1781,7 @@ fn codex_work(
                         collab.prompt.clone()
                     },
                     continued: !spawns,
+                    background: false,
                     state: view,
                     answer: String::new(),
                     duration_ms: None,

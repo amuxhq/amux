@@ -1,0 +1,9 @@
+== feed, folded
+     2 u1 Prompt { text: [Text("carry on")], steered: false }
+     2 turn-line:1 ── Worked for 90ms ›
+     5 u2 Prompt { text: [Text("try again")], steered: false }
+== feed, every turn open
+     2 u1 Prompt { text: [Text("carry on")], steered: false }
+     2 turn-line:1 ── Worked for 90ms ⌄
+     3 a1 Error { error_kind: "rate_limit", message: "You've hit your 5-hour limit · resets 2:30am (Europe/Oslo)", attempts: 0, gave_up: true } attention
+     5 u2 Prompt { text: [Text("try again")], steered: false }

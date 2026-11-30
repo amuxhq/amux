@@ -478,6 +478,10 @@ pub(crate) fn activity_words(kind: &ActivityKind) -> String {
             "{count} subagent{} working",
             if *count == 1 { "" } else { "s" }
         ),
+        ActivityKind::Background { jobs } => format!(
+            "{jobs} background job{} running",
+            if *jobs == 1 { "" } else { "s" }
+        ),
         ActivityKind::Compacting => "Compacting".to_owned(),
         ActivityKind::SafetyCheck => "Running safety checks".to_owned(),
         ActivityKind::Retrying {

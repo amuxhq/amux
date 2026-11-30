@@ -1,0 +1,8 @@
+== feed, folded
+     2 agent-message:737464696e2d38 AgentMessage { from: "", kind: Message, text: [Text("Reply with exactly INJECTED_IDLE and nothing else.")], to: "", sent: Unspecified, rejection: "" }
+     2 turn-line:1 ── Worked for 2s ›
+     3 msg_0877a9e222db66c3016ae5d7304b988191b704b255b80682f6 Prose { text: [Text("INJECTED_IDLE")], streaming: false, working_note: false }
+== feed, every turn open
+     2 agent-message:737464696e2d38 AgentMessage { from: "", kind: Message, text: [Text("Reply with exactly INJECTED_IDLE and nothing else.")], to: "", sent: Unspecified, rejection: "" }
+     2 turn-line:1 ── Worked for 2s ⌄
+     3 msg_0877a9e222db66c3016ae5d7304b988191b704b255b80682f6 Prose { text: [Text("INJECTED_IDLE")], streaming: false, working_note: false }

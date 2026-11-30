@@ -1,0 +1,10 @@
+== feed, folded
+     2 prompt:be04eee1582449ecb0e1867aaadab4ee Prompt { text: [Text("Do these steps in order, one tool call each: run the shell command `touch first.txt`; then use apply_patch to create notes.txt containing the line one; then use apply_patch to change that line to two. The sandbox is read-only, so request escalated permissions where you need them; I will approve. Then reply DONE.")], steered: false …
+     2 turn-line:1 ── Worked for 12s ›
+     7 msg_0a336f7f3f82abca016ae5d7b161bc81919809ce560e765e8f Prose { text: [Text("DONE")], streaming: false, working_note: false }
+== feed, every turn open
+     2 prompt:be04eee1582449ecb0e1867aaadab4ee Prompt { text: [Text("Do these steps in order, one tool call each: run the shell command `touch first.txt`; then use apply_patch to create notes.txt containing the line one; then use apply_patch to change that line to two. The sandbox is read-only, so request escalated permissions where you need them; I will approve. Then reply DONE.")], steered: false …
+     2 turn-line:1 ── Worked for 12s ⌄
+     3 msg_0a336f7f3f82abca016ae5d7a8b994819191d9c4eb605a7eae Prose { text: [Text("I’ll run the three steps in order, requesting write approval where needed.")], streaming: false, working_note: true }
+     6 exec-db5cc9c3-fca1-426c-8b68-76876fb92789 FileChange { files: [FileRow { path: "<MACHINE_PATH>", change: Edited, added: 1, removed: 1, line: Some(1) }], state: Succeeded } run[exec-1e412a46-6257-4604-ae53-369b6288e75d..exec-db5cc9c3-fca1-426c-8b68-76876fb92789 x3 recent=0 RunCounts { commands: 1, edits: 1, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] folde…
+     7 msg_0a336f7f3f82abca016ae5d7b161bc81919809ce560e765e8f Prose { text: [Text("DONE")], streaming: false, working_note: false }

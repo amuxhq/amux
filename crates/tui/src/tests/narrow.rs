@@ -101,6 +101,7 @@ fn a_step_after_always_allow_keeps_its_command_at_80_columns() {
         more_lines: 0,
         output_trimmed: false,
         output_tail: vec![],
+        output_lines: 0,
         duration_ms: None,
     });
     row.decision = Some(Decision {

@@ -14,6 +14,7 @@ use ui_state::{
 use wire::{Agent, Filing, HostEntry, Kind, Lifecycle, RouteKind, Said, Wants, trusted};
 
 use crate::repository::Repository;
+use crate::rows::RowKind;
 use crate::subagents::GroupState;
 use crate::text::{within, without_direction_controls};
 
@@ -227,7 +228,10 @@ fn said(state: &SessionState) -> Option<Said> {
 /// command runs, and the newest item alone would say only "Working".
 pub(crate) fn activity(state: &SessionState, now_ms: i64) -> Option<Activity> {
     let activity = state.activity(now_ms)?;
-    if activity.kind != ActivityKind::Working {
+    if !matches!(
+        activity.kind,
+        ActivityKind::Working | ActivityKind::Background { .. }
+    ) {
         return Some(activity);
     }
     let running = state
@@ -262,14 +266,27 @@ pub(crate) fn activity(state: &SessionState, now_ms: i64) -> Option<Activity> {
 }
 
 /// The subject of the step a running activity names: its row's, or for a
-/// call announced before its row landed, the tool's name. A path in the
-/// agent's folder is named from it, as on the step's row.
+/// call announced before its row landed, the tool's name. A command the
+/// agent described is named by what it said it is for, as its row reads;
+/// a path in the agent's folder is named from it, as on the step's row.
 fn step_subject(state: &SessionState, activity: &Activity) -> Option<String> {
     let ActivityKind::Running { key } = &activity.kind else {
         return None;
     };
     let subject = match state.transcript().get(key) {
-        Some(held) => within(&state.agent().cwd, &crate::rows::subject_of(held)),
+        Some(held) => match crate::rows::kind_of(state, held).0 {
+            RowKind::Command { description, .. } | RowKind::Background { description, .. }
+                if !description.trim().is_empty() =>
+            {
+                description
+                    .trim()
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned()
+            }
+            _ => within(&state.agent().cwd, &crate::rows::subject_of(held)),
+        },
         None => state
             .agent_state()
             .running_calls

@@ -7,15 +7,15 @@ use std::collections::BTreeMap;
 
 use wire::Rejected;
 use wire::dump::{
-    ClientBlob, ClientBlobState, ClientCatalogue, ClientConnection, ClientInput, ClientInputState,
-    ClientPage, ClientSent, ClientSession, ClientSessionMsg, ClientTranscript, client_sent,
-    client_session_msg,
+    ClientBlob, ClientBlobState, ClientCatalogue, ClientConnection, ClientEntries, ClientInput,
+    ClientInputState, ClientPage, ClientSent, ClientSession, ClientSessionMsg, ClientTranscript,
+    ClientTurn, ClientTurnItems, ClientTurnUnreachable, client_sent, client_session_msg,
 };
 
 use super::{Arrivals, Msg, SessionState};
 use crate::body::AgentState;
 use crate::inputs::{InputOutcome, InputState, InputWhat, Inputs, Refusal, SentInput};
-use crate::transcript::{Held, Transcript};
+use crate::transcript::{Held, HeldTurn, Transcript};
 use crate::{BlobStatus, Connection};
 
 impl SessionState {
@@ -58,6 +58,7 @@ impl SessionState {
             arrivals_moved_on: self.arrivals.moved_on,
             arrivals_changes: self.arrivals.changes,
             reload_owed: self.reload_owed,
+            arrival_turns: self.arrivals.turns.values().cloned().collect(),
         }
     }
 
@@ -74,7 +75,17 @@ impl SessionState {
         };
         let restore = |held: Option<ClientTranscript>| {
             let held = held.unwrap_or_default();
-            Transcript::restore(kind, held.items, held.exhausted)
+            let turns = held
+                .turns
+                .into_iter()
+                .filter_map(|turn| {
+                    Some(HeldTurn {
+                        record: turn.record?,
+                        unreachable: turn.unreachable,
+                    })
+                })
+                .collect();
+            Transcript::restore(kind, held.items, turns, held.exhausted)
         };
         let mut arrivals = Arrivals {
             moved_on: session.arrivals_moved_on,
@@ -84,6 +95,11 @@ impl SessionState {
         for item in session.arrivals {
             arrivals.by_key.insert(item.key.clone(), item.order);
             arrivals.rows.insert(item.order, Held::new(kind, item));
+        }
+        for entry in session.arrival_turns {
+            if let Some(id) = entry.turn.as_ref().map(|turn| turn.id) {
+                arrivals.turns.insert(id, entry);
+            }
         }
         let inputs = session
             .inputs
@@ -141,6 +157,31 @@ impl Msg {
                 exhausted: *exhausted,
                 epoch: *epoch,
             }),
+            Msg::Entries {
+                entries,
+                exhausted,
+                epoch,
+            } => Of::Entries(ClientEntries {
+                entries: entries.clone(),
+                exhausted: *exhausted,
+                epoch: *epoch,
+            }),
+            Msg::TurnItems {
+                turn,
+                items,
+                done,
+                epoch,
+            } => Of::TurnItems(ClientTurnItems {
+                turn: *turn,
+                items: items.clone(),
+                done: *done,
+                epoch: *epoch,
+            }),
+            Msg::TurnUnreachable { turn, epoch } => Of::TurnUnreachable(ClientTurnUnreachable {
+                turn: *turn,
+                epoch: *epoch,
+            }),
+            Msg::TurnClosed { turn } => Of::TurnClosed(*turn),
             Msg::Connection(state) => Of::Connection(connection(*state) as i32),
             Msg::Send(input) => Of::Send(input.clone()),
             Msg::Sent(id, outcome) => Of::Sent(ClientSent {
@@ -180,6 +221,22 @@ impl Msg {
                 exhausted: page.exhausted,
                 epoch: page.epoch,
             },
+            Of::Entries(page) => Msg::Entries {
+                entries: page.entries,
+                exhausted: page.exhausted,
+                epoch: page.epoch,
+            },
+            Of::TurnItems(page) => Msg::TurnItems {
+                turn: page.turn,
+                items: page.items,
+                done: page.done,
+                epoch: page.epoch,
+            },
+            Of::TurnUnreachable(held) => Msg::TurnUnreachable {
+                turn: held.turn,
+                epoch: held.epoch,
+            },
+            Of::TurnClosed(turn) => Msg::TurnClosed { turn },
             Of::Connection(state) => Msg::Connection(from_connection(state)),
             Of::Send(input) => Msg::Send(input),
             Of::Sent(sent) => Msg::Sent(
@@ -214,6 +271,13 @@ fn transcript(transcript: &Transcript) -> ClientTranscript {
     ClientTranscript {
         items: transcript.iter().map(|held| held.item.clone()).collect(),
         exhausted: transcript.exhausted(),
+        turns: transcript
+            .turns()
+            .map(|turn| ClientTurn {
+                record: Some(turn.record.clone()),
+                unreachable: turn.unreachable,
+            })
+            .collect(),
     }
 }
 

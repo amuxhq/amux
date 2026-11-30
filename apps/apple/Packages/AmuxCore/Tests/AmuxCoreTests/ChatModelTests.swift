@@ -372,8 +372,8 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
 private func call(_ id: String, _ order: UInt64, opens agent: UInt8, group: SubagentGroup? = nil) -> Row {
     Row(
         id: id, order: order, atMs: 0,
-        kind: .subagent(description: "Survey \(id)", continued: false, state: .succeeded, answer: "", durationMs: nil),
-        collapsed: group.map { !$0.open && $0.first != id } ?? false, attention: false, decision: nil,
+        kind: .subagent(description: "Survey \(id)", continued: false, background: false, state: .succeeded, answer: "", durationMs: nil),
+        placement: .own, collapsed: group.map { !$0.open && $0.first != id } ?? false, attention: false, decision: nil,
         group: group, opens: [agent], parent: nil, run: nil, turn: nil)
 }
 
@@ -390,7 +390,7 @@ private func row(_ id: String, _ order: UInt64, _ text: String = "", run: Run? =
     Row(
         id: id, order: order, atMs: 0,
         kind: .prose(text: [.text(Markdown(words: text.isEmpty ? id : text))], streaming: false, workingNote: false),
-        collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: run, turn: nil)
+        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: run, turn: nil)
 }
 
 private func frame(

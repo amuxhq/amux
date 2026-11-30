@@ -1,0 +1,9 @@
+== feed, folded
+     2 bb4c51af-fe07-4070-905f-2b7c0fcb1820 Prompt { text: [Text("Run exactly this Bash command once: ls does-not-exist. Then tell me whether it failed.")], steered: false }
+     2 turn-line:1 ── Worked for 2s ›
+     4 stream:716f02f4-ed7e-4483-a180-d10abc1d6e5b Prose { text: [Text("Yes, it failed. `ls does-not-exist` exited with code 1 and printed `ls: does-not-exist: No such file or directory`, because there is no such path in the working directory.")], streaming: false, working_note: false }
+== feed, every turn open
+     2 bb4c51af-fe07-4070-905f-2b7c0fcb1820 Prompt { text: [Text("Run exactly this Bash command once: ls does-not-exist. Then tell me whether it failed.")], steered: false }
+     2 turn-line:1 ── Worked for 2s ⌄
+     3 toolu_01HKJpnEWBDMKvtDKb4XsPFQ Command { command: "ls does-not-exist", description: "List nonexistent path to check failure", state: Failed, exit_code: None, output_head: ["Exit code 1", "ls: does-not-exist: No such file or directory"], more_lines: 0, output_trimmed: false, output_tail: ["Exit code 1", "ls: does-not-exist: No such file or directory"], output_lines: 2, duration_ms: Some(241) }…
+     4 stream:716f02f4-ed7e-4483-a180-d10abc1d6e5b Prose { text: [Text("Yes, it failed. `ls does-not-exist` exited with code 1 and printed `ls: does-not-exist: No such file or directory`, because there is no such path in the working directory.")], streaming: false, working_note: false }

@@ -273,21 +273,21 @@ private func row(_ id: String, _ order: UInt64, collapsed: Bool = false) -> Row 
     Row(
         id: id, order: order, atMs: 0,
         kind: .prose(text: [.text(Markdown(words: id))], streaming: false, workingNote: false),
-        collapsed: collapsed, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
+        placement: .own, collapsed: collapsed, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
 }
 
 private func prose(_ id: String, _ order: UInt64, _ text: String) -> Row {
     Row(
         id: id, order: order, atMs: 0,
         kind: .prose(text: [.text(Markdown(words: text))], streaming: false, workingNote: false),
-        collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
+        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
 }
 
 /// A step on the rail: a finished background command.
 private func step(_ id: String, _ order: UInt64) -> Row {
     Row(
         id: id, order: order, atMs: 0, kind: .background(command: id, description: "", running: false, durationMs: nil),
-        collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
+        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
 }
 
 /// A chat that holds its rows and answers nothing else.

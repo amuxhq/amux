@@ -30,11 +30,11 @@
      1 boundary:1 Hidden collapsed
      2 e4e846d9-c4b1-4ea2-9db9-0e9c1ceace9f Prompt { text: [Text("Use the Agent tool (subagent_type general-purpose) to start one subagent whose task is: run exactly this Bash command once, and nothing else: touch asked.txt. Then report done. When it has reported back, reply with the single word DONE.")], steered: false }
      3 9ce18ae6-d890-47b3-8969-392750a6d42d Hidden collapsed
-     4 toolu_01WFYCEu3G8Nxh7XvSXTYb5t [opens=sub-9fd6e1c8] Subagent { description: "Create asked.txt file", continued: false, state: Succeeded, answer: "", duration_ms: Some(483) }
+     4 toolu_01WFYCEu3G8Nxh7XvSXTYb5t [opens=sub-9fd6e1c8] Subagent { description: "Create asked.txt file", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(483) }
      5 77a6b336-6398-4a2f-bbee-9e47f2518784 Hidden collapsed
      6 msg_011Ch5da45zATPer2AkrXgzM:0 Prose { text: [Text("The subagent is running in the background. I'll reply with DONE once it reports back.")], streaming: false, working_note: false }
      7 turn:1 TurnEnd { duration_ms: Some(4074), failed: false }
-     8 notification:526dfa73-20bb-4b69-a5bd-4065b6b2ad1c Subagent { description: "Create asked.txt file", continued: false, state: Succeeded, answer: "I ran `touch asked.txt` once in `<MACHINE_PATH> It completed with no output. Done.", duration_ms: None }
+     8 notification:526dfa73-20bb-4b69-a5bd-4065b6b2ad1c Task { description: "Create asked.txt file", state: Succeeded, result: "I ran `touch asked.txt` once in `<MACHINE_PATH> It completed with no output. Done.", exit_code: None }
      9 2334ce86-9452-4082-ad5d-1552881e0921 Hidden collapsed
     10 msg_011Ch5daJiJG4hks2hEwv7E9:0 Prose { text: [Text("DONE")], streaming: false, working_note: false }
     11 turn:2 TurnEnd { duration_ms: Some(1523), failed: false }
@@ -119,7 +119,7 @@
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 prompt:toolu_01WFYCEu3G8Nxh7XvSXTYb5t Prompt { text: [Text("Run exactly this Bash command once, and nothing else: touch asked.txt. Then report done.")], steered: false }
-     2 toolu_01Szjxjf9THu328vAisosVTS Command { command: "touch asked.txt", description: "Create empty file asked.txt in working directory", state: Succeeded, exit_code: None, output_head: ["(Bash completed with no output)"], more_lines: 0, output_trimmed: false, output_tail: ["(Bash completed with no output)"], duration_ms: Some(145) } run[toolu_01Szjxjf9THu328vAisosVTS..toolu_01Szjxjf9THu328vAisos…
+     2 toolu_01Szjxjf9THu328vAisosVTS Command { command: "touch asked.txt", description: "Create empty file asked.txt in working directory", state: Succeeded, exit_code: None, output_head: ["(Bash completed with no output)"], more_lines: 0, output_trimmed: false, output_tail: ["(Bash completed with no output)"], output_lines: 1, duration_ms: Some(145) } run[toolu_01Szjxjf9THu328vAisosVTS..toolu_01Sz…
      3 msg_011Ch5daBuXTCh99n7kXW94G:0 Prose { text: [Text("I ran `touch asked.txt` once in `<MACHINE_PATH> It completed with no output. Done.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0

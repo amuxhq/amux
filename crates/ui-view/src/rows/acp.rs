@@ -11,7 +11,7 @@ use super::{
     AskRow, CallPhase, Decision, ExploreVerb, FileChangeView, FileRow, HunkStart, NoticeReason,
     NoticeSeverity, PatchHunk, PatchLine, RowKind, agent_message, amux_call, ask_row, boundary,
     call_phase, chat_text, compaction, continued, counts, decision_view, duration, error,
-    explore_result, first_change, output_head, output_tail, prose, thinking, turn_row,
+    explore_result, first_change, lines, output_head, output_tail, prose, thinking, turn_row,
     unrecognized,
 };
 use crate::code::LineKind;
@@ -172,6 +172,7 @@ fn tool_row(
                 more_lines,
                 output_trimmed: tool.output_truncated,
                 output_tail: output_tail(&output),
+                output_lines: lines(&output),
                 duration_ms: duration(held.item.at_ms, tool.ended_at_ms),
             }
         }

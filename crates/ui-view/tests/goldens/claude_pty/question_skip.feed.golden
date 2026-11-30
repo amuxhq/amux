@@ -1,0 +1,6 @@
+== feed, folded
+     2 u1 Prompt { text: [Text("test it")], steered: false }
+     3 t1 [Answered: Color = Blue; Tools = (skipped); Size = Small skipped=1] Ask(Questions { questions: [QuestionView { header: "Color", question: "Pick a color", header_runs: ["Color"], question_runs: ["Pick a color"], multi_select: false, options: [OptionView { label: "Red", description: "", preview: "", recommended: false, label_runs: ["Red"], description_runs: [] }, OptionView { label: "Blue", …
+== feed, every turn open
+     2 u1 Prompt { text: [Text("test it")], steered: false }
+     3 t1 [Answered: Color = Blue; Tools = (skipped); Size = Small skipped=1] Ask(Questions { questions: [QuestionView { header: "Color", question: "Pick a color", header_runs: ["Color"], question_runs: ["Pick a color"], multi_select: false, options: [OptionView { label: "Red", description: "", preview: "", recommended: false, label_runs: ["Red"], description_runs: [] }, OptionView { label: "Blue", …

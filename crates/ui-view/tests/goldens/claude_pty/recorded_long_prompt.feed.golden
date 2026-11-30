@@ -1,0 +1,8 @@
+== feed, folded
+     2 c71096aa-f7ea-4834-957c-890fb9a82ffd Prompt { text: [Text("Reply with exactly LONG_OK and nothing else. Padding follows.\nalpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu. alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec rom…
+     2 turn-line:1 ── Worked for 761ms ›
+     3 stream:02565d45-37c7-4818-ad39-af91a18ead99 Prose { text: [Text("LONG_OK")], streaming: false, working_note: false }
+== feed, every turn open
+     2 c71096aa-f7ea-4834-957c-890fb9a82ffd Prompt { text: [Text("Reply with exactly LONG_OK and nothing else. Padding follows.\nalpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu. alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec rom…
+     2 turn-line:1 ── Worked for 761ms ⌄
+     3 stream:02565d45-37c7-4818-ad39-af91a18ead99 Prose { text: [Text("LONG_OK")], streaming: false, working_note: false }

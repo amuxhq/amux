@@ -28,6 +28,32 @@ pub enum Msg {
         exhausted: bool,
         epoch: u64,
     },
+    /// An older page of the outline (`ListEntries`), newest first, under
+    /// `epoch` as a page is.
+    Entries {
+        entries: Vec<wire::Entry>,
+        exhausted: bool,
+        epoch: u64,
+    },
+    /// A page of one finished turn's items (`ListItems` of the turn), oldest
+    /// first, read because the reader opened it; `done` when the turn's
+    /// last item is in it. Under `epoch` as a page is.
+    TurnItems {
+        turn: u64,
+        items: Vec<Item>,
+        done: bool,
+        epoch: u64,
+    },
+    /// Reading a turn's work failed: the agent's owner is out of reach.
+    TurnUnreachable {
+        turn: u64,
+        epoch: u64,
+    },
+    /// The reader closed a turn: a read of it that failed is tried again
+    /// the next time it opens.
+    TurnClosed {
+        turn: u64,
+    },
     Connection(Connection),
     /// This client is sending an input: the optimistic row exists from now.
     Send(Input),
@@ -69,6 +95,9 @@ pub struct Outcome {
     /// Every key whose row may differ, including a run's members when its
     /// attributes moved, and nothing else.
     pub changed: Vec<Key>,
+    /// Every turn whose record, or the work of it held, moved: the rows a
+    /// folded or opened turn draws may differ.
+    pub turns: Vec<u64>,
     /// An Append to a held item at another revision than its base: the
     /// driver answers with Get and feeds the item back. An Append for a key
     /// the client holds nothing for is dropped instead.
@@ -150,6 +179,8 @@ pub struct SessionState {
 struct Arrivals {
     rows: BTreeMap<u64, Held>,
     by_key: BTreeMap<Key, u64>,
+    /// Records of turns that ended above the window's head, by id.
+    turns: BTreeMap<u64, wire::TurnEntry>,
     moved_on: bool,
     /// Counts every change, so an update can say the activity line and the
     /// affordance, which read these rows, may have moved.
@@ -201,6 +232,19 @@ impl Arrivals {
         }
         self.by_key.insert(item.key.clone(), item.order);
         self.rows.insert(item.order, Held::new(kind, item));
+        self.changes += 1;
+    }
+
+    /// Holds a turn's record until the reader returns, unless the head has
+    /// already moved on past what is held.
+    fn hold_turn(&mut self, entry: wire::TurnEntry) {
+        let Some(id) = entry.turn.as_ref().map(|turn| turn.id) else {
+            return;
+        };
+        if self.moved_on {
+            return;
+        }
+        self.turns.insert(id, entry);
         self.changes += 1;
     }
 
@@ -271,7 +315,10 @@ impl SessionState {
     /// Rows arrived above the window while the reader is in history: what
     /// the new-activity affordance shows from.
     pub fn arrivals_held(&self) -> bool {
-        !self.following && (!self.arrivals.rows.is_empty() || self.arrivals.moved_on)
+        !self.following
+            && (!self.arrivals.rows.is_empty()
+                || !self.arrivals.turns.is_empty()
+                || self.arrivals.moved_on)
     }
 
     /// How many rows arrived and are held outside the window.
@@ -290,7 +337,7 @@ impl SessionState {
     /// the next live row would trim; in history, any number.
     pub fn page_room(&self) -> Option<usize> {
         self.following
-            .then(|| self.cap.saturating_sub(self.transcript.len()))
+            .then(|| self.cap.saturating_sub(self.transcript.entries_len()))
     }
 
     pub fn kind(&self) -> Kind {
@@ -594,7 +641,35 @@ impl SessionState {
             }
         }
         let subagents = subagents.max(running_tasks);
-        let turn_start = turn_start.unwrap_or(self.state.at_ms);
+        // The running turn's record says when it started; without one, as on
+        // a stream paged by item, the start is what opened it, read back.
+        let turn_start = self
+            .running_turn()
+            .map(|turn| turn.started_at_ms)
+            .or(turn_start)
+            .unwrap_or(self.state.at_ms);
+        // Waiting on background work and nothing else: the agent level
+        // says how many jobs run, not that the agent works. A provider
+        // subagent's own job is the subagent itself, not work it waits on.
+        let own = self
+            .agent
+            .native
+            .as_ref()
+            .map(|native| &native.provider_child_id);
+        let jobs = self
+            .state
+            .background
+            .jobs
+            .iter()
+            .filter(|job| !(job.kind() == wire::BackgroundKind::Subagent && Some(&job.key) == own))
+            .count() as u32;
+        let idle_kind = || {
+            if jobs > 0 {
+                ActivityKind::Background { jobs }
+            } else {
+                ActivityKind::Working
+            }
+        };
         let at = |since_ms: i64, kind| Activity {
             kind,
             since_ms,
@@ -618,7 +693,7 @@ impl SessionState {
                         key: call.tool_use_id.clone(),
                     },
                 ),
-                None => at(turn_start, ActivityKind::Working),
+                None => at(turn_start, idle_kind()),
             });
         };
         let since = newest.item.at_ms;
@@ -651,8 +726,27 @@ impl SessionState {
                 },
             ),
             _ if subagents > 0 => at(turn_start, ActivityKind::Subagents { count: subagents }),
-            _ => at(turn_start, ActivityKind::Working),
+            // Text being written is the agent at work, whatever runs beside.
+            ItemClass::Prose { complete: false } => at(turn_start, ActivityKind::Working),
+            _ => at(turn_start, idle_kind()),
         })
+    }
+
+    /// The running turn's record: the transcript's, or, while the reader is
+    /// in history, one held apart above it.
+    fn running_turn(&self) -> Option<&wire::Turn> {
+        let held = self
+            .arrivals
+            .turns
+            .values()
+            .next_back()
+            .and_then(|entry| entry.turn.as_ref());
+        let window = self.transcript.running_turn().map(|turn| &turn.record);
+        [held, window]
+            .into_iter()
+            .flatten()
+            .max_by_key(|turn| turn.id)
+            .filter(|turn| turn.ended_at_ms.is_none())
     }
 
     pub fn update(&mut self, msg: Msg) -> Outcome {
@@ -669,6 +763,34 @@ impl SessionState {
                     self.transcript.page(items, exhausted, &mut changed);
                 }
             }
+            Msg::Entries {
+                entries,
+                exhausted,
+                epoch,
+            } => {
+                if epoch == self.epoch {
+                    self.transcript
+                        .entries_page(entries, exhausted, &mut changed);
+                }
+            }
+            Msg::TurnItems {
+                turn,
+                items,
+                done: _,
+                epoch,
+            } => {
+                // Whether the turn is whole is what its held items say:
+                // `done` only tells the driver to stop reading.
+                if epoch == self.epoch {
+                    self.transcript.turn_items(turn, items, &mut changed);
+                }
+            }
+            Msg::TurnUnreachable { turn, epoch } => {
+                if epoch == self.epoch {
+                    self.transcript.reachable(turn, false, &mut changed);
+                }
+            }
+            Msg::TurnClosed { turn } => self.transcript.reachable(turn, true, &mut changed),
             Msg::Connection(connection) => {
                 self.connection = connection;
                 if connection == Connection::Reconnecting {
@@ -735,7 +857,7 @@ impl SessionState {
                 }
             }
         }
-        outcome.changed = changed.into_keys();
+        (outcome.changed, outcome.turns) = changed.into_parts();
         outcome
     }
 
@@ -832,10 +954,7 @@ impl SessionState {
                     outcome.session = true;
                 }
             }
-            // The transcript still finds a turn's bounds from each kind's
-            // own turn item, which every interpreter writes beside the
-            // record; the record is read once the transcript holds turns.
-            Of::Turn(_) => {}
+            Of::Turn(entry) => self.turn_entry(entry, changed),
         }
     }
 
@@ -881,6 +1000,42 @@ impl SessionState {
         true
     }
 
+    /// Applies a turn's record to the transcript it belongs to. One that
+    /// ended above the head while the reader is in history is held apart
+    /// with the rows that arrived there; on a re-tail, one that does not
+    /// meet the held window starts a transcript built apart.
+    fn turn_entry(&mut self, entry: wire::TurnEntry, changed: &mut Changed) {
+        let Some(record) = entry.turn.as_ref() else {
+            return;
+        };
+        if let Some(pending) = &mut self.pending {
+            pending.apply_turn(entry, &mut Changed::default());
+            return;
+        }
+        let head = self.transcript.head();
+        let finished = record.ended_at_ms.is_some();
+        if finished
+            && let Some(head) = head
+            && record.last_order > head
+        {
+            if !self.following || self.arrivals.turns.contains_key(&record.id) {
+                self.arrivals.hold_turn(entry);
+                return;
+            }
+            if self.arrivals.moved_on {
+                return;
+            }
+            if self.retail && record.first_order > head + 1 {
+                let mut fresh = Transcript::new(self.kind());
+                fresh.apply_turn(entry, &mut Changed::default());
+                self.pending = Some(fresh);
+                return;
+            }
+        }
+        self.transcript.apply_turn(entry, changed);
+        self.trim(changed);
+    }
+
     /// The stream ended and the driver opens it again with a fresh tail. A
     /// transcript being built apart starts over: the tail that follows is
     /// its whole, and what it held may not meet it.
@@ -920,6 +1075,9 @@ impl SessionState {
         for (_, held) in held.rows {
             self.transcript.upsert(held.item, changed);
         }
+        for (_, entry) in held.turns {
+            self.transcript.apply_turn(entry, changed);
+        }
         // A window grown past the cap by paging is trimmed here too, which
         // fetches nothing and keeps the block contiguous.
         self.trim(changed);
@@ -931,11 +1089,25 @@ impl SessionState {
         let old = std::mem::replace(&mut self.transcript, fresh);
         let new = &self.transcript;
         let keys: BTreeSet<&Key> = old.keys().chain(new.keys()).collect();
+        let read = |transcript: &Transcript, held: &Held| {
+            let record = transcript.turn(held.item.turn).map(|turn| turn.finished());
+            (transcript.run_at(held.item.order), record)
+        };
         for key in keys {
-            let before = old.get(key).map(|held| (held, old.run_at(held.item.order)));
-            let after = new.get(key).map(|held| (held, new.run_at(held.item.order)));
+            let before = old.get(key).map(|held| (held, read(&old, held)));
+            let after = new.get(key).map(|held| (held, read(new, held)));
             if before != after {
                 changed.key(key);
+            }
+        }
+        let turns: BTreeSet<u64> = old
+            .turns()
+            .chain(new.turns())
+            .map(|turn| turn.id())
+            .collect();
+        for id in turns {
+            if old.turn(id) != new.turn(id) {
+                changed.turn(id);
             }
         }
         self.epoch += 1;

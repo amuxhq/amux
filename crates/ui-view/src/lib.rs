@@ -6,13 +6,15 @@
 //!
 //! Rows are items: the row id is the item key and never moves, and a run of
 //! tool steps is an attribute on its members, as is a group of calls that
-//! opened agents, so paging and streaming only ever add ids at the two
-//! edges.
+//! opened agents. The [`feed`] is the chat as every client draws it: the
+//! rows that draw, folded by turn, each placed in its run; a finished
+//! turn's line is the one row that is no item.
 
 mod ask;
 mod changed_words;
 mod code;
 mod composer;
+mod feed;
 mod fleet;
 mod form;
 mod inputs;
@@ -44,6 +46,7 @@ pub use composer::{
     command_matches, composer, context, pastes_as_attachment, prompts_underway, queue_rows,
     refused_prompts, sign_in, switched_away, untaken, untaken_by, untaken_file,
 };
+pub use feed::{Feed, FeedChanges, FoldState, Splice, feed, feed_changes, turn_line_id};
 pub use fleet::{
     ActivityLine, ExitCause, FamilyHeader, FleetCard, FleetFilter, FleetOnly, FleetRow,
     FleetSection, FleetView, LoudMember, Offline, Reach, SecondLine, SectionKind, SessionLine,
@@ -69,8 +72,9 @@ pub use review_page::*;
 pub use rows::{
     AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,
     ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, HunkStart, NoticeReason,
-    NoticeSeverity, OUTPUT_HEAD_LINES, PatchHead, PatchHunk, PatchLine, PermissionGrant,
-    PlanVerdict, Resolution, Row, RowKind, ToolRows, chat_rows_cached, chat_rows_for, patch_head,
+    NoticeSeverity, OUTPUT_HEAD_LINES, PatchHead, PatchHunk, PatchLine, PermissionGrant, Placement,
+    PlanVerdict, Resolution, Row, RowKind, ToolRows, TurnEnding, TurnLine, chat_rows_cached,
+    chat_rows_for, patch_head,
 };
 pub use run::{Run, RunCounts, keep_open_runs, run_is_open, toggle_run};
 pub use segments::{

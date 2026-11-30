@@ -435,6 +435,26 @@ private fun ChatRowKindView(
                 onOpenAgent = callbacks.onOpenAgent,
             )
         }
+        // The notification that background work ended draws as that work's
+        // result, the way a subagent's answer does.
+        is RowKind.Task -> {
+            SubagentRowView(
+                row = row,
+                kind = RowKind.Subagent(
+                    description = kind.description,
+                    continued = false,
+                    background = false,
+                    state = kind.state,
+                    answer = kind.result,
+                    durationMs = null,
+                ),
+                expanded = expanded,
+                rail = rail,
+                opened = opened,
+                onToggleExpand = { callbacks.onToggleExpand(row.id) },
+                onOpenAgent = callbacks.onOpenAgent,
+            )
+        }
         is RowKind.Background -> {
             val said = ChatWords.described(kind.description)
             val metaText = when {
@@ -655,7 +675,9 @@ private fun ChatRowKindView(
                 modifier = Modifier.testTag(ChatRowTags.UNRECOGNIZED),
             )
         }
-        RowKind.Hidden -> Unit
+        // A finished turn's line is drawn only from the feed, which this
+        // list does not read yet.
+        RowKind.Hidden, is RowKind.TurnLine -> Unit
     }
 }
 

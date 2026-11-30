@@ -12,6 +12,12 @@
 //! streaming rules are held by the session spec and the views tests, not
 //! frame by frame here.
 //!
+//! Beside each, `<fixture>.feed.golden` holds the fixture's feed as it
+//! ends: folded, and with every finished turn opened, for the agent and
+//! each subagent. Turn records are committed as the daemon commits them,
+//! and a reader opening the chat from its outline is checked to draw the
+//! same folded feed as the one that watched it happen.
+//!
 //! Goldens live in `tests/goldens/<kind>/<fixture>.golden` and are only
 //! rewritten with `UI_VIEW_UPDATE_GOLDENS=1`; review the diff.
 
@@ -23,15 +29,15 @@ use interpret::acp::Acp;
 use interpret::claude_pty::ClaudePty;
 use interpret::claude_sdk::ClaudeSdk;
 use interpret::codex::Codex;
-use interpret::{Committer, Interpreter, Replayed, replay};
+use interpret::{Interpreter, Replayed, replay};
 use ui_state::{FleetMsg, FleetState, InputOutcome, Msg, SessionState};
 use ui_view::{
-    ToolRows, ask_card, chat_agents, composer, context, overview, prompts_underway, queue_rows,
-    refused_prompts, settings, sign_in,
+    FoldState, ToolRows, ask_card, chat_agents, composer, context, feed, overview,
+    prompts_underway, queue_rows, refused_prompts, settings, sign_in,
 };
 use wire::{Kind, SessionEvent, session_event};
 
-use crate::support;
+use crate::support::{self, TurnCommitter};
 
 const UPDATE: &str = "UI_VIEW_UPDATE_GOLDENS";
 
@@ -211,7 +217,7 @@ fn describe_agents(agents: &ui_view::ChatAgents) -> String {
 /// A provider subagent as the harness holds it: its own session and
 /// committer, its fleet row, and what its frames last recorded.
 struct Sub {
-    committer: Committer,
+    committer: TurnCommitter,
     state: SessionState,
     row: wire::Agent,
     /// The chat and call that started it.
@@ -274,7 +280,7 @@ fn commit_agent(
         subs.insert(
             part.agent_id.clone(),
             Sub {
-                committer: Committer::default(),
+                committer: TurnCommitter::default(),
                 state,
                 row,
                 call: (start.call_agent_id.clone(), start.call_key.clone()),
@@ -358,14 +364,15 @@ fn describe_card(card: Option<&ui_view::AskCard>) -> String {
     )
 }
 
-/// Replays a fixture's emission through the session and renders the views.
-fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> String {
+/// Replays a fixture's emission through the session and renders the views,
+/// then the feeds.
+fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
     let host = wire::Agent {
         provider: provider.to_owned(),
         ..support::agent(kind, wire::Phase::NeedsYou)
     };
     let mut state = SessionState::new(host.clone(), support::CAP);
-    let mut committer = Committer::default();
+    let mut committer = TurnCommitter::default();
     let mut fleet = FleetState::new();
     fleet.update(listed(&host));
     let mut subs = BTreeMap::new();
@@ -376,6 +383,7 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> String {
     let mut last_card = None;
     let mut last_composer = String::new();
     let mut last_agents = ui_view::ChatAgents::default();
+    let mut fetched = None;
     for (index, frame) in frames.iter().enumerate() {
         let mut lines = Vec::new();
         if let Some(input) = &frame.input {
@@ -394,7 +402,7 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> String {
         if index == 0 {
             state.update(Msg::Event(SessionEvent {
                 of: Some(session_event::Of::CaughtUp(wire::CaughtUp {
-                    revision: committer.revision,
+                    revision: committer.committer.revision,
                 })),
             }));
         }
@@ -404,6 +412,7 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> String {
                 hash: hash.clone(),
                 catalogue: catalogue.clone(),
             });
+            fetched = Some((hash.clone(), catalogue.clone()));
         }
         let card = ask_card(&state);
         if card != last_card {
@@ -501,7 +510,145 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> String {
             settings(&sub.state).commands.len()
         );
     }
-    out
+    let mut feeds = String::new();
+    describe_feeds(&mut feeds, "", &state);
+    check_opening(&host, &state, &committer, fetched, "the agent");
+    for agent in &started {
+        let sub = &subs[agent];
+        describe_feeds(&mut feeds, &format!(" of {}", sub.row.name), &sub.state);
+        check_opening(&sub.row, &sub.state, &sub.committer, None, &sub.row.name);
+    }
+    (out, feeds)
+}
+
+/// The feed folded, then with every finished turn opened.
+fn describe_feeds(out: &mut String, whose: &str, state: &SessionState) {
+    let folded = FoldState::default();
+    let _ = writeln!(out, "== feed{whose}, folded");
+    for row in feed(state, &folded).rows {
+        let _ = writeln!(out, "  {}", describe_feed_row(&row));
+    }
+    let open = FoldState {
+        turns: state
+            .transcript()
+            .turns()
+            .filter(|turn| turn.finished())
+            .map(|turn| turn.id())
+            .collect(),
+        ..FoldState::default()
+    };
+    let _ = writeln!(out, "== feed{whose}, every turn open");
+    for row in feed(state, &open).rows {
+        let _ = writeln!(out, "  {}", describe_feed_row(&row));
+    }
+}
+
+/// A reader opening the chat now, from its outline, sees the folded feed
+/// the reader who watched it happen sees.
+fn check_opening(
+    agent: &wire::Agent,
+    live: &SessionState,
+    committer: &TurnCommitter,
+    fetched: Option<(Vec<u8>, wire::Catalogue)>,
+    whose: &str,
+) {
+    let mut opened = SessionState::new(agent.clone(), support::CAP);
+    opened.update(Msg::Entry(live.agent().clone()));
+    for event in committer.opening() {
+        opened.update(Msg::Event(event));
+    }
+    if let Some((hash, catalogue)) = fetched {
+        opened.update(Msg::Catalogue { hash, catalogue });
+    }
+    if let Err(broken) = opened.transcript().check() {
+        panic!("{whose}'s outline opening is broken: {broken}");
+    }
+    let folded = FoldState::default();
+    let (watched, read) = (feed(live, &folded).rows, feed(&opened, &folded).rows);
+    let line = |rows: &[ui_view::Row]| {
+        rows.iter()
+            .map(describe_feed_row)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    assert_eq!(
+        line(&read),
+        line(&watched),
+        "{whose}'s chat opened from its outline draws otherwise than it did live"
+    );
+}
+
+/// A feed row: a turn's line in the words a client says it with, any
+/// other row as the chat's rows are described, with where it stands in its
+/// run.
+fn describe_feed_row(row: &ui_view::Row) -> String {
+    use ui_view::{Placement, RowKind, TurnEnding};
+    if let RowKind::TurnLine(line) = &row.kind {
+        let took = line.duration_ms.map(duration).unwrap_or_default();
+        let mut said = match line.outcome {
+            TurnEnding::Completed => format!("Worked for {took}"),
+            TurnEnding::Stopped => format!("Stopped after {took}"),
+            TurnEnding::Failed => format!("Failed after {took}"),
+            TurnEnding::Exited | TurnEnding::Ended => format!("Ended after {took}"),
+        };
+        said.push_str(if line.open { " ⌄" } else { " ›" });
+        if !line.detail.is_empty() {
+            let _ = write!(said, " [{}]", line.detail);
+        }
+        for (flag, word) in [(line.loading, "loading"), (line.unreachable, "unreachable")] {
+            if flag {
+                let _ = write!(said, " {word}");
+            }
+        }
+        return clip(format!("{:>4} {} ── {said}", row.order, row.id));
+    }
+    let placed = match &row.placement {
+        Placement::Own => String::new(),
+        Placement::Under { counts, open } => {
+            format!(
+                " under[{}{}]",
+                counted(counts),
+                if *open { " open" } else { "" }
+            )
+        }
+        Placement::Folded { counts } => format!(" folded[{}]", counted(counts)),
+        Placement::Kept => " kept".into(),
+    };
+    clip(format!("{}{placed}", describe_row(row)))
+}
+
+/// A run's counts, what is not zero.
+fn counted(counts: &ui_view::RunCounts) -> String {
+    let all = [
+        (counts.commands, "commands"),
+        (counts.edits, "edits"),
+        (counts.reads, "reads"),
+        (counts.searches, "searches"),
+        (counts.lists, "lists"),
+        (counts.fetches, "fetches"),
+        (counts.subagents, "subagents"),
+        (counts.other, "other"),
+        (counts.denied, "denied"),
+    ];
+    all.iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, what)| format!("{count} {what}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// "1m 31s", "14s", "340ms".
+fn duration(ms: i64) -> String {
+    let ms = ms.max(0);
+    if ms < 1_000 {
+        return format!("{ms}ms");
+    }
+    let secs = ms / 1_000;
+    if secs < 60 {
+        format!("{secs}s")
+    } else {
+        format!("{}m {}s", secs / 60, secs % 60)
+    }
 }
 
 /// The settings view, one choice per line: the current one starred, one
@@ -630,16 +777,25 @@ fn check(
         .as_str()
         .filter(|provider| !provider.is_empty())
         .unwrap_or(own);
-    let rendered = render(kind, provider, &frames);
-    let path = goldens(dir).join(format!("{name}.golden"));
+    let (rendered, feeds) = render(kind, provider, &frames);
+    let failures: Vec<String> = [("golden", rendered), ("feed.golden", feeds)]
+        .into_iter()
+        .filter_map(|(suffix, rendered)| compare(dir, name, suffix, &rendered))
+        .collect();
+    (!failures.is_empty()).then(|| failures.join("\n"))
+}
+
+fn compare(dir: &str, name: &str, suffix: &str, rendered: &str) -> Option<String> {
+    let path = goldens(dir).join(format!("{name}.{suffix}"));
     if std::env::var(UPDATE).as_deref() == Ok("1") {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, &rendered).unwrap();
+        std::fs::write(&path, rendered).unwrap();
         return None;
     }
     match std::fs::read_to_string(&path) {
         Ok(golden) if golden == rendered => None,
         Ok(golden) => {
+            let name = format!("{name}.{suffix}");
             let at = golden
                 .lines()
                 .zip(rendered.lines())
@@ -653,7 +809,7 @@ fn check(
             ))
         }
         Err(_) => Some(format!(
-            "{dir}/{name}: no golden; run with {UPDATE}=1 and review"
+            "{dir}/{name}.{suffix}: no golden; run with {UPDATE}=1 and review"
         )),
     }
 }
@@ -675,6 +831,7 @@ fn run_all<I: Interpreter>(kind: Kind, dir: &str) {
         let path = fixtures(dir).join(format!("{name}.json"));
         let frames = replay::<I>(&path);
         expected.insert(format!("{name}.golden"));
+        expected.insert(format!("{name}.feed.golden"));
         failures.extend(check(kind, dir, name, frames));
     }
     // A golden whose fixture is gone is stale.

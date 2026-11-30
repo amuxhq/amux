@@ -41,6 +41,7 @@ import sh.amux.values.Kind
 import sh.amux.values.OpenedAgent
 import sh.amux.values.PermissionGrant
 import sh.amux.values.PhaseView
+import sh.amux.values.Placement
 import sh.amux.values.PlanVerdict
 import sh.amux.values.QuestionView
 import sh.amux.values.Resolution
@@ -82,6 +83,7 @@ class ChatRowsTest {
         order = 1L,
         atMs = 1_750_000_000_000L,
         kind = kind,
+        placement = Placement.Own,
         collapsed = collapsed,
         attention = attention,
         decision = decision,
@@ -222,6 +224,7 @@ class ChatRowsTest {
                 moreLines = 12L,
                 outputTrimmed = true,
                 outputTail = listOf("summary: 1 failed"),
+                outputLines = 15,
                 durationMs = 4_200L,
                 exitCode = 101,
             ),
@@ -291,6 +294,7 @@ class ChatRowsTest {
             kind = RowKind.Subagent(
                 description = "Audit error handling",
                 continued = false,
+                background = false,
                 state = CallPhase.Succeeded,
                 answer = "Found two unchecked unwraps.",
                 durationMs = 15_000L,
@@ -303,6 +307,7 @@ class ChatRowsTest {
             kind = RowKind.Subagent(
                 description = "Subagent A",
                 continued = false,
+                background = false,
                 state = CallPhase.Running,
                 answer = "",
             ),

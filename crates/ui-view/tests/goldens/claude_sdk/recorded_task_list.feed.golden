@@ -1,0 +1,8 @@
+== feed, folded
+     2 3ddeaf36-359b-49ca-9f0d-ec2c4b827104 Prompt { text: [Text("Track this work with your task or todo tool: create three tasks named Draft, Review and Publish. Then mark Draft in progress, then mark Draft completed. Do nothing else, then stop.")], steered: false }
+     2 turn-line:1 ── Worked for 4s ›
+     7 msg_011CgZmmsLxyaGsPZJnsPRnC:0 Prose { text: [Text("Created three tasks (Draft, Review, Publish). Marked Draft in progress, then completed. Review and Publish are still pending, and I've stopped here as asked.")], streaming: false, working_note: false }
+== feed, every turn open
+     2 3ddeaf36-359b-49ca-9f0d-ec2c4b827104 Prompt { text: [Text("Track this work with your task or todo tool: create three tasks named Draft, Review and Publish. Then mark Draft in progress, then mark Draft completed. Do nothing else, then stop.")], steered: false }
+     2 turn-line:1 ── Worked for 4s ⌄
+     7 msg_011CgZmmsLxyaGsPZJnsPRnC:0 Prose { text: [Text("Created three tasks (Draft, Review, Publish). Marked Draft in progress, then completed. Review and Publish are still pending, and I've stopped here as asked.")], streaming: false, working_note: false }

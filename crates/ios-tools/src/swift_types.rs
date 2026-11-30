@@ -47,6 +47,8 @@ pub fn definitions() -> Map<String, Value> {
         ui_state::Activity,
         ui_state::InputState,
         ui_view::Row,
+        ui_view::Feed,
+        ui_view::FeedChanges,
         ui_view::AskCard,
         ui_view::AgentNameProblem,
         ui_view::QuestionResponse,
@@ -867,6 +869,9 @@ pub(crate) fn missing_public_view_values(definitions: &Map<String, Value>) -> Ve
         // The finished turns a chat's reads have met, kept between reads
         // by app-runtime's chat; the phone is handed the rows.
         "TurnCache",
+        // What the reader opened in a chat, held beside the session by
+        // whoever builds its feed; the phone names what it opens by id.
+        "FoldState",
     ];
     let root = repository();
     let mut missing = Vec::new();

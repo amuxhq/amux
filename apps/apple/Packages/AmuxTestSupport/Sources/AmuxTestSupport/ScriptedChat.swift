@@ -177,7 +177,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     ) -> Row {
         Row(
             id: id, order: order, atMs: 1_790_000_000_000 + Int64(order) * 1_000, kind: kind,
-            collapsed: collapsed || parent != nil, attention: attention, decision: decision,
+            placement: .own, collapsed: collapsed || parent != nil, attention: attention, decision: decision,
             group: group, opens: opens, parent: parent, run: run, turn: nil)
     }
 
@@ -442,8 +442,8 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     private static func denied(_ kind: RowKind) -> Bool {
         switch kind {
         case .toolCall(_, _, _, let state, _), .child(_, _, _, _, let state, _),
-            .subagent(_, _, let state, _, _), .fileChange(_, let state),
-            .command(_, _, let state, _, _, _, _, _, _), .explore(_, _, let state, _):
+            .subagent(_, _, _, let state, _, _), .fileChange(_, let state),
+            .command(_, _, let state, _, _, _, _, _, _, _), .explore(_, _, let state, _):
             state == .denied
         default: false
         }

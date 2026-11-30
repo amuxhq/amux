@@ -45,14 +45,14 @@
 == chat
      1 boundary:1 Hidden collapsed
      2 u1 Prompt { text: [Text("Ask a subagent what this project is.")], steered: false }
-     3 toolu_agent [opens=sub-f1f23e64] Subagent { description: "Look around", continued: false, state: Succeeded, answer: "", duration_ms: Some(10) }
+     3 toolu_agent [opens=sub-f1f23e64] Subagent { description: "Look around", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(10) }
      4 a1 Prose { text: [Text("It is running in the background.")], streaming: false, working_note: false }
      5 turn:1 TurnEnd { duration_ms: Some(5), failed: false }
-     6 notification:n1 Subagent { description: "Look around", continued: false, state: Succeeded, answer: "A command-line multiplexer for agents.", duration_ms: None }
+     6 notification:n1 Task { description: "Look around", state: Succeeded, result: "A command-line multiplexer for agents.", exit_code: None }
      7 a2 Prose { text: [Text("The subagent says it is a command-line multiplexer for agents.")], streaming: false, working_note: false }
      8 turn:2 TurnEnd { duration_ms: Some(5), failed: false }
      9 u3 Prompt { text: [Text("Meanwhile, what time is it?")], steered: false }
-    10 notification:n2 Subagent { description: "Look around", continued: false, state: Succeeded, answer: "An answer for a call that is no longer drawn.", duration_ms: None }
+    10 notification:n2 Task { description: "Look around", state: Succeeded, result: "An answer for a call that is no longer drawn.", exit_code: None }
     11 q1 Prompt { text: [Text("Use UTC.")], steered: true }
     12 turn:3 TurnEnd { duration_ms: Some(5), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

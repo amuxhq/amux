@@ -152,33 +152,33 @@ enum ComponentCatalog {
             row("command", height: 150, r("x1", 11, .command(
                 command: "cargo test -p amux-ui", description: "", state: .succeeded,
                 outputHead: ["running 42 tests", "test pairing::copy ok", "test result: ok. 42 passed"],
-                moreLines: 118, outputTrimmed: false, outputTail: [], durationMs: 4_200, exitCode: 0))),
+                moreLines: 118, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: 4_200, exitCode: 0))),
             row("command-failed", height: 150, r("x2", 12, .command(
                 command: "cargo check -p amux-ui", description: "", state: .failed,
-                outputHead: ["error[E0308]: mismatched types"], moreLines: 214, outputTrimmed: false, outputTail: [], durationMs: 4_200,
+                outputHead: ["error[E0308]: mismatched types"], moreLines: 214, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: 4_200,
                 exitCode: 101))),
             row("command-denied", r("x3", 13, .command(
-                command: "rm -rf target", description: "", state: .denied, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], durationMs: nil,
+                command: "rm -rf target", description: "", state: .denied, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: nil,
                 exitCode: nil),
                 decision: Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean instead"))),
             row("command-allowed", r("x4", 14, .command(
-                command: "cargo test -p amux-ui", description: "", state: .succeeded, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [],
+                command: "cargo test -p amux-ui", description: "", state: .succeeded, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0,
                 durationMs: 12_000, exitCode: 0),
                 decision: Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil))),
             row("command-allowed-always", r("x8", 14, .command(
-                command: "cargo test -p amux-ui", description: "", state: .succeeded, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [],
+                command: "cargo test -p amux-ui", description: "", state: .succeeded, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0,
                 durationMs: 12_000, exitCode: 0),
                 decision: Decision(outcome: .allowed, elsewhere: false, granted: .claude(
                     subjects: ["cargo test"], directories: [], mode: "", modeName: "", destination: .project), note: nil))),
             row("command-allowed-prefix", r("x9", 14, .command(
-                command: "curl -s localhost:8080/health", description: "", state: .succeeded, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [],
+                command: "curl -s localhost:8080/health", description: "", state: .succeeded, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0,
                 durationMs: 300, exitCode: 0),
                 decision: Decision(outcome: .allowed, elsewhere: false, granted: .commandPrefix(words: ["curl", "-s"]), note: nil))),
             row("command-elsewhere", r("x5", 15, .toolCall(
                 server: "github", tool: "create_issue", fact: "", state: .succeeded, result: ""),
                 decision: Decision(outcome: .allowed, elsewhere: true, granted: nil, note: nil))),
             row("command-asking", r("x6", 16, .command(
-                command: "cargo test -p amux-ui", description: "", state: .asking, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [],
+                command: "cargo test -p amux-ui", description: "", state: .asking, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0,
                 durationMs: nil, exitCode: nil), attention: true)),
             row("explore", r("e1", 17, .explore(verb: .read, subject: "crates/wire/src/codes.rs", state: .succeeded, result: ""))),
             row("run", r("e2", 18, .explore(verb: .search, subject: "INVALID_PIN", state: .succeeded, result: ""),
@@ -188,10 +188,10 @@ enum ComponentCatalog {
             // A call from history, which names no agent: what the call came
             // to is all there is to say.
             row("subagent-running", r("a1", 20, .subagent(
-                description: "Find every INVALID_PIN reader", continued: false, state: .running,
+                description: "Find every INVALID_PIN reader", continued: false, background: false, state: .running,
                 answer: "", durationMs: nil))),
             row("subagent-done", height: 150, r("a2", 21, .subagent(
-                description: "Find every INVALID_PIN reader", continued: false, state: .succeeded,
+                description: "Find every INVALID_PIN reader", continued: false, background: false, state: .succeeded,
                 answer: "Three readers: pairing.rs, codes.rs and the pairing spec. All read the same string.",
                 durationMs: 51_000))),
             // A call naming its subagent: how it stands is the fleet's, and
@@ -229,7 +229,7 @@ enum ComponentCatalog {
             row("unrecognized", r("u1", 34, .unrecognized(what: "rate_limit_event", summary: "an event this build cannot read"))),
             row("subagent-steps", height: 200, expanded: true,
                 r("a3", 35, .subagent(
-                    description: "Explore the pairing code", continued: false, state: .running,
+                    description: "Explore the pairing code", continued: false, background: false, state: .running,
                     answer: "", durationMs: nil)),
                 r("a4", 36, .explore(verb: .search, subject: "INVALID_PIN", state: .succeeded, result: ""), parent: "a3"),
                 r("a5", 37, .explore(verb: .read, subject: "wire/src/codes.rs", state: .succeeded, result: ""), parent: "a3")),
@@ -1606,11 +1606,11 @@ enum CatalogFixtures {
     }
 
     static let runningCommand = ScriptedChat.row("rc", 50, .command(
-        command: "cargo test -p amux-ui", description: "", state: .running, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [],
+        command: "cargo test -p amux-ui", description: "", state: .running, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0,
         durationMs: nil, exitCode: nil))
 
     static let askedCommand = ScriptedChat.row("x6", 60, .command(
-        command: "cargo test -p amux-ui", description: "", state: .asking, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [],
+        command: "cargo test -p amux-ui", description: "", state: .asking, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0,
         durationMs: nil, exitCode: nil), attention: true)
 
     /// A finished turn: the prompt, one run of steps the agent took (a
@@ -1624,7 +1624,7 @@ enum CatalogFixtures {
             ScriptedChat.row(id, order, kind, attention: attention, decision: decision)
         }
         func command(_ command: String, _ state: CallPhase, exit: Int32? = 0, ms: Int64? = nil, output: [String] = [], more: UInt = 0) -> RowKind {
-            .command(command: command, description: "", state: state, outputHead: output, moreLines: more, outputTrimmed: false, outputTail: [], durationMs: ms, exitCode: exit)
+            .command(command: command, description: "", state: state, outputHead: output, moreLines: more, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: ms, exitCode: exit)
         }
         func edit(_ path: String, _ added: UInt32, _ removed: UInt32) -> RowKind {
             .fileChange(files: [FileRow(path: path, change: .edited, added: added, removed: removed, line: nil)], state: .succeeded)
@@ -1663,9 +1663,9 @@ enum CatalogFixtures {
         ] + ScriptedChat.run([
             r("w02", 21, .explore(verb: .read, subject: "crates/amux-ui/src/pairing.rs", state: .succeeded, result: "")),
             r("w03", 22, .fileChange(files: [FileRow(path: "crates/amux-ui/src/pairing.rs", change: .edited, added: 0, removed: 1, line: nil)], state: .succeeded)),
-            r("w04", 23, .command(command: "cargo clippy -p amux-ui", description: "", state: .succeeded, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], durationMs: 5_800, exitCode: 0)),
+            r("w04", 23, .command(command: "cargo clippy -p amux-ui", description: "", state: .succeeded, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: 5_800, exitCode: 0)),
             r("w05", 24, .explore(verb: .search, subject: "pairing_copy", state: .succeeded, result: "")),
-            r("w06", 25, .command(command: "cargo test --workspace", description: "Run the whole suite", state: .running, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], durationMs: nil, exitCode: nil)),
+            r("w06", 25, .command(command: "cargo test --workspace", description: "Run the whole suite", state: .running, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: nil, exitCode: nil)),
         ], live: true)
     }()
 
@@ -2390,7 +2390,7 @@ extension CatalogFixtures {
         answer: String = ""
     ) -> Row {
         ScriptedChat.row(
-            id, order, .subagent(description: description, continued: false, state: state, answer: answer, durationMs: nil),
+            id, order, .subagent(description: description, continued: false, background: false, state: state, answer: answer, durationMs: nil),
             opens: subagent(agent).agent)
     }
 
@@ -2444,7 +2444,7 @@ extension CatalogFixtures {
         ] + ScriptedChat.run([
             r("s03", 3, .explore(verb: .search, subject: "retry_after", state: .succeeded, result: "")),
             r("s04", 4, .explore(verb: .read, subject: "crates/relay-core/src/dial.rs", state: .succeeded, result: "")),
-            r("s05", 5, .command(command: "cargo test -p relay-core retry", description: "", state: .succeeded, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], durationMs: 6_100, exitCode: 0)),
+            r("s05", 5, .command(command: "cargo test -p relay-core retry", description: "", state: .succeeded, outputHead: [], moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: 6_100, exitCode: 0)),
         ]) + [
             r("s06", 6, .prose(text: [.fixture("The dialler retries a dropped link with backoff capped at 30 s, and gives up after the link’s deadline. The cap is `MAX_BACKOFF` in dial.rs.")], streaming: false, workingNote: false)),
             r("s07", 7, .explore(verb: .read, subject: "crates/relay-core/src/link.rs", state: .running, result: "")),

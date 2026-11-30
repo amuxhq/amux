@@ -26,7 +26,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use ui_state::{Fold, Held, ItemClass, Key, SessionState};
 
-use crate::rows::{CallPhase, ExploreVerb, RowKind, kind_of, subject_of};
+use crate::rows::{CallPhase, ExploreVerb, Placement, RowKind, kind_of, subject_of};
 
 /// How many of a run's newest steps say how many steps follow them: the
 /// newest, and the one before it, which a client draws last while the
@@ -119,7 +119,9 @@ pub(crate) fn run_of(
     let run = transcript.run_at(held.item.order)?;
     let order = held.item.order;
     let step = held.class.fold() == Fold::Step;
-    let live = !run.closed;
+    // Nothing but steps follows it, and its turn has not ended: a turn's
+    // last run is over when its record says the turn is.
+    let live = !run.closed && !transcript.turn_ended(order);
     let recent = step.then(|| steps_after(state, &run, order)).flatten();
     let newest = run.newest == order;
     let live_shown = live && step && shows_live(held, &run);
@@ -146,6 +148,42 @@ pub(crate) fn run_of(
         counts,
         open: false,
     })
+}
+
+/// Where the row for the item `item` stands in its run, `run` being the
+/// row's own: the one rule every client draws runs by.
+pub(crate) fn placement(state: &SessionState, item: &wire::Item, run: Option<&Run>) -> Placement {
+    let Some(run) = run else {
+        return Placement::Own;
+    };
+    if run.open {
+        // Opened, a run lists every step on its own line, under the line
+        // that folds it again.
+        return match state.transcript().run_at(item.order) {
+            Some(whole) if item.key == run.first => Placement::Under {
+                counts: tally(state, &whole, false).all,
+                open: true,
+            },
+            _ => Placement::Own,
+        };
+    }
+    if run.live {
+        // Under way: the newest step and any still running, under what the
+        // steps it no longer shows did.
+        return match &run.hidden {
+            Some(counts) => Placement::Under {
+                counts: counts.clone(),
+                open: false,
+            },
+            None => Placement::Own,
+        };
+    }
+    match &run.counts {
+        Some(counts) if run.is_last() => Placement::Folded {
+            counts: counts.clone(),
+        },
+        _ => Placement::Kept,
+    }
 }
 
 /// A live run's step shows when it is the newest or still running, so
@@ -320,15 +358,16 @@ impl Counting {
 /// passes. Until the turn ends the agent may still fix it.
 fn unresolved(state: &SessionState, failed: &Held) -> bool {
     let transcript = state.transcript();
-    if !transcript.turn_ended_after(failed.item.order) {
+    if !transcript.turn_ended(failed.item.order) {
         return false;
     }
     let subject = subject_of(failed);
     if subject.is_empty() {
         return true;
     }
+    let turn = failed.item.turn;
     for later in transcript.range(failed.item.order + 1..=u64::MAX) {
-        if later.class == ItemClass::Turn {
+        if later.class == ItemClass::Turn || (turn != 0 && later.item.turn != turn) {
             break;
         }
         if later.class.fold() != Fold::Step || subject_of(later) != subject {

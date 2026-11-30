@@ -1263,6 +1263,7 @@ fn row(kind: RowKind) -> Row {
         at_ms: written_at(),
         kind,
         run: None,
+        placement: ui_view::Placement::Own,
         collapsed: false,
         decision: None,
         attention: false,
@@ -1287,6 +1288,7 @@ fn subagent_call(n: usize, description: &str, answer: Option<&str>) -> Row {
     let mut call = row(RowKind::Subagent {
         description: description.into(),
         continued: false,
+        background: false,
         state: if answer.is_some() {
             CallPhase::Succeeded
         } else {
@@ -1458,6 +1460,7 @@ fn row_sets() -> Vec<RowSet> {
             more_lines: more,
             output_trimmed: false,
             output_tail: output.iter().map(|s| (*s).into()).collect(),
+            output_lines: 0,
             duration_ms: Some(12_400),
         })
     };
@@ -1884,6 +1887,7 @@ fn row_sets() -> Vec<RowSet> {
                     row(RowKind::Subagent {
                         description: "Survey the redraw paths".into(),
                         continued: false,
+                        background: false,
                         state: CallPhase::Succeeded,
                         answer: String::new(),
                         duration_ms: Some(95_000),

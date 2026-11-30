@@ -453,10 +453,12 @@ fn body(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Line<'sta
         | RowKind::Explore { .. }
         | RowKind::Subagent { .. }
         | RowKind::Background { .. }
+        | RowKind::Task { .. }
         | RowKind::Image { .. }
         | RowKind::Ask(_)
         | RowKind::TurnEnd { .. }
-        | RowKind::Stopped => Vec::new(),
+        | RowKind::Stopped
+        | RowKind::TurnLine(_) => Vec::new(),
         RowKind::SlashOutput {
             command,
             args,

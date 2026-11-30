@@ -1,0 +1,779 @@
+//! The feed: finished turns folded to what opened them, their steers, their
+//! line and their answer; an opened turn's work between its line and its
+//! answer; the running turn under the live run fold; and only rows that
+//! draw, each placed.
+
+use prost::Message as _;
+use ui_state::{Msg, SessionState};
+use ui_view::{
+    Feed, FoldState, Placement, Row, RowKind, Splice, TurnEnding, feed, feed_changes, turn_line_id,
+};
+use wire::{Item, ToolState, TurnOutcome, session_event};
+
+use crate::runs::{It, event, item};
+
+/// A chat authored turn by turn, its records committed as the daemon
+/// commits them.
+struct Chat {
+    state: SessionState,
+    next: u64,
+    revision: u64,
+    /// The open turn's id; zero between turns.
+    turn: u64,
+    /// The newest turn's id.
+    turns: u64,
+    first: u64,
+}
+
+impl Chat {
+    fn new() -> Chat {
+        Chat::with_snapshot(wire::Snapshot::default())
+    }
+
+    fn with_snapshot(snapshot: wire::Snapshot) -> Chat {
+        let agent = wire::Agent {
+            agent_id: b"agent".to_vec(),
+            host_id: b"host".to_vec(),
+            kind: wire::Kind::ClaudeSdk as i32,
+            provider: wire::agents::CLAUDE.into(),
+            name: "worker".into(),
+            lifecycle: wire::Lifecycle::Live as i32,
+            status: wire::AgentStatus::in_phase(wire::Phase::Working),
+            incarnation: 1,
+            ..wire::Agent::default()
+        };
+        let mut state = SessionState::new(agent, crate::support::CAP);
+        state.update(Msg::Connection(ui_state::Connection::Live));
+        state.update(event(session_event::Of::Snapshot(wire::Snapshot {
+            status: wire::AgentStatus::in_phase(wire::Phase::Working),
+            ..snapshot
+        })));
+        state.update(event(session_event::Of::CaughtUp(wire::CaughtUp {
+            revision: 0,
+        })));
+        Chat {
+            state,
+            next: 1,
+            revision: 1,
+            turn: 0,
+            turns: 0,
+            first: 0,
+        }
+    }
+
+    fn rev(&mut self) -> u64 {
+        self.revision += 1;
+        self.revision
+    }
+
+    /// The next item, filed under the open turn (none: loose).
+    fn put(&mut self, item: Item) -> String {
+        let key = format!("k{}", self.next);
+        self.put_as(&key, item)
+    }
+
+    fn put_as(&mut self, key: &str, mut item: Item) -> String {
+        item.order = self.next;
+        item.key = key.to_owned();
+        item.turn = self.turn;
+        item.revision = self.rev();
+        if self.first == 0 && self.turn != 0 {
+            self.first = self.next;
+        }
+        self.next += 1;
+        let key = item.key.clone();
+        self.state.update(event(session_event::Of::Item(item)));
+        key
+    }
+
+    fn add(&mut self, it: It) -> String {
+        self.put(item(0, &it))
+    }
+
+    fn open(&mut self) {
+        self.turns += 1;
+        self.turn = self.turns;
+        self.first = 0;
+        let record = wire::Turn {
+            id: self.turn,
+            revision: self.rev(),
+            started_at_ms: self.next as i64 * 1_000,
+            ..wire::Turn::default()
+        };
+        self.send(record, Vec::new());
+    }
+
+    /// Ends the open turn, the last item written being its last.
+    fn end(
+        &mut self,
+        outcome: TurnOutcome,
+        detail: &str,
+        opened_by: &[&str],
+        steers: &[&str],
+        answer: &[&str],
+    ) {
+        let keys = |keys: &[&str]| keys.iter().map(|key| key.to_string()).collect::<Vec<_>>();
+        let record = wire::Turn {
+            id: self.turn,
+            revision: self.rev(),
+            first_order: self.first,
+            last_order: self.next - 1,
+            started_at_ms: self.first as i64 * 1_000,
+            ended_at_ms: Some((self.next - 1) as i64 * 1_000 + 30_000),
+            outcome: outcome as i32,
+            opened_by: keys(opened_by),
+            steers: keys(steers),
+            answer: keys(answer),
+            body: if detail.is_empty() {
+                Vec::new()
+            } else {
+                wire::TurnBody {
+                    detail: detail.into(),
+                }
+                .encode_to_vec()
+            },
+        };
+        let shown = record
+            .opened_by
+            .iter()
+            .chain(&record.steers)
+            .chain(&record.answer)
+            .filter_map(|key| self.state.transcript().get(key))
+            .map(|held| held.item.clone())
+            .collect();
+        self.send(record, shown);
+        self.turn = 0;
+    }
+
+    fn send(&mut self, record: wire::Turn, shown: Vec<Item>) {
+        self.state
+            .update(event(session_event::Of::Turn(wire::TurnEntry {
+                turn: Some(record),
+                shown,
+            })));
+    }
+
+    fn feed(&self, fold: &FoldState) -> Feed {
+        let feed = feed(&self.state, fold);
+        assert_drawn(&feed);
+        feed
+    }
+
+    fn folded(&self) -> Vec<String> {
+        ids(&self.feed(&FoldState::default()))
+    }
+
+    fn opened(&self, turns: &[u64]) -> Vec<String> {
+        ids(&self.feed(&opening(turns)))
+    }
+}
+
+fn opening(turns: &[u64]) -> FoldState {
+    FoldState {
+        turns: turns.iter().copied().collect(),
+        ..FoldState::default()
+    }
+}
+
+fn ids(feed: &Feed) -> Vec<String> {
+    feed.rows.iter().map(|row| row.id.clone()).collect()
+}
+
+fn row<'a>(feed: &'a Feed, id: &str) -> &'a Row {
+    feed.rows
+        .iter()
+        .find(|row| row.id == id)
+        .unwrap_or_else(|| panic!("no row {id} in {:?}", ids(feed)))
+}
+
+fn line(feed: &Feed, turn: u64) -> ui_view::TurnLine {
+    match &row(feed, &turn_line_id(turn)).kind {
+        RowKind::TurnLine(line) => line.clone(),
+        other => panic!("not a line: {other:?}"),
+    }
+}
+
+/// Every row of a feed draws, each id once.
+fn assert_drawn(feed: &Feed) {
+    let mut seen = std::collections::HashSet::new();
+    for row in &feed.rows {
+        assert!(seen.insert(&row.id), "{} twice", row.id);
+        assert!(!row.collapsed, "{} is collapsed", row.id);
+        assert!(
+            !matches!(
+                row.kind,
+                RowKind::Hidden | RowKind::TurnEnd { .. } | RowKind::Stopped
+            ),
+            "{} draws nothing: {:?}",
+            row.id,
+            row.kind
+        );
+    }
+}
+
+fn steer() -> Item {
+    let mut steer = item(0, &It::Prompt("and the docs"));
+    steer.body = wire::ClaudeItem {
+        kind: Some(wire::claude_item::Kind::Steer(wire::Steer::default())),
+    }
+    .encode_to_vec();
+    steer
+}
+
+fn notification(description: &str, state: wire::TaskState, result: &str) -> Item {
+    let mut task = item(0, &It::Say(""));
+    task.text = result.into();
+    task.body = wire::ClaudeItem {
+        kind: Some(wire::claude_item::Kind::Task(wire::ClaudeTask {
+            task_id: "t1".into(),
+            description: description.into(),
+            state: state as i32,
+            ..Default::default()
+        })),
+    }
+    .encode_to_vec();
+    task
+}
+
+/// A described command with its output, failed or not.
+fn command(description: &'static str, output: &str, state: ToolState, exit: i32) -> Item {
+    let mut call = item(0, &It::Described("cargo test -p store", description));
+    let mut body = wire::ClaudeItem::decode(call.body.as_slice()).unwrap();
+    if let Some(wire::claude_item::Kind::Tool(tool)) = &mut body.kind {
+        tool.state = state as i32;
+        tool.exit_code = (!matches!(state, ToolState::Running)).then_some(exit);
+        tool.outcome_text = output.into();
+    }
+    call.body = body.encode_to_vec();
+    call
+}
+
+#[test]
+fn a_finished_turn_folds_to_opener_steers_line_and_answer() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("fix the test"));
+    chat.add(It::Read("a.rs"));
+    chat.add(It::Say("looking at the fixture"));
+    chat.put(steer());
+    chat.add(It::Edit("a.rs"));
+    chat.add(It::Run("cargo test", 0));
+    chat.add(It::Say("fixed it"));
+    chat.add(It::Turn);
+    chat.end(TurnOutcome::Completed, "", &["k1"], &["k4"], &["k7"]);
+    assert_eq!(chat.folded(), ["k1", "k4", "turn-line:1", "k7"]);
+    let feed = chat.feed(&FoldState::default());
+    // A steer in a folded turn is a plain bubble.
+    assert!(matches!(
+        row(&feed, "k4").kind,
+        RowKind::Prompt { steered: false, .. }
+    ));
+    let line = line(&feed, 1);
+    assert_eq!(line.outcome, TurnEnding::Completed);
+    assert_eq!(line.duration_ms, Some(37_000));
+    assert!(!line.open && !line.loading && !line.unreachable);
+}
+
+#[test]
+fn the_line_says_how_the_turn_ended() {
+    for (outcome, ending) in [
+        (TurnOutcome::Completed, TurnEnding::Completed),
+        (TurnOutcome::Interrupted, TurnEnding::Stopped),
+        (TurnOutcome::Stopped, TurnEnding::Stopped),
+        (TurnOutcome::Failed, TurnEnding::Failed),
+        (TurnOutcome::Exited, TurnEnding::Exited),
+        (TurnOutcome::Unspecified, TurnEnding::Ended),
+    ] {
+        let mut chat = Chat::new();
+        chat.open();
+        chat.add(It::Prompt("go"));
+        chat.add(It::Say("went"));
+        chat.add(It::Turn);
+        chat.end(outcome, "", &["k1"], &[], &["k2"]);
+        let feed = chat.feed(&FoldState::default());
+        // Every finished turn folds, a stopped one too.
+        assert_eq!(ids(&feed), ["k1", "turn-line:1", "k2"], "{outcome:?}");
+        assert_eq!(line(&feed, 1).outcome, ending, "{outcome:?}");
+        assert_eq!(
+            row(&feed, "turn-line:1").attention,
+            ending == TurnEnding::Failed
+        );
+    }
+}
+
+#[test]
+fn a_failed_turns_words_sit_under_its_final_message() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("go"));
+    chat.add(It::Say("trying"));
+    chat.add(It::Turn);
+    chat.end(
+        TurnOutcome::Failed,
+        "the model is overloaded",
+        &["k1"],
+        &[],
+        &["k2"],
+    );
+    let feed = chat.feed(&FoldState::default());
+    assert_eq!(ids(&feed), ["k1", "turn-line:1", "k2"]);
+    assert_eq!(line(&feed, 1).detail, "the model is overloaded");
+}
+
+#[test]
+fn a_turn_with_no_answer_shows_the_line_and_the_reason_only() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("go"));
+    chat.add(It::Read("a.rs"));
+    chat.add(It::Run("cargo test", 101));
+    chat.add(It::Turn);
+    chat.end(TurnOutcome::Exited, "exit code 1", &["k1"], &[], &[]);
+    let feed = chat.feed(&FoldState::default());
+    assert_eq!(ids(&feed), ["k1", "turn-line:1"]);
+    let line = line(&feed, 1);
+    assert_eq!(
+        (line.outcome, line.detail.as_str()),
+        (TurnEnding::Exited, "exit code 1")
+    );
+}
+
+#[test]
+fn an_opened_turn_draws_its_work_as_runs_between_line_and_answer() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("look"));
+    chat.add(It::Read("a.rs"));
+    chat.add(It::Read("b.rs"));
+    chat.add(It::Say("found something"));
+    chat.put(steer());
+    chat.add(It::Run("cargo test", 101));
+    chat.add(It::Read("c.rs"));
+    chat.add(It::Say("done"));
+    chat.add(It::Turn);
+    chat.end(TurnOutcome::Completed, "", &["k1"], &["k5"], &["k8"]);
+    assert_eq!(
+        chat.opened(&[1]),
+        ["k1", "turn-line:1", "k3", "k4", "k5", "k6", "k7", "k8"],
+        "each run folds to its newest step, a failure nothing redid kept in view"
+    );
+    let feed = chat.feed(&opening(&[1]));
+    assert!(line(&feed, 1).open);
+    assert!(matches!(
+        row(&feed, "k5").kind,
+        RowKind::Prompt { steered: true, .. }
+    ));
+    assert!(matches!(
+        row(&feed, "k3").placement,
+        Placement::Folded { .. }
+    ));
+    assert_eq!(row(&feed, "k6").placement, Placement::Kept);
+    assert!(matches!(
+        row(&feed, "k7").placement,
+        Placement::Folded { .. }
+    ));
+
+    // A run opened inside it lists every step, under the line that folds
+    // it again.
+    let mut fold = opening(&[1]);
+    fold.runs.insert("k3".into());
+    let feed = chat.feed(&fold);
+    assert_eq!(
+        ids(&feed),
+        [
+            "k1",
+            "turn-line:1",
+            "k2",
+            "k3",
+            "k4",
+            "k5",
+            "k6",
+            "k7",
+            "k8"
+        ]
+    );
+    let Placement::Under { counts, open: true } = &row(&feed, "k2").placement else {
+        panic!("{:?}", row(&feed, "k2").placement);
+    };
+    assert_eq!(counts.reads, 2);
+    assert_eq!(row(&feed, "k3").placement, Placement::Own);
+}
+
+#[test]
+fn a_turn_opened_by_a_notification_folds_under_its_task_row() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("run the tests in the background"));
+    let mut launch = command("Run the tests", "", ToolState::Succeeded, 0);
+    let mut body = wire::ClaudeItem::decode(launch.body.as_slice()).unwrap();
+    if let Some(wire::claude_item::Kind::Tool(tool)) = &mut body.kind {
+        tool.background = true;
+    }
+    launch.body = body.encode_to_vec();
+    chat.put(launch);
+    chat.add(It::Say("they run in the background"));
+    chat.add(It::Turn);
+    chat.end(TurnOutcome::Completed, "", &["k1"], &[], &["k3"]);
+    chat.open();
+    chat.put(notification(
+        "Run the tests",
+        wire::TaskState::Completed,
+        "Background command \"Run the tests\" completed (exit code 0)",
+    ));
+    chat.add(It::Say("the tests pass"));
+    chat.add(It::Turn);
+    chat.end(TurnOutcome::Completed, "", &["k5"], &[], &["k6"]);
+    assert_eq!(
+        chat.folded(),
+        ["k1", "turn-line:1", "k3", "k5", "turn-line:2", "k6"]
+    );
+    let feed = chat.feed(&opening(&[1]));
+    // The call that started it reads as started, never as finished.
+    assert!(matches!(
+        row(&feed, "k2").kind,
+        RowKind::Background { running: false, .. }
+    ));
+    let RowKind::Task {
+        description,
+        state,
+        result,
+        ..
+    } = &row(&feed, "k5").kind
+    else {
+        panic!("{:?}", row(&feed, "k5").kind);
+    };
+    assert_eq!(
+        (description.as_str(), *state),
+        ("Run the tests", ui_view::CallPhase::Succeeded)
+    );
+    assert!(result.contains("completed (exit code 0)"));
+}
+
+/// A Codex command's background run ended after its turn: its end is an
+/// item of its own, which draws as the task's result as Claude's
+/// notification does, and stands apart from the steps around it.
+#[test]
+fn a_codex_command_ending_in_the_background_reads_as_the_tasks_result() {
+    let command = |state: ToolState, exit_code: Option<i32>, text: &str| {
+        let work = wire::Work {
+            state: state as i32,
+            started_at_ms: Some(1_000),
+            ended_at_ms: exit_code.map(|_| 10_000),
+            of: Some(wire::work::Of::Command(wire::CommandWork {
+                command: "cargo watch".into(),
+                background: true,
+                exit_code,
+                ..wire::CommandWork::default()
+            })),
+            ..wire::Work::default()
+        };
+        Item {
+            kind: wire::Kind::Codex as i32,
+            text: text.into(),
+            body: wire::CodexItem {
+                kind: Some(wire::codex_item::Kind::Work(work)),
+            }
+            .encode_to_vec(),
+            ..Item::default()
+        }
+    };
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("watch the build"));
+    chat.put_as("cmd-1", command(ToolState::Running, None, ""));
+    chat.add(It::Say("it runs in the background"));
+    chat.add(It::Turn);
+    chat.end(TurnOutcome::Completed, "", &["k1"], &[], &["k3"]);
+    chat.add(It::Prompt("and now"));
+    chat.put_as(
+        "ended:cmd-1",
+        command(
+            ToolState::Failed,
+            Some(2),
+            "compiling\nerror: no such file\nfailed",
+        ),
+    );
+    let feed = chat.feed(&FoldState::default());
+    let ended = row(&feed, "ended:cmd-1");
+    assert_eq!(
+        ended.kind,
+        RowKind::Task {
+            description: "cargo watch".into(),
+            state: ui_view::CallPhase::Failed,
+            result: "compiling\nerror: no such file\nfailed".into(),
+            exit_code: Some(2),
+        }
+    );
+    assert_eq!(
+        (ended.run.as_ref(), &ended.placement),
+        (None, &Placement::Own)
+    );
+    // Its launch still reads as started.
+    let feed = chat.feed(&opening(&[1]));
+    assert!(matches!(
+        row(&feed, "cmd-1").kind,
+        RowKind::Background { running: false, .. }
+    ));
+}
+
+#[test]
+fn a_background_subagent_reads_as_started() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("delegate"));
+    let mut call = item(0, &It::Subagent("Count to three"));
+    let mut body = wire::ClaudeItem::decode(call.body.as_slice()).unwrap();
+    if let Some(wire::claude_item::Kind::Tool(tool)) = &mut body.kind {
+        tool.background = true;
+    }
+    call.body = body.encode_to_vec();
+    chat.put(call);
+    let feed = chat.feed(&FoldState::default());
+    assert!(matches!(
+        row(&feed, "k2").kind,
+        RowKind::Subagent {
+            background: true,
+            state: ui_view::CallPhase::Succeeded,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn the_running_turn_draws_its_newest_step_and_any_running() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("look"));
+    chat.add(It::Running("cargo build"));
+    chat.add(It::Read("a.rs"));
+    chat.add(It::Read("b.rs"));
+    chat.add(It::Read("c.rs"));
+    let feed = chat.feed(&FoldState::default());
+    assert_eq!(ids(&feed), ["k1", "k2", "k5"]);
+    // The line over what the rest did goes above the oldest step shown.
+    let Placement::Under {
+        counts,
+        open: false,
+    } = &row(&feed, "k2").placement
+    else {
+        panic!("{:?}", row(&feed, "k2").placement);
+    };
+    assert_eq!(counts.reads, 2);
+    assert_eq!(row(&feed, "k5").placement, Placement::Own);
+    // It folds when the agent speaks again.
+    chat.add(It::Say("found it"));
+    assert_eq!(chat.folded(), ["k1", "k5", "k6"]);
+}
+
+#[test]
+fn loose_items_draw_between_turns() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("go"));
+    chat.add(It::Say("went"));
+    chat.add(It::Turn);
+    chat.end(TurnOutcome::Completed, "", &["k1"], &[], &["k2"]);
+    let mut compaction = item(0, &It::Say(""));
+    compaction.body = wire::ClaudeItem {
+        kind: Some(wire::claude_item::Kind::Compaction(wire::Compaction {
+            idle: true,
+            ..Default::default()
+        })),
+    }
+    .encode_to_vec();
+    chat.put(compaction);
+    chat.open();
+    chat.add(It::Prompt("again"));
+    chat.add(It::Say("again"));
+    chat.add(It::Turn);
+    chat.end(TurnOutcome::Completed, "", &["k5"], &[], &["k6"]);
+    assert_eq!(
+        chat.folded(),
+        ["k1", "turn-line:1", "k2", "k4", "k5", "turn-line:2", "k6"]
+    );
+}
+
+#[test]
+fn a_described_command_reads_as_its_description() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("test"));
+    let output: String = (1..=40).map(|n| format!("line {n}\n")).collect();
+    chat.put(command(
+        "Run the store's tests",
+        &output,
+        ToolState::Succeeded,
+        101,
+    ));
+    let feed = chat.feed(&FoldState::default());
+    let RowKind::Command {
+        command,
+        description,
+        output_lines,
+        output_tail,
+        exit_code,
+        ..
+    } = &row(&feed, "k2").kind
+    else {
+        panic!("{:?}", row(&feed, "k2").kind);
+    };
+    assert_eq!(description, "Run the store's tests");
+    assert_eq!(command, "cargo test -p store");
+    assert_eq!(*exit_code, Some(101));
+    // The row carries how much output there is and its tail, for the step
+    // opened; none of it draws in the list.
+    assert_eq!(*output_lines, 40);
+    assert_eq!(output_tail.last().map(String::as_str), Some("line 40"));
+}
+
+#[test]
+fn the_fleet_row_names_a_running_command_by_its_description() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("test"));
+    chat.put(command("Run the store's tests", "", ToolState::Running, 0));
+    let line = ui_view::session_line(&chat.state, 10_000);
+    assert_eq!(
+        line.step.and_then(|step| step.step).as_deref(),
+        Some("Run the store's tests")
+    );
+}
+
+#[test]
+fn the_feed_never_holds_a_row_that_does_not_draw() {
+    let mut chat = Chat::new();
+    chat.add(It::Think);
+    chat.open();
+    chat.add(It::Prompt("go"));
+    chat.add(It::Think);
+    chat.add(It::Read("a.rs"));
+    chat.add(It::Read("b.rs"));
+    chat.add(It::Say("went"));
+    chat.add(It::Turn);
+    chat.end(TurnOutcome::Interrupted, "", &["k2"], &[], &["k6"]);
+    chat.open();
+    chat.add(It::Prompt("next"));
+    chat.add(It::Turn);
+    for fold in [FoldState::default(), opening(&[1]), opening(&[1, 2])] {
+        // `Chat::feed` checks every row it returns.
+        chat.feed(&fold);
+    }
+    assert_eq!(
+        chat.opened(&[1]),
+        ["k1", "k2", "turn-line:1", "k3", "k5", "k6", "k8"],
+        "no kind's own turn end, and no step a folded run hides"
+    );
+}
+
+#[test]
+fn opening_a_turn_is_one_splice() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("look"));
+    chat.add(It::Read("a.rs"));
+    chat.add(It::Read("b.rs"));
+    chat.add(It::Say("found it"));
+    chat.add(It::Turn);
+    chat.end(TurnOutcome::Completed, "", &["k1"], &[], &["k4"]);
+    chat.open();
+    chat.add(It::Prompt("again"));
+    let folded = chat.feed(&FoldState::default());
+    let opened = chat.feed(&opening(&[1]));
+    let changes = feed_changes(&folded, &opened);
+    assert_eq!(
+        changes.splices,
+        [Splice {
+            after: Some("turn-line:1".into()),
+            removed: vec![],
+            inserted: vec!["k3".into()],
+        }]
+    );
+    assert_eq!(changes.changed, ["turn-line:1"], "the line reads open");
+    let back = feed_changes(&opened, &folded);
+    assert_eq!(back.splices[0].removed, ["k3"]);
+
+    // The running turn ending folds it: its work goes from the middle.
+    let before = chat.feed(&FoldState::default());
+    chat.add(It::Read("c.rs"));
+    chat.add(It::Say("again"));
+    chat.add(It::Turn);
+    let live = chat.feed(&FoldState::default());
+    chat.end(TurnOutcome::Completed, "", &["k6"], &[], &["k8"]);
+    let ended = chat.feed(&FoldState::default());
+    assert_eq!(ids(&before), ["k1", "turn-line:1", "k4", "k6"]);
+    assert_eq!(ids(&live), ["k1", "turn-line:1", "k4", "k6", "k7", "k8"]);
+    let changes = feed_changes(&live, &ended);
+    assert_eq!(
+        changes.splices,
+        [Splice {
+            after: Some("k6".into()),
+            removed: vec!["k7".into()],
+            inserted: vec!["turn-line:2".into()],
+        }]
+    );
+}
+
+#[test]
+fn an_unreachable_turn_stays_folded_and_says_so() {
+    let mut chat = Chat::new();
+    // An outline opening: the turn's record and what it draws, no work.
+    chat.state
+        .update(event(session_event::Of::Turn(wire::TurnEntry {
+            turn: Some(wire::Turn {
+                id: 1,
+                revision: 2,
+                first_order: 1,
+                last_order: 5,
+                started_at_ms: 1_000,
+                ended_at_ms: Some(9_000),
+                outcome: TurnOutcome::Completed as i32,
+                opened_by: vec!["k1".into()],
+                answer: vec!["k4".into()],
+                ..wire::Turn::default()
+            }),
+            shown: vec![
+                Item {
+                    key: "k1".into(),
+                    order: 1,
+                    turn: 1,
+                    ..item(1, &It::Prompt("go"))
+                },
+                Item {
+                    key: "k4".into(),
+                    order: 4,
+                    turn: 1,
+                    ..item(4, &It::Say("went"))
+                },
+            ],
+        })));
+    let feed = chat.feed(&opening(&[1]));
+    assert_eq!(ids(&feed), ["k1", "turn-line:1", "k4"]);
+    assert!(line(&feed, 1).loading, "opened, its work not held yet");
+    let epoch = chat.state.epoch();
+    chat.state.update(Msg::TurnUnreachable { turn: 1, epoch });
+    let feed = chat.feed(&opening(&[1]));
+    let line = line(&feed, 1);
+    assert!(line.unreachable && !line.open && !line.loading);
+}
+
+#[test]
+fn waiting_on_background_work_reads_as_the_jobs() {
+    let mut chat = Chat::with_snapshot(wire::Snapshot {
+        jobs: Some(wire::BackgroundJobs {
+            known: true,
+            jobs: vec![
+                wire::BackgroundJob::default(),
+                wire::BackgroundJob::default(),
+            ],
+        }),
+        ..wire::Snapshot::default()
+    });
+    chat.open();
+    chat.add(It::Prompt("start them"));
+    chat.add(It::Run("sleep 1", 0));
+    let line = ui_view::session_line(&chat.state, 10_000);
+    assert_eq!(
+        line.step.map(|step| step.activity.kind),
+        Some(ui_state::ActivityKind::Background { jobs: 2 })
+    );
+}

@@ -221,7 +221,7 @@ public struct ChatRowView: View {
         case .fileChange(let files, let state):
             fileChange(files, state)
         case .command(
-            let command, let description, let state, let outputHead, let moreLines, let outputTrimmed, _,
+            let command, let description, let state, let outputHead, let moreLines, let outputTrimmed, _, _,
             let durationMs, let exitCode):
             let meta = commandMeta(state, exitCode: exitCode, durationMs: durationMs)
             if let said = ChatWords.described(description) {
@@ -256,8 +256,10 @@ public struct ChatRowView: View {
                 truncation: .head, quote: denialNote,
                 detail: expanded && !result.isEmpty ? result : nil,
                 opens: !result.isEmpty, open: expanded, toggle: toggle)
-        case .subagent(let description, let continued, let state, let answer, let durationMs):
+        case .subagent(let description, let continued, _, let state, let answer, let durationMs):
             subagent(description, continued: continued, state: state, answer: answer, durationMs: durationMs)
+        case .task(let description, let state, let result, _):
+            subagent(description, continued: false, state: state, answer: result, durationMs: nil)
         case .background(let command, let description, let running, _):
             let said = ChatWords.described(description)
             GridRow(
@@ -352,7 +354,9 @@ public struct ChatRowView: View {
                 kind: "unrecognized", glyph: "questionmark.square.dashed", rail: rail,
                 verb: String(localized: "Unreadable"), subject: what,
                 note: summary.isEmpty ? nil : ChatWords.firstLine(summary))
-        case .hidden:
+        // A finished turn's line is drawn only from the feed, which this
+        // list does not read yet.
+        case .hidden, .turnLine:
             EmptyView()
         }
     }

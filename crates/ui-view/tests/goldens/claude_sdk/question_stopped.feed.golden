@@ -1,0 +1,12 @@
+== feed, folded
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("ask whether to ship")], steered: false }
+     2 turn-line:1 ── Stopped after 0ms ›
+     5 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("ask again")], steered: false }
+     5 turn-line:2 ── Stopped after 0ms ›
+== feed, every turn open
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("ask whether to ship")], steered: false }
+     2 turn-line:1 ── Stopped after 0ms ⌄
+     3 t1 [Dismissed:  skipped=0] Ask(Questions { questions: [QuestionView { header: "Ship", question: "Ship it today?", header_runs: ["Ship"], question_runs: ["Ship it today?"], multi_select: false, options: [OptionView { label: "Yes", description: "Ship it today", preview: "", recommended: false, label_runs: ["Yes"], description_runs: ["Ship it today"] }, OptionView { label: "No", description: "Do…
+     5 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("ask again")], steered: false }
+     5 turn-line:2 ── Stopped after 0ms ⌄
+     6 t2 [Dismissed:  skipped=0] Ask(Questions { questions: [QuestionView { header: "Ship", question: "Ship it today?", header_runs: ["Ship"], question_runs: ["Ship it today?"], multi_select: false, options: [OptionView { label: "Yes", description: "Ship it today", preview: "", recommended: false, label_runs: ["Yes"], description_runs: ["Ship it today"] }, OptionView { label: "No", description: "Do…

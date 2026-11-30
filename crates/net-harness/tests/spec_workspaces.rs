@@ -266,13 +266,18 @@ async fn a_new_wt_tree_from_another_host_runs_its_agent_and_starts_the_tree() {
     })
     .await
     .unwrap();
+    // The start hook and the agent's launch run side by side once the tree
+    // is made, and the launch writes the spec only after it has read the
+    // tree's environment, so the hook having run says nothing about the spec.
     let desk = net.host("desk").unwrap();
-    let spec = std::fs::read(
-        node::profile_dir(&desk.data_dir, desk.profile)
-            .join(node::AGENTS)
-            .join(uuid::Uuid::from_slice(&agent.agent_id).unwrap().to_string())
-            .join("spec.1"),
-    )
+    let path = node::profile_dir(&desk.data_dir, desk.profile)
+        .join(node::AGENTS)
+        .join(uuid::Uuid::from_slice(&agent.agent_id).unwrap().to_string())
+        .join("spec.1");
+    let spec = until("the agent's spec to be written", || async {
+        std::fs::read(&path)
+    })
+    .await
     .unwrap();
     let spec = wire::AgentSpec::decode(spec.as_slice()).unwrap();
     assert_eq!(spec.provider_env["SITE_MODE"], "tree-fix-footer");

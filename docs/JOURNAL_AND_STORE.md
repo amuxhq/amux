@@ -547,7 +547,6 @@ items by order).
 | `outcome` | How it ended, a `TurnOutcome` as its wire integer |
 | `opened_by`, `steers`, `answer` | Item keys, each list length-delimited, oldest first: the inputs that opened it, those delivered into it, and its last stretch of the agent's reply |
 | `body` | An encoded `amux.v1.TurnBody` (the failure's or exit's words), never decoded by the store; a dump redacts it |
-| `whole` | Replica rows: every item of the turn is held (1) or only the ones a folded turn draws (0). Own rows 1 |
 
 Three indexes sit on `turns`: `turns_by_position` (turns by their first order),
 `turns_by_revision`, and `turns_unfinished`, a partial index of the turns not
@@ -743,32 +742,48 @@ page is three walks down the indexes (loose and
 running items by `items_by_turn`, finished turns by `turns_by_position`),
 each at most the page's length, merged, then cut at its count or before the
 entry that would pass its byte budget (`store::PAGE_BYTES`, 256 KiB), never
-below one entry. `turn_items` reads one turn's items, oldest first. A catch-up
+below one entry, the running turn's itemless record aside, so a page always
+holds an order to page below. A page below an order holds the entries wholly
+below it: a finished turn reaching the order is not among them.
+`turn_items` reads one turn's items, oldest first. A catch-up
 by entries is every record revised since, as an outline holds it: an item no
 finished turn holds, the unfinished turn's record, and each turn that ended
 since as its entry. Since a finished turn never changes, a turn that ended
 before the copy's cursor is never in it.
 
 The block counts from `complete_from_order` in outline form too: every entry
-at or above it is held, a finished turn at least as its outline. A copy keeps
-every item it is sent, so each finished turn it holds is **whole** (the
-`turns.whole` column: every item of it, in its final state) or **outline**
-(its record and the items it draws). A turn is made whole when its end comes
-after every one of its items, on a live stream or in a catch-up by items, and
-when a fetch of all its items is done; a catch-up by entries makes whole only
-a turn whose shown items are all of it, since the others the copy held may
-have changed after it last heard. The owning host holds every turn whole.
+at or above it is held, a finished turn at least as its outline. One finished
+turn may reach across it from below: a copy that joined while the turn ran
+holds its items from where it joined, and, from its end, the items it draws
+folded, which is all an outline holds of it. The outline's block then starts
+at that turn's first order, and only the outline's: below `complete_from_order`
+the turn's items may have gaps an item reader must not page over. A page of
+entries joins the block anywhere from that first order up to
+`complete_from_order`.
+
+What a copy holds of a finished turn is always in its final state, so the turn
+is **whole** when the copy holds every item of it (as many stamped with it as
+its orders span; no column records it) and otherwise **outline** (its record,
+the items it draws, and any a fetch has brought so far). A stream carries every
+item revised since the copy last heard, so a turn whose end it carries after
+its items is whole. A turn's entry carries only the items it draws, so a turn
+the copy did not hear end, in a catch-up by entries, a tail or a page, keeps
+those alone: any other item of it the copy heard while it ran may have changed
+since. A Reset under the same generation drops what the copy heard of turns
+still running, for the same reason. A fetch of a turn's items brings them in
+their final state, and makes it whole once every one is held. The owning host
+holds every turn whole.
 
 **Absorb.** Every write into a replica goes through `Sqlite::absorb`:
 
 | `Absorb` | Effect |
 | --- | --- |
-| `Delta { events, shown, live }` | Joins the block above its newest row. Items are upserted unless a newer revision is held; an append applies only when its base matches; a snapshot only when newer; a turn record only when newer, whole if every item of it is held. Live records advance `source_cursor`; a catch-up does not. `shown` are the items the ended turns' events carry, kept wherever their orders fall without moving the block, so a copy that joined a turn late folds it with its opener. |
-| `Outline { entries }` | A catch-up by entries, absorbed as a delta that is not live; an ended turn is whole only if its shown items are all of it. |
-| `Reset { tail, turns, snapshot, generation }` | Starts the block again from the tail under the origin's `generation`: `complete_from_order` moves to the tail's oldest order, or an outline tail's oldest entry, a finished turn's first order among them. Rows below stay stored and are served by `GetItem`, but do not count as contiguous. Under a generation other than the block's, every held row is forgotten first: the origin numbers orders and revisions afresh after an unclean reboot, so nothing held compares with the tail. |
+| `Delta { events, shown, live }` | Joins the block above its newest row. Items are upserted unless a newer revision is held; an append applies only when its base matches; a snapshot only when newer; a turn record only when newer. Live records advance `source_cursor`; a catch-up does not. `shown` are the items the ended turns' events carry, kept wherever their orders fall without moving the block, so a copy that joined a turn late folds it with its opener. |
+| `Outline { entries }` | A catch-up by entries, absorbed as a delta that is not live; a turn that ended since keeps only the items its entry brought. |
+| `Reset { tail, turns, snapshot, generation }` | Starts the block again from the tail under the origin's `generation`: `complete_from_order` moves to the tail's oldest order, or an outline tail's oldest entry, a finished turn's first order among them. Rows below stay stored and are served by `GetItem`, but do not count as contiguous; the items of turns not held finished go. Under a generation other than the block's, every held row is forgotten first: the origin numbers orders and revisions afresh after an unclean reboot, so nothing held compares with the tail. |
 | `Page { before_order, items, turns, exhausted }` | Extends the block downward, only when `before_order` is the block's boundary, with the records of the turns its items touch. A page that does not join is served to its requester and not stored, because only a source starts a block. |
-| `Entries { before_order, entries, exhausted }` | Extends the block downward by an origin's page of entries, as `Page` does. |
-| `TurnItems { turn, items, done }` | Keeps a page of one finished turn's items fetched from the origin; once `done`, the turn is whole if every item of it is held. |
+| `Entries { before_order, entries, exhausted }` | Extends the block downward by an origin's page of entries wholly below `before_order`, as `Page` does, where `before_order` meets the outline's block. |
+| `TurnItems { items }` | Keeps a page of one finished turn's items fetched from the origin; the turn is whole once every item of it is held. |
 | `CaughtUp(revision)` | Sets `source_cursor` to the revision the origin's replay is complete through |
 
 Absorb is idempotent by key, and an older revision never overwrites a newer
@@ -847,13 +862,15 @@ since the journal below the cursor was already deleted.
    registry entry: it says whether a parent is live, which the family rule
    reads.
 2. If still over, sourced agents first lose any rows a Reset left below their
-   block, and the turns that held them.
+   block, and the turns that held them. A finished turn reaching across the
+   block's floor is the outline's block, and keeps its items below it.
 3. If still over, their old finished turns held whole are trimmed to their
    outline, the largest agent first and its oldest turn first, never the
    newest K entries: a turn nobody opened lately keeps what a folded turn
    draws, and opening it again asks its origin.
 4. If still over, they are trimmed to their newest K entries, largest first,
-   keeping the block contiguous.
+   keeping the block contiguous. A sweep that removes every entry moves the
+   block past the newest it removed.
 
 **Replica blob files** have their own byte budget, evicted least recently read
 first (`store::BlobLru`), independent of rows: they are disposable and
@@ -885,7 +902,7 @@ loss and unclean reboots:
 | Machine | Its promises about the journal and the store |
 | --- | --- |
 | single daemon | commit before broadcast; the open is one cut; a segment is reclaimed only below the last checkpoint's cursor; the generation bumps after an unclean reboot, and only then; a checkpoint plus the inputs since reproduces the state |
-| replication | a replica's block is contiguous (a finished turn held as its outline counting as its shown items) and agrees with the origin; no row survives from another generation; the cursor is complete; a turn held whole holds exactly the origin's items of it; at most one turn is unfinished; a turn's items are contiguous; a finished turn never changes |
+| replication | a replica's block is contiguous (a finished turn held as its outline counting as its shown items) and agrees with the origin; no row survives from another generation; the cursor is complete; a turn held whole holds exactly the origin's items of it, each in its final state; at most one turn is unfinished; a turn's items are contiguous; a finished turn never changes |
 
 Each is written in full in the models' `src/single_daemon.rs` and
 `src/replication.rs`. What the models do not reach, the files themselves (a

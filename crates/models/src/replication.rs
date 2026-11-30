@@ -1470,7 +1470,7 @@ pub(crate) fn cursor_complete(origin: &Sqlite, replica: &Sqlite, agent: &AgentKe
 }
 
 pub(crate) const WHOLE_TURN_EXACT: &str = "a whole turn is the origin's: under the origin's generation, a \
-     finished turn the replica holds whole holds exactly the origin's items of it, from the block's floor up";
+     finished turn the replica holds whole holds exactly the origin's items of it, each in its final state";
 pub(crate) const ONE_UNFINISHED: &str = "at most one turn is unfinished, in either store";
 pub(crate) const TURN_CONTIGUOUS: &str = "a turn's items are contiguous: no other item lies between a turn's \
      first and last items, in either store";
@@ -1521,22 +1521,22 @@ pub(crate) fn whole_turns_exact(
     agent: &AgentKey,
     turns: u64,
 ) -> bool {
-    let floor = common_floor(origin, replica, agent);
-    let of_turn = |store: &Sqlite, id: u64| -> Vec<(u64, String)> {
+    // What a whole turn answers a reader who opens it, below the block or
+    // not: a finished turn never changes, so every item the origin still
+    // holds of it is final.
+    let of_turn = |store: &Sqlite, id: u64| {
         store
-            .suffix_from(agent, floor)
+            .turn_items(agent, id, 0, u32::MAX, usize::MAX)
             .unwrap()
-            .into_iter()
-            .filter(|item| item.turn == id)
-            .map(|item| (item.order, item.key))
-            .collect()
+            .map(|page| page.items)
     };
     turns_held(replica, turns)
         .iter()
         .filter(|(turn, whole)| *whole && turn.ended_at_ms.is_some())
         .all(|(turn, _)| {
-            origin.turn(agent, turn.id).unwrap().is_none()
-                || of_turn(replica, turn.id) == of_turn(origin, turn.id)
+            // Retention takes a turn from the origin whole or not at all.
+            let theirs = of_turn(origin, turn.id);
+            theirs.is_none() || of_turn(replica, turn.id) == theirs
         })
 }
 

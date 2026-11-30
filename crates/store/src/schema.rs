@@ -179,7 +179,6 @@ CREATE TABLE turns (
   steers              BLOB,              -- item keys, length-delimited, oldest first
   answer              BLOB,              -- item keys, length-delimited, oldest first
   body                BLOB,              -- amux.v1.TurnBody, opaque
-  whole               INTEGER NOT NULL DEFAULT 1, -- replica rows: every item held (1) or only the shown ones (0); own rows 1
   PRIMARY KEY (origin_host, agent_id, turn)
 ) STRICT;
 CREATE INDEX turns_by_position ON turns (origin_host, agent_id, first_position);

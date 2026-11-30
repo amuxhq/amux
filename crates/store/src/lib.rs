@@ -422,10 +422,12 @@ pub enum SubagentChange {
 /// The one write primitive for replica rows. Built per call and consumed at
 /// once, so the snapshot a reset carries is not worth boxing.
 ///
-/// A copy keeps every item it is sent. Each finished turn it holds is whole
-/// (every item of it held, in its final state) or outline (its record and
-/// the items a folded turn draws); a turn is made whole when its end comes
-/// after every one of its items, and when a fetch of all of it is done.
+/// A copy keeps the items it is sent. What it holds of a finished turn is
+/// always in its final state: an item it heard while the turn ran and that
+/// may have changed since goes when the turn's end cannot vouch for it. The
+/// turn is whole when it holds every item of it (its end came after each
+/// one, or a fetch brought the rest), and otherwise outline (its record and
+/// the items a folded turn draws, and any a fetch has brought so far).
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Absorb {
@@ -442,13 +444,14 @@ pub enum Absorb {
     },
     /// An outline's catch-up, not live: loose items and the unfinished
     /// turn's as items, every other turn revised since as its entry. A turn
-    /// that ended since brought only the items it draws, so it is held
-    /// whole only if those are all of its items: any other the copy held of
-    /// it may have changed after the copy last heard.
+    /// that ended since brought only the items it draws, and the copy keeps
+    /// those alone: any other it held of it may have changed after the copy
+    /// last heard.
     Outline { entries: Vec<Entry> },
     /// Forget the block: the tail replaces it and complete_from_order moves
     /// to the tail's oldest order. Rows below stay stored for Get but no
-    /// longer count, unless `generation` is not the one the block was
+    /// longer count, except the items of turns not held finished, which may
+    /// have changed since, unless `generation` is not the one the block was
     /// taken under: then every held row goes, because the origin numbers
     /// orders and revisions afresh after an unclean reboot and nothing
     /// held compares with the tail. `turns` are the finished turns of an
@@ -472,21 +475,21 @@ pub enum Absorb {
         turns: Vec<Turn>,
         exhausted: bool,
     },
-    /// An origin page of outline entries below `before_order`, newest
-    /// first, joined to the block as [`Absorb::Page`] is.
+    /// An origin page of outline entries wholly below `before_order`,
+    /// newest first, joined to the block as [`Absorb::Page`] is: where
+    /// `before_order` meets the block, which for an outline is anywhere
+    /// from the first order of a finished turn reaching across the item
+    /// floor up to that floor. Each turn ended there keeps the items it
+    /// brought, as [`Absorb::Outline`] does.
     Entries {
         before_order: u64,
         entries: Vec<Entry>,
         exhausted: bool,
     },
-    /// A page of one finished turn's items, fetched from the origin: kept,
-    /// and once `done` (the turn's last item is in it) the turn is whole if
-    /// every item of it is held.
-    TurnItems {
-        turn: u64,
-        items: Vec<Item>,
-        done: bool,
-    },
+    /// A page of one finished turn's items, fetched from the origin, in
+    /// their final state: kept with the turn, which is whole once every
+    /// item of it is held.
+    TurnItems { items: Vec<Item> },
     /// The origin's replay is complete through this revision.
     CaughtUp(u64),
 }

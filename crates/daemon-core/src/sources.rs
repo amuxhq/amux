@@ -1724,11 +1724,9 @@ impl Daemon {
                 }),
                 Some(Older::Entries(older)),
             ),
-            (Asked::TurnItems { turn, .. }, Some(PeerReply::Fetched(older))) => (
+            (Asked::TurnItems { .. }, Some(PeerReply::Fetched(older))) => (
                 Some(Absorb::TurnItems {
-                    turn: *turn,
                     items: older.items.clone(),
-                    done: older.done,
                 }),
                 Some(Older::Items(older)),
             ),

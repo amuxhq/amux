@@ -4,10 +4,6 @@
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 46 recorded 44: fact Transcript type=system subtype=turn_duration uuid=248eba56-4d3e-4a65-b6b7-29110a71ffbe
   composer Send activity=None queue=[] underway=[] refused=[]
-## 67 recorded 65: fact Transcript type=user uuid=03ec20dc-2545-421c-9348-34286b607a15
-  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 107 recorded 105: fact Transcript type=system subtype=turn_duration uuid=248eba56-4d3e-4a65-b6b7-29110a71ffbe
-  composer Send activity=None queue=[] underway=[] refused=[]
 ## 125 recorded 123: fact Transcript type=user uuid=7d0e91fd-4d69-4af8-b7e7-34ddc08c2e81
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 136 recorded 134: fact Transcript type=system subtype=turn_duration uuid=025b0bf1-37db-42ae-9b12-549cb65d4424
@@ -18,11 +14,9 @@
      3 stream:d0242bf7-80b0-4140-8fdc-937a68139159 Prose { text: [Text("one")], streaming: false, working_note: false }
      4 turn:1 TurnEnd { duration_ms: Some(833), failed: false }
      5 boundary:2 Hidden collapsed
-     6 38a0048e-af32-4d25-b86f-f07d0dc215e7 Prose { text: [Text("one")], streaming: false, working_note: false }
-     7 turn:2 TurnEnd { duration_ms: Some(833), failed: false }
-     8 7d0e91fd-4d69-4af8-b7e7-34ddc08c2e81 Prompt { text: [Text("Reply with the single word two and nothing else.")], steered: false }
-     9 stream:257b60ed-3de6-45be-842a-821295df892d Prose { text: [Text("two")], streaming: false, working_note: false }
-    10 turn:3 TurnEnd { duration_ms: Some(848), failed: false }
+     6 7d0e91fd-4d69-4af8-b7e7-34ddc08c2e81 Prompt { text: [Text("Reply with the single word two and nothing else.")], steered: false }
+     7 stream:257b60ed-3de6-45be-842a-821295df892d Prose { text: [Text("two")], streaming: false, working_note: false }
+     8 turn:2 TurnEnd { duration_ms: Some(848), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 35619, window_tokens: None, percent: None, near_full: false }) sign-in None
 == settings

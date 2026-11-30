@@ -36,5 +36,8 @@
   "recording": {
     "path": "transcripts/socket_delivery.rows.jsonl",
     "format": "transcript_rows"
+  },
+  "end": {
+    "turn_may_remain": true
   }
 }

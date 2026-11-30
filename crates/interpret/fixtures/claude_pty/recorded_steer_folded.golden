@@ -46,10 +46,10 @@ item stream:18653f27-4494-4bc6-9ea9-0a69498ef676 message open at=1793453268372 t
 item stream:18653f27-4494-4bc6-9ea9-0a69498ef676 message final at=1793453268509 text="DONE BANANA" turn=1
 snapshot WORKING queue=[] working_on=- at=1793453268485 conversation=6d134c35-31a5-46dd-bbfb-460fa6bd1d33 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36035/? tasks=? active=[] usage=? servers=[]
 ## 87 recorded 85: fact Transcript type=system subtype=turn_duration uuid=bf593b1d-9904-462f-9a52-3dc2f2bd95d5
-item turn:1 turn final at=1793453268557 text="" #1 TURN_OUTCOME_COMPLETED started=1793453245627
+item turn:1 turn final at=1793453268557 text="" #1 TURN_OUTCOME_COMPLETED started=1793453245627 turn=1
 snapshot said "DONE BANANA"
 snapshot IDLE queue=[] working_on=- at=1793453268486 conversation=6d134c35-31a5-46dd-bbfb-460fa6bd1d33 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36035/? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1793453268486 started=1793453245637 opened_by=[] steers=[] answer=[stream:18653f27-4494-4bc6-9ea9-0a69498ef676]
+turn 1 ended completed at=1793453268486 started=1793453245637 opened_by=[724c96f8-7f43-4196-bb9a-ad73fbc675ec] steers=[0a18d26c-96b8-4a19-affb-bbe635d6b4f3] answer=[stream:18653f27-4494-4bc6-9ea9-0a69498ef676]
 turn_end 1 last=stream:18653f27-4494-4bc6-9ea9-0a69498ef676
 ## 93 recorded 91: fact Transcript type=user uuid=7bd5e562-dc5b-4e64-b0b5-296b8d5c5d6a
 item 7bd5e562-dc5b-4e64-b0b5-296b8d5c5d6a prompt final at=1793453269060 text="Then reply with exactly LATER." turn=2
@@ -61,8 +61,8 @@ item stream:d593a1c4-0275-414d-b04b-9dbf69f6a050 message open at=1793453269781 t
 item stream:d593a1c4-0275-414d-b04b-9dbf69f6a050 message final at=1793453269940 text="LATER" turn=2
 snapshot WORKING queue=[] working_on=- at=1793453269886 conversation=6d134c35-31a5-46dd-bbfb-460fa6bd1d33 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36083/? tasks=? active=[] usage=? servers=[]
 ## 105 recorded 103: fact Transcript type=system subtype=turn_duration uuid=3db9c7e6-c688-41e7-939d-5b551857e4e2
-item turn:2 turn final at=1793453269964 text="" #2 TURN_OUTCOME_COMPLETED started=1793453269054
+item turn:2 turn final at=1793453269964 text="" #2 TURN_OUTCOME_COMPLETED started=1793453269054 turn=2
 snapshot said "LATER"
 snapshot IDLE queue=[] working_on=- at=1793453269887 conversation=6d134c35-31a5-46dd-bbfb-460fa6bd1d33 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36083/? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1793453269887 started=1793453269036 opened_by=[] steers=[] answer=[stream:d593a1c4-0275-414d-b04b-9dbf69f6a050]
+turn 2 ended completed at=1793453269887 started=1793453269036 opened_by=[7bd5e562-dc5b-4e64-b0b5-296b8d5c5d6a] steers=[] answer=[stream:d593a1c4-0275-414d-b04b-9dbf69f6a050]
 turn_end 2 last=stream:d593a1c4-0275-414d-b04b-9dbf69f6a050

@@ -32,10 +32,15 @@
 //!   to its end, waiting a bounded moment for a completed subagent's last
 //!   reply (the text the notification carries), and says when it has; the
 //!   subagent ends then, or as soon as that reply is read, or once the wait
-//!   is over if the agent process never says. Its record goes with its end.
-//!   Only how the run ended stays, while the SendMessage that continued it
-//!   waits for Claude's result, which can be read after the notice and then
-//!   hands it back.
+//!   is over if the agent process never says. Its record goes with its end;
+//!   only its id stays while a SendMessage that continued it waits for
+//!   Claude's result, which can be read after the notice and still opens the
+//!   subagent's chat.
+//! - **Background.** A call that launched a subagent in the background (an
+//!   Agent call, or a SendMessage that resumed one) finishes as launched,
+//!   final with its turn. The notification at the subagent's end is an item
+//!   of its own in the turn Claude runs to answer it, or in the turn running
+//!   when Claude folds it in.
 //! - **Asks** a subagent raises arrive on the hooks naming it, open in its
 //!   own snapshot and are answered on the hook. A tool server's form names
 //!   no agent: it is the one agent's with a call to that server running.
@@ -139,21 +144,7 @@ pub(super) struct Sub {
     pub(super) followed: bool,
     /// Its parent learned it ended, and its file is being read to its end.
     pub(super) ending: Option<Ending>,
-    /// How this run ended, as its parent's notice said, while its file is
-    /// read to its end: what a call that continued it hands back when
-    /// Claude's result of that call is read only after the notice. None
-    /// before the notice.
-    #[serde(default)]
-    pub(super) outcome: Option<Outcome>,
     pub(super) conversation: Conversation,
-}
-
-/// How a subagent's run ended, for the call that ran it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub(super) struct Outcome {
-    /// The call's `ToolState`.
-    pub(super) state: i32,
-    pub(super) text: String,
 }
 
 /// A subagent's end its parent reported, waiting for its last rows.
@@ -198,12 +189,12 @@ pub(super) struct Meta {
 }
 
 /// A task notification's fields, as Claude writes them in its markup.
-struct Notified<'a> {
-    task: &'a str,
-    status: &'a str,
-    call: Option<&'a str>,
-    result: Option<&'a str>,
-    summary: &'a str,
+pub(super) struct Notified<'a> {
+    pub(super) task: &'a str,
+    pub(super) status: &'a str,
+    pub(super) call: Option<&'a str>,
+    pub(super) result: Option<&'a str>,
+    pub(super) summary: &'a str,
 }
 
 /// The text between `<tag>` and `</tag>`, trimmed.
@@ -215,7 +206,7 @@ fn between<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
     Some(text[start..end].trim())
 }
 
-fn notified(text: &str) -> Option<Notified<'_>> {
+pub(super) fn notified(text: &str) -> Option<Notified<'_>> {
     if !text.trim_start().starts_with("<task-notification>") {
         return None;
     }
@@ -450,17 +441,17 @@ impl State {
         })
     }
 
-    /// Lets go of how each finished subagent's run ended once the
-    /// SendMessage that continued it has settled.
+    /// Lets go of each finished subagent once the SendMessage that
+    /// continued it has settled.
     pub(super) fn drop_settled_runs(&mut self) {
         let settled: Vec<String> = self
-            .ended_runs
-            .keys()
+            .ended_continued
+            .iter()
             .filter(|child| !self.continuation_pending(child))
             .cloned()
             .collect();
         for child in settled {
-            self.ended_runs.remove(&child);
+            self.ended_continued.remove(&child);
         }
     }
 
@@ -503,26 +494,6 @@ impl State {
         }
     }
 
-    /// Claude's id for the subagent whose agent id is `agent_id`: one amux
-    /// holds a record of, or one whose last run's end a SendMessage still
-    /// waits to hand back.
-    pub(super) fn subagent_opened(&self, agent_id: &[u8]) -> Option<String> {
-        self.subagents
-            .keys()
-            .chain(self.ended_runs.keys())
-            .find(|child| self.shared.subagent_id(child) == agent_id)
-            .cloned()
-    }
-
-    /// How the subagent `child`'s latest run ended, as its notice said:
-    /// None before the notice.
-    pub(super) fn run_outcome(&self, child: &str) -> Option<Outcome> {
-        self.subagents
-            .get(child)
-            .and_then(|sub| sub.outcome.clone())
-            .or_else(|| self.ended_runs.get(child).cloned())
-    }
-
     /// Whose chat holds the call `call`: Some(None) for the agent's own,
     /// Some(Some(child)) for a running subagent's.
     fn call_holder(&self, call: &str) -> Option<Option<String>> {
@@ -546,8 +517,7 @@ impl State {
         }
         sub.phase = Phase::Running;
         sub.ending = None;
-        sub.outcome = None;
-        self.ended_runs.remove(child);
+        self.ended_continued.remove(child);
         let call_agent_id = match &sub.parent {
             Some(parent) => self.shared.subagent_id(parent),
             None => self.shared.agent_id().to_vec(),
@@ -618,7 +588,7 @@ impl State {
         if name == SEND_MESSAGE_TOOL
             && !is_error
             && let Some(child) = continued(&input, result, output)
-            && (self.subagents.contains_key(&child) || self.ended_runs.contains_key(&child))
+            && (self.subagents.contains_key(&child) || self.ended_continued.contains(&child))
         {
             self.link(emit, id, &child);
         }
@@ -689,12 +659,6 @@ impl State {
         let end = end_cause(notified.status, notified.summary);
         let state = call_state(notified.status);
         let detail = notified.result.unwrap_or(notified.summary).to_owned();
-        if let Some(sub) = self.subagents.get_mut(&task) {
-            sub.outcome = Some(Outcome {
-                state: state as i32,
-                text: detail.clone(),
-            });
-        }
         self.finish_calls(emit, &task, notified.call, state, &detail);
         // Claude answers the notice with a turn of its own, there at once
         // when the agent is idle, and its queued copy can land before the
@@ -711,10 +675,11 @@ impl State {
         self.begin_end(emit, &task, end, reply);
     }
 
-    /// The calls waiting on the subagent `child` end with it, as `state`
-    /// with `text`: the one that first started it, in whichever chat holds
-    /// it, `latest`, the one the notice names, and any continuation still
-    /// waiting on it, which the notice need not name.
+    /// The calls a subagent's chat holds that launched the subagent `child`
+    /// into the background end with it, as `state` with `text`: the one
+    /// that first started it, `latest`, the one the notice names, and any
+    /// continuation still waiting on it, which the notice need not name. A
+    /// call of the agent's own finished as launched with its turn.
     fn finish_calls(
         &mut self,
         emit: &mut Emit,
@@ -731,50 +696,25 @@ impl State {
             .into_iter()
             .collect();
         let agent = self.shared.subagent_id(child);
-        let waiting = self
-            .tools
-            .iter()
-            .filter(|(_, tool)| {
-                tool.child_agent_id == agent && tool.of.awaiting_notification && !tool.of.finished
-            })
-            .map(|(id, _)| id.clone())
-            .chain(self.subagents.values().flat_map(|sub| {
-                sub.conversation
-                    .tools
-                    .iter()
-                    .filter(|(_, tool)| tool.child_agent_id == agent && tool.of.launched)
-                    .map(|(id, _)| id.clone())
-            }))
-            .collect::<Vec<_>>();
+        let waiting = self.subagents.values().flat_map(|sub| {
+            sub.conversation
+                .tools
+                .iter()
+                .filter(|(_, tool)| tool.child_agent_id == agent && tool.of.launched)
+                .map(|(id, _)| id.clone())
+        });
         for call in latest.map(str::to_owned).into_iter().chain(waiting) {
             if !calls.contains(&call) {
                 calls.push(call);
             }
         }
         for call in calls {
-            match self.call_holder(&call) {
-                Some(None) => {
-                    let Some(tool) = self
-                        .tools
-                        .get_mut(&call)
-                        .filter(|tool| tool.of.awaiting_notification && !tool.of.finished)
-                    else {
-                        continue;
-                    };
-                    tool.of.finished = true;
-                    tool.state = state as i32;
-                    text.clone_into(&mut tool.outcome_text);
-                    tool.ended_at_ms.get_or_insert(now);
-                    self.emit_tool(emit, &call);
-                }
-                Some(Some(holder)) => {
-                    if let Some(sub) = self.subagents.get_mut(&holder) {
-                        let mut view = self.shared.subagent(emit, &holder);
-                        sub.conversation
-                            .finish_launched(&mut view, &call, state, Some(text), now);
-                    }
-                }
-                None => {}
+            if let Some(Some(holder)) = self.call_holder(&call)
+                && let Some(sub) = self.subagents.get_mut(&holder)
+            {
+                let mut view = self.shared.subagent(emit, &holder);
+                sub.conversation
+                    .finish_launched(&mut view, &call, state, Some(text), now);
             }
         }
     }
@@ -1070,9 +1010,9 @@ impl State {
 
     /// The subagent `child` ended, for `end`'s cause: its asks close
     /// unanswered, a call still running ends cancelled, its last snapshot
-    /// lists nothing, and its part ends. Its record goes with it; how the
-    /// run ended stays only while a SendMessage that continued it waits for
-    /// Claude's result.
+    /// lists nothing, and its part ends. Its record goes with it; its id
+    /// stays only while a SendMessage that continued it waits for Claude's
+    /// result.
     pub(super) fn end_subagent(&mut self, emit: &mut Emit, child: &str, end: wire::IncarnationEnd) {
         let running = self.shared.subagent_running(child);
         let keys: Vec<String> = self
@@ -1091,10 +1031,8 @@ impl State {
         let Some(mut sub) = self.subagents.remove(child) else {
             return;
         };
-        if let Some(outcome) = sub.outcome.take()
-            && self.continuation_pending(child)
-        {
-            self.ended_runs.insert(child.to_owned(), outcome);
+        if self.continuation_pending(child) {
+            self.ended_continued.insert(child.to_owned());
         }
         if !running {
             return;
@@ -1125,7 +1063,7 @@ impl State {
         for child in named {
             self.end_subagent(emit, &child, end.clone());
         }
-        self.ended_runs.clear();
+        self.ended_continued.clear();
         self.owned_tasks.clear();
     }
 
@@ -1135,7 +1073,7 @@ impl State {
     /// start hook fires.
     pub(super) fn forget_subagents(&mut self) {
         self.subagents.clear();
-        self.ended_runs.clear();
+        self.ended_continued.clear();
         self.owned_tasks.clear();
     }
 

@@ -4,6 +4,8 @@
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 48 recorded 46: fact Transcript type=assistant uuid=943910c9-050a-4598-9ce7-72f576da51f3
   composer Send activity=Some(Subagents { count: 1 }) queue=[] underway=[] refused=[]
+## 50 recorded 48: fact Transcript type=user uuid=b3748c4b-06ed-4b83-b830-055c72fa2733
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 54 recorded 52: fact Agent type=subagent_meta
   agents [sub-c11f8550 "Run sleeper in background" Working] groups []
   [sub-c11f8550] composer Native { stop: Unavailable } activity=Some(Working) phase=Working
@@ -13,10 +15,6 @@
   [sub-c11f8550] composer Native { stop: Unavailable } activity=Some(Running { key: "toolu_01Kks5wRbwYKnL9rRWJsb53y" }) phase=Working
 ## 87 recorded 85: fact SubagentTranscript type=user uuid=5ff1c805-8aa2-44f3-b90d-524cd2203896
   [sub-c11f8550] composer Native { stop: Unavailable } activity=Some(Working) phase=Working
-## 101 recorded 99: fact Transcript type=user uuid=bf77b8c2-3dd0-4951-b013-0d6921475c13
-  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
-## 165 recorded 163: fact Transcript type=system subtype=turn_duration uuid=ec785af9-3c3a-4c78-98a6-8277de5c35fa
-  composer Send activity=None queue=[] underway=[] refused=[]
 ## 175 recorded 173: fact SubagentTranscript type=assistant uuid=87304e17-6656-454f-937a-44edc37d9c98
   [sub-c11f8550] composer Native { stop: Unavailable } activity=Some(Running { key: "toolu_01Kks5wRbwYKnL9rRWJsb53y" }) phase=Working
 ## 177 recorded 175: fact SubagentTranscript type=user uuid=5ff1c805-8aa2-44f3-b90d-524cd2203896
@@ -31,16 +29,15 @@
 == chat
      1 boundary:1 Hidden collapsed
      2 bf77b8c2-3dd0-4951-b013-0d6921475c13 Prompt { text: [Text("Launch the `sleeper` subagent in the background, then reply with exactly LAUNCHED and do nothing else.")], steered: false }
-     3 toolu_01V3Dp6MG6WdWkE9pFBV3m2S [opens=sub-c11f8550] Subagent { description: "Run sleeper in background", continued: false, state: Cancelled, answer: "Background agent \"Run sleeper in background\" didn't finish before the previous session ended", duration_ms: Some(690596) }
+     3 toolu_01V3Dp6MG6WdWkE9pFBV3m2S [opens=sub-c11f8550] Subagent { description: "Run sleeper in background", continued: false, state: Succeeded, answer: "", duration_ms: Some(77) }
      4 stream:b3b26c9f-f213-482f-97d8-2aae1f659a21 Prose { text: [Text("LAUNCHED")], streaming: false, working_note: false }
      5 turn:1 TurnEnd { duration_ms: Some(3022), failed: false }
      6 boundary:2 Hidden collapsed
-     7 01e3f810-deee-44bd-875f-49d9318013d2 Prose { text: [Text("LAUNCHED")], streaming: false, working_note: false }
-     8 turn:2 TurnEnd { duration_ms: Some(3022), failed: false }
-     9 d4ebfc1a-57d1-4121-ac45-3513cc884f4d Prompt { text: [Text("Is the `sleeper` subagent you launched still running? Check, and reply in one short sentence.")], steered: false }
-    10 stream:3755387b-310b-4fa5-aeb7-357431714223 Prose { text: [Text("No, the `sleeper` agent appears to have stopped: its completion notice says it did not finish before the previous session ended.")], streaming: false, working_note: false }
-    11 fc78eaeb-9dff-4f8f-9d90-9d3a94166ee9 Thinking { text: "", open: false, duration_ms: None }
-    12 turn:3 TurnEnd { duration_ms: Some(2165), failed: false }
+     7 notification:bd7b9d87-0ed9-4d7c-a93a-e758e6fe24a1 Subagent { description: "Run sleeper in background", continued: false, state: Cancelled, answer: "Background agent \"Run sleeper in background\" didn't finish before the previous session ended", duration_ms: None }
+     8 d4ebfc1a-57d1-4121-ac45-3513cc884f4d Prompt { text: [Text("Is the `sleeper` subagent you launched still running? Check, and reply in one short sentence.")], steered: false }
+     9 stream:3755387b-310b-4fa5-aeb7-357431714223 Prose { text: [Text("No, the `sleeper` agent appears to have stopped: its completion notice says it did not finish before the previous session ended.")], streaming: false, working_note: false }
+    10 fc78eaeb-9dff-4f8f-9d90-9d3a94166ee9 Thinking { text: "", open: false, duration_ms: None }
+    11 turn:2 TurnEnd { duration_ms: Some(2165), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 37254, window_tokens: None, percent: None, near_full: false }) sign-in None
 == settings

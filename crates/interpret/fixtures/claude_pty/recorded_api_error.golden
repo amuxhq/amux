@@ -20,8 +20,8 @@ turn 1 open at=1793453278648
 ## 38 recorded 36: fact Transcript type=assistant uuid=41b461e8-a92b-4168-ad3a-5e9a984a69bf
 item 41b461e8-a92b-4168-ad3a-5e9a984a69bf api_error final at=1793453280446 text="" server_error "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)" retry=false 0/0 turn=1
 ## 39 recorded 37: fact Transcript type=system subtype=turn_duration uuid=80082483-1c13-47f9-8c33-98ff593edfab
-item turn:1 turn final at=1793453280450 text="" #1 TURN_OUTCOME_COMPLETED started=1793453278638
+item turn:1 turn final at=1793453280450 text="" #1 TURN_OUTCOME_COMPLETED started=1793453278638 turn=1
 snapshot IDLE queue=[] working_on=- at=1793453280348 conversation=cd11970a-8385-430f-a202-5f0ff2e166d8 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 notice blocked failed "API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)"
-turn 1 ended completed at=1793453280348 started=1793453278648 opened_by=[] steers=[] answer=[]
+turn 1 ended completed at=1793453280348 started=1793453278648 opened_by=[579ddd93-36a3-4289-b48b-71a947a42ca4] steers=[] answer=[]
 turn_end 1 last=-

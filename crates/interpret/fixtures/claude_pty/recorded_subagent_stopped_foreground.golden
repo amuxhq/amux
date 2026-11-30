@@ -37,9 +37,9 @@ agent sub-fb65f3c5 snapshot WORKING queue=[] working_on=- at=1794788654820 conve
 effect drain subagent a8fa849df62f5d985
 item toolu_01Dd4XtL7LSAFAXjdZCWLXy8 tool final at=1794788653300 text="" Agent TOOL_STATE_CANCELLED opens=sub-fb65f3c5 ended=1794788668567 input=subagent:"Run sleeper subagent in foreground" out="The user doesn't want to proceed with this tool use. The too…" turn=1
 ## 60 recorded 58: fact Transcript type=user uuid=440e6326-7535-4fc9-bf7d-0e6c737e62bc
-item turn:1 turn final at=1794788668568 text="" #1 TURN_OUTCOME_INTERRUPTED started=1794788651645
+item turn:1 turn final at=1794788668568 text="" #1 TURN_OUTCOME_INTERRUPTED started=1794788651645 turn=1
 snapshot IDLE queue=[] working_on=- at=1794788668513 conversation=5d95216a-4e7b-49f6-9b08-acdb1e383b1a model_name="Haiku 5.5" sign_in=? background=? asks=[] context=33953/? tasks=? active=[] usage=? servers=[]
-turn 1 ended interrupted at=1794788668513 started=1794788651645 opened_by=[] steers=[] answer=[]
+turn 1 ended interrupted at=1794788668513 started=1794788651645 opened_by=[7f3fe9ea-cae2-4e48-b415-139326dbfb5e] steers=[] answer=[]
 turn_end 1 last=-
 ## 70 recorded 68: fact SubagentTranscript type=user uuid=3398fb1c-4746-44a0-b2b0-7e1241183b6e
 agent sub-fb65f3c5 item toolu_01QvPxcnTwgmdRpgVZVcKFCw tool final at=1794788654867 text="" Bash TOOL_STATE_CANCELLED ended=1794788668566 input=shell:"python3 -c 'import select; select.select([], [], [], 120)'; …" out="The user doesn't want to proceed with this tool use. The too…" turn=1

@@ -9,7 +9,7 @@ snapshot IDLE queue=[] working_on=- at=1793424667728 conversation=? model_name=?
 ## 4 recorded 3: input 0x8941e7346cd9442b932ece2b6db9f6ee
 effect reply 0x8941e7346cd9442b932ece2b6db9f6ee accepted
 effect user 8941e734-6cd9-442b-932e-ce2b6db9f6ee "Call the mcp__external__ask_the_operator tool with word set to LINK, then reply with exactly what it returned."
-item boundary:1 boundary final at=1793424667838 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793424667838 text="" BOUNDARY_KIND_STARTED
 item 8941e734-6cd9-442b-932e-ce2b6db9f6ee prompt final input=0x8941e7346cd9442b932ece2b6db9f6ee at=1793424667838 text="Call the mcp__external__ask_the_operator tool with word set to LINK, then reply with exactly what it returned." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424667838 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1793424667838
@@ -17,7 +17,7 @@ turn 1 open at=1793424667838
 snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
 snapshot WORKING queue=[] working_on=- at=1793424668105 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=dfeef6ca-f79a-44c4-959b-747e38677a91
-item boundary:1 boundary final at=1793424668148 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793424668148 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793424668148 conversation=c00add83-9f62-49e0-b9b4-536f1faee134 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=9ffb89c8-595d-4a55-b8c3-ae4097134bfc
@@ -70,8 +70,8 @@ append msg_011CgZmQTyi7UhEhQYN2gEVD:0 "LINK"
 ## 85 recorded 84: fact Stream type=assistant uuid=d62147c7-6a1e-4c2f-8a04-b455ff56467d
 item msg_011CgZmQTyi7UhEhQYN2gEVD:0 message final at=1793424671974 text="LINK" turn=1
 ## 91 recorded 90: fact Stream type=result subtype=success uuid=d75ba858-3b45-4a7a-8121-49d91d2476b2
-item turn:1 turn final at=1793424671981 text="" #1 TURN_OUTCOME_COMPLETED started=1793424668133
+item turn:1 turn final at=1793424671981 text="" #1 TURN_OUTCOME_COMPLETED started=1793424668133 turn=1
 snapshot said "LINK"
 snapshot IDLE queue=[] working_on=- at=1793424671981 conversation=c00add83-9f62-49e0-b9b4-536f1faee134 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20798/1000000 tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793424671981 started=1793424667838 opened_by=[] steers=[] answer=[msg_011CgZmQTyi7UhEhQYN2gEVD:0]
+turn 1 ended completed at=1793424671981 started=1793424667838 opened_by=[8941e734-6cd9-442b-932e-ce2b6db9f6ee] steers=[] answer=[msg_011CgZmQTyi7UhEhQYN2gEVD:0]
 turn_end 1 last=msg_011CgZmQTyi7UhEhQYN2gEVD:0

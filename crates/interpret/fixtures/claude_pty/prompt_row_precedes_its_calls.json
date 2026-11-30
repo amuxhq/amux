@@ -253,11 +253,9 @@
         "asks": [
           "ask:1"
         ],
-        "items": [
-          "ask:ask:1"
-        ]
+        "items": []
       },
-      "note": "a dialog only the terminal can answer owns its item, the one item a hook makes; nothing waits for the prompt's row"
+      "note": "a dialog only the terminal can answer owns its item, the one item a hook makes; the ask is open at once, and its item waits for the row of the prompt amux typed, the first of its turn"
     },
     {
       "fact": {
@@ -279,7 +277,8 @@
       },
       "expect": {
         "items": [
-          "u2"
+          "u2",
+          "ask:ask:1"
         ],
         "asks": [
           "ask:1"
@@ -424,5 +423,8 @@
       },
       "note": "a later reflection keeps its own input id"
     }
-  ]
+  ],
+  "end": {
+    "turn_may_remain": true
+  }
 }

@@ -53,9 +53,12 @@
      4 toolu_01AXqJ5VmMhYkEH9KTp4Zm8D [opens=sub-b6e35886 group[toolu_01AXqJ5VmMhYkEH9KTp4Zm8D x3]] Subagent { description: "Run sleep then echo RED", continued: false, state: Succeeded, answer: "The command `sleep 4; echo RED` printed exactly:\n\n```\nRED\n```", duration_ms: Some(8197) }
      5 toolu_016TnZ9tUY4YP6EzRwAhZv5Q [opens=sub-d04df506 group[toolu_01AXqJ5VmMhYkEH9KTp4Zm8D x3] collapsed] Subagent { description: "Run sleep then echo GREEN", continued: false, state: Succeeded, answer: "The command printed exactly: `GREEN`", duration_ms: Some(8073) } collapsed
      6 toolu_01X8WTkZ9fKYbN6Ltm9mtS2s [opens=sub-9d12cfeb group[toolu_01AXqJ5VmMhYkEH9KTp4Zm8D x3] collapsed] Subagent { description: "Run sleep then echo BLUE", continued: false, state: Succeeded, answer: "The command printed `BLUE`.", duration_ms: Some(8956) } collapsed
-     7 fa22dcf0-b30b-4f2f-bbe4-48d09729b519 Hidden collapsed
-     8 msg_011Ch5dUrhz4Z49tuK3yNtZk:0 Prose { text: [Text("RED GREEN BLUE")], streaming: false, working_note: false }
-     9 turn:1 TurnEnd { duration_ms: Some(12836), failed: false }
+     7 notification:73cf7149-b545-45ba-8594-81235d7031c8 Subagent { description: "Run sleep then echo RED", continued: false, state: Succeeded, answer: "The command `sleep 4; echo RED` printed exactly:\n\n```\nRED\n```", duration_ms: None }
+     8 notification:d00e420a-84eb-4e83-81f5-ccbc64b8d41b Subagent { description: "Run sleep then echo GREEN", continued: false, state: Succeeded, answer: "The command printed exactly: `GREEN`", duration_ms: None }
+     9 notification:bf072125-18a2-4929-bf64-611141ad4c57 Subagent { description: "Run sleep then echo BLUE", continued: false, state: Succeeded, answer: "The command printed `BLUE`.", duration_ms: None }
+    10 fa22dcf0-b30b-4f2f-bbe4-48d09729b519 Hidden collapsed
+    11 msg_011Ch5dUrhz4Z49tuK3yNtZk:0 Prose { text: [Text("RED GREEN BLUE")], streaming: false, working_note: false }
+    12 turn:1 TurnEnd { duration_ms: Some(12836), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 22162, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

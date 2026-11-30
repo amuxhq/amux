@@ -9,7 +9,7 @@ snapshot IDLE queue=[] working_on=- at=1793423938819 conversation=? model_name=?
 ## 4 recorded 3: input 0xb6abf14006d34c6698d95f197546f4a5
 effect reply 0xb6abf14006d34c6698d95f197546f4a5 accepted
 effect user b6abf140-06d3-4c66-98d9-5f197546f4a5 "Delegate to the `counter` subagent, then reply with exactly what it said."
-item boundary:1 boundary final at=1793423938839 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793423938839 text="" BOUNDARY_KIND_STARTED
 item b6abf140-06d3-4c66-98d9-5f197546f4a5 prompt final input=0xb6abf14006d34c6698d95f197546f4a5 at=1793423938839 text="Delegate to the `counter` subagent, then reply with exactly what it said." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423938839 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1793423938839
@@ -17,7 +17,7 @@ turn 1 open at=1793423938839
 snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
 snapshot WORKING queue=[] working_on=- at=1793423938871 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=314bdd93-5eb4-406b-a08f-35d78f090468
-item boundary:1 boundary final at=1793423938929 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793423938929 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423938929 conversation=79895c4f-d9bf-4336-8688-b5d2b2d1f834 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=f4e68ade-2abb-4980-9ab6-fbedd3d795d3
@@ -37,6 +37,8 @@ agent sub-df8e53a5 item prompt:toolu_012VXWzW2WdrKc71g3eWUc4e prompt final at=17
 agent sub-df8e53a5 snapshot capabilities stops_job model=- effort=- permission=- mode=-
 agent sub-df8e53a5 snapshot WORKING queue=[] working_on=- at=1793423940385 conversation=? model_name=? sign_in=? background=[-:"Run counter subagent"@1793423940385] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-df8e53a5 turn 1 open at=1793423940385
+## 42 recorded 41: fact Stream type=user uuid=cc105e65-2b88-467c-9773-bbebb3a57bf4
+item toolu_012VXWzW2WdrKc71g3eWUc4e tool final at=1793423939972 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-df8e53a5 ended=1793423940389 input=subagent:"Run counter subagent" turn=1
 ## 47 recorded 46: fact Stream type=rate_limit_event uuid=0a8f20d7-672f-43cb-9a69-45f10ca1c449
 snapshot WORKING queue=[] working_on=- at=1793423940391 conversation=79895c4f-d9bf-4336-8688-b5d2b2d1f834 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20399/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 49 recorded 48: fact Stream type=system subtype=status uuid=3c5a4d7c-f60e-4ad9-9a48-398e78f342c8
@@ -46,7 +48,7 @@ agent sub-df8e53a5 item msg_011CgZkUcTgnvFgTmE99hYH6:0 message final at=17934239
 agent sub-df8e53a5 snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
 agent sub-df8e53a5 snapshot WORKING queue=[] working_on=- at=1793423941555 conversation=? model_name="Haiku 5.5" sign_in=? background=[-:"Run counter subagent"@1793423940385] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 54 recorded 53: fact Stream type=system subtype=task_notification uuid=6df25af8-5553-4d7a-8549-7e8ea48dda52 tool_use_id=toolu_012VXWzW2WdrKc71g3eWUc4e
-item toolu_012VXWzW2WdrKc71g3eWUc4e tool final at=1793423939972 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-df8e53a5 ended=1793423941580 input=subagent:"Run counter subagent" out="ONE TWO THREE" turn=1
+item notification:6df25af8-5553-4d7a-8549-7e8ea48dda52 task final at=1793423941580 text="ONE TWO THREE" a4d06ab64caac045e TASK_STATE_COMPLETED "Run counter subagent" tools=0 last=- tokens=952 turn=1
 agent sub-df8e53a5 snapshot WORKING queue=[] working_on=- at=1793423941580 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-df8e53a5 turn 1 ended completed at=1793423941580 started=1793423940385 opened_by=[] steers=[] answer=[]
 agent sub-df8e53a5 end FINISHED
@@ -75,10 +77,10 @@ append msg_011CgZkUceLXT9mEkW4mUDRn:0 "ion notification arrives."
 ## 71 recorded 70: fact Stream type=assistant uuid=0db7ab00-0657-4e25-bf0b-a90bf9e5ea10
 item msg_011CgZkUceLXT9mEkW4mUDRn:0 message final at=1793423941582 text="The `counter` subagent is running in the background. I'll reply with its exact output once its completion notification arrives." turn=1
 ## 76 recorded 75: fact Stream type=result subtype=success uuid=f49078d5-ea51-40ff-addb-80446ac59a83
-item turn:1 turn final at=1793423941587 text="" #1 TURN_OUTCOME_COMPLETED started=1793423938914
+item turn:1 turn final at=1793423941587 text="" #1 TURN_OUTCOME_COMPLETED started=1793423938914 turn=1
 snapshot said "The counter subagent is running in the background. I'll reply with its exact output once its completion notification arrives."
 snapshot IDLE queue=[] working_on=- at=1793423941587 conversation=79895c4f-d9bf-4336-8688-b5d2b2d1f834 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20917/1000000 tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793423941587 started=1793423938839 opened_by=[] steers=[] answer=[msg_011CgZkUceLXT9mEkW4mUDRn:0]
+turn 1 ended completed at=1793423941587 started=1793423938839 opened_by=[b6abf140-06d3-4c66-98d9-5f197546f4a5] steers=[] answer=[msg_011CgZkUceLXT9mEkW4mUDRn:0]
 turn_end 1 last=msg_011CgZkUceLXT9mEkW4mUDRn:0
 ## 81 recorded 80: fact Stream type=system subtype=status uuid=fb9fbbeb-d13d-45ff-95ed-9115e474e348
 item fb9fbbeb-d13d-45ff-95ed-9115e474e348 status final at=1793423941593 text="" SDK_STATUS_UNSPECIFIED requesting

@@ -12,12 +12,12 @@ snapshot IDLE queue=[] working_on=- at=1793423887822 conversation=? model_name="
 ## 6 recorded 5: input 0xb742743f04094471a489c5afda64769e
 effect reply 0xb742743f04094471a489c5afda64769e accepted
 effect user b742743f-0409-4471-a489-c5afda64769e "Call the mcp__external__ask_the_operator tool with word set to ALBATROSS, then reply with exactly what it returned."
-item boundary:1 boundary final at=1793423887931 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793423887931 text="" BOUNDARY_KIND_STARTED
 item b742743f-0409-4471-a489-c5afda64769e prompt final input=0xb742743f04094471a489c5afda64769e at=1793423887931 text="Call the mcp__external__ask_the_operator tool with word set to ALBATROSS, then reply with exactly what it returned." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423887931 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1793423887931
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=d5372b72-b59a-417d-90c9-5ddf21b9b5b4
-item boundary:1 boundary final at=1793423887952 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793423887952 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423887952 conversation=57c1d176-c8b7-43cf-94c7-ced7594aecf3 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=d21effe9-696e-4625-9c50-0dc564aac513
@@ -70,8 +70,8 @@ append msg_011CgZkQv9Sg8WFQWrmoLWAA:0 "elicitation decline"
 ## 81 recorded 80: fact Stream type=assistant uuid=9afcbfba-c7af-4f58-8362-baa3c98723b2
 item msg_011CgZkQv9Sg8WFQWrmoLWAA:0 message final at=1793423891205 text="elicitation decline" turn=1
 ## 87 recorded 86: fact Stream type=result subtype=success uuid=d2823d1a-dd2a-4bb2-b0c1-adeb2218d816
-item turn:1 turn final at=1793423891241 text="" #1 TURN_OUTCOME_COMPLETED started=1793423887939
+item turn:1 turn final at=1793423891241 text="" #1 TURN_OUTCOME_COMPLETED started=1793423887939 turn=1
 snapshot said "elicitation decline"
 snapshot IDLE queue=[] working_on=- at=1793423891241 conversation=57c1d176-c8b7-43cf-94c7-ced7594aecf3 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20805/1000000 tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793423891241 started=1793423887931 opened_by=[] steers=[] answer=[msg_011CgZkQv9Sg8WFQWrmoLWAA:0]
+turn 1 ended completed at=1793423891241 started=1793423887931 opened_by=[b742743f-0409-4471-a489-c5afda64769e] steers=[] answer=[msg_011CgZkQv9Sg8WFQWrmoLWAA:0]
 turn_end 1 last=msg_011CgZkQv9Sg8WFQWrmoLWAA:0

@@ -9,7 +9,7 @@ snapshot IDLE queue=[] working_on=- at=1793423387987 conversation=? model_name=?
 ## 4 recorded 3: input 0xae1326f84a0640d5b7eea1b1051b94cc
 effect reply 0xae1326f84a0640d5b7eea1b1051b94cc accepted
 effect user ae1326f8-4a06-40d5-b7ee-a1b1051b94cc "Remember the word ALBATROSS. Reply with exactly REMEMBERED."
-item boundary:1 boundary final at=1793423388033 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793423388033 text="" BOUNDARY_KIND_STARTED
 item ae1326f8-4a06-40d5-b7ee-a1b1051b94cc prompt final input=0xae1326f84a0640d5b7eea1b1051b94cc at=1793423388033 text="Remember the word ALBATROSS. Reply with exactly REMEMBERED." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423388033 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1793423388033
@@ -17,7 +17,7 @@ turn 1 open at=1793423388033
 snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
 snapshot WORKING queue=[] working_on=- at=1793423388185 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=ceccff72-bb05-4391-91c6-ef98dca77ee8
-item boundary:1 boundary final at=1793423388237 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793423388237 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423388237 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=a29dd72a-cc84-4911-9080-bb8cd877cc67
@@ -35,10 +35,10 @@ item msg_011CgZjmtwyXKTe3vuhhfGkb:0 message final at=1793423389066 text="REMEMBE
 ## 29 recorded 28: fact Stream type=rate_limit_event uuid=364ac5d8-7d94-42f0-89d7-c2ccc06a1f66
 snapshot WORKING queue=[] working_on=- at=1793423389315 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20377/? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 31 recorded 30: fact Stream type=result subtype=success uuid=a20e241b-8e66-489b-a946-01156ca523c2
-item turn:1 turn final at=1793423389319 text="" #1 TURN_OUTCOME_COMPLETED started=1793423388222
+item turn:1 turn final at=1793423389319 text="" #1 TURN_OUTCOME_COMPLETED started=1793423388222 turn=1
 snapshot said "REMEMBERED"
 snapshot IDLE queue=[] working_on=- at=1793423389319 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20377/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793423389319 started=1793423388033 opened_by=[] steers=[] answer=[msg_011CgZjmtwyXKTe3vuhhfGkb:0]
+turn 1 ended completed at=1793423389319 started=1793423388033 opened_by=[ae1326f8-4a06-40d5-b7ee-a1b1051b94cc] steers=[] answer=[msg_011CgZjmtwyXKTe3vuhhfGkb:0]
 turn_end 1 last=msg_011CgZjmtwyXKTe3vuhhfGkb:0
 ## 35 recorded 34: input 0x97894390abd44c99aa9435d3d48b5eb4
 effect reply 0x97894390abd44c99aa9435d3d48b5eb4 accepted
@@ -57,8 +57,8 @@ append msg_011CgZjmyquamX6y33Nh1GsU:0 "ALBATROSS"
 ## 50 recorded 49: fact Stream type=assistant uuid=66a0e332-65d7-4a45-bda0-2230c40d01a1
 item msg_011CgZjmyquamX6y33Nh1GsU:0 message final at=1793423390212 text="ALBATROSS" turn=2
 ## 56 recorded 55: fact Stream type=result subtype=success uuid=e75d30cc-5885-4f95-9552-ed156b05b277
-item turn:2 turn final at=1793423390430 text="" #2 TURN_OUTCOME_COMPLETED started=1793423389380
+item turn:2 turn final at=1793423390430 text="" #2 TURN_OUTCOME_COMPLETED started=1793423389380 turn=2
 snapshot said "ALBATROSS"
 snapshot IDLE queue=[] working_on=- at=1793423390430 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20431/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 ended completed at=1793423390430 started=1793423389377 opened_by=[] steers=[] answer=[msg_011CgZjmyquamX6y33Nh1GsU:0]
+turn 2 ended completed at=1793423390430 started=1793423389377 opened_by=[97894390-abd4-4c99-aa94-35d3d48b5eb4] steers=[] answer=[msg_011CgZjmyquamX6y33Nh1GsU:0]
 turn_end 2 last=msg_011CgZjmyquamX6y33Nh1GsU:0

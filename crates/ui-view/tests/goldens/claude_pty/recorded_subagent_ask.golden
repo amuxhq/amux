@@ -6,6 +6,8 @@
   composer Send activity=Some(Subagents { count: 1 }) queue=[] underway=[] refused=[]
   agents [sub-c7bc14b0 "Run toucher subagent" Working] groups []
   [sub-c7bc14b0] composer Native { stop: Unavailable } activity=Some(Working) phase=Working
+## 48 recorded 46: fact Transcript type=user uuid=9951828f-756a-4dbf-8ba1-f583b1820e13
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 63 recorded 61: fact Hook hook_event_name=PermissionRequest
   agents [sub-c7bc14b0 "Run toucher subagent" NeedsYou] groups []
   [sub-c7bc14b0]  ask ask:1 -> "" 1/1 Open
@@ -34,11 +36,12 @@
 == chat
      1 boundary:1 Hidden collapsed
      2 226f8ce8-6c73-4d3a-9edc-e968e85d438f Prompt { text: [Text("Launch the `toucher` subagent and wait for it. When it has reported, reply with exactly what it said.")], steered: false }
-     3 toolu_01U1ghx1wqq2KycPjx9ZhiAa [opens=sub-c7bc14b0] Subagent { description: "Run toucher subagent", continued: false, state: Succeeded, answer: "DONE", duration_ms: Some(4185) }
+     3 toolu_01U1ghx1wqq2KycPjx9ZhiAa [opens=sub-c7bc14b0] Subagent { description: "Run toucher subagent", continued: false, state: Succeeded, answer: "", duration_ms: Some(47) }
      4 stream:a445b10a-72e8-484d-8717-f05d0421825f Prose { text: [Text("The `toucher` subagent is running in the background. I'll reply with its exact report once it finishes.")], streaming: false, working_note: false }
      5 turn:1 TurnEnd { duration_ms: Some(4200), failed: false }
-     6 stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556 Prose { text: [Text("DONE")], streaming: false, working_note: false }
-     7 turn:2 TurnEnd { duration_ms: Some(8026), failed: false }
+     6 notification:586fab8a-ec55-4666-a8c3-056d1e502f3e Subagent { description: "Run toucher subagent", continued: false, state: Succeeded, answer: "DONE", duration_ms: None }
+     7 stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556 Prose { text: [Text("DONE")], streaming: false, working_note: false }
+     8 turn:2 TurnEnd { duration_ms: Some(8026), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 37085, window_tokens: None, percent: None, near_full: false }) sign-in None
 == settings

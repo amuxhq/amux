@@ -41,8 +41,8 @@ snapshot WORKING queue=[] working_on="Rewriting the parser" at=1800000000000 con
 ## 15 fact {"channel":"hook","json":{"background_tasks":[{"description":"npm run dev","id":"b1","status":"running","type":"shell"},{"description":"cargo watch","id":"b3","status":"running","type":"shell"},{"description":"Survey the parsers","id":"b2","status":"running","type":"subagent"}],"hook_event_name":"Stop"}}
 snapshot WORKING queue=[] working_on="Rewriting the parser" at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=[t3:"npm run dev"@1800000016100,-:"cargo watch"@1800000000000] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 16 fact {"channel":"transcript","json":{"durationMs":17000,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:17.000Z","type":"system","uuid":"d1"}}
-item turn:1 turn final at=1800000017000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000
+item turn:1 turn final at=1800000017000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000 turn=1
 snapshot said "Starting."
 snapshot IDLE queue=[] working_on="Rewriting the parser" at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=[t3:"npm run dev"@1800000016100,-:"cargo watch"@1800000000000] asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[] steers=[] answer=[a2]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[u1] steers=[] answer=[a2]
 turn_end 1 last=a2

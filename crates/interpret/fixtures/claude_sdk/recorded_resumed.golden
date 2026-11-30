@@ -12,12 +12,12 @@ snapshot IDLE queue=[] working_on=- at=1793424141221 conversation=? model_name="
 ## 6 recorded 5: input 0xb020901a329a4aeb82fb28c089afec4d
 effect reply 0xb020901a329a4aeb82fb28c089afec4d accepted
 effect user b020901a-329a-4aeb-82fb-28c089afec4d "Reply with the single word one and nothing else."
-item boundary:1 boundary final at=1793424141276 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793424141276 text="" BOUNDARY_KIND_STARTED
 item b020901a-329a-4aeb-82fb-28c089afec4d prompt final input=0xb020901a329a4aeb82fb28c089afec4d at=1793424141276 text="Reply with the single word one and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424141276 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1793424141276
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=178d0847-9c1d-4413-85f0-c9f3572bb381
-item boundary:1 boundary final at=1793424141463 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793424141463 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793424141463 conversation=1c7bb24b-9cb4-4b58-95ae-cd203ccae5a2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=9a00faa3-3dae-41de-8372-db22829c4afa
@@ -33,10 +33,10 @@ item msg_011CgZkjRHtPLdJ96PSnW8Ty:0 message final at=1793424142284 text="one" tu
 ## 29 recorded 28: fact Stream type=rate_limit_event uuid=73e628cc-332e-4102-93cd-9cdb5d0a65a3
 snapshot WORKING queue=[] working_on=- at=1793424142498 conversation=1c7bb24b-9cb4-4b58-95ae-cd203ccae5a2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20357/? tasks=? active=[] usage=ok 5h:20%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 31 recorded 30: fact Stream type=result subtype=success uuid=046783a5-bc05-4a8e-9941-8af2b616b81f
-item turn:1 turn final at=1793424142503 text="" #1 TURN_OUTCOME_COMPLETED started=1793424141451
+item turn:1 turn final at=1793424142503 text="" #1 TURN_OUTCOME_COMPLETED started=1793424141451 turn=1
 snapshot said "one"
 snapshot IDLE queue=[] working_on=- at=1793424142503 conversation=1c7bb24b-9cb4-4b58-95ae-cd203ccae5a2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20357/1000000 tasks=? active=[] usage=ok 5h:20%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793424142503 started=1793424141276 opened_by=[] steers=[] answer=[msg_011CgZkjRHtPLdJ96PSnW8Ty:0]
+turn 1 ended completed at=1793424142503 started=1793424141276 opened_by=[b020901a-329a-4aeb-82fb-28c089afec4d] steers=[] answer=[msg_011CgZkjRHtPLdJ96PSnW8Ty:0]
 turn_end 1 last=msg_011CgZkjRHtPLdJ96PSnW8Ty:0
 ## 34 recorded 33: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-2\",\"type\":\"control_request\"}"
@@ -57,8 +57,8 @@ append msg_011CgZkjYoaqvP3Nw3Vt7K2D:0 "two"
 ## 47 recorded 46: fact Stream type=assistant uuid=8a4734c9-648b-4cc4-a643-fef625f63946
 item msg_011CgZkjYoaqvP3Nw3Vt7K2D:0 message final at=1793424142677 text="two" turn=2
 ## 56 recorded 55: fact Stream type=result subtype=success uuid=af128eca-c406-424c-8a92-4c0bd626a179
-item turn:2 turn final at=1793424142692 text="" #2 TURN_OUTCOME_COMPLETED started=1793424141390
+item turn:2 turn final at=1793424142692 text="" #2 TURN_OUTCOME_COMPLETED started=1793424141390 turn=2
 snapshot said "two"
 snapshot IDLE queue=[] working_on=- at=1793424142692 conversation=1c7bb24b-9cb4-4b58-95ae-cd203ccae5a2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20400/1000000 tasks=? active=[] usage=ok 5h:20%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 ended completed at=1793424142692 started=1793424142504 opened_by=[] steers=[] answer=[msg_011CgZkjYoaqvP3Nw3Vt7K2D:0]
+turn 2 ended completed at=1793424142692 started=1793424142504 opened_by=[7993eb0a-746c-40d4-9d83-421a60f4b63e] steers=[] answer=[msg_011CgZkjYoaqvP3Nw3Vt7K2D:0]
 turn_end 2 last=msg_011CgZkjYoaqvP3Nw3Vt7K2D:0

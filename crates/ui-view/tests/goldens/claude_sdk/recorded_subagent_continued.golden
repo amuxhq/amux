@@ -7,6 +7,8 @@
 ## 51 recorded 50: fact Stream type=system subtype=task_started uuid=228675b6-fa6a-4db8-98c6-8616571e5a7c tool_use_id=toolu_01F8e5YXiBSZPM3CvjhngKPs
   agents [sub-8b600219 "Run echo ALPHA" Working] groups []
   [sub-8b600219] composer Native { stop: Offered { key: "aa8b33460d86493fd" } } activity=Some(Working) phase=Working
+## 53 recorded 52: fact Stream type=user uuid=8739354f-364f-4ca0-a4cd-21e27bae824e
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 65 recorded 64: fact Stream type=stream_event uuid=9d87df8b-6463-453b-9551-7d821d9bbe2e
   composer Send activity=Some(Thinking) queue=[] underway=[] refused=[]
 ## 70 recorded 69: fact Stream type=assistant uuid=3b132ddf-8955-48f0-b2d8-bd7f9647f275
@@ -14,7 +16,7 @@
 ## 74 recorded 73: fact Stream type=user uuid=010bf834-edbc-4ab2-8ca2-e377e78e090e
   [sub-8b600219] composer Native { stop: Offered { key: "aa8b33460d86493fd" } } activity=Some(Working) phase=Working
 ## 80 recorded 79: fact Stream type=assistant uuid=c9674db5-5b6f-401d-bbc4-8013b9883590
-  composer Send activity=Some(Subagents { count: 1 }) queue=[] underway=[] refused=[]
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 113 recorded 112: fact Stream type=result subtype=success uuid=ed292500-8a8e-4c7e-b759-97b832fadbf2
   composer Send activity=None queue=[] underway=[] refused=[]
 ## 122 recorded 121: fact Stream type=system subtype=task_notification uuid=22ddcf05-9872-474a-82cd-2495c764a299 tool_use_id=toolu_01F8e5YXiBSZPM3CvjhngKPs
@@ -30,7 +32,7 @@
 ## 180 recorded 179: fact Stream type=system subtype=task_started uuid=33bbd551-94a7-4acd-afb2-27ef8641dbba tool_use_id=toolu_0115dPdfaNpQp5uZ4Cdj5n7t
   agents [sub-8b600219 "Run echo ALPHA" Working] groups []
   [sub-8b600219] composer Native { stop: Offered { key: "aa8b33460d86493fd" } } activity=Some(Working) phase=Working
-## 187 recorded 186: fact Stream type=system subtype=status uuid=93a66e57-0bc3-4465-95c9-e8b3b65f1346
+## 182 recorded 181: fact Stream type=user uuid=cf099011-646d-4a05-b6d9-693136bf1680
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 216 recorded 215: fact Stream type=result subtype=success uuid=e62e3529-4eab-41d4-b922-1f4e37576c3a
   composer Send activity=None queue=[] underway=[] refused=[]
@@ -48,21 +50,23 @@
      1 boundary:1 Hidden collapsed
      2 269ba7be-bb28-493d-8a52-c1a08a011c98 Prompt { text: [Text("Use the Agent tool (subagent_type general-purpose) to start one subagent whose task is: use Bash to run exactly `echo ALPHA` and report what it printed. When it has reported back, use the SendMessage tool to send that same subagent, by its agent id, this message: use Bash to run exactly `echo BETA` and report what it printed. When it …
      3 9f5eb887-0280-4eee-b04e-ca10d870821c Hidden collapsed
-     4 toolu_01F8e5YXiBSZPM3CvjhngKPs [opens=sub-8b600219] Subagent { description: "Run echo ALPHA", continued: false, state: Succeeded, answer: "The command `echo ALPHA` printed exactly:\n\n```\nALPHA\n```", duration_ms: Some(4161) }
+     4 toolu_01F8e5YXiBSZPM3CvjhngKPs [opens=sub-8b600219] Subagent { description: "Run echo ALPHA", continued: false, state: Succeeded, answer: "", duration_ms: Some(593) }
      5 eb1fea10-69be-4a13-aa11-584929807d27 Hidden collapsed
      6 msg_011Ch5eDr8CUf53fjKZ8tSgL:0 Thinking { text: "", open: false, duration_ms: Some(1937) }
      7 msg_011Ch5eDr8CUf53fjKZ8tSgL:1 Prose { text: [Text("I've started the subagent (it's running in the background) and asked it to run `echo ALPHA`. I'll send it the `echo BETA` request once it reports back, then reply `DONE`.")], streaming: false, working_note: false }
      8 turn:1 TurnEnd { duration_ms: Some(5039), failed: false }
-     9 edfacd6c-e36a-4171-a285-e13d623e22d3 Hidden collapsed
-    10 toolu_01YWgPxfcyw1fNKdg5mCbdgD Explore { verb: Search, subject: "select:SendMessage", state: Succeeded, result: "" } run[toolu_01YWgPxfcyw1fNKdg5mCbdgD..toolu_01YWgPxfcyw1fNKdg5mCbdgD x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
-    11 f6416025-3732-457b-aff3-472dba841c17 Hidden collapsed
-    12 toolu_0115dPdfaNpQp5uZ4Cdj5n7t [opens=sub-8b600219] Subagent { description: "Use Bash to run exactly this command: echo BETA\nTh…", continued: true, state: Succeeded, answer: "The command `echo BETA` printed exactly:\n\n```\nBETA\n```", duration_ms: Some(3214) }
-    13 93a66e57-0bc3-4465-95c9-e8b3b65f1346 Hidden collapsed
-    14 msg_011Ch5eEMVHvSmowzgNSzANq:0 Prose { text: [Text("The ALPHA subagent reported `ALPHA`. I've sent it the `echo BETA` request and am waiting for its reply before I answer `DONE`.")], streaming: false, working_note: false }
-    15 turn:2 TurnEnd { duration_ms: Some(4820), failed: false }
-    16 f3b791f8-246f-4e50-a26d-3d35a76278a6 Hidden collapsed
-    17 msg_011Ch5eEa5q3FVdCon6aqkhp:0 Prose { text: [Text("DONE")], streaming: false, working_note: false }
-    18 turn:3 TurnEnd { duration_ms: Some(1450), failed: false }
+     9 notification:22ddcf05-9872-474a-82cd-2495c764a299 Subagent { description: "Run echo ALPHA", continued: false, state: Succeeded, answer: "The command `echo ALPHA` printed exactly:\n\n```\nALPHA\n```", duration_ms: None }
+    10 edfacd6c-e36a-4171-a285-e13d623e22d3 Hidden collapsed
+    11 toolu_01YWgPxfcyw1fNKdg5mCbdgD Explore { verb: Search, subject: "select:SendMessage", state: Succeeded, result: "" } run[toolu_01YWgPxfcyw1fNKdg5mCbdgD..toolu_01YWgPxfcyw1fNKdg5mCbdgD x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
+    12 f6416025-3732-457b-aff3-472dba841c17 Hidden collapsed
+    13 toolu_0115dPdfaNpQp5uZ4Cdj5n7t [opens=sub-8b600219] Subagent { description: "Use Bash to run exactly this command: echo BETA\nTh…", continued: true, state: Succeeded, answer: "", duration_ms: Some(331) }
+    14 93a66e57-0bc3-4465-95c9-e8b3b65f1346 Hidden collapsed
+    15 msg_011Ch5eEMVHvSmowzgNSzANq:0 Prose { text: [Text("The ALPHA subagent reported `ALPHA`. I've sent it the `echo BETA` request and am waiting for its reply before I answer `DONE`.")], streaming: false, working_note: false }
+    16 turn:2 TurnEnd { duration_ms: Some(4820), failed: false }
+    17 notification:c79ecc46-cb70-4a98-af2a-c887c5c2a904 Subagent { description: "Run echo ALPHA", continued: false, state: Succeeded, answer: "The command `echo BETA` printed exactly:\n\n```\nBETA\n```", duration_ms: None }
+    18 f3b791f8-246f-4e50-a26d-3d35a76278a6 Hidden collapsed
+    19 msg_011Ch5eEa5q3FVdCon6aqkhp:0 Prose { text: [Text("DONE")], streaming: false, working_note: false }
+    20 turn:3 TurnEnd { duration_ms: Some(1450), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 24925, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

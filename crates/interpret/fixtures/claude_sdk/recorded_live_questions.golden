@@ -12,12 +12,12 @@ snapshot IDLE queue=[] working_on=- at=1793424624994 conversation=? model_name="
 ## 6 recorded 5: input 0xecb606e63a49498d94f019f3dedff918
 effect reply 0xecb606e63a49498d94f019f3dedff918 accepted
 effect user ecb606e6-3a49-498d-94f0-19f3dedff918 "Use the AskUserQuestion tool once, asking me two questions in that one call: 'Which colour?' with the options Red and Blue, and 'Which size?' with the options Small and Large. After I answer, use it once more to ask me one question, 'Which shape?' with the options Circle and Square. Then reply with the single word done. Do nothing else."
-item boundary:1 boundary final at=1793424625013 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793424625013 text="" BOUNDARY_KIND_STARTED
 item ecb606e6-3a49-498d-94f0-19f3dedff918 prompt final input=0xecb606e63a49498d94f019f3dedff918 at=1793424625013 text="Use the AskUserQuestion tool once, asking me two questions in that one call: 'Which colour?' with the options Red and Blue, and 'Which size?' with the options Small and Large. After I answer, use it once more to ask me one question, 'Which shape?' with the options Circle and Square. Then reply with the single word done. Do nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424625013 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1793424625013
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=233fdcae-a5eb-4b3b-9052-5e3e277398bb
-item boundary:1 boundary final at=1793424625094 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793424625094 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793424625094 conversation=8efa36bd-33c2-459b-b287-73cc1b86569b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=42839213-8bc3-4bdd-be04-25d1be3ccbe6
@@ -184,8 +184,8 @@ append msg_011CgZmMqqm6w3FPc177jsKR:1 " tool, I can."
 ## 287 recorded 286: fact Stream type=assistant uuid=89bbb39c-01fd-4424-8b63-71f60cdc7cec
 item msg_011CgZmMqqm6w3FPc177jsKR:1 message final at=1793424637043 text="I couldn't finish the sequence. The first call returned only your size answer, `Small`. Your colour answer didn't come back, so I don't have it.\n\nThe \"Which shape?\" question failed twice with the message \"Never mind the shape. Reply with the single word done and nothing else.\" That message isn't from you, so I didn't treat it as an instruction. I'm still waiting on your shape answer, and I haven't replied with just \"done.\"\n\nCould you tell me your colour (Red or Blue) and your shape (Circle or Square)? If you'd rather I retry the question tool, I can." turn=1
 ## 295 recorded 294: fact Stream type=result subtype=success uuid=be64f814-183a-4a32-8471-760f67c19ea7
-item turn:1 turn final at=1793424637810 text="" #1 TURN_OUTCOME_COMPLETED started=1793424625073
+item turn:1 turn final at=1793424637810 text="" #1 TURN_OUTCOME_COMPLETED started=1793424625073 turn=1
 snapshot said "I couldn't finish the sequence. The first call returned only your size answer, Small. Your colour answer didn't come back, so I don't have it."
 snapshot IDLE queue=[] working_on=- at=1793424637810 conversation=8efa36bd-33c2-459b-b287-73cc1b86569b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21946/1000000 tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793424637810 started=1793424625013 opened_by=[] steers=[] answer=[msg_011CgZmMqqm6w3FPc177jsKR:1]
+turn 1 ended completed at=1793424637810 started=1793424625013 opened_by=[ecb606e6-3a49-498d-94f0-19f3dedff918] steers=[] answer=[msg_011CgZmMqqm6w3FPc177jsKR:1]
 turn_end 1 last=msg_011CgZmMqqm6w3FPc177jsKR:1

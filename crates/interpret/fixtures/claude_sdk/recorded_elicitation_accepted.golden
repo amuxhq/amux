@@ -12,12 +12,12 @@ snapshot IDLE queue=[] working_on=- at=1793425301181 conversation=? model_name="
 ## 6 recorded 5: input 0x78ed57c7d9234db28a6c0781c670177b
 effect reply 0x78ed57c7d9234db28a6c0781c670177b accepted
 effect user 78ed57c7-d923-4db2-8a6c-0781c670177b "Call the mcp__external__ask_the_operator tool with word set to ALBATROSS, then reply with exactly what it returned."
-item boundary:1 boundary final at=1793425301192 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793425301192 text="" BOUNDARY_KIND_STARTED
 item 78ed57c7-d923-4db2-8a6c-0781c670177b prompt final input=0x78ed57c7d9234db28a6c0781c670177b at=1793425301192 text="Call the mcp__external__ask_the_operator tool with word set to ALBATROSS, then reply with exactly what it returned." turn=1
 snapshot WORKING queue=[] working_on=- at=1793425301192 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1793425301192
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=1bdb0424-332a-4c20-aa8a-e8dc426fe46c
-item boundary:1 boundary final at=1793425301227 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793425301227 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793425301227 conversation=8c34ede2-d4a8-440e-b649-e8916e03471b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=b3003e41-b569-49a4-b8bd-6d1546e940d7
@@ -78,8 +78,8 @@ append msg_011CgZnDHp5tCsqDYU6Mg7DY:0 "ALBATROSS"
 ## 84 recorded 83: fact Stream type=assistant uuid=0fc8f246-bb91-4336-96d9-3d7ed7a7f970
 item msg_011CgZnDHp5tCsqDYU6Mg7DY:0 message final at=1793425307332 text="ALBATROSS" turn=1
 ## 90 recorded 89: fact Stream type=result subtype=success uuid=af5358cd-4b3e-4755-80b4-2e6c8611872c
-item turn:1 turn final at=1793425307338 text="" #1 TURN_OUTCOME_COMPLETED started=1793425301213
+item turn:1 turn final at=1793425307338 text="" #1 TURN_OUTCOME_COMPLETED started=1793425301213 turn=1
 snapshot said "ALBATROSS"
 snapshot IDLE queue=[] working_on=- at=1793425307338 conversation=8c34ede2-d4a8-440e-b649-e8916e03471b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20808/1000000 tasks=? active=[] usage=ok 5h:23%(ok) 7d:3%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793425307338 started=1793425301192 opened_by=[] steers=[] answer=[msg_011CgZnDHp5tCsqDYU6Mg7DY:0]
+turn 1 ended completed at=1793425307338 started=1793425301192 opened_by=[78ed57c7-d923-4db2-8a6c-0781c670177b] steers=[] answer=[msg_011CgZnDHp5tCsqDYU6Mg7DY:0]
 turn_end 1 last=msg_011CgZnDHp5tCsqDYU6Mg7DY:0

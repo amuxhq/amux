@@ -18,7 +18,7 @@ effect reply stdin-4 accepted
 ## 10 recorded 9: input 0xe90017cc3a7e4c719977a61998050ba0
 effect reply 0xe90017cc3a7e4c719977a61998050ba0 accepted
 effect user e90017cc-3a7e-4c71-9977-a61998050ba0 "Use your Write tool to create a file named notes.txt in the current directory containing the single word pong. Then reply with the single word done."
-item boundary:1 boundary final at=1793425113413 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793425113413 text="" BOUNDARY_KIND_STARTED
 item e90017cc-3a7e-4c71-9977-a61998050ba0 prompt final input=0xe90017cc3a7e4c719977a61998050ba0 at=1793425113413 text="Use your Write tool to create a file named notes.txt in the current directory containing the single word pong. Then reply with the single word done." turn=1
 snapshot WORKING queue=[] working_on=- at=1793425113413 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1793425113413
@@ -30,7 +30,7 @@ effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-
 snapshot settings model=sonnet effort=high permission=acceptEdits mode=default
 snapshot WORKING queue=[] working_on=- at=1793425113676 conversation=? model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 23 recorded 22: fact Stream type=system subtype=init uuid=16985341-ddf0-45e9-a62b-3ca20c896da3
-item boundary:1 boundary final at=1793425113716 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793425113716 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-sonnet-5-5 effort=high permission=acceptEdits mode=default
 snapshot WORKING queue=[] working_on=- at=1793425113716 conversation=5cbfdf0e-8354-45fd-b255-fcb00f517384 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 25 recorded 24: fact Stream type=system subtype=status uuid=f8ab13a7-5960-44ab-9039-010dae9febe9
@@ -56,8 +56,8 @@ append msg_011CgZmyHAzNSHK6eeRFzWSX:0 "done"
 ## 60 recorded 59: fact Stream type=assistant uuid=cae9f8c7-58ab-48e9-a614-227a3645e975
 item msg_011CgZmyHAzNSHK6eeRFzWSX:0 message final at=1793425117206 text="done" turn=1
 ## 66 recorded 65: fact Stream type=result subtype=success uuid=fd00da2a-c286-4f8e-946f-73a01bbf5419
-item turn:1 turn final at=1793425117211 text="" #1 TURN_OUTCOME_COMPLETED started=1793425113702
+item turn:1 turn final at=1793425117211 text="" #1 TURN_OUTCOME_COMPLETED started=1793425113702 turn=1
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=1793425117211 conversation=5cbfdf0e-8354-45fd-b255-fcb00f517384 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19711/1000000 tasks=? active=[] usage=ok 5h:23%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793425117211 started=1793425113413 opened_by=[] steers=[] answer=[msg_011CgZmyHAzNSHK6eeRFzWSX:0]
+turn 1 ended completed at=1793425117211 started=1793425113413 opened_by=[e90017cc-3a7e-4c71-9977-a61998050ba0] steers=[] answer=[msg_011CgZmyHAzNSHK6eeRFzWSX:0]
 turn_end 1 last=msg_011CgZmyHAzNSHK6eeRFzWSX:0

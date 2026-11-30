@@ -28,7 +28,7 @@ agent sub-ff9065c1 snapshot capabilities model=- effort=- permission=- mode=-
 agent sub-ff9065c1 snapshot WORKING queue=[] working_on=- at=1794788248522 conversation=? model_name=? sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-ff9065c1 turn 1 open at=1794788248522
 ## 49 recorded 47: fact Transcript type=user uuid=0de7626e-abed-4b9f-987b-7a4ca2472b33
-item toolu_01Eg8rr4FVAEoB3eHY6GGFKi tool final at=1794788248553 text="" Agent TOOL_STATE_RUNNING background opens=sub-ff9065c1 started=1794788248553 input=subagent:"Run outer subagent" turn=1
+item toolu_01Eg8rr4FVAEoB3eHY6GGFKi tool final at=1794788248553 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-ff9065c1 started=1794788248553 ended=1794788248600 input=subagent:"Run outer subagent" turn=1
 ## 60 recorded 58: fact SubagentTranscript type=user uuid=617b4f8f-b873-468d-8a3e-bd507f29aa10
 agent sub-ff9065c1 item 617b4f8f-b873-468d-8a3e-bd507f29aa10 prompt final at=1794788248574 text="Delegate to the inner subagent and report its answer." turn=1
 ## 62 recorded 60: fact Hook hook_event_name=MessageDisplay
@@ -39,10 +39,10 @@ snapshot WORKING queue=[] working_on=- at=1794788250055 conversation=48535dea-fd
 item stream:9450040c-6f2f-4aa6-9f8b-a36d5972519b message final at=1794788250141 text="The `outer` subagent is running in the background. I'll reply with its report once it finishes." turn=1
 snapshot WORKING queue=[] working_on=- at=1794788250101 conversation=48535dea-fd12-4e8c-ad15-3d18b5b101ab model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=34599/? tasks=? active=[] usage=? servers=[]
 ## 69 recorded 67: fact Transcript type=system subtype=turn_duration uuid=6fd28b33-1fd6-49a6-bbde-b96d772cb36a
-item turn:1 turn final at=1794788250220 text="" #1 TURN_OUTCOME_COMPLETED started=1794788246732
+item turn:1 turn final at=1794788250220 text="" #1 TURN_OUTCOME_COMPLETED started=1794788246732 turn=1
 snapshot said "The outer subagent is running in the background. I'll reply with its report once it finishes."
 snapshot IDLE queue=[] working_on=- at=1794788250101 conversation=48535dea-fd12-4e8c-ad15-3d18b5b101ab model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=34599/? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1794788250101 started=1794788246740 opened_by=[] steers=[] answer=[stream:9450040c-6f2f-4aa6-9f8b-a36d5972519b]
+turn 1 ended completed at=1794788250101 started=1794788246740 opened_by=[cd65cd37-e718-42a9-88f5-9cb1ffa0d373] steers=[] answer=[stream:9450040c-6f2f-4aa6-9f8b-a36d5972519b]
 turn_end 1 last=stream:9450040c-6f2f-4aa6-9f8b-a36d5972519b
 ## 73 recorded 71: fact Hook hook_event_name=SubagentStart
 effect follow subagent a4ae48381a397fc4b
@@ -81,9 +81,10 @@ agent sub-c4fe8dc9 end FINISHED
 effect follow subagent a470553e252570bb0
 ## 124 recorded 122: fact Transcript type=queue-operation
 effect drain subagent a470553e252570bb0 until "OUTER ALPHA"
-item toolu_01Eg8rr4FVAEoB3eHY6GGFKi tool final at=1794788248553 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-ff9065c1 started=1794788248553 ended=1794788255770 input=subagent:"Run outer subagent" out="OUTER ALPHA"
 snapshot WORKING queue=[] working_on=- at=1794788255770 conversation=48535dea-fd12-4e8c-ad15-3d18b5b101ab model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=34599/? tasks=? active=[] usage=? servers=[]
 turn 2 open at=1794788255770
+## 127 recorded 125: fact Transcript type=user uuid=5e935b1f-1f8d-43ee-88ed-b0fb0207fd32
+item notification:5e935b1f-1f8d-43ee-88ed-b0fb0207fd32 task final at=1794788255842 text="OUTER ALPHA" a470553e252570bb0 TASK_STATE_COMPLETED "Run outer subagent" tools=0 last=- tokens=0 turn=2
 ## 129 recorded 127: fact SubagentTranscript type=assistant uuid=adef3340-16af-4d52-923e-a190eaedf1f8
 agent sub-ff9065c1 item msg_011Ch5eRzWKMjQzYhnby7nU7:0 message final at=1794788255799 text="OUTER ALPHA" turn=1
 agent sub-ff9065c1 turn 1 ended completed at=1794788255771 started=1794788248522 opened_by=[] steers=[] answer=[]
@@ -94,8 +95,8 @@ item stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7 message open at=1794788257094 t
 item stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7 message final at=1794788257229 text="OUTER ALPHA" turn=2
 snapshot WORKING queue=[] working_on=- at=1794788257200 conversation=48535dea-fd12-4e8c-ad15-3d18b5b101ab model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35126/? tasks=? active=[] usage=? servers=[]
 ## 137 recorded 135: fact Transcript type=system subtype=turn_duration uuid=c13127ea-556d-4495-82f0-c190a195f2e0
-item turn:2 turn final at=1794788257264 text="" #2 TURN_OUTCOME_COMPLETED started=1794788246731
+item turn:2 turn final at=1794788257264 text="" #2 TURN_OUTCOME_COMPLETED started=1794788246731 turn=2
 snapshot said "OUTER ALPHA"
 snapshot IDLE queue=[] working_on=- at=1794788257200 conversation=48535dea-fd12-4e8c-ad15-3d18b5b101ab model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35126/? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1794788257200 started=1794788255770 opened_by=[] steers=[] answer=[stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7]
+turn 2 ended completed at=1794788257200 started=1794788255770 opened_by=[notification:5e935b1f-1f8d-43ee-88ed-b0fb0207fd32] steers=[] answer=[stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7]
 turn_end 2 last=stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7

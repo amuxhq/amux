@@ -40,9 +40,10 @@
      3 1eecdc21-c042-40fd-ba69-7ea505f71fc7 Hidden collapsed
      4 msg_011Ch5dY1qFDH2ob26VhGXoN:0 Thinking { text: "", open: false, duration_ms: Some(1734) }
      5 toolu_01HduYPqwHzevgFBrqoruVQE [opens=sub-61910d8a] Subagent { description: "Run ls and nested read of b.txt", continued: false, state: Succeeded, answer: "**1. `ls` output (step 1):**\n```\nb.txt\n```\n\n**2. Nested subagent's report of b.txt (step 2):**\n```\nThe file `<MACHINE_PATH> contains:\n\n```\nbeta\n```\n\nThe Read tool shows a second line numbered 2 that is empty, so the file is `b…
-     6 4c07a2ab-44d0-43ab-beae-3db7170e1d8a Hidden collapsed
-     7 msg_011Ch5dZ1erxb2W6iyCntXum:0 Prose { text: [Text("Done: The `ls` output was `b.txt`. The nested subagent read b.txt and reported its contents as `beta`, followed by a newline.")], streaming: false, working_note: false }
-     8 turn:1 TurnEnd { duration_ms: Some(15326), failed: false }
+     6 notification:4266c6a5-5b0e-436b-8868-5ab1160a02b8 Subagent { description: "Run ls and nested read of b.txt", continued: false, state: Succeeded, answer: "**1. `ls` output (step 1):**\n```\nb.txt\n```\n\n**2. Nested subagent's report of b.txt (step 2):**\n```\nThe file `<MACHINE_PATH> contains:\n\n```\nbeta\n```\n\nThe Read tool shows a second line numbered 2 that is empty, so the file is `bet…
+     7 4c07a2ab-44d0-43ab-beae-3db7170e1d8a Hidden collapsed
+     8 msg_011Ch5dZ1erxb2W6iyCntXum:0 Prose { text: [Text("Done: The `ls` output was `b.txt`. The nested subagent read b.txt and reported its contents as `beta`, followed by a newline.")], streaming: false, working_note: false }
+     9 turn:1 TurnEnd { duration_ms: Some(15326), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 21580, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

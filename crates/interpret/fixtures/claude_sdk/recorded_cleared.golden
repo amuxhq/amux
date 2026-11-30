@@ -12,12 +12,12 @@ snapshot IDLE queue=[] working_on=- at=1793423343153 conversation=? model_name="
 ## 6 recorded 5: input 0x4b5102a6459443bb99c676165a175965
 effect reply 0x4b5102a6459443bb99c676165a175965 accepted
 effect user 4b5102a6-4594-43bb-99c6-76165a175965 "Reply with the single word pong and nothing else."
-item boundary:1 boundary final at=1793423343242 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793423343242 text="" BOUNDARY_KIND_STARTED
 item 4b5102a6-4594-43bb-99c6-76165a175965 prompt final input=0x4b5102a6459443bb99c676165a175965 at=1793423343242 text="Reply with the single word pong and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423343242 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1793423343242
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=4318419c-1794-42ba-8a14-c028ab2de6fb
-item boundary:1 boundary final at=1793423343326 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793423343326 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423343326 conversation=035fee03-0346-4efb-978f-98a9c834f9c7 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=2a188fc7-ef1c-43c9-8a76-d26f927a1f07
@@ -33,10 +33,10 @@ item msg_011CgZjibo2AiHYxBeWcXHPT:0 message final at=1793423344358 text="pong" t
 ## 27 recorded 26: fact Stream type=rate_limit_event uuid=83fd8e7d-e45f-4bc5-ad1e-49776cdeed9f
 snapshot WORKING queue=[] working_on=- at=1793423344361 conversation=035fee03-0346-4efb-978f-98a9c834f9c7 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20358/? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 29 recorded 28: fact Stream type=result subtype=success uuid=fa4a9c6a-1a78-4e55-974d-bd3ef46a56a6
-item turn:1 turn final at=1793423344365 text="" #1 TURN_OUTCOME_COMPLETED started=1793423343303
+item turn:1 turn final at=1793423344365 text="" #1 TURN_OUTCOME_COMPLETED started=1793423343303 turn=1
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793423344365 conversation=035fee03-0346-4efb-978f-98a9c834f9c7 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20358/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793423344365 started=1793423343242 opened_by=[] steers=[] answer=[msg_011CgZjibo2AiHYxBeWcXHPT:0]
+turn 1 ended completed at=1793423344365 started=1793423343242 opened_by=[4b5102a6-4594-43bb-99c6-76165a175965] steers=[] answer=[msg_011CgZjibo2AiHYxBeWcXHPT:0]
 turn_end 1 last=msg_011CgZjibo2AiHYxBeWcXHPT:0
 ## 33 recorded 32: input 0x374880027feb4ddf81c5e9fe554abca5
 effect reply 0x374880027feb4ddf81c5e9fe554abca5 accepted
@@ -52,7 +52,7 @@ effect session "1de9620b-c54b-440b-8ff5-8a2b7ba4d9fc"
 item boundary:2 boundary final at=1793423344576 text="" BOUNDARY_KIND_CLEARED turn=2
 snapshot WORKING queue=[] working_on=- at=1793423344576 conversation=1de9620b-c54b-440b-8ff5-8a2b7ba4d9fc model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 44 recorded 43: fact Stream type=result subtype=success uuid=4a0546b3-c886-4b33-82d4-16ba3276c6af
-item turn:2 turn final at=1793423344578 text="" #2 TURN_OUTCOME_COMPLETED started=1793423344378
+item turn:2 turn final at=1793423344578 text="" #2 TURN_OUTCOME_COMPLETED started=1793423344378 turn=2
 snapshot IDLE queue=[] working_on=- at=1793423344578 conversation=1de9620b-c54b-440b-8ff5-8a2b7ba4d9fc model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 ended completed at=1793423344578 started=1793423344375 opened_by=[] steers=[] answer=[]
+turn 2 ended completed at=1793423344578 started=1793423344375 opened_by=[37488002-7feb-4ddf-81c5-e9fe554abca5] steers=[] answer=[]
 turn_end 2 last=-

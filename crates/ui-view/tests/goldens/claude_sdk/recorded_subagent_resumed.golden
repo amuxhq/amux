@@ -7,6 +7,8 @@
 ## 53 recorded 52: fact Stream type=system subtype=task_started uuid=d4c15549-cf83-4fea-888f-7d47311ddbde tool_use_id=toolu_01FFZk6JxqFayjKY3WESx4HR
   agents [sub-b7ece70b "Run delayed echo command" Working] groups []
   [sub-b7ece70b] composer Native { stop: Offered { key: "af2e79073c2b02ec2" } } activity=Some(Working) phase=Working
+## 55 recorded 54: fact Stream type=user uuid=f0197f11-1e3b-4833-9e88-aa9440af1732
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 76 recorded 75: fact Stream type=result subtype=success uuid=981f63a9-41c5-46b3-a8d4-75686a30a957
   composer Send activity=None queue=[] underway=[] refused=[]
 ## 82 recorded 81: fact Stream type=assistant uuid=57a64a09-5c74-447b-968d-fba6d23b89b6
@@ -32,7 +34,7 @@
 ## 148 recorded 147: fact Stream type=system subtype=task_started uuid=776dfc96-04cd-41da-a92a-62aab4550b61 tool_use_id=toolu_01KJ1SozFVSeMr46dJHvHAa1
   agents [sub-b7ece70b "Run delayed echo command" Working] groups []
   [sub-b7ece70b] composer Native { stop: Offered { key: "af2e79073c2b02ec2" } } activity=Some(Working) phase=Working
-## 152 recorded 151: fact Stream type=system subtype=status uuid=e307a1f1-fba0-4ff1-9ea7-5e66d4f483c2
+## 149 recorded 148: fact Stream type=user uuid=83640eb9-6266-4867-a631-7e577dbd3eda
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 156 recorded 155: fact Stream type=stream_event uuid=11b25d76-f819-4e06-bab4-3db6ded9294d
   composer Send activity=Some(Thinking) queue=[] underway=[] refused=[]
@@ -46,22 +48,23 @@
      1 boundary:1 Hidden collapsed
      2 47b2cdc4-eb9b-46f8-81f6-20d4f1cfe956 Prompt { text: [Text("Use the Agent tool once, with run_in_background set to true, to start one general-purpose subagent whose task is exactly: run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground and report what it printed. Then reply with the single word STARTED.")], steered: false }
      3 d93ec922-df06-4295-b2fe-a8384abb9066 Hidden collapsed
-     4 toolu_01FFZk6JxqFayjKY3WESx4HR [opens=sub-b7ece70b] Subagent { description: "Run delayed echo command", continued: false, state: Cancelled, answer: "Background agent \"Run delayed echo command\" didn't finish before the previous session ended", duration_ms: Some(2737) }
+     4 toolu_01FFZk6JxqFayjKY3WESx4HR [opens=sub-b7ece70b] Subagent { description: "Run delayed echo command", continued: false, state: Succeeded, answer: "", duration_ms: Some(585) }
      5 d355be7f-194a-404c-8323-0ef4ed002c46 Hidden collapsed
      6 msg_011Ch6cUEbDutTEniiFWm2ZD:0 Prose { text: [Text("STARTED")], streaming: false, working_note: false }
      7 turn:1 TurnEnd { duration_ms: Some(4351), failed: false }
-     8 turn:2 TurnEnd { duration_ms: Some(51), failed: false }
-     9 3187c8aa-6de6-4115-81db-066a6195f393 Prompt { text: [Text("Is the subagent you started still running? Answer from what you know. Then use the SendMessage tool to send it, by its agent id, this message: reply with the single word BACK. When it has answered, or if it cannot be reached, reply with the single word DONE.")], steered: false }
-    10 1766db2c-bfb5-4d6e-9c61-24de64c9bd14 Hidden collapsed
-    11 msg_011Ch6cUgSUoLzHXMFqADsjR:0 Thinking { text: "", open: false, duration_ms: None }
-    12 msg_011Ch6cUgSUoLzHXMFqADsjR:1 Prose { text: [Text("The notification says the agent was stopped before it finished, so I don't believe it's still running. I'll try to reach it anyway, since you asked me to. First I need to load the SendMessage schema.")], streaming: false, working_note: false }
-    13 toolu_01CBKBX2CAKnaxSKPgMDsQkX Explore { verb: Search, subject: "select:SendMessage", state: Succeeded, result: "" } run[toolu_01CBKBX2CAKnaxSKPgMDsQkX..toolu_01CBKBX2CAKnaxSKPgMDsQkX x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
-    14 422e2b74-87b6-4a1c-9b8f-46de28eb7565 Hidden collapsed
-    15 toolu_01KJ1SozFVSeMr46dJHvHAa1 [opens=sub-b7ece70b] Subagent { description: "BACK", continued: true, state: Running, answer: "", duration_ms: None }
-    16 e307a1f1-fba0-4ff1-9ea7-5e66d4f483c2 Hidden collapsed
-    17 msg_011Ch6cV27v9yApcQiLGZ57y:0 Thinking { text: "", open: false, duration_ms: Some(1222) }
-    18 msg_011Ch6cV27v9yApcQiLGZ57y:1 Prose { text: [Text("The agent was stopped before it finished, so it wasn't running when I checked. The BACK message reached it and resumed it, but its reply hasn't arrived yet.\n\nDONE")], streaming: false, working_note: false }
-    19 turn:3 TurnEnd { duration_ms: Some(7475), failed: false }
+     8 notification:eb9bea59-6b52-4ac3-86c3-be615b61814c Subagent { description: "Run delayed echo command", continued: false, state: Cancelled, answer: "Background agent \"Run delayed echo command\" didn't finish before the previous session ended", duration_ms: None }
+     9 turn:2 TurnEnd { duration_ms: Some(51), failed: false }
+    10 3187c8aa-6de6-4115-81db-066a6195f393 Prompt { text: [Text("Is the subagent you started still running? Answer from what you know. Then use the SendMessage tool to send it, by its agent id, this message: reply with the single word BACK. When it has answered, or if it cannot be reached, reply with the single word DONE.")], steered: false }
+    11 1766db2c-bfb5-4d6e-9c61-24de64c9bd14 Hidden collapsed
+    12 msg_011Ch6cUgSUoLzHXMFqADsjR:0 Thinking { text: "", open: false, duration_ms: None }
+    13 msg_011Ch6cUgSUoLzHXMFqADsjR:1 Prose { text: [Text("The notification says the agent was stopped before it finished, so I don't believe it's still running. I'll try to reach it anyway, since you asked me to. First I need to load the SendMessage schema.")], streaming: false, working_note: false }
+    14 toolu_01CBKBX2CAKnaxSKPgMDsQkX Explore { verb: Search, subject: "select:SendMessage", state: Succeeded, result: "" } run[toolu_01CBKBX2CAKnaxSKPgMDsQkX..toolu_01CBKBX2CAKnaxSKPgMDsQkX x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
+    15 422e2b74-87b6-4a1c-9b8f-46de28eb7565 Hidden collapsed
+    16 toolu_01KJ1SozFVSeMr46dJHvHAa1 [opens=sub-b7ece70b] Subagent { description: "BACK", continued: true, state: Succeeded, answer: "", duration_ms: Some(0) }
+    17 e307a1f1-fba0-4ff1-9ea7-5e66d4f483c2 Hidden collapsed
+    18 msg_011Ch6cV27v9yApcQiLGZ57y:0 Thinking { text: "", open: false, duration_ms: Some(1222) }
+    19 msg_011Ch6cV27v9yApcQiLGZ57y:1 Prose { text: [Text("The agent was stopped before it finished, so it wasn't running when I checked. The BACK message reached it and resumed it, but its reply hasn't arrived yet.\n\nDONE")], streaming: false, working_note: false }
+    20 turn:3 TurnEnd { duration_ms: Some(7475), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 24340, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

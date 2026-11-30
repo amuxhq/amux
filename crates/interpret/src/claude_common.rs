@@ -1572,6 +1572,69 @@ pub(crate) fn agent_message_item(envelope: &Envelope) -> ItemDraft {
     }
 }
 
+/// The input item just written under `key` (a person's prompt, an agent's
+/// message, a background job's notification) opened the running turn when
+/// it is the turn's first item, and is named so on the turn's record. True
+/// when it did.
+pub(crate) fn opened_by(shared: &mut Shared<ClaudeAsk>, key: &str) -> bool {
+    let first = shared.turn().and_then(|turn| turn.first()) == Some(key);
+    if first {
+        shared.opened_by(key);
+    }
+    first
+}
+
+/// The person's or an agent's input just written under `key`: the running
+/// turn's opener when it is the turn's first item, else delivered into it.
+pub(crate) fn input_written(shared: &mut Shared<ClaudeAsk>, key: &str) {
+    if !opened_by(shared, key) {
+        shared.steered(key);
+    }
+}
+
+/// How a background job ended, as Claude's notification words it.
+pub(crate) fn notified_state(status: &str) -> wire::TaskState {
+    match status {
+        "completed" => wire::TaskState::Completed,
+        "failed" => wire::TaskState::Failed,
+        _ => wire::TaskState::Stopped,
+    }
+}
+
+/// A background job's notification, which Claude hands its model when the
+/// job ends: an item of its own in the running turn, its first when the
+/// turn is the one Claude runs to answer it. The call that launched the
+/// job finished with its own turn and never changes; this is where the
+/// job's result is read. `id` is Claude's for the notification, so the key
+/// is unique per notification: a job a later call continues (a subagent
+/// sent another message) notifies again. Nothing is written with no turn
+/// running, as no turn would hold it.
+pub(crate) fn write_notification(
+    shared: &mut Shared<ClaudeAsk>,
+    emit: &mut Emit,
+    id: &str,
+    task: wire::ClaudeTask,
+    text: &str,
+    at_ms: Option<i64>,
+) {
+    if shared.turn().is_none() {
+        return;
+    }
+    let key = format!("notification:{id}");
+    shared.item(
+        emit,
+        ItemDraft {
+            key: key.clone(),
+            text: text.to_owned(),
+            body: item_body(claude_item::Kind::Task(task)),
+            at_ms,
+            complete: true,
+            ..Default::default()
+        },
+    );
+    opened_by(shared, &key);
+}
+
 /// A tool call as either Claude kind draws it. `T` is what the kind keeps
 /// about the call beside it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1645,6 +1708,17 @@ impl<T> Tool<T> {
             emitted: Vec::new(),
             of,
         }
+    }
+
+    /// The call's result says only that it launched work that runs on in
+    /// the background (a subagent, or one continued): the call is done,
+    /// final with its turn, and the work's own notification says how it
+    /// went. What the result says is for the model.
+    pub(crate) fn finish_as_launched(&mut self, at_ms: i64) {
+        self.background = true;
+        self.state = ToolState::Succeeded as i32;
+        self.outcome_text.clear();
+        self.ended_at_ms.get_or_insert(at_ms);
     }
 
     pub(crate) fn set_input(&mut self, input: &Value) {

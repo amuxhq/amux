@@ -1,15 +1,15 @@
 == feed, folded
      2 1fb42be9-7de5-4130-93ab-2f141ad4a481 Prompt { text: [Text("Delegate to the `counter` subagent, then reply with exactly what it said.")], steered: false }
-     2 turn-line:1 ── Worked for 1s ›
+     2 turn-line:1 ── Worked for 2s ›
      4 stream:56c4c3db-364c-4ebc-b91e-5bff896feb04 Prose { text: [Text("The `counter` subagent is running in the background. I'll reply with its exact output once it reports back.")], streaming: false, working_note: false }
      5 notification:b511a216-4c4b-40b7-acab-ab71e69b06ff Task { description: "Run counter subagent", state: Succeeded, result: "ONE TWO THREE", exit_code: None }
-     5 turn-line:2 ── Worked for 897ms ›
+     5 turn-line:2 ── Worked for 2s ›
      6 1e375f83-9923-4c07-b3fe-498a1df28590 Prose { text: [Text("ONE TWO THREE")], streaming: false, working_note: false }
 == feed, every turn open
      2 1fb42be9-7de5-4130-93ab-2f141ad4a481 Prompt { text: [Text("Delegate to the `counter` subagent, then reply with exactly what it said.")], steered: false }
-     2 turn-line:1 ── Worked for 1s ⌄
+     2 turn-line:1 ── Worked for 2s ⌄
      3 toolu_01Q8zwfYAnrWZY75jncoudw8 Subagent { description: "Run counter subagent", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(76) } run[toolu_01Q8zwfYAnrWZY75jncoudw8..toolu_01Q8zwfYAnrWZY75jncoudw8 x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 1, other: 0, denied: 0 }] folded[1 subagents]
      4 stream:56c4c3db-364c-4ebc-b91e-5bff896feb04 Prose { text: [Text("The `counter` subagent is running in the background. I'll reply with its exact output once it reports back.")], streaming: false, working_note: false }
      5 notification:b511a216-4c4b-40b7-acab-ab71e69b06ff Task { description: "Run counter subagent", state: Succeeded, result: "ONE TWO THREE", exit_code: None }
-     5 turn-line:2 ── Worked for 897ms ⌄
+     5 turn-line:2 ── Worked for 2s ⌄
      6 1e375f83-9923-4c07-b3fe-498a1df28590 Prose { text: [Text("ONE TWO THREE")], streaming: false, working_note: false }

@@ -42,7 +42,7 @@ snapshot WORKING queue=[] working_on=- at=1794787878392 conversation=d43ec7dc-a9
 ## 74 recorded 72: fact Transcript type=system subtype=turn_duration uuid=fa516b06-e1ba-467f-bc1d-421652a8bc89
 snapshot said "The counter subagent is running in the background. I'll give you its exact reply once it finishes."
 snapshot IDLE queue=[] working_on=- at=1794787878392 conversation=d43ec7dc-a9d4-4c9a-8769-6f1e7fa5f95f model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36522/? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1794787878392 started=1794787874835 opened_by=[e7a23bcf-f670-43bc-ac6d-edf9594a46c0] steers=[] answer=[stream:bcad12a6-f2a9-4d67-8a44-5619385676f0]
+turn 1 ended completed at=1794787878392 started=1794787874835 opened_by=[e7a23bcf-f670-43bc-ac6d-edf9594a46c0] steers=[] answer=[stream:bcad12a6-f2a9-4d67-8a44-5619385676f0] measured=3634
 report 1
 ## 76 recorded 74: fact Transcript type=queue-operation
 effect drain subagent afe84b72003f521f5 until "ONE TWO THREE"
@@ -63,7 +63,7 @@ snapshot WORKING queue=[] working_on=- at=1794787880142 conversation=d43ec7dc-a9
 ## 87 recorded 85: fact Transcript type=system subtype=turn_duration uuid=18cfa1ec-6113-4f16-8871-7119897cd383
 snapshot said "ONE TWO THREE"
 snapshot IDLE queue=[] working_on=- at=1794787880142 conversation=d43ec7dc-a9d4-4c9a-8769-6f1e7fa5f95f model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=37059/? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1794787880142 started=1794787878393 opened_by=[notification:eff6fb7e-edf8-4d8d-8d83-cc0be847a643] steers=[] answer=[a4c53b98-67b6-4857-82b3-b2047bba1a02]
+turn 2 ended completed at=1794787880142 started=1794787878393 opened_by=[notification:eff6fb7e-edf8-4d8d-8d83-cc0be847a643] steers=[] answer=[a4c53b98-67b6-4857-82b3-b2047bba1a02] measured=5366
 report 2
 ## 96 recorded 94: fact Transcript type=user uuid=2cc29ee4-a6a6-4558-8016-c683f2e26f33
 item 2cc29ee4-a6a6-4558-8016-c683f2e26f33 prompt final at=1794787882037 text="Continue that same `counter` subagent, the one that already answered (send it a message by its agent id, do not launch a new one), asking it to go on. Wait for its answer, then reply with exactly what it said." turn=3
@@ -96,7 +96,7 @@ snapshot WORKING queue=[] working_on=- at=1794787885542 conversation=d43ec7dc-a9
 ## 120 recorded 118: fact Transcript type=system subtype=turn_duration uuid=8308f3de-377e-4554-a10b-ffe5b6fcc36f
 snapshot said "The counter subagent is resumed and working on your message. I'll give you its exact reply when its completion notification arrives."
 snapshot IDLE queue=[] working_on=- at=1794787885542 conversation=d43ec7dc-a9d4-4c9a-8769-6f1e7fa5f95f model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=37386/? tasks=? active=[] usage=? servers=[]
-turn 3 ended completed at=1794787885542 started=1794787882011 opened_by=[2cc29ee4-a6a6-4558-8016-c683f2e26f33] steers=[] answer=[stream:d64c21f0-c030-44f9-ba85-25a084e09faa]
+turn 3 ended completed at=1794787885542 started=1794787882011 opened_by=[2cc29ee4-a6a6-4558-8016-c683f2e26f33] steers=[] answer=[stream:d64c21f0-c030-44f9-ba85-25a084e09faa] measured=3571
 report 3
 ## 128 recorded 126: fact Transcript type=queue-operation
 effect drain subagent afe84b72003f521f5 until "FOUR FIVE SIX"
@@ -119,5 +119,5 @@ snapshot WORKING queue=[] working_on=- at=1794787889393 conversation=d43ec7dc-a9
 ## 141 recorded 139: fact Transcript type=system subtype=turn_duration uuid=a2933709-a9f0-473b-addb-08546ca83848
 snapshot said "FOUR FIVE SIX"
 snapshot IDLE queue=[] working_on=- at=1794787889393 conversation=d43ec7dc-a9d4-4c9a-8769-6f1e7fa5f95f model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=37933/? tasks=? active=[] usage=? servers=[]
-turn 4 ended completed at=1794787889393 started=1794787887173 opened_by=[notification:9b290baf-cba4-406a-90ba-55cc79e6d745] steers=[] answer=[stream:416ba2a2-43fb-44d6-a1ea-f2211e80fb1b]
+turn 4 ended completed at=1794787889393 started=1794787887173 opened_by=[notification:9b290baf-cba4-406a-90ba-55cc79e6d745] steers=[] answer=[stream:416ba2a2-43fb-44d6-a1ea-f2211e80fb1b] measured=7404
 report 4

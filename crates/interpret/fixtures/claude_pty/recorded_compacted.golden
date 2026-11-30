@@ -32,7 +32,7 @@ snapshot WORKING queue=[] working_on=- at=1793454884315 conversation=85327afd-92
 ## 57 recorded 55: fact Transcript type=system subtype=turn_duration uuid=538026ba-8987-4298-96d7-07a9944f85da
 snapshot said "Rope-making is one of the oldest crafts in human history, with evidence stretching back tens of thousands of years. Archaeologists have found twisted plant fibers at sites such as Lubang Jeriji Saléh in Borneo, and fragments of cordage impressed into Paleolithic pottery and clay, suggesting that ear…"
 snapshot IDLE queue=[] working_on=- at=1793454884335 conversation=85327afd-9223-451a-b1cc-4b539831d962 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35584/? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1793454884335 started=1793454880315 opened_by=[3d00e6a7-a5ff-40ec-8878-d3205387bcb6] steers=[] answer=[stream:7c35f49e-797d-4a04-8177-c686eb905aa4]
+turn 1 ended completed at=1793454884335 started=1793454880315 opened_by=[3d00e6a7-a5ff-40ec-8878-d3205387bcb6] steers=[] answer=[stream:7c35f49e-797d-4a04-8177-c686eb905aa4] measured=4195
 report 1
 ## 72 recorded 70: fact Transcript type=user uuid=3bd614e4-f5dd-4afd-8dab-8d23dbe0c7a7
 item 3bd614e4-f5dd-4afd-8dab-8d23dbe0c7a7 prompt final at=1793454885061 text="Now two short paragraphs about knots." turn=2
@@ -48,7 +48,7 @@ snapshot WORKING queue=[] working_on=- at=1793454887616 conversation=85327afd-92
 ## 85 recorded 83: fact Transcript type=system subtype=turn_duration uuid=d046e7bd-d11e-46aa-a3e3-70470f68bc82
 snapshot said "Knots are almost as old as rope itself. Early humans tied fibers together to make nets, snares, baskets, and clothing, and the oldest knotted objects that survive are a few thousand years old, found in Egyptian and Peruvian contexts. Knot tying developed into a practical skill across cultures, with…"
 snapshot IDLE queue=[] working_on=- at=1793454887617 conversation=85327afd-9223-451a-b1cc-4b539831d962 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36190/? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1793454887617 started=1793454884928 opened_by=[3bd614e4-f5dd-4afd-8dab-8d23dbe0c7a7] steers=[] answer=[stream:0966ee93-522b-4deb-83ae-2c62a8df6583]
+turn 2 ended completed at=1793454887617 started=1793454884928 opened_by=[3bd614e4-f5dd-4afd-8dab-8d23dbe0c7a7] steers=[] answer=[stream:0966ee93-522b-4deb-83ae-2c62a8df6583] measured=2719
 report 2
 ## 88 recorded 86: fact Transcript type=user uuid=b194d047-a5c3-40d8-a78b-a0d2f7264652
 item b194d047-a5c3-40d8-a78b-a0d2f7264652 slash final at=1793454888386 text="" /compact args=""

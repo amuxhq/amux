@@ -242,8 +242,7 @@ impl Out<'_> {
             at_ms: ended,
             kind: RowKind::TurnLine(TurnLine {
                 turn: turn.id(),
-                duration_ms: (record.started_at_ms > 0)
-                    .then(|| (ended - record.started_at_ms).max(0)),
+                duration_ms: turn.duration_ms(),
                 outcome,
                 detail: detail(self.state, turn, outcome),
                 answer: None,

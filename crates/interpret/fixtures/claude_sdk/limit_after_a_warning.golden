@@ -18,5 +18,5 @@ item e1 api_error final at=1800000000000 text="" rate_limit "API Error: 429 rate
 ## 5 fact {"channel":"stream","json":{"duration_ms":10,"is_error":true,"subtype":"success","total_cost_usd":0.1,"type":"result","uuid":"r1"}}
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=near 5h:92%(near) servers=[]
 notice blocked usage resets=None
-turn 1 ended failed at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[]
+turn 1 ended failed at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[] measured=10
 report 1

@@ -15,7 +15,7 @@ turn 1 open at=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000]
 item lc slash final at=1800000000000 text="Total cost: $0.12" /cost args="" turn=1
 ## 4 fact {"channel":"stream","json":{"duration_ms":1000,"is_error":false,"subtype":"success","total_cost_usd":0.01,"type":"result","uuid":"r0"}}
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[] measured=1000
 report 1
 ## 5 input {"id":"p2","prompt":{"text":"go"}}
 effect reply p2 accepted
@@ -42,5 +42,5 @@ item e3 api_error final at=1800000001000 text="" server_error "API Error: 529 ov
 snapshot said "On it."
 snapshot IDLE queue=[] working_on="Fixing the parser" at=1800000001000 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 notice blocked failed "API Error: 529 overloaded"
-turn 2 ended completed at=1800000001000 started=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000] steers=[] answer=[m1:0]
+turn 2 ended completed at=1800000001000 started=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000] steers=[] answer=[m1:0] measured=1000
 report 2

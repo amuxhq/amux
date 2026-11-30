@@ -82,5 +82,5 @@ snapshot WORKING queue=[] working_on=- at=1800000040000 conversation=s1 model_na
 ## 31 fact {"channel":"transcript","json":{"durationMs":50,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:40.200Z","type":"system","uuid":"d1"}}
 snapshot said "Filed #42."
 snapshot IDLE queue=[] working_on=- at=1800000040000 conversation=s1 model_name="Opus 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1800000040000 started=1800000000010 opened_by=[u1] steers=[] answer=[a4]
+turn 1 ended completed at=1800000040000 started=1800000000010 opened_by=[u1] steers=[] answer=[a4] measured=50
 report 1

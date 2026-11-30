@@ -174,5 +174,5 @@ snapshot WORKING queue=[] working_on=- at=1793447825112 conversation=01a191d1-e4
 ## 158 recorded 157: fact Rpc method=turn/completed
 snapshot said "BLUE returned BLUE."
 snapshot IDLE queue=[] working_on=- at=1793447825118 conversation=01a191d1-e426-7b30-93b0-b7edda9621b7 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15641/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY,spec:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793447825118 started=1793447814243 opened_by=[prompt:297c5848d158446dbd3a9f68f2dee642] steers=[] answer=[msg_007f767faa1544dd016ae5d790eb5c81918d0d41497201e890]
+turn 1 ended completed at=1793447825118 started=1793447814243 opened_by=[prompt:297c5848d158446dbd3a9f68f2dee642] steers=[] answer=[msg_007f767faa1544dd016ae5d790eb5c81918d0d41497201e890] measured=10868
 report 1

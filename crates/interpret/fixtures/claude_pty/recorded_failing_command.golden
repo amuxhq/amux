@@ -37,5 +37,5 @@ snapshot WORKING queue=[] working_on=- at=1793452967084 conversation=ba2814c1-3e
 ## 66 recorded 64: fact Transcript type=system subtype=turn_duration uuid=9b3f4837-3436-4ff2-ba88-57a62725cf19
 snapshot said "Yes, it failed. ls does-not-exist exited with code 1 and printed ls: does-not-exist: No such file or directory, because there is no such path in the working directory."
 snapshot IDLE queue=[] working_on=- at=1793452967089 conversation=ba2814c1-3eb9-4b1c-9dc4-ea1527ba314d model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35749/? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1793452967089 started=1793452965084 opened_by=[bb4c51af-fe07-4070-905f-2b7c0fcb1820] steers=[] answer=[stream:716f02f4-ed7e-4483-a180-d10abc1d6e5b]
+turn 1 ended completed at=1793452967089 started=1793452965084 opened_by=[bb4c51af-fe07-4070-905f-2b7c0fcb1820] steers=[] answer=[stream:716f02f4-ed7e-4483-a180-d10abc1d6e5b] measured=2387
 report 1

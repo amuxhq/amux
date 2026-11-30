@@ -1,10 +1,10 @@
 == feed, folded
      2 u1 Prompt { text: [Text("go")], steered: false }
-     2 turn-line:1 ── Worked for 0ms ›
+     2 turn-line:1 ── Worked for 17s ›
      4 a2 Prose { text: [Text("Starting.")], streaming: false, working_note: false }
 == feed, every turn open
      2 u1 Prompt { text: [Text("go")], steered: false }
-     2 turn-line:1 ── Worked for 0ms ⌄
+     2 turn-line:1 ── Worked for 17s ⌄
      3 a1 Thinking { text: "The parser is the slow part.", open: false, duration_ms: Some(8000) }
      5 e2 Error { error_kind: "invalid_request", message: "API Error: 400 prompt is too long", attempts: 0, gave_up: true } attention
      6 a4 Unrecognized { what: "assistant/server_tool_use", summary: "" }

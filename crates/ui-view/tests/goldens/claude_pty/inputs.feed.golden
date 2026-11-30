@@ -5,7 +5,7 @@
      3 turn-line:2 ── Worked for 0ms ›
      5 agent-message:6531 AgentMessage { from: "reviewer", kind: Message, text: [Text("please look at the diff")], to: "", sent: Unspecified, rejection: "" }
      7 agent-message:6532 AgentMessage { from: "reviewer", kind: Message, text: [Text("and the tests")], to: "", sent: Unspecified, rejection: "" }
-     5 turn-line:3 ── Worked for 0ms ›
+     5 turn-line:3 ── Worked for 20ms ›
      6 a5 Prose { text: [Text("Looking.")], streaming: false, working_note: false }
 == feed, every turn open
      2 prompt:7031 Prompt { text: [Text("first")], steered: false }
@@ -13,6 +13,6 @@
      3 u3 SlashOutput { command: "/compact", args: "", output: "Compacted" }
      3 turn-line:2 ── Worked for 0ms ⌄
      5 agent-message:6531 AgentMessage { from: "reviewer", kind: Message, text: [Text("please look at the diff")], to: "", sent: Unspecified, rejection: "" }
-     5 turn-line:3 ── Worked for 0ms ⌄
+     5 turn-line:3 ── Worked for 20ms ⌄
      7 agent-message:6532 AgentMessage { from: "reviewer", kind: Message, text: [Text("and the tests")], to: "", sent: Unspecified, rejection: "" }
      6 a5 Prose { text: [Text("Looking.")], streaming: false, working_note: false }

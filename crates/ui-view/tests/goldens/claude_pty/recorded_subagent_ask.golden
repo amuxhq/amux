@@ -35,11 +35,11 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 226f8ce8-6c73-4d3a-9edc-e968e85d438f Prompt { text: [Text("Launch the `toucher` subagent and wait for it. When it has reported, reply with exactly what it said.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4037), outcome: Completed, detail: "", answer: Some("stream:a445b10a-72e8-484d-8717-f05d0421825f"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4200), outcome: Completed, detail: "", answer: Some("stream:a445b10a-72e8-484d-8717-f05d0421825f"), open: true, loading: false, unreachable: false, failed: false })
      3 toolu_01U1ghx1wqq2KycPjx9ZhiAa [opens=sub-c7bc14b0] Subagent { description: "Run toucher subagent", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(47) }
      4 stream:a445b10a-72e8-484d-8717-f05d0421825f Prose { text: [Text("The `toucher` subagent is running in the background. I'll reply with its exact report once it finishes.")], streaming: false, working_note: false }
      5 notification:586fab8a-ec55-4666-a8c3-056d1e502f3e Task { description: "Run toucher subagent", state: Succeeded, result: "DONE", exit_code: None }
-     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1679), outcome: Completed, detail: "", answer: Some("stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556"), open: true, loading: false, unreachable: false, failed: false })
+     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(8026), outcome: Completed, detail: "", answer: Some("stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556"), open: true, loading: false, unreachable: false, failed: false })
      6 stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556 Prose { text: [Text("DONE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 37085, window_tokens: None, percent: None, near_full: false }) sign-in None

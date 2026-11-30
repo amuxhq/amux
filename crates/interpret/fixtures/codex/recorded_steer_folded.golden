@@ -103,7 +103,7 @@ snapshot WORKING queue=[] working_on=- at=1793449030419 conversation=01a191e4-08
 ## 102 recorded 101: fact Rpc method=turn/completed
 snapshot said "DONE BANANA"
 snapshot IDLE queue=[] working_on=- at=1793449030426 conversation=01a191e4-0834-7ac3-bf56-b30f7f2d8f1f model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15741/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793449030426 started=1793449003771 opened_by=[prompt:8a3ec88a8bbe4cab8c21d0678a4d08d6] steers=[steer:bf1ebb8fd0c242f287ed42637a5a42e7] answer=[msg_0fe6f22fbb8eaa10016ae5dc464bc8819181f13012abdc926c]
+turn 1 ended completed at=1793449030426 started=1793449003771 opened_by=[prompt:8a3ec88a8bbe4cab8c21d0678a4d08d6] steers=[steer:bf1ebb8fd0c242f287ed42637a5a42e7] answer=[msg_0fe6f22fbb8eaa10016ae5dc464bc8819181f13012abdc926c] measured=26632
 report 1
 ## 104 recorded 103: input 0x674c0af2204b4353bc571b69672d7249
 effect reply 0x674c0af2204b4353bc571b69672d7249 accepted
@@ -124,5 +124,5 @@ snapshot WORKING queue=[] working_on=- at=1793449033989 conversation=01a191e4-08
 ## 128 recorded 127: fact Rpc method=turn/completed
 snapshot said "LATER"
 snapshot IDLE queue=[] working_on=- at=1793449033993 conversation=01a191e4-0834-7ac3-bf56-b30f7f2d8f1f model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=17940/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn 2 ended completed at=1793449033993 started=1793449030428 opened_by=[prompt:674c0af2204b4353bc571b69672d7249] steers=[] answer=[msg_0fe6f22fbb8eaa10016ae5dc493fb4819191dc2647aefa46f0]
+turn 2 ended completed at=1793449033993 started=1793449030428 opened_by=[prompt:674c0af2204b4353bc571b69672d7249] steers=[] answer=[msg_0fe6f22fbb8eaa10016ae5dc493fb4819191dc2647aefa46f0] measured=3509
 report 2

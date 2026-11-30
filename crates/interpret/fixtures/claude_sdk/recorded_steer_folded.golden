@@ -66,7 +66,7 @@ item msg_011CgZmSbZQzKGtxpvz1PPnB:0 message final at=1793424701034 text="DONE BA
 ## 107 recorded 106: fact Stream type=result subtype=success uuid=e72c0401-d263-48d4-a195-53c58479373a
 snapshot said "DONE BANANA"
 snapshot IDLE queue=[] working_on=- at=1793424701043 conversation=a7c0ac0b-abb3-4012-9fcb-2301c0db1c69 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20807/1000000 tasks=? active=[] usage=ok 5h:22%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793424701043 started=1793424677554 opened_by=[b33bc545-544b-4326-9bca-eaf3c3d31338] steers=[e2f925cd-cf97-4c0c-b496-006a60038cca] answer=[msg_011CgZmSbZQzKGtxpvz1PPnB:0]
+turn 1 ended completed at=1793424701043 started=1793424677554 opened_by=[b33bc545-544b-4326-9bca-eaf3c3d31338] steers=[e2f925cd-cf97-4c0c-b496-006a60038cca] answer=[msg_011CgZmSbZQzKGtxpvz1PPnB:0] measured=23356
 report 1
 ## 109 recorded 108: input 0x307e9a0e17d046e8a689ed22e4efb9fa
 effect reply 0x307e9a0e17d046e8a689ed22e4efb9fa accepted
@@ -87,5 +87,5 @@ item msg_011CgZmSfP6uwinEfc7dXBfD:0 message final at=1793424702093 text="LATER" 
 ## 129 recorded 128: fact Stream type=result subtype=success uuid=c754b714-056c-40d3-a195-b3e3fc419182
 snapshot said "LATER"
 snapshot IDLE queue=[] working_on=- at=1793424702104 conversation=a7c0ac0b-abb3-4012-9fcb-2301c0db1c69 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20855/1000000 tasks=? active=[] usage=ok 5h:22%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 ended completed at=1793424702104 started=1793424701044 opened_by=[307e9a0e-17d0-46e8-a689-ed22e4efb9fa] steers=[] answer=[msg_011CgZmSfP6uwinEfc7dXBfD:0]
+turn 2 ended completed at=1793424702104 started=1793424701044 opened_by=[307e9a0e-17d0-46e8-a689-ed22e4efb9fa] steers=[] answer=[msg_011CgZmSfP6uwinEfc7dXBfD:0] measured=1055
 report 2

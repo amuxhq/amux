@@ -80,7 +80,7 @@ item msg_011Ch5da45zATPer2AkrXgzM:0 message final at=1794787577190 text="The sub
 ## 90 recorded 89: fact Stream type=result subtype=success uuid=b6c495e3-eba8-4fb0-9516-aa644310c876
 snapshot said "The subagent is running in the background. I'll reply with DONE once it reports back."
 snapshot IDLE queue=[] working_on=- at=1794787577363 conversation=47ff2ff9-373b-4836-9349-e551238df42b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21150/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1794787577363 started=1794787573280 opened_by=[e4e846d9-c4b1-4ea2-9db9-0e9c1ceace9f] steers=[] answer=[msg_011Ch5da45zATPer2AkrXgzM:0]
+turn 1 ended completed at=1794787577363 started=1794787573280 opened_by=[e4e846d9-c4b1-4ea2-9db9-0e9c1ceace9f] steers=[] answer=[msg_011Ch5da45zATPer2AkrXgzM:0] measured=4074
 report 1
 ## 94 recorded 93: fact Stream type=assistant uuid=9280d354-af9f-494d-b069-b1fc2f437a12
 agent sub-9fd6e1c8 item msg_011Ch5daBuXTCh99n7kXW94G:0 message final at=1794787578759 text="I ran `touch asked.txt` once in `<MACHINE_PATH> It completed with no output. Done." turn=1
@@ -104,5 +104,5 @@ item msg_011Ch5daJiJG4hks2hEwv7E9:0 message final at=1794787580389 text="DONE" t
 ## 114 recorded 113: fact Stream type=result subtype=success uuid=2f31be8e-733b-466b-ac39-4ed7f4622ab0
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1794787580394 conversation=47ff2ff9-373b-4836-9349-e551238df42b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21761/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 ended completed at=1794787580394 started=1794787578796 opened_by=[notification:526dfa73-20bb-4b69-a5bd-4065b6b2ad1c] steers=[] answer=[msg_011Ch5daJiJG4hks2hEwv7E9:0]
+turn 2 ended completed at=1794787580394 started=1794787578796 opened_by=[notification:526dfa73-20bb-4b69-a5bd-4065b6b2ad1c] steers=[] answer=[msg_011Ch5daJiJG4hks2hEwv7E9:0] measured=1523
 report 2

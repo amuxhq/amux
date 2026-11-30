@@ -1,10 +1,10 @@
 == feed, folded
      2 u1 Prompt { text: [Text("file the crash")], steered: false }
-     2 turn-line:1 ── Worked for 39s ›
+     2 turn-line:1 ── Worked for 50ms ›
      9 a4 Prose { text: [Text("Filed #42.")], streaming: false, working_note: false }
 == feed, every turn open
      2 u1 Prompt { text: [Text("file the crash")], steered: false }
-     2 turn-line:1 ── Worked for 39s ⌄
+     2 turn-line:1 ── Worked for 50ms ⌄
      3 t1 ToolCall { server: "github", tool: "create_issue", fact: "Crash on launch", state: Succeeded, result: "{\"number\": 42}" } run[t1..t1 x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 1, denied: 0 }] folded[1 other]
      4 ask:ask:1 Ask(Form { server: "github", message: "github needs your input", fields: [], resolution: Dismissed })
      5 t2 ToolCall { server: "docs", tool: "sign_in", fact: "work", state: Succeeded, result: "Signed in." } run[t2..t2 x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 1, denied: 0 }] folded[1 other]

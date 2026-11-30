@@ -72,5 +72,5 @@ item msg_011CgZkRCgMWJfD129z5SB63:0 message final at=1793423895128 text="elicita
 ## 91 recorded 90: fact Stream type=result subtype=success uuid=cf2e14c8-4789-447e-8f44-55eede71f2bb
 snapshot said "elicitation cancel"
 snapshot IDLE queue=[] working_on=- at=1793423895133 conversation=f57b4ad3-37ab-4289-9b8a-17042af5df80 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20811/1000000 tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793423895133 started=1793423891729 opened_by=[b826b794-743e-4fbe-850a-631a5ad9f282] steers=[] answer=[msg_011CgZkRCgMWJfD129z5SB63:0]
+turn 1 ended completed at=1793423895133 started=1793423891729 opened_by=[b826b794-743e-4fbe-850a-631a5ad9f282] steers=[] answer=[msg_011CgZkRCgMWJfD129z5SB63:0] measured=3335
 report 1

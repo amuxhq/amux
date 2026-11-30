@@ -547,7 +547,7 @@ items by order).
 | `started_at_ms`, `ended_at_ms` | When it opened and ended; `ended_at_ms` NULL while unfinished |
 | `outcome` | How it ended, a `TurnOutcome` as its wire integer |
 | `opened_by`, `steers`, `answer` | Item keys, each list length-delimited, oldest first: the inputs that opened it, those delivered into it, and its last stretch of the agent's reply |
-| `body` | An encoded `amux.v1.TurnBody` (the failure's or exit's words), never decoded by the store; a dump redacts it |
+| `body` | An encoded `amux.v1.TurnBody` (the failure's or exit's words, and how long the provider measured the turn to work), never decoded by the store; a dump redacts it |
 
 Three indexes sit on `turns`: `turns_by_position` (turns by their first order),
 `turns_by_revision`, and `turns_unfinished`, a partial index of the turns not

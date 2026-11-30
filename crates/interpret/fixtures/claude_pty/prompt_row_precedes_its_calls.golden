@@ -32,7 +32,7 @@ item t1 tool final at=1800000000900 text="" Bash TOOL_STATE_RUNNING started=1800
 item t1 tool final at=1800000000900 text="" Bash TOOL_STATE_SUCCEEDED started=1800000001100 ended=1800000001900 input=shell:"deploy --check" out="ok" turn=1
 ## 13 fact {"channel":"transcript","json":{"durationMs":2090,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:02.100Z","type":"system","uuid":"d1"}}
 snapshot IDLE queue=[] working_on=- at=1800000002000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1800000002000 started=1800000001000 opened_by=[u1] steers=[] answer=[]
+turn 1 ended completed at=1800000002000 started=1800000001000 opened_by=[u1] steers=[] answer=[] measured=2090
 report 1
 ## 14 input {"id":"p2","prompt":{"text":"Sign in to the tracker."}}
 effect reply p2 accepted
@@ -70,7 +70,7 @@ item q1 steer final input=p3 at=1800000006300 text="Summarise the log." turn=3
 turn 3 open at=1800000006000 opened_by=[notification:n1] steers=[q1]
 ## 23 fact {"channel":"transcript","json":{"durationMs":200,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:06.400Z","type":"system","uuid":"d2"}}
 snapshot IDLE queue=[] working_on=- at=1800000006000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 3 ended completed at=1800000006000 started=1800000006000 opened_by=[notification:n1] steers=[q1] answer=[]
+turn 3 ended completed at=1800000006000 started=1800000006000 opened_by=[notification:n1] steers=[q1] answer=[] measured=200
 report 3
 ## 24 input {"id":"p4","prompt":{"text":"Now the errors."}}
 effect reply p4 accepted

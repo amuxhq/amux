@@ -26,7 +26,7 @@ snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_na
 ## 8 fact {"channel":"stream","json":{"message":{"content":[{"text":"[Request interrupted by user for tool use]","type":"text"}],"role":"user"},"type":"user","uuid":"u2"}}
 ## 9 fact {"channel":"stream","json":{"duration_api_ms":3488,"duration_ms":6016,"errors":[],"is_error":true,"num_turns":3,"session_id":"s1","stop_reason":"tool_use","subtype":"error_during_execution","terminal_reason":"aborted_tools","type":"result","uuid":"r1"}}
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended interrupted at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[]
+turn 1 ended interrupted at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[] measured=6016
 report 1
 ## 10 input {"id":"p2","prompt":{"text":"ask again"}}
 effect reply p2 accepted
@@ -42,5 +42,5 @@ notice ask req-2 question "Ship it today?" why="" more=0
 ## 13 fact {"channel":"stream","json":{"duration_ms":10,"errors":[],"is_error":true,"session_id":"s1","subtype":"error_during_execution","terminal_reason":"aborted_tools","type":"result","uuid":"r2"}}
 item t2 ask final at=1800000000000 text="" question×1 ASK_OUTCOME_DISMISSED turn=2
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 2 ended interrupted at=1800000000000 started=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000] steers=[] answer=[]
+turn 2 ended interrupted at=1800000000000 started=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000] steers=[] answer=[] measured=10
 report 2

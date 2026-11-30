@@ -114,5 +114,5 @@ snapshot WORKING queue=[] working_on=- at=1793447857494 conversation=01a191d2-5b
 ## 113 recorded 112: fact Rpc method=turn/completed
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1793447857498 conversation=01a191d2-5be2-79a1-a7f1-e525d35f09f9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15653/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793447857498 started=1793447844895 opened_by=[prompt:be04eee1582449ecb0e1867aaadab4ee] steers=[] answer=[msg_0a336f7f3f82abca016ae5d7b161bc81919809ce560e765e8f]
+turn 1 ended completed at=1793447857498 started=1793447844895 opened_by=[prompt:be04eee1582449ecb0e1867aaadab4ee] steers=[] answer=[msg_0a336f7f3f82abca016ae5d7b161bc81919809ce560e765e8f] measured=12598
 report 1

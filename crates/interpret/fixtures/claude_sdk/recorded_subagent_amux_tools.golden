@@ -83,5 +83,5 @@ item msg_011Ch5eT1Pw67jiH328Zkqzy:0 message final at=1794788267987 text="DONE" t
 ## 144 recorded 143: fact Stream type=result subtype=success uuid=abdadca8-021b-4be4-b122-a83176879d37
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1794788268000 conversation=0b324588-4b0a-458f-904e-9364dc481e81 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21549/1000000 tasks=? active=[] usage=ok 7d:18%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1794788268000 started=1794788259285 opened_by=[a992ca0a-7301-408d-a645-fccc1b376e39] steers=[] answer=[msg_011Ch5eT1Pw67jiH328Zkqzy:0]
+turn 1 ended completed at=1794788268000 started=1794788259285 opened_by=[a992ca0a-7301-408d-a645-fccc1b376e39] steers=[] answer=[msg_011Ch5eT1Pw67jiH328Zkqzy:0] measured=8707
 report 1

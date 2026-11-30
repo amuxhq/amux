@@ -10,10 +10,10 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 03ec20dc-2545-421c-9348-34286b607a15 Prompt { text: [Text("Reply with the single word one and nothing else.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(765), outcome: Completed, detail: "", answer: Some("stream:d0242bf7-80b0-4140-8fdc-937a68139159"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(833), outcome: Completed, detail: "", answer: Some("stream:d0242bf7-80b0-4140-8fdc-937a68139159"), open: true, loading: false, unreachable: false, failed: false })
      3 stream:d0242bf7-80b0-4140-8fdc-937a68139159 Prose { text: [Text("one")], streaming: false, working_note: false }
      5 7d0e91fd-4d69-4af8-b7e7-34ddc08c2e81 Prompt { text: [Text("Reply with the single word two and nothing else.")], steered: false }
-     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(3045), outcome: Completed, detail: "", answer: Some("stream:257b60ed-3de6-45be-842a-821295df892d"), open: true, loading: false, unreachable: false, failed: false })
+     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(848), outcome: Completed, detail: "", answer: Some("stream:257b60ed-3de6-45be-842a-821295df892d"), open: true, loading: false, unreachable: false, failed: false })
      6 stream:257b60ed-3de6-45be-842a-821295df892d Prose { text: [Text("two")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 35619, window_tokens: None, percent: None, near_full: false }) sign-in None

@@ -44,7 +44,7 @@ snapshot WORKING queue=[] working_on=- at=1794788280625 conversation=3ef33799-d9
 ## 68 recorded 66: fact Transcript type=system subtype=turn_duration uuid=a70c0866-ac37-401a-8207-f38d90021ec6
 snapshot said "LAUNCHED"
 snapshot IDLE queue=[] working_on=- at=1794788280625 conversation=3ef33799-d96d-4515-918b-e8b831b37773 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36702/? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1794788280625 started=1794788277386 opened_by=[bb73d140-8392-4409-9e57-ad2d64a8c20f] steers=[] answer=[stream:8300966b-e5d1-41ef-bb99-45a6aa883d87]
+turn 1 ended completed at=1794788280625 started=1794788277386 opened_by=[bb73d140-8392-4409-9e57-ad2d64a8c20f] steers=[] answer=[stream:8300966b-e5d1-41ef-bb99-45a6aa883d87] measured=3317
 report 1
 ## 77 recorded 75: fact Transcript type=user uuid=11b8d12c-8f47-4a1c-ad23-4d535492c85b
 item 11b8d12c-8f47-4a1c-ad23-4d535492c85b prompt final at=1794788281290 text="Use Bash to run exactly: python3 -c 'import select; select.select([], [], [], 30)'; echo SECOND. Do nothing else." turn=2
@@ -109,5 +109,5 @@ item stream:d2752819-6aa4-4bc3-a0da-83f898c48928 message final at=1794788292705 
 ## 144 recorded 142: fact Transcript type=system subtype=turn_duration uuid=c72e10eb-3534-4847-9efa-9360d83cfc0c
 snapshot said "STOPPED"
 snapshot IDLE queue=[] working_on=- at=1794788292656 conversation=3ef33799-d96d-4515-918b-e8b831b37773 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=38169/? tasks=? active=[] usage=? servers=[]
-turn 3 ended completed at=1794788292656 started=1794788288084 opened_by=[f4db3dd5-df93-40f7-9d18-ac167d2978dd] steers=[] answer=[stream:d2752819-6aa4-4bc3-a0da-83f898c48928]
+turn 3 ended completed at=1794788292656 started=1794788288084 opened_by=[f4db3dd5-df93-40f7-9d18-ac167d2978dd] steers=[] answer=[stream:d2752819-6aa4-4bc3-a0da-83f898c48928] measured=15383
 report 3

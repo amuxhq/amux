@@ -91,7 +91,7 @@ item msg_011Ch5eDr8CUf53fjKZ8tSgL:1 message final at=1794788089766 text="I've st
 ## 113 recorded 112: fact Stream type=result subtype=success uuid=ed292500-8a8e-4c7e-b759-97b832fadbf2
 snapshot said "I've started the subagent (it's running in the background) and asked it to run echo ALPHA. I'll send it the echo BETA request once it reports back, then reply DONE."
 snapshot IDLE queue=[] working_on=- at=1794788090026 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21207/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1794788090026 started=1794788084911 opened_by=[269ba7be-bb28-493d-8a52-c1a08a011c98] steers=[] answer=[msg_011Ch5eDr8CUf53fjKZ8tSgL:1]
+turn 1 ended completed at=1794788090026 started=1794788084911 opened_by=[269ba7be-bb28-493d-8a52-c1a08a011c98] steers=[] answer=[msg_011Ch5eDr8CUf53fjKZ8tSgL:1] measured=5039
 report 1
 ## 117 recorded 116: fact Stream type=assistant uuid=f9fba80c-20c7-4827-ba5c-375c81be16f5
 agent sub-8b600219 item msg_011Ch5eDyYBkhU47eVtr35Ts:0 thinking final at=1794788090985 text="" turn=1
@@ -165,7 +165,7 @@ item msg_011Ch5eEMVHvSmowzgNSzANq:0 message final at=1794788095815 text="The ALP
 ## 216 recorded 215: fact Stream type=result subtype=success uuid=e62e3529-4eab-41d4-b922-1f4e37576c3a
 snapshot said "The ALPHA subagent reported ALPHA. I've sent it the echo BETA request and am waiting for its reply before I answer DONE."
 snapshot IDLE queue=[] working_on=- at=1794788096052 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24354/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 ended completed at=1794788096052 started=1794788091154 opened_by=[notification:22ddcf05-9872-474a-82cd-2495c764a299] steers=[] answer=[msg_011Ch5eEMVHvSmowzgNSzANq:0]
+turn 2 ended completed at=1794788096052 started=1794788091154 opened_by=[notification:22ddcf05-9872-474a-82cd-2495c764a299] steers=[] answer=[msg_011Ch5eEMVHvSmowzgNSzANq:0] measured=4820
 report 2
 ## 218 recorded 217: fact Stream type=assistant uuid=68b82405-3429-4a04-bed2-c548ff46704c
 agent sub-8b600219 item toolu_01M9Jnn7H9bt486EAP8wVk7L tool final at=1794788096217 text="" Bash TOOL_STATE_RUNNING input=shell:"echo BETA" turn=2
@@ -195,5 +195,5 @@ item msg_011Ch5eEa5q3FVdCon6aqkhp:0 message final at=1794788098996 text="DONE" t
 ## 245 recorded 244: fact Stream type=result subtype=success uuid=a06e9883-17ac-41bc-8f2d-8b6bdab063c3
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1794788099009 conversation=81f8d83b-9624-4905-9fea-b57e666cd544 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24925/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 3 ended completed at=1794788099009 started=1794788097509 opened_by=[notification:c79ecc46-cb70-4a98-af2a-c887c5c2a904] steers=[] answer=[msg_011Ch5eEa5q3FVdCon6aqkhp:0]
+turn 3 ended completed at=1794788099009 started=1794788097509 opened_by=[notification:c79ecc46-cb70-4a98-af2a-c887c5c2a904] steers=[] answer=[msg_011Ch5eEa5q3FVdCon6aqkhp:0] measured=1450
 report 3

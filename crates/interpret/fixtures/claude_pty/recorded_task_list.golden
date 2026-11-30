@@ -44,5 +44,5 @@ snapshot WORKING queue=[] working_on=- at=1793452973867 conversation=980bf433-d1
 ## 92 recorded 90: fact Transcript type=system subtype=turn_duration uuid=a81f8bfa-dc5e-45d1-b27d-dd16bc13ce14
 snapshot said "I created three tasks (Draft, Review, Publish), marked Draft in progress, then marked it completed. Review and Publish are still pending, and I've stopped there."
 snapshot IDLE queue=[] working_on=- at=1793452973867 conversation=980bf433-d1ed-49b1-9f06-5bf7e5eecb24 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=9493/? tasks=[1:TASK_LIST_STATUS_COMPLETED:"Draft",2:TASK_LIST_STATUS_PENDING:"Review",3:TASK_LIST_STATUS_PENDING:"Publish"] active=[] usage=? servers=[]
-turn 1 ended completed at=1793452973867 started=1793452970268 opened_by=[ed2cdc78-88db-4837-ad44-939c2fc828ad] steers=[] answer=[stream:b386ced7-483d-47d1-a6a3-8efd8df1bb64]
+turn 1 ended completed at=1793452973867 started=1793452970268 opened_by=[ed2cdc78-88db-4837-ad44-939c2fc828ad] steers=[] answer=[stream:b386ced7-483d-47d1-a6a3-8efd8df1bb64] measured=3842
 report 1

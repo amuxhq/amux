@@ -1,6 +1,6 @@
 == feed, folded
      2 u1 Prompt { text: [Text("file the crash")], steered: false }
-     2 turn-line:1 ── Worked for 30s ›
+     2 turn-line:1 ── Worked for 50ms ›
      9 a3 Prose { text: [Text("Signed out, filed #42.")], streaming: false, working_note: false }
     11 u2 Prompt { text: [Text("try again")], steered: false }
     13 u3 Prompt { text: [Text("once more")], steered: false }
@@ -8,7 +8,7 @@
     14 ask:ask:6 Ask(Link { server: "github", message: "github needs your input", url: "https://github.example/sign-in", resolution: Dismissed })
 == feed, every turn open
      2 u1 Prompt { text: [Text("file the crash")], steered: false }
-     2 turn-line:1 ── Worked for 30s ⌄
+     2 turn-line:1 ── Worked for 50ms ⌄
      3 t1 ToolCall { server: "github", tool: "create_issue", fact: "Crash on launch", state: Succeeded, result: "{\"number\": 42}" } run[t1..t1 x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 1, denied: 0 }] folded[1 other]
      4 ask:ask:1 Ask(Form { server: "github", message: "github needs your input", fields: ["repo"], resolution: Answered })
      5 a1b Prose { text: [Text("Filing it now.")], streaming: false, working_note: false }

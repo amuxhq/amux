@@ -114,6 +114,22 @@ impl Chat {
         steers: &[&str],
         answer: &[&str],
     ) {
+        let body = wire::TurnBody {
+            detail: detail.into(),
+            duration_ms: None,
+        };
+        self.end_with(outcome, body, opened_by, steers, answer);
+    }
+
+    /// Ends the open turn with `body` as its record's.
+    fn end_with(
+        &mut self,
+        outcome: TurnOutcome,
+        body: wire::TurnBody,
+        opened_by: &[&str],
+        steers: &[&str],
+        answer: &[&str],
+    ) {
         let keys = |keys: &[&str]| keys.iter().map(|key| key.to_string()).collect::<Vec<_>>();
         let record = wire::Turn {
             id: self.turn,
@@ -126,13 +142,10 @@ impl Chat {
             opened_by: keys(opened_by),
             steers: keys(steers),
             answer: keys(answer),
-            body: if detail.is_empty() {
+            body: if body == wire::TurnBody::default() {
                 Vec::new()
             } else {
-                wire::TurnBody {
-                    detail: detail.into(),
-                }
-                .encode_to_vec()
+                body.encode_to_vec()
             },
         };
         let shown = record
@@ -270,6 +283,24 @@ fn a_finished_turn_folds_to_opener_steers_line_and_answer() {
     assert_eq!(line.outcome, TurnEnding::Completed);
     assert_eq!(line.duration_ms, Some(36_000));
     assert!(!line.open && !line.loading && !line.unreachable && !line.failed);
+}
+
+/// Where the provider measured the turn, its line says so rather than the
+/// interval between the record's times, which runs long when the
+/// provider's rows reach the interpreter late.
+#[test]
+fn the_line_reads_the_providers_measure_of_the_turn() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("go"));
+    chat.add(It::Say("went"));
+    let measured = wire::TurnBody {
+        detail: String::new(),
+        duration_ms: Some(2_165),
+    };
+    chat.end_with(TurnOutcome::Completed, measured, &["k1"], &[], &["k2"]);
+    let feed = chat.feed(&FoldState::default());
+    assert_eq!(line(&feed, 1).duration_ms, Some(2_165));
 }
 
 #[test]

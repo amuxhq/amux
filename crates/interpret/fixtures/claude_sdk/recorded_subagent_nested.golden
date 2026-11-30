@@ -119,5 +119,5 @@ item msg_011Ch5dZ1erxb2W6iyCntXum:0 message final at=1794787562373 text="Done: T
 ## 226 recorded 225: fact Stream type=result subtype=success uuid=9a1703bb-0c3f-4325-a4a7-68d45669c0e4
 snapshot said "Done: The ls output was b.txt. The nested subagent read b.txt and reported its contents as beta, followed by a newline."
 snapshot IDLE queue=[] working_on=- at=1794787562551 conversation=edabaab2-c97c-4908-8146-59b495c8500d model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21580/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1794787562551 started=1794787547215 opened_by=[0c94ce6a-6533-42d7-9a94-248fbf2ae26e] steers=[] answer=[msg_011Ch5dZ1erxb2W6iyCntXum:0]
+turn 1 ended completed at=1794787562551 started=1794787547215 opened_by=[0c94ce6a-6533-42d7-9a94-248fbf2ae26e] steers=[] answer=[msg_011Ch5dZ1erxb2W6iyCntXum:0] measured=15326
 report 1

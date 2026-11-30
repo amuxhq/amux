@@ -14,7 +14,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("/cost")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1000), outcome: Completed, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
      3 lc SlashOutput { command: "/cost", args: "", output: "Total cost: $0.12" }
      4 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("go")], steered: false }
      4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1000), outcome: Completed, detail: "", answer: Some("m1:0"), open: true, loading: false, unreachable: false, failed: false })

@@ -652,8 +652,14 @@ explicit unknown value until the interpreter learns it.
   revision never overwrites a newer one, in the store or in a client.
 - `order` places an item in the transcript and never changes; `revision`
   orders versions. Clients sort by order and merge by key.
-- Durations are differences of two `at_ms` values ("Thought for 8s",
-  "Worked 1m 42s"); no body carries a duration.
+- Durations are differences of two `at_ms` values ("Thought for 8s");
+  no item's body carries a duration. A finished turn's line ("Worked for
+  1m 42s") is the turn record's: the provider's own measure where it gives
+  one (`TurnBody.duration_ms`: terminal Claude's turn-duration row, headless
+  Claude's result, Codex's completed turn), else the interval between the
+  record's start and end. The interpreter sees a turn begin and end only
+  as the provider's rows reach it, which can be long after the work, as
+  when terminal Claude's transcript is read after a resume.
 - A prompt yields exactly one item carrying its `input_id`: the provider's
   reflection of it. Every other input is answered by the `SendInput` reply and
   shows in the next snapshot. There are no rejection items.

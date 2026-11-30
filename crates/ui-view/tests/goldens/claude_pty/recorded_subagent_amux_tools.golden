@@ -23,11 +23,11 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 cec0032a-2385-4859-9900-b27784befebf Prompt { text: [Text("Launch the `reporter` subagent and wait for it. When it has reported, reply with exactly what it said.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4958), outcome: Completed, detail: "", answer: Some("stream:a9881b96-8ea9-4eb3-bc5b-8092ae7309a2"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(5105), outcome: Completed, detail: "", answer: Some("stream:a9881b96-8ea9-4eb3-bc5b-8092ae7309a2"), open: true, loading: false, unreachable: false, failed: false })
      3 toolu_0178uDxBqXBZfv443vRkiBtq [opens=sub-4a624cb0] Subagent { description: "Run reporter subagent", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(65) }
      4 stream:a9881b96-8ea9-4eb3-bc5b-8092ae7309a2 Prose { text: [Text("The reporter subagent is running in the background. I'll reply with its report once it comes back.")], streaming: false, working_note: false }
      5 notification:d3f0ba0f-ea39-423d-ba03-fa5a27b519be Task { description: "Run reporter subagent", state: Succeeded, result: "DONE", exit_code: None }
-     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1831), outcome: Completed, detail: "", answer: Some("stream:55ac50a4-3a66-4925-a338-b3fb250a14b5"), open: true, loading: false, unreachable: false, failed: false })
+     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(11149), outcome: Completed, detail: "", answer: Some("stream:55ac50a4-3a66-4925-a338-b3fb250a14b5"), open: true, loading: false, unreachable: false, failed: false })
      7 10144b40-8da7-4a9c-ba93-1ff93909ae70 Thinking { text: "", open: false, duration_ms: None }
      6 stream:55ac50a4-3a66-4925-a338-b3fb250a14b5 Prose { text: [Text("DONE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

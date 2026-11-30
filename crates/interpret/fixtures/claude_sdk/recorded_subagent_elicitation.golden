@@ -86,5 +86,5 @@ item msg_011Ch5eUVQvfzwzUtAaoRTBG:0 message final at=1794788287708 text="ALBATRO
 ## 137 recorded 136: fact Stream type=result subtype=success uuid=d5ada659-5869-4491-a289-6de885e1a07e
 snapshot said "ALBATROSS"
 snapshot IDLE queue=[] working_on=- at=1794788287715 conversation=3b6e6a34-98e8-4974-8cb6-681e2328042f model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21342/1000000 tasks=? active=[] usage=ok 7d:18%(ok) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1794788287715 started=1794788278208 opened_by=[c572d8de-6b3d-40e6-bc48-7b49ce4a3a8c] steers=[] answer=[msg_011Ch5eUVQvfzwzUtAaoRTBG:0]
+turn 1 ended completed at=1794788287715 started=1794788278208 opened_by=[c572d8de-6b3d-40e6-bc48-7b49ce4a3a8c] steers=[] answer=[msg_011Ch5eUVQvfzwzUtAaoRTBG:0] measured=9499
 report 1

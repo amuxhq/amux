@@ -2,29 +2,29 @@
      2 70300000-0000-4000-8000-000000000000 Prompt { text: [Text("Plan it.")], steered: false }
      3 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("Use the staging config.")], steered: false }
      4 agent-message:6531 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "" }
-     2 turn-line:1 ── Worked for 0ms ›
+     2 turn-line:1 ── Worked for 1s ›
      5 msg-1:0 Prose { text: [Text("Planned, with the staging config.")], streaming: false, working_note: false }
      6 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("Then summarise.")], steered: false }
-     6 turn-line:2 ── Worked for 0ms ›
+     6 turn-line:2 ── Worked for 1s ›
      7 msg-2:0 Prose { text: [Text("Summary.")], streaming: false, working_note: false }
      8 70330000-0000-4000-8000-000000000000 Prompt { text: [Text("Also check the logs.")], steered: false }
-     8 turn-line:3 ── Worked for 0ms ›
+     8 turn-line:3 ── Worked for 1s ›
      9 msg-3:0 Prose { text: [Text("Logs are clean.")], streaming: false, working_note: false }
     10 70340000-0000-4000-8000-000000000000 Prompt { text: [Text("And the tests.")], steered: false }
-    10 turn-line:4 ── Worked for 0ms ›
+    10 turn-line:4 ── Worked for 1s ›
     11 msg-4:0 Prose { text: [Text("Tests pass.")], streaming: false, working_note: false }
 == feed, every turn open
      2 70300000-0000-4000-8000-000000000000 Prompt { text: [Text("Plan it.")], steered: false }
-     2 turn-line:1 ── Worked for 0ms ⌄
+     2 turn-line:1 ── Worked for 1s ⌄
      3 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("Use the staging config.")], steered: true }
      4 agent-message:6531 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "" }
      5 msg-1:0 Prose { text: [Text("Planned, with the staging config.")], streaming: false, working_note: false }
      6 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("Then summarise.")], steered: false }
-     6 turn-line:2 ── Worked for 0ms ⌄
+     6 turn-line:2 ── Worked for 1s ⌄
      7 msg-2:0 Prose { text: [Text("Summary.")], streaming: false, working_note: false }
      8 70330000-0000-4000-8000-000000000000 Prompt { text: [Text("Also check the logs.")], steered: false }
-     8 turn-line:3 ── Worked for 0ms ⌄
+     8 turn-line:3 ── Worked for 1s ⌄
      9 msg-3:0 Prose { text: [Text("Logs are clean.")], streaming: false, working_note: false }
     10 70340000-0000-4000-8000-000000000000 Prompt { text: [Text("And the tests.")], steered: false }
-    10 turn-line:4 ── Worked for 0ms ⌄
+    10 turn-line:4 ── Worked for 1s ⌄
     11 msg-4:0 Prose { text: [Text("Tests pass.")], streaming: false, working_note: false }

@@ -4131,6 +4131,7 @@ fn turned_chat(turns: Vec<Turned>) -> SessionState {
             } else {
                 wire::TurnBody {
                     detail: turned.detail.into(),
+                    duration_ms: None,
                 }
                 .encode_to_vec()
             },

@@ -1,8 +1,8 @@
 == feed, folded
      2 prompt:72ba50cf8e92456bacbd5f182c798ebc Prompt { text: [Text("Reply with the single word pong and nothing else. Do not plan anything.")], steered: false }
-     2 turn-line:1 ── Worked for 3s ›
+     2 turn-line:1 ── Worked for 2s ›
      3 msg_0eed4395a94f6ae2016ae5d717ade081919433dda4920ac219 Prose { text: [Text("pong")], streaming: false, working_note: false }
 == feed, every turn open
      2 prompt:72ba50cf8e92456bacbd5f182c798ebc Prompt { text: [Text("Reply with the single word pong and nothing else. Do not plan anything.")], steered: false }
-     2 turn-line:1 ── Worked for 3s ⌄
+     2 turn-line:1 ── Worked for 2s ⌄
      3 msg_0eed4395a94f6ae2016ae5d717ade081919433dda4920ac219 Prose { text: [Text("pong")], streaming: false, working_note: false }

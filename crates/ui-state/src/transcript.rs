@@ -157,10 +157,24 @@ impl HeldTurn {
 
     /// The failure's or the exit's words, from the record's body.
     pub fn detail(&self) -> String {
+        self.body().detail
+    }
+
+    /// How long a finished turn worked: the provider's own measure where it
+    /// gave one, else the interval between the record's times. None for a
+    /// record that never said when it started.
+    pub fn duration_ms(&self) -> Option<i64> {
+        if let Some(measured) = self.body().duration_ms {
+            return Some(i64::try_from(measured).unwrap_or(i64::MAX));
+        }
+        let record = &self.record;
+        let ended = record.ended_at_ms.unwrap_or(record.started_at_ms);
+        (record.started_at_ms > 0).then(|| (ended - record.started_at_ms).max(0))
+    }
+
+    fn body(&self) -> wire::TurnBody {
         use prost::Message as _;
-        wire::TurnBody::decode(self.record.body.as_slice())
-            .map(|body| body.detail)
-            .unwrap_or_default()
+        wire::TurnBody::decode(self.record.body.as_slice()).unwrap_or_default()
     }
 }
 

@@ -16,7 +16,7 @@ item e1 api_error final at=1800000000000 text="" server_error "API Error: 500" r
 ## 4 fact {"channel":"stream","json":{"duration_ms":10,"is_error":true,"subtype":"success","total_cost_usd":0.1,"type":"result","uuid":"r1"}}
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 notice blocked failed "API Error: 500"
-turn 1 ended failed at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[]
+turn 1 ended failed at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[] measured=10
 report 1
 ## 5 input {"id":"p2","prompt":{"text":"/cost"}}
 effect reply p2 accepted
@@ -26,5 +26,5 @@ snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_na
 turn 2 open at=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000]
 ## 6 fact {"channel":"stream","json":{"duration_ms":10,"is_error":false,"subtype":"success","total_cost_usd":0.1,"type":"result","uuid":"r2"}}
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000] steers=[] answer=[]
+turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000] steers=[] answer=[] measured=10
 report 2

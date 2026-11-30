@@ -10,10 +10,10 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 1ba72233-920f-48d8-a942-81c90234a074 Prompt { text: [Text("Remember the word ALBATROSS. Reply with exactly REMEMBERED.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(759), outcome: Completed, detail: "", answer: Some("stream:204f7943-eacb-42f4-9fc4-71e1521bc46d"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(855), outcome: Completed, detail: "", answer: Some("stream:204f7943-eacb-42f4-9fc4-71e1521bc46d"), open: true, loading: false, unreachable: false, failed: false })
      3 stream:204f7943-eacb-42f4-9fc4-71e1521bc46d Prose { text: [Text("REMEMBERED")], streaming: false, working_note: false }
      4 ee13c025-bd8b-402f-b617-24c16bb6df34 Prompt { text: [Text("What word did I ask you to remember? Reply with just that word.")], steered: false }
-     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(751), outcome: Completed, detail: "", answer: Some("stream:47c2a344-773f-41e3-a0e6-a835d88fcf85"), open: true, loading: false, unreachable: false, failed: false })
+     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(760), outcome: Completed, detail: "", answer: Some("stream:47c2a344-773f-41e3-a0e6-a835d88fcf85"), open: true, loading: false, unreachable: false, failed: false })
      5 stream:47c2a344-773f-41e3-a0e6-a835d88fcf85 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 35658, window_tokens: None, percent: None, near_full: false }) sign-in None

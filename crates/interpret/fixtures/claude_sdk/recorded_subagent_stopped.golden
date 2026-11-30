@@ -71,7 +71,7 @@ item msg_011Ch5eCGJSzQe9fmvHewMja:0 message final at=1794788066976 text="The sub
 ## 91 recorded 90: fact Stream type=result subtype=success uuid=2d4fea58-ab4a-417b-990e-4943719b3422
 snapshot said "The subagent is running in the background. I'll reply once it reports back."
 snapshot IDLE queue=[] working_on=- at=1794788067216 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21290/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1794788067216 started=1794788062475 opened_by=[dca0d910-e2c0-4175-ad4f-c3643339ada1] steers=[] answer=[msg_011Ch5eCGJSzQe9fmvHewMja:0]
+turn 1 ended completed at=1794788067216 started=1794788062475 opened_by=[dca0d910-e2c0-4175-ad4f-c3643339ada1] steers=[] answer=[msg_011Ch5eCGJSzQe9fmvHewMja:0] measured=4733
 report 1
 ## 95 recorded 94: fact Stream type=assistant uuid=e15751a0-c2ce-402a-bc2c-a67fc7550011
 agent sub-8486cc2a item toolu_01Rio1BxEfGRqAHc3nk7TrWC tool final at=1794788067363 text="" Bash TOOL_STATE_RUNNING input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE" turn=1
@@ -112,5 +112,5 @@ item msg_011Ch5eCcvRgsFg27KBbckhR:1 message final at=1794788072523 text="The sub
 ## 143 recorded 142: fact Stream type=result subtype=success uuid=f01d8aec-dbc1-4db8-941b-c925a0158492
 snapshot said "The subagent was stopped by the user before it reported any output."
 snapshot IDLE queue=[] working_on=- at=1794788072529 conversation=fdf952c5-ce3a-4d43-9109-e8926838215c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21792/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 ended completed at=1794788072529 started=1794788070422 opened_by=[notification:41fe9c2a-fba2-4f96-9d01-377127ef91a3] steers=[] answer=[msg_011Ch5eCcvRgsFg27KBbckhR:1]
+turn 2 ended completed at=1794788072529 started=1794788070422 opened_by=[notification:41fe9c2a-fba2-4f96-9d01-377127ef91a3] steers=[] answer=[msg_011Ch5eCcvRgsFg27KBbckhR:1] measured=2000
 report 2

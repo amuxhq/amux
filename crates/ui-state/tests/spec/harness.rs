@@ -461,6 +461,7 @@ impl Record {
             } else {
                 wire::TurnBody {
                     detail: self.detail.into(),
+                    duration_ms: None,
                 }
                 .encode_to_vec()
             },

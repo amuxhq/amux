@@ -1,12 +1,12 @@
 == feed, folded
      2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("/cost")], steered: false }
-     2 turn-line:1 ── Worked for 0ms ›
+     2 turn-line:1 ── Worked for 1s ›
      4 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("go")], steered: false }
      4 turn-line:2 ── Worked for 1s ›
      8 m1:0 Prose { text: [Text("On it.")], streaming: false, working_note: false }
 == feed, every turn open
      2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("/cost")], steered: false }
-     2 turn-line:1 ── Worked for 0ms ⌄
+     2 turn-line:1 ── Worked for 1s ⌄
      3 lc SlashOutput { command: "/cost", args: "", output: "Total cost: $0.12" }
      4 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("go")], steered: false }
      4 turn-line:2 ── Worked for 1s ⌄

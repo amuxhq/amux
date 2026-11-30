@@ -22,5 +22,5 @@ item 0a03504d-2392-4617-b402-3201912adafc api_error final at=1793453932061 text=
 ## 37 recorded 35: fact Transcript type=system subtype=turn_duration uuid=451e0229-99df-41ac-9f95-b1d3828256d6
 snapshot IDLE queue=[] working_on=- at=1793453931932 conversation=8aa35055-14b3-4882-ba9d-57426b8c7a0b model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 notice blocked signed-out
-turn 1 ended completed at=1793453931932 started=1793453926682 opened_by=[f7b2c700-f151-42f9-83a3-b4956894f91d] steers=[] answer=[]
+turn 1 ended completed at=1793453931932 started=1793453926682 opened_by=[f7b2c700-f151-42f9-83a3-b4956894f91d] steers=[] answer=[] measured=5403
 report 1

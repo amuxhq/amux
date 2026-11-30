@@ -58,5 +58,5 @@ item msg_011CgZmyHAzNSHK6eeRFzWSX:0 message final at=1793425117206 text="done" t
 ## 66 recorded 65: fact Stream type=result subtype=success uuid=fd00da2a-c286-4f8e-946f-73a01bbf5419
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=1793425117211 conversation=5cbfdf0e-8354-45fd-b255-fcb00f517384 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19711/1000000 tasks=? active=[] usage=ok 5h:23%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793425117211 started=1793425113413 opened_by=[e90017cc-3a7e-4c71-9977-a61998050ba0] steers=[] answer=[msg_011CgZmyHAzNSHK6eeRFzWSX:0]
+turn 1 ended completed at=1793425117211 started=1793425113413 opened_by=[e90017cc-3a7e-4c71-9977-a61998050ba0] steers=[] answer=[msg_011CgZmyHAzNSHK6eeRFzWSX:0] measured=3509
 report 1

@@ -1089,6 +1089,7 @@ mod tests {
                 answer: vec!["reply-1".to_owned()],
                 body: wire::TurnBody {
                     detail: "a zebra".to_owned(),
+                    duration_ms: None,
                 }
                 .encode_to_vec(),
                 ..Default::default()

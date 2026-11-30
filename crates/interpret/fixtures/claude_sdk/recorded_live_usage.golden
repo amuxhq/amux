@@ -35,5 +35,5 @@ snapshot WORKING queue=[] working_on=- at=1793424639713 conversation=1b130f89-a1
 ## 30 recorded 29: fact Stream type=result subtype=success uuid=d67a04df-1ec6-490b-ad4e-61fb043c9217
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793424639721 conversation=1b130f89-a1d9-4182-b586-684355210e48 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20358/1000000 tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793424639721 started=1793424638464 opened_by=[36275abb-f047-4f1f-ab66-e2843df670ef] steers=[] answer=[msg_011CgZmN5gTNCMsxiwWVz5pj:0]
+turn 1 ended completed at=1793424639721 started=1793424638464 opened_by=[36275abb-f047-4f1f-ab66-e2843df670ef] steers=[] answer=[msg_011CgZmN5gTNCMsxiwWVz5pj:0] measured=1048
 report 1

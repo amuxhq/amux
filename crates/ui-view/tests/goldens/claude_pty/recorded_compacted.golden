@@ -10,10 +10,10 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 3d00e6a7-a5ff-40ec-8878-d3205387bcb6 Prompt { text: [Text("Write three short paragraphs about the history of rope-making.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4020), outcome: Completed, detail: "", answer: Some("stream:7c35f49e-797d-4a04-8177-c686eb905aa4"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4195), outcome: Completed, detail: "", answer: Some("stream:7c35f49e-797d-4a04-8177-c686eb905aa4"), open: true, loading: false, unreachable: false, failed: false })
      3 stream:7c35f49e-797d-4a04-8177-c686eb905aa4 Prose { text: [Text("Rope-making is one of the oldest crafts in human history, with evidence stretching back tens of thousands of years. Archaeologists have found twisted plant fibers at sites such as Lubang Jeriji Saléh in Borneo, and fragments of cordage impressed into Paleolithic pottery and clay, suggesting that early people were spinning and pl…
      4 3bd614e4-f5dd-4afd-8dab-8d23dbe0c7a7 Prompt { text: [Text("Now two short paragraphs about knots.")], steered: false }
-     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(2689), outcome: Completed, detail: "", answer: Some("stream:0966ee93-522b-4deb-83ae-2c62a8df6583"), open: true, loading: false, unreachable: false, failed: false })
+     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(2719), outcome: Completed, detail: "", answer: Some("stream:0966ee93-522b-4deb-83ae-2c62a8df6583"), open: true, loading: false, unreachable: false, failed: false })
      5 stream:0966ee93-522b-4deb-83ae-2c62a8df6583 Prose { text: [Text("Knots are almost as old as rope itself. Early humans tied fibers together to make nets, snares, baskets, and clothing, and the oldest knotted objects that survive are a few thousand years old, found in Egyptian and Peruvian contexts. Knot tying developed into a practical skill across cultures, with sailors, climbers, fishers, an…
      6 b194d047-a5c3-40d8-a78b-a0d2f7264652 SlashOutput { command: "/compact", args: "", output: "Compacted (ctrl+o to see full summary)" }
      8 f8d9c898-eaac-400c-aff4-b1234fde314e Compaction { tokens_before: Some(36530), tokens_after: Some(5189), automatic: false, idle: false }

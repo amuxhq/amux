@@ -2800,6 +2800,10 @@ pub struct TurnBody {
     /// Empty otherwise.
     #[prost(string, tag = "1")]
     pub detail: ::prost::alloc::string::String,
+    /// How long the turn worked, as the provider measured it, where it says;
+    /// clients draw the turn's line from it, else from the record's times.
+    #[prost(uint64, optional, tag = "2")]
+    pub duration_ms: ::core::option::Option<u64>,
 }
 impl ::prost::Name for TurnBody {
     const NAME: &'static str = "TurnBody";

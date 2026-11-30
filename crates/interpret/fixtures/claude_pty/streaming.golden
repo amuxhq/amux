@@ -63,7 +63,7 @@ item stream:d-d message final at=1800000007000 text="Second reply." turn=2
 ## 25 fact {"channel":"transcript","json":{"durationMs":1100,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:07.100Z","type":"system","uuid":"d2"}}
 snapshot said "Second reply."
 snapshot IDLE queue=[] working_on=- at=1800000000100 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1800000000100 started=1800000000100 opened_by=[u3] steers=[] answer=[stream:d-d]
+turn 2 ended completed at=1800000000100 started=1800000000100 opened_by=[u3] steers=[] answer=[stream:d-d] measured=1100
 report 2
 ## 26 input {"id":"p3","prompt":{"text":"and again"}}
 effect reply p3 accepted
@@ -81,5 +81,5 @@ item stream:d-e message final at=1800000009000 text="Third reply." turn=3
 ## 32 fact {"channel":"transcript","json":{"durationMs":1000,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:09.100Z","type":"system","uuid":"d3"}}
 snapshot said "Third reply."
 snapshot IDLE queue=[] working_on=- at=1800000000100 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 3 ended completed at=1800000000100 started=1800000000100 opened_by=[u4] steers=[] answer=[stream:d-e]
+turn 3 ended completed at=1800000000100 started=1800000000100 opened_by=[u4] steers=[] answer=[stream:d-e] measured=1000
 report 3

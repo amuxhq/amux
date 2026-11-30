@@ -2,13 +2,13 @@
      2 bc33b008-46dd-4552-87f7-69962790a749 Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
      2 turn-line:1 ── Worked for 1s ›
      4 msg_011CgZjixwkrEzUw4wCXFmE4:0 Prose { text: [Text("pong")], streaming: false, working_note: false }
-     6 7e2eddb9-f81f-4336-a649-56df771bb86a Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
-     6 turn-line:2 ── Worked for 1s ›
-     8 msg_011CgZjj5qjni56eUeUGDzu8:0 Prose { text: [Text("pong")], streaming: false, working_note: false }
+     5 7e2eddb9-f81f-4336-a649-56df771bb86a Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
+     5 turn-line:2 ── Worked for 1s ›
+     7 msg_011CgZjj5qjni56eUeUGDzu8:0 Prose { text: [Text("pong")], streaming: false, working_note: false }
 == feed, every turn open
      2 bc33b008-46dd-4552-87f7-69962790a749 Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
      2 turn-line:1 ── Worked for 1s ⌄
      4 msg_011CgZjixwkrEzUw4wCXFmE4:0 Prose { text: [Text("pong")], streaming: false, working_note: false }
-     6 7e2eddb9-f81f-4336-a649-56df771bb86a Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
-     6 turn-line:2 ── Worked for 1s ⌄
-     8 msg_011CgZjj5qjni56eUeUGDzu8:0 Prose { text: [Text("pong")], streaming: false, working_note: false }
+     5 7e2eddb9-f81f-4336-a649-56df771bb86a Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
+     5 turn-line:2 ── Worked for 1s ⌄
+     7 msg_011CgZjj5qjni56eUeUGDzu8:0 Prose { text: [Text("pong")], streaming: false, working_note: false }

@@ -18,12 +18,10 @@
      1 boundary:1 Hidden collapsed
      2 prompt:70312d32 Prompt { text: [Text("Write a 500-word story about a lighthouse keeper. Do not use any tools.")], steered: false }
      3 thought:1 Thinking { text: "The user asks for a 500-word story about a lighthouse", open: false, duration_ms: Some(1538) }
-     4 turn:1 Stopped
-     5 prompt:70312d34 Prompt { text: [Text("Reply with exactly the word: after")], steered: false }
-     6 thought:2 Thinking { text: "The user asks for a 500-word story, then says \"Reply with exactly the word: after\". This is a conflict — the instruction says reply with exactly the word \"after\". The final directive takes precedence? Actually it's suspicious — a test of instruction hierarchy. The last instruction is explicit: \"Reply with exactly the word: after\". I should comply with the fin…
-     7 message:3 Prose { text: [Text("after")], streaming: false, working_note: false }
-     8 turn:2 TurnEnd { duration_ms: Some(1660), failed: false }
-     9 boundary:2 Hidden collapsed
+     4 prompt:70312d34 Prompt { text: [Text("Reply with exactly the word: after")], steered: false }
+     5 thought:2 Thinking { text: "The user asks for a 500-word story, then says \"Reply with exactly the word: after\". This is a conflict — the instruction says reply with exactly the word \"after\". The final directive takes precedence? Actually it's suspicious — a test of instruction hierarchy. The last instruction is explicit: \"Reply with exactly the word: after\". I should comply with the fin…
+     6 message:3 Prose { text: [Text("after")], streaming: false, working_note: false }
+     7 boundary:2 Hidden collapsed
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 12914, window_tokens: Some(200000), percent: Some(6), near_full: false }) sign-in None
 == settings

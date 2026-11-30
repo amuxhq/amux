@@ -77,7 +77,7 @@ async fn items(net: &Net, agent: &str) -> Vec<wire::Item> {
     let key = at.key();
     net.runtime(&at.host)
         .unwrap()
-        .read_store(move |store| store.page(&key, None, 1_000).unwrap().items)
+        .read_store(move |store| store.last_n(&key, u32::MAX).unwrap())
         .await
         .unwrap()
 }

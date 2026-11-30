@@ -56,7 +56,7 @@ fn a_run_is_every_tool_step_between_two_pieces_of_text() {
 }
 
 #[test]
-fn thinking_and_retries_pass_through_a_run_and_a_turn_end_closes_it() {
+fn thinking_and_retries_pass_through_a_run_and_the_agents_text_closes_it() {
     for kind in KINDS {
         let mut state = open(kind);
         apply_checked(&mut state, ev_item(read(kind, 1, 1)));
@@ -69,37 +69,12 @@ fn thinking_and_retries_pass_through_a_run_and_a_turn_end_closes_it() {
         apply_checked(&mut state, ev_item(command(kind, 4, 4, ToolState::Failed)));
         let run = run_of(&state, 2).unwrap();
         assert_eq!((run.oldest, run.newest, run.steps), (1, 4, 2));
-        let outcome = apply_checked(&mut state, ev_item(turn(kind, 5, 5)));
+        let outcome = apply_checked(&mut state, ev_item(text(kind, 5, 5, "done")));
         assert!(run_of(&state, 4).unwrap().closed);
         assert_eq!(run_of(&state, 5), None);
         let mut changed = outcome.changed.clone();
         changed.sort();
         assert_eq!(changed, vec!["k1", "k2", "k3", "k4", "k5"]);
-        assert!(state.transcript().turn_ended_after(4));
-    }
-}
-
-#[test]
-fn a_turn_end_settles_the_steps_of_runs_the_agent_spoke_after() {
-    for kind in KINDS {
-        let mut state = open(kind);
-        apply_checked(
-            &mut state,
-            ev_item(prompt(kind, 1, 1, "fix the lint", b"p")),
-        );
-        apply_checked(&mut state, ev_item(command(kind, 2, 2, ToolState::Failed)));
-        apply_checked(&mut state, ev_item(text(kind, 3, 3, "one more try")));
-        apply_checked(
-            &mut state,
-            ev_item(command(kind, 4, 4, ToolState::Succeeded)),
-        );
-        apply_checked(&mut state, ev_item(text(kind, 5, 5, "done")));
-        assert!(!state.transcript().turn_ended_after(2));
-        let outcome = apply_checked(&mut state, ev_item(turn(kind, 6, 6)));
-        let mut changed = outcome.changed.clone();
-        changed.sort();
-        assert_eq!(changed, vec!["k2", "k4", "k6"]);
-        assert!(state.transcript().turn_ended_after(2));
     }
 }
 
@@ -286,7 +261,6 @@ fn shaped_item(kind: Kind, shape: u8, order: u64, revision: u64) -> wire::Item {
         0 => read(kind, order, revision),
         1 => thinking(kind, order, revision),
         2 => command(kind, order, revision, ToolState::Succeeded),
-        3 => turn(kind, order, revision),
         _ => text(kind, order, revision, "prose"),
     }
 }

@@ -1381,14 +1381,14 @@ impl<I: Interpreter> Agent<I> {
         let last_subagent_ended = self.track_subagents(&step);
         // Marked here, not by the interpreter: only the process knows its
         // children and whether it is leaving.
-        if step.turn_end.is_some() {
+        if step.report.is_some() {
             let asks_exit = effects
                 .iter()
                 .any(|effect| matches!(effect, Effect::Exit { .. }));
             let last = self.last_turn(&step, asks_exit);
             self.life.turn.finishing = last && !asks_exit && self.life.mode == Mode::Running;
-            if let Some(turn_end) = &mut step.turn_end {
-                turn_end.last = last;
+            if let Some(report) = &mut step.report {
+                report.last = last;
             }
         }
         for effect in &effects {
@@ -1413,7 +1413,7 @@ impl<I: Interpreter> Agent<I> {
                 .filter(|item| !item.input_id.is_empty())
                 .map(|item| item.input_id.clone()),
         );
-        let turn_ended = step.turn_end.is_some();
+        let turn_ended = step.report.is_some();
         // The last subagent ending outside a turn end leaves no turn end to
         // judge: a one-shot agent it leaves idle with nothing else to wait
         // for has finished, as one whose spawn turned out to make no child

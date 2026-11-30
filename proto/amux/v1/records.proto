@@ -124,8 +124,10 @@ message Step {
   // Rides along when the step changed it; re-derived on restart, never
   // relied on.
   optional Snapshot snapshot = 3;
-  // Set when this step ended a turn.
-  optional TurnEnd turn_end = 4;
+  // This step ended a model turn, which the agent's parent, when it has
+  // one, is owed a report of. The outcome and the text come from that
+  // turn's record in `turns`.
+  optional TurnReport report = 4;
   // Set on the last step of an incarnation: why it ended, in the agent's
   // own terms. The daemon copies it onto the row. A journal that stops
   // without one (the process was killed or crashed) gets the daemon's own
@@ -659,24 +661,19 @@ enum Phase {
   PHASE_NEEDS_YOU = 4;
 }
 
-// What the daemon needs to notify a parent without decoding a body. An ask
-// is mid-turn and is not a turn end.
-message TurnEnd {
-  // The interpreter's per-agent turn counter; identifies the notification.
+// A model turn's end, as a parent hears of it: never a local command's, nor
+// one the provider's exit cut short, which the incarnation's end reports.
+message TurnReport {
+  // The turn's id: its record is in the same step.
   uint64 turn_id = 1;
-  // The turn's newest complete text item, or empty if the turn ended with
-  // no assistant text.
-  string last_message_key = 2;
-  // How the turn ended; a parent's finished report carries it.
-  TurnOutcome outcome = 3;
   // The incarnation exits after this turn: a one-shot agent with nothing
-  // left to do, or an agent already on its way out. Its finished report is
-  // its incarnation's last.
-  bool last = 4;
+  // left to do, or an agent already on its way out. Its report is its
+  // incarnation's last. Marked by the agent process, which alone knows.
+  bool last = 2;
 }
 
-// How a turn ended: on its Turn record, on a kind's Turn item, on the
-// step's TurnEnd, and on a child's finished report to its parent.
+// How a turn ended: on its Turn record, and on a child's finished report to
+// its parent.
 enum TurnOutcome {
   TURN_OUTCOME_UNSPECIFIED = 0;
   TURN_OUTCOME_COMPLETED = 1;

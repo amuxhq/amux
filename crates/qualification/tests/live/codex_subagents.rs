@@ -323,7 +323,7 @@ impl Install {
         // does, it ends, and the recording shows what Codex did.
         follow
             .until(TURN * 2, "the follow-up to finish", |log| {
-                settled(kind, log) && log.turns(kind).len() >= 2
+                settled(kind, log) && log.turns().len() >= 2
             })
             .await?;
         let heard = self::heard(self.root.path());
@@ -352,7 +352,7 @@ impl Install {
         steps.note(format!(
             "amux sent thread/resume for the child: {resumed_child}"
         ));
-        for outcome in follow.snapshot().turns(kind) {
+        for outcome in follow.snapshot().turns() {
             steps.note(format!("parent turn ended {outcome:?}"));
         }
         if child_turns == 0 && new_children.is_empty() {

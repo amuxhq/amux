@@ -102,7 +102,7 @@ pub fn fence_topology() -> Topology {
 /// Everything `host` holds of the agent, in order.
 async fn held(net: &impl World, host: &str, agent: &str) -> Vec<wire::Item> {
     let key = net.agent(agent).unwrap().key();
-    net.read_store(host, move |store| store.cut(&key, u32::MAX).unwrap().held)
+    net.read_store(host, move |store| store.last_n(&key, u32::MAX).unwrap())
         .await
         .unwrap()
 }
@@ -114,18 +114,21 @@ pub async fn a_fence_holds_a_host_to_what_its_own_cursors_report(net: impl World
     net.fence("laptop", "worker", first).await.unwrap();
     let held_first = held(&net, "laptop", "worker").await;
     assert!(held_first.iter().any(|item| item.text.contains("one")));
-    assert_eq!(
-        held_first
-            .iter()
-            .filter(|item| item.key.starts_with("turn:"))
-            .count(),
-        1
-    );
     assert!(
         !held_first.iter().any(|item| item.text.contains("two")),
         "the second turn waits on its gate"
     );
+    // The fence holds rows; the end record of the turn they belong to may
+    // still be on its way until the laptop is current.
     net.current("laptop", "worker").await.unwrap();
+    let key = net.agent("worker").unwrap().key();
+    let ended = net
+        .read_store("laptop", move |store| {
+            net_harness::probes::ended_turns(store, &key).unwrap().len()
+        })
+        .await
+        .unwrap();
+    assert_eq!(ended, 1);
 
     // A sent input settles as the row that reflects it, and the second
     // turn's end comes after it.

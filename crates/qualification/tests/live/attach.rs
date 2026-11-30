@@ -382,7 +382,7 @@ impl Install {
         if let Some(why) = follow.signed_out() {
             return Ok(Verdict::Unavailable(why));
         }
-        if !follow.snapshot().turns(Kind::Codex).is_empty() {
+        if !follow.snapshot().turns().is_empty() {
             return Err("the agent ran a turn before the app attached".into());
         }
         let project = self.project(scenario)?;
@@ -480,7 +480,7 @@ impl Install {
         desk.frame("amux and the app both show the approval");
         desk.type_into_amux(b"1").await?;
         desk.until("the turn to end", super::TURN, |_, log| {
-            !log.turns(Kind::Codex).is_empty()
+            !log.turns().is_empty()
         })
         .await?;
         desk.until("the agent to take input again", DRAW, |_, log| {
@@ -491,7 +491,7 @@ impl Install {
         desk.frame("the approved command ran and the turn ended");
         self.note_model(&follow);
         let live = follow.snapshot();
-        super::expect_outcome(live.turns(Kind::Codex)[0], wire::TurnOutcome::Completed)?;
+        super::expect_outcome(live.turns()[0], wire::TurnOutcome::Completed)?;
         let effect = project.join("attached.txt");
         if !effect.exists() {
             return Err(format!(

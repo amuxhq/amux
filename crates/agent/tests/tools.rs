@@ -1658,7 +1658,7 @@ fn marked_last(agent: &Agent) -> Vec<bool> {
         .log()
         .steps
         .iter()
-        .filter_map(|step| step.turn_end.as_ref().map(|end| end.last))
+        .filter_map(|step| step.report.as_ref().map(|report| report.last))
         .collect()
 }
 

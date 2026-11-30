@@ -4,7 +4,7 @@
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use prost::Message;
-use ui_state::{InputOutcome, ItemClass, Msg, Outcome, RunIndex, SessionState, Transcript};
+use ui_state::{InputOutcome, Msg, Outcome, RunIndex, SessionState, Transcript};
 use wire::{
     Agent, ClaudeAsk, CodexAsk, Input, Item, Kind, Lifecycle, Phase, QueuedInput,
     SendInputResponse, SessionEvent, Snapshot, ToolClass, ToolState, session_event,
@@ -57,7 +57,6 @@ pub enum Body {
         explore: bool,
         subagent: bool,
     },
-    Turn,
     Retry {
         attempt: u32,
         max: u32,
@@ -103,7 +102,6 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
                     explore,
                     subagent,
                 } => pty::Kind::Tool(tool(name, state, explore, subagent)),
-                Body::Turn => pty::Kind::Turn(wire::TurnItem::default()),
                 Body::Retry { attempt, max } => pty::Kind::ApiError(retry(attempt, max)),
                 Body::Compacting => pty::Kind::Compaction(wire::Compaction::default()),
             };
@@ -120,7 +118,6 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
                     explore,
                     subagent,
                 } => sdk::Kind::Tool(tool(name, state, explore, subagent)),
-                Body::Turn => sdk::Kind::Turn(wire::TurnItem::default()),
                 Body::Retry { attempt, max } => sdk::Kind::ApiError(retry(attempt, max)),
                 Body::Compacting => sdk::Kind::Status(wire::ClaudeStatus {
                     status: wire::SdkStatus::Compacting as i32,
@@ -158,7 +155,6 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
                         ..wire::Work::default()
                     })
                 }
-                Body::Turn => codex::Kind::Turn(wire::TurnItem::default()),
                 Body::Retry { attempt, max } => codex::Kind::Error(retry(attempt, max)),
                 // Codex has no compacting status item; a boundary stands in.
                 Body::Compacting => codex::Kind::Boundary(wire::Boundary::default()),
@@ -229,10 +225,6 @@ pub fn grep(kind: Kind, order: u64, revision: u64) -> Item {
 
 pub fn thinking(kind: Kind, order: u64, revision: u64) -> Item {
     item(kind, order, revision, "", Body::Thinking { complete: true })
-}
-
-pub fn turn(kind: Kind, order: u64, revision: u64) -> Item {
-    item(kind, order, revision, "", Body::Turn)
 }
 
 pub fn command(kind: Kind, order: u64, revision: u64, state: ToolState) -> Item {
@@ -628,13 +620,11 @@ pub fn projection(transcript: &Transcript) -> Vec<(String, String)> {
     transcript
         .iter()
         .map(|held| {
-            // A step reads differently once its turn has ended.
-            let ended = matches!(held.class, ItemClass::Tool(_))
-                && transcript.turn_ended_after(held.item.order);
-            // And once its turn's record is held, by whether it ended.
+            // A row reads differently once its turn's record is held, by
+            // whether it ended.
             let record = transcript.turn(held.item.turn).map(|turn| turn.finished());
             let row = format!(
-                "{:?}|{:?}|{ended}|{record:?}",
+                "{:?}|{:?}|{record:?}",
                 held,
                 transcript.run_at(held.item.order)
             );

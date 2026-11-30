@@ -1181,7 +1181,7 @@ async fn paging_older_asks_one_page_of_entries() {
     assert_eq!(request.page_size, ui_runtime::PAGE_ENTRIES);
     let nothing: Vec<wire::Entry> = (76..=99)
         .rev()
-        .map(|order| item_entry(turn_end(order, 0)))
+        .map(|order| item_entry(undrawn(order, 0)))
         .collect();
     reply
         .send(Ok(wire::ListEntriesResponse {

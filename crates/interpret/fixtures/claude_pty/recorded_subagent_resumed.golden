@@ -42,11 +42,10 @@ snapshot WORKING queue=[] working_on=- at=1794788316822 conversation=4eaf5bb7-95
 item stream:b3b26c9f-f213-482f-97d8-2aae1f659a21 message final at=1794788317054 text="LAUNCHED" turn=1
 snapshot WORKING queue=[] working_on=- at=1794788316930 conversation=4eaf5bb7-95c7-456a-8256-59bd1bfebc3e model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36570/? tasks=? active=[] usage=? servers=[]
 ## 72 recorded 70: fact Transcript type=system subtype=turn_duration uuid=ec785af9-3c3a-4c78-98a6-8277de5c35fa
-item turn:1 turn final at=1794788317101 text="" #1 TURN_OUTCOME_COMPLETED started=1794788314079 turn=1
 snapshot said "LAUNCHED"
 snapshot IDLE queue=[] working_on=- at=1794788316930 conversation=4eaf5bb7-95c7-456a-8256-59bd1bfebc3e model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36570/? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=1794788316930 started=1794788314098 opened_by=[bf77b8c2-3dd0-4951-b013-0d6921475c13] steers=[] answer=[stream:b3b26c9f-f213-482f-97d8-2aae1f659a21]
-turn_end 1 last=stream:b3b26c9f-f213-482f-97d8-2aae1f659a21
+report 1
 ## 78 recorded 76: fact SubagentTranscript type=assistant uuid=87304e17-6656-454f-937a-44edc37d9c98
 agent sub-c11f8550 item toolu_01Kks5wRbwYKnL9rRWJsb53y tool final at=1794788317725 text="" Bash TOOL_STATE_RUNNING input=shell:"python3 -c 'import select; select.select([], [], [], 45)'; e…" turn=1
 agent sub-c11f8550 snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
@@ -82,8 +81,7 @@ snapshot WORKING queue=[] working_on=- at=1794789306125 conversation=4eaf5bb7-95
 ## 207 recorded 205: fact Transcript type=assistant uuid=c713fc32-9165-4718-a96e-0875d5a2dea9
 item stream:3755387b-310b-4fa5-aeb7-357431714223 message final at=1794788331629 text="No, the `sleeper` agent appears to have stopped: its completion notice says it did not finish before the previous session ended." turn=2
 ## 211 recorded 209: fact Transcript type=system subtype=turn_duration uuid=2cf195bf-3a9c-4483-99c3-8aa951deb685
-item turn:2 turn final at=1794788331668 text="" #2 TURN_OUTCOME_COMPLETED started=1794788329503 turn=2
 snapshot said "No, the sleeper agent appears to have stopped: its completion notice says it did not finish before the previous session ended."
 snapshot IDLE queue=[] working_on=- at=1794789325759 conversation=4eaf5bb7-95c7-456a-8256-59bd1bfebc3e model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=37254/? tasks=? active=[] usage=? servers=[]
 turn 2 ended completed at=1794789325759 started=1794789006530 opened_by=[notification:bd7b9d87-0ed9-4d7c-a93a-e758e6fe24a1] steers=[d4ebfc1a-57d1-4121-ac45-3513cc884f4d] answer=[stream:3755387b-310b-4fa5-aeb7-357431714223]
-turn_end 2 last=stream:3755387b-310b-4fa5-aeb7-357431714223
+report 2

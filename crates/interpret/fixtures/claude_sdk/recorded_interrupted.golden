@@ -32,7 +32,6 @@ effect reply stdin-4 accepted
 ## 25 recorded 24: fact Stream type=stream_event uuid=ab72889e-a1fe-461d-843a-e9fc053bbd0d
 item msg_011CgZmkagb7rZ4MepkBHZSx:0 thinking final at=1793424944838 text="" turn=1
 ## 29 recorded 28: fact Stream type=result subtype=error_during_execution uuid=47eb7df5-c7a8-4be7-9a9a-f2e036ce735d
-item turn:1 turn final at=1793424944885 text="" #1 TURN_OUTCOME_INTERRUPTED started=1793424943760 turn=1
 snapshot IDLE queue=[] working_on=- at=1793424944885 conversation=49e8a3ea-97db-40a6-82cc-43040746fd33 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20368/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended interrupted at=1793424944885 started=1793424943749 opened_by=[a2aa07cb-349f-4b1b-8c05-60b020327e48] steers=[] answer=[]
-turn_end 1 last=-
+report 1

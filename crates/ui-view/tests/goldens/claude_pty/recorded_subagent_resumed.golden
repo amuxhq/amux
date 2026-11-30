@@ -31,13 +31,11 @@
      2 bf77b8c2-3dd0-4951-b013-0d6921475c13 Prompt { text: [Text("Launch the `sleeper` subagent in the background, then reply with exactly LAUNCHED and do nothing else.")], steered: false }
      3 toolu_01V3Dp6MG6WdWkE9pFBV3m2S [opens=sub-c11f8550] Subagent { description: "Run sleeper in background", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(77) }
      4 stream:b3b26c9f-f213-482f-97d8-2aae1f659a21 Prose { text: [Text("LAUNCHED")], streaming: false, working_note: false }
-     5 turn:1 TurnEnd { duration_ms: Some(3022), failed: false }
-     6 boundary:2 Hidden collapsed
-     7 notification:bd7b9d87-0ed9-4d7c-a93a-e758e6fe24a1 Task { description: "Run sleeper in background", state: Cancelled, result: "Background agent \"Run sleeper in background\" didn't finish before the previous session ended", exit_code: None }
-     8 d4ebfc1a-57d1-4121-ac45-3513cc884f4d Prompt { text: [Text("Is the `sleeper` subagent you launched still running? Check, and reply in one short sentence.")], steered: false }
-     9 stream:3755387b-310b-4fa5-aeb7-357431714223 Prose { text: [Text("No, the `sleeper` agent appears to have stopped: its completion notice says it did not finish before the previous session ended.")], streaming: false, working_note: false }
-    10 fc78eaeb-9dff-4f8f-9d90-9d3a94166ee9 Thinking { text: "", open: false, duration_ms: None }
-    11 turn:2 TurnEnd { duration_ms: Some(2165), failed: false }
+     5 boundary:2 Hidden collapsed
+     6 notification:bd7b9d87-0ed9-4d7c-a93a-e758e6fe24a1 Task { description: "Run sleeper in background", state: Cancelled, result: "Background agent \"Run sleeper in background\" didn't finish before the previous session ended", exit_code: None }
+     7 d4ebfc1a-57d1-4121-ac45-3513cc884f4d Prompt { text: [Text("Is the `sleeper` subagent you launched still running? Check, and reply in one short sentence.")], steered: false }
+     8 stream:3755387b-310b-4fa5-aeb7-357431714223 Prose { text: [Text("No, the `sleeper` agent appears to have stopped: its completion notice says it did not finish before the previous session ended.")], streaming: false, working_note: false }
+     9 fc78eaeb-9dff-4f8f-9d90-9d3a94166ee9 Thinking { text: "", open: false, duration_ms: None }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 37254, window_tokens: None, percent: None, near_full: false }) sign-in None
 == settings

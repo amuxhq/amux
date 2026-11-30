@@ -687,7 +687,7 @@ in the child's own chat.
 A parent hears one thing per event, from the daemon, through an outbox: the
 `deliveries` table in the store.
 
-- **Finished.** When the daemon commits a step whose `turn_end` is set for an
+- **Finished.** When the daemon commits a step whose `report` is set for an
   agent with a parent, the same transaction inserts a deliveries row keyed by
   child, incarnation, which report it is and turn. Its text is a copy of the turn's last
   message, taken when the row is written, so retention removing the child's

@@ -130,13 +130,12 @@ notice ask plan:01a191cf-aa00-7c50-9dee-eb6cc43f6f66-plan plan "" why="" more=0
 effect reply 0x08d2481069b34dad9a08d62e8a5c13f5 accepted
 effect write "{\"id\":\"amux-2\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"08d2481069b34dad9a08d62e8a5c13f5\",\"collaborationMode\":{\"mode\":\"default\",\"settings\":{\"developer_instructions\":null,\"model\":\"gpt-6.1-sol\",\"reasoning_effort\":null}},\"input\":[{\"text\":\"Implement the plan.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191cf-a9c6-78f1-ab06-127b7943a6b3\"}}"
 item 01a191cf-aa00-7c50-9dee-eb6cc43f6f66-plan plan final at=1793447673813 text="Replace README.md’s only line, `CURRENT`, with `UPDATED`, preserving the trailing newline.\n" PLAN_VERDICT_APPROVED turn=1
-item turn:1 turn final at=1793447674285 text="" #1 TURN_OUTCOME_COMPLETED started=1793447668223 turn=1
 item prompt:08d2481069b34dad9a08d62e8a5c13f5 prompt final input=0x08d2481069b34dad9a08d62e8a5c13f5 at=1793447674285 text="Implement the plan." turn=2
 snapshot settings model=gpt-6.1-sol effort=? permission=read-only mode=default
 snapshot WORKING queue=[] working_on=- at=1793447674285 conversation=01a191cf-a9c6-78f1-ab06-127b7943a6b3 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=17064/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793447674285 started=1793447668223 opened_by=[prompt:ebf50cf21cee419fa9c7cabd536c4edf] steers=[] answer=[01a191cf-aa00-7c50-9dee-eb6cc43f6f66-plan]
 turn 2 open at=1793447674285 opened_by=[prompt:08d2481069b34dad9a08d62e8a5c13f5]
-turn_end 1 last=01a191cf-aa00-7c50-9dee-eb6cc43f6f66-plan
+report 1
 ## 117 recorded 116: fact Rpc method=item/started
 item msg_0b58a38fe8255793016ae5d6fc5e708191bd555d9ce01be7cd working_note open at=1793447676389 text="" turn=2
 ## 118 recorded 117: fact Rpc method=item/agentMessage/delta
@@ -278,8 +277,7 @@ item msg_0b58a38fe8255793016ae5d7071dd48191bc386941a12cbdab message final at=179
 ## 216 recorded 215: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447687332 conversation=01a191cf-a9c6-78f1-ab06-127b7943a6b3 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=20836/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 220 recorded 219: fact Rpc method=turn/completed
-item turn:2 turn final at=1793447687334 text="" #2 TURN_OUTCOME_COMPLETED started=1793447674297 turn=2
 snapshot said "Updated README.md’s only line to UPDATED. Verified the trailing newline is preserved."
 snapshot IDLE queue=[] working_on=- at=1793447687334 conversation=01a191cf-a9c6-78f1-ab06-127b7943a6b3 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=20836/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 turn 2 ended completed at=1793447687334 started=1793447674285 opened_by=[prompt:08d2481069b34dad9a08d62e8a5c13f5] steers=[] answer=[msg_0b58a38fe8255793016ae5d7071dd48191bc386941a12cbdab]
-turn_end 2 last=msg_0b58a38fe8255793016ae5d7071dd48191bc386941a12cbdab
+report 2

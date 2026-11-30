@@ -61,18 +61,16 @@ effect write "{\"id\":\"amux-3\",\"method\":\"turn/interrupt\",\"params\":{\"thr
 effect reply i1 accepted
 ## 20 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-1","status":"interrupted"}}}}
 effect write "{\"id\":\"amux-4\",\"method\":\"turn/start\",\"params\":{\"approvalPolicy\":\"on-request\",\"approvalsReviewer\":\"auto_review\",\"clientUserMessageId\":\"7033\",\"collaborationMode\":{\"mode\":\"plan\",\"settings\":{\"developer_instructions\":null,\"model\":\"gpt-5.6\",\"reasoning_effort\":\"high\"}},\"effort\":\"high\",\"input\":[{\"text\":\"Next.\",\"text_elements\":[],\"type\":\"text\"}],\"model\":\"gpt-5.6\",\"sandboxPolicy\":{\"type\":\"workspaceWrite\"},\"threadId\":\"t1\"}}"
-item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_INTERRUPTED started=1800000000000 turn=1
 item prompt:7033 prompt final input=p3 at=1800000000000 text="Next." turn=2
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 1 ended interrupted at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[steer:7331] answer=[]
 turn 2 open at=1800000000000 opened_by=[prompt:7033]
-turn_end 1 last=-
+report 1
 ## 21 fact {"channel":"rpc","json":{"error":{"code":-32600,"message":"model gpt-5.6 is not available"},"id":"amux-4"}}
 item error:rpc:amux-4 error final at=1800000000000 text="" request "model gpt-5.6 is not available" retry=false 0/0 turn=2
-item turn:2 turn final at=1800000000000 text="" #2 TURN_OUTCOME_FAILED started=1800000000000 turn=2
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 2 ended failed at=1800000000000 started=1800000000000 opened_by=[prompt:7033] steers=[] answer=[] detail="model gpt-5.6 is not available"
-turn_end 2 last=-
+report 2
 ## 22 input {"id":"c4","model":{}}
 effect reply c4 accepted
 snapshot settings model=gpt-5.6-luna effort=high permission=auto mode=plan
@@ -88,10 +86,9 @@ effect reply i2 accepted
 ## 25 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-2","status":"inProgress"}}}}
 effect write "{\"id\":\"amux-6\",\"method\":\"turn/interrupt\",\"params\":{\"threadId\":\"t1\",\"turnId\":\"turn-2\"}}"
 ## 26 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-2","status":"interrupted"}}}}
-item turn:3 turn final at=1800000000000 text="" #3 TURN_OUTCOME_INTERRUPTED started=1800000000000 turn=3
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 3 ended interrupted at=1800000000000 started=1800000000000 opened_by=[prompt:7034] steers=[] answer=[]
-turn_end 3 last=-
+report 3
 ## 27 input {"id":"p5","prompt":{"text":"/compact"}}
 effect reply p5 accepted
 effect write "{\"id\":\"amux-7\",\"method\":\"thread/compact/start\",\"params\":{\"threadId\":\"t1\"}}"
@@ -103,10 +100,9 @@ turn 4 open at=1800000000000 opened_by=[prompt:7035]
 ## 30 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"id":"cc-1","type":"contextCompaction"},"threadId":"t1","turnId":"turn-3"}}}
 item cc-1 compaction final at=1800000000000 text="" ?→? turn=4
 ## 31 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-3","status":"completed"}}}}
-item turn:4 turn final at=1800000000000 text="" #4 TURN_OUTCOME_COMPLETED started=1800000000000 turn=4
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 4 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7035] steers=[] answer=[]
-turn_end 4 last=-
+report 4
 ## 32 provider_exit {"code":1}
 item boundary:2 boundary final at=1800000000000 text="" BOUNDARY_KIND_EXITED cause=PROVIDER_EXITED detail="exit code 1"
 incarnation_end PROVIDER_EXITED "exit code 1"

@@ -15,7 +15,6 @@
      4 toolu_018f4THttdk9PUwCCSEpKacx Command { command: "ls does-not-exist", description: "List nonexistent path to test failure exit status", state: Failed, exit_code: None, output_head: ["Exit code 1", "ls: does-not-exist: No such file or directory"], more_lines: 0, output_trimmed: false, output_tail: ["Exit code 1", "ls: does-not-exist: No such file or directory"], output_lines: 2, duration_ms: …
      5 69fa2c69-2355-48c4-b089-af53bb993217 Hidden collapsed
      6 msg_011CgZkSP8gzB2mYPrFBDnMr:0 Prose { text: [Text("Yes, it failed. `ls does-not-exist` exited with code 1 and printed `ls: does-not-exist: No such file or directory`.")], streaming: false, working_note: false }
-     7 turn:1 TurnEnd { duration_ms: Some(4719), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20525, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

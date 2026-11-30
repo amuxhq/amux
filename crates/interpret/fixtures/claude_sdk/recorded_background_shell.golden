@@ -140,8 +140,7 @@ append msg_011CgZkUNeU6TPE1LSEGsDwC:0 "self."
 ## 197 recorded 196: fact Stream type=assistant uuid=f0eaf237-42b9-475c-86eb-12ab63d87bbf
 item msg_011CgZkUNeU6TPE1LSEGsDwC:0 message final at=1793423938107 text="The last line the background shell printed was `tick 3`.\n\nI started the loop in the background, waited with `sleep 8`, and then read the output file. The file ends with `tick 3`, followed by the harness's `[exited with code 0]` marker, which the shell did not print itself." turn=1
 ## 203 recorded 202: fact Stream type=result subtype=success uuid=1e4a6e40-c213-4fa6-a835-f5733c3e7e1d
-item turn:1 turn final at=1793423938587 text="" #1 TURN_OUTCOME_COMPLETED started=1793423924403 turn=1
 snapshot said "The last line the background shell printed was tick 3."
 snapshot IDLE queue=[] working_on=- at=1793423938587 conversation=2f1c4ccb-aff3-4983-81a0-537906d0d577 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21667/1000000 tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793423938587 started=1793423923716 opened_by=[0e42bc10-4158-4c0f-9242-9d1945f8362e] steers=[] answer=[msg_011CgZkUNeU6TPE1LSEGsDwC:0]
-turn_end 1 last=msg_011CgZkUNeU6TPE1LSEGsDwC:0
+report 1

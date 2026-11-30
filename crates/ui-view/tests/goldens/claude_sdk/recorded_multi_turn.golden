@@ -13,11 +13,9 @@
      2 ae1326f8-4a06-40d5-b7ee-a1b1051b94cc Prompt { text: [Text("Remember the word ALBATROSS. Reply with exactly REMEMBERED.")], steered: false }
      3 a29dd72a-cc84-4911-9080-bb8cd877cc67 Hidden collapsed
      4 msg_011CgZjmtwyXKTe3vuhhfGkb:0 Prose { text: [Text("REMEMBERED")], streaming: false, working_note: false }
-     5 turn:1 TurnEnd { duration_ms: Some(1097), failed: false }
-     6 97894390-abd4-4c99-aa94-35d3d48b5eb4 Prompt { text: [Text("What word did I ask you to remember? Reply with just that word.")], steered: false }
-     7 1ed30851-949b-498f-9ded-2804b395e661 Hidden collapsed
-     8 msg_011CgZjmyquamX6y33Nh1GsU:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
-     9 turn:2 TurnEnd { duration_ms: Some(1050), failed: false }
+     5 97894390-abd4-4c99-aa94-35d3d48b5eb4 Prompt { text: [Text("What word did I ask you to remember? Reply with just that word.")], steered: false }
+     6 1ed30851-949b-498f-9ded-2804b395e661 Hidden collapsed
+     7 msg_011CgZjmyquamX6y33Nh1GsU:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20431, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

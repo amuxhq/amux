@@ -30,8 +30,7 @@ snapshot WORKING queue=[] working_on=- at=1793423943593 conversation=9d6d3c5a-bb
 item 0a32f2aa-57e5-49e8-888e-ea0d7a312fb7 api_error final at=1793423943602 text="" authentication_failed "Invalid API key · Fix external API key" retry=false 0/0 turn=1
 snapshot WORKING queue=[] working_on=- at=1793423943602 conversation=9d6d3c5a-bb67-4ba9-8267-0f81a376941d model_name="Haiku 5.5" sign_in=FAILED - "Invalid API key · Fix external API key" background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 22 recorded 21: fact Stream type=result subtype=success uuid=ab971b97-03e0-4647-9179-33882319a95a
-item turn:1 turn final at=1793423943604 text="" #1 TURN_OUTCOME_FAILED started=1793423943346 turn=1
 snapshot IDLE queue=[] working_on=- at=1793423943604 conversation=9d6d3c5a-bb67-4ba9-8267-0f81a376941d model_name="Haiku 5.5" sign_in=FAILED - "Invalid API key · Fix external API key" background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 notice blocked signed-out
 turn 1 ended failed at=1793423943604 started=1793423943031 opened_by=[012a0341-f2c3-4d34-bd6a-4d0c512e77fe] steers=[] answer=[] detail="Invalid API key · Fix external API key"
-turn_end 1 last=-
+report 1

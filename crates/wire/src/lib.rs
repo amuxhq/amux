@@ -222,6 +222,15 @@ pub const CHANNEL_MESSAGE_SIZE_LIMIT: usize = ATTACHMENT_SIZE_LIMIT + 1024 * 102
 /// asks for it, and a client that closes that work again keeps this many.
 pub const RUNNING_TURN_TAIL: u32 = 24;
 
+impl Step {
+    /// The record of the turn this step reports ended: an interpreter
+    /// writes the end record and the report in the same step.
+    pub fn reported(&self) -> Option<&Turn> {
+        let report = self.report.as_ref()?;
+        self.turns.iter().find(|turn| turn.id == report.turn_id)
+    }
+}
+
 /// The request header a client of a profile socket names itself in, for
 /// the usage counts only: `terminal`, `mac`, `phone` or `browser`. It is
 /// optional: a client that sends none, or a word amux doesn't know, is

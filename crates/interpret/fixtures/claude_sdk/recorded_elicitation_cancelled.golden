@@ -70,8 +70,7 @@ append msg_011CgZkRCgMWJfD129z5SB63:0 "elicitation cancel"
 ## 85 recorded 84: fact Stream type=assistant uuid=ae0b6f1a-bf6d-42b2-80d6-0a077d1e55c7
 item msg_011CgZkRCgMWJfD129z5SB63:0 message final at=1793423895128 text="elicitation cancel" turn=1
 ## 91 recorded 90: fact Stream type=result subtype=success uuid=cf2e14c8-4789-447e-8f44-55eede71f2bb
-item turn:1 turn final at=1793423895133 text="" #1 TURN_OUTCOME_COMPLETED started=1793423891798 turn=1
 snapshot said "elicitation cancel"
 snapshot IDLE queue=[] working_on=- at=1793423895133 conversation=f57b4ad3-37ab-4289-9b8a-17042af5df80 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20811/1000000 tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793423895133 started=1793423891729 opened_by=[b826b794-743e-4fbe-850a-631a5ad9f282] steers=[] answer=[msg_011CgZkRCgMWJfD129z5SB63:0]
-turn_end 1 last=msg_011CgZkRCgMWJfD129z5SB63:0
+report 1

@@ -605,8 +605,7 @@ fn rows_of(kind: Kind, bodies: Vec<Vec<u8>>) -> ClientSessionHistory {
 }
 
 /// The conclusions no recorded session draws on yet, each in a row of its
-/// own: a subagent's own step and Claude's task-list bookkeeping, which a
-/// run passes through, a subagent still running, Codex's open reasoning
+/// own: Claude's task-list bookkeeping, which a run passes through, a subagent still running, Codex's open reasoning
 /// and its running safety check, which the activity line names.
 #[test]
 fn every_conclusion_the_model_draws_from_a_body_survives_the_record() {
@@ -623,12 +622,6 @@ fn every_conclusion_the_model_draws_from_a_body_survives_the_record() {
                 finished: false,
                 ..Default::default()
             }),
-            ..Default::default()
-        }),
-        tool(wire::ClaudeToolCall {
-            name: "Read".into(),
-            state: running,
-            parent_key: "row1".into(),
             ..Default::default()
         }),
         tool(wire::ClaudeToolCall {

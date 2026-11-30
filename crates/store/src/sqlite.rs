@@ -1617,21 +1617,21 @@ impl Writing {
 
     /// The text a parent's report of the turn carries, and how the turn
     /// ended: from its ended record, which the interpreter writes in the
-    /// same step as the turn end, its answer's items' text in order. A turn
-    /// end with no such record still reports, with no words and the turn
-    /// end's outcome, so the parent is never left waiting on it.
+    /// same step as the report, its answer's items' text in order. A report
+    /// with no such record still reaches the parent, with no words and no
+    /// outcome, so the parent is never left waiting on it.
     fn report_of(
         &mut self,
         rows: &Rows<'_>,
-        turn_end: &wire::TurnEnd,
+        report: &wire::TurnReport,
     ) -> Result<(String, i32), StoreError> {
         let agent = self.row.agent.clone();
         let Some(turn) = self
-            .turn(rows, turn_end.turn_id)?
+            .turn(rows, report.turn_id)?
             .filter(|turn| turn.ended_at_ms.is_some())
             .cloned()
         else {
-            return Ok((String::new(), turn_end.outcome));
+            return Ok((String::new(), wire::TurnOutcome::Unspecified as i32));
         };
         let mut texts = Vec::new();
         for key in &turn.answer {
@@ -1738,8 +1738,8 @@ fn commit(
             },
             clock,
         )?;
-        if let (Some(turn_end), Some(parent)) = (&step.turn_end, host.row.parent.clone()) {
-            let (text, outcome) = host.report_of(rows, turn_end)?;
+        if let (Some(report), Some(parent)) = (&step.report, host.row.parent.clone()) {
+            let (text, outcome) = host.report_of(rows, report)?;
             let row = &host.row;
             // For the parent incarnation the child last heard from, as its
             // row says in this transaction.
@@ -1747,13 +1747,13 @@ fn commit(
             rows.put_delivery(&Delivery {
                 child_id: agent.agent.clone(),
                 incarnation: row.incarnation,
-                turn_id: turn_end.turn_id,
+                turn_id: report.turn_id,
                 parent,
                 parent_incarnation,
                 end: wire::child_report::End::TurnEnded(wire::TurnEnded {
                     text,
                     outcome,
-                    last: turn_end.last,
+                    last: report.last,
                 }),
             })?;
         }
@@ -1761,7 +1761,7 @@ fn commit(
         // The last turn's report is the incarnation's last. A step that ends
         // one turn may start the next; the snapshot says where the step
         // leaves the agent.
-        if step.turn_end.as_ref().is_some_and(|turn_end| turn_end.last) {
+        if step.report.as_ref().is_some_and(|report| report.last) {
             row.owes_report = false;
         }
         // Why the incarnation ended goes onto the row with the step that

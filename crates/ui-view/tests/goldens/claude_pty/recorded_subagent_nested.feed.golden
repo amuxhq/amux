@@ -2,17 +2,17 @@
      2 cd65cd37-e718-42a9-88f5-9cb1ffa0d373 Prompt { text: [Text("Launch the `outer` subagent and wait for it. When it has reported, reply with exactly what it said.")], steered: false }
      2 turn-line:1 ── Worked for 3s ›
      4 stream:9450040c-6f2f-4aa6-9f8b-a36d5972519b Prose { text: [Text("The `outer` subagent is running in the background. I'll reply with its report once it finishes.")], streaming: false, working_note: false }
-     6 notification:5e935b1f-1f8d-43ee-88ed-b0fb0207fd32 Task { description: "Run outer subagent", state: Succeeded, result: "OUTER ALPHA", exit_code: None }
-     6 turn-line:2 ── Worked for 1s ›
-     7 stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7 Prose { text: [Text("OUTER ALPHA")], streaming: false, working_note: false }
+     5 notification:5e935b1f-1f8d-43ee-88ed-b0fb0207fd32 Task { description: "Run outer subagent", state: Succeeded, result: "OUTER ALPHA", exit_code: None }
+     5 turn-line:2 ── Worked for 1s ›
+     6 stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7 Prose { text: [Text("OUTER ALPHA")], streaming: false, working_note: false }
 == feed, every turn open
      2 cd65cd37-e718-42a9-88f5-9cb1ffa0d373 Prompt { text: [Text("Launch the `outer` subagent and wait for it. When it has reported, reply with exactly what it said.")], steered: false }
      2 turn-line:1 ── Worked for 3s ⌄
      3 toolu_01Eg8rr4FVAEoB3eHY6GGFKi [opens=sub-ff9065c1] Subagent { description: "Run outer subagent", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(47) }
      4 stream:9450040c-6f2f-4aa6-9f8b-a36d5972519b Prose { text: [Text("The `outer` subagent is running in the background. I'll reply with its report once it finishes.")], streaming: false, working_note: false }
-     6 notification:5e935b1f-1f8d-43ee-88ed-b0fb0207fd32 Task { description: "Run outer subagent", state: Succeeded, result: "OUTER ALPHA", exit_code: None }
-     6 turn-line:2 ── Worked for 1s ⌄
-     7 stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7 Prose { text: [Text("OUTER ALPHA")], streaming: false, working_note: false }
+     5 notification:5e935b1f-1f8d-43ee-88ed-b0fb0207fd32 Task { description: "Run outer subagent", state: Succeeded, result: "OUTER ALPHA", exit_code: None }
+     5 turn-line:2 ── Worked for 1s ⌄
+     6 stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7 Prose { text: [Text("OUTER ALPHA")], streaming: false, working_note: false }
 == feed of sub-ff9065c1, folded
      1 617b4f8f-b873-468d-8a3e-bd507f29aa10 Prompt { text: [Text("Delegate to the inner subagent and report its answer.")], steered: false }
      1 turn-line:1 ── Worked for 7s ›

@@ -127,13 +127,24 @@ async fn received(net: &Net, agent: &str) -> Vec<wire::Item> {
         .collect()
 }
 
+/// The turns `agent`'s own host holds for it that have ended, oldest first.
+async fn ended_turns(net: &Net, agent: &str) -> Vec<wire::Turn> {
+    let at = net.agent(agent).unwrap().clone();
+    let key = at.key();
+    net.runtime(&at.host)
+        .unwrap()
+        .read_store(move |store| net_harness::probes::ended_turns(store, &key).unwrap())
+        .await
+        .unwrap()
+}
+
 /// Everything `agent`'s own host holds for it, oldest first.
 async fn items(net: &Net, agent: &str) -> Vec<wire::Item> {
     let at = net.agent(agent).unwrap().clone();
     let key = at.key();
     net.runtime(&at.host)
         .unwrap()
-        .read_store(move |store| store.page(&key, None, 1_000).unwrap().items)
+        .read_store(move |store| store.last_n(&key, u32::MAX).unwrap())
         .await
         .unwrap()
 }
@@ -187,9 +198,10 @@ async fn taken(net: &Net, agent: &str, text: &str) -> usize {
             else {
                 return Ok(());
             };
-            items
+            ended_turns(net, agent)
+                .await
                 .iter()
-                .any(|item| item.key.starts_with("turn:") && item.order > message)
+                .any(|turn| turn.last_order >= message)
                 .then_some(())
                 .ok_or_else(|| format!("no turn ended after the message at order {message}"))
         },

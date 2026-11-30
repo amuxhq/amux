@@ -33,8 +33,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wire::{
     AgentSpec, ClaudeAsk, ClaudeItem, ClaudePermissionAsk, ClaudeSnapshot, ClaudeToolCall,
-    Envelope, Input, NativeStart, Refusal, Snapshot, Step, ToolState, TurnItem, TurnOutcome,
-    claude_item, claude_sdk_input,
+    Envelope, Input, NativeStart, Refusal, Snapshot, Step, ToolState, TurnOutcome, claude_item,
+    claude_sdk_input,
 };
 
 use crate::{
@@ -332,22 +332,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 } else {
                     TurnOutcome::Completed
                 };
-                if let Some(turn) = shared.turn_ended(emit, outcome, None) {
-                    shared.item(
-                        emit,
-                        ItemDraft {
-                            key: format!("turn:{}", turn.id),
-                            body: body(claude_item::Kind::Turn(TurnItem {
-                                turn_id: turn.id,
-                                outcome: turn.outcome,
-                                started_at_ms: turn.started_at_ms,
-                            })),
-                            complete: true,
-                            turn: Some(turn.id),
-                            ..Default::default()
-                        },
-                    );
-                }
+                shared.turn_ended(emit, outcome, None);
             }
             "sub_start" => {
                 // A nested subagent's call is in the chat of the subagent
@@ -725,11 +710,6 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
                     tool.name,
                     ToolState::try_from(tool.state).map_or("?", |state| state.as_str_name())
                 ),
-            ),
-            Some(claude_item::Kind::Turn(turn)) => (
-                "turn",
-                true,
-                format!("#{} started={}", turn.turn_id, turn.started_at_ms),
             ),
             Some(claude_item::Kind::AgentMessage(_)) => ("agent_message", true, String::new()),
             other => ("other", true, format!("{other:?}")),

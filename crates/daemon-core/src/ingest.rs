@@ -196,7 +196,7 @@ impl Daemon {
             report.turn_ends = batch
                 .frames
                 .iter()
-                .filter(|(_, step)| step.turn_end.is_some())
+                .filter(|(_, step)| step.report.is_some())
                 .count() as u32;
             report.picked = batch
                 .frames
@@ -730,7 +730,7 @@ mod tests {
     fn a_turn_end_runs_a_drain_pass_once_the_sweep_is_done() {
         let mut rig = rig();
         let mut ended = item(0);
-        ended.turn_end = Some(wire::TurnEnd::default());
+        ended.report = Some(wire::TurnReport::default());
         rig.journal
             .append(&ended)
             .expect("the journal takes a step");
@@ -751,7 +751,7 @@ mod tests {
         assert_eq!(drained(&step(&mut rig.daemon, Input::Swept)), vec![1]);
 
         let mut again = item(1);
-        again.turn_end = Some(wire::TurnEnd::default());
+        again.report = Some(wire::TurnReport::default());
         rig.journal
             .append(&again)
             .expect("the journal takes a step");

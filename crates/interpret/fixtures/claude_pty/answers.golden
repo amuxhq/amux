@@ -96,7 +96,6 @@ item t5 ask final at=1800000000050 text="" question×2 ASK_OUTCOME_ANSWERED answ
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[] running=t3 ExitPlanMode since=1800000000000 running=t4 ExitPlanMode since=1800000000000
 ## 34 fact {"channel":"transcript","json":{"message":{"content":[{"content":"User has answered your questions: \"Pick a color\"=\"Blue\", \"Pick tools\"=\"Red, Drill\". You can now continue with the user's answers in mind.","is_error":false,"tool_use_id":"t5","type":"tool_result"}],"role":"user"},"sessionId":"s1","timestamp":"2027-01-15T08:00:00.055Z","toolUseResult":{"answers":{"Pick a color":"Green","Pick tools":"Hammer, Drill"},"questions":[{"header":"Color","multiSelect":false,"options":[{"description":"warm","label":"Red"},{"description":"cool","label":"Blue","preview":"#00f"}],"question":"Pick a color"},{"header":"Tools","multiSelect":true,"options":[{"description":"","label":"Hammer"},{"description":"","label":"Saw"},{"description":"","label":"Drill"}],"question":"Pick tools"}]},"type":"user","uuid":"r5"}}
 ## 35 fact {"channel":"transcript","json":{"durationMs":50,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.060Z","type":"system","uuid":"d1"}}
-item turn:1 turn final at=1800000000060 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000010 turn=1
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[u1] steers=[] answer=[]
-turn_end 1 last=-
+report 1

@@ -181,9 +181,6 @@ fn describe_row(row: &ui_view::Row) -> String {
     if row.attention {
         line.push_str(" attention");
     }
-    if let Some(parent) = &row.parent {
-        let _ = write!(line, " parent={parent}");
-    }
     clip(line)
 }
 

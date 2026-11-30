@@ -32,11 +32,9 @@
      7 toolu_017KfEhkKGzHaSCkS3xfPKN7 Command { command: "python3 -c 'import time; time.sleep(5)'; echo S2", description: "Sleep 5 seconds then echo S2", state: Succeeded, exit_code: None, output_head: ["S2"], more_lines: 0, output_trimmed: false, output_tail: ["S2"], output_lines: 1, duration_ms: Some(5056) } run[toolu_017KfEhkKGzHaSCkS3xfPKN7..toolu_017KfEhkKGzHaSCkS3xfPKN7 x1 recent=0 RunCounts {…
      8 67ff0335-90fb-44b9-81bc-8913171abfb8 Hidden collapsed
      9 msg_011CgZmSbZQzKGtxpvz1PPnB:0 Prose { text: [Text("DONE BANANA")], streaming: false, working_note: false }
-    10 turn:1 TurnEnd { duration_ms: Some(23356), failed: false }
-    11 307e9a0e-17d0-46e8-a689-ed22e4efb9fa Prompt { text: [Text("Then reply with exactly LATER.")], steered: false }
-    12 1afb8cca-892a-46c0-83bb-0ac79f35931a Hidden collapsed
-    13 msg_011CgZmSfP6uwinEfc7dXBfD:0 Prose { text: [Text("LATER")], streaming: false, working_note: false }
-    14 turn:2 TurnEnd { duration_ms: Some(1055), failed: false }
+    10 307e9a0e-17d0-46e8-a689-ed22e4efb9fa Prompt { text: [Text("Then reply with exactly LATER.")], steered: false }
+    11 1afb8cca-892a-46c0-83bb-0ac79f35931a Hidden collapsed
+    12 msg_011CgZmSfP6uwinEfc7dXBfD:0 Prose { text: [Text("LATER")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20855, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

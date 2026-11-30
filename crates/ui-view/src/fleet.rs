@@ -244,13 +244,12 @@ pub(crate) fn activity(state: &SessionState, now_ms: i64) -> Option<Activity> {
                 ItemClass::Prompt
                     | ItemClass::Steer
                     | ItemClass::AgentMessage
-                    | ItemClass::Turn
                     | ItemClass::Boundary
             )
         })
         .find(|held| {
             matches!(&held.class, ItemClass::Tool(tool)
-                if tool.in_flight && !tool.subagent && !tool.child && !tool.hidden)
+                if tool.in_flight && !tool.subagent && !tool.hidden)
         });
     Some(match running {
         Some(held) => Activity {

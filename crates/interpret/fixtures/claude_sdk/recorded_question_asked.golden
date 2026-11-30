@@ -52,8 +52,7 @@ append msg_011CgZjnMFX3M14PTTTX454j:0 "Blue**."
 ## 68 recorded 67: fact Stream type=assistant uuid=00a6d703-b40d-4bda-8291-47178bb291ea
 item msg_011CgZjnMFX3M14PTTTX454j:0 message final at=1793423394517 text="You answered: **Blue**." turn=1
 ## 74 recorded 73: fact Stream type=result subtype=success uuid=36788761-fed3-4e44-81ba-8184dbb2ceee
-item turn:1 turn final at=1793423394575 text="" #1 TURN_OUTCOME_COMPLETED started=1793423391823 turn=1
 snapshot said "You answered: Blue."
 snapshot IDLE queue=[] working_on=- at=1793423394575 conversation=1415b6fb-0762-40ad-9ac9-e21a35db7f06 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20601/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793423394575 started=1793423391812 opened_by=[4aae419d-05ce-4de4-8a57-aa7bbc2c5e64] steers=[] answer=[msg_011CgZjnMFX3M14PTTTX454j:0]
-turn_end 1 last=msg_011CgZjnMFX3M14PTTTX454j:0
+report 1

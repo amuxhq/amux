@@ -186,12 +186,9 @@ fn between(transcript: &Transcript, lo: u64, hi: u64) -> impl DoubleEndedIterato
         .flatten()
 }
 
-/// A prompt, a steer or a turn's end: what says where a turn ends.
+/// A prompt or a steer: what says where a turn ends.
 pub(crate) fn bounds_turn(class: &ItemClass) -> bool {
-    matches!(
-        class,
-        ItemClass::Prompt | ItemClass::Steer | ItemClass::Turn
-    )
+    matches!(class, ItemClass::Prompt | ItemClass::Steer)
 }
 
 fn opens_turn(class: &ItemClass) -> bool {
@@ -240,7 +237,6 @@ fn turn_of(
         }
     };
     match next_bound(start) {
-        Some(end) if end.class == ItemClass::Turn => Ok(start..=end.item.order),
         // A steer or a prompt cut it short, or it is still under way.
         Some(cut) => Err(start..=cut.item.order.saturating_sub(1).max(order)),
         None => Err(start..=head),
@@ -264,7 +260,7 @@ fn reading(held: &Held) -> Reading {
             _ => Reading::Text,
         },
         ItemClass::Silent => Reading::Nothing,
-        ItemClass::Tool(tool) if tool.hidden || tool.child => Reading::Nothing,
+        ItemClass::Tool(tool) if tool.hidden => Reading::Nothing,
         _ => Reading::Other,
     }
 }
@@ -383,15 +379,8 @@ pub fn turn_rows_moved(state: &SessionState, changed: &[Key]) -> Vec<Key> {
     };
     let bound_after =
         |order: u64| between(transcript, order + 1, head).find(|held| bounds_turn(&held.class));
-    // A cut at the low edge unfolds the finished turn it took the prompt
-    // of: the rows up to the window's first bound, when that bound is a
-    // turn's end. Rows before a prompt or a steer were in no folded turn,
-    // and with no bound held no turn's end is held either. A page needs no
-    // such rule: a prompt it brings in is a bound, placed below.
-    let mut cut = false;
     for key in changed {
         let Some(held) = transcript.get(key) else {
-            cut = true;
             continue;
         };
         let order = held.item.order;
@@ -400,19 +389,7 @@ pub fn turn_rows_moved(state: &SessionState, changed: &[Key]) -> Vec<Key> {
             if let Some(after) = bound_after(order) {
                 add(order..=after.item.order);
             }
-        } else if let Some(after) = bound_after(order)
-            && after.class == ItemClass::Turn
-        {
-            add(after.item.order..=after.item.order);
         }
-    }
-    if cut
-        && let Some(first) = transcript
-            .range(oldest..=head)
-            .find(|held| bounds_turn(&held.class))
-        && first.class == ItemClass::Turn
-    {
-        add(oldest..=first.item.order);
     }
     let changed: HashSet<&Key> = changed.iter().collect();
     let mut seen: HashSet<&Key> = HashSet::new();

@@ -53,11 +53,10 @@ append msg_011Ch6cUEbDutTEniiFWm2ZD:0 "STARTED"
 ## 68 recorded 67: fact Stream type=assistant uuid=1b868315-faef-40ac-9822-027c59723447
 item msg_011Ch6cUEbDutTEniiFWm2ZD:0 message final at=1794832345934 text="STARTED" turn=1
 ## 76 recorded 75: fact Stream type=result subtype=success uuid=981f63a9-41c5-46b3-a8d4-75686a30a957
-item turn:1 turn final at=1794832345949 text="" #1 TURN_OUTCOME_COMPLETED started=1794832341598 turn=1
 snapshot said "STARTED"
 snapshot IDLE queue=[] working_on=- at=1794832345949 conversation=0dd2c472-dd57-411e-94f3-fcb6a410741c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21227/1000000 tasks=? active=[] usage=ok 7d:27%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1794832345949 started=1794832341589 opened_by=[47b2cdc4-eb9b-46f8-81f6-20d4f1cfe956] steers=[] answer=[msg_011Ch6cUEbDutTEniiFWm2ZD:0]
-turn_end 1 last=msg_011Ch6cUEbDutTEniiFWm2ZD:0
+report 1
 ## 80 recorded 79: fact Stream type=assistant uuid=b4ebdd84-1b86-4657-9959-2b375996e2ec
 agent sub-b7ece70b item msg_011Ch6cUETJ45jDiP28Xhw1f:0 thinking final at=1794832346333 text="" turn=1
 agent sub-b7ece70b snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
@@ -75,10 +74,9 @@ agent sub-b7ece70b end STOPPED
 ## 86 recorded 85: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-2\",\"type\":\"control_request\"}"
 ## 89 recorded 88: fact Stream type=result subtype=success uuid=60741c29-7b6d-49e2-841f-71fcdc2b0df5
-item turn:2 turn final at=1794832346641 text="" #2 TURN_OUTCOME_COMPLETED started=1794832346590 turn=2
 snapshot IDLE queue=[] working_on=- at=1794832346641 conversation=0dd2c472-dd57-411e-94f3-fcb6a410741c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21227/1000000 tasks=? active=[] usage=ok 7d:27%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 ended completed at=1794832346641 started=1794832346641 opened_by=[notification:eb9bea59-6b52-4ac3-86c3-be615b61814c] steers=[] answer=[]
-turn_end 2 last=-
+report 2
 ## 90 recorded 89: input 0x3187c8aa6de6411581db066a6195f393
 effect reply 0x3187c8aa6de6411581db066a6195f393 accepted
 effect user 3187c8aa-6de6-4115-81db-066a6195f393 "Is the subagent you started still running? Answer from what you know. Then use the SendMessage tool to send it, by its agent id, this message: reply with the single word BACK. When it has answered, or if it cannot be reached, reply with the single word DONE."
@@ -204,10 +202,9 @@ append msg_011Ch6cV27v9yApcQiLGZ57y:1 "ONE"
 ## 200 recorded 199: fact Stream type=assistant uuid=07fa770a-0437-4f15-855f-c3c3b8a308ae
 item msg_011Ch6cV27v9yApcQiLGZ57y:1 message final at=1794832349057 text="The agent was stopped before it finished, so it wasn't running when I checked. The BACK message reached it and resumed it, but its reply hasn't arrived yet.\n\nDONE" turn=3
 ## 206 recorded 205: fact Stream type=result subtype=success uuid=0362fcde-1bf7-4b1d-a20d-75eaf1417c80
-item turn:3 turn final at=1794832349339 text="" #3 TURN_OUTCOME_COMPLETED started=1794832341864 turn=3
 snapshot said "The agent was stopped before it finished, so it wasn't running when I checked. The BACK message reached it and resumed it, but its reply hasn't arrived yet."
 snapshot IDLE queue=[] working_on=- at=1794832349339 conversation=0dd2c472-dd57-411e-94f3-fcb6a410741c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24340/1000000 tasks=? active=[] usage=ok 7d:27%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 3 ended completed at=1794832349339 started=1794832346641 opened_by=[3187c8aa-6de6-4115-81db-066a6195f393] steers=[] answer=[msg_011Ch6cV27v9yApcQiLGZ57y:1]
-turn_end 3 last=msg_011Ch6cV27v9yApcQiLGZ57y:1
+report 3
 ## 210 recorded 209: fact Stream type=assistant uuid=44bea2f5-96d4-476d-a080-9ab0be489c07
 agent sub-b7ece70b item toolu_01B4wqKYvqGELbkPhw7TkYTi tool final at=1794832349408 text="" Bash TOOL_STATE_RUNNING input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE" turn=2

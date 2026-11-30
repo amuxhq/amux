@@ -60,8 +60,7 @@ item msg_0f72b9eae6f5ee1f016ae5d72d318081919ecef650e02eeb48 message final at=179
 ## 60 recorded 59: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447725287 conversation=01a191d0-7400-7571-8d0c-1c922a49f1f2 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15437/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 64 recorded 63: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447725293 text="" #1 TURN_OUTCOME_COMPLETED started=1793447720052 turn=1
 snapshot said "refused"
 snapshot IDLE queue=[] working_on=- at=1793447725293 conversation=01a191d0-7400-7571-8d0c-1c922a49f1f2 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15437/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793447725293 started=1793447720044 opened_by=[prompt:26cb2c4131094ef9a76a189eeaa12a30] steers=[] answer=[msg_0f72b9eae6f5ee1f016ae5d72d318081919ecef650e02eeb48]
-turn_end 1 last=msg_0f72b9eae6f5ee1f016ae5d72d318081919ecef650e02eeb48
+report 1

@@ -35,7 +35,6 @@
      8 ask:d9bc81a6-e4b4-40e0-adaa-19048a9e143f Ask(Form { server: "external", message: "Confirm the word ALBATROSS.", fields: [], resolution: Cancelled })
      9 207c0309-f8e6-4f0b-9253-c0cae631b6de Hidden collapsed
     10 msg_011CgZkRCgMWJfD129z5SB63:0 Prose { text: [Text("elicitation cancel")], streaming: false, working_note: false }
-    11 turn:1 TurnEnd { duration_ms: Some(3335), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20811, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

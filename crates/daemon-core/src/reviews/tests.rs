@@ -167,7 +167,7 @@ impl Rig {
                 .expect("the journal opens");
         journal
             .append(&Step {
-                turn_end: Some(wire::TurnEnd::default()),
+                report: Some(wire::TurnReport::default()),
                 ..Step::default()
             })
             .expect("the journal takes a step");

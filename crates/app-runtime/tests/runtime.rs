@@ -209,6 +209,12 @@ async fn until(host: &mut Host, chat: &Chat, what: &str, check: impl Fn(&Chat) -
     }
 }
 
+/// The chat is caught up and its agent idle: a turn it started has ended.
+fn ended(chat: &Chat) -> bool {
+    let frame = chat.frame();
+    frame.caught_up && matches!(frame.phase, PhaseView::Idle)
+}
+
 fn says(chat: &Chat, wanted: &str) -> bool {
     let keys = chat.keys();
     chat.rows_for(&keys)
@@ -236,10 +242,7 @@ async fn changes_wait_for_the_hosts_turn_and_rows_are_read_by_key() {
     // sent before the turn ends queues behind it instead of being sent.
     until(&mut host, &chat, "the first turn to end", |chat| {
         let frame = chat.frame();
-        frame.caught_up
-            && matches!(frame.phase, PhaseView::Idle)
-            && says(chat, "turn one")
-            && says(chat, "TurnEnd")
+        frame.caught_up && matches!(frame.phase, PhaseView::Idle) && says(chat, "turn one")
     })
     .await;
     // What the turn left is handed over before the next one starts.
@@ -378,7 +381,7 @@ async fn older_rows_arrive_below_the_oldest_the_host_holds() {
     // The whole first turn, its end included: a row landing after the list
     // is taken would be paged in below but missing from it.
     until(&mut host, &chat, "the first turn to end", |chat| {
-        chat.frame().caught_up && says(chat, "turn one") && says(chat, "TurnEnd")
+        ended(chat) && says(chat, "turn one")
     })
     .await;
     let everything = chat.keys();
@@ -488,7 +491,7 @@ async fn a_reopened_chat_of_an_exited_agent_holds_its_rows_at_once() {
     let (runtime, mut host) = open(&net).await;
     let chat = opened(&runtime, &worker(&net), 200).await;
     until(&mut host, &chat, "the turn to end", |chat| {
-        chat.frame().caught_up && says(chat, "row 59") && says(chat, "TurnEnd")
+        ended(chat) && says(chat, "row 59")
     })
     .await;
     drop(chat);
@@ -1283,7 +1286,7 @@ async fn a_review_page_on_a_host_without_reviews_says_so_and_sends_nothing() {
     let (runtime, mut host) = open(&net).await;
     let chat = opened(&runtime, &worker(&net), 50).await;
     until(&mut host, &chat, "the first turn to end", |chat| {
-        chat.frame().caught_up && says(chat, "TurnEnd")
+        ended(chat)
     })
     .await;
     host.settle(&chat);

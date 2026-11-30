@@ -156,7 +156,7 @@ impl Install {
         let kind = self.kind;
         self.drive(agent, follow, what, answer, |log| settled(kind, log))
             .await?;
-        for outcome in follow.snapshot().turns(kind) {
+        for outcome in follow.snapshot().turns() {
             expect_outcome(outcome, wire::TurnOutcome::Completed)?;
         }
         Ok(())

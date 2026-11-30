@@ -43,11 +43,10 @@ item message:1 message open at=3184 text="one" turn=1
 snapshot WORKING queue=[] working_on=- at=3197 conversation=203ea196-941d-4d3f-a401-252ea4a1b47e model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8942/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 28 recorded 27: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=3184 text="one" turn=1
-item turn:1 turn final at=3199 text="" #1 TURN_OUTCOME_COMPLETED started=1065 turn=1
 snapshot said "one"
 snapshot IDLE queue=[] working_on=- at=3199 conversation=203ea196-941d-4d3f-a401-252ea4a1b47e model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8942/1048576 plan=? usage=in:8941/out:1/thought:0/total:8942 cost=?
 turn 1 ended completed at=3199 started=1065 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
-turn_end 1 last=message:1
+report 1
 ## 29 recorded 28: input p1-4
 effect reply p1-4 accepted
 effect write "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: two\",\"type\":\"text\"}],\"sessionId\":\"203ea196-941d-4d3f-a401-252ea4a1b47e\"}}"
@@ -60,11 +59,10 @@ item message:2 message open at=5889 text="two" turn=2
 snapshot WORKING queue=[] working_on=- at=5901 conversation=203ea196-941d-4d3f-a401-252ea4a1b47e model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9016/1048576 plan=? usage=in:8941/out:1/thought:0/total:8942 cost=?
 ## 35 recorded 34: fact Rpc "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:2 message final at=5889 text="two" turn=2
-item turn:2 turn final at=5903 text="" #2 TURN_OUTCOME_COMPLETED started=3199 turn=2
 snapshot said "two"
 snapshot IDLE queue=[] working_on=- at=5903 conversation=203ea196-941d-4d3f-a401-252ea4a1b47e model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9016/1048576 plan=? usage=in:2117/out:1/thought:0/total:9016 cost=?
 turn 2 ended completed at=5903 started=3199 opened_by=[prompt:70312d34] steers=[] answer=[message:2]
-turn_end 2 last=message:2
+report 2
 ## 38 recorded 37: provider_exit Some(0)
 item boundary:2 boundary final at=7906 text="" BOUNDARY_KIND_EXITED cause=QUIT
 snapshot IDLE queue=[] working_on=- at=7906 conversation=203ea196-941d-4d3f-a401-252ea4a1b47e model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=[] asks=[] context=9016/1048576 plan=? usage=in:2117/out:1/thought:0/total:9016 cost=?

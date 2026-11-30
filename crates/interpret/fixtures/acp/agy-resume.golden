@@ -43,11 +43,10 @@ item message:1 message open at=2853 text="ok" turn=1
 snapshot WORKING queue=[] working_on=- at=2854 conversation=52ffe6ea-fda9-45c7-bc93-19b99bc3a25c model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8935/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 29 recorded 28: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=2853 text="ok" turn=1
-item turn:1 turn final at=2856 text="" #1 TURN_OUTCOME_COMPLETED started=1066 turn=1
 snapshot said "ok"
 snapshot IDLE queue=[] working_on=- at=2856 conversation=52ffe6ea-fda9-45c7-bc93-19b99bc3a25c model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8935/1048576 plan=? usage=in:8934/out:1/thought:0/total:8935 cost=?
 turn 1 ended completed at=2856 started=1066 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
-turn_end 1 last=message:1
+report 1
 ## 30 recorded 29: provider_exit Some(0)
 item boundary:2 boundary final at=2856 text="" BOUNDARY_KIND_EXITED cause=QUIT
 snapshot IDLE queue=[] working_on=- at=2856 conversation=52ffe6ea-fda9-45c7-bc93-19b99bc3a25c model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=[] asks=[] context=8935/1048576 plan=? usage=in:8934/out:1/thought:0/total:8935 cost=?
@@ -82,11 +81,10 @@ item message:2 message open at=4827 text="kiwi" turn=2
 snapshot WORKING queue=[] working_on=- at=4840 conversation=52ffe6ea-fda9-45c7-bc93-19b99bc3a25c model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=[] asks=[] context=9152/1048576 plan=? usage=in:8934/out:1/thought:0/total:8935 cost=?
 ## 55 recorded 23: fact Rpc "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:2 message final at=4827 text="kiwi" turn=2
-item turn:2 turn final at=4842 text="" #2 TURN_OUTCOME_COMPLETED started=3050 turn=2
 snapshot said "kiwi"
 snapshot IDLE queue=[] working_on=- at=4842 conversation=52ffe6ea-fda9-45c7-bc93-19b99bc3a25c model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=[] asks=[] context=9152/1048576 plan=? usage=in:2257/out:2/thought:0/total:9152 cost=?
 turn 2 ended completed at=4842 started=3050 opened_by=[prompt:70322d31] steers=[] answer=[message:2]
-turn_end 2 last=message:2
+report 2
 ## 58 recorded 26: provider_exit Some(0)
 item boundary:4 boundary final at=6844 text="" BOUNDARY_KIND_EXITED cause=QUIT
 incarnation_end QUIT

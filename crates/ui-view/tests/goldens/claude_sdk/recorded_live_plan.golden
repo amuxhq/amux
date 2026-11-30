@@ -74,7 +74,6 @@
     19 toolu_01FhHxcpPHL99r1yVYpSYeij Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_01JKDeTGxD754hVJtAJZqJeK..toolu_01FhHxcpPHL99r1yVYpSYeij x2 recent=0 RunCounts { commands: 0, edits: 1, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
     20 3de691e8-a0da-4432-8d0d-23b77047687c Hidden collapsed
     21 msg_011CgZmmUXmqqmx2HT3mqX8H:0 Prose { text: [Text("`README.md` now contains `UPDATED` instead of `CURRENT`. I read the file back and it shows `UPDATED` on line 1, with the trailing newline unchanged.\n\nThe plan you approved is saved at `<MACHINE_PATH>")], streaming: false, working_note: false }
-    22 turn:1 TurnEnd { duration_ms: Some(11789), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 27440, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

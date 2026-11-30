@@ -18,7 +18,7 @@ use net_harness::observe::{self, Mark, marks};
 use net_harness::{AgentDecl, JournalCut, Net, NetOptions, PATIENCE, Topology, until};
 use node::Launch;
 use prost::Message as _;
-use provider_fakes::script::{Ask, Question, Step};
+use provider_fakes::script::{Ask, Question, Step, Tool, ToolClass};
 use store::{Marker, PageEnd};
 use wire::{Item, ListItemsRequest, SessionEvent, session_event};
 
@@ -35,6 +35,26 @@ fn turns(turns: usize, per_turn: usize) -> Vec<Step> {
         for n in 0..per_turn {
             steps.push(text(&format!("t{turn}-{n}")));
         }
+        steps.push(Step::TurnEnd);
+    }
+    steps
+}
+
+/// `turns` turns that each do some work before they answer: a message, a
+/// call, then the answer "t<turn>-answer". A turn's outline is its prompt
+/// and answer, so it holds less than the whole turn.
+fn worked_turns(turns: usize) -> Vec<Step> {
+    let mut steps = Vec::new();
+    for turn in 0..turns {
+        steps.push(text(&format!("t{turn}-looking")));
+        steps.push(Step::Tool(Tool {
+            name: None,
+            class: ToolClass::Exploration,
+            input: None,
+            outcome: Default::default(),
+            wait_for: None,
+        }));
+        steps.push(text(&format!("t{turn}-answer")));
         steps.push(Step::TurnEnd);
     }
     steps
@@ -876,7 +896,7 @@ async fn a_copy_that_follows_by_entries_holds_the_outline_and_opens_turns_from_t
     // hear it live. A copy that starts following after a turn ended holds it
     // as its outline, as it should; started with the agent, a short turn can
     // end before the laptop's inventory names the agent.
-    let topology = desk_and_laptop().agent(AgentDecl::new("worker", "desk").steps(turns(3, 3)));
+    let topology = desk_and_laptop().agent(AgentDecl::new("worker", "desk").steps(worked_turns(3)));
     // The laptop's replica budget, read each time its daemon starts.
     let budget = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
     let laptop_budget = budget.clone();

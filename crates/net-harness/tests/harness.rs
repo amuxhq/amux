@@ -14,24 +14,21 @@ use net_harness::{
     AgentDecl, FakeKind, Faults, HostDecl, JournalCut, Net, NetError, PATIENCE, Stuck, Topology,
     TopologyError, UdpGate, holds_for, until, until_within,
 };
-use prost::Message as _;
 use provider_fakes::script::Step;
 use serde_json::Value;
 use store::{Absorb, AgentRow};
-use wire::{ClaudeItem, SessionEvent, claude_item, session_event};
+use wire::{SessionEvent, session_event};
 
 use crate::support::{gate, says, text};
 
-/// Whether a claude_sdk agent's turn-end row has been seen: the last row
-/// its turn writes, so its journal is settled once this shows.
+/// Whether a turn's end record has been seen: the last thing its turn
+/// writes, so the agent's journal is settled once this shows.
 fn turn_ended(events: &[SessionEvent]) -> bool {
     events.iter().any(|event| match &event.of {
-        Some(session_event::Of::Item(item)) if item.kind == wire::Kind::ClaudeSdk as i32 => {
-            matches!(
-                ClaudeItem::decode(item.body.as_slice()).map(|item| item.kind),
-                Ok(Some(claude_item::Kind::Turn(_)))
-            )
-        }
+        Some(session_event::Of::Turn(entry)) => entry
+            .turn
+            .as_ref()
+            .is_some_and(|turn| turn.ended_at_ms.is_some()),
         _ => false,
     })
 }

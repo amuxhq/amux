@@ -245,7 +245,7 @@ pub fn turns_journaled(dir: &Path) -> usize {
             batch
                 .frames
                 .iter()
-                .filter(|(_, step)| step.turn_end.is_some())
+                .filter(|(_, step)| step.report.is_some())
                 .count()
         })
         .unwrap_or(0)

@@ -38,11 +38,10 @@ item t2 tool final at=600000 text="" Write TOOL_STATE_SUCCEEDED turn=1
 snapshot WORKING queue=[p2] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 14 fact {"channel":"stream","json":{"type":"turn_end"}}
 effect write "{\"text\":\"while asked\",\"type\":\"user\"}"
-item turn:1 turn final at=600000 text="" #1 started=1000 turn=1
 snapshot WORKING queue=[] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[]
 turn 1 ended completed at=600000 started=1000 opened_by=[u1] steers=[] answer=[]
 turn 2 open at=600000
-turn_end 1 last=-
+report 1
 ## 15 fact {"channel":"stream","json":{"id":"u2","text":"while asked","type":"user"}}
 item u2 prompt final input=p2 at=600000 text="while asked" turn=2
 turn 2 open at=600000 opened_by=[u2]

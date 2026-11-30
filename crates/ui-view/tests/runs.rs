@@ -26,6 +26,8 @@ pub(crate) enum It {
     Running(&'static str),
     Edit(&'static str),
     Subagent(&'static str),
+    /// Not an item: the turn the items before it make ends here, as its
+    /// record says.
     Turn,
 }
 
@@ -114,7 +116,7 @@ pub(crate) fn item(order: u64, it: &It) -> Item {
             ),
             "",
         ),
-        It::Turn => (K::Turn(wire::TurnItem::default()), ""),
+        It::Turn => panic!("a turn's end is its record, not an item"),
     };
     Item {
         key: format!("k{order}"),
@@ -149,8 +151,28 @@ pub(crate) fn session_from(first: u64, cap: usize, items: &[It]) -> SessionState
     state.update(event(
         session_event::Of::Snapshot(wire::Snapshot::default()),
     ));
-    for (i, it) in items.iter().enumerate() {
-        state.update(event(session_event::Of::Item(item(first + i as u64, it))));
+    // Every item is the one turn's; It::Turn ends it.
+    let mut order = first;
+    for it in items {
+        if matches!(it, It::Turn) {
+            state.update(event(session_event::Of::Turn(wire::TurnEntry {
+                turn: Some(wire::Turn {
+                    id: 1,
+                    first_order: first,
+                    last_order: order - 1,
+                    started_at_ms: first as i64 * 1_000,
+                    ended_at_ms: Some(order as i64 * 1_000),
+                    outcome: wire::TurnOutcome::Completed as i32,
+                    ..wire::Turn::default()
+                }),
+                shown: Vec::new(),
+            })));
+            continue;
+        }
+        let mut item = item(order, it);
+        item.turn = 1;
+        state.update(event(session_event::Of::Item(item)));
+        order += 1;
     }
     state.update(event(session_event::Of::CaughtUp(wire::CaughtUp {
         revision: 0,
@@ -220,8 +242,8 @@ fn text_splits_a_turn_into_runs_stated_on_every_row() {
     let counts = second.counts.unwrap();
     assert_eq!((counts.edits, counts.commands), (1, 1));
 
-    // Text, prompts and turn ends are in no run.
-    for order in [1, 5, 8, 9] {
+    // Text and prompts are in no run.
+    for order in [1, 5, 8] {
         assert_eq!(run_at(&state, order), None, "order {order}");
     }
 }
@@ -347,17 +369,17 @@ fn a_folded_run_keeps_its_newest_step_and_a_failure_left_unresolved() {
     let none = HashSet::new();
     assert_eq!(
         shown(&state, ToolRows::Collapse { open: &none }),
-        vec![1, 3, 4, 5, 6]
+        vec![1, 3, 4, 5]
     );
     // Opened by any step of it, every step shows.
     let open: HashSet<Key> = ["k3".to_owned()].into();
     assert_eq!(
         shown(&state, ToolRows::Collapse { open: &open }),
-        vec![1, 2, 3, 4, 5, 6]
+        vec![1, 2, 3, 4, 5]
     );
     // Hidden, only the failure stays.
-    assert_eq!(shown(&state, ToolRows::Hide), vec![1, 3, 5, 6]);
-    assert_eq!(shown(&state, ToolRows::ShowAll), vec![1, 2, 3, 4, 5, 6]);
+    assert_eq!(shown(&state, ToolRows::Hide), vec![1, 3, 5]);
+    assert_eq!(shown(&state, ToolRows::ShowAll), vec![1, 2, 3, 4, 5]);
 }
 
 #[test]
@@ -369,7 +391,7 @@ fn hidden_steps_include_a_subagent_call() {
         It::Say("done"),
         It::Turn,
     ]);
-    assert_eq!(shown(&state, ToolRows::Hide), vec![1, 4, 5]);
+    assert_eq!(shown(&state, ToolRows::Hide), vec![1, 4]);
 }
 
 #[test]
@@ -427,7 +449,7 @@ fn an_opened_run_stays_open_as_older_steps_page_in_below_it() {
         ["k59".to_owned()].into(),
         "opening holds the newest step"
     );
-    assert_eq!(shown_open(&state, &open), (50..=61).collect::<Vec<_>>());
+    assert_eq!(shown_open(&state, &open), (50..=60).collect::<Vec<_>>());
 
     // Older steps of the same run page in below: its oldest step moves,
     // and the run stays open with every step drawn.
@@ -443,12 +465,12 @@ fn an_opened_run_stays_open_as_older_steps_page_in_below_it() {
     let run = at(&state, 59);
     assert_eq!((run.first.as_str(), run.steps), ("k40", 20));
     assert!(run_is_open(&state, 45, &open));
-    assert_eq!(shown_open(&state, &open), (40..=61).collect::<Vec<_>>());
+    assert_eq!(shown_open(&state, &open), (40..=60).collect::<Vec<_>>());
 
     // Closing forgets the hold, whichever step it is closed from.
     toggle_run(&state, &"k40".to_owned(), &mut open);
     assert!(open.is_empty());
-    assert_eq!(shown_open(&state, &open), vec![59, 60, 61]);
+    assert_eq!(shown_open(&state, &open), vec![59, 60]);
 }
 
 /// Every row of a run says whether the reader opened it, so a client

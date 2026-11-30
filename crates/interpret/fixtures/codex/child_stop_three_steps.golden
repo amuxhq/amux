@@ -61,8 +61,7 @@ item call-wait work final at=1800000000000 text="" collab wait threads=[] prompt
 ## 22 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"id":"msg-1","phase":"final_answer","text":"Stopped waiting.","type":"agentMessage"},"threadId":"t1","turnId":"turn-1"}}}
 item msg-1 message final at=1800000000000 text="Stopped waiting." turn=1
 ## 23 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-1","items":[],"status":"completed"}}}}
-item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000 turn=1
 snapshot said "Stopped waiting."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-6.1 Sol" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[um-1] answer=[msg-1]
-turn_end 1 last=msg-1
+report 1

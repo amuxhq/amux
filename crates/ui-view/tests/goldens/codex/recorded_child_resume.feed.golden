@@ -2,18 +2,18 @@
      2 prompt:5e05f9ac3bd24742ad32446cd41db0b2 Prompt { text: [Text("Call your spawn_agent tool directly, without reading any file or using any skill, to start exactly one agent whose task is: reply with exactly FIRST_ANSWER. Then wait for it to finish and reply with what it answered.")], steered: false }
      2 turn-line:1 ── Worked for 9s ›
      5 msg_06428af10602cf91016afa4b11f10487d280b71166e0eb8034 Prose { text: [Text("FIRST_ANSWER")], streaming: false, working_note: false }
-     8 prompt:a529eb95731b43c8b32de58185898415 Prompt { text: [Text("Send the agent you started a follow-up: ask it to reply with exactly SECOND_ANSWER. Wait for it to finish and reply with what it answered.")], steered: false }
-     8 turn-line:2 ── Worked for 0ms ›
-    11 msg_0153d73b4ee272bc016afa4b1abc3087d2b44221f7d6894266 Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }
+     7 prompt:a529eb95731b43c8b32de58185898415 Prompt { text: [Text("Send the agent you started a follow-up: ask it to reply with exactly SECOND_ANSWER. Wait for it to finish and reply with what it answered.")], steered: false }
+     7 turn-line:2 ── Worked for 0ms ›
+    10 msg_0153d73b4ee272bc016afa4b1abc3087d2b44221f7d6894266 Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }
 == feed, every turn open
      2 prompt:5e05f9ac3bd24742ad32446cd41db0b2 Prompt { text: [Text("Call your spawn_agent tool directly, without reading any file or using any skill, to start exactly one agent whose task is: reply with exactly FIRST_ANSWER. Then wait for it to finish and reply with what it answered.")], steered: false }
      2 turn-line:1 ── Worked for 9s ⌄
      3 call_d0fc3feebb44412a99b44b3458f10d01 [opens=sub-8bbf8e46] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      5 msg_06428af10602cf91016afa4b11f10487d280b71166e0eb8034 Prose { text: [Text("FIRST_ANSWER")], streaming: false, working_note: false }
-     8 prompt:a529eb95731b43c8b32de58185898415 Prompt { text: [Text("Send the agent you started a follow-up: ask it to reply with exactly SECOND_ANSWER. Wait for it to finish and reply with what it answered.")], steered: false }
-     8 turn-line:2 ── Worked for 0ms ⌄
-     9 call_143c126db12847ee8bce95540e5efcb9 [opens=sub-8bbf8e46] Subagent { description: "", continued: true, background: false, state: Succeeded, answer: "", duration_ms: None }
-    11 msg_0153d73b4ee272bc016afa4b1abc3087d2b44221f7d6894266 Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }
+     7 prompt:a529eb95731b43c8b32de58185898415 Prompt { text: [Text("Send the agent you started a follow-up: ask it to reply with exactly SECOND_ANSWER. Wait for it to finish and reply with what it answered.")], steered: false }
+     7 turn-line:2 ── Worked for 0ms ⌄
+     8 call_143c126db12847ee8bce95540e5efcb9 [opens=sub-8bbf8e46] Subagent { description: "", continued: true, background: false, state: Succeeded, answer: "", duration_ms: None }
+    10 msg_0153d73b4ee272bc016afa4b1abc3087d2b44221f7d6894266 Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }
 == feed of sub-8bbf8e46, folded
      1 turn-line:1 ── Worked for 90ms ›
      1 msg_09d20231b504d44b016afa4b0f7d1487d2a4f8463ed3552877 Prose { text: [Text("FIRST_ANSWER")], streaming: false, working_note: false }

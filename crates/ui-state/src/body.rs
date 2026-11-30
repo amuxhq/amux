@@ -58,7 +58,6 @@ impl ItemBody {
                     complete: thinking.complete,
                 },
                 Claude::Tool(tool) => claude_tool(tool),
-                Claude::Turn(_) => ItemClass::Turn,
                 Claude::ApiError(error) => api_error(error),
                 Claude::Boundary(_) => ItemClass::Boundary,
                 Claude::AgentMessage(_) => ItemClass::AgentMessage,
@@ -86,7 +85,6 @@ impl ItemBody {
                     complete: reasoning.complete,
                 },
                 Codex::Work(work) => codex_work(work),
-                Codex::Turn(_) => ItemClass::Turn,
                 Codex::Error(error) => api_error(error),
                 Codex::Boundary(_) => ItemClass::Boundary,
                 Codex::AgentMessage(_) => ItemClass::AgentMessage,
@@ -118,11 +116,9 @@ fn acp_class(kind: &wire::acp_item::Kind) -> ItemClass {
         Acp::Tool(tool) => ItemClass::Tool(ToolFacts {
             in_flight: in_flight(tool.state),
             subagent: false,
-            child: false,
             opens: false,
             hidden: !tool.ask_item_key.is_empty(),
         }),
-        Acp::Turn(_) => ItemClass::Turn,
         Acp::Error(error) => api_error(error),
         Acp::Boundary(_) => ItemClass::Boundary,
         Acp::AgentMessage(_) => ItemClass::AgentMessage,
@@ -175,7 +171,6 @@ fn acp_structure(kind: wire::acp_item::Kind) -> wire::acp_item::Kind {
         }),
         Acp::Error(error) => Acp::Error(api_error_structure(error)),
         Acp::Prompt(_) => Acp::Prompt(Default::default()),
-        Acp::Turn(_) => Acp::Turn(Default::default()),
         Acp::Steer(_) => Acp::Steer(Default::default()),
         Acp::Compaction(_) => Acp::Compaction(Default::default()),
         Acp::Notice(_) => Acp::Notice(Default::default()),
@@ -202,7 +197,6 @@ fn claude_structure(kind: wire::claude_item::Kind) -> wire::claude_item::Kind {
             word: String::new(),
         }),
         Claude::Prompt(_) => Claude::Prompt(Default::default()),
-        Claude::Turn(_) => Claude::Turn(Default::default()),
         Claude::Compaction(_) => Claude::Compaction(Default::default()),
         Claude::AgentMessage(_) => Claude::AgentMessage(Default::default()),
         Claude::Boundary(_) => Claude::Boundary(Default::default()),
@@ -235,7 +229,6 @@ fn codex_structure(kind: wire::codex_item::Kind) -> wire::codex_item::Kind {
             running: check.running,
         }),
         Codex::Prompt(_) => Codex::Prompt(Default::default()),
-        Codex::Turn(_) => Codex::Turn(Default::default()),
         Codex::Steer(_) => Codex::Steer(Default::default()),
         Codex::Boundary(_) => Codex::Boundary(Default::default()),
         Codex::AgentMessage(_) => Codex::AgentMessage(Default::default()),
@@ -257,7 +250,6 @@ fn tool_structure(tool: wire::ClaudeToolCall) -> wire::ClaudeToolCall {
     };
     wire::ClaudeToolCall {
         state: tool.state,
-        parent_key: tool.parent_key,
         subagent: tool.subagent.map(|progress| wire::SubagentProgress {
             finished: progress.finished,
             ..Default::default()
@@ -324,7 +316,6 @@ pub enum ItemClass {
         complete: bool,
     },
     Tool(ToolFacts),
-    Turn,
     /// The provider failed a request and says it will try again.
     Retrying {
         attempt: u32,
@@ -369,7 +360,7 @@ impl ItemClass {
             // the person reaches through it: it is not folded away with the
             // steps around it.
             ItemClass::Tool(tool) if tool.opens => Fold::Break,
-            ItemClass::Tool(tool) if tool.child || tool.hidden => Fold::Through,
+            ItemClass::Tool(tool) if tool.hidden => Fold::Through,
             ItemClass::Tool(_) => Fold::Step,
             ItemClass::Thinking { .. } | ItemClass::Retrying { .. } | ItemClass::Silent => {
                 Fold::Through
@@ -385,9 +376,6 @@ pub struct ToolFacts {
     pub in_flight: bool,
     /// A subagent call still under way: the agent waits on its subagent.
     pub subagent: bool,
-    /// A subagent's own step, drawn under its subagent's call: only in
-    /// history, from before a subagent's steps went to its own chat.
-    pub child: bool,
     /// The call opens an agent: the provider subagent or amux child it
     /// started or continues (see [`opens`]).
     pub opens: bool,
@@ -416,7 +404,6 @@ fn claude_tool(tool: &wire::ClaudeToolCall) -> ItemClass {
     ItemClass::Tool(ToolFacts {
         in_flight: in_flight(tool.state),
         subagent: matches!(input, Some(Of::Subagent(_))) && !finished && in_flight(tool.state),
-        child: !tool.parent_key.is_empty(),
         hidden: matches!(input, Some(Of::TaskList(_))),
         opens: !tool.child_agent_id.is_empty(),
     })
@@ -442,7 +429,6 @@ fn codex_work(work: &wire::Work) -> ItemClass {
     ItemClass::Tool(ToolFacts {
         in_flight: in_flight(work.state),
         subagent: matches!(work.of, Some(Of::Collab(_))) && in_flight(work.state),
-        child: false,
         // Waiting on, closing, interrupting or listing child threads draws
         // nothing: the rows that opened those children say how they stand.
         hidden: matches!(&work.of, Some(Of::Collab(collab))

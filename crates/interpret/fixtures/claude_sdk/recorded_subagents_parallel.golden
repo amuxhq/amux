@@ -123,8 +123,7 @@ append msg_011Ch5dUrhz4Z49tuK3yNtZk:0 "REEN BLUE"
 ## 196 recorded 195: fact Stream type=assistant uuid=9f2f5824-8c7d-4f34-adb8-bdfb013bce9a
 item msg_011Ch5dUrhz4Z49tuK3yNtZk:0 message final at=1794787505995 text="RED GREEN BLUE" turn=1
 ## 203 recorded 202: fact Stream type=result subtype=success uuid=f5c5403f-18e8-48c7-98ab-d831838125b4
-item turn:1 turn final at=1794787506013 text="" #1 TURN_OUTCOME_COMPLETED started=1794787493177 turn=1
 snapshot said "RED GREEN BLUE"
 snapshot IDLE queue=[] working_on=- at=1794787506013 conversation=78a136bc-7130-4e82-a3d7-5b5baf68c8b1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=22162/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1794787506013 started=1794787493162 opened_by=[a513d113-b62e-414a-8eb4-0dd417b39e26] steers=[] answer=[msg_011Ch5dUrhz4Z49tuK3yNtZk:0]
-turn_end 1 last=msg_011Ch5dUrhz4Z49tuK3yNtZk:0
+report 1

@@ -2277,7 +2277,7 @@ trait TurnEndWithStarts {
 impl TurnEndWithStarts for interpret::Stepped {
     /// The step ends the agent's turn and starts a subagent.
     fn turn_end_with_starts(&self) -> bool {
-        self.step.turn_end.is_some() && self.step.agents.iter().any(|part| part.start.is_some())
+        self.step.report.is_some() && self.step.agents.iter().any(|part| part.start.is_some())
     }
 }
 
@@ -3751,7 +3751,7 @@ fn big_idle_codex(at: i64) -> State {
             json!({"method": "turn/completed", "params": {"threadId": "t1", "turn": {"id": "turn-1", "status": "completed"}}}),
         ),
     );
-    assert!(ended.step.turn_end.is_some());
+    assert!(ended.step.report.is_some());
     state
 }
 
@@ -3788,7 +3788,7 @@ fn an_idle_thread_is_compacted_inside_the_cache_lifetime() {
             json!({"method": "turn/started", "params": {"threadId": "t1", "turn": {"id": "turn-2"}}}),
         ),
     );
-    assert_eq!(started.step.turn_end, None);
+    assert_eq!(started.step.report, None);
     assert_eq!(Codex::wake_at(&state), None);
     let compacted = Codex::step(
         &mut state,
@@ -3822,7 +3822,7 @@ fn an_idle_thread_is_compacted_inside_the_cache_lifetime() {
             json!({"method": "turn/completed", "params": {"threadId": "t1", "turn": {"id": "turn-2", "status": "completed"}}}),
         ),
     );
-    assert_eq!(over.step.turn_end, None, "no turn ends for it");
+    assert_eq!(over.step.report, None, "no turn ends for it");
     assert_eq!(Codex::housekeeping(&state), Housekeeping::Settled);
     let released = writes(&over.effects);
     assert_eq!(released[0]["method"], "thread/inject_items", "{released:?}");
@@ -3914,7 +3914,7 @@ fn a_stop_interrupts_an_idle_compactions_turn() {
             json!({"method": "turn/completed", "params": {"threadId": "t1", "turn": {"id": "turn-2", "status": "interrupted"}}}),
         ),
     );
-    assert_eq!(over.step.turn_end, None);
+    assert_eq!(over.step.report, None);
     assert!(!state.shared().is_housekeeping());
 }
 
@@ -4154,7 +4154,7 @@ fn implementing_a_plan_moves_the_mode_and_holds_nothing() {
         if let Some(snapshot) = &step.snapshot {
             mode = snapshot.settings().mode.clone();
         }
-        if approved && step.turn_end.is_some() {
+        if approved && step.report.is_some() {
             break;
         }
     }
@@ -4374,10 +4374,9 @@ fn an_agent_message_taken_idle_opens_its_turn_and_one_taken_mid_turn_steers_it()
     );
 }
 
-/// A turn that failed says why, in Codex's words, and its turn-end item
-/// is stamped with the turn it ends and ends as the record says.
+/// A turn that failed says why, in Codex's words.
 #[test]
-fn a_failed_turn_carries_codexs_words_and_its_end_item_is_its_own() {
+fn a_failed_turn_carries_codexs_words() {
     use prost::Message as _;
     let mut state = idle_codex();
     let stepped = steps(
@@ -4398,18 +4397,6 @@ fn a_failed_turn_carries_codexs_words_and_its_end_item_is_its_own() {
     assert_eq!(turn.opened_by, vec!["prompt:7031".to_owned()]);
     let body = wire::TurnBody::decode(turn.body.as_slice()).unwrap();
     assert_eq!(body.detail, "stream closed");
-    let end = stepped[2]
-        .step
-        .items
-        .iter()
-        .find(|item| item.key == format!("turn:{}", turn.id))
-        .expect("the turn-end item");
-    let Some(wire::codex_item::Kind::Turn(item)) =
-        wire::CodexItem::decode(end.body.as_slice()).unwrap().kind
-    else {
-        panic!("{end:?}");
-    };
-    assert_eq!((end.turn, item.outcome), (turn.id, turn.outcome));
 }
 
 /// A turn Codex refuses to start failed, in Codex's words, rather than
@@ -4454,7 +4441,7 @@ fn a_plan_holds_its_turn_open_until_it_is_decided() {
         let stepped = Codex::step(&mut state, event);
         assert!(stepped.broken.is_none(), "{:?}", stepped.broken);
         if asked.is_none() && state.shared().asks().get("plan:turn-1-plan").is_some() {
-            asked = Some(stepped.step.turn_end.clone());
+            asked = Some(stepped.step.report);
         }
         if answers {
             decided = Some(stepped);

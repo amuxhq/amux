@@ -112,8 +112,7 @@ fn a_turn_end_folds_the_running_turn() {
             &mut state,
             ev_item(of_turn(text(kind, 11, 9, "third answer"), 3)),
         );
-        apply_block(&mut state, ev_item(of_turn(turn(kind, 12, 10), 3)));
-        let mut end = Record::done(3, 11, (9, 12), "k9", "k11");
+        let mut end = Record::done(3, 11, (9, 11), "k9", "k11");
         end.started = 9_000;
         let outcome = apply_block(
             &mut state,
@@ -128,7 +127,7 @@ fn a_turn_end_folds_the_running_turn() {
         assert_eq!(outline(&state), ["turn 1", "turn 2", "turn 3"]);
         assert_eq!(outcome.turns, [3]);
         // Every row of the turn may read differently now that it ended.
-        assert_eq!(outcome.changed, ["k9", "k10", "k11", "k12"]);
+        assert_eq!(outcome.changed, ["k9", "k10", "k11"]);
         assert_eq!(state.transcript().work(3), Some(Work::Whole));
         assert!(state.transcript().running_turn().is_none());
         assert!(state.transcript().turn_ended(10));
@@ -166,7 +165,7 @@ fn opening_a_turn_fills_it_page_by_page() {
             1,
             vec![
                 of_turn(text(kind, 3, 1, "first answer"), 1),
-                of_turn(turn(kind, 4, 1), 1),
+                of_turn(read(kind, 4, 1), 1),
                 // Nothing outside the turn's orders lands from its page.
                 of_turn(text(kind, 5, 9, "not this turn's"), 2),
             ],
@@ -295,11 +294,10 @@ fn the_window_cap_trims_whole_entries() {
         apply_block(&mut state, ev_item(of_turn(text(kind, 6, 7, "done"), 1)));
         assert_eq!(held_keys(&state), ["k1", "k6"]);
         assert_eq!(state.transcript().running_gap(), Some(2..=5));
-        apply_block(&mut state, ev_item(of_turn(turn(kind, 7, 8), 1)));
         apply_block(
             &mut state,
             ev_turn(
-                &Record::done(1, 9, (1, 7), "k1", "k6"),
+                &Record::done(1, 9, (1, 6), "k1", "k6"),
                 vec![
                     of_turn(prompt(kind, 1, 2, "go", b"p1"), 1),
                     of_turn(text(kind, 6, 7, "done"), 1),
@@ -307,7 +305,7 @@ fn the_window_cap_trims_whole_entries() {
             ),
         );
         assert_eq!(outline(&state), ["turn 1"]);
-        assert_eq!(held_keys(&state), ["k1", "k6", "k7"]);
+        assert_eq!(held_keys(&state), ["k1", "k6"]);
         assert_eq!(
             state.transcript().work(1),
             Some(Work::Folded { through: 1 })

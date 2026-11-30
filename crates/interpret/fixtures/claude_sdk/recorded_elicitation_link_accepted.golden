@@ -70,8 +70,7 @@ append msg_011CgZmQTyi7UhEhQYN2gEVD:0 "LINK"
 ## 85 recorded 84: fact Stream type=assistant uuid=d62147c7-6a1e-4c2f-8a04-b455ff56467d
 item msg_011CgZmQTyi7UhEhQYN2gEVD:0 message final at=1793424671974 text="LINK" turn=1
 ## 91 recorded 90: fact Stream type=result subtype=success uuid=d75ba858-3b45-4a7a-8121-49d91d2476b2
-item turn:1 turn final at=1793424671981 text="" #1 TURN_OUTCOME_COMPLETED started=1793424668133 turn=1
 snapshot said "LINK"
 snapshot IDLE queue=[] working_on=- at=1793424671981 conversation=c00add83-9f62-49e0-b9b4-536f1faee134 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20798/1000000 tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793424671981 started=1793424667838 opened_by=[8941e734-6cd9-442b-932e-ce2b6db9f6ee] steers=[] answer=[msg_011CgZmQTyi7UhEhQYN2gEVD:0]
-turn_end 1 last=msg_011CgZmQTyi7UhEhQYN2gEVD:0
+report 1

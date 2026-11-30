@@ -50,11 +50,10 @@ snapshot WORKING queue=[] working_on=- at=1793447791139 conversation=01a191d1-76
 ## 49 recorded 48: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1793447791139 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15311/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 52 recorded 51: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447791143 text="" #1 TURN_OUTCOME_COMPLETED started=1793447786093 turn=1
 snapshot said "BEFORE_COMPACT"
 snapshot IDLE queue=[] working_on=- at=1793447791143 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15311/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 turn 1 ended completed at=1793447791143 started=1793447786087 opened_by=[prompt:806d3aa66cd540099f63c391f52d932d] steers=[] answer=[msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14]
-turn_end 1 last=msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14
+report 1
 ## 54 recorded 53: input stdin-9
 effect reply stdin-9 accepted
 effect write "{\"id\":\"amux-2\",\"method\":\"thread/compact/start\",\"params\":{\"threadId\":\"01a191d1-762a-7022-8b94-19cc3f4254a4\"}}"
@@ -66,7 +65,6 @@ snapshot WORKING queue=[] working_on=- at=1793447796735 conversation=01a191d1-76
 ## 67 recorded 66: fact Rpc method=item/completed
 item 01a191d1-8a99-7b92-a8bf-a02d53b8003a compaction final at=1793447796737 text="" ?→? turn=2
 ## 70 recorded 69: fact Rpc method=turn/completed
-item turn:2 turn final at=1793447796740 text="" #2 TURN_OUTCOME_COMPLETED started=1793447791253 turn=2
 snapshot IDLE queue=[] working_on=- at=1793447796740 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=20080/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 turn 2 ended completed at=1793447796740 started=1793447791242 opened_by=[prompt:737464696e2d39] steers=[] answer=[]
-turn_end 2 last=-
+report 2

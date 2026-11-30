@@ -235,7 +235,9 @@ struct Expect {
     /// working_on in the newest snapshot; null for none.
     #[serde(default, deserialize_with = "present")]
     working_on: Option<Value>,
-    /// false, or {"turn_id": n, "last_message_key": "k"}.
+    /// false, or {"turn_id": n, "last_message_key": "k"}: the turn this
+    /// event's step reports ended, and the newest key of its record's
+    /// answer ("" for none).
     turn_end: Option<Value>,
     /// Item keys this event emitted, in order.
     items: Option<Vec<String>>,
@@ -1942,9 +1944,20 @@ fn check_expectations<I: Interpreter>(frames: &[Frame], script: &[Scripted]) -> 
             );
         }
         if let Some(turn_end) = &expect.turn_end {
-            let got = frame.step.turn_end.as_ref().map_or(Value::Bool(false), |end| {
-                serde_json::json!({ "turn_id": end.turn_id, "last_message_key": end.last_message_key })
-            });
+            let got = frame
+                .step
+                .report
+                .as_ref()
+                .map_or(Value::Bool(false), |report| {
+                    let answer = frame
+                        .step
+                        .turns
+                        .iter()
+                        .find(|turn| turn.id == report.turn_id)
+                        .and_then(|turn| turn.answer.last())
+                        .map_or("", String::as_str);
+                    serde_json::json!({ "turn_id": report.turn_id, "last_message_key": answer })
+                });
             fail("turn_end", turn_end.to_string(), got.to_string());
         }
         if let Some(items) = &expect.items {
@@ -2115,7 +2128,7 @@ fn is_silent(step: &Step) -> bool {
     step.items.is_empty()
         && step.appends.is_empty()
         && step.snapshot.is_none()
-        && step.turn_end.is_none()
+        && step.report.is_none()
         && step.agents.is_empty()
         && step.turns.is_empty()
         && step.accepted.is_empty()
@@ -2187,17 +2200,9 @@ fn render_frame<'a, I: Interpreter>(
     for turn in &step.turns {
         let _ = writeln!(out, "{}", render_turn(turn));
     }
-    if let Some(end) = &step.turn_end {
-        let _ = writeln!(
-            out,
-            "turn_end {} last={}",
-            end.turn_id,
-            if end.last_message_key.is_empty() {
-                "-"
-            } else {
-                &end.last_message_key
-            }
-        );
+    if let Some(report) = &step.report {
+        let last = if report.last { " last" } else { "" };
+        let _ = writeln!(out, "report {}{last}", report.turn_id);
     }
     if let Some(end) = &step.incarnation_end {
         let _ = writeln!(out, "incarnation_end {}", incarnation_end(end));

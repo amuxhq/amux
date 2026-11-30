@@ -460,9 +460,8 @@ impl Transcript {
         }
     }
 
-    /// Whether the turn the item at `order` belongs to has ended: its
-    /// record says so, or, for a step, the item that ends its turn is held
-    /// after it.
+    /// Whether the turn the item at `order` belongs to has ended, as its
+    /// record says.
     pub fn turn_ended(&self, order: u64) -> bool {
         let Some(held) = self.items.get(&order) else {
             return false;
@@ -470,7 +469,6 @@ impl Transcript {
         self.turns
             .get(&held.item.turn)
             .is_some_and(HeldTurn::finished)
-            || self.turn_ended_after(order)
     }
 
     /// Whether history older than the window exists. Orders start at one and
@@ -547,15 +545,6 @@ impl Transcript {
         self.runs
             .containing(order)
             .map(|(&start, segment)| start..=segment.end)
-    }
-
-    /// Whether the turn the item at `order` belongs to has ended: the
-    /// first prompt, steer or turn end held after it is a turn end.
-    pub fn turn_ended_after(&self, order: u64) -> bool {
-        self.items
-            .range(order + 1..)
-            .find(|(_, held)| bounds_turn(&held.class))
-            .is_some_and(|(_, held)| held.class == ItemClass::Turn)
     }
 
     /// Applies one full item under the window rules and returns the keys whose
@@ -1058,7 +1047,6 @@ impl Transcript {
         // a gap it ends the run below the gap.
         let quiet =
             held.class.fold() == Fold::Through && self.head().is_none_or(|head| order == head + 1);
-        let turns = bounds_turn(&held.class).then(|| self.turn_steps(order));
         let before = (!quiet).then(|| self.runs.capture(order, self));
         self.by_key.insert(held.item.key.clone(), order);
         if !held.item.input_id.is_empty() {
@@ -1071,45 +1059,15 @@ impl Transcript {
             self.reindex(order, true);
             self.runs.compare(before, self, changed);
         }
-        if let Some(turns) = turns {
-            self.turn_steps_moved(turns, changed);
-        }
-    }
-
-    /// The steps before `order` back to the prompt, steer or turn end before
-    /// it, each with whether its turn has ended: what an item bounding
-    /// turns at `order` can change.
-    fn turn_steps(&self, order: u64) -> Vec<(u64, bool)> {
-        let mut steps = Vec::new();
-        for held in self.range(0..=order.saturating_sub(1)).rev() {
-            if bounds_turn(&held.class) {
-                break;
-            }
-            if matches!(held.class, ItemClass::Tool(_)) {
-                steps.push((held.item.order, self.turn_ended_after(held.item.order)));
-            }
-        }
-        steps
-    }
-
-    /// A turn's end settles which of its failed steps nothing redid: the
-    /// steps whose turn now reads ended, or no longer does.
-    fn turn_steps_moved(&self, before: Vec<(u64, bool)>, changed: &mut Changed) {
-        for (order, ended) in before {
-            if self.turn_ended_after(order) != ended {
-                changed.key(&self.items[&order].item.key);
-            }
-        }
     }
 
     /// Lets go of one held item, keeping the indexes and the runs around it
     /// current.
     fn remove(&mut self, order: u64, changed: &mut Changed) {
-        let Some(held) = self.items.get(&order) else {
+        if !self.items.contains_key(&order) {
             return;
-        };
+        }
         self.revision = Revision::next();
-        let turns = bounds_turn(&held.class).then(|| self.turn_steps(order));
         let before = self.runs.capture(order, self);
         let Some(held) = self.items.remove(&order) else {
             return;
@@ -1122,9 +1080,6 @@ impl Transcript {
         changed.key(key);
         self.reindex(order, false);
         self.runs.compare(before, self, changed);
-        if let Some(turns) = turns {
-            self.turn_steps_moved(turns, changed);
-        }
     }
 
     fn replace(&mut self, order: u64, item: Item, changed: &mut Changed) {
@@ -1139,9 +1094,6 @@ impl Transcript {
                 .insert(held.item.input_id.clone(), held.item.key.clone());
         }
         let fold_moved = old.class.fold() != held.class.fold();
-        let turns = (old.class != held.class
-            && (bounds_turn(&old.class) || bounds_turn(&held.class)))
-        .then(|| self.turn_steps(order));
         changed.key(&held.item.key);
         if fold_moved {
             let before = self.runs.capture(order, self);
@@ -1151,18 +1103,7 @@ impl Transcript {
         } else {
             self.items.insert(order, held);
         }
-        if let Some(turns) = turns {
-            self.turn_steps_moved(turns, changed);
-        }
     }
-}
-
-/// A prompt, a steer or a turn's end: what says where a turn ends.
-fn bounds_turn(class: &ItemClass) -> bool {
-    matches!(
-        class,
-        ItemClass::Prompt | ItemClass::Steer | ItemClass::Turn
-    )
 }
 
 /// Keys whose rows may differ, in first-touched order, without repeats;

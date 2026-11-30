@@ -29,7 +29,6 @@
      2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("ask me three things")], steered: false }
      3 t1 [Answered: Color = Blue note="the blue of the logo"; Fruit = (skipped); Tools = Hammer, Saw note="both, for the shelf" skipped=1] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "The color red", pre…
      4 t2 [Replied: Color = Red; Fruit = (skipped); Tools = (skipped) skipped=2 reply="Pick whatever matches the old page."] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "The color red", preview: "", recom…
-     5 turn:1 TurnEnd { duration_ms: None, failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context None sign-in None
 == settings

@@ -13,11 +13,9 @@
      2 bc33b008-46dd-4552-87f7-69962790a749 Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
      3 a597112f-63c5-4256-9bb1-d006ab406f15 Hidden collapsed
      4 msg_011CgZjixwkrEzUw4wCXFmE4:0 Prose { text: [Text("pong")], streaming: false, working_note: false }
-     5 turn:1 TurnEnd { duration_ms: Some(1516), failed: false }
-     6 7e2eddb9-f81f-4336-a649-56df771bb86a Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
-     7 d191ccd0-141e-4644-a5f1-09bd4ac3f88f Hidden collapsed
-     8 msg_011CgZjj5qjni56eUeUGDzu8:0 Prose { text: [Text("pong")], streaming: false, working_note: false }
-     9 turn:2 TurnEnd { duration_ms: Some(1419), failed: false }
+     5 7e2eddb9-f81f-4336-a649-56df771bb86a Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
+     6 d191ccd0-141e-4644-a5f1-09bd4ac3f88f Hidden collapsed
+     7 msg_011CgZjj5qjni56eUeUGDzu8:0 Prose { text: [Text("pong")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 19555, window_tokens: Some(1000000), percent: Some(1), near_full: false }) sign-in None
 == settings

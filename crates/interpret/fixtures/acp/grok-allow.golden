@@ -146,11 +146,10 @@ append message:4 "."
 snapshot WORKING queue=[] working_on=- at=10925 conversation=01a1fa68-ac10-7ca3-8d2d-6cbbcd8c1a73 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21277/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 169 recorded 168: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
 item message:4 message final at=10901 text="I am not allowed to run that command. The shell tool blocked it because the script contents are unknown, so I did not run it." turn=1
-item turn:1 turn final at=11006 text="" #1 TURN_OUTCOME_COMPLETED started=1914 turn=1
 snapshot said "I am not allowed to run that command. The shell tool blocked it because the script contents are unknown, so I did not run it."
 snapshot IDLE queue=[] working_on=- at=11006 conversation=01a1fa68-ac10-7ca3-8d2d-6cbbcd8c1a73 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21277/256000 plan=? usage=in:21175/out:93/thought:65/total:21277 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 turn 1 ended completed at=11006 started=1914 opened_by=[prompt:70312d33] steers=[] answer=[message:4]
-turn_end 1 last=message:4
+report 1
 ## 176 recorded 175: provider_exit Some(0)
 item boundary:2 boundary final at=15113 text="" BOUNDARY_KIND_EXITED cause=QUIT
 snapshot IDLE queue=[] working_on=- at=15113 conversation=01a1fa68-ac10-7ca3-8d2d-6cbbcd8c1a73 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=21277/256000 plan=? usage=in:21175/out:93/thought:65/total:21277 cost=?

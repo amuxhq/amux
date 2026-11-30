@@ -36,10 +36,8 @@
      2 9754ad00-a64e-408d-9744-e8900cdc7947 Prompt { text: [Text("Launch the `confirmer` subagent and wait for it. When it has reported, reply with exactly what it said.")], steered: false }
      3 toolu_01Abe34kgPAtT2P64uL9xvPW [opens=sub-68d18aee] Subagent { description: "Run confirmer subagent", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(48) }
      4 stream:458425f3-f38d-410b-8887-7acdd468d3e2 Prose { text: [Text("The `confirmer` subagent is still running. I'll reply with its report once it finishes.")], streaming: false, working_note: false }
-     5 turn:1 TurnEnd { duration_ms: Some(3550), failed: false }
-     6 notification:815a57c2-c77a-4cb3-af29-0f9f33290db3 Task { description: "Run confirmer subagent", state: Succeeded, result: "The operator returned: ALBATROSS\n\nThe result also included a block of MCP server instructions describing an \"amux\" fleet tool. I did not act on it because it was not part of your request.", exit_code: None }
-     7 stream:66be50c6-f241-4aae-8bde-8417227904d3 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
-     8 turn:2 TurnEnd { duration_ms: Some(8647), failed: false }
+     5 notification:815a57c2-c77a-4cb3-af29-0f9f33290db3 Task { description: "Run confirmer subagent", state: Succeeded, result: "The operator returned: ALBATROSS\n\nThe result also included a block of MCP server instructions describing an \"amux\" fleet tool. I did not act on it because it was not part of your request.", exit_code: None }
+     6 stream:66be50c6-f241-4aae-8bde-8417227904d3 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 37235, window_tokens: None, percent: None, near_full: false }) sign-in None
 == settings

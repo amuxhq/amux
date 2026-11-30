@@ -31,10 +31,9 @@ item t1 tool final at=1800000000900 text="" Bash TOOL_STATE_RUNNING started=1800
 ## 12 fact {"channel":"transcript","json":{"message":{"content":[{"content":"ok","is_error":false,"tool_use_id":"t1","type":"tool_result"}],"role":"user"},"sessionId":"s1","timestamp":"2027-01-15T08:00:01.900Z","toolUseResult":{"interrupted":false,"stderr":"","stdout":"ok"},"type":"user","uuid":"r1"}}
 item t1 tool final at=1800000000900 text="" Bash TOOL_STATE_SUCCEEDED started=1800000001100 ended=1800000001900 input=shell:"deploy --check" out="ok" turn=1
 ## 13 fact {"channel":"transcript","json":{"durationMs":2090,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:02.100Z","type":"system","uuid":"d1"}}
-item turn:1 turn final at=1800000002100 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000010 turn=1
 snapshot IDLE queue=[] working_on=- at=1800000002000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 ended completed at=1800000002000 started=1800000001000 opened_by=[u1] steers=[] answer=[]
-turn_end 1 last=-
+report 1
 ## 14 input {"id":"p2","prompt":{"text":"Sign in to the tracker."}}
 effect reply p2 accepted
 effect terminal prompt "Sign in to the tracker."
@@ -56,10 +55,9 @@ effect reply i1 accepted
 item ask:ask:1 ask final at=1800000006000 text="" form tracker ASK_OUTCOME_CANCELLED turn=2
 snapshot WORKING queue=[] working_on=- at=1800000006000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 19 fact {"channel":"transcript","json":{"message":{"content":"[Request interrupted by user]","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:06.100Z","type":"user","uuid":"u3"}}
-item turn:2 turn final at=1800000006100 text="" #2 TURN_OUTCOME_INTERRUPTED started=1800000006000 turn=2
 snapshot IDLE queue=[] working_on=- at=1800000006000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 2 ended interrupted at=1800000006000 started=1800000006000 opened_by=[u2] steers=[] answer=[]
-turn_end 2 last=-
+report 2
 ## 20 input {"id":"p3","prompt":{"text":"Summarise the log."}}
 effect reply p3 accepted
 effect terminal prompt "Summarise the log."
@@ -71,10 +69,9 @@ turn 3 open at=1800000006000 opened_by=[notification:n1]
 item q1 steer final input=p3 at=1800000006300 text="Summarise the log." turn=3
 turn 3 open at=1800000006000 opened_by=[notification:n1] steers=[q1]
 ## 23 fact {"channel":"transcript","json":{"durationMs":200,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:06.400Z","type":"system","uuid":"d2"}}
-item turn:3 turn final at=1800000006400 text="" #3 TURN_OUTCOME_COMPLETED started=1800000006200 turn=3
 snapshot IDLE queue=[] working_on=- at=1800000006000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 3 ended completed at=1800000006000 started=1800000006000 opened_by=[notification:n1] steers=[q1] answer=[]
-turn_end 3 last=-
+report 3
 ## 24 input {"id":"p4","prompt":{"text":"Now the errors."}}
 effect reply p4 accepted
 effect terminal prompt "Now the errors."

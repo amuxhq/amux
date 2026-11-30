@@ -2,31 +2,31 @@
      2 prompt:7031 Prompt { text: [Text("Plan the colour change.")], steered: false }
      2 turn-line:1 ── Worked for 0ms ›
      3 turn-1-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: Approved, mode: "", mode_name: "", note: None, writing: false })
-     5 prompt:6131 Prompt { text: [Text("Implement the plan.")], steered: false }
-     5 turn-line:2 ── Worked for 0ms ›
-     7 prompt:7032 Prompt { text: [Text("Plan the README too.")], steered: false }
-     7 turn-line:3 ── Worked for 0ms ›
-     8 turn-3-plan Ask(Plan { title: Some("Write the colour and the README"), body: "\n- Write `Blue` to `color.txt`.\n- Say so in `README.md`.\n", verdict: SentBack, mode: "", mode_name: "", note: Some("Leave the README alone."), writing: false })
-    10 prompt:6132 Prompt { text: [Text("Leave the README alone.")], steered: false }
-    10 turn-line:4 ── Worked for 0ms ›
-    11 turn-4-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: SentBack, mode: "", mode_name: "", note: None, writing: false })
-    13 prompt:7033 Prompt { text: [Text("One more pass on the plan.")], steered: false }
-    13 turn-line:5 ── Worked for 0ms ›
-    14 turn-5-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: Dismissed, mode: "", mode_name: "", note: None, writing: false })
-    16 prompt:7034 Prompt { text: [Text("Forget the plan; just write Blue.")], steered: false }
+     4 prompt:6131 Prompt { text: [Text("Implement the plan.")], steered: false }
+     4 turn-line:2 ── Worked for 0ms ›
+     5 prompt:7032 Prompt { text: [Text("Plan the README too.")], steered: false }
+     5 turn-line:3 ── Worked for 0ms ›
+     6 turn-3-plan Ask(Plan { title: Some("Write the colour and the README"), body: "\n- Write `Blue` to `color.txt`.\n- Say so in `README.md`.\n", verdict: SentBack, mode: "", mode_name: "", note: Some("Leave the README alone."), writing: false })
+     7 prompt:6132 Prompt { text: [Text("Leave the README alone.")], steered: false }
+     7 turn-line:4 ── Worked for 0ms ›
+     8 turn-4-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: SentBack, mode: "", mode_name: "", note: None, writing: false })
+     9 prompt:7033 Prompt { text: [Text("One more pass on the plan.")], steered: false }
+     9 turn-line:5 ── Worked for 0ms ›
+    10 turn-5-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: Dismissed, mode: "", mode_name: "", note: None, writing: false })
+    11 prompt:7034 Prompt { text: [Text("Forget the plan; just write Blue.")], steered: false }
 == feed, every turn open
      2 prompt:7031 Prompt { text: [Text("Plan the colour change.")], steered: false }
      2 turn-line:1 ── Worked for 0ms ⌄
      3 turn-1-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: Approved, mode: "", mode_name: "", note: None, writing: false })
-     5 prompt:6131 Prompt { text: [Text("Implement the plan.")], steered: false }
-     5 turn-line:2 ── Worked for 0ms ⌄
-     7 prompt:7032 Prompt { text: [Text("Plan the README too.")], steered: false }
-     7 turn-line:3 ── Worked for 0ms ⌄
-     8 turn-3-plan Ask(Plan { title: Some("Write the colour and the README"), body: "\n- Write `Blue` to `color.txt`.\n- Say so in `README.md`.\n", verdict: SentBack, mode: "", mode_name: "", note: Some("Leave the README alone."), writing: false })
-    10 prompt:6132 Prompt { text: [Text("Leave the README alone.")], steered: false }
-    10 turn-line:4 ── Worked for 0ms ⌄
-    11 turn-4-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: SentBack, mode: "", mode_name: "", note: None, writing: false })
-    13 prompt:7033 Prompt { text: [Text("One more pass on the plan.")], steered: false }
-    13 turn-line:5 ── Worked for 0ms ⌄
-    14 turn-5-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: Dismissed, mode: "", mode_name: "", note: None, writing: false })
-    16 prompt:7034 Prompt { text: [Text("Forget the plan; just write Blue.")], steered: false }
+     4 prompt:6131 Prompt { text: [Text("Implement the plan.")], steered: false }
+     4 turn-line:2 ── Worked for 0ms ⌄
+     5 prompt:7032 Prompt { text: [Text("Plan the README too.")], steered: false }
+     5 turn-line:3 ── Worked for 0ms ⌄
+     6 turn-3-plan Ask(Plan { title: Some("Write the colour and the README"), body: "\n- Write `Blue` to `color.txt`.\n- Say so in `README.md`.\n", verdict: SentBack, mode: "", mode_name: "", note: Some("Leave the README alone."), writing: false })
+     7 prompt:6132 Prompt { text: [Text("Leave the README alone.")], steered: false }
+     7 turn-line:4 ── Worked for 0ms ⌄
+     8 turn-4-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: SentBack, mode: "", mode_name: "", note: None, writing: false })
+     9 prompt:7033 Prompt { text: [Text("One more pass on the plan.")], steered: false }
+     9 turn-line:5 ── Worked for 0ms ⌄
+    10 turn-5-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: Dismissed, mode: "", mode_name: "", note: None, writing: false })
+    11 prompt:7034 Prompt { text: [Text("Forget the plan; just write Blue.")], steered: false }

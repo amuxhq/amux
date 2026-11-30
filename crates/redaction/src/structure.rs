@@ -99,11 +99,9 @@ const TEXT: &[(&str, Text)] = &[
     ("key", Text::Kept),
     ("item_key", Text::Kept),
     ("ask_key", Text::Kept),
-    ("parent_key", Text::Kept),
     ("call_key", Text::Kept),
     // A provider's id for a subagent, from which its agent id is derived.
     ("provider_child_id", Text::Kept),
-    ("last_message_key", Text::Kept),
     // A turn's record names its items by key: a replay that blanked them
     // would fold the turn from nothing, and a report of it would carry no
     // words.

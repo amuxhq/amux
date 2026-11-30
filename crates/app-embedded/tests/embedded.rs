@@ -993,10 +993,10 @@ async fn shown(app: &AppRuntime, agent: &AgentKey) -> (FleetCard, Vec<String>) {
     // The chat's rows stream apart from the card: the answering turn's
     // end can follow the card going idle.
     eventually(app, "the chat's rows from the store", || {
-        let rows = rows();
-        rows.iter()
-            .position(|row| row.contains("answered from the phone"))
-            .is_some_and(|answer| rows[answer..].iter().any(|row| row.starts_with("TurnEnd")))
+        matches!(chat.frame().phase, ui_state::PhaseView::Idle)
+            && rows()
+                .iter()
+                .any(|row| row.contains("answered from the phone"))
     })
     .await;
     (card, rows())

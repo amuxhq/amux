@@ -10,7 +10,7 @@ use serde_json::Value;
 use ui_state::{Fold, Held, ItemBody, Key, PhaseView, SessionState};
 use wire::{
     Attachment, BlobRef, BoundaryKind, ClaudeToolCall, DecisionOutcome, EnvelopeKind,
-    FileChangeKind, SendState, ToolState, TurnOutcome, claude_tool_input,
+    FileChangeKind, SendState, ToolState, claude_tool_input,
 };
 
 pub(crate) mod acp;
@@ -49,10 +49,6 @@ pub struct Row {
     pub decision: Option<Decision>,
     /// Drawn in the attention ink: an open ask points at it, or it failed.
     pub attention: bool,
-    /// A subagent's own step from history: collapsed under the subagent's
-    /// row, which opens to it. Steps written since a subagent became an
-    /// agent of its own are in its own chat, and carry none.
-    pub parent: Option<Key>,
     /// The agent this call started or continues, by its id: a provider
     /// subagent or a child amux's spawn made. Every client opens that
     /// agent's chat from the row, a gesture apart from expanding it, and
@@ -748,14 +744,13 @@ pub(crate) fn row(
         };
     // An ask left open in a settled row's turn no longer asks anything.
     let asked = asked(state, held) && !settled(state, held);
-    let parent = parent_of(held);
     let opens = ui_state::opens(&held.body).map(<[u8]>::to_vec);
     let group = opens.as_ref().and_then(|_| groups.of(state, held, tools));
     // A folded group draws as its first call; the rest wait for it to open.
     let grouped_away = group
         .as_ref()
         .is_some_and(|group| !group.open && group.first != item.key);
-    let collapsed = collapsed || parent.is_some() || grouped_away;
+    let collapsed = collapsed || grouped_away;
     let placement = match tools {
         ToolRows::ShowAll | ToolRows::Hide => Placement::Own,
         ToolRows::Collapse { .. } | ToolRows::Turns { .. } => {
@@ -772,7 +767,6 @@ pub(crate) fn row(
         collapsed,
         decision,
         attention: asked || failed,
-        parent,
         opens,
         group,
         turn,
@@ -785,16 +779,6 @@ fn asked(state: &SessionState, held: &Held) -> bool {
         .open_asks()
         .iter()
         .any(|ask| ask.item_key() == held.item.key)
-}
-
-/// The subagent call a step belongs to, when it is a subagent's own step.
-pub(crate) fn parent_of(held: &Held) -> Option<Key> {
-    match &held.body {
-        ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) if !tool.parent_key.is_empty() => {
-            Some(tool.parent_key.clone())
-        }
-        _ => None,
-    }
 }
 
 /// What a step acted on: a redo of a failed step acts on the same.
@@ -1022,7 +1006,6 @@ fn reported_kind(state: &SessionState, held: &Held) -> (RowKind, Option<Decision
                 result: held.item.text.clone(),
                 exit_code: None,
             }),
-            Claude::Turn(turn) => plain(turn_row(state, held, turn)),
             Claude::Status(_) => plain(RowKind::Hidden),
             Claude::Boundary(b) => plain(boundary(state, b)),
             Claude::AgentMessage(m) => plain(agent_message(held, m)),
@@ -1062,7 +1045,6 @@ fn reported_kind(state: &SessionState, held: &Held) -> (RowKind, Option<Decision
                 })
             }
             Codex::Work(work) => codex_work(state, held, work),
-            Codex::Turn(turn) => plain(turn_row(state, held, turn)),
             Codex::Boundary(b) => plain(boundary(state, b)),
             Codex::Compaction(c) => plain(compaction(c)),
             Codex::AgentMessage(m) => plain(agent_message(held, m)),
@@ -1291,64 +1273,6 @@ fn is_status(held: &Held) -> bool {
         held.body,
         ItemBody::Claude(wire::claude_item::Kind::Status(_))
     )
-}
-
-/// A turn's end. A turn interrupted so the person's reply could go instead
-/// of answering a question ended for that reply, not because anyone
-/// stopped it, so it ends as a turn does.
-fn turn_row(state: &SessionState, held: &Held, turn: &wire::TurnItem) -> RowKind {
-    let duration_ms =
-        (turn.started_at_ms > 0).then(|| (held.item.at_ms - turn.started_at_ms).max(0));
-    match TurnOutcome::try_from(turn.outcome).unwrap_or(TurnOutcome::Unspecified) {
-        TurnOutcome::Interrupted if replied_instead(state, held) => RowKind::TurnEnd {
-            duration_ms,
-            failed: false,
-        },
-        TurnOutcome::Interrupted | TurnOutcome::Stopped => RowKind::Stopped,
-        TurnOutcome::Failed => RowKind::TurnEnd {
-            duration_ms,
-            failed: true,
-        },
-        TurnOutcome::Completed | TurnOutcome::Exited | TurnOutcome::Unspecified => {
-            RowKind::TurnEnd {
-                duration_ms,
-                failed: false,
-            }
-        }
-    }
-}
-
-/// Whether the turn ending at `end` held a question the person replied to
-/// in their own words instead of answering.
-fn replied_instead(state: &SessionState, end: &Held) -> bool {
-    use wire::acp_item::Kind as Acp;
-    use wire::claude_item::Kind as Claude;
-    use wire::codex_item::Kind as Codex;
-    for held in state
-        .transcript()
-        .range(0..=end.item.order.saturating_sub(1))
-        .rev()
-    {
-        match &held.body {
-            ItemBody::Claude(Claude::Ask(ask))
-            | ItemBody::Codex(Codex::Ask(ask))
-            | ItemBody::Acp(Acp::Ask(ask))
-                if ask
-                    .closed
-                    .as_ref()
-                    .is_some_and(|closed| closed.outcome() == wire::AskOutcome::Replied) =>
-            {
-                return true;
-            }
-            ItemBody::Claude(Claude::Turn(_) | Claude::Prompt(_) | Claude::Steer(_))
-            | ItemBody::Codex(Codex::Turn(_) | Codex::Prompt(_) | Codex::Steer(_))
-            | ItemBody::Acp(Acp::Turn(_) | Acp::Prompt(_) | Acp::Steer(_)) => {
-                return false;
-            }
-            _ => {}
-        }
-    }
-    false
 }
 
 fn compaction(c: &wire::Compaction) -> RowKind {

@@ -13,11 +13,9 @@
      2 b020901a-329a-4aeb-82fb-28c089afec4d Prompt { text: [Text("Reply with the single word one and nothing else.")], steered: false }
      3 9a00faa3-3dae-41de-8372-db22829c4afa Hidden collapsed
      4 msg_011CgZkjRHtPLdJ96PSnW8Ty:0 Prose { text: [Text("one")], streaming: false, working_note: false }
-     5 turn:1 TurnEnd { duration_ms: Some(1052), failed: false }
-     6 7993eb0a-746c-40d4-9d83-421a60f4b63e Prompt { text: [Text("Reply with the single word two and nothing else.")], steered: false }
-     7 d9bc0ce7-afe8-4088-a455-45d888330209 Hidden collapsed
-     8 msg_011CgZkjYoaqvP3Nw3Vt7K2D:0 Prose { text: [Text("two")], streaming: false, working_note: false }
-     9 turn:2 TurnEnd { duration_ms: Some(1302), failed: false }
+     5 7993eb0a-746c-40d4-9d83-421a60f4b63e Prompt { text: [Text("Reply with the single word two and nothing else.")], steered: false }
+     6 d9bc0ce7-afe8-4088-a455-45d888330209 Hidden collapsed
+     7 msg_011CgZkjYoaqvP3Nw3Vt7K2D:0 Prose { text: [Text("two")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20400, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

@@ -3,12 +3,12 @@
      4 agent-message:6531 AgentMessage { from: "reviewer", kind: Message, text: [Text("Also say DONE.")], to: "", sent: Unspecified, rejection: "" }
      2 turn-line:1 ── Worked for 1s ›
      3 msg-1 Prose { text: [Text("1 2 3")], streaming: false, working_note: false }
-     6 turn-line:2 ── Worked for 1s ›
-     6 msg-2 Prose { text: [Text("DONE")], streaming: false, working_note: false }
+     5 turn-line:2 ── Worked for 1s ›
+     5 msg-2 Prose { text: [Text("DONE")], streaming: false, working_note: false }
 == feed, every turn open
      2 prompt:7031 Prompt { text: [Text("Count to three.")], steered: false }
      2 turn-line:1 ── Worked for 1s ⌄
      4 agent-message:6531 AgentMessage { from: "reviewer", kind: Message, text: [Text("Also say DONE.")], to: "", sent: Unspecified, rejection: "" }
      3 msg-1 Prose { text: [Text("1 2 3")], streaming: false, working_note: false }
-     6 turn-line:2 ── Worked for 1s ⌄
-     6 msg-2 Prose { text: [Text("DONE")], streaming: false, working_note: false }
+     5 turn-line:2 ── Worked for 1s ⌄
+     5 msg-2 Prose { text: [Text("DONE")], streaming: false, working_note: false }

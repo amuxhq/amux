@@ -34,7 +34,6 @@
      5 call_86a3ec09b2884a16b0ccea027cb03596 Hidden collapsed
      6 steer:df0d8fd0ed23486fa1bbc8d608ff3a86 Prompt { text: [Text("I stopped the agent you started; it will not answer. Stop waiting for it and reply with exactly STOPPED.")], steered: true }
      7 msg_0511c8b5137d6fa3016afa4b070eb887d29565b47382224039 Prose { text: [Text("STOPPED")], streaming: false, working_note: false }
-     8 turn:1 TurnEnd { duration_ms: Some(40342), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 15651, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings

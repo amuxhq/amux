@@ -105,7 +105,7 @@ fn structure(state: &SessionState, now_ms: i64) -> String {
     let runs: Vec<_> = transcript.runs().spans().collect();
     let turns: Vec<bool> = transcript
         .iter()
-        .map(|held| transcript.turn_ended_after(held.item.order))
+        .map(|held| transcript.turn_ended(held.item.order))
         .collect();
     let _ = write!(
         out,

@@ -1040,8 +1040,12 @@ impl SessionState {
         // what the window held of its work may have been revised since, and
         // the tail carries only what the turn draws folded. Its other items
         // go, as a copy keeps only final items of a finished turn, so
-        // reading the turn reads what its owner holds. One that ended while
-        // the stream was up holds its final items and keeps them.
+        // reading the turn reads what its owner holds. So does one that
+        // ends while the stream is detached: the copy serving it lost its
+        // owner, and its catch-up brings a turn that ended meanwhile as its
+        // entry alone, without the revisions its work had while the copy
+        // was away. One that ended while the stream was current holds its
+        // final items and keeps them.
         let shown: Vec<Key> = record
             .opened_by
             .iter()
@@ -1049,7 +1053,7 @@ impl SessionState {
             .chain(&record.answer)
             .cloned()
             .collect();
-        let stale = self.retail
+        let stale = (self.retail || self.detached)
             && finished
             && !self
                 .transcript

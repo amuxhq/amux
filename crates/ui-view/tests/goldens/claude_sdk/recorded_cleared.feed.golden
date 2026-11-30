@@ -3,11 +3,11 @@
      2 turn-line:1 ── Worked for 1s ›
      4 msg_011CgZjibo2AiHYxBeWcXHPT:0 Prose { text: [Text("pong")], streaming: false, working_note: false }
      5 37488002-7feb-4ddf-81c5-e9fe554abca5 Prompt { text: [Text("/clear")], steered: false }
-     5 turn-line:2 ── Worked for 203ms ›
+     5 turn-line:2 ── Worked for 200ms ›
 == feed, every turn open
      2 4b5102a6-4594-43bb-99c6-76165a175965 Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
      2 turn-line:1 ── Worked for 1s ⌄
      4 msg_011CgZjibo2AiHYxBeWcXHPT:0 Prose { text: [Text("pong")], streaming: false, working_note: false }
      5 37488002-7feb-4ddf-81c5-e9fe554abca5 Prompt { text: [Text("/clear")], steered: false }
-     5 turn-line:2 ── Worked for 203ms ⌄
+     5 turn-line:2 ── Worked for 200ms ⌄
      6 boundary:2 Boundary { kind: Cleared, cause: "" }

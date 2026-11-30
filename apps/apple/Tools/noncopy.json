@@ -677,6 +677,9 @@
       {"literal": "\"paywall.buy\"", "context": ".identified(\"paywall.buy\", label: title, value: state, enabled: false)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"paywall.buy\"", "context": ".identified(\"paywall.buy\", label: title, value: state)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1}
     ],
+    "apps/apple/Packages/AmuxCore/Sources/AmuxWords/TurnClosing.swift": [
+      {"literal": "\"turn-line:\"", "context": "public static let linePrefix = \"turn-line:\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1}
+    ],
     "apps/apple/Packages/AmuxCore/Sources/AmuxWords/PlaceNames.swift": [
       {"literal": "\".local\"", "context": "let suffix = \".local\"", "reason": "Protocol field, enum tag, resource path or machine-readable format; preserve its exact spelling.", "count": 1},
       {"literal": "\"/\"", "context": "var parts = path.split(separator: \"/\", omittingEmptySubsequences: true).map(String.init)", "reason": "Formatting, numeric or punctuation syntax with no authored words.", "count": 1},

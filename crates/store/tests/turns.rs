@@ -490,6 +490,7 @@ impl store::redact::Redactor for Keep {
         self.0.borrow_mut().push(body.detail);
         wire::TurnBody {
             detail: "redacted".into(),
+            duration_ms: None,
         }
         .encode_to_vec()
     }
@@ -505,6 +506,7 @@ fn a_dump_redacts_turn_bodies() {
     failed.outcome = TurnOutcome::Failed as i32;
     failed.body = wire::TurnBody {
         detail: "the API said no".into(),
+        duration_ms: None,
     }
     .encode_to_vec();
     fresh.commit(vec![Step {

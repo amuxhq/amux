@@ -41,7 +41,7 @@ snapshot WORKING queue=[p2] working_on=- at=1800000000000 conversation=s1 model_
 ## 15 fact {"channel":"transcript","json":{"durationMs":12,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.022Z","type":"system","uuid":"d1"}}
 effect terminal prompt "never mind, just fix the typo"
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[u1] steers=[] answer=[]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[u1] steers=[] answer=[] measured=12
 report 1
 ## 16 fact {"channel":"transcript","json":{"message":{"content":"never mind, just fix the typo","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.030Z","type":"user","uuid":"u2"}}
 item u2 prompt final input=p2 at=1800000000030 text="never mind, just fix the typo" turn=2

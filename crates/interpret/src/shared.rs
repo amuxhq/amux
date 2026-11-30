@@ -273,6 +273,9 @@ pub struct OpenTurn {
     /// The keys of every item written in it.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     keys: BTreeSet<String>,
+    /// How long the provider measured it to work, when it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    measured_ms: Option<u64>,
 }
 
 impl OpenTurn {
@@ -287,6 +290,7 @@ impl OpenTurn {
             replied: None,
             first: None,
             keys: BTreeSet::new(),
+            measured_ms: None,
         }
     }
 
@@ -407,6 +411,13 @@ impl TurnCounter {
         }
     }
 
+    /// The provider measured the running turn to have worked `duration_ms`.
+    pub(crate) fn measured(&mut self, duration_ms: u64) {
+        if let Some(turn) = &mut self.current {
+            turn.measured_ms = Some(duration_ms);
+        }
+    }
+
     /// The input item `key` opened the running turn; false when none runs.
     pub(crate) fn opened_by(&mut self, key: &str) -> bool {
         let Some(turn) = &mut self.current else {
@@ -508,7 +519,10 @@ impl TurnCounter {
             }
             _ => outcome,
         };
-        let detail = detail.filter(|detail| !detail.is_empty());
+        let body = wire::TurnBody {
+            detail: detail.unwrap_or_default(),
+            duration_ms: turn.measured_ms,
+        };
         let record = wire::Turn {
             id: turn.id,
             started_at_ms: turn.started_at_ms,
@@ -517,9 +531,11 @@ impl TurnCounter {
             opened_by: turn.opened_by.clone(),
             steers: turn.steers.clone(),
             answer: turn.answer.clone(),
-            body: detail
-                .map(|detail| wire::TurnBody { detail }.encode_to_vec())
-                .unwrap_or_default(),
+            body: if body == wire::TurnBody::default() {
+                Vec::new()
+            } else {
+                body.encode_to_vec()
+            },
             ..Default::default()
         };
         self.records.push(record.clone());
@@ -2200,6 +2216,15 @@ impl<A: OpenAsk> Shared<A> {
     /// which joins its answer's stretch or starts a new one.
     pub fn note_message(&mut self, key: &str) {
         self.turn.note_message(key);
+    }
+
+    /// The provider's own measure of how long the running turn worked,
+    /// where it reports one. The turn's line reads it in place of the
+    /// interval between the interpreter's first and last sight of the
+    /// turn, which runs long when the provider's rows reach it late (a
+    /// terminal transcript read after a resume, say).
+    pub fn turn_measured(&mut self, duration_ms: u64) {
+        self.turn.measured(duration_ms);
     }
 
     /// The input item written under `key` opened the running turn: a

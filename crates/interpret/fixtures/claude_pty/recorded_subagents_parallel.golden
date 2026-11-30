@@ -80,7 +80,7 @@ snapshot WORKING queue=[] working_on=- at=1794831984122 conversation=c98b35b2-86
 ## 110 recorded 108: fact Transcript type=system subtype=turn_duration uuid=c3c65603-9e3e-4656-a473-602af3801a0f
 snapshot said "I've launched the three reader agents (a.txt, b.txt, c.txt) in parallel. I'll reply with their words in file order once all three have reported back."
 snapshot IDLE queue=[] working_on=- at=1794831984122 conversation=c98b35b2-866d-4458-b882-37c034b8305e model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=37812/? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1794831984122 started=1794831979824 opened_by=[207081b2-0585-4f7b-9ef9-723f46cab13c] steers=[] answer=[stream:805dc4bf-8dee-4732-9be3-302cb5b1395b]
+turn 1 ended completed at=1794831984122 started=1794831979824 opened_by=[207081b2-0585-4f7b-9ef9-723f46cab13c] steers=[] answer=[stream:805dc4bf-8dee-4732-9be3-302cb5b1395b] measured=4408
 report 1
 ## 118 recorded 116: fact SubagentTranscript type=assistant uuid=67674b74-b31d-45cb-bd9f-299f2774c706
 agent sub-8f4c80a2 item msg_011Ch6c1TYbGEUq7ShFrdFRd:0 thinking final at=1794831985444 text="" turn=1
@@ -113,7 +113,7 @@ item stream:2652c8a1-0c86-4efc-89c3-3b5b08bbcf89 message final at=1794831987412 
 ## 144 recorded 142: fact Transcript type=system subtype=turn_duration uuid=5d4f34f5-9f14-4acf-8d59-b5b7b773f41a
 snapshot said "Two of the three readers have reported: a.txt contains ALPHA and b.txt contains BRAVO. The c.txt reader is still running. I'll reply with all three words in file order once it finishes."
 snapshot IDLE queue=[] working_on=- at=1794831987376 conversation=c98b35b2-866d-4458-b882-37c034b8305e model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=38925/? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1794831987376 started=1794831985401 opened_by=[notification:6c17a295-d495-4540-b767-fef0c994d9ef] steers=[] answer=[stream:2652c8a1-0c86-4efc-89c3-3b5b08bbcf89]
+turn 2 ended completed at=1794831987376 started=1794831985401 opened_by=[notification:6c17a295-d495-4540-b767-fef0c994d9ef] steers=[] answer=[stream:2652c8a1-0c86-4efc-89c3-3b5b08bbcf89] measured=1961
 report 2
 ## 153 recorded 151: fact SubagentTranscript type=assistant uuid=5bd09189-142c-467c-97b5-57e88a8298f1
 agent sub-724016b2 item toolu_019Pj9TVAQbJHvYGZPuUQBYo tool final at=1794831988201 text="" Read TOOL_STATE_RUNNING read input="{\"file_path\":\"<MACHINE_PATH>\"}" turn=1
@@ -157,5 +157,5 @@ snapshot WORKING queue=[] working_on=- at=1794831994092 conversation=c98b35b2-86
 ## 191 recorded 189: fact Transcript type=system subtype=turn_duration uuid=84826fcb-64dc-4734-b706-b51513f3d431
 snapshot said "ALPHA BRAVO CHARLIE"
 snapshot IDLE queue=[] working_on=- at=1794831994092 conversation=c98b35b2-866d-4458-b882-37c034b8305e model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=39621/? tasks=? active=[] usage=? servers=[]
-turn 3 ended completed at=1794831994092 started=1794831992540 opened_by=[notification:cb28d472-a945-4ad9-8934-277cbedca0a6] steers=[] answer=[stream:ded85e6a-02b3-48cc-b466-036b442c7a90]
+turn 3 ended completed at=1794831994092 started=1794831992540 opened_by=[notification:cb28d472-a945-4ad9-8934-277cbedca0a6] steers=[] answer=[stream:ded85e6a-02b3-48cc-b466-036b442c7a90] measured=14348
 report 3

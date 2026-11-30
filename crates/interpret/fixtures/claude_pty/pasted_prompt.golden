@@ -22,5 +22,5 @@ item a1 message final at=1800000000020 text="Asking now." turn=1
 ## 6 fact {"channel":"transcript","json":{"durationMs":20,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.030Z","type":"system","uuid":"d1"}}
 snapshot said "Asking now."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[u1] steers=[] answer=[a1]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[u1] steers=[] answer=[a1] measured=20
 report 1

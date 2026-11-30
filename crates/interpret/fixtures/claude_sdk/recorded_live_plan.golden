@@ -202,5 +202,5 @@ item msg_011CgZmmUXmqqmx2HT3mqX8H:0 message final at=1793424957008 text="`README
 ## 332 recorded 331: fact Stream type=result subtype=success uuid=f9018cd5-6eea-47c2-98bf-3fcbe6b65b1e
 snapshot said "README.md now contains UPDATED instead of CURRENT. I read the file back and it shows UPDATED on line 1, with the trailing newline unchanged."
 snapshot IDLE queue=[] working_on=- at=1793424957358 conversation=0b12576d-e7f1-410a-a23f-5c89dcc3aa66 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=27440/1000000 tasks=? active=[] usage=ok 5h:22%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793424957358 started=1793424945535 opened_by=[a36c0888-d548-4025-99fd-8fe49922087f] steers=[] answer=[msg_011CgZmmUXmqqmx2HT3mqX8H:0]
+turn 1 ended completed at=1793424957358 started=1793424945535 opened_by=[a36c0888-d548-4025-99fd-8fe49922087f] steers=[] answer=[msg_011CgZmmUXmqqmx2HT3mqX8H:0] measured=11789
 report 1

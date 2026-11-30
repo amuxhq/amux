@@ -1591,6 +1591,7 @@ fn end_turn(
     if !detail.is_empty() {
         turn.body = wire::TurnBody {
             detail: detail.to_owned(),
+            duration_ms: None,
         }
         .encode_to_vec();
     }

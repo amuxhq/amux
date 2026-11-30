@@ -100,6 +100,10 @@ pub struct ClientTranscript {
     /// finished turn's whose place is in the window.
     #[prost(message, repeated, tag = "3")]
     pub turns: ::prost::alloc::vec::Vec<ClientTurn>,
+    /// Revisions of the running turn's earlier work that arrived while the
+    /// window lacked that work, kept for a read of it to merge.
+    #[prost(message, repeated, tag = "4")]
+    pub gap_revisions: ::prost::alloc::vec::Vec<super::v1::Item>,
 }
 impl ::prost::Name for ClientTranscript {
     const NAME: &'static str = "ClientTranscript";

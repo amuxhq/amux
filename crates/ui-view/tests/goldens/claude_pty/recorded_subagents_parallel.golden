@@ -73,18 +73,18 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 207081b2-0585-4f7b-9ef9-723f46cab13c Prompt { text: [Text("In a single message, launch three `reader` subagents in parallel: one for a.txt, one for b.txt and one for c.txt. When all three have reported, reply with their three words in file order, separated by spaces.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4298), outcome: Completed, detail: "", answer: Some("stream:805dc4bf-8dee-4732-9be3-302cb5b1395b"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4408), outcome: Completed, detail: "", answer: Some("stream:805dc4bf-8dee-4732-9be3-302cb5b1395b"), open: true, loading: false, unreachable: false, failed: false })
      3 toolu_01N5zxGrayAzJdzy32WzUuDu [opens=sub-8f4c80a2 group[toolu_01N5zxGrayAzJdzy32WzUuDu x3 open]] Subagent { description: "Read a.txt", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(70) }
      4 toolu_01QNT26Q23MNQzLMPbTipd8r [opens=sub-b9d113db group[toolu_01N5zxGrayAzJdzy32WzUuDu x3 open]] Subagent { description: "Read b.txt", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(53) }
      5 toolu_01KMvHG2KaWFq7rQME3vCaz3 [opens=sub-724016b2 group[toolu_01N5zxGrayAzJdzy32WzUuDu x3 open]] Subagent { description: "Read c.txt", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(50) }
      6 stream:805dc4bf-8dee-4732-9be3-302cb5b1395b Prose { text: [Text("I've launched the three reader agents (a.txt, b.txt, c.txt) in parallel. I'll reply with their words in file order once all three have reported back.")], streaming: false, working_note: false }
      7 notification:6c17a295-d495-4540-b767-fef0c994d9ef Task { description: "Read a.txt", state: Succeeded, result: "ALPHA", exit_code: None }
-     7 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1975), outcome: Completed, detail: "", answer: Some("stream:2652c8a1-0c86-4efc-89c3-3b5b08bbcf89"), open: true, loading: false, unreachable: false, failed: false })
+     7 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1961), outcome: Completed, detail: "", answer: Some("stream:2652c8a1-0c86-4efc-89c3-3b5b08bbcf89"), open: true, loading: false, unreachable: false, failed: false })
      8 notification:cfc63cdf-8d85-429a-bf52-cdfa7e472834 Task { description: "Read b.txt", state: Succeeded, result: "BRAVO", exit_code: None }
     10 344a7610-8100-4783-b365-5fb451b724d5 Thinking { text: "", open: false, duration_ms: None }
      9 stream:2652c8a1-0c86-4efc-89c3-3b5b08bbcf89 Prose { text: [Text("Two of the three readers have reported: a.txt contains **ALPHA** and b.txt contains **BRAVO**. The c.txt reader is still running. I'll reply with all three words in file order once it finishes.")], streaming: false, working_note: false }
     11 notification:cb28d472-a945-4ad9-8934-277cbedca0a6 Task { description: "Read c.txt", state: Succeeded, result: "CHARLIE", exit_code: None }
-    11 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(1552), outcome: Completed, detail: "", answer: Some("stream:ded85e6a-02b3-48cc-b466-036b442c7a90"), open: true, loading: false, unreachable: false, failed: false })
+    11 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(14348), outcome: Completed, detail: "", answer: Some("stream:ded85e6a-02b3-48cc-b466-036b442c7a90"), open: true, loading: false, unreachable: false, failed: false })
     12 stream:ded85e6a-02b3-48cc-b466-036b442c7a90 Prose { text: [Text("ALPHA BRAVO CHARLIE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 39621, window_tokens: None, percent: None, near_full: false }) sign-in None

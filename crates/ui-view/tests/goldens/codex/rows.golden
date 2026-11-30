@@ -25,7 +25,7 @@
   [sub-f81c969d] composer Native { stop: Unavailable } activity=None phase=Exited { cause: Finished }
 == chat
      2 prompt:7031 Prompt { text: [Text("Refactor the parser.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, detail: "", answer: Some("msg-1"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4000), outcome: Completed, detail: "", answer: Some("msg-1"), open: true, loading: false, unreachable: false, failed: false })
      3 warning:2 Error { error_kind: "warning", message: "This request was routed to gpt-5.6-mini. To use gpt-5.6-luna for this work, apply for trusted access.", attempts: 0, gave_up: true } attention
      4 rs-1 Thinking { text: "The parser has two entry points.", open: false, duration_ms: None }
      5 note-1 Prose { text: [Text("Splitting the lexer out first.")], streaming: false, working_note: true }

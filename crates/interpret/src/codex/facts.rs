@@ -2864,6 +2864,9 @@ impl State {
             _ => TurnOutcome::Unspecified,
         };
         let turn_id = turn.id.clone();
+        if let Some(duration_ms) = turn.duration_ms.and_then(|ms| u64::try_from(ms).ok()) {
+            self.shared.turn_measured(duration_ms);
+        }
         // Why it failed, in Codex's words: the error it ended with, or the
         // one it gave up retrying on, which is an item already.
         let gave_up = self.final_error.as_deref() == Some(turn_id.as_str());

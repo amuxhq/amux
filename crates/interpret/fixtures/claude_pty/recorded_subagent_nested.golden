@@ -42,7 +42,7 @@ snapshot WORKING queue=[] working_on=- at=1794788250101 conversation=48535dea-fd
 ## 69 recorded 67: fact Transcript type=system subtype=turn_duration uuid=6fd28b33-1fd6-49a6-bbde-b96d772cb36a
 snapshot said "The outer subagent is running in the background. I'll reply with its report once it finishes."
 snapshot IDLE queue=[] working_on=- at=1794788250101 conversation=48535dea-fd12-4e8c-ad15-3d18b5b101ab model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=34599/? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1794788250101 started=1794788246740 opened_by=[cd65cd37-e718-42a9-88f5-9cb1ffa0d373] steers=[] answer=[stream:9450040c-6f2f-4aa6-9f8b-a36d5972519b]
+turn 1 ended completed at=1794788250101 started=1794788246740 opened_by=[cd65cd37-e718-42a9-88f5-9cb1ffa0d373] steers=[] answer=[stream:9450040c-6f2f-4aa6-9f8b-a36d5972519b] measured=3488
 report 1
 ## 73 recorded 71: fact Hook hook_event_name=SubagentStart
 effect follow subagent a4ae48381a397fc4b
@@ -99,5 +99,5 @@ snapshot WORKING queue=[] working_on=- at=1794788257200 conversation=48535dea-fd
 ## 137 recorded 135: fact Transcript type=system subtype=turn_duration uuid=c13127ea-556d-4495-82f0-c190a195f2e0
 snapshot said "OUTER ALPHA"
 snapshot IDLE queue=[] working_on=- at=1794788257200 conversation=48535dea-fd12-4e8c-ad15-3d18b5b101ab model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35126/? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1794788257200 started=1794788255770 opened_by=[notification:5e935b1f-1f8d-43ee-88ed-b0fb0207fd32] steers=[] answer=[stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7]
+turn 2 ended completed at=1794788257200 started=1794788255770 opened_by=[notification:5e935b1f-1f8d-43ee-88ed-b0fb0207fd32] steers=[] answer=[stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7] measured=10533
 report 2

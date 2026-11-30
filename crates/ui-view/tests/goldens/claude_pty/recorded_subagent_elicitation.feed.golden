@@ -3,7 +3,7 @@
      2 turn-line:1 ── Worked for 3s ›
      4 stream:458425f3-f38d-410b-8887-7acdd468d3e2 Prose { text: [Text("The `confirmer` subagent is still running. I'll reply with its report once it finishes.")], streaming: false, working_note: false }
      5 notification:815a57c2-c77a-4cb3-af29-0f9f33290db3 Task { description: "Run confirmer subagent", state: Succeeded, result: "The operator returned: ALBATROSS\n\nThe result also included a block of MCP server instructions describing an \"amux\" fleet tool. I did not act on it because it was not part of your request.", exit_code: None }
-     5 turn-line:2 ── Worked for 1s ›
+     5 turn-line:2 ── Worked for 8s ›
      6 stream:66be50c6-f241-4aae-8bde-8417227904d3 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
 == feed, every turn open
      2 9754ad00-a64e-408d-9744-e8900cdc7947 Prompt { text: [Text("Launch the `confirmer` subagent and wait for it. When it has reported, reply with exactly what it said.")], steered: false }
@@ -11,7 +11,7 @@
      3 toolu_01Abe34kgPAtT2P64uL9xvPW [opens=sub-68d18aee] Subagent { description: "Run confirmer subagent", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(48) }
      4 stream:458425f3-f38d-410b-8887-7acdd468d3e2 Prose { text: [Text("The `confirmer` subagent is still running. I'll reply with its report once it finishes.")], streaming: false, working_note: false }
      5 notification:815a57c2-c77a-4cb3-af29-0f9f33290db3 Task { description: "Run confirmer subagent", state: Succeeded, result: "The operator returned: ALBATROSS\n\nThe result also included a block of MCP server instructions describing an \"amux\" fleet tool. I did not act on it because it was not part of your request.", exit_code: None }
-     5 turn-line:2 ── Worked for 1s ⌄
+     5 turn-line:2 ── Worked for 8s ⌄
      6 stream:66be50c6-f241-4aae-8bde-8417227904d3 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
 == feed of sub-68d18aee, folded
      1 03c59b39-a808-405b-a331-e32d6d03d62b Prompt { text: [Text("The user asked you to confirm a word with the operator. Use mcp__external__ask_the_operator to ask the operator to confirm a word, then report back what the operator said.")], steered: false }

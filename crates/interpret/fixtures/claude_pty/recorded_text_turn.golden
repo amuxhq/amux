@@ -28,5 +28,5 @@ snapshot WORKING queue=[] working_on=- at=1793452824229 conversation=298b7a8b-e7
 ## 49 recorded 47: fact Transcript type=system subtype=turn_duration uuid=6f8e77ed-fe59-446b-99a7-c0613ae4fe95
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793452824237 conversation=298b7a8b-e712-4294-880b-3a51833464a4 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35576/? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1793452824237 started=1793452823479 opened_by=[5dd083a7-0b05-4e59-b67d-aabdf900b2fd] steers=[] answer=[stream:037be4f2-47b9-4362-b540-15b77a981c96]
+turn 1 ended completed at=1793452824237 started=1793452823479 opened_by=[5dd083a7-0b05-4e59-b67d-aabdf900b2fd] steers=[] answer=[stream:037be4f2-47b9-4362-b540-15b77a981c96] measured=847
 report 1

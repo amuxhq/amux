@@ -16,7 +16,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 u1 Prompt { text: [Text("go")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, detail: "", answer: Some("a2"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(17000), outcome: Completed, detail: "", answer: Some("a2"), open: true, loading: false, unreachable: false, failed: false })
      3 a1 Thinking { text: "The parser is the slow part.", open: false, duration_ms: Some(8000) }
      5 e2 Error { error_kind: "invalid_request", message: "API Error: 400 prompt is too long", attempts: 0, gave_up: true } attention
      6 a4 Unrecognized { what: "assistant/server_tool_use", summary: "" }

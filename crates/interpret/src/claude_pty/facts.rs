@@ -1936,6 +1936,9 @@ impl State {
                     return;
                 }
                 self.close_own_asks(emit);
+                if let Some(duration_ms) = turn.duration_ms {
+                    self.shared.turn_measured(duration_ms);
+                }
                 self.end_turn(emit, TurnOutcome::Completed);
             }
             SystemRow::CompactBoundary(boundary) => {

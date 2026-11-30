@@ -35,7 +35,7 @@ snapshot WORKING queue=[] working_on=- at=1793423349315 conversation=318f11ad-b5
 ## 30 recorded 29: fact Stream type=result subtype=success uuid=db478ecb-c5c4-4f29-8618-d160cd2cb72e
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793423349322 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19533/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793423349322 started=1793423347783 opened_by=[bc33b008-46dd-4552-87f7-69962790a749] steers=[] answer=[msg_011CgZjixwkrEzUw4wCXFmE4:0]
+turn 1 ended completed at=1793423349322 started=1793423347783 opened_by=[bc33b008-46dd-4552-87f7-69962790a749] steers=[] answer=[msg_011CgZjixwkrEzUw4wCXFmE4:0] measured=1516
 report 1
 ## 34 recorded 33: input stdin-4
 effect write "{\"request\":{\"settings\":{\"effortLevel\":\"high\"},\"subtype\":\"apply_flag_settings\"},\"request_id\":\"amux-2\",\"type\":\"control_request\"}"
@@ -61,5 +61,5 @@ append msg_011CgZjj5qjni56eUeUGDzu8:0 "pong"
 item msg_011CgZjj5qjni56eUeUGDzu8:0 message final at=1793423350866 text="pong" turn=2
 ## 59 recorded 58: fact Stream type=result subtype=success uuid=1186087b-df91-4647-ace7-b31295a307de
 snapshot IDLE queue=[] working_on=- at=1793423350878 conversation=318f11ad-b5f3-4681-8bb2-b14fbc4c7708 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19555/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 ended completed at=1793423350878 started=1793423349441 opened_by=[7e2eddb9-f81f-4336-a649-56df771bb86a] steers=[] answer=[msg_011CgZjj5qjni56eUeUGDzu8:0]
+turn 2 ended completed at=1793423350878 started=1793423349441 opened_by=[7e2eddb9-f81f-4336-a649-56df771bb86a] steers=[] answer=[msg_011CgZjj5qjni56eUeUGDzu8:0] measured=1419
 report 2

@@ -2087,7 +2087,8 @@ pub fn render_item<I: Interpreter>(item: &Item) -> String {
 /// A turn record as an emission golden prints it, from `turn <id>` on:
 /// when it opened and, while it runs, what opened and steered it so far;
 /// for its end how and when it ended, what opened it, its steers, its
-/// answer and the failure's or the exit's words.
+/// answer, the failure's or the exit's words and how long the provider
+/// measured it to work.
 fn render_turn(turn: &wire::Turn) -> String {
     let keys = |keys: &[String]| format!("[{}]", keys.join(","));
     let Some(ended_at_ms) = turn.ended_at_ms else {
@@ -2106,20 +2107,21 @@ fn render_turn(turn: &wire::Turn) -> String {
             .trim_start_matches("TURN_OUTCOME_")
             .to_lowercase()
     });
-    let detail = wire::TurnBody::decode(turn.body.as_slice())
-        .map(|body| body.detail)
-        .unwrap_or_default();
+    let body = wire::TurnBody::decode(turn.body.as_slice()).unwrap_or_default();
     format!(
-        "turn {} ended {outcome} at={ended_at_ms} started={} opened_by={} steers={} answer={}{}",
+        "turn {} ended {outcome} at={ended_at_ms} started={} opened_by={} steers={} answer={}{}{}",
         turn.id,
         turn.started_at_ms,
         keys(&turn.opened_by),
         keys(&turn.steers),
         keys(&turn.answer),
-        if detail.is_empty() {
+        body.duration_ms
+            .map(|ms| format!(" measured={ms}"))
+            .unwrap_or_default(),
+        if body.detail.is_empty() {
             String::new()
         } else {
-            format!(" detail={}", Value::String(detail))
+            format!(" detail={}", Value::String(body.detail))
         }
     )
 }

@@ -48,17 +48,17 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 269ba7be-bb28-493d-8a52-c1a08a011c98 Prompt { text: [Text("Use the Agent tool (subagent_type general-purpose) to start one subagent whose task is: use Bash to run exactly `echo ALPHA` and report what it printed. When it has reported back, use the SendMessage tool to send that same subagent, by its agent id, this message: use Bash to run exactly `echo BETA` and report what it printed. When it …
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(5115), outcome: Completed, detail: "", answer: Some("msg_011Ch5eDr8CUf53fjKZ8tSgL:1"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(5039), outcome: Completed, detail: "", answer: Some("msg_011Ch5eDr8CUf53fjKZ8tSgL:1"), open: true, loading: false, unreachable: false, failed: false })
      4 toolu_01F8e5YXiBSZPM3CvjhngKPs [opens=sub-8b600219] Subagent { description: "Run echo ALPHA", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(593) }
      6 msg_011Ch5eDr8CUf53fjKZ8tSgL:0 Thinking { text: "", open: false, duration_ms: Some(1937) }
      7 msg_011Ch5eDr8CUf53fjKZ8tSgL:1 Prose { text: [Text("I've started the subagent (it's running in the background) and asked it to run `echo ALPHA`. I'll send it the `echo BETA` request once it reports back, then reply `DONE`.")], streaming: false, working_note: false }
      8 notification:22ddcf05-9872-474a-82cd-2495c764a299 Task { description: "Run echo ALPHA", state: Succeeded, result: "The command `echo ALPHA` printed exactly:\n\n```\nALPHA\n```", exit_code: None }
-     8 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(4898), outcome: Completed, detail: "", answer: Some("msg_011Ch5eEMVHvSmowzgNSzANq:0"), open: true, loading: false, unreachable: false, failed: false })
+     8 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(4820), outcome: Completed, detail: "", answer: Some("msg_011Ch5eEMVHvSmowzgNSzANq:0"), open: true, loading: false, unreachable: false, failed: false })
     10 toolu_01YWgPxfcyw1fNKdg5mCbdgD Explore { verb: Search, subject: "select:SendMessage", state: Succeeded, result: "" } run[toolu_01YWgPxfcyw1fNKdg5mCbdgD..toolu_01YWgPxfcyw1fNKdg5mCbdgD x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
     12 toolu_0115dPdfaNpQp5uZ4Cdj5n7t [opens=sub-8b600219] Subagent { description: "Use Bash to run exactly this command: echo BETA\nTh…", continued: true, background: true, state: Succeeded, answer: "", duration_ms: Some(331) }
     14 msg_011Ch5eEMVHvSmowzgNSzANq:0 Prose { text: [Text("The ALPHA subagent reported `ALPHA`. I've sent it the `echo BETA` request and am waiting for its reply before I answer `DONE`.")], streaming: false, working_note: false }
     15 notification:c79ecc46-cb70-4a98-af2a-c887c5c2a904 Task { description: "Run echo ALPHA", state: Succeeded, result: "The command `echo BETA` printed exactly:\n\n```\nBETA\n```", exit_code: None }
-    15 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(1500), outcome: Completed, detail: "", answer: Some("msg_011Ch5eEa5q3FVdCon6aqkhp:0"), open: true, loading: false, unreachable: false, failed: false })
+    15 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(1450), outcome: Completed, detail: "", answer: Some("msg_011Ch5eEa5q3FVdCon6aqkhp:0"), open: true, loading: false, unreachable: false, failed: false })
     17 msg_011Ch5eEa5q3FVdCon6aqkhp:0 Prose { text: [Text("DONE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 24925, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None

@@ -58,5 +58,5 @@ snapshot WORKING queue=[] working_on=- at=1793452908809 conversation=62201458-18
 ## 81 recorded 79: fact Transcript type=system subtype=turn_duration uuid=d1a90fcd-4dd9-4e8c-9468-894c17f80d6f
 snapshot said "Your answers:"
 snapshot IDLE queue=[] working_on=- at=1793452908810 conversation=62201458-189b-427c-b0a2-ab35eabf6d0f model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=37504/? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1793452908810 started=1793452902059 opened_by=[ac62fe61-ff1a-43c0-8cf5-1c5c76f3d567] steers=[] answer=[stream:7e00cbf5-5a0e-4229-9c51-f98d9bcd001c]
+turn 1 ended completed at=1793452908810 started=1793452902059 opened_by=[ac62fe61-ff1a-43c0-8cf5-1c5c76f3d567] steers=[] answer=[stream:7e00cbf5-5a0e-4229-9c51-f98d9bcd001c] measured=6980
 report 1

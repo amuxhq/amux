@@ -435,6 +435,49 @@ fn a_revision_of_earlier_work_the_window_lacks_stays_out_of_the_gap() {
     }
 }
 
+/// The reader asks for the running turn's earlier work, and before the read
+/// comes back the command in that work ends: the read was answered before
+/// the end and carries the command running. The end, kept apart while the
+/// work was not held, is what the read lands as.
+#[test]
+fn a_revision_of_earlier_work_during_its_read_is_what_the_read_lands() {
+    for kind in KINDS {
+        let mut state = opened(kind, CAP);
+        apply_block(&mut state, Msg::Connection(Connection::Reconnecting));
+        let mut record = Record::open(3, 100, 9_000);
+        record.orders = Some((9, 63));
+        record.opened_by = vec!["k9"];
+        apply_block(
+            &mut state,
+            ev_turn(
+                &record,
+                vec![of_turn(prompt(kind, 9, 6, "third", b"p3"), 3)],
+            ),
+        );
+        for order in 40..64 {
+            apply_block(
+                &mut state,
+                ev_item(of_turn(text(kind, order, 200 + order, "newer"), 3)),
+            );
+        }
+        apply_block(&mut state, caught_up(300));
+        assert_eq!(state.transcript().running_gap(), Some(10..=39));
+
+        // The read is on its way; the command's end arrives first.
+        let finished = of_turn(command(kind, 10, 400, ToolState::Succeeded), 3);
+        apply_block(&mut state, ev_item(finished.clone()));
+        assert!(state.transcript().get("k10").is_none(), "held apart");
+        assert_eq!(state.transcript().running_gap(), Some(10..=39));
+
+        let mut read = vec![of_turn(command(kind, 10, 7, ToolState::Running), 3)];
+        read.extend((11..40).map(|order| of_turn(text(kind, order, 10 + order, "more"), 3)));
+        apply_turn_items(&mut state, 3, read, false);
+        assert_eq!(state.transcript().running_gap(), None);
+        assert_eq!(state.transcript().get("k10").unwrap().item, finished);
+        assert_eq!(state.transcript().check(), Ok(()));
+    }
+}
+
 /// A turn that ended while the stream was down, re-tailed while the reader
 /// is in history inside its work: the work stays as they see it, the turn
 /// still drawn running, until they return to the newest row, which reloads
@@ -479,6 +522,56 @@ fn a_turn_that_ended_during_a_disconnect_keeps_the_readers_work_until_they_retur
 
         let outcome = apply_block(&mut state, Msg::Following(true));
         assert!(outcome.reload, "the return reloads the chat");
+    }
+}
+
+/// A copy that lost the turn's owner mid-command catches up with the turn
+/// ended: the stream to the copy stayed up, but the copy heard neither the
+/// command finish nor the turn end, so its catch-up brings the turn as its
+/// entry alone. The command held running goes, and opening the turn reads
+/// it finished.
+#[test]
+fn a_turn_that_ended_while_the_stream_was_detached_is_read_again_when_opened() {
+    for kind in KINDS {
+        let mut state = opened(kind, CAP);
+        apply_block(&mut state, detached());
+        let end = Record::done(3, 20, (9, 11), "k9", "k11");
+        apply_block(
+            &mut state,
+            ev_turn(
+                &end,
+                vec![
+                    of_turn(prompt(kind, 9, 6, "third", b"p3"), 3),
+                    of_turn(text(kind, 11, 9, "third answer"), 3),
+                ],
+            ),
+        );
+        apply_block(&mut state, caught_up(20));
+        assert_eq!(outline(&state), ["turn 1", "turn 2", "turn 3"]);
+        assert!(
+            state.transcript().get("k10").is_none(),
+            "the command held running stays: {:?}",
+            held_keys(&state)
+        );
+        assert_eq!(
+            state.transcript().work(3),
+            Some(Work::Folded { through: 9 }),
+            "opening the turn reads its work"
+        );
+
+        let finished = of_turn(command(kind, 10, 8, ToolState::Succeeded), 3);
+        apply_turn_items(
+            &mut state,
+            3,
+            vec![
+                of_turn(prompt(kind, 9, 6, "third", b"p3"), 3),
+                finished.clone(),
+                of_turn(text(kind, 11, 9, "third answer"), 3),
+            ],
+            true,
+        );
+        assert_eq!(state.transcript().work(3), Some(Work::Whole));
+        assert_eq!(state.transcript().get("k10").unwrap().item, finished);
     }
 }
 

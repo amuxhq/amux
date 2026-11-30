@@ -76,5 +76,5 @@ turn 3 open at=1800000000000 opened_by=[agent-message:6531] steers=[agent-messag
 ## 21 fact {"channel":"transcript","json":{"durationMs":20,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.070Z","type":"system","uuid":"d5"}}
 snapshot said "Looking."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[agent-message:6531] steers=[agent-message:6532] answer=[a5]
+turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[agent-message:6531] steers=[agent-message:6532] answer=[a5] measured=20
 report 3

@@ -35,7 +35,7 @@ snapshot WORKING queue=[] working_on=- at=1793424142498 conversation=1c7bb24b-9c
 ## 31 recorded 30: fact Stream type=result subtype=success uuid=046783a5-bc05-4a8e-9941-8af2b616b81f
 snapshot said "one"
 snapshot IDLE queue=[] working_on=- at=1793424142503 conversation=1c7bb24b-9cb4-4b58-95ae-cd203ccae5a2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20357/1000000 tasks=? active=[] usage=ok 5h:20%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793424142503 started=1793424141276 opened_by=[b020901a-329a-4aeb-82fb-28c089afec4d] steers=[] answer=[msg_011CgZkjRHtPLdJ96PSnW8Ty:0]
+turn 1 ended completed at=1793424142503 started=1793424141276 opened_by=[b020901a-329a-4aeb-82fb-28c089afec4d] steers=[] answer=[msg_011CgZkjRHtPLdJ96PSnW8Ty:0] measured=1052
 report 1
 ## 34 recorded 33: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-2\",\"type\":\"control_request\"}"
@@ -58,5 +58,5 @@ item msg_011CgZkjYoaqvP3Nw3Vt7K2D:0 message final at=1793424142677 text="two" tu
 ## 56 recorded 55: fact Stream type=result subtype=success uuid=af128eca-c406-424c-8a92-4c0bd626a179
 snapshot said "two"
 snapshot IDLE queue=[] working_on=- at=1793424142692 conversation=1c7bb24b-9cb4-4b58-95ae-cd203ccae5a2 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20400/1000000 tasks=? active=[] usage=ok 5h:20%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 ended completed at=1793424142692 started=1793424142504 opened_by=[7993eb0a-746c-40d4-9d83-421a60f4b63e] steers=[] answer=[msg_011CgZkjYoaqvP3Nw3Vt7K2D:0]
+turn 2 ended completed at=1793424142692 started=1793424142504 opened_by=[7993eb0a-746c-40d4-9d83-421a60f4b63e] steers=[] answer=[msg_011CgZkjYoaqvP3Nw3Vt7K2D:0] measured=1302
 report 2

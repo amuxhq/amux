@@ -59,7 +59,7 @@ snapshot WORKING queue=[p2] working_on=- at=1800000000000 conversation=s1 model_
 effect terminal prompt "Then summarise."
 snapshot said "Built with the staging config."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7030] steers=[q1] answer=[a2]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7030] steers=[q1] answer=[a2] measured=5
 report 1
 ## 21 input {"id":"n4","send_now":{"target":"p2"}}
 effect reply n4 rejected:NOT_QUEUED
@@ -84,7 +84,7 @@ item a3 message final at=1800000000110 text="Summary." turn=2
 ## 29 fact {"channel":"transcript","json":{"durationMs":5,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.130Z","type":"system","uuid":"d2"}}
 snapshot said "Summary."
 snapshot IDLE queue=[p3(steered),p4] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[u3] steers=[] answer=[a3]
+turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[u3] steers=[] answer=[a3] measured=5
 report 2
 ## 30 fact {"channel":"transcript","json":{"message":{"content":"Also check the logs.","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.140Z","type":"user","uuid":"u4"}}
 item u4 prompt final input=p3 at=1800000000140 text="Also check the logs." turn=3
@@ -96,7 +96,7 @@ item a4 message final at=1800000000150 text="Logs are clean." turn=3
 effect terminal prompt "And the tests."
 snapshot said "Logs are clean."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[u4] steers=[] answer=[a4]
+turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[u4] steers=[] answer=[a4] measured=5
 report 3
 ## 33 fact {"channel":"transcript","json":{"message":{"content":"And the tests.","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.170Z","type":"user","uuid":"u5"}}
 item u5 prompt final input=p4 at=1800000000170 text="And the tests." turn=4

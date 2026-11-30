@@ -320,6 +320,9 @@ message TurnBody {
   // when it gave any, as clients name the provider that exited themselves.
   // Empty otherwise.
   string detail = 1;
+  // How long the turn worked, as the provider measured it, where it says;
+  // clients draw the turn's line from it, else from the record's times.
+  optional uint64 duration_ms = 2;
 }
 
 message Compaction {

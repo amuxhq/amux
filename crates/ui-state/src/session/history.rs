@@ -86,7 +86,7 @@ impl SessionState {
                     })
                 })
                 .collect();
-            Transcript::restore(kind, held.items, turns, held.exhausted)
+            Transcript::restore(kind, held.items, turns, held.gap_revisions, held.exhausted)
         };
         let mut arrivals = Arrivals {
             moved_on: session.arrivals_moved_on,
@@ -281,6 +281,7 @@ fn transcript(transcript: &Transcript) -> ClientTranscript {
                 kept: turn.kept,
             })
             .collect(),
+        gap_revisions: transcript.gap_revisions().cloned().collect(),
     }
 }
 

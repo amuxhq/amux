@@ -1094,3 +1094,111 @@ async fn a_copy_holds_the_outline_and_opens_turns_from_the_desk() {
     }
     net.shutdown().await.unwrap();
 }
+
+/// A chat on the laptop, current, its copy losing the desk while a command
+/// runs: the command finishes and the turn ends with the copy away, so the
+/// copy's short catch-up brings the turn as its entry alone, without the
+/// command's last revision. The chat, which stayed subscribed to the copy
+/// throughout and was told it was detached, lets go of the command it held
+/// running; opening the turn then reads it from the desk, finished.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_on_a_copy_reads_a_turn_that_ended_while_the_copy_was_away_as_the_desk_ended_it() {
+    let steps = vec![
+        text("looking"),
+        Step::Tool(Tool {
+            name: None,
+            class: ToolClass::Consequential,
+            input: None,
+            outcome: Default::default(),
+            wait_for: Some("built".into()),
+        }),
+        text("answer"),
+        Step::TurnEnd,
+    ];
+    let mut net =
+        Net::start(desk_and_laptop().agent(AgentDecl::new("worker", "desk").steps(steps)))
+            .await
+            .unwrap();
+    net.current("laptop", "worker").await.unwrap();
+    let mut chat = net.observe("laptop", "worker", 10).await.unwrap();
+    let agent = wire::Agent {
+        kind: net.agent("worker").unwrap().kind.wire() as i32,
+        ..wire::Agent::default()
+    };
+    // The chat as a client draws it from what its stream carried.
+    let read = |events: &[SessionEvent]| {
+        let mut state = ui_state::SessionState::new(agent.clone(), 200);
+        for event in events {
+            state.update(ui_state::Msg::Event(event.clone()));
+        }
+        state
+    };
+    let commands = |state: &ui_state::SessionState| -> Vec<bool> {
+        state
+            .transcript()
+            .iter()
+            .filter_map(|held| match held.class {
+                ui_state::ItemClass::Tool(facts) => Some(facts.in_flight),
+                _ => None,
+            })
+            .collect()
+    };
+    net.send("worker", "go").await.unwrap();
+    chat.observe_until(|events| commands(&read(events)) == [true], PATIENCE)
+        .await
+        .unwrap();
+
+    sever(&mut net).await;
+    net.open_gate("built").unwrap();
+    wait_desk_ended(&net, 1).await;
+    restore(&mut net).await;
+    net.current("laptop", "worker").await.unwrap();
+    let events = chat
+        .observe_until(
+            |events| {
+                since_last_detached(events)
+                    .iter()
+                    .any(|mark| matches!(mark, Mark::CaughtUp(_)))
+            },
+            PATIENCE,
+        )
+        .await
+        .unwrap()
+        .to_vec();
+    let caught_up = since_last_detached(&events);
+    println!("the copy's catch-up as the chat heard it: {caught_up:?}");
+    assert!(
+        !caught_up.contains(&Mark::Reset) && caught_up.contains(&Mark::Turn(1)),
+        "a short catch-up with the turn's end: {caught_up:?}"
+    );
+    let mut state = read(&events);
+    assert!(
+        state
+            .transcript()
+            .turn(1)
+            .is_some_and(|turn| turn.finished()),
+        "the chat holds the turn ended"
+    );
+    assert!(
+        commands(&state).is_empty(),
+        "the command held running is let go of: {:?}",
+        commands(&state)
+    );
+    assert_ne!(
+        state.transcript().work(1),
+        Some(ui_state::Work::Whole),
+        "so opening the turn reads it"
+    );
+
+    let opened = open_turn(&net, "laptop", "worker", 1).await.unwrap();
+    let epoch = state.epoch();
+    state.update(ui_state::Msg::TurnItems {
+        turn: 1,
+        items: opened.items,
+        done: opened.done,
+        epoch,
+    });
+    assert_eq!(state.transcript().work(1), Some(ui_state::Work::Whole));
+    assert_eq!(commands(&state), [false], "the command reads finished");
+    net.shutdown().await.unwrap();
+}

@@ -53,7 +53,7 @@ snapshot WORKING queue=[p2] working_on=- at=1800000000000 conversation=s1 model_
 effect user 70320000-0000-4000-8000-000000000000 "Then summarise."
 item 70320000-0000-4000-8000-000000000000 prompt final input=p2 at=1800000000000 text="Then summarise." turn=2
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[70300000-0000-4000-8000-000000000000] steers=[70310000-0000-4000-8000-000000000000,agent-message:6531] answer=[msg-1:0]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[70300000-0000-4000-8000-000000000000] steers=[70310000-0000-4000-8000-000000000000,agent-message:6531] answer=[msg-1:0] measured=1000
 turn 2 open at=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000]
 report 1
 ## 17 input {"id":"n4","send_now":{"target":"p2"}}
@@ -74,7 +74,7 @@ item msg-2:0 message final at=1800000000000 text="Summary." turn=2
 ## 23 fact {"channel":"stream","json":{"duration_ms":1000,"is_error":false,"session_id":"s1","subtype":"success","total_cost_usd":0.01,"type":"result","uuid":"r2"}}
 snapshot said "Summary."
 snapshot IDLE queue=[p3(steered),p4] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000] steers=[] answer=[msg-2:0]
+turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000] steers=[] answer=[msg-2:0] measured=1000
 report 2
 ## 24 fact {"channel":"stream","json":{"isReplay":true,"message":{"content":"Also check the logs.","role":"user"},"session_id":"s1","type":"user","uuid":"70330000-0000-4000-8000-000000000000"}}
 item 70330000-0000-4000-8000-000000000000 prompt final input=p3 at=1800000000000 text="Also check the logs." turn=3
@@ -86,7 +86,7 @@ item msg-3:0 message final at=1800000000000 text="Logs are clean." turn=3
 effect user 70340000-0000-4000-8000-000000000000 "And the tests."
 item 70340000-0000-4000-8000-000000000000 prompt final input=p4 at=1800000000000 text="And the tests." turn=4
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[70330000-0000-4000-8000-000000000000] steers=[] answer=[msg-3:0]
+turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[70330000-0000-4000-8000-000000000000] steers=[] answer=[msg-3:0] measured=1000
 turn 4 open at=1800000000000 opened_by=[70340000-0000-4000-8000-000000000000]
 report 3
 ## 27 fact {"channel":"stream","json":{"isReplay":true,"message":{"content":"And the tests.","role":"user"},"session_id":"s1","type":"user","uuid":"70340000-0000-4000-8000-000000000000"}}
@@ -95,5 +95,5 @@ item msg-4:0 message final at=1800000000000 text="Tests pass." turn=4
 ## 29 fact {"channel":"stream","json":{"duration_ms":1000,"is_error":false,"session_id":"s1","subtype":"success","total_cost_usd":0.01,"type":"result","uuid":"r4"}}
 snapshot said "Tests pass."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 4 ended completed at=1800000000000 started=1800000000000 opened_by=[70340000-0000-4000-8000-000000000000] steers=[] answer=[msg-4:0]
+turn 4 ended completed at=1800000000000 started=1800000000000 opened_by=[70340000-0000-4000-8000-000000000000] steers=[] answer=[msg-4:0] measured=1000
 report 4

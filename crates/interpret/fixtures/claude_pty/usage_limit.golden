@@ -21,7 +21,7 @@ item a1 api_error final at=1800000000100 text="" rate_limit "You've hit your 5-h
 ## 7 fact {"channel":"transcript","json":{"durationMs":110,"parentUuid":"a1","sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.120Z","type":"system","uuid":"d1"}}
 snapshot IDLE queue=[] working_on=- at=1800000000100 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 notice blocked usage resets=Some(1800003600000)
-turn 1 ended completed at=1800000000100 started=1800000000010 opened_by=[u1] steers=[] answer=[]
+turn 1 ended completed at=1800000000100 started=1800000000010 opened_by=[u1] steers=[] answer=[] measured=110
 report 1
 ## 8 tick 1800000000300
 ## 9 fact {"channel":"transcript","json":{"message":{"content":"try again","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.300Z","type":"user","uuid":"u2"}}

@@ -37,7 +37,7 @@ snapshot WORKING queue=[] working_on=- at=1793423389315 conversation=9dcd0bc3-a1
 ## 31 recorded 30: fact Stream type=result subtype=success uuid=a20e241b-8e66-489b-a946-01156ca523c2
 snapshot said "REMEMBERED"
 snapshot IDLE queue=[] working_on=- at=1793423389319 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20377/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793423389319 started=1793423388033 opened_by=[ae1326f8-4a06-40d5-b7ee-a1b1051b94cc] steers=[] answer=[msg_011CgZjmtwyXKTe3vuhhfGkb:0]
+turn 1 ended completed at=1793423389319 started=1793423388033 opened_by=[ae1326f8-4a06-40d5-b7ee-a1b1051b94cc] steers=[] answer=[msg_011CgZjmtwyXKTe3vuhhfGkb:0] measured=1097
 report 1
 ## 35 recorded 34: input 0x97894390abd44c99aa9435d3d48b5eb4
 effect reply 0x97894390abd44c99aa9435d3d48b5eb4 accepted
@@ -58,5 +58,5 @@ item msg_011CgZjmyquamX6y33Nh1GsU:0 message final at=1793423390212 text="ALBATRO
 ## 56 recorded 55: fact Stream type=result subtype=success uuid=e75d30cc-5885-4f95-9552-ed156b05b277
 snapshot said "ALBATROSS"
 snapshot IDLE queue=[] working_on=- at=1793423390430 conversation=9dcd0bc3-a125-4e77-b9ae-1967ac93895e model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20431/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 ended completed at=1793423390430 started=1793423389377 opened_by=[97894390-abd4-4c99-aa94-35d3d48b5eb4] steers=[] answer=[msg_011CgZjmyquamX6y33Nh1GsU:0]
+turn 2 ended completed at=1793423390430 started=1793423389377 opened_by=[97894390-abd4-4c99-aa94-35d3d48b5eb4] steers=[] answer=[msg_011CgZjmyquamX6y33Nh1GsU:0] measured=1050
 report 2

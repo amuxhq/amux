@@ -74,5 +74,5 @@ snapshot WORKING queue=[] working_on=- at=1800000600100 conversation=s1 model_na
 turn 1 open at=1800000000010 opened_by=[u1] steers=[u2]
 ## 24 fact {"channel":"transcript","json":{"durationMs":600690,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:10:00.700Z","type":"system","uuid":"d1"}}
 snapshot IDLE queue=[] working_on=- at=1800000600100 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1800000600100 started=1800000000010 opened_by=[u1] steers=[u2] answer=[a4]
+turn 1 ended completed at=1800000600100 started=1800000000010 opened_by=[u1] steers=[u2] answer=[a4] measured=600690
 report 1

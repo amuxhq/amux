@@ -50,5 +50,5 @@ snapshot WORKING queue=[] working_on=- at=1793447708030 conversation=01a191d0-35
 ## 51 recorded 50: fact Rpc method=turn/completed
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793447708034 conversation=01a191d0-35aa-77c2-a575-4a68462c6d97 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=16908/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793447708034 started=1793447704037 opened_by=[prompt:e0b8589a0d71470ab6567509d0847f2a] steers=[] answer=[msg_0b8ec0e134962224016ae5d71bed7c8191889daa8692cbd2f1]
+turn 1 ended completed at=1793447708034 started=1793447704037 opened_by=[prompt:e0b8589a0d71470ab6567509d0847f2a] steers=[] answer=[msg_0b8ec0e134962224016ae5d71bed7c8191889daa8692cbd2f1] measured=3991
 report 1

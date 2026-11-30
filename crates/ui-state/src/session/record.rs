@@ -94,6 +94,7 @@ fn items(kind: Kind, items: Vec<Item>, hashes: &mut Hashes) -> Vec<Item> {
 fn session(kind: Kind, start: ClientSession, hashes: &mut Hashes) -> ClientSession {
     let mut window = |held: ClientTranscript| ClientTranscript {
         items: items(kind, held.items, hashes),
+        gap_revisions: items(kind, held.gap_revisions, hashes),
         turns: held
             .turns
             .into_iter()

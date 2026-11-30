@@ -15,7 +15,7 @@ snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_na
 ## 3 fact {"channel":"stream","json":{"response":{"request_id":"amux-1","response":{"title":null},"subtype":"success"},"type":"control_response"}}
 ## 4 fact {"channel":"stream","json":{"duration_ms":10,"is_error":false,"subtype":"success","total_cost_usd":0.1,"type":"result","uuid":"r1"}}
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[] measured=10
 report 1
 ## 5 input {"id":"p2","prompt":{"text":"Please fix the flaky login retry test"}}
 effect reply p2 accepted
@@ -29,7 +29,7 @@ snapshot title "Fix flaky login retry test"
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 7 fact {"channel":"stream","json":{"duration_ms":10,"is_error":false,"subtype":"success","total_cost_usd":0.1,"type":"result","uuid":"r2"}}
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000] steers=[] answer=[]
+turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000] steers=[] answer=[] measured=10
 report 2
 ## 8 input {"id":"p3","prompt":{"text":"Now run the whole suite"}}
 effect reply p3 accepted

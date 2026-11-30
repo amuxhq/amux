@@ -795,8 +795,9 @@ Hooks carry only what the transcript never does:
 | `SessionEnd` | Closes every open ask with its outcome unknown. |
 
 The turn ends on the transcript's `system` row with subtype `turn_duration`,
-which closes any ask still open and ends the turn: its record and, for a
-parent, the step's report. An interruption row also ends the
+which closes any ask still open and ends the turn: its record, carrying
+the row's `durationMs` as the turn's measured length, and, for a parent,
+the step's report. An interruption row also ends the
 turn, as interrupted. A slash command that runs no model turn ends when its
 output row lands, without a turn end, since no turn happened. The provider
 exiting cuts a turn short with no turn end at all.

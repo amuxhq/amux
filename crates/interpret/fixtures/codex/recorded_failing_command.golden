@@ -126,5 +126,5 @@ snapshot WORKING queue=[] working_on=- at=1793447713937 conversation=01a191d0-45
 ## 104 recorded 103: fact Rpc method=turn/completed
 snapshot said "Yes, it failed with exit code 1: ls: does-not-exist: No such file or directory."
 snapshot IDLE queue=[] working_on=- at=1793447713939 conversation=01a191d0-45f6-75a3-8f95-bd970a8300a9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15459/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793447713939 started=1793447708210 opened_by=[prompt:caf6a4e0d0844c94a1ebf545c07549d5] steers=[] answer=[msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78]
+turn 1 ended completed at=1793447713939 started=1793447708210 opened_by=[prompt:caf6a4e0d0844c94a1ebf545c07549d5] steers=[] answer=[msg_087900320987af99016ae5d721b3a0819193fd2cb6f71aae78] measured=5724
 report 1

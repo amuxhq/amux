@@ -43,5 +43,5 @@ snapshot WORKING queue=[] working_on="Rewriting the parser" at=1800000000000 con
 ## 16 fact {"channel":"transcript","json":{"durationMs":17000,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:17.000Z","type":"system","uuid":"d1"}}
 snapshot said "Starting."
 snapshot IDLE queue=[] working_on="Rewriting the parser" at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=[t3:"npm run dev"@1800000016100,-:"cargo watch"@1800000000000] asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[u1] steers=[] answer=[a2]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[u1] steers=[] answer=[a2] measured=17000
 report 1

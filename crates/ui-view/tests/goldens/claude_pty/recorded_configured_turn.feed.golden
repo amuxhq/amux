@@ -1,9 +1,9 @@
 == feed, folded
      2 6d84b566-042a-4e01-b054-87a281321129 Prompt { text: [Text("Think it through briefly, then answer: what is the capital of France?")], steered: false }
-     2 turn-line:1 ── Worked for 1s ›
+     2 turn-line:1 ── Worked for 2s ›
      3 stream:95800d5e-d607-4d7b-a5d1-44c541f7bd8c Prose { text: [Text("The capital of France is Paris.")], streaming: false, working_note: false }
 == feed, every turn open
      2 6d84b566-042a-4e01-b054-87a281321129 Prompt { text: [Text("Think it through briefly, then answer: what is the capital of France?")], steered: false }
-     2 turn-line:1 ── Worked for 1s ⌄
+     2 turn-line:1 ── Worked for 2s ⌄
      4 908eb68e-7f60-4c15-8d2c-cd071201bbc7 Thinking { text: "The user is asking a straightforward factual question: what is the capital of France?\n\nThis is a simple geography question that doesn't require any tools or complex reasoning. The answer is Paris.\n\nI should give a direct, concise answer as per my instructions.", open: false, duration_ms: None }
      3 stream:95800d5e-d607-4d7b-a5d1-44c541f7bd8c Prose { text: [Text("The capital of France is Paris.")], streaming: false, working_note: false }

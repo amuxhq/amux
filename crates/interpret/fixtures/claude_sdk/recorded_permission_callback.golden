@@ -52,5 +52,5 @@ item msg_011CgZkjH3YhXHRKySDomwgB:0 message final at=1793424140295 text="done" t
 ## 61 recorded 60: fact Stream type=result subtype=success uuid=66f7b381-8759-451d-962a-822eec0bd98f
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=1793424140305 conversation=3919fa1c-34fc-474b-bd44-eecfa8c9ef6d model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20511/1000000 tasks=? active=[] usage=ok 5h:20%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793424140305 started=1793424138190 opened_by=[b179bed0-8ba8-4918-856e-1378bec65f8f] steers=[] answer=[msg_011CgZkjH3YhXHRKySDomwgB:0]
+turn 1 ended completed at=1793424140305 started=1793424138190 opened_by=[b179bed0-8ba8-4918-856e-1378bec65f8f] steers=[] answer=[msg_011CgZkjH3YhXHRKySDomwgB:0] measured=2080
 report 1

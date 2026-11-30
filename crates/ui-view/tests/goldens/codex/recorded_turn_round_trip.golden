@@ -6,7 +6,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:e5ad0b2d1e864117901dc667cc10b364 Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3116), outcome: Completed, detail: "", answer: Some("msg_0ced3c90a0ed3bf9016ae5d6e7c8e48191afb0912798c8287a"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3111), outcome: Completed, detail: "", answer: Some("msg_0ced3c90a0ed3bf9016ae5d6e7c8e48191afb0912798c8287a"), open: true, loading: false, unreachable: false, failed: false })
      3 msg_0ced3c90a0ed3bf9016ae5d6e7c8e48191afb0912798c8287a Prose { text: [Text("pong")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 15551, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None

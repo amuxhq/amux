@@ -39,7 +39,7 @@ item a1 message final at=1800000000040 text="It is running in the background." t
 ## 14 fact {"channel":"transcript","json":{"durationMs":5,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.050Z","type":"system","uuid":"d1"}}
 snapshot said "It is running in the background."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[u1] steers=[] answer=[a1]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[u1] steers=[] answer=[a1] measured=5
 report 1
 ## 15 input {"id":"p2","prompt":{"text":"Meanwhile, what time is it?"}}
 effect reply p2 accepted
@@ -57,7 +57,7 @@ item a2 message final at=1800000000070 text="The subagent says it is a command-l
 ## 19 fact {"channel":"transcript","json":{"durationMs":5,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.080Z","type":"system","uuid":"d2"}}
 snapshot said "The subagent says it is a command-line multiplexer for agents."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[notification:n1] steers=[] answer=[a2]
+turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[notification:n1] steers=[] answer=[a2] measured=5
 report 2
 ## 20 fact {"channel":"transcript","json":{"message":{"content":"Meanwhile, what time is it?","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.090Z","type":"user","uuid":"u3"}}
 item u3 prompt final input=p2 at=1800000000090 text="Meanwhile, what time is it?" turn=3
@@ -78,5 +78,5 @@ snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_na
 turn 3 open at=1800000000000 opened_by=[u3] steers=[q1]
 ## 25 fact {"channel":"transcript","json":{"durationMs":5,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.120Z","type":"system","uuid":"d3"}}
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[u3] steers=[q1] answer=[]
+turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[u3] steers=[q1] answer=[] measured=5
 report 3

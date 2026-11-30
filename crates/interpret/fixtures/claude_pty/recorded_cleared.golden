@@ -28,7 +28,7 @@ snapshot WORKING queue=[] working_on=- at=1793452888202 conversation=31016e9f-55
 ## 49 recorded 47: fact Transcript type=system subtype=turn_duration uuid=96632ceb-f477-4612-b39e-14eda7d03d41
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793452888210 conversation=31016e9f-552e-4825-98ea-40f92ed8bedd model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35581/? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1793452888210 started=1793452887453 opened_by=[485cd404-2f04-4307-a76c-a148bacdb5bb] steers=[] answer=[stream:294e35e1-d5a6-424d-830a-1ef02d07579a]
+turn 1 ended completed at=1793452888210 started=1793452887453 opened_by=[485cd404-2f04-4307-a76c-a148bacdb5bb] steers=[] answer=[stream:294e35e1-d5a6-424d-830a-1ef02d07579a] measured=983
 report 1
 ## 59 recorded 57: fact Hook hook_event_name=SessionStart
 effect follow "<TRANSCRIPT_2>"

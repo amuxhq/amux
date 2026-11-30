@@ -1478,6 +1478,9 @@ impl State {
             ResultMessage::Success(success) => success.result.clone(),
             _ => errors.join("; "),
         });
+        if let Some(common) = common {
+            self.shared.turn_measured(common.duration_ms);
+        }
         if self.shared.turn_ended(emit, outcome, detail).is_none() {
             return;
         }

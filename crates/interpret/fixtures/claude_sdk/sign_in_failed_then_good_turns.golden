@@ -17,7 +17,7 @@ snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_na
 ## 4 fact {"channel":"stream","json":{"duration_ms":10,"is_error":true,"subtype":"success","total_cost_usd":0.1,"type":"result","uuid":"r1"}}
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=FAILED - "Invalid API key" background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 notice blocked signed-out
-turn 1 ended failed at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[]
+turn 1 ended failed at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[] measured=10
 report 1
 ## 5 input {"id":"p2","prompt":{"text":"two"}}
 effect reply p2 accepted
@@ -31,7 +31,7 @@ snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_na
 ## 7 fact {"channel":"stream","json":{"duration_ms":10,"is_error":false,"subtype":"success","total_cost_usd":0.1,"type":"result","uuid":"r2"}}
 snapshot said "Fine now."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=SIGNED_IN - background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000] steers=[] answer=[m2:0]
+turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[70320000-0000-4000-8000-000000000000] steers=[] answer=[m2:0] measured=10
 report 2
 ## 8 input {"id":"p3","prompt":{"text":"three"}}
 effect reply p3 accepted
@@ -44,5 +44,5 @@ item m3:0 message final at=1800000000000 text="Still fine." turn=3
 ## 10 fact {"channel":"stream","json":{"duration_ms":10,"is_error":false,"subtype":"success","total_cost_usd":0.1,"type":"result","uuid":"r3"}}
 snapshot said "Still fine."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=SIGNED_IN - background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[70330000-0000-4000-8000-000000000000] steers=[] answer=[m3:0]
+turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[70330000-0000-4000-8000-000000000000] steers=[] answer=[m3:0] measured=10
 report 3

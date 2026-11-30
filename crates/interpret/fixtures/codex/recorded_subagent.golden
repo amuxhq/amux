@@ -85,5 +85,5 @@ snapshot WORKING queue=[] working_on=- at=1793447813993 conversation=01a191d1-c3
 ## 90 recorded 89: fact Rpc method=turn/completed
 snapshot said "CHILD_DONE"
 snapshot IDLE queue=[] working_on=- at=1793447813999 conversation=01a191d1-c38c-7c11-823d-8f50b87ef540 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15475/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793447813999 started=1793447805946 opened_by=[prompt:93d1dfb3cab64daea690783b6044bdfb] steers=[] answer=[msg_0c6b658a6a75b4bf016ae5d785e6c08191987eb5541bc27c1f]
+turn 1 ended completed at=1793447813999 started=1793447805946 opened_by=[prompt:93d1dfb3cab64daea690783b6044bdfb] steers=[] answer=[msg_0c6b658a6a75b4bf016ae5d785e6c08191987eb5541bc27c1f] measured=8044
 report 1

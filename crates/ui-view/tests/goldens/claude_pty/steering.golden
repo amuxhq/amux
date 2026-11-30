@@ -54,15 +54,15 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:7030 Prompt { text: [Text("Plan it.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, detail: "", answer: Some("a2"), open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(5), outcome: Completed, detail: "", answer: Some("a2"), open: true, loading: false, unreachable: false, failed: false })
      3 toolu_1 Command { command: "make build", description: "", state: Succeeded, exit_code: None, output_head: ["built"], more_lines: 0, output_trimmed: false, output_tail: ["built"], output_lines: 1, duration_ms: Some(20) } run[toolu_1..toolu_1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
      4 q1 Prompt { text: [Text("Use the staging config.")], steered: true }
      5 a2 Prose { text: [Text("Built with the staging config.")], streaming: false, working_note: false }
      6 u3 Prompt { text: [Text("Then summarise.")], steered: false }
-     6 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Completed, detail: "", answer: Some("a3"), open: true, loading: false, unreachable: false, failed: false })
+     6 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(5), outcome: Completed, detail: "", answer: Some("a3"), open: true, loading: false, unreachable: false, failed: false })
      7 a3 Prose { text: [Text("Summary.")], streaming: false, working_note: false }
      8 u4 Prompt { text: [Text("Also check the logs.")], steered: false }
-     8 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(0), outcome: Completed, detail: "", answer: Some("a4"), open: true, loading: false, unreachable: false, failed: false })
+     8 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(5), outcome: Completed, detail: "", answer: Some("a4"), open: true, loading: false, unreachable: false, failed: false })
      9 a4 Prose { text: [Text("Logs are clean.")], streaming: false, working_note: false }
     10 u5 Prompt { text: [Text("And the tests.")], steered: false }
     10 turn-line:4 TurnLine(TurnLine { turn: 4, duration_ms: Some(0), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })

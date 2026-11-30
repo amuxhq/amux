@@ -1,9 +1,9 @@
 == feed, folded
      2 732f82f6-8a7f-4aad-a8a6-cd66acfbfdb8 Prompt { text: [Text("Use the Bash tool to run exactly: printf allowed > allowed.txt. Then reply with the single word done.")], steered: false }
-     2 turn-line:1 ── Worked for 2s ›
+     2 turn-line:1 ── Worked for 1s ›
      4 stream:cd6862da-a974-43fb-8be7-2e0fe5b476f4 Prose { text: [Text("done")], streaming: false, working_note: false }
 == feed, every turn open
      2 732f82f6-8a7f-4aad-a8a6-cd66acfbfdb8 Prompt { text: [Text("Use the Bash tool to run exactly: printf allowed > allowed.txt. Then reply with the single word done.")], steered: false }
-     2 turn-line:1 ── Worked for 2s ⌄
+     2 turn-line:1 ── Worked for 1s ⌄
      3 toolu_01PLdSkd8FSfhDKUe7brrG9C Command { command: "printf allowed > allowed.txt", description: "Write \"allowed\" to allowed.txt in working directory", state: Succeeded, exit_code: None, output_head: ["(Bash completed with no output)"], more_lines: 0, output_trimmed: false, output_tail: ["(Bash completed with no output)"], output_lines: 1, duration_ms: Some(424) } run[toolu_01PLdSkd8FSfhDKUe7…
      4 stream:cd6862da-a974-43fb-8be7-2e0fe5b476f4 Prose { text: [Text("done")], streaming: false, working_note: false }

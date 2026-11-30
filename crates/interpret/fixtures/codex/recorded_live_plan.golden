@@ -133,7 +133,7 @@ item 01a191cf-aa00-7c50-9dee-eb6cc43f6f66-plan plan final at=1793447673813 text=
 item prompt:08d2481069b34dad9a08d62e8a5c13f5 prompt final input=0x08d2481069b34dad9a08d62e8a5c13f5 at=1793447674285 text="Implement the plan." turn=2
 snapshot settings model=gpt-6.1-sol effort=? permission=read-only mode=default
 snapshot WORKING queue=[] working_on=- at=1793447674285 conversation=01a191cf-a9c6-78f1-ab06-127b7943a6b3 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=17064/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793447674285 started=1793447668223 opened_by=[prompt:ebf50cf21cee419fa9c7cabd536c4edf] steers=[] answer=[01a191cf-aa00-7c50-9dee-eb6cc43f6f66-plan]
+turn 1 ended completed at=1793447674285 started=1793447668223 opened_by=[prompt:ebf50cf21cee419fa9c7cabd536c4edf] steers=[] answer=[01a191cf-aa00-7c50-9dee-eb6cc43f6f66-plan] measured=5954
 turn 2 open at=1793447674285 opened_by=[prompt:08d2481069b34dad9a08d62e8a5c13f5]
 report 1
 ## 117 recorded 116: fact Rpc method=item/started
@@ -279,5 +279,5 @@ snapshot WORKING queue=[] working_on=- at=1793447687332 conversation=01a191cf-a9
 ## 220 recorded 219: fact Rpc method=turn/completed
 snapshot said "Updated README.md’s only line to UPDATED. Verified the trailing newline is preserved."
 snapshot IDLE queue=[] working_on=- at=1793447687334 conversation=01a191cf-a9c6-78f1-ab06-127b7943a6b3 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=20836/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-turn 2 ended completed at=1793447687334 started=1793447674285 opened_by=[prompt:08d2481069b34dad9a08d62e8a5c13f5] steers=[] answer=[msg_0b58a38fe8255793016ae5d7071dd48191bc386941a12cbdab]
+turn 2 ended completed at=1793447687334 started=1793447674285 opened_by=[prompt:08d2481069b34dad9a08d62e8a5c13f5] steers=[] answer=[msg_0b58a38fe8255793016ae5d7071dd48191bc386941a12cbdab] measured=13037
 report 2

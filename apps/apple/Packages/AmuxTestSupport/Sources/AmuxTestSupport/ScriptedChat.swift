@@ -471,7 +471,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             let after = index.map { total - 1 - UInt32($0) }
             let newest = row.id == last.id
             row.run = Run(
-                first: first.id, last: last.id, steps: total, live: live, openBelow: openBelow,
+                first: first.id, last: last.id, steps: total, live: live, openBelow: openBelow, gapBelow: false,
                 liveShown: live && newest, unresolvedFailure: failed.contains(row.id), open: false,
                 counts: newest ? counted(steps[...]) : nil, hidden: live && newest ? hidden : nil,
                 recent: after.flatMap { $0 < 2 ? $0 : nil })

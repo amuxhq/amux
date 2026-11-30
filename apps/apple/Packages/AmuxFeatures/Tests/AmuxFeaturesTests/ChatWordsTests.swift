@@ -34,15 +34,26 @@ final class ChatWordsTests: XCTestCase {
 
     func testARunSaysWhatItDidAndThatItContinuesBelow() {
         let run = Run(
-            first: "a", last: "b", steps: 6, live: false, openBelow: false, liveShown: false,
+            first: "a", last: "b", steps: 6, live: false, openBelow: false, gapBelow: false, liveShown: false,
             unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 4, searches: 2, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil,
             recent: nil)
         XCTAssertEqual(ChatWords.run(run, counts: run.counts), "Read 4 files, searched 2 times")
         let open = Run(
-            first: "a", last: "b", steps: 41, live: false, openBelow: true, liveShown: false,
+            first: "a", last: "b", steps: 41, live: false, openBelow: true, gapBelow: false, liveShown: false,
             unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 40, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 1, denied: 0), hidden: nil,
             recent: nil)
         XCTAssertEqual(ChatWords.run(open, counts: open.counts), "Read 40+ files, used 1+ tools")
+        // Cut by the running turn's unread earlier work: what it did, but no
+        // numbers, since some of its steps sit in that work.
+        let cut = Run(
+            first: "a", last: "b", steps: 3, live: true, openBelow: false, gapBelow: true, liveShown: false,
+            unresolvedFailure: false, open: false, counts: RunCounts(commands: 1, edits: 0, reads: 1, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil,
+            recent: nil)
+        XCTAssertEqual(ChatWords.run(cut, counts: cut.counts), "Read files, ran commands, searched")
+        let bare = Run(
+            first: "a", last: "a", steps: 1, live: true, openBelow: false, gapBelow: true, liveShown: false,
+            unresolvedFailure: false, open: false, counts: nil, hidden: nil, recent: nil)
+        XCTAssertEqual(ChatWords.run(bare, counts: nil), "Took steps")
     }
 
     func testTheActivityLineNamesADescribedCommandInProseAndABareOneAsCode() {
@@ -100,7 +111,7 @@ final class ChatWordsTests: XCTestCase {
         }
         let run = { (steps: UInt32) in
             Run(
-                first: "a", last: "b", steps: steps, live: false, openBelow: false, liveShown: false,
+                first: "a", last: "b", steps: steps, live: false, openBelow: false, gapBelow: false, liveShown: false,
                 unresolvedFailure: false, open: false, counts: nil, hidden: nil, recent: nil)
         }
         XCTAssertEqual(ChatWords.run(run(1), counts: counts(0, 1)), "Denied 1 step")
@@ -371,7 +382,7 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(ChatWords.exited(.finished), "Finished")
         XCTAssertEqual(ChatWords.exited(.ended, settled: true), "Settled")
         XCTAssertEqual(ChatWords.exited(.finished, settled: true), "Settled")
-        XCTAssertEqual(ChatWords.exited(.failed("code 1"), settled: true), "Stopped · code 1")
+        XCTAssertEqual(ChatWords.exited(.failed("claude exited: exit code 1"), settled: true), "Claude exited: exit code 1")
     }
 
     func testAReachedLimitIsNamedWithItsResetInAComposerThatStillSends() {

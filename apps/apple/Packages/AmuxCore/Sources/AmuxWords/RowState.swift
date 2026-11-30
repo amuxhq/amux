@@ -89,6 +89,9 @@ public enum RowState: Equatable, Sendable {
         case .hostAway(let machine): "\(machine) away"
         case .unsupported: "Unknown agent"
         case .exited(.finished): "Finished"
+        // Nobody stopped one that failed: it ended, and the second line
+        // says why.
+        case .exited(.failed): "Ended"
         case .exited: "Stopped"
         case .settled: "Settled"
         case .idle: "Idle"

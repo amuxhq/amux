@@ -1333,7 +1333,7 @@ final class ChatModelTests: XCTestCase {
 
     func testOpeningARunAsksTheRuntimeAndItsRowsComeWithTheNextDelta() {
         let run = Run(
-            first: "a", last: "b", steps: 2, live: false, openBelow: false, liveShown: false,
+            first: "a", last: "b", steps: 2, live: false, openBelow: false, gapBelow: false, liveShown: false,
             unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 2, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil,
             recent: nil)
         let source = FakeChat(rows: [row("a", 1, run: run), row("b", 2, run: run), row("c", 3)], frame: frame())
@@ -1353,7 +1353,7 @@ final class ChatModelTests: XCTestCase {
 
     func testARowInsideARunOpensItsOwnDetailNotTheRun() {
         let run = Run(
-            first: "a", last: "b", steps: 2, live: false, openBelow: false, liveShown: false,
+            first: "a", last: "b", steps: 2, live: false, openBelow: false, gapBelow: false, liveShown: false,
             unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 1, other: 0, denied: 0), hidden: nil,
             recent: nil)
         let source = FakeChat(rows: [row("a", 1, run: run), row("b", 2, run: run)], frame: frame())

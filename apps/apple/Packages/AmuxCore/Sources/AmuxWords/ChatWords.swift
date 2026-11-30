@@ -73,7 +73,9 @@ public enum ChatWords {
 
     /// "Read 3 files, edited 2 files, ran 4 commands": what a run's steps
     /// did, in the terminal's words and order, with "+" on each count when
-    /// the run continues below what this phone holds.
+    /// the run continues below what this phone holds, and with no numbers
+    /// ("Read files, ran commands") when the running turn's unread earlier
+    /// work cuts it, since nothing says how many of its steps sit there.
     public static func run(_ run: Run, counts: RunCounts?) -> String {
         let plus = run.openBelow ? "+" : ""
         let counts = counts ?? RunCounts(
@@ -82,10 +84,13 @@ public enum ChatWords {
         // "1+ files": a count that is a floor may be more than one.
         func part(_ count: UInt32, _ verb: String, _ one: String, _ many: String) -> String? {
             guard count > 0 else { return nil }
+            if run.gapBelow { return "\(verb) \(many)" }
             let noun = count == 1 && !run.openBelow ? one : many
             return "\(verb) \(count)\(plus) \(noun)"
         }
-        let searches = counts.searches == 1 && !run.openBelow
+        let searches = run.gapBelow
+            ? (counts.searches > 0 ? "searched" : nil)
+            : counts.searches == 1 && !run.openBelow
             ? "searched once" : part(counts.searches, "searched", "time", "times")
         let parts: [String] = [
             part(counts.reads, "read", "file", "files"),
@@ -944,7 +949,8 @@ public enum ChatWords {
             switch card.exitCause ?? .ended {
             case .finished: return String(localized: "finished")
             case .ended: return String(localized: "stopped")
-            case .failed(let cause): return String(localized: "stopped · \(cause)")
+            // Nobody stopped it: the cause names what ended it.
+            case .failed(let cause): return cause
             }
         }
     }
@@ -997,10 +1003,12 @@ public enum ChatWords {
     /// The exited agent's head in the composer. An agent the person
     /// settled is said to be settled, which is what they did: that its
     /// process is not running follows. Why it failed outranks both, since
-    /// that is the one thing the person could not have known.
+    /// that is the one thing the person could not have known, in words
+    /// that name what ended it ("Claude exited: exit code 1"), since nobody
+    /// stopped it.
     public static func exited(_ cause: ExitCause, settled: Bool = false) -> String {
         switch cause {
-        case .failed(let cause): String(localized: "Stopped · \(cause)")
+        case .failed(let cause): cause.prefix(1).uppercased() + cause.dropFirst()
         case _ where settled: String(localized: "Settled")
         case .finished: String(localized: "Finished")
         case .ended: String(localized: "Stopped")

@@ -481,13 +481,13 @@ public enum Stories {
     private static let conversationWork: [Row] = [
         r("r2", .prose(text: text("I'll start with the test and the last few CI logs."), streaming: false, workingNote: true)),
         r("r3", command("cargo nextest run -p relay reconnect", .succeeded),
-          run: Run(first: "r3", last: "r5", steps: 3, live: false, openBelow: false, liveShown: false, unresolvedFailure: false,
+          run: Run(first: "r3", last: "r5", steps: 3, live: false, openBelow: false, gapBelow: false, liveShown: false, unresolvedFailure: false,
                    open: false, counts: nil, hidden: nil, recent: 2)),
         r("r4", .explore(verb: .read, subject: "crates/relay/tests/reconnect.rs", state: .succeeded, result: ""),
-          run: Run(first: "r3", last: "r5", steps: 3, live: false, openBelow: false, liveShown: false, unresolvedFailure: false,
+          run: Run(first: "r3", last: "r5", steps: 3, live: false, openBelow: false, gapBelow: false, liveShown: false, unresolvedFailure: false,
                    open: false, counts: nil, hidden: nil, recent: 1)),
         r("r5", .explore(verb: .search, subject: "sleep(", state: .succeeded, result: ""),
-          run: Run(first: "r3", last: "r5", steps: 3, live: false, openBelow: false, liveShown: false, unresolvedFailure: false,
+          run: Run(first: "r3", last: "r5", steps: 3, live: false, openBelow: false, gapBelow: false, liveShown: false, unresolvedFailure: false,
                    open: false, counts: RunCounts(commands: 1, edits: 0, reads: 1, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil,
                    recent: 0)),
         r("r7", .fileChange(files: [reconnectEdit], state: .succeeded)),
@@ -518,7 +518,7 @@ public enum Stories {
     /// under what the steps before it did.
     private static func liveRun(recent: UInt32, shown: Bool = false, hidden: RunCounts? = nil) -> Run {
         Run(
-            first: "r2", last: "r5", steps: 4, live: true, openBelow: false, liveShown: shown,
+            first: "r2", last: "r5", steps: 4, live: true, openBelow: false, gapBelow: false, liveShown: shown,
             unresolvedFailure: false, open: false, counts: nil, hidden: hidden, recent: recent)
     }
 
@@ -762,9 +762,13 @@ public enum Stories {
             r("earlier-work:1", .earlierWork(turn: 1, open: opened, loading: false, unreachable: false, failed: false)),
         ]
         var reads: [(id: String, crate: String)] = []
+        // The first group the window holds is cut by the earlier work, so
+        // it can't say how many it read.
+        var cut = !opened
         func flush() {
             guard !reads.isEmpty else { return }
-            let placed = run(reads.map(\.id), counts: counts(reads: UInt32(reads.count)))
+            let placed = run(reads.map(\.id), counts: counts(reads: UInt32(reads.count)), gap: cut)
+            cut = false
             rows += reads.map {
                 r($0.id, .explore(verb: .read, subject: "crates/\($0.crate)/README.md", state: .succeeded, result: ""),
                   run: placed($0.id))
@@ -810,14 +814,14 @@ public enum Stories {
     }
 
     private static func run(
-        _ ids: [String], counts: RunCounts, live: Bool = false, hidden: RunCounts? = nil
+        _ ids: [String], counts: RunCounts, live: Bool = false, hidden: RunCounts? = nil, gap: Bool = false
     ) -> (String) -> Run {
         { id in
             let at = ids.firstIndex(of: id) ?? 0
             let after = UInt32(ids.count - 1 - at)
             let newest = after == 0
             return Run(
-                first: ids[0], last: ids[ids.count - 1], steps: UInt32(ids.count), live: live, openBelow: false,
+                first: ids[0], last: ids[ids.count - 1], steps: UInt32(ids.count), live: live, openBelow: false, gapBelow: gap,
                 liveShown: live && newest, unresolvedFailure: false, open: false,
                 counts: newest ? counts : nil, hidden: live && newest ? hidden : nil, recent: after < 2 ? after : nil)
         }

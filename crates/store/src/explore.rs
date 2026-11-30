@@ -10,7 +10,7 @@
 use rusqlite::types::ValueRef;
 
 use crate::sqlite::{OpenError, Sqlite, block_floor};
-use crate::{AgentKey, Item, Marker, StoreError};
+use crate::{AgentKey, Entry, Item, Marker, StoreError, Turn};
 
 /// Every row of a store, canonically ordered: equal for two stores that
 /// hold the same rows, markers and reset counts. The default is no store
@@ -285,6 +285,26 @@ impl Sqlite {
         };
         let from = boundary.max(their_floor);
         Ok(self.suffix_from(agent, from)? == origin.suffix_from(agent, from)?)
+    }
+
+    /// The agent's block as outline entries, oldest first.
+    pub fn outline(&self, agent: &AgentKey) -> Result<Vec<Entry>, StoreError> {
+        let mut entries = self.entries(agent, None, u32::MAX, usize::MAX)?.entries;
+        entries.reverse();
+        Ok(entries)
+    }
+
+    /// Every turn row held for the agent, by id, each with whether the
+    /// store holds every item of it.
+    pub fn turn_rows(&self, agent: &AgentKey) -> Result<Vec<(Turn, bool)>, StoreError> {
+        let turns = self.read(|rows| rows.turns_where(agent, "ORDER BY turn", &[]))?;
+        turns
+            .into_iter()
+            .map(|turn| {
+                let whole = self.turn_whole(agent, turn.id)?.unwrap_or(false);
+                Ok((turn, whole))
+            })
+            .collect()
     }
 
     /// How many resets the agent's replica row has absorbed since the store

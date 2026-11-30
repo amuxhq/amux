@@ -1,0 +1,852 @@
+//! A chat read by outline entries: each finished turn one entry with the
+//! items a folded turn draws, every other item its own; a copy that holds
+//! turns whole or as their outline; and retention that weighs and cuts
+//! history in entries.
+
+use std::collections::{HashMap, HashSet};
+
+use store::{
+    Absorb, AgentKey, AgentRow, CommitClock, Entry, PageEnd, Record, Sqlite, SweepStep, TurnEntry,
+};
+use wire::{Item, Step, Turn, TurnOutcome};
+
+const OWN: &[u8] = b"own-host";
+const PEER: &[u8] = b"peer-host";
+const CLOCK: CommitClock = CommitClock {
+    now_ms: 1_000,
+    notify_delay_ms: 0,
+};
+const ALL: usize = usize::MAX;
+
+fn agent() -> AgentKey {
+    AgentKey::new(OWN, b"a".as_slice())
+}
+
+/// The owner's store of agent `a`, and the journal offset it is through.
+struct Origin {
+    store: Sqlite,
+    offset: u64,
+    _dir: tempfile::TempDir,
+}
+
+fn origin() -> Origin {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Sqlite::open(&dir.path().join("origin.sqlite"), OWN).unwrap();
+    store
+        .put_agent(&AgentRow::new(agent(), wire::Kind::ClaudeSdk, "/src"))
+        .unwrap();
+    Origin {
+        store,
+        offset: 0,
+        _dir: dir,
+    }
+}
+
+impl Origin {
+    fn commit(&mut self, step: Step) -> Vec<Record> {
+        self.offset += 1;
+        self.store
+            .commit(&agent(), &[(self.offset, step)], CLOCK)
+            .unwrap()
+            .records
+    }
+
+    /// A finished turn: its prompt, `work` items between, and its answer.
+    fn turn(&mut self, id: u64, work: usize) -> Vec<Record> {
+        let mut records = self.open(id);
+        let mut items: Vec<Item> = (0..work).map(|n| item(&format!("w{id}.{n}"), id)).collect();
+        items.push(item(&format!("a{id}"), id));
+        records.extend(self.commit(Step {
+            items,
+            turns: vec![end(id, &[&format!("p{id}")], &[&format!("a{id}")])],
+            ..Step::default()
+        }));
+        records
+    }
+
+    /// A turn opened by its prompt, left running.
+    fn open(&mut self, id: u64) -> Vec<Record> {
+        self.commit(Step {
+            items: vec![prompt(&format!("p{id}"), id)],
+            turns: vec![Turn {
+                id,
+                started_at_ms: id as i64,
+                ..Turn::default()
+            }],
+            ..Step::default()
+        })
+    }
+
+    fn loose(&mut self, key: &str) -> Vec<Record> {
+        self.commit(Step {
+            items: vec![item(key, 0)],
+            ..Step::default()
+        })
+    }
+
+    fn newest(&self) -> u64 {
+        self.store.agent(&agent()).unwrap().unwrap().next_revision - 1
+    }
+}
+
+fn item(key: &str, turn: u64) -> Item {
+    Item {
+        key: key.into(),
+        text: format!("text of {key}"),
+        kind: wire::Kind::ClaudeSdk as i32,
+        body: vec![1],
+        at_ms: 10,
+        turn,
+        ..Item::default()
+    }
+}
+
+fn prompt(key: &str, turn: u64) -> Item {
+    Item {
+        input_id: key.as_bytes().to_vec(),
+        ..item(key, turn)
+    }
+}
+
+fn end(id: u64, opened_by: &[&str], answer: &[&str]) -> Turn {
+    Turn {
+        id,
+        started_at_ms: id as i64,
+        ended_at_ms: Some(20),
+        outcome: TurnOutcome::Completed as i32,
+        opened_by: opened_by.iter().map(|key| (*key).into()).collect(),
+        answer: answer.iter().map(|key| (*key).into()).collect(),
+        ..Turn::default()
+    }
+}
+
+/// Each entry as `key@order` for an item and `turn N@first [shown]` for a
+/// finished turn, `turn N@first running` for the unfinished one.
+fn shapes(entries: &[Entry]) -> Vec<String> {
+    entries
+        .iter()
+        .map(|entry| match entry {
+            Entry::Item(item) => format!("{}@{}", item.key, item.order),
+            Entry::Turn(TurnEntry { turn, shown }) => match turn.ended_at_ms {
+                None => format!("turn {}@{} running", turn.id, turn.first_order),
+                Some(_) => {
+                    let shown: Vec<&str> = shown.iter().map(|item| item.key.as_str()).collect();
+                    format!(
+                        "turn {}@{} [{}]",
+                        turn.id,
+                        turn.first_order,
+                        shown.join(" ")
+                    )
+                }
+            },
+        })
+        .collect()
+}
+
+/// The copy another host keeps of agent `a`, with a row and no history.
+fn copy(dir: &tempfile::TempDir) -> Sqlite {
+    let mut store = Sqlite::open(&dir.path().join("copy.sqlite"), PEER).unwrap();
+    store
+        .put_agent(&AgentRow::new(agent(), wire::Kind::ClaudeSdk, "/src"))
+        .unwrap();
+    store
+}
+
+fn live(events: Vec<Record>) -> Absorb {
+    Absorb::Delta {
+        events,
+        shown: Vec::new(),
+        live: true,
+    }
+}
+
+/// A chat of every shape: a turn, a loose item, a longer turn and a turn
+/// still running. Orders: p1 1, w1.0 2, a1 3, l1 4, p2 5, w2.0 6, w2.1 7,
+/// a2 8, p3 9, w3 10.
+fn chat() -> Origin {
+    let mut origin = origin();
+    origin.turn(1, 1);
+    origin.loose("l1");
+    origin.turn(2, 2);
+    origin.open(3);
+    origin.commit(Step {
+        items: vec![item("w3", 3)],
+        ..Step::default()
+    });
+    origin
+}
+
+#[test]
+fn an_entry_page_merges_loose_items_finished_turns_and_the_running_turn() {
+    let origin = chat();
+    let page = origin.store.entries(&agent(), None, 10, ALL).unwrap();
+    assert_eq!(
+        shapes(&page.entries),
+        [
+            "w3@10",
+            "p3@9",
+            "turn 3@9 running",
+            "turn 2@5 [p2 a2]",
+            "l1@4",
+            "turn 1@1 [p1 a1]",
+        ]
+    );
+    assert_eq!(page.end, PageEnd::Exhausted);
+
+    // Paged: entries wholly below the oldest held, a turn never split.
+    let page = origin.store.entries(&agent(), None, 3, ALL).unwrap();
+    assert_eq!(shapes(&page.entries), ["w3@10", "p3@9", "turn 3@9 running"]);
+    assert_eq!(page.end, PageEnd::More);
+    let page = origin.store.entries(&agent(), Some(9), 2, ALL).unwrap();
+    assert_eq!(shapes(&page.entries), ["turn 2@5 [p2 a2]", "l1@4"]);
+    assert_eq!(page.end, PageEnd::More);
+    let page = origin.store.entries(&agent(), Some(4), 2, ALL).unwrap();
+    assert_eq!(shapes(&page.entries), ["turn 1@1 [p1 a1]"]);
+    assert_eq!(page.end, PageEnd::Exhausted);
+}
+
+#[test]
+fn an_entry_page_stops_at_the_byte_budget_with_at_least_one_entry() {
+    let origin = chat();
+    let newest = origin.store.entries(&agent(), None, 1, ALL).unwrap();
+    let one = newest.entries[0].encoded_len();
+    let page = origin.store.entries(&agent(), None, 10, one + 1).unwrap();
+    assert_eq!(shapes(&page.entries), ["w3@10"]);
+    assert_eq!(page.end, PageEnd::More);
+    let page = origin.store.entries(&agent(), None, 10, 1).unwrap();
+    assert_eq!(
+        shapes(&page.entries),
+        ["w3@10"],
+        "one entry past the budget is still a page"
+    );
+    assert_eq!(page.end, PageEnd::More);
+}
+
+#[test]
+fn a_turn_without_items_is_not_an_entry() {
+    let mut origin = origin();
+    origin.loose("l1");
+    // A local command that ran no model turn and wrote nothing under it.
+    origin.commit(Step {
+        turns: vec![end(1, &[], &[])],
+        ..Step::default()
+    });
+    origin.loose("l2");
+    let page = origin.store.entries(&agent(), None, 10, ALL).unwrap();
+    assert_eq!(shapes(&page.entries), ["l2@2", "l1@1"]);
+
+    // The unfinished turn with no items yet is the newest entry, so a
+    // reader knows it runs; below the newest it has no place.
+    origin.commit(Step {
+        turns: vec![Turn {
+            id: 2,
+            started_at_ms: 30,
+            ..Turn::default()
+        }],
+        ..Step::default()
+    });
+    let page = origin.store.entries(&agent(), None, 10, ALL).unwrap();
+    assert_eq!(shapes(&page.entries), ["turn 2@0 running", "l2@2", "l1@1"]);
+    let page = origin.store.entries(&agent(), Some(3), 10, ALL).unwrap();
+    assert_eq!(shapes(&page.entries), ["l2@2", "l1@1"]);
+}
+
+#[test]
+fn an_outline_opening_places_the_running_turns_record_before_its_first_item_held() {
+    let mut origin = chat();
+    origin.commit(Step {
+        items: vec![item("w3b", 3), item("w3c", 3)],
+        ..Step::default()
+    });
+    let cut = origin.store.cut_entries(&agent(), 2, ALL).unwrap();
+    assert_eq!(
+        shapes(&cut.held),
+        ["turn 3@9 running", "w3b@11", "w3c@12"],
+        "the record comes though its place is older than the tail"
+    );
+    let cut = origin.store.cut_entries(&agent(), 4, ALL).unwrap();
+    assert_eq!(
+        shapes(&cut.held),
+        ["turn 3@9 running", "p3@9", "w3@10", "w3b@11", "w3c@12"]
+    );
+    assert!(cut.snapshot.is_none());
+}
+
+#[test]
+fn item_mode_reads_carry_the_records_of_the_turns_they_touch() {
+    let origin = chat();
+    let cut = origin.store.cut(&agent(), 2).unwrap();
+    let ids: Vec<u64> = cut.turns.iter().map(|turn| turn.id).collect();
+    assert_eq!(ids, [3], "p3 and w3 are turn 3's: {cut:?}");
+    let cut = origin.store.cut(&agent(), 3).unwrap();
+    let ids: Vec<u64> = cut.turns.iter().map(|turn| turn.id).collect();
+    assert_eq!(ids, [2, 3], "and a2 turn 2's");
+    let page = origin.store.page(&agent(), Some(6), 3).unwrap();
+    let ids: Vec<u64> = page.turns.iter().map(|turn| turn.id).collect();
+    assert_eq!(ids, [1, 2], "l1, a1 and p2 touch turns 1 and 2");
+}
+
+#[test]
+fn turn_items_page_from_the_turns_first_item_and_say_when_done() {
+    let mut origin = origin();
+    origin.turn(1, 0);
+    origin.turn(2, 3);
+    let keys = |items: &[Item]| {
+        items
+            .iter()
+            .map(|item| item.key.clone())
+            .collect::<Vec<_>>()
+    };
+    let page = origin
+        .store
+        .turn_items(&agent(), 2, 0, 2, ALL)
+        .unwrap()
+        .unwrap();
+    assert_eq!(keys(&page.items), ["p2", "w2.0"]);
+    assert!(!page.done);
+    let last = page.items.last().unwrap().order;
+    let page = origin
+        .store
+        .turn_items(&agent(), 2, last, 10, ALL)
+        .unwrap()
+        .unwrap();
+    assert_eq!(keys(&page.items), ["w2.1", "w2.2", "a2"]);
+    assert!(page.done);
+    let page = origin
+        .store
+        .turn_items(&agent(), 2, 0, 3, ALL)
+        .unwrap()
+        .unwrap();
+    assert!(!page.done, "a page exactly the limit long, with more after");
+    let page = origin
+        .store
+        .turn_items(&agent(), 2, 0, 10, 1)
+        .unwrap()
+        .unwrap();
+    assert_eq!(keys(&page.items), ["p2"], "the budget holds one at least");
+    assert!(!page.done);
+    assert_eq!(
+        origin.store.turn_items(&agent(), 9, 0, 10, ALL).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn catch_up_sends_turns_that_ended_since_and_the_running_turns_changes() {
+    let mut origin = origin();
+    origin.turn(1, 1);
+    let held = origin.newest();
+    origin.turn(2, 5);
+    origin.loose("l1");
+    origin.turn(3, 5);
+    origin.open(4);
+    origin.commit(Step {
+        items: vec![item("w4", 4)],
+        ..Step::default()
+    });
+    let missing = origin
+        .store
+        .after_entries(&agent(), held, 10)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        shapes(&missing),
+        [
+            "turn 2@4 [p2 a2]",
+            "l1@11",
+            "turn 3@12 [p3 a3]",
+            "p4@19",
+            "turn 4@19 running",
+            "w4@20",
+        ],
+        "three finished turns are three entries, whatever their work"
+    );
+    assert!(
+        missing
+            .windows(2)
+            .all(|pair| pair[0].revision() < pair[1].revision())
+    );
+    assert_eq!(missing.last().unwrap().revision(), origin.newest());
+    assert_eq!(
+        origin
+            .store
+            .after_entries(&agent(), origin.newest(), 10)
+            .unwrap(),
+        Some(Vec::new())
+    );
+}
+
+#[test]
+fn catch_up_past_the_cap_is_none() {
+    let mut origin = origin();
+    for id in 1..=4 {
+        origin.turn(id, 2);
+    }
+    assert!(
+        origin
+            .store
+            .after_entries(&agent(), 0, 4)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(origin.store.after_entries(&agent(), 0, 3).unwrap(), None);
+}
+
+#[test]
+fn a_copy_holds_a_turn_whole_once_it_has_every_item() {
+    let mut origin = origin();
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    let records = origin.open(1);
+    copy.absorb(&agent(), live(records)).unwrap();
+    for n in 0..3 {
+        let records = origin.commit(Step {
+            items: vec![item(&format!("w1.{n}"), 1)],
+            ..Step::default()
+        });
+        copy.absorb(&agent(), live(records)).unwrap();
+    }
+    let records = origin.commit(Step {
+        items: vec![item("a1", 1)],
+        turns: vec![end(1, &["p1"], &["a1"])],
+        ..Step::default()
+    });
+    copy.absorb(&agent(), live(records)).unwrap();
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(true));
+}
+
+/// A copy that joined while a turn ran never saw its opener as an item; the
+/// turn's ending event carries it, and the copy keeps it, so it folds the
+/// turn with its prompt, though the block still starts where it joined.
+#[test]
+fn a_copy_that_joined_mid_turn_keeps_the_opener_its_end_carries() {
+    let mut origin = origin();
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    origin.open(1);
+    origin.commit(Step {
+        items: vec![item("w1", 1)],
+        ..Step::default()
+    });
+    let tail = origin.store.cut(&agent(), 1).unwrap();
+    copy.absorb(
+        &agent(),
+        Absorb::Reset {
+            tail: tail.held,
+            turns: Vec::new(),
+            snapshot: wire::Snapshot::default(),
+            generation: 1,
+        },
+    )
+    .unwrap();
+    let records = origin.commit(Step {
+        items: vec![item("a1", 1)],
+        turns: vec![end(1, &["p1"], &["a1"])],
+        ..Step::default()
+    });
+    let shown = vec![
+        origin.store.get(&agent(), "p1").unwrap().unwrap(),
+        origin.store.get(&agent(), "a1").unwrap().unwrap(),
+    ];
+    copy.absorb(
+        &agent(),
+        Absorb::Delta {
+            events: records,
+            shown,
+            live: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(true));
+    assert!(copy.get(&agent(), "p1").unwrap().is_some());
+    let row = copy.agent(&agent()).unwrap().unwrap();
+    assert_eq!(row.complete_from_order, Some(2), "the block did not move");
+    assert_eq!(
+        shapes(
+            &copy
+                .page(&agent(), None, 10)
+                .map(|page| page.items.into_iter().map(Entry::Item).collect::<Vec<_>>())
+                .unwrap()
+        ),
+        ["a1@3", "w1@2"],
+        "an item reader still reads one contiguous block"
+    );
+}
+
+#[test]
+fn an_outline_catch_up_holds_an_ended_turn_whole_only_if_it_brought_every_item() {
+    let mut origin = origin();
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    // The copy watched turn 1 run, then lost its stream.
+    let records = origin.open(1);
+    copy.absorb(&agent(), live(records)).unwrap();
+    let records = origin.commit(Step {
+        items: vec![item("w1", 1)],
+        ..Step::default()
+    });
+    copy.absorb(&agent(), live(records)).unwrap();
+    let held = origin.newest();
+    origin.commit(Step {
+        items: vec![Item {
+            text: "w1 as it finished".into(),
+            ..item("w1", 1)
+        }],
+        ..Step::default()
+    });
+    origin.commit(Step {
+        items: vec![item("a1", 1)],
+        turns: vec![end(1, &["p1"], &["a1"])],
+        ..Step::default()
+    });
+    // Turn 2 is its prompt and answer alone.
+    origin.turn(2, 0);
+    let missing = origin
+        .store
+        .after_entries(&agent(), held, 10)
+        .unwrap()
+        .unwrap();
+    copy.absorb(&agent(), Absorb::Outline { entries: missing })
+        .unwrap();
+    assert_eq!(
+        copy.turn_whole(&agent(), 1).unwrap(),
+        Some(false),
+        "w1 as the copy holds it may be stale"
+    );
+    assert_eq!(
+        copy.get(&agent(), "w1").unwrap().unwrap().text,
+        "text of w1"
+    );
+    assert_eq!(copy.turn_whole(&agent(), 2).unwrap(), Some(true));
+}
+
+#[test]
+fn a_fetched_turn_makes_an_outline_turn_whole() {
+    let mut origin = origin();
+    origin.turn(1, 4);
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    let tail = origin.store.cut_entries(&agent(), 10, ALL).unwrap();
+    let Entry::Turn(entry) = tail.held[0].clone() else {
+        panic!("one finished turn: {tail:?}");
+    };
+    copy.absorb(
+        &agent(),
+        Absorb::Reset {
+            tail: Vec::new(),
+            turns: vec![entry],
+            snapshot: wire::Snapshot::default(),
+            generation: 1,
+        },
+    )
+    .unwrap();
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(false));
+    assert_eq!(
+        copy.agent(&agent()).unwrap().unwrap().complete_from_order,
+        Some(1),
+        "the block counts from the turn's first order"
+    );
+    let entries = copy.entries(&agent(), None, 10, ALL).unwrap();
+    assert_eq!(shapes(&entries.entries), ["turn 1@1 [p1 a1]"]);
+
+    let first = origin
+        .store
+        .turn_items(&agent(), 1, 0, 3, ALL)
+        .unwrap()
+        .unwrap();
+    let after = first.items.last().unwrap().order;
+    copy.absorb(
+        &agent(),
+        Absorb::TurnItems {
+            turn: 1,
+            items: first.items,
+            done: first.done,
+        },
+    )
+    .unwrap();
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(false));
+    let rest = origin
+        .store
+        .turn_items(&agent(), 1, after, 10, ALL)
+        .unwrap()
+        .unwrap();
+    copy.absorb(
+        &agent(),
+        Absorb::TurnItems {
+            turn: 1,
+            items: rest.items,
+            done: rest.done,
+        },
+    )
+    .unwrap();
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(true));
+    assert_eq!(
+        copy.turn_items(&agent(), 1, 0, 10, ALL).unwrap(),
+        origin.store.turn_items(&agent(), 1, 0, 10, ALL).unwrap()
+    );
+}
+
+#[test]
+fn an_entries_page_joins_a_copys_block_below_it() {
+    let mut origin = origin();
+    origin.turn(1, 2);
+    origin.loose("l1");
+    origin.turn(2, 2);
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    let tail = origin.store.cut_entries(&agent(), 1, ALL).unwrap();
+    let turns = tail
+        .held
+        .into_iter()
+        .map(|entry| match entry {
+            Entry::Turn(entry) => entry,
+            other => panic!("the newest entry is turn 2: {other:?}"),
+        })
+        .collect();
+    copy.absorb(
+        &agent(),
+        Absorb::Reset {
+            tail: Vec::new(),
+            turns,
+            snapshot: wire::Snapshot::default(),
+            generation: 1,
+        },
+    )
+    .unwrap();
+    let floor = copy.agent(&agent()).unwrap().unwrap().complete_from_order;
+    assert_eq!(floor, Some(6));
+    let held = copy.entries(&agent(), None, 10, ALL).unwrap();
+    assert_eq!(held.end, PageEnd::Boundary);
+    let older = origin.store.entries(&agent(), floor, 10, ALL).unwrap();
+    let absorbed = copy
+        .absorb(
+            &agent(),
+            Absorb::Entries {
+                before_order: 6,
+                entries: older.entries,
+                exhausted: true,
+            },
+        )
+        .unwrap();
+    assert!(absorbed.joined);
+    let page = copy.entries(&agent(), None, 10, ALL).unwrap();
+    assert_eq!(
+        shapes(&page.entries),
+        ["turn 2@6 [p2 a2]", "l1@5", "turn 1@1 [p1 a1]"]
+    );
+    assert_eq!(page.end, PageEnd::Exhausted);
+    // A page from anywhere but the boundary is answered and not kept.
+    let again = copy
+        .absorb(
+            &agent(),
+            Absorb::Entries {
+                before_order: 6,
+                entries: Vec::new(),
+                exhausted: true,
+            },
+        )
+        .unwrap();
+    assert!(!again.joined);
+}
+
+/// The block a copy follows by item, every turn whole, its source ahead.
+fn followed(turns: u64, work: usize) -> (Origin, Sqlite, tempfile::TempDir) {
+    let mut origin = origin();
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    copy.absorb(
+        &agent(),
+        Absorb::Reset {
+            tail: Vec::new(),
+            turns: Vec::new(),
+            snapshot: wire::Snapshot::default(),
+            generation: 1,
+        },
+    )
+    .unwrap();
+    for id in 1..=turns {
+        let records = origin.turn(id, work);
+        copy.absorb(&agent(), live(records)).unwrap();
+    }
+    (origin, copy, dir)
+}
+
+#[test]
+fn the_replica_budget_trims_old_turns_to_outline_before_dropping_history() {
+    let (_origin, mut copy, _dir) = followed(4, 6);
+    for id in 1..=4 {
+        assert_eq!(copy.turn_whole(&agent(), id).unwrap(), Some(true));
+    }
+    let sourced = HashSet::from([agent()]);
+    let pool = copy.pool_bytes(false).unwrap();
+    // Enough room for the outlines and the newest two turns whole.
+    let sweep = copy
+        .sweep_replicas(pool * 7 / 10, 2, &sourced, &HashMap::new())
+        .unwrap();
+    let outlined: Vec<u64> = sweep
+        .steps
+        .iter()
+        .filter_map(|step| match step {
+            SweepStep::Outlined { turn, .. } => Some(*turn),
+            _ => None,
+        })
+        .collect();
+    assert!(!outlined.is_empty(), "{sweep:?}");
+    assert!(outlined.iter().all(|turn| *turn <= 2), "{sweep:?}");
+    assert!(
+        !sweep
+            .steps
+            .iter()
+            .any(|step| matches!(step, SweepStep::Trimmed { .. })),
+        "no history dropped while outlines fit: {sweep:?}"
+    );
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(false));
+    assert_eq!(copy.turn_whole(&agent(), 4).unwrap(), Some(true));
+    let page = copy.entries(&agent(), None, 10, ALL).unwrap();
+    assert_eq!(page.entries.len(), 4, "every turn still an entry");
+    assert!(copy.get(&agent(), "w1.0").unwrap().is_none());
+    assert!(copy.get(&agent(), "a1").unwrap().is_some());
+
+    // Squeezed further, history goes, a turn at a time and its row with it.
+    let sweep = copy
+        .sweep_replicas(1, 2, &sourced, &HashMap::new())
+        .unwrap();
+    assert!(
+        sweep
+            .steps
+            .iter()
+            .any(|step| matches!(step, SweepStep::Trimmed { .. })),
+        "{sweep:?}"
+    );
+    let page = copy.entries(&agent(), None, 10, ALL).unwrap();
+    assert_eq!(
+        shapes(&page.entries)
+            .iter()
+            .map(|shape| shape.split('@').next().unwrap().to_owned())
+            .collect::<Vec<_>>(),
+        ["turn 4", "turn 3"]
+    );
+    assert_eq!(page.end, PageEnd::Boundary);
+    assert_eq!(
+        copy.turn(&agent(), 1).unwrap(),
+        None,
+        "its row went with it"
+    );
+    assert_eq!(copy.pool_bytes(false).unwrap(), sweep.pool_after);
+}
+
+#[test]
+fn own_retention_never_splits_a_turn() {
+    let mut origin = origin();
+    origin.turn(1, 8);
+    origin.loose("l1");
+    origin.turn(2, 8);
+    origin.turn(3, 1);
+    let pool = origin.store.pool_bytes(true).unwrap();
+    // A chunk of one byte trims one entry a round.
+    let sweep = origin.store.sweep_own(pool - 1, 1, 2).unwrap();
+    let [SweepStep::Trimmed { from_order, .. }] = sweep.steps[..] else {
+        panic!("one round: {sweep:?}");
+    };
+    assert_eq!(from_order, 11, "turn 1 went whole, to l1");
+    assert_eq!(origin.store.turn(&agent(), 1).unwrap(), None);
+    let sweep = origin.store.sweep_own(1, 1, 2).unwrap();
+    let froms: Vec<u64> = sweep
+        .steps
+        .iter()
+        .filter_map(|step| match step {
+            SweepStep::Trimmed { from_order, .. } => Some(*from_order),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(froms, [12], "l1 went, then turns 2 and 3 are the floor");
+    assert_eq!(sweep.steps.last(), Some(&SweepStep::Floor));
+    let page = origin.store.entries(&agent(), None, 10, ALL).unwrap();
+    assert_eq!(
+        shapes(&page.entries),
+        ["turn 3@22 [p3 a3]", "turn 2@12 [p2 a2]"]
+    );
+    assert_eq!(page.end, PageEnd::Exhausted);
+    assert_eq!(origin.store.pool_bytes(true).unwrap(), sweep.pool_after);
+}
+
+/// An ended provider subagent's rows go whole when retention empties it,
+/// its turns with them, and every byte it held is counted.
+#[test]
+fn an_emptied_subagent_leaves_no_turn_rows() {
+    let mut origin = origin();
+    let sub = AgentKey::new(OWN, b"sub".as_slice());
+    let mut host = origin.store.agent(&agent()).unwrap().unwrap();
+    host.lifecycle = wire::Lifecycle::Live as i32;
+    origin.store.put_agent(&host).unwrap();
+    let mut row = AgentRow::new(sub.clone(), wire::Kind::ClaudeSdk, "/src");
+    row.parent = Some(agent());
+    row.native = Some(wire::NativeChild {
+        provider_child_id: "task-1".into(),
+    });
+    row.lifecycle = wire::Lifecycle::Exited as i32;
+    origin.store.put_agent(&row).unwrap();
+    origin.commit(Step {
+        agents: vec![wire::AgentStep {
+            agent_id: sub.agent.clone(),
+            items: vec![prompt("task", 1), item("reply", 1)],
+            turns: vec![end(1, &["task"], &["reply"])],
+            ..wire::AgentStep::default()
+        }],
+        ..Step::default()
+    });
+    assert!(origin.store.turn(&sub, 1).unwrap().is_some());
+    let sweep = origin.store.sweep_own(0, 1, 0).unwrap();
+    assert!(
+        sweep
+            .steps
+            .iter()
+            .any(|step| matches!(step, SweepStep::Trimmed { agent, .. } if *agent == sub)),
+        "{sweep:?}"
+    );
+    assert_eq!(origin.store.turn(&sub, 1).unwrap(), None);
+    assert_eq!(origin.store.pool_bytes(true).unwrap(), sweep.pool_after);
+}
+
+/// A catch-up by items carries an answer revised since as its own record
+/// and again among the shown items of its turn's end: the copy stores it as
+/// the record, so its readers are told of it.
+#[test]
+fn shown_items_never_hide_an_items_own_record_in_the_same_delta() {
+    let mut origin = origin();
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    let records = origin.open(1);
+    copy.absorb(&agent(), live(records)).unwrap();
+    let held = origin.newest();
+    origin.commit(Step {
+        items: vec![item("a1", 1)],
+        turns: vec![end(1, &["p1"], &["a1"])],
+        ..Step::default()
+    });
+    let events = origin.store.after(&agent(), held, 10).unwrap().unwrap();
+    let shown = vec![
+        origin.store.get(&agent(), "p1").unwrap().unwrap(),
+        origin.store.get(&agent(), "a1").unwrap().unwrap(),
+    ];
+    let absorbed = copy
+        .absorb(
+            &agent(),
+            Absorb::Delta {
+                events,
+                shown,
+                live: false,
+            },
+        )
+        .unwrap();
+    let stored: Vec<String> = absorbed
+        .stored
+        .iter()
+        .filter_map(|record| match record {
+            Record::Item(item) => Some(item.key.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(stored, ["a1"]);
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(true));
+}

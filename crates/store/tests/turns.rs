@@ -559,7 +559,11 @@ fn newest(fresh: &Fresh) -> u64 {
 }
 
 fn live(events: Vec<Record>) -> Absorb {
-    Absorb::Delta { events, live: true }
+    Absorb::Delta {
+        shown: Vec::new(),
+        events,
+        live: true,
+    }
 }
 
 #[test]
@@ -660,6 +664,7 @@ fn catch_up_carries_the_turns_revised_since_in_revision_order() {
     copy.absorb(
         &agent,
         Absorb::Delta {
+            shown: Vec::new(),
             events: everything,
             live: false,
         },
@@ -689,6 +694,7 @@ fn a_copy_forgets_its_turns_when_the_origin_numbers_afresh() {
     copy.absorb(
         &agent,
         Absorb::Reset {
+            turns: Vec::new(),
             tail: Vec::new(),
             snapshot: wire::Snapshot::default(),
             generation: 7,

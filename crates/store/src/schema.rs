@@ -184,5 +184,8 @@ CREATE TABLE turns (
 ) STRICT;
 CREATE INDEX turns_by_position ON turns (origin_host, agent_id, first_position);
 CREATE INDEX turns_by_revision ON turns (origin_host, agent_id, revision);
+-- An outline serves the unfinished turn's items as entries of their own:
+-- found without reading every turn the agent had.
+CREATE INDEX turns_unfinished ON turns (origin_host, agent_id) WHERE ended_at_ms IS NULL;
 "#,
 ];

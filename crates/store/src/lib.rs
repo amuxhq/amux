@@ -15,6 +15,12 @@
 use prost::Message as _;
 pub use wire::{Append, Attachment, Item, Snapshot, Step, Turn};
 
+/// The most bytes a page of entries or items, or an opening's tail, holds
+/// before it ends early: one long answer must not make a page a relay
+/// chokes on. A page always holds at least one entry or item, however
+/// large.
+pub const PAGE_BYTES: usize = 256 * 1024;
+
 mod rows;
 mod schema;
 mod sqlite;
@@ -234,6 +240,110 @@ impl Record {
     }
 }
 
+/// One entry of a chat's outline: a loose item or one of the unfinished
+/// turn's, or a turn. An outline pages a chat by entries, so a finished
+/// turn of any length is one entry.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Entry {
+    Item(Item),
+    Turn(TurnEntry),
+}
+
+/// A turn as an outline carries it: a finished turn with the items a folded
+/// turn draws, each in full and once, its openers, steers and answer in that
+/// order; or the unfinished turn's record, with none, its items being
+/// entries of their own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TurnEntry {
+    pub turn: Turn,
+    pub shown: Vec<Item>,
+}
+
+impl Entry {
+    /// Where it sits in the chat: its item's order, or its turn's first
+    /// item's (zero for a turn with no items yet).
+    pub fn order(&self) -> u64 {
+        match self {
+            Self::Item(item) => item.order,
+            Self::Turn(entry) => entry.turn.first_order,
+        }
+    }
+
+    /// The revision of its newest write: an item's, or its turn record's.
+    pub fn revision(&self) -> u64 {
+        match self {
+            Self::Item(item) => item.revision,
+            Self::Turn(entry) => entry.turn.revision,
+        }
+    }
+
+    /// The bytes it takes on the wire, about: what a page's byte budget
+    /// counts.
+    pub fn encoded_len(&self) -> usize {
+        match self {
+            Self::Item(item) => item.encoded_len(),
+            Self::Turn(entry) => {
+                entry.turn.encoded_len() + entry.shown.iter().map(Item::encoded_len).sum::<usize>()
+            }
+        }
+    }
+
+    pub fn into_wire(self) -> wire::Entry {
+        wire::Entry {
+            of: Some(match self {
+                Self::Item(item) => wire::entry::Of::Item(item),
+                Self::Turn(entry) => wire::entry::Of::Turn(entry.into_wire()),
+            }),
+        }
+    }
+
+    /// The entry a wire entry carries; none for one that carries nothing
+    /// this build reads.
+    pub fn from_wire(entry: wire::Entry) -> Option<Self> {
+        match entry.of? {
+            wire::entry::Of::Item(item) => Some(Self::Item(item)),
+            wire::entry::Of::Turn(entry) => TurnEntry::from_wire(entry).map(Self::Turn),
+        }
+    }
+}
+
+impl TurnEntry {
+    pub fn into_wire(self) -> wire::TurnEntry {
+        wire::TurnEntry {
+            turn: Some(self.turn),
+            shown: self.shown,
+        }
+    }
+
+    pub fn from_wire(entry: wire::TurnEntry) -> Option<Self> {
+        Some(Self {
+            turn: entry.turn?,
+            shown: entry.shown,
+        })
+    }
+
+    /// The keys of the items a folded turn draws, each once, in the order
+    /// it draws them: openers, steers, then the answer. None while the turn
+    /// runs: its items are entries of their own.
+    pub fn shown_keys(turn: &Turn) -> Vec<&str> {
+        let mut keys: Vec<&str> = Vec::new();
+        if turn.ended_at_ms.is_none() {
+            return keys;
+        }
+        for key in turn
+            .opened_by
+            .iter()
+            .chain(&turn.steers)
+            .chain(&turn.answer)
+        {
+            if !keys.contains(&key.as_str()) {
+                keys.push(key);
+            }
+        }
+        keys
+    }
+}
+
 /// What the daemon needs from the clock and its parameters at commit.
 #[derive(Clone, Copy, Debug)]
 pub struct CommitClock {
@@ -311,32 +421,71 @@ pub enum SubagentChange {
 
 /// The one write primitive for replica rows. Built per call and consumed at
 /// once, so the snapshot a reset carries is not worth boxing.
+///
+/// A copy keeps every item it is sent. Each finished turn it holds is whole
+/// (every item of it held, in its final state) or outline (its record and
+/// the items a folded turn draws); a turn is made whole when its end comes
+/// after every one of its items, and when a fetch of all of it is done.
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Absorb {
     /// Records that join the block above its newest row. `live` is false
     /// during a catch-up, which leaves the source cursor alone; live
-    /// records advance it to their revision.
-    Delta { events: Vec<Record>, live: bool },
+    /// records advance it to their revision. `shown` are the items the
+    /// ended turns among them draw folded, as their events carry them:
+    /// kept wherever their orders fall, without moving the block, so a
+    /// copy that joined a turn late still folds it with its opener.
+    Delta {
+        events: Vec<Record>,
+        shown: Vec<Item>,
+        live: bool,
+    },
+    /// An outline's catch-up, not live: loose items and the unfinished
+    /// turn's as items, every other turn revised since as its entry. A turn
+    /// that ended since brought only the items it draws, so it is held
+    /// whole only if those are all of its items: any other the copy held of
+    /// it may have changed after the copy last heard.
+    Outline { entries: Vec<Entry> },
     /// Forget the block: the tail replaces it and complete_from_order moves
     /// to the tail's oldest order. Rows below stay stored for Get but no
     /// longer count, unless `generation` is not the one the block was
     /// taken under: then every held row goes, because the origin numbers
     /// orders and revisions afresh after an unclean reboot and nothing
-    /// held compares with the tail.
+    /// held compares with the tail. `turns` are the finished turns of an
+    /// outline's tail, each an entry of it: the block counts from the
+    /// oldest entry, a turn's first order among them. An item tail carries
+    /// none; the turns its items touch come as records after it.
     Reset {
         tail: Vec<Item>,
+        turns: Vec<TurnEntry>,
         snapshot: Snapshot,
         generation: u64,
     },
     /// An origin page for orders below `before_order`. Stored only when it
     /// joins the block, that is when `before_order` is the block's
     /// boundary; otherwise it is served to its requester and dropped,
-    /// because only a source starts a block.
+    /// because only a source starts a block. `turns` are the records of the
+    /// turns its items touch, kept with them.
     Page {
         before_order: u64,
         items: Vec<Item>,
+        turns: Vec<Turn>,
         exhausted: bool,
+    },
+    /// An origin page of outline entries below `before_order`, newest
+    /// first, joined to the block as [`Absorb::Page`] is.
+    Entries {
+        before_order: u64,
+        entries: Vec<Entry>,
+        exhausted: bool,
+    },
+    /// A page of one finished turn's items, fetched from the origin: kept,
+    /// and once `done` (the turn's last item is in it) the turn is whole if
+    /// every item of it is held.
+    TurnItems {
+        turn: u64,
+        items: Vec<Item>,
+        done: bool,
     },
     /// The origin's replay is complete through this revision.
     CaughtUp(u64),
@@ -363,6 +512,21 @@ pub struct Cut {
     pub snapshot: Option<Snapshot>,
     /// The newest rows of the block, oldest first.
     pub held: Vec<Item>,
+    /// The records of the turns those rows belong to, by id: a reader that
+    /// opens by item still learns every turn it holds.
+    pub turns: Vec<Turn>,
+    pub marker: Option<Marker>,
+}
+
+/// A subscription's opening by outline entries: one point in the commit
+/// sequence.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EntryCut {
+    pub snapshot: Option<Snapshot>,
+    /// The newest entries of the block, oldest first. The unfinished turn's
+    /// record comes before the first of its items held here, even when its
+    /// own place is older than the oldest entry.
+    pub held: Vec<Entry>,
     pub marker: Option<Marker>,
 }
 
@@ -381,7 +545,27 @@ pub enum PageEnd {
 pub struct Page {
     /// Newest first.
     pub items: Vec<Item>,
+    /// The records of the turns the items belong to, by id.
+    pub turns: Vec<Turn>,
     pub end: PageEnd,
+}
+
+/// A page of outline entries.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EntryPage {
+    /// Newest first.
+    pub entries: Vec<Entry>,
+    pub end: PageEnd,
+}
+
+/// A page of one turn's items.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TurnItems {
+    /// Oldest first.
+    pub items: Vec<Item>,
+    /// No item of the turn is held above this page: for a finished turn held
+    /// whole, its last item is in it.
+    pub done: bool,
 }
 
 /// The outbox row that carries a child's report to its parent: a turn of

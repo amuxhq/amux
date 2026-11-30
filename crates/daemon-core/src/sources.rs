@@ -1361,11 +1361,12 @@ impl Daemon {
         let Some(row) = self.store.agent(key)? else {
             return Ok(None);
         };
-        let events: Vec<Record> = catch_up
+        let (events, shown): (Vec<Record>, Vec<Vec<Item>>) = catch_up
             .events
             .into_iter()
             .filter_map(|event| event.of.map(source_event))
-            .collect();
+            .unzip();
+        let shown: Vec<Item> = shown.into_iter().flatten().collect();
         let publish = |daemon: &mut Daemon, out: &mut Vec<Output>, of| {
             daemon.publish_session(key, Arc::new(event(of)), out);
         };
@@ -1375,6 +1376,7 @@ impl Daemon {
                 key,
                 Absorb::Reset {
                     tail: tail.clone(),
+                    turns: Vec::new(),
                     snapshot,
                     generation,
                 },
@@ -1388,6 +1390,7 @@ impl Daemon {
                         key,
                         Absorb::Delta {
                             events: rest,
+                            shown,
                             live: false,
                         },
                     )?
@@ -1420,6 +1423,7 @@ impl Daemon {
                 key,
                 Absorb::Delta {
                     events,
+                    shown,
                     live: false,
                 },
             )?;
@@ -1446,7 +1450,7 @@ impl Daemon {
         &mut self,
         key: &AgentKey,
         session: u64,
-        record: Record,
+        (record, shown): (Record, Vec<Item>),
         out: &mut Vec<Output>,
     ) -> Result<bool, StoreError> {
         let current = HostId::from_slice(&key.host)
@@ -1459,6 +1463,7 @@ impl Daemon {
             key,
             Absorb::Delta {
                 events: vec![record],
+                shown,
                 live: true,
             },
         )?;
@@ -1543,6 +1548,7 @@ impl Daemon {
                     Absorb::Page {
                         before_order,
                         items: older.items.clone(),
+                        turns: older.turns.clone(),
                         exhausted: older.exhausted,
                     },
                 );
@@ -1683,18 +1689,20 @@ fn event_of(of: session_event::Of) -> SessionEvent {
     event(of)
 }
 
-/// A record of a source's stream as the store absorbs it. Only records are
-/// held or landed.
-fn source_event(of: session_event::Of) -> Record {
+/// A record of a source's stream as the store absorbs it, and the items a
+/// folded turn draws that an ended turn's event carries. A stream that
+/// follows by items sent them already, unless the copy joined the turn
+/// after its opener: kept, they let it fold the turn with its prompt. Only
+/// records are held or landed.
+fn source_event(of: session_event::Of) -> (Record, Vec<Item>) {
     match of {
-        session_event::Of::Item(item) => Record::Item(item),
-        session_event::Of::Append(append) => Record::Append(append),
-        session_event::Of::Snapshot(snapshot) => Record::Snapshot(snapshot),
-        // The items an ended turn's event carries are the ones a folded
-        // turn draws, which a stream that follows by items has sent already.
+        session_event::Of::Item(item) => (Record::Item(item), Vec::new()),
+        session_event::Of::Append(append) => (Record::Append(append), Vec::new()),
+        session_event::Of::Snapshot(snapshot) => (Record::Snapshot(snapshot), Vec::new()),
         session_event::Of::Turn(wire::TurnEntry {
-            turn: Some(turn), ..
-        }) => Record::Turn(turn),
+            turn: Some(turn),
+            shown,
+        }) => (Record::Turn(turn), shown),
         other => unreachable!("only records are held: {other:?}"),
     }
 }
@@ -2170,6 +2178,79 @@ mod tests {
         ));
     }
 
+    /// A copy whose tail began after a turn's opener never held the
+    /// prompt; the turn's ending event carries it, the copy keeps it below
+    /// its block, and its readers fold the turn with it.
+    #[test]
+    fn a_copy_that_joined_mid_turn_keeps_the_opener_its_end_event_carries() {
+        let mut daemon = daemon();
+        let (_, source) = sourced(&mut daemon);
+        step(
+            &mut daemon,
+            Input::ClientCall {
+                call: WATCHING,
+                request: ClientRequest::SubscribeSession {
+                    agent_id: THEIRS.to_vec(),
+                    tail: 10,
+                },
+            },
+        );
+        step(
+            &mut daemon,
+            session(
+                source,
+                session_event::Of::Opening(Opening { generation: 3 }),
+            ),
+        );
+        let work = Item {
+            turn: 1,
+            ..item("work", 6, 2)
+        };
+        step(&mut daemon, session(source, session_event::Of::Item(work)));
+        step(
+            &mut daemon,
+            session(
+                source,
+                session_event::Of::CaughtUp(CaughtUp { revision: 2 }),
+            ),
+        );
+        let ended = wire::Turn {
+            id: 1,
+            revision: 3,
+            first_order: 5,
+            last_order: 6,
+            started_at_ms: 1,
+            ended_at_ms: Some(2),
+            outcome: wire::TurnOutcome::Completed as i32,
+            opened_by: vec!["prompt".into()],
+            ..Default::default()
+        };
+        let prompt = Item {
+            turn: 1,
+            ..item("prompt", 5, 1)
+        };
+        let live = step(
+            &mut daemon,
+            session(
+                source,
+                session_event::Of::Turn(wire::TurnEntry {
+                    turn: Some(ended),
+                    shown: vec![prompt.clone()],
+                }),
+            ),
+        );
+        assert_eq!(daemon.store.get(&key(), "prompt").unwrap(), Some(prompt));
+        assert_eq!(daemon.store.turn_whole(&key(), 1).unwrap(), Some(true));
+        let row = daemon.store.agent(&key()).unwrap().unwrap();
+        assert_eq!(row.complete_from_order, Some(6), "the block did not move");
+        let told = answered_to_watching(&live);
+        let [session_event::Of::Turn(entry)] = told.as_slice() else {
+            panic!("the turn is told once: {told:?}");
+        };
+        let shown: Vec<&str> = entry.shown.iter().map(|item| item.key.as_str()).collect();
+        assert_eq!(shown, ["prompt"]);
+    }
+
     #[test]
     fn a_copy_takes_its_sources_turn_records_and_tells_its_readers_with_the_shown_items() {
         let mut daemon = daemon();
@@ -2585,6 +2666,7 @@ mod tests {
                 &key,
                 Absorb::Reset {
                     tail,
+                    turns: Vec::new(),
                     snapshot,
                     generation: 1,
                 },

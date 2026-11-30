@@ -46,10 +46,21 @@ fn item_bytes(row: &str) -> String {
     ITEM_BYTES.replace("{row}", row)
 }
 
+/// What one held turn row costs against a retention budget, as
+/// [`ITEM_BYTES`] counts an item's: its key lists and body, and a fixed 48
+/// for its integers and index entries.
+const TURN_BYTES: &str = "(IFNULL(length({row}opened_by), 0) + IFNULL(length({row}steers), 0) \
+    + IFNULL(length({row}answer), 0) + IFNULL(length({row}body), 0) + 48)";
+
+/// [`TURN_BYTES`] over the columns of `row`.
+fn turn_bytes(row: &str) -> String {
+    TURN_BYTES.replace("{row}", row)
+}
+
 /// Keeps the pools' totals on `conn` from here on: a table of running sums
-/// of [`ITEM_BYTES`], one per origin host, seeded with a full count of
-/// `items`, and triggers on `items` that move them with every row written
-/// or deleted. Retention reads its pools every sweep, and summing every row
+/// of [`ITEM_BYTES`] and [`TURN_BYTES`], one per origin host, seeded with a
+/// full count of `items` and `turns`, and triggers on both that move them
+/// with every row written or deleted. Retention reads its pools every sweep, and summing every row
 /// each time reads the whole table, every page of it; the totals make that
 /// a read of a row per host. They are kept per host rather than as own and
 /// replica so that they hold whichever host the store takes as its own: an
@@ -74,11 +85,8 @@ fn item_bytes(row: &str) -> String {
 pub(crate) fn keep_pool_totals(conn: &Connection) -> rusqlite::Result<()> {
     // One pass in table order: a GROUP BY would sort every row first.
     let mut totals: std::collections::HashMap<Vec<u8>, i64> = std::collections::HashMap::new();
-    {
-        let mut rows = conn.prepare(&format!(
-            "SELECT origin_host, {} FROM main.items",
-            item_bytes("")
-        ))?;
+    for (table, bytes) in [("items", item_bytes("")), ("turns", turn_bytes(""))] {
+        let mut rows = conn.prepare(&format!("SELECT origin_host, {bytes} FROM main.{table}"))?;
         let mut rows = rows.query([])?;
         while let Some(row) = rows.next()? {
             *totals.entry(row.get(0)?).or_default() += row.get::<_, i64>(1)?;
@@ -102,9 +110,23 @@ pub(crate) fn keep_pool_totals(conn: &Connection) -> rusqlite::Result<()> {
          END;
          CREATE TEMP TRIGGER item_pools_delete AFTER DELETE ON main.items BEGIN
              UPDATE item_pools SET bytes = bytes - {old} WHERE origin_host = OLD.origin_host;
+         END;
+         CREATE TEMP TRIGGER turn_pools_insert AFTER INSERT ON main.turns BEGIN
+             INSERT INTO item_pools (origin_host, bytes) VALUES (NEW.origin_host, {turn_new})
+             ON CONFLICT (origin_host) DO UPDATE SET bytes = bytes + excluded.bytes;
+         END;
+         CREATE TEMP TRIGGER turn_pools_update AFTER UPDATE ON main.turns BEGIN
+             UPDATE item_pools SET bytes = bytes - {turn_old} WHERE origin_host = OLD.origin_host;
+             INSERT INTO item_pools (origin_host, bytes) VALUES (NEW.origin_host, {turn_new})
+             ON CONFLICT (origin_host) DO UPDATE SET bytes = bytes + excluded.bytes;
+         END;
+         CREATE TEMP TRIGGER turn_pools_delete AFTER DELETE ON main.turns BEGIN
+             UPDATE item_pools SET bytes = bytes - {turn_old} WHERE origin_host = OLD.origin_host;
          END;",
         new = item_bytes("NEW."),
         old = item_bytes("OLD."),
+        turn_new = turn_bytes("NEW."),
+        turn_old = turn_bytes("OLD."),
     ))?;
     let mut seed =
         conn.prepare("INSERT INTO temp.item_pools (origin_host, bytes) VALUES (?1, ?2)")?;
@@ -899,23 +921,57 @@ impl Rows<'_> {
         Ok(())
     }
 
-    /// Writes a replica's turn record unless a revision at least as new is
-    /// held, and whether the copy now holds every item of it: as many items
-    /// stamped with it as its orders span, or none when it has none. Only a
-    /// finished turn's is ever read, and its items all came before its end
-    /// record. Returns whether it was written.
-    pub(crate) fn absorb_turn(&self, agent: &AgentKey, turn: &Turn) -> Result<bool, StoreError> {
+    /// Whether the copy holds as many items stamped with the turn as its
+    /// orders span, or the turn has none.
+    pub(crate) fn holds_every_item(
+        &self,
+        agent: &AgentKey,
+        turn: &Turn,
+    ) -> Result<bool, StoreError> {
+        Ok(turn.first_order == 0
+            || self.held_of_turn(agent, turn.id)?
+                == turn.last_order.saturating_sub(turn.first_order) + 1)
+    }
+
+    /// How many items stamped with the turn are held.
+    pub(crate) fn held_of_turn(&self, agent: &AgentKey, turn: u64) -> Result<u64, StoreError> {
         let held: i64 = self
             .conn
             .prepare_cached(
                 "SELECT COUNT(*) FROM items \
                  WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3",
             )?
-            .query_row(params![agent.host, agent.agent, signed(turn.id)], |row| {
+            .query_row(params![agent.host, agent.agent, signed(turn)], |row| {
                 row.get(0)
             })?;
-        let whole = turn.first_order == 0
-            || held as u64 == turn.last_order.saturating_sub(turn.first_order) + 1;
+        Ok(held as u64)
+    }
+
+    /// Marks whether the copy holds every item of the turn.
+    pub(crate) fn set_whole(
+        &self,
+        agent: &AgentKey,
+        turn: u64,
+        whole: bool,
+    ) -> Result<(), StoreError> {
+        self.conn
+            .prepare_cached(
+                "UPDATE turns SET whole = ?4 WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3",
+            )?
+            .execute(params![agent.host, agent.agent, signed(turn), whole])?;
+        Ok(())
+    }
+
+    /// Writes a replica's turn record unless a revision at least as new is
+    /// held, with whether the copy holds every item of it in its final
+    /// state, which only a finished turn's is ever read for. Returns whether
+    /// it was written.
+    pub(crate) fn absorb_turn(
+        &self,
+        agent: &AgentKey,
+        turn: &Turn,
+        whole: bool,
+    ) -> Result<bool, StoreError> {
         let order = |order: u64| (order != 0).then(|| signed(order));
         let changed = self
             .conn
@@ -966,6 +1022,126 @@ impl Rows<'_> {
             })
             .optional()?
             .map(|whole| whole != 0))
+    }
+
+    /// Items stamped with a turn from `lo` to `hi`, with
+    /// `floor <= position < below`, newest first.
+    pub(crate) fn items_of_turns_desc(
+        &self,
+        agent: &AgentKey,
+        (lo, hi): (u64, u64),
+        below: u64,
+        floor: u64,
+        limit: u32,
+    ) -> Result<Vec<Item>, StoreError> {
+        self.items_where(
+            agent,
+            "AND turn >= ?3 AND turn <= ?4 AND position >= ?5 AND position < ?6 \
+             ORDER BY position DESC LIMIT ?7",
+            &[
+                &signed(lo),
+                &signed(hi),
+                &signed(floor),
+                &signed(below),
+                &limit,
+            ],
+        )
+    }
+
+    /// One turn's items above `after`, oldest first.
+    pub(crate) fn turn_items_asc(
+        &self,
+        agent: &AgentKey,
+        turn: u64,
+        after: u64,
+        limit: u32,
+    ) -> Result<Vec<Item>, StoreError> {
+        self.items_where(
+            agent,
+            "AND turn = ?3 AND position > ?4 ORDER BY position LIMIT ?5",
+            &[&signed(turn), &signed(after), &limit],
+        )
+    }
+
+    pub(crate) fn turns_where(
+        &self,
+        agent: &AgentKey,
+        condition: &str,
+        params: &[&dyn rusqlite::ToSql],
+    ) -> Result<Vec<Turn>, StoreError> {
+        let mut statement = self.conn.prepare_cached(&format!(
+            "SELECT {TURN_COLUMNS} FROM turns WHERE origin_host = ?1 AND agent_id = ?2 {condition}"
+        ))?;
+        let mut all: Vec<&dyn rusqlite::ToSql> = vec![&agent.host, &agent.agent];
+        all.extend_from_slice(params);
+        let rows = statement
+            .query_map(all.as_slice(), turn_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        rows.into_iter().map(finish_turn).collect()
+    }
+
+    /// Finished turns with items whose first order is in
+    /// `floor <= first < below`, newest first.
+    pub(crate) fn finished_turns_desc(
+        &self,
+        agent: &AgentKey,
+        below: u64,
+        floor: u64,
+        limit: u32,
+    ) -> Result<Vec<Turn>, StoreError> {
+        self.turns_where(
+            agent,
+            "AND ended_at_ms IS NOT NULL AND first_position >= ?3 AND first_position < ?4 \
+             ORDER BY first_position DESC LIMIT ?5",
+            &[&signed(floor), &signed(below), &limit],
+        )
+    }
+
+    /// The agent's turns that have not ended: its newest at most, unless a
+    /// copy holds what its origin broke.
+    pub(crate) fn unfinished_turns(&self, agent: &AgentKey) -> Result<Vec<Turn>, StoreError> {
+        self.turns_where(agent, "AND ended_at_ms IS NULL ORDER BY turn", &[])
+    }
+
+    /// The highest turn id the agent holds a row for; 0 with none.
+    pub(crate) fn max_turn(&self, agent: &AgentKey) -> Result<u64, StoreError> {
+        let max: Option<i64> = self
+            .conn
+            .prepare_cached("SELECT MAX(turn) FROM turns WHERE origin_host = ?1 AND agent_id = ?2")?
+            .query_row(params![agent.host, agent.agent], |row| row.get(0))?;
+        Ok(max.unwrap_or(0) as u64)
+    }
+
+    /// The rows of the turns named, by id; one with no row is left out.
+    pub(crate) fn turns_named(
+        &self,
+        agent: &AgentKey,
+        ids: impl IntoIterator<Item = u64>,
+    ) -> Result<Vec<Turn>, StoreError> {
+        let ids: std::collections::BTreeSet<u64> = ids.into_iter().filter(|id| *id != 0).collect();
+        let mut turns = Vec::new();
+        for id in ids {
+            turns.extend(self.turn(agent, id)?);
+        }
+        Ok(turns)
+    }
+
+    /// Items whose revision is above `revision` and that no finished turn
+    /// holds, oldest revision first: what an outline carries as items.
+    pub(crate) fn open_items_after(
+        &self,
+        agent: &AgentKey,
+        revision: u64,
+        limit: u32,
+    ) -> Result<Vec<Item>, StoreError> {
+        self.items_where(
+            agent,
+            "AND revision > ?3 AND NOT EXISTS (SELECT 1 FROM turns t \
+             WHERE t.origin_host = items.origin_host AND t.agent_id = items.agent_id \
+             AND t.turn = items.turn AND t.ended_at_ms IS NOT NULL) \
+             ORDER BY revision LIMIT ?4",
+            &[&signed(revision), &limit],
+        )
     }
 
     /// Turns whose revision is above `revision`, oldest revision first.
@@ -1345,52 +1521,127 @@ impl Rows<'_> {
     }
 
     /// The bytes own rows (or replica rows) hold, summed over every row of
-    /// `items`: what [`Rows::pool_bytes`] must always equal.
+    /// `items` and `turns`: what [`Rows::pool_bytes`] must always equal.
     #[cfg(test)]
     pub(crate) fn pool_bytes_counted(&self, own: bool) -> Result<u64, StoreError> {
-        let bytes: i64 = self
-            .conn
-            .prepare_cached(&format!(
-                "SELECT IFNULL(SUM({}), 0) FROM items WHERE (origin_host = ?1) = ?2",
-                item_bytes("")
-            ))?
-            .query_row(params![self.own_host, own], |row| row.get(0))?;
-        Ok(bytes as u64)
+        let mut total = 0;
+        for (table, bytes) in [("items", item_bytes("")), ("turns", turn_bytes(""))] {
+            let bytes: i64 = self
+                .conn
+                .prepare_cached(&format!(
+                    "SELECT IFNULL(SUM({bytes}), 0) FROM {table} WHERE (origin_host = ?1) = ?2"
+                ))?
+                .query_row(params![self.own_host, own], |row| row.get(0))?;
+            total += bytes as u64;
+        }
+        Ok(total)
     }
 
-    /// The agent's held rows: their total [`ITEM_BYTES`] and count.
+    /// The agent's held rows: the [`ITEM_BYTES`] and [`TURN_BYTES`] of its
+    /// items and turns together, and how many items and turns it holds.
     pub(crate) fn agent_bytes(&self, agent: &AgentKey) -> Result<(u64, u64), StoreError> {
-        let (bytes, rows): (i64, i64) = self
-            .conn
-            .prepare_cached(&format!(
-                "SELECT IFNULL(SUM({}), 0), COUNT(*) FROM items \
-                 WHERE origin_host = ?1 AND agent_id = ?2",
-                item_bytes("")
-            ))?
-            .query_row(params![agent.host, agent.agent], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?;
-        Ok((bytes as u64, rows as u64))
+        let mut total = (0, 0);
+        for (table, bytes) in [("items", item_bytes("")), ("turns", turn_bytes(""))] {
+            let (bytes, rows): (i64, i64) = self
+                .conn
+                .prepare_cached(&format!(
+                    "SELECT IFNULL(SUM({bytes}), 0), COUNT(*) FROM {table} \
+                     WHERE origin_host = ?1 AND agent_id = ?2"
+                ))?
+                .query_row(params![agent.host, agent.agent], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?;
+            total.0 += bytes as u64;
+            total.1 += rows as u64;
+        }
+        Ok(total)
     }
 
-    /// The oldest held rows' positions and [`ITEM_BYTES`], oldest
-    /// first.
-    pub(crate) fn oldest_items(
+    /// The agent's held items from `floor` up, oldest first, as retention
+    /// weighs them: each one's order, [`ITEM_BYTES`] and turn.
+    pub(crate) fn items_weighed(
         &self,
         agent: &AgentKey,
-        limit: u32,
-    ) -> Result<Vec<(u64, u64)>, StoreError> {
+        floor: u64,
+    ) -> Result<Vec<(u64, u64, u64)>, StoreError> {
         let mut statement = self.conn.prepare_cached(&format!(
-            "SELECT position, {} FROM items WHERE origin_host = ?1 AND agent_id = ?2 \
-             ORDER BY position LIMIT ?3",
+            "SELECT position, {}, turn FROM items WHERE origin_host = ?1 AND agent_id = ?2 \
+             AND position >= ?3 ORDER BY position",
             item_bytes("")
         ))?;
         let rows = statement
-            .query_map(params![agent.host, agent.agent, limit], |row| {
-                Ok((row.get::<_, i64>(0)? as u64, row.get::<_, i64>(1)? as u64))
+            .query_map(params![agent.host, agent.agent, signed(floor)], |row| {
+                Ok((
+                    row.get::<_, i64>(0)? as u64,
+                    row.get::<_, i64>(1)? as u64,
+                    row.get::<_, i64>(2)? as u64,
+                ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(rows)
+    }
+
+    /// Each of the agent's turns, as retention weighs it: its id, its first
+    /// order (zero with none), whether it has ended, whether it is held
+    /// whole, and its [`TURN_BYTES`].
+    pub(crate) fn turns_weighed(
+        &self,
+        agent: &AgentKey,
+    ) -> Result<Vec<(u64, u64, bool, bool, u64)>, StoreError> {
+        let mut statement = self.conn.prepare_cached(&format!(
+            "SELECT turn, IFNULL(first_position, 0), ended_at_ms IS NOT NULL, whole, {} \
+             FROM turns WHERE origin_host = ?1 AND agent_id = ?2 ORDER BY turn",
+            turn_bytes("")
+        ))?;
+        let rows = statement
+            .query_map(params![agent.host, agent.agent], |row| {
+                Ok((
+                    row.get::<_, i64>(0)? as u64,
+                    row.get::<_, i64>(1)? as u64,
+                    row.get(2)?,
+                    row.get::<_, i64>(3)? != 0,
+                    row.get::<_, i64>(4)? as u64,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    /// Removes the turns that hold no item from `floor` up: those whose
+    /// newest item is below it, and a finished turn with no items that is
+    /// not the agent's newest (the newest stays, so the end of the turn
+    /// last said is still known).
+    pub(crate) fn remove_turns_below(
+        &self,
+        agent: &AgentKey,
+        floor: u64,
+    ) -> Result<(), StoreError> {
+        self.conn.execute(
+            "DELETE FROM turns WHERE origin_host = ?1 AND agent_id = ?2 AND (last_position < ?3 \
+             OR (last_position IS NULL AND ended_at_ms IS NOT NULL AND turn < (SELECT MAX(turn) \
+             FROM turns WHERE origin_host = ?1 AND agent_id = ?2)))",
+            params![agent.host, agent.agent, signed(floor)],
+        )?;
+        Ok(())
+    }
+
+    /// Removes a turn's items but those a folded turn draws, and marks it
+    /// held as its outline. Returns how many it removed.
+    pub(crate) fn trim_to_outline(&self, agent: &AgentKey, turn: &Turn) -> Result<u64, StoreError> {
+        let keep = crate::TurnEntry::shown_keys(turn);
+        let held = self.items_where(agent, "AND turn = ?3", &[&signed(turn.id)])?;
+        let mut removed = 0;
+        for item in held
+            .iter()
+            .filter(|item| !keep.contains(&item.key.as_str()))
+        {
+            removed += self.conn.execute(
+                "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND key = ?3",
+                params![agent.host, agent.agent, item.key],
+            )? as u64;
+        }
+        self.set_whole(agent, turn.id, false)?;
+        Ok(removed)
     }
 
     pub(crate) fn remove_items_below(

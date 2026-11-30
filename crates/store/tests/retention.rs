@@ -82,6 +82,7 @@ fn replica(store: &mut Sqlite, agent: &AgentKey, rows: u64, at_ms: i64) {
         .absorb(
             agent,
             Absorb::Reset {
+                turns: Vec::new(),
                 tail,
                 snapshot: Snapshot {
                     revision: rows + 1,
@@ -142,6 +143,15 @@ fn describe(sweep: &Sweep) -> Vec<String> {
                 "trimmed {} by {rows} rows ({bytes} bytes); history now starts at order {from_order}",
                 name(agent)
             ),
+            SweepStep::Outlined {
+                agent,
+                turn,
+                rows,
+                bytes,
+            } => format!(
+                "trimmed {}'s turn {turn} to its outline: {rows} rows ({bytes} bytes)",
+                name(agent)
+            ),
             SweepStep::Floor => "every live agent is at its protected rows; stopping".into(),
         })
         .collect()
@@ -172,6 +182,7 @@ fn retention_of_a_replica_block_under_the_floor_takes_only_the_stale_rows_below_
         .absorb(
             &followed,
             Absorb::Reset {
+                turns: Vec::new(),
                 tail,
                 snapshot: Snapshot {
                     revision: 40,
@@ -245,6 +256,7 @@ fn retention_of_a_replica_drops_rows_a_reset_left_below_the_block_before_trimmin
         .absorb(
             &followed,
             Absorb::Reset {
+                turns: Vec::new(),
                 tail,
                 snapshot: Snapshot {
                     revision: 40,

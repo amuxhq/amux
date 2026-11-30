@@ -834,6 +834,7 @@ fn a_reset_replaces_the_block_and_keeps_older_rows_for_get() {
         .absorb(
             &agent,
             Absorb::Reset {
+                turns: Vec::new(),
                 tail: vec![
                     origin_item("k1", 1, 10, "one"),
                     origin_item("k2", 2, 11, "two"),
@@ -858,6 +859,7 @@ fn a_reset_replaces_the_block_and_keeps_older_rows_for_get() {
         .absorb(
             &agent,
             Absorb::Reset {
+                turns: Vec::new(),
                 tail: vec![
                     origin_item("k8", 8, 40, "eight"),
                     origin_item("k9", 9, 41, "nine"),
@@ -891,6 +893,7 @@ fn a_delta_joins_above_and_only_live_records_move_the_cursor() {
         .absorb(
             &agent,
             Absorb::Reset {
+                turns: Vec::new(),
                 tail: vec![origin_item("k1", 1, 10, "one")],
                 snapshot: Snapshot {
                     revision: 11,
@@ -905,6 +908,7 @@ fn a_delta_joins_above_and_only_live_records_move_the_cursor() {
         .absorb(
             &agent,
             Absorb::Delta {
+                shown: Vec::new(),
                 events: vec![Record::Item(origin_item("k2", 2, 12, "two"))],
                 live: false,
             },
@@ -918,6 +922,7 @@ fn a_delta_joins_above_and_only_live_records_move_the_cursor() {
         .absorb(
             &agent,
             Absorb::Delta {
+                shown: Vec::new(),
                 events: vec![
                     Record::Item(origin_item("k3", 3, 13, "Hel")),
                     Record::Append(Append {
@@ -965,6 +970,7 @@ fn an_older_snapshot_never_overwrites_a_newer_envelope() {
         .absorb(
             &agent,
             Absorb::Reset {
+                turns: Vec::new(),
                 tail: vec![origin_item("k1", 1, 20, "new")],
                 snapshot: Snapshot {
                     revision: 30,
@@ -978,6 +984,7 @@ fn an_older_snapshot_never_overwrites_a_newer_envelope() {
         .absorb(
             &agent,
             Absorb::Delta {
+                shown: Vec::new(),
                 events: vec![Record::Snapshot(Snapshot {
                     revision: 29,
                     ..snapshot(Phase::Working, Some("older"), 1)
@@ -1003,6 +1010,7 @@ fn a_replica_without_a_block_serves_nothing() {
         .absorb(
             &agent,
             Absorb::Delta {
+                shown: Vec::new(),
                 events: vec![Record::Item(origin_item("k1", 1, 1, ""))],
                 live: false,
             },
@@ -1017,6 +1025,7 @@ fn a_replica_without_a_block_serves_nothing() {
         .absorb(
             &agent,
             Absorb::Page {
+                turns: Vec::new(),
                 before_order: 1,
                 items: vec![],
                 exhausted: true,
@@ -1061,6 +1070,7 @@ fn cut_reads_snapshot_rows_and_marker_together() {
         .absorb(
             &replica,
             Absorb::Reset {
+                turns: Vec::new(),
                 tail: vec![],
                 snapshot: Snapshot::default(),
                 generation: 1,
@@ -1084,6 +1094,7 @@ fn a_reset_under_another_generation_takes_the_envelope_even_at_revision_zero() {
         .absorb(
             &agent,
             Absorb::Reset {
+                turns: Vec::new(),
                 tail: vec![origin_item("k5", 5, 50, "five")],
                 snapshot: Snapshot {
                     revision: 71,
@@ -1100,6 +1111,7 @@ fn a_reset_under_another_generation_takes_the_envelope_even_at_revision_zero() {
         .absorb(
             &agent,
             Absorb::Reset {
+                turns: Vec::new(),
                 tail: vec![],
                 snapshot: snapshot(Phase::Idle, None, 7),
                 generation: 2,
@@ -1122,6 +1134,7 @@ fn a_hosts_generation_is_recorded_as_its_inventory_reports_it() {
         .absorb(
             &theirs,
             Absorb::Reset {
+                turns: Vec::new(),
                 tail: vec![origin_item("k", 1, 1, "")],
                 snapshot: Snapshot::default(),
                 generation: 1,
@@ -1210,6 +1223,7 @@ fn an_inventory_put_keeps_a_replicas_last_activity() {
         .absorb(
             &agent,
             Absorb::Reset {
+                turns: Vec::new(),
                 tail: vec![],
                 snapshot: Snapshot {
                     revision: 3,
@@ -1250,6 +1264,7 @@ fn a_replica_of_a_provider_subagent_keeps_the_registrys_title_through_a_snapshot
         .absorb(
             &agent,
             Absorb::Delta {
+                shown: Vec::new(),
                 events: vec![Record::Snapshot(Snapshot {
                     revision: 5,
                     ..snapshot(Phase::Working, Some("reading"), 1)

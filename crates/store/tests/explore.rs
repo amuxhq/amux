@@ -64,6 +64,7 @@ fn replica() -> Sqlite {
 /// snapshot, under `generation`.
 fn reset_from(origin: &Sqlite, order: u64, generation: u64) -> Absorb {
     Absorb::Reset {
+        turns: Vec::new(),
         tail: origin.suffix_from(&agent(), order).unwrap(),
         snapshot: origin.agent(&agent()).unwrap().unwrap().snapshot.unwrap(),
         generation,
@@ -199,7 +200,14 @@ fn a_replica_block_reads_through_the_views() {
         origin.agent(&agent).unwrap().unwrap().snapshot.unwrap(),
     ));
     replica
-        .absorb(&agent, Absorb::Delta { events, live: true })
+        .absorb(
+            &agent,
+            Absorb::Delta {
+                shown: Vec::new(),
+                events,
+                live: true,
+            },
+        )
         .unwrap();
     assert!(replica.current_with(&agent, &origin).unwrap());
     assert_eq!(replica.source_cursor(&agent).unwrap(), 7);
@@ -213,6 +221,7 @@ fn a_replica_block_reads_through_the_views() {
         .absorb(
             &agent,
             Absorb::Page {
+                turns: Vec::new(),
                 before_order: 3,
                 items: older,
                 exhausted: true,

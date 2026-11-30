@@ -3,6 +3,7 @@
 
 mod conformance;
 mod explore;
+mod outline;
 mod retention;
 mod reviews;
 mod sqlite;

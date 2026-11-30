@@ -1418,6 +1418,16 @@ async fn retention_sweep() {
                 named.of(agent),
                 bytes / 1024
             ),
+            SweepStep::Outlined {
+                agent,
+                turn,
+                rows,
+                bytes,
+            } => format!(
+                "  trimmed {}'s turn {turn} to its outline: {rows} rows ({} KiB)",
+                named.of(agent),
+                bytes / 1024
+            ),
             SweepStep::Floor => {
                 "  floor: every live agent is at its protected rows; the budget is soft from here"
                     .to_owned()

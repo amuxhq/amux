@@ -1099,11 +1099,7 @@ mod tests {
         };
         rig.journal
             .append(&Step {
-                items: vec![
-                    prompt,
-                    stamped("ask", 1, 2_000),
-                    stamped("reply", 1, 3_000),
-                ],
+                items: vec![prompt, stamped("ask", 1, 2_000), stamped("reply", 1, 3_000)],
                 appends: vec![wire::Append {
                     key: "reply".into(),
                     text: " and the".into(),

@@ -1504,8 +1504,7 @@ class ShellTest {
         override suspend fun answerForm(ask: String, values: List<FormValue>): ActOutcome = ActOutcome.Done
         override fun toggleRun(member: String) {}
         override fun toggleGroup(member: String) {}
-        override fun foldTurns(on: Boolean) {}
-        override fun toggleTurn(end: String) {}
+        override fun toggleTurn(turn: Long) {}
         override suspend fun withdraw(inputId: List<Int>): ActOutcome = ActOutcome.Done
         override fun draftOf(inputId: List<Int>): Draft? = null
         override suspend fun sendNow(inputId: List<Int>): ActOutcome = ActOutcome.Done
@@ -1515,7 +1514,7 @@ class ShellTest {
         override suspend fun stopJob(key: String): ActOutcome = ActOutcome.Done
         override suspend fun changeSetting(setting: SettingChange): ActOutcome = ActOutcome.Done
         override suspend fun resume(draft: Draft): ActOutcome = ActOutcome.Done
-        override suspend fun pageOlder(rows: Int): PageOutcome = PageOutcome.Arrived(0)
+        override suspend fun pageOlder(): PageOutcome = PageOutcome.Arrived(0)
         override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef> =
             Result.success(BlobRef(listOf(1), name, mime, data.size.toLong()))
         override fun blob(hash: List<Int>): ByteArray? = null

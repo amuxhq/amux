@@ -38,6 +38,8 @@ import sh.amux.values.PhaseView
 import sh.amux.values.NoticeReason
 import sh.amux.values.QueuedRow
 import sh.amux.values.Reach
+import sh.amux.values.TurnEnding
+import sh.amux.values.TurnLine
 import sh.amux.values.Resolution
 import sh.amux.values.ReviewBanner
 import sh.amux.values.ReviewChip
@@ -175,8 +177,9 @@ object ChatWords {
      * did, in the terminal's words and order, with `"+"` on each count when
      * the run continues below what this phone holds.
      */
-    fun run(run: Run, counts: RunCounts?): String {
-        val plus = if (run.openBelow) "+" else ""
+    fun run(run: Run?, counts: RunCounts?): String {
+        val openBelow = run?.openBelow == true
+        val plus = if (openBelow) "+" else ""
         val c = counts ?: RunCounts(
             commands = 0,
             edits = 0,
@@ -191,10 +194,10 @@ object ChatWords {
         // "1+ files": a count that is a floor may be more than one.
         fun part(count: Int, verb: String, one: String, many: String): String? {
             if (count <= 0) return null
-            val noun = if (count == 1 && !run.openBelow) one else many
+            val noun = if (count == 1 && !openBelow) one else many
             return "$verb $count$plus $noun"
         }
-        val searches = if (c.searches == 1 && !run.openBelow) {
+        val searches = if (c.searches == 1 && !openBelow) {
             "searched once"
         } else {
             part(c.searches, "searched", "time", "times")
@@ -211,7 +214,7 @@ object ChatWords {
             part(c.denied, "denied", "step", "steps"),
         )
         val words = if (parts.isEmpty()) {
-            part(run.steps, "took", "step", "steps") ?: ""
+            part(run?.steps ?: 0, "took", "step", "steps") ?: ""
         } else {
             parts.joinToString(", ")
         }
@@ -422,13 +425,39 @@ object ChatWords {
         return words
     }
 
-    /** `"Worked for 1m 42s"`. */
-    fun turnEnd(durationMs: Long?, failed: Boolean): String {
-        val words = mutableListOf(
-            durationMs?.let { "Worked for ${duration(it)}" } ?: "Turn ended",
-        )
-        if (failed) words.add("failed")
-        return words.joinToString(" · ")
+    /**
+     * A finished turn's line: `"Worked for 1m 31s"`, `"Stopped after 12s"`,
+     * `"Failed after 40s"`, or `"Ended after 3m"` when the provider exited
+     * under it or the turn was closed for it.
+     */
+    fun turnLine(line: TurnLine): String {
+        val took = line.durationMs?.let(::duration)
+        return when (line.outcome) {
+            TurnEnding.Completed -> took?.let { "Worked for $it" } ?: "Worked"
+            TurnEnding.Stopped -> took?.let { "Stopped after $it" } ?: "Stopped"
+            TurnEnding.Failed -> took?.let { "Failed after $it" } ?: "Failed"
+            TurnEnding.Exited, TurnEnding.Ended -> took?.let { "Ended after $it" } ?: "Ended"
+        }
+    }
+
+    /**
+     * What a turn's line says beside its words while its work is read
+     * (`"Loading…"`), when [host], which holds it, can’t be reached, or when
+     * it could not be read for another reason; null otherwise.
+     */
+    fun turnLineState(line: TurnLine, host: String): String? = when {
+        line.unreachable -> "Can’t reach $host"
+        line.failed -> "Couldn’t load this turn"
+        line.loading -> "Loading…"
+        else -> null
+    }
+
+    /** How background work ended, as the notification that says so reads. */
+    fun task(state: CallPhase): String = when (state) {
+        CallPhase.Failed -> "Background task failed"
+        CallPhase.Cancelled, CallPhase.Denied -> "Background task stopped"
+        CallPhase.Asking, CallPhase.Pending, CallPhase.Running -> "Background task running"
+        CallPhase.Succeeded -> "Background task finished"
     }
 
     fun thinking(open: Boolean, durationMs: Long?): String {

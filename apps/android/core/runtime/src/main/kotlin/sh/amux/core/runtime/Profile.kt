@@ -202,7 +202,7 @@ class Profile internal constructor(
      * thread. A caller cancelled meanwhile has the chat closed.
      */
     @Throws(RuntimeFailure::class)
-    suspend fun openChat(agent: AgentKey, tail: Int = 0): Chat {
+    suspend fun openChat(agent: AgentKey): Chat {
         val agentJson = AmuxJson.json.encodeToString(agent)
         return try {
             loop.runOnCore(dispose = Chat::close) {
@@ -215,7 +215,7 @@ class Profile internal constructor(
                 if (live == 0L) {
                     throw RuntimeFailure("the chat did not open")
                 }
-                val chatHandle = NativeBridge.sessionOpen(live, agentJson, tail, false)
+                val chatHandle = NativeBridge.sessionOpen(live, agentJson)
                 if (chatHandle == 0L) {
                     throw RuntimeFailure("the chat did not open")
                 }

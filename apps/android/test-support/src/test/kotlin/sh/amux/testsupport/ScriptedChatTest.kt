@@ -23,6 +23,7 @@ import sh.amux.values.FormProblem
 import sh.amux.values.FormValue
 import sh.amux.values.Kind
 import sh.amux.values.PageOutcome
+import sh.amux.values.Placement
 import sh.amux.values.RowKind
 import sh.amux.values.Segment
 import sh.amux.values.SettingChange
@@ -71,12 +72,14 @@ class ScriptedChatTest {
             loadingHintAfterMs = -1L,
         )
 
-        // Folded run starts collapsed on s1 and shown on s2; toggling opens s1.
-        assertTrue(model.cell("s1").row!!.collapsed)
-        assertFalse(model.cell("s2").row!!.collapsed)
+        // The folded run hands over only its newest step, as the run's line;
+        // opening it splices the older step in under the line.
+        assertEquals(listOf("s2"), model.keys)
+        assertTrue(model.cell("s2").row!!.placement is Placement.Folded)
         model.toggleRun(model.cell("s2").row!!.run!!)
         scripted.deliver(model)
-        assertFalse(model.cell("s1").row!!.collapsed)
+        assertEquals(listOf("s1", "s2"), model.keys)
+        assertTrue(model.cell("s1").row!!.placement is Placement.Under)
 
         // Held arrivals while reading in history release on jumpToNewest.
         model.reading(atNewest = false)

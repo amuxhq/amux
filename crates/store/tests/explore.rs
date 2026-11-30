@@ -194,7 +194,7 @@ fn a_replica_block_reads_through_the_views() {
         .unwrap();
     assert!(!replica.current_with(&agent, &origin).unwrap());
     let missing = origin.after(&agent, 5, 10).unwrap().unwrap();
-    let mut events: Vec<Record> = missing.into_iter().map(Record::Item).collect();
+    let mut events = missing;
     events.push(Record::Snapshot(
         origin.agent(&agent).unwrap().unwrap().snapshot.unwrap(),
     ));

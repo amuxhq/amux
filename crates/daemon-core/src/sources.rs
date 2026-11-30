@@ -1309,18 +1309,17 @@ impl Daemon {
             Some(
                 of @ (session_event::Of::Snapshot(_)
                 | session_event::Of::Item(_)
-                | session_event::Of::Append(_)),
+                | session_event::Of::Append(_)
+                | session_event::Of::Turn(wire::TurnEntry { turn: Some(_), .. })),
             ) => of,
             // The origin closes the stream after Lagged; it is lost.
             Some(session_event::Of::Lagged(_)) => {
                 let caught_up = *caught_up;
                 return self.source_lost(key, caught_up, out);
             }
-            // An origin follows its own agents; it never detaches them.
-            Some(session_event::Of::Detached(_)) | None => return,
-            // Sent only on a stream that follows by outline entries, which
-            // no copy asks for yet.
-            Some(session_event::Of::Turn(_)) => return,
+            // An origin follows its own agents; it never detaches them,
+            // and every turn event names its turn.
+            Some(session_event::Of::Detached(_) | session_event::Of::Turn(_)) | None => return,
         };
         if let Some(held) = catch_up.as_mut() {
             held.events.push(event_of(record));
@@ -1413,7 +1412,8 @@ impl Daemon {
                 }
             }
             for record in absorbed_rest {
-                publish(self, out, record_of(record));
+                let of = self.record_event(key, record)?;
+                publish(self, out, of);
             }
         } else if !events.is_empty() {
             let absorbed = self.store.absorb(
@@ -1424,7 +1424,8 @@ impl Daemon {
                 },
             )?;
             for record in absorbed.stored {
-                publish(self, out, record_of(record));
+                let of = self.record_event(key, record)?;
+                publish(self, out, of);
             }
         }
         self.store.absorb(key, Absorb::CaughtUp(revision))?;
@@ -1463,7 +1464,8 @@ impl Daemon {
         )?;
         out.push(Output::Shell(ShellWork::Wrote));
         for record in absorbed.stored {
-            self.publish_session(key, Arc::new(event(record_of(record))), out);
+            let of = self.record_event(key, record)?;
+            self.publish_session(key, Arc::new(event(of)), out);
         }
         if envelope {
             self.publish_row(key, out)?;
@@ -1676,18 +1678,6 @@ fn fold_tail(events: Vec<Record>, row: &AgentRow) -> (Vec<Item>, wire::Snapshot,
     (tail, snapshot, rest)
 }
 
-fn record_of(record: Record) -> session_event::Of {
-    match record {
-        Record::Item(item) => session_event::Of::Item(item),
-        Record::Append(append) => session_event::Of::Append(append),
-        Record::Snapshot(snapshot) => session_event::Of::Snapshot(snapshot),
-        Record::Turn(turn) => session_event::Of::Turn(wire::TurnEntry {
-            turn: Some(turn),
-            shown: Vec::new(),
-        }),
-    }
-}
-
 /// A record as a catch-up holds it until its CaughtUp.
 fn event_of(of: session_event::Of) -> SessionEvent {
     event(of)
@@ -1700,6 +1690,11 @@ fn source_event(of: session_event::Of) -> Record {
         session_event::Of::Item(item) => Record::Item(item),
         session_event::Of::Append(append) => Record::Append(append),
         session_event::Of::Snapshot(snapshot) => Record::Snapshot(snapshot),
+        // The items an ended turn's event carries are the ones a folded
+        // turn draws, which a stream that follows by items has sent already.
+        session_event::Of::Turn(wire::TurnEntry {
+            turn: Some(turn), ..
+        }) => Record::Turn(turn),
         other => unreachable!("only records are held: {other:?}"),
     }
 }
@@ -2173,6 +2168,79 @@ mod tests {
             answered_to_watching(&live).as_slice(),
             [session_event::Of::Item(Item { revision: 2, .. })]
         ));
+    }
+
+    #[test]
+    fn a_copy_takes_its_sources_turn_records_and_tells_its_readers_with_the_shown_items() {
+        let mut daemon = daemon();
+        let (_, source) = sourced(&mut daemon);
+        step(
+            &mut daemon,
+            Input::ClientCall {
+                call: WATCHING,
+                request: ClientRequest::SubscribeSession {
+                    agent_id: THEIRS.to_vec(),
+                    tail: 10,
+                },
+            },
+        );
+        step(
+            &mut daemon,
+            session(
+                source,
+                session_event::Of::Opening(Opening { generation: 3 }),
+            ),
+        );
+        let prompt = Item {
+            turn: 1,
+            ..item("prompt", 5, 1)
+        };
+        step(
+            &mut daemon,
+            session(source, session_event::Of::Item(prompt)),
+        );
+        step(
+            &mut daemon,
+            session(
+                source,
+                session_event::Of::CaughtUp(CaughtUp { revision: 1 }),
+            ),
+        );
+
+        // The origin's newest revision is its turn's end record: the copy
+        // stores it, its cursor passes it, and its readers hear of it as the
+        // origin's do, with the items a folded turn draws.
+        let ended = wire::Turn {
+            id: 1,
+            revision: 2,
+            first_order: 5,
+            last_order: 5,
+            started_at_ms: 1,
+            ended_at_ms: Some(2),
+            outcome: wire::TurnOutcome::Completed as i32,
+            opened_by: vec!["prompt".into()],
+            ..Default::default()
+        };
+        let live = step(
+            &mut daemon,
+            session(
+                source,
+                session_event::Of::Turn(wire::TurnEntry {
+                    turn: Some(ended.clone()),
+                    shown: Vec::new(),
+                }),
+            ),
+        );
+        assert_eq!(daemon.store.turn(&key(), 1).unwrap(), Some(ended.clone()));
+        assert_eq!(daemon.store.turn_whole(&key(), 1).unwrap(), Some(true));
+        assert_eq!(daemon.store.cursor(&key()).unwrap(), 2);
+        let told = answered_to_watching(&live);
+        let [session_event::Of::Turn(entry)] = told.as_slice() else {
+            panic!("the turn is told once: {told:?}");
+        };
+        assert_eq!(entry.turn.as_ref(), Some(&ended));
+        let shown: Vec<&str> = entry.shown.iter().map(|item| item.key.as_str()).collect();
+        assert_eq!(shown, ["prompt"]);
     }
 
     #[test]

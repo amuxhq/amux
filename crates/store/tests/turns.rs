@@ -4,7 +4,8 @@
 
 use prost::Message as _;
 use store::{
-    AgentKey, AgentRow, CommitClock, Committed, Delivery, Record, Sqlite, TurnBreak, TurnViolation,
+    Absorb, AgentKey, AgentRow, CommitClock, Committed, Delivery, Record, Sqlite, TurnBreak,
+    TurnViolation,
 };
 use wire::{Append, Item, Step, Turn, TurnEnd, TurnOutcome};
 
@@ -540,4 +541,159 @@ fn a_dump_redacts_turn_bodies() {
         "keys are kept, as items keep theirs"
     );
     drop(dir);
+}
+
+/// The copy another host keeps of agent `a`, with a row and no history.
+fn copy(dir: &tempfile::TempDir) -> Sqlite {
+    let mut store = Sqlite::open(&dir.path().join("copy.sqlite"), PEER).unwrap();
+    store
+        .put_agent(&AgentRow::new(own("a"), wire::Kind::ClaudeSdk, "/src"))
+        .unwrap();
+    store
+}
+
+/// The origin's newest revision of agent `a`.
+fn newest(fresh: &Fresh) -> u64 {
+    let row = fresh.store.agent(&fresh.agent).unwrap().unwrap();
+    row.next_revision - 1
+}
+
+fn live(events: Vec<Record>) -> Absorb {
+    Absorb::Delta { events, live: true }
+}
+
+#[test]
+fn a_copy_takes_turn_records_live_and_is_current_through_them() {
+    let mut origin = fresh();
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    let agent = origin.agent.clone();
+    let mut absorbed = Vec::new();
+    for step in [
+        Step {
+            items: vec![item("p1", 1, 1)],
+            turns: vec![opened(1, 1)],
+            ..Default::default()
+        },
+        Step {
+            items: vec![item("a1", 1, 2)],
+            turns: vec![ended(1, 1, 2, &["p1"], &["a1"])],
+            ..Default::default()
+        },
+    ] {
+        let records = origin.commit(vec![step]).records;
+        absorbed.extend(copy.absorb(&agent, live(records)).unwrap().stored);
+    }
+    assert_eq!(
+        shapes(&absorbed),
+        ["p1@1 t1", "turn 1 1..1", "a1@2 t1", "turn 1 1..2 ended"]
+    );
+    // The origin's newest revision is the end record's, and the copy's
+    // cursor is past it.
+    assert_eq!(origin.turn(1).revision, newest(&origin));
+    assert_eq!(copy.cursor(&agent).unwrap(), newest(&origin));
+    assert_eq!(copy.turn(&agent, 1).unwrap().unwrap(), origin.turn(1));
+    assert_eq!(copy.turn_whole(&agent, 1).unwrap(), Some(true));
+
+    // The open record again, arriving late: the end it holds stays.
+    let mut stale = opened(1, 1);
+    stale.revision = 1;
+    let again = copy
+        .absorb(&agent, live(vec![Record::Turn(stale)]))
+        .unwrap();
+    assert!(again.stored.is_empty());
+    assert!(copy.turn(&agent, 1).unwrap().unwrap().ended_at_ms.is_some());
+}
+
+#[test]
+fn a_copy_that_joined_mid_turn_holds_it_as_outline() {
+    let mut origin = fresh();
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    let agent = origin.agent.clone();
+    origin.commit(vec![Step {
+        items: vec![item("p1", 1, 1), item("call", 1, 2)],
+        turns: vec![opened(1, 1)],
+        ..Default::default()
+    }]);
+    // The copy hears of the turn only from here on.
+    let records = origin
+        .commit(vec![Step {
+            items: vec![item("a1", 1, 3)],
+            turns: vec![ended(1, 1, 3, &["p1"], &["a1"])],
+            ..Default::default()
+        }])
+        .records;
+    copy.absorb(&agent, live(records)).unwrap();
+    assert_eq!(copy.turn_whole(&agent, 1).unwrap(), Some(false));
+    assert_eq!(copy.cursor(&agent).unwrap(), newest(&origin));
+}
+
+#[test]
+fn catch_up_carries_the_turns_revised_since_in_revision_order() {
+    let mut origin = fresh();
+    let agent = origin.agent.clone();
+    origin.commit(vec![Step {
+        items: vec![item("p1", 1, 1)],
+        turns: vec![opened(1, 1)],
+        ..Default::default()
+    }]);
+    let held = newest(&origin);
+    origin.commit(vec![Step {
+        items: vec![item("a1", 1, 2)],
+        turns: vec![ended(1, 1, 2, &["p1"], &["a1"])],
+        ..Default::default()
+    }]);
+    let missing = origin.store.after(&agent, held, 10).unwrap().unwrap();
+    assert_eq!(shapes(&missing), ["a1@2 t1", "turn 1 1..2 ended"]);
+    assert_eq!(missing.last().unwrap().revision(), newest(&origin));
+    // The cap weighs items against a tail of as many: the turn's record
+    // rides along.
+    assert_eq!(origin.store.after(&agent, held, 1).unwrap(), Some(missing));
+    assert_eq!(origin.store.after(&agent, 0, 1).unwrap(), None);
+
+    // Absorbed as a catch-up, the copy holds the turn, and its CaughtUp
+    // makes it current.
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    let everything = origin.store.after(&agent, 0, 10).unwrap().unwrap();
+    copy.absorb(
+        &agent,
+        Absorb::Delta {
+            events: everything,
+            live: false,
+        },
+    )
+    .unwrap();
+    copy.absorb(&agent, Absorb::CaughtUp(newest(&origin)))
+        .unwrap();
+    assert_eq!(copy.turn(&agent, 1).unwrap().unwrap(), origin.turn(1));
+    assert_eq!(copy.turn_whole(&agent, 1).unwrap(), Some(true));
+}
+
+#[test]
+fn a_copy_forgets_its_turns_when_the_origin_numbers_afresh() {
+    let mut origin = fresh();
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    let agent = origin.agent.clone();
+    let records = origin
+        .commit(vec![Step {
+            items: vec![item("p1", 1, 1)],
+            turns: vec![ended(1, 1, 1, &["p1"], &[])],
+            ..Default::default()
+        }])
+        .records;
+    copy.absorb(&agent, live(records)).unwrap();
+    assert!(copy.turn(&agent, 1).unwrap().is_some());
+    copy.absorb(
+        &agent,
+        Absorb::Reset {
+            tail: Vec::new(),
+            snapshot: wire::Snapshot::default(),
+            generation: 7,
+        },
+    )
+    .unwrap();
+    assert_eq!(copy.turn(&agent, 1).unwrap(), None);
 }

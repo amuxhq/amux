@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use store::{AgentKey, AgentRow, Marker, PageEnd};
+use store::{AgentKey, AgentRow, Marker, PageEnd, Record};
 use wire::{
     Agent, AgentRef, CaughtUp, GetItemRequest, InventoryEvent, Lagged, ListItemsRequest,
     ListItemsResponse, SessionEvent, Snapshot, inventory_event, session_event,
@@ -240,7 +240,8 @@ impl Daemon {
             // A client's tail never exceeds what a replica keeps.
             Opening::Tail(tail) => {
                 let mut cut = store.cut(&row.agent, tail.min(self.settings.tail_rows))?;
-                (false, std::mem::take(&mut cut.held), cut)
+                let held = std::mem::take(&mut cut.held);
+                (false, held.into_iter().map(Record::Item).collect(), cut)
             }
             Opening::After {
                 revision,
@@ -260,11 +261,16 @@ impl Daemon {
                     Some(delta) => (false, delta, store.cut(&row.agent, 0)?),
                     None => {
                         let mut cut = store.cut(&row.agent, cap)?;
-                        (true, std::mem::take(&mut cut.held), cut)
+                        let held = std::mem::take(&mut cut.held);
+                        (true, held.into_iter().map(Record::Item).collect(), cut)
                     }
                 }
             }
         };
+        let rows = rows
+            .into_iter()
+            .map(|record| self.record_event(&row.agent, record))
+            .collect::<Result<Vec<_>, _>>()?;
         let mut answer = |of| {
             out.push(Output::Answer {
                 call,
@@ -289,8 +295,8 @@ impl Daemon {
             ..Snapshot::default()
         });
         answer(session_event::Of::Snapshot(snapshot));
-        for item in rows {
-            answer(session_event::Of::Item(item));
+        for of in rows {
+            answer(of);
         }
         let marker = match cut.marker {
             // A replica nobody follows is served as it stands, stale and

@@ -244,20 +244,13 @@ impl Daemon {
             for (owner, records) in agents {
                 let mut moved = false;
                 for record in records {
-                    let of = match record {
-                        Record::Item(item) => session_event::Of::Item(item),
-                        Record::Append(append) => session_event::Of::Append(append),
-                        Record::Snapshot(snapshot) => {
-                            moved = true;
-                            session_event::Of::Snapshot(snapshot)
-                        }
-                        Record::Turn(turn) => self.turn_event(&owner, turn)?,
-                    };
+                    // Phase, working_on, since-when and git ride the
+                    // inventory row.
+                    moved |= matches!(record, Record::Snapshot(_));
+                    let of = self.record_event(&owner, record)?;
                     self.publish_session(&owner, Arc::new(event(of)), out);
                 }
                 if moved {
-                    // Phase, working_on, since-when and git ride the
-                    // inventory row.
                     self.publish_row(&owner, out)?;
                     envelope = true;
                 }
@@ -381,6 +374,20 @@ impl Daemon {
             turn: Some(turn),
             shown,
         }))
+    }
+
+    /// A committed or absorbed record as the agent's streams carry it.
+    pub(crate) fn record_event(
+        &self,
+        owner: &AgentKey,
+        record: Record,
+    ) -> Result<session_event::Of, store::StoreError> {
+        Ok(match record {
+            Record::Item(item) => session_event::Of::Item(item),
+            Record::Append(append) => session_event::Of::Append(append),
+            Record::Snapshot(snapshot) => session_event::Of::Snapshot(snapshot),
+            Record::Turn(turn) => self.turn_event(owner, turn)?,
+        })
     }
 
     /// Tells each turn's agent's streams of the turn, as a commit tells

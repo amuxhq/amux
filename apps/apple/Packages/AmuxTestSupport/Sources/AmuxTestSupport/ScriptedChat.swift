@@ -181,7 +181,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         Row(
             id: id, order: order, atMs: 1_790_000_000_000 + Int64(order) * 1_000, kind: kind,
             placement: .own, collapsed: collapsed, attention: attention, decision: decision,
-            group: group, opens: opens, parent: nil, run: run, turn: nil)
+            group: group, opens: opens, run: run, turn: nil)
     }
 
     /// A finished turn's line, as the feed draws it between what opened the

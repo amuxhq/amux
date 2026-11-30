@@ -9,7 +9,7 @@ final class ChatWordsTests: XCTestCase {
     private func row(_ kind: RowKind, attention: Bool = false, decision: Decision? = nil) -> Row {
         Row(
             id: "k", order: 1, atMs: 0, kind: kind, placement: .own, collapsed: false, attention: attention,
-            decision: decision, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
+            decision: decision, group: nil, opens: nil, run: nil, turn: nil)
     }
 
     func testDurationsAndCountsReadTheWayTheVocabularyWritesThem() {
@@ -183,7 +183,7 @@ final class ChatWordsTests: XCTestCase {
         func at(_ ms: Int64, _ kind: RowKind) -> Row {
             Row(
                 id: "k", order: 1, atMs: ms, kind: kind, placement: .own, collapsed: false, attention: false,
-                decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
+                decision: nil, group: nil, opens: nil, run: nil, turn: nil)
         }
         func prompt(_ ms: Int64) -> Row { at(ms, .prompt(text: [], steered: false)) }
         func said(_ ms: Int64) -> Row { at(ms, .prose(text: [], streaming: false, workingNote: false)) }

@@ -388,7 +388,7 @@ private func call(_ id: String, _ order: UInt64, opens agent: UInt8, group: Suba
         id: id, order: order, atMs: 0,
         kind: .subagent(description: "Survey \(id)", continued: false, background: false, state: .succeeded, answer: "", durationMs: nil),
         placement: .own, collapsed: group.map { !$0.open && $0.first != id } ?? false, attention: false, decision: nil,
-        group: group, opens: [agent], parent: nil, run: nil, turn: nil)
+        group: group, opens: [agent], run: nil, turn: nil)
 }
 
 /// The fleet's word on each agent, by its id on host 1.
@@ -404,7 +404,7 @@ private func row(_ id: String, _ order: UInt64, _ text: String = "", run: Run? =
     Row(
         id: id, order: order, atMs: 0,
         kind: .prose(text: [.text(Markdown(words: text.isEmpty ? id : text))], streaming: false, workingNote: false),
-        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: run, turn: nil)
+        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: run, turn: nil)
 }
 
 /// A finished turn's line, as the feed draws it.
@@ -414,7 +414,7 @@ private func line(_ turn: UInt64, open: Bool) -> Row {
         kind: .turnLine(TurnLine(
             turn: turn, outcome: .completed, detail: "", open: open, loading: false, unreachable: false,
             failed: false, durationMs: 91_000)),
-        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil,
+        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil,
         run: nil, turn: nil)
 }
 

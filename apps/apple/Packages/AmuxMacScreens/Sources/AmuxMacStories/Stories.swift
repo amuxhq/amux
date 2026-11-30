@@ -397,7 +397,7 @@ public enum Stories {
         let order = UInt64(id.drop { !$0.isNumber }) ?? 0
         return Row(
             id: id, order: order, atMs: at ?? stamp(Int64(order) * 1_000), kind: kind, placement: .own,
-            collapsed: false, attention: attention, decision: nil, group: nil, opens: nil, parent: nil, run: run,
+            collapsed: false, attention: attention, decision: nil, group: nil, opens: nil, run: run,
             turn: nil)
     }
 
@@ -587,7 +587,7 @@ public enum Stories {
             id: id, order: UInt64(id.dropFirst()) ?? 0, atMs: nowMs,
             kind: .subagent(description: title, continued: false, background: false, state: .running, answer: "", durationMs: nil),
             placement: .own, collapsed: false, attention: false, decision: nil, group: group,
-            opens: Array(repeating: agent, count: 16), parent: nil, run: nil, turn: nil)
+            opens: Array(repeating: agent, count: 16), run: nil, turn: nil)
     }
 
     /// The turn that started them: its calls fold into one group, which a

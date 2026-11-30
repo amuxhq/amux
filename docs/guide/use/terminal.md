@@ -179,6 +179,12 @@ while the line stays where it is. Click it again to fold it. A turn from
 another device that's away can't be opened until the device is back, and its
 line says so.
 
+Open a chat while the agent is partway through a long turn and it starts at
+your message and the agent's latest work, with `Earlier work ›` between them
+standing for everything it did before. Click it, or focus it and press Enter,
+to read that work in place under it; nothing else on screen moves. Click it
+again to fold it away.
+
 The agent's tool steps fold into one line between its replies, such as
 `▸ Read 4 files, edited 2 files, ran 3 commands`. Click it to see each step,
 and click a step to see how it ended: the last lines of a command's output, or

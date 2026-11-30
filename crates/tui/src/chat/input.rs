@@ -330,8 +330,8 @@ impl ChatView {
                 self.escape();
                 vec![]
             }
-            // Enter on a focused turn's line, with nothing to send, opens
-            // or folds the turn.
+            // Enter on a focused turn's line (or the running turn's earlier
+            // work), with nothing to send, opens or folds it.
             KeyCode::Enter
                 if !key.modifiers.contains(KeyModifiers::SHIFT)
                     && self.editor.is_empty()
@@ -860,7 +860,7 @@ impl ChatView {
             .is_some_and(|rect| rect.contains(Position::new(event.column, event.row)))
     }
 
-    /// The finished turn whose line has the focus.
+    /// The turn whose line, or whose earlier-work row, has the focus.
     fn focused_turn(&self) -> Option<u64> {
         let focus = self.focus.as_ref()?;
         self.laid

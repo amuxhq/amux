@@ -4229,6 +4229,137 @@ fn an_opened_turns_line_holds_its_row_through_every_page_and_the_close() {
     }
 }
 
+/// A chat opened mid-way through a running turn draws the turn's prompt,
+/// one "Earlier work" row and its newest items. Opened by a click, Enter or
+/// the leader's o, the row holds its screen row while the earlier work
+/// lands under it a page at a time, above the newest items, and closing
+/// collapses the work back into it. With the screen full, and in a chat
+/// too short to fill it.
+#[test]
+fn the_earlier_work_row_holds_its_row_through_every_page_and_the_close() {
+    const TALL: u16 = 64;
+    for earlier in [5, 0] {
+        let turns: Vec<Turned> = (0..earlier)
+            .map(|at| {
+                let from = at * 4 + 1;
+                let mut items = vec![prompt_item(from, &format!("prompt {at}"))];
+                items.extend(replies(from + 1, from + 3));
+                Turned::new(at + 1, items, wire::TurnOutcome::Completed)
+            })
+            .collect();
+        let mut state = turned_chat(turns);
+        // The running turn: its prompt, then work the opening left out,
+        // then its newest items.
+        let from = earlier * 4 + 1;
+        let running = earlier + 1;
+        let mut work = replies(from + 1, from + 2);
+        work.push(item(from + 3, Some("src/journal.rs")));
+        work.push(item(from + 4, Some("src/writer.rs")));
+        work.extend(replies(from + 5, from + 6));
+        // As an opening sends it: the newest items, a tail's worth.
+        let last = from + 6 + u64::from(wire::RUNNING_TURN_TAIL);
+        let newest = replies(from + 7, last);
+        let prompt = Item {
+            turn: running,
+            ..prompt_item(from, "the running prompt")
+        };
+        state.update(event(session_event::Of::Turn(wire::TurnEntry {
+            turn: Some(wire::Turn {
+                id: running,
+                revision: last,
+                first_order: from,
+                last_order: last,
+                started_at_ms: from as i64 * 1_000,
+                opened_by: vec![prompt.key.clone()],
+                ..wire::Turn::default()
+            }),
+            shown: vec![prompt],
+        })));
+        for item in &newest {
+            state.update(event(session_event::Of::Item(Item {
+                turn: running,
+                ..item.clone()
+            })));
+        }
+        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        // Tall enough for the row to show above a tail of newest items.
+        let feed = |view: &mut ChatView, state: &SessionState| {
+            text(&draw(view, state, 0, W, TALL, theme()).0)
+        };
+        let screen = feed(&mut view, &state);
+        let first_work = format!("reply number {}", from + 1);
+        let newest_work = format!("reply number {}", from + 7);
+        let shows = |screen: &str, words: &str| screen.lines().any(|line| line.trim() == words);
+        assert!(!shows(&screen, &first_work), "{screen}");
+        assert!(
+            row_of(&screen, "the running prompt") < row_of(&screen, "Earlier work ›")
+                && row_of(&screen, "Earlier work ›") < row_of(&screen, &newest_work),
+            "{screen}"
+        );
+        let row = row_of(&screen, "Earlier work ›");
+        let held = |screen: &str, what: &str| {
+            assert_eq!(
+                row_of(screen, "Earlier work ⌄"),
+                row,
+                "{what}, with {earlier} turns before:\n{screen}"
+            );
+        };
+
+        // Enter on the focused row and the leader's o open it as a click
+        // does.
+        let id = ui_view::earlier_work_id(running);
+        view.focus = Some(id.clone());
+        let effects = view.key(&state, key(KeyCode::Enter), theme());
+        assert_eq!(effects, vec![ChatEffect::OpenTurn(running)]);
+        let effects = view.toggle_expanded(&state);
+        assert_eq!(effects, vec![ChatEffect::CloseTurn(running)]);
+        state.update(Msg::TurnClosed { turn: running });
+        view.focus = None;
+        let screen = feed(&mut view, &state);
+        assert_eq!(row_of(&screen, "Earlier work ›"), row, "{screen}");
+
+        let effects = click(&mut view, &state, &screen, "Earlier work");
+        assert_eq!(effects, vec![ChatEffect::OpenTurn(running)]);
+        let screen = feed(&mut view, &state);
+        held(&screen, "opened");
+        assert!(screen.contains("loading"), "{screen}");
+
+        let page = |state: &mut SessionState, items: &[Item], done: bool| {
+            let epoch = state.epoch();
+            state.update(Msg::TurnItems {
+                turn: running,
+                items: items
+                    .iter()
+                    .map(|item| Item {
+                        turn: running,
+                        ..item.clone()
+                    })
+                    .collect(),
+                done,
+                epoch,
+            });
+        };
+        page(&mut state, &work[..3], false);
+        let screen = feed(&mut view, &state);
+        held(&screen, "its first page landed");
+        assert!(row < row_of(&screen, &first_work), "{screen}");
+        page(&mut state, &work[3..], true);
+        let screen = feed(&mut view, &state);
+        held(&screen, "its last page landed");
+        assert!(!screen.contains("loading"), "{screen}");
+
+        let effects = click(&mut view, &state, &screen, "Earlier work");
+        assert_eq!(effects, vec![ChatEffect::CloseTurn(running)]);
+        state.update(Msg::TurnClosed { turn: running });
+        let screen = feed(&mut view, &state);
+        assert_eq!(
+            row_of(&screen, "Earlier work ›"),
+            row,
+            "closed, with {earlier} turns before:\n{screen}"
+        );
+    }
+}
+
 /// A finished turn folds to its prompt, its line and its answer; Enter on
 /// its focused line opens it, its work drawn between the line and the
 /// answer with its reads folded to a run's line, and closes it again; a

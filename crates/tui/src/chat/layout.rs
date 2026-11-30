@@ -32,7 +32,7 @@ pub enum Toggle {
     Step(Key),
     /// A group of subagents, by one of its calls.
     Group(Key),
-    /// A finished turn, by its id.
+    /// A finished turn, or the running turn's earlier work, by its id.
     Turn(u64),
 }
 
@@ -94,11 +94,14 @@ impl Rows {
         Rows { rows, at, under }
     }
 
-    /// An opened turn's work is still being read.
+    /// An opened turn's work, or the running turn's earlier work, is
+    /// still being read.
     pub fn loading(&self) -> bool {
-        self.rows
-            .iter()
-            .any(|row| matches!(&row.kind, RowKind::TurnLine(line) if line.open && line.loading))
+        self.rows.iter().any(|row| match &row.kind {
+            RowKind::TurnLine(line) => line.open && line.loading,
+            RowKind::EarlierWork { open, loading, .. } => *open && *loading,
+            _ => false,
+        })
     }
 
     pub fn index(&self, key: &str) -> Option<usize> {
@@ -109,7 +112,7 @@ impl Rows {
     pub fn place(&self, at: usize) -> Place {
         let row = &self.rows[at];
         match row.kind {
-            RowKind::TurnLine(_) => (
+            RowKind::TurnLine(_) | RowKind::EarlierWork { .. } => (
                 at.checked_sub(1)
                     .map_or(row.order, |before| self.rows[before].order),
                 1,
@@ -120,9 +123,10 @@ impl Rows {
 }
 
 /// Where a block sits in the feed, for a selection held across frames: its
-/// row's order, and for a turn's line, which shares its order with what
-/// opened the turn, the order of the row drawn before it and a half step
-/// after, so the line sorts between the rows it is drawn between.
+/// row's order, and for a turn's line or the running turn's earlier work,
+/// which share their order with what opened the turn, the order of the row
+/// drawn before it and a half step after, so the line sorts between the
+/// rows it is drawn between.
 pub type Place = (u64, u8);
 
 /// Where the reader is.
@@ -334,8 +338,10 @@ impl Frame<'_> {
                 }
             }
             None => {
-                if let RowKind::TurnLine(line) = &row.kind {
-                    (Placement::Plain, Toggle::Turn(line.turn))
+                if let RowKind::TurnLine(ui_view::TurnLine { turn, .. })
+                | RowKind::EarlierWork { turn, .. } = &row.kind
+                {
+                    (Placement::Plain, Toggle::Turn(*turn))
                 } else if !matches!(
                     row.kind,
                     RowKind::Prompt { .. }

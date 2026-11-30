@@ -801,6 +801,7 @@ fn feed_lines(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Lin
             | RowKind::Prose { .. }
             | RowKind::Thinking { .. }
             | RowKind::TurnLine(_)
+            | RowKind::EarlierWork { .. }
             | RowKind::Ask(_)
     ) || feed::is_step(row);
     if !feeds {
@@ -2222,6 +2223,31 @@ fn row_sets() -> Vec<RowSet> {
                     CLOSED,
                 ),
             ],
+        ),
+        (
+            "row_earlier_work",
+            "The running turn's earlier work, in a chat opened mid-turn: folded, opened, being read, its device away, and its read failed.",
+            [
+                (false, false, false, false),
+                (true, false, false, false),
+                (true, true, false, false),
+                (false, false, true, false),
+                (false, false, false, true),
+            ]
+            .into_iter()
+            .map(|(open, loading, unreachable, failed)| {
+                (
+                    row(RowKind::EarlierWork {
+                        turn: 2,
+                        open,
+                        loading,
+                        unreachable,
+                        failed,
+                    }),
+                    CLOSED,
+                )
+            })
+            .collect(),
         ),
         (
             "row_compaction",

@@ -498,7 +498,11 @@ fn a_question_tools_call_is_drawn_by_its_ask_alone() {
     let at = |order: u64| rows.iter().find(|row| row.order == order);
     // The ask's tool call draws nothing: its ask stands for it.
     assert!(at(3).is_none(), "{:?}", at(3));
-    assert!(matches!(at(4).unwrap().kind, RowKind::Ask(_)), "{:?}", at(4));
+    assert!(
+        matches!(at(4).unwrap().kind, RowKind::Ask(_)),
+        "{:?}",
+        at(4)
+    );
     let read = at(2).unwrap().run.clone().expect("the read is a step");
     assert_eq!(read.steps, 1);
 }

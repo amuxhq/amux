@@ -157,11 +157,7 @@ impl Client {
                 .ok_or_else(|| "not listed".to_owned())
         })
         .await;
-        let chat = self
-            .runtime
-            .open_chat(agent)
-            .await
-            .unwrap();
+        let chat = self.runtime.open_chat(agent).await.unwrap();
         chat.opening();
         self.chats.push(chat.clone());
         chat
@@ -922,7 +918,7 @@ fn check_own_steps(kind: FakeKind, name: &str, rows: &[Row], said: usize, calls:
     for want in &expected {
         assert!(
             found.any(|word| word.contains(&format!("\"{want}\""))),
-            "{name}'s chat lacks {want:?}, in order"
+            "{name}'s chat lacks {want:?}, in order: {words:?}"
         );
     }
     for other in ["alpha", "bravo", "charlie", "delta"]

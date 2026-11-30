@@ -116,6 +116,8 @@ fn c(text: &str) -> CString {
 /// the deltas the steps hand over.
 struct Mirror {
     keys: Vec<String>,
+    /// Each row the deltas handed over, by id, as the latest one left it.
+    rows: HashMap<String, Value>,
     frame: Value,
     ask: Value,
     overview: Value,
@@ -127,6 +129,7 @@ impl Mirror {
     fn opened(opening: &Value) -> Mirror {
         let mut mirror = Mirror {
             keys: Vec::new(),
+            rows: HashMap::new(),
             frame: Value::Null,
             ask: Value::Null,
             overview: Value::Null,
@@ -161,6 +164,10 @@ impl Mirror {
                 self.keys
                     .splice(at..at + removed.len(), keys(&splice["inserted"]));
             }
+        }
+        for row in delta["rows"].as_array().into_iter().flatten() {
+            let id = row["id"].as_str().expect("a row's id").to_owned();
+            self.rows.insert(id, row.clone());
         }
         if !delta["frame"].is_null() {
             self.frame = delta["frame"].clone();
@@ -514,15 +521,19 @@ fn pair_desk(phone: &Phone, net: &Net, tokio: &tokio::runtime::Runtime) -> Strin
     fingerprint
 }
 
-/// Whether the rows for the keys the phone holds say `wanted`; each key it
-/// holds is one the chat holds.
+/// Whether the rows the phone holds say `wanted`; the deltas handed over a
+/// row for every id it holds, so it reads none.
 fn says(phone: &Phone, chat: *const AmuxChat, wanted: &str) -> bool {
-    let held = phone.chat(chat, |mirror| mirror.keys.clone());
-    let keys = c(&json!(held).to_string());
-    // SAFETY: the chat is open; the strings live for the call.
-    let rows = take(unsafe { amux_session_rows_for(chat, keys.as_ptr()) });
-    assert_eq!(rows.as_array().unwrap().len(), held.len(), "a key not held");
-    rows.to_string().contains(wanted)
+    phone.chat(chat, |mirror| {
+        mirror.keys.iter().any(|key| {
+            mirror
+                .rows
+                .get(key)
+                .unwrap_or_else(|| panic!("no row handed over for {key}"))
+                .to_string()
+                .contains(wanted)
+        })
+    })
 }
 
 fn card(phone: &Phone, chat: *const AmuxChat) -> Value {
@@ -830,7 +841,10 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
     phone.until("the history, caught up", || {
         says(&phone, chat, "turn one") && phone.chat(chat, |held| held.frame["caught_up"] == true)
     });
-    assert_eq!(phone.chat(chat, |held| held.frame["has_older"].clone()), false);
+    assert_eq!(
+        phone.chat(chat, |held| held.frame["has_older"].clone()),
+        false
+    );
     phone.started(chat_act(chat, json!("PageOlder")));
     assert_eq!(
         outcome::<PageOutcome>(phone.result()),
@@ -1190,9 +1204,7 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     let mut error = std::ptr::null_mut();
     let not_json = c("not json");
     // SAFETY: the runtime is live; the string lives for the call.
-    let chat = unsafe {
-        amux_session_open(phone.profile, not_json.as_ptr(), &mut error)
-    };
+    let chat = unsafe { amux_session_open(phone.profile, not_json.as_ptr(), &mut error) };
     assert!(chat.is_null());
     assert!(!error.is_null());
     // SAFETY: returned by the library, freed once.
@@ -1200,8 +1212,7 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     let nobody = c(&json!({"host": [1], "agent": [2]}).to_string());
     let mut error = std::ptr::null_mut();
     // SAFETY: the runtime is live; the string lives for the call.
-    let chat =
-        unsafe { amux_session_open(phone.profile, nobody.as_ptr(), &mut error) };
+    let chat = unsafe { amux_session_open(phone.profile, nobody.as_ptr(), &mut error) };
     assert!(chat.is_null());
     // SAFETY: returned by the library.
     let reason = unsafe { CStr::from_ptr(error) }

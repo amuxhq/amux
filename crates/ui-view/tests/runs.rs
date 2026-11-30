@@ -369,16 +369,10 @@ fn a_folded_run_keeps_its_newest_step_and_a_failure_left_unresolved() {
     assert!(at(&state, 3).unresolved_failure);
     assert!(!at(&state, 2).unresolved_failure);
     let none = HashSet::new();
-    assert_eq!(
-        shown(&state, &none),
-        vec![1, 3, 4, 5]
-    );
+    assert_eq!(shown(&state, &none), vec![1, 3, 4, 5]);
     // Opened by any step of it, every step shows.
     let open: HashSet<Key> = ["k3".to_owned()].into();
-    assert_eq!(
-        shown(&state, &open),
-        vec![1, 2, 3, 4, 5]
-    );
+    assert_eq!(shown(&state, &open), vec![1, 2, 3, 4, 5]);
 }
 
 #[test]

@@ -108,7 +108,7 @@ final class StillChat: ChatSurface {
     private func folded(_ row: Row) -> Row? {
         var row = row
         switch row.kind {
-        case .hidden, .turnEnd, .stopped: return nil
+        case .hidden: return nil
         default: break
         }
         if let first = row.group?.first {

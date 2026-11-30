@@ -323,6 +323,21 @@ async fn changes_wait_for_the_hosts_turn_and_rows_are_read_by_key() {
         chat.ask_card().is_none() && says(chat, "ran it")
     })
     .await;
+    // The call's row is in the turn's work, which folds away once the
+    // turn ends: open every finished turn to find it.
+    until(&mut host, &chat, "the decision as a row", |chat| {
+        for row in chat.rows_for(&chat.keys()) {
+            if let RowKind::TurnLine(line) = row.kind
+                && !line.open
+            {
+                chat.toggle_turn_id(line.turn);
+            }
+        }
+        chat.rows_for(&chat.keys())
+            .iter()
+            .any(|row| row.decision.is_some())
+    })
+    .await;
     let decided = chat
         .rows_for(&chat.keys())
         .into_iter()

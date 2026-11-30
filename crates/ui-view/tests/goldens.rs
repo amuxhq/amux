@@ -32,8 +32,8 @@ use interpret::codex::Codex;
 use interpret::{Interpreter, Replayed, replay};
 use ui_state::{FleetMsg, FleetState, InputOutcome, Msg, SessionState};
 use ui_view::{
-    FoldState, ask_card, chat_agents, composer, context, feed, overview,
-    prompts_underway, queue_rows, refused_prompts, settings, sign_in,
+    FoldState, ask_card, chat_agents, composer, context, feed, overview, prompts_underway,
+    queue_rows, refused_prompts, settings, sign_in,
 };
 use wire::{Kind, SessionEvent, session_event};
 

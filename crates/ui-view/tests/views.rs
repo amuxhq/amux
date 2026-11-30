@@ -354,7 +354,11 @@ fn a_folded_run_draws_at_its_newest_step_and_opens_by_any_step() {
         let none = HashSet::new();
         let rows = rows_in(&state, 1..=9, &none);
         let orders: Vec<u64> = rows.iter().map(|row| row.order).collect();
-        assert_eq!(orders, vec![1, 2, 3, 8, 9], "the run draws at its newest step");
+        assert_eq!(
+            orders,
+            vec![1, 2, 3, 8, 9],
+            "the run draws at its newest step"
+        );
         let last = rows.iter().find(|row| row.order == 8).unwrap();
         let run = last.run.as_ref().unwrap();
         assert!(run.is_last());

@@ -363,7 +363,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         ordered.compactMap { row in
             let row = folding(row)
             switch row.kind {
-            case .hidden, .turnEnd, .stopped: return nil
+            case .hidden: return nil
             default: return row.collapsed ? nil : row
             }
         }

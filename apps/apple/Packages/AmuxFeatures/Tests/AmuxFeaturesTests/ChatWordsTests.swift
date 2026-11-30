@@ -131,27 +131,27 @@ final class ChatWordsTests: XCTestCase {
         let words = { (phase: CallPhase, row: Row) in
             ChatWords.verb(phase, row, wants: "Wants to run", doing: "Running", done: "Ran")
         }
-        XCTAssertEqual(words(.asking, row(.stopped, attention: true)), "Wants to run")
+        XCTAssertEqual(words(.asking, row(.hidden, attention: true)), "Wants to run")
         // Announced and asking nobody, it reads as under way.
-        XCTAssertEqual(words(.pending, row(.stopped)), "Running")
-        XCTAssertEqual(words(.running, row(.stopped)), "Running")
-        XCTAssertEqual(words(.succeeded, row(.stopped)), "Ran")
+        XCTAssertEqual(words(.pending, row(.hidden)), "Running")
+        XCTAssertEqual(words(.running, row(.hidden)), "Running")
+        XCTAssertEqual(words(.succeeded, row(.hidden)), "Ran")
         let denied = Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean")
-        XCTAssertEqual(words(.denied, row(.stopped, decision: denied)), "Denied")
+        XCTAssertEqual(words(.denied, row(.hidden, decision: denied)), "Denied")
         let allowed = Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil)
-        XCTAssertEqual(words(.succeeded, row(.stopped, decision: allowed)), "Allowed")
-        XCTAssertEqual(words(.running, row(.stopped, decision: allowed)), "Running")
-        XCTAssertEqual(words(.failed, row(.stopped, decision: allowed)), "Ran")
+        XCTAssertEqual(words(.succeeded, row(.hidden, decision: allowed)), "Allowed")
+        XCTAssertEqual(words(.running, row(.hidden, decision: allowed)), "Running")
+        XCTAssertEqual(words(.failed, row(.hidden, decision: allowed)), "Ran")
     }
 
     func testAVerbThatNamesTheOutcomeLeavesItOutOfTheMeta() {
         let allowed = Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil)
         XCTAssertEqual(
-            ChatWords.meta(["12s"], row(.stopped, decision: allowed), verbPhase: .succeeded),
+            ChatWords.meta(["12s"], row(.hidden, decision: allowed), verbPhase: .succeeded),
             "12s · this session")
         let denied = Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean")
         XCTAssertEqual(
-            ChatWords.meta([], row(.stopped, decision: denied), verbPhase: .denied, note: false), "")
+            ChatWords.meta([], row(.hidden, decision: denied), verbPhase: .denied, note: false), "")
         XCTAssertNil(ChatWords.state(.denied, decided: true), "the decision says it")
         XCTAssertEqual(ChatWords.state(.asking, decided: false), "waiting")
     }
@@ -243,10 +243,10 @@ final class ChatWordsTests: XCTestCase {
 
     func testADecisionIsMetaWithScopeNoteAndWhereItWasAnswered() {
         let allowed = Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil)
-        XCTAssertEqual(ChatWords.meta(["12s"], row(.stopped, decision: allowed)), "12s · allowed · this session")
+        XCTAssertEqual(ChatWords.meta(["12s"], row(.hidden, decision: allowed)), "12s · allowed · this session")
         let denied = Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean\nplease")
         XCTAssertEqual(
-            ChatWords.meta([], row(.stopped, decision: denied), verbPhase: .denied),
+            ChatWords.meta([], row(.hidden, decision: denied), verbPhase: .denied),
             "“Use cargo clean”")
         let elsewhere = Decision(outcome: .allowed, elsewhere: true, granted: nil, note: nil)
         XCTAssertEqual(ChatWords.decision(elsewhere), "allowed · in the terminal")

@@ -1631,7 +1631,8 @@ impl Daemon {
         };
         let subagents = self.subagents_ending_with(&key, &host_end)?;
         if !subagents.is_empty() {
-            self.store.put_agents(&subagents)?;
+            let ended = self.store.put_agents(&subagents)?;
+            self.publish_turns(ended, out)?;
             self.subagents_ended_with_host(&key, &subagents, out)?;
         }
         if row.phase() != wire::Phase::Idle {
@@ -2306,17 +2307,19 @@ impl Daemon {
             None => self.subagents_ending_with(&row.agent, &cause)?,
             Some(_) => Vec::new(),
         };
-        if subagents.is_empty() {
-            self.put_own_row(&row, out)?;
-        } else {
-            let mut rows = vec![row.clone()];
-            rows.extend(subagents.iter().cloned());
-            self.store.put_agents(&rows)?;
-            self.deliveries_due();
-            self.publish_row(&row.agent, out)?;
+        // A turn still open is one the interpreter could not end, its
+        // process killed or gone before it said the provider exited: it
+        // ends with the row, in the same write.
+        let mut rows = vec![row.clone()];
+        rows.extend(subagents.iter().cloned());
+        let ended = self.store.put_agents(&rows)?;
+        self.deliveries_due();
+        self.publish_turns(ended, out)?;
+        self.publish_row(&row.agent, out)?;
+        if !subagents.is_empty() {
             self.subagents_ended_with_host(&row.agent, &subagents, out)?;
-            self.recount_from(row.parent.clone(), out)?;
         }
+        self.recount_from(row.parent.clone(), out)?;
         self.parent_changed(&row.agent, ParentSays::Exited, out)?;
         self.store.remove_notifications(&row.agent.agent)?;
         let Some(parent) = &row.parent else {

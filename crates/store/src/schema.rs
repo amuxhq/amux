@@ -153,10 +153,36 @@ CREATE TABLE items (
   kind                INTEGER NOT NULL,  -- amux.v1.Kind: which per-kind body this is
   attachments         BLOB,              -- amux.v1.Attachment list, length-delimited
   body                BLOB    NOT NULL,  -- the per-kind item, opaque
+  turn                INTEGER NOT NULL DEFAULT 0, -- the turn it was first committed in; 0 between turns
   PRIMARY KEY (origin_host, agent_id, key)
 ) STRICT;
 CREATE UNIQUE INDEX items_by_position ON items (origin_host, agent_id, position);
 CREATE INDEX items_by_revision ON items (origin_host, agent_id, revision);
 CREATE INDEX items_by_input ON items (origin_host, agent_id, input_id) WHERE input_id IS NOT NULL;
+CREATE INDEX items_by_turn ON items (origin_host, agent_id, turn, position);
+
+-- One row per turn of an agent the store holds, own or replica: one
+-- stretch of the provider's work, as its interpreter stated it. A turn's
+-- items are the orders first_position through last_position. A finished
+-- turn never changes after its end is written.
+CREATE TABLE turns (
+  origin_host         BLOB    NOT NULL,
+  agent_id            BLOB    NOT NULL,
+  turn                INTEGER NOT NULL,  -- the interpreter's id, from 1
+  revision            INTEGER NOT NULL,  -- the origin's revision of its newest write
+  first_position      INTEGER,           -- its first item's order; NULL until it has one
+  last_position       INTEGER,           -- its newest item's order
+  started_at_ms       INTEGER NOT NULL,
+  ended_at_ms         INTEGER,           -- NULL while unfinished
+  outcome             INTEGER NOT NULL DEFAULT 0, -- amux.v1.TurnOutcome
+  opened_by           BLOB,              -- item keys, length-delimited, oldest first
+  steers              BLOB,              -- item keys, length-delimited, oldest first
+  answer              BLOB,              -- item keys, length-delimited, oldest first
+  body                BLOB,              -- amux.v1.TurnBody, opaque
+  whole               INTEGER NOT NULL DEFAULT 1, -- replica rows: every item held (1) or only the shown ones (0); own rows 1
+  PRIMARY KEY (origin_host, agent_id, turn)
+) STRICT;
+CREATE INDEX turns_by_position ON turns (origin_host, agent_id, first_position);
+CREATE INDEX turns_by_revision ON turns (origin_host, agent_id, revision);
 "#,
 ];

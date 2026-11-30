@@ -2532,15 +2532,12 @@ mod tests {
         assert_eq!(row.source_cursor, 13);
     }
 
-    /// A copy that opens on a turn already running holds it as its origin's
-    /// opening carries it: the prompt with the record, the newest items,
-    /// its earlier work at the origin. Its own readers open on it the
-    /// same, page older to finished turns only, and expanding the earlier
-    /// work asks the origin for the turn from its top.
-    #[test]
-    fn a_copy_opening_mid_turn_holds_and_serves_the_running_turn_as_one_entry() {
-        let mut daemon = daemon();
-        let (_, source) = sourced(&mut daemon);
+    /// A copy following an origin whose opening came mid-way through a long
+    /// running turn: finished turn 1 (orders 1-3), then turn 2's prompt at
+    /// order 4 with its record, and its newest items w276..w299 at orders
+    /// 281-304. Its earlier work, orders 5-280, is at the origin.
+    fn opened_mid_turn(daemon: &mut Daemon) -> CallId {
+        let (inventory, source) = sourced(daemon);
         let running = wire::Turn {
             id: 2,
             revision: 400,
@@ -2561,20 +2558,32 @@ mod tests {
                 shown: vec![of_turn(item("p2", 4, 6), 2)],
             }),
         ];
-        let newest: Vec<String> = (276..300).map(|n| format!("w{n}")).collect();
-        for (n, key) in (276..300).zip(&newest) {
+        for n in 276..300 {
             opening.push(session_event::Of::Item(of_turn(
-                item(key, n + 5, n + 100),
+                item(&format!("w{n}"), n + 5, n + 100),
                 2,
             )));
         }
         opening.push(session_event::Of::CaughtUp(CaughtUp { revision: 400 }));
         for of in opening {
-            step(&mut daemon, session(source, of));
+            step(daemon, session(source, of));
         }
+        inventory
+    }
+
+    /// A copy that opens on a turn already running holds it as its origin's
+    /// opening carries it: the prompt with the record, the newest items,
+    /// its earlier work at the origin. Its own readers open on it the
+    /// same, page older to finished turns only, and expanding the earlier
+    /// work asks the origin for the turn from its top.
+    #[test]
+    fn a_copy_opening_mid_turn_holds_and_serves_the_running_turn_as_one_entry() {
+        let mut daemon = daemon();
+        opened_mid_turn(&mut daemon);
         assert_eq!(daemon.store.turn_whole(&key(), 2).unwrap(), Some(false));
         assert!(daemon.store.get(&key(), "w275").unwrap().is_none());
 
+        let newest: Vec<String> = (276..300).map(|n| format!("w{n}")).collect();
         let opened = step(
             &mut daemon,
             Input::ClientCall {
@@ -2662,6 +2671,99 @@ mod tests {
             }
             other => panic!("the origin is asked for the turn: {other:?}"),
         }
+    }
+
+    /// A copy that joined a long running turn by its tail holds its prompt
+    /// and newest items, the earlier work between them at the origin. The
+    /// copy reads that turn as whole only when it holds every item from
+    /// the prompt to the newest (`Sqlite::turn_whole`), so a read of the
+    /// earlier work never answers from the sparse rows: each page asks the
+    /// origin until the pages it answers, kept with the turn, close the
+    /// gap, and with the origin away the read fails rather than skipping
+    /// to the newest items.
+    #[test]
+    fn a_running_turn_a_copy_joined_by_its_tail_is_read_through_its_gap() {
+        let read = |daemon: &mut Daemon, call: u64, after_order: u64| {
+            step(
+                daemon,
+                Input::ClientCall {
+                    call: CallId(call),
+                    request: ClientRequest::ListItems(wire::ListItemsRequest {
+                        agent_id: THEIRS.to_vec(),
+                        turn: 2,
+                        after_order,
+                        page_size: 200,
+                    }),
+                },
+            )
+        };
+        let asked = |out: &[Output]| match calls(out).as_slice() {
+            [(page, PeerRequest::ListItems(request))] => (*page, request.after_order),
+            other => panic!("the origin is asked: {other:?}"),
+        };
+        let work = |orders: std::ops::RangeInclusive<u64>| -> Vec<Item> {
+            orders
+                .map(|order| of_turn(item(&format!("e{order}"), order, order + 1000), 2))
+                .collect()
+        };
+        let answer = |daemon: &mut Daemon, page, items| {
+            step(
+                daemon,
+                Input::PeerAnswer {
+                    call: page,
+                    answer: Answer::Reply(Box::new(PeerReply::Fetched(
+                        wire::ListItemsResponse { items, done: false },
+                    ))),
+                },
+            )
+        };
+
+        let mut daemon = daemon();
+        opened_mid_turn(&mut daemon);
+        let (page, after) = asked(&read(&mut daemon, 60, 4));
+        assert_eq!(after, 4, "from the prompt");
+        answer(&mut daemon, page, work(5..=104));
+        assert_eq!(daemon.store.turn_whole(&key(), 2).unwrap(), Some(false));
+        // Past what the copy now holds from the prompt, the rest of the gap
+        // is still the origin's.
+        let (page, after) = asked(&read(&mut daemon, 61, 104));
+        assert_eq!(after, 104);
+        answer(&mut daemon, page, work(105..=280));
+        assert_eq!(daemon.store.turn_whole(&key(), 2).unwrap(), Some(true));
+        // Whole from its prompt, the copy answers the rest itself.
+        let out = read(&mut daemon, 62, 280);
+        assert_eq!(calls(&out), Vec::new());
+        let page = out
+            .iter()
+            .find_map(|output| match output {
+                Output::Answer {
+                    call: CallId(62),
+                    response: Response::Fetched(page),
+                } => Some(page.clone()),
+                _ => None,
+            })
+            .expect("answered from the store");
+        let orders: Vec<u64> = page.items.iter().map(|item| item.order).collect();
+        assert_eq!(orders, (281..=304).collect::<Vec<_>>());
+        assert!(page.done);
+
+        // With the origin out of reach, the gap fails to read.
+        let mut away = self::daemon();
+        let inventory = opened_mid_turn(&mut away);
+        step(
+            &mut away,
+            Input::PeerAnswer {
+                call: inventory,
+                answer: Answer::Ended,
+            },
+        );
+        assert_eq!(
+            read(&mut away, 63, 4),
+            vec![Output::EndCall {
+                call: CallId(63),
+                status: Status::Failed(CallError::OriginUnreachable),
+            }]
+        );
     }
 
     /// Opening a turn a copy holds as its outline asks the origin for the

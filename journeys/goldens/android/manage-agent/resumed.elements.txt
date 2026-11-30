@@ -4,19 +4,19 @@ chat.feed |  |  | 0,118,411,674
 chat.row.<id> |  |  | 16,130,379,52
 chat.row.kind.prompt |  |  | 16,130,379,40
 markdown.root | Say hello. |  | 313,140,69,20
-chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,182,379,32
-chat.row.kind.prose |  |  | 16,182,379,20
-markdown.root | Ready when you are. |  | 16,182,379,20
-chat.row.turn:1 | Worked for <t> |  | 16,214,379,30
-chat.row.turn-end | <volatile>
-chat.row.<id> |  |  | 16,244,379,52
-chat.row.kind.prompt |  |  | 16,244,379,40
-markdown.root | Welcome back. |  | 268,254,113,20
-chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,296,379,32
-chat.row.kind.prose |  |  | 16,296,379,20
-markdown.root | Ready when you are. |  | 16,296,379,20
-chat.row.turn:2 | Worked for <t> |  | 16,328,379,30
-chat.row.turn-end | <volatile>
+chat.row.turn-line:1 | Worked for <t> |  | 16,182,379,48
+chat.row.turn-line | <volatile>
+chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,230,379,32
+chat.row.kind.prose |  |  | 16,230,379,20
+markdown.root | Ready when you are. |  | 16,230,379,20
+chat.row.<id> |  |  | 16,262,379,52
+chat.row.kind.prompt |  |  | 16,262,379,40
+markdown.root | Welcome back. |  | 268,272,113,20
+chat.row.turn-line:2 | Worked for <t> |  | 16,314,379,48
+chat.row.turn-line | <volatile>
+chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,362,379,32
+chat.row.kind.prose |  |  | 16,362,379,20
+markdown.root | Ready when you are. |  | 16,362,379,20
 chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,796,387,94
 chat.field | Reply |  | 28,796,355,36
 chat.attach | Attach |  | 21,837,48,48

@@ -1,6 +1,8 @@
 //! The terminal's fold of finished turns: one chat that ends a turn every
 //! way a turn ends (`journeys/scripts/turns-tour.json`), drawn folded, with
-//! one turn and one run opened, and the scenes on the way.
+//! one turn and one run opened, and the scenes on the way; then a chat
+//! opened while a long turn runs (`journeys/scripts/turns-long.json`), its
+//! earlier work one row until it is opened.
 
 use super::common::*;
 use super::terminal::{TerminalJourney, agent_row, at_rest, timed, working};
@@ -20,6 +22,10 @@ const NIGHTLY: &str = "Start the nightly build in the background.";
 const STARTED: &str = "running in the background";
 const NIGHTLY_DONE: &str = "all 214 tests passed";
 const TIDY: &str = "Tidy the stale fixtures.";
+const SURVEY: &str = "Read every crate's README and check their links.";
+const SURVEY_FIRST: &str = "Starting with the journal and the store.";
+const SURVEY_NEWEST: &str = "checking their links now";
+const SURVEYED: &str = "every link sound";
 
 /// Types a prompt into the open chat and sends it.
 fn send(journey: &mut TerminalJourney, pane: &str, words: &str) -> Result<(), String> {
@@ -248,6 +254,38 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
     journey.wait_terms(&pane, &["Nothing here yet."])?;
     journey.frame(&pane, "empty")?;
 
+    // A long turn, read from a chat opened while it runs: its prompt, one
+    // row for the work the opening left out, and its newest work. Opened,
+    // that work is read in under the row.
+    send(journey, &pane, SURVEY)?;
+    journey.wait(
+        &pane,
+        |frame| working(frame) && frame.contains("Check every README's links"),
+        "the links being checked",
+    )?;
+    journey.home(&pane)?;
+    journey.open_chat(&pane, "quiet")?;
+    journey.wait(
+        &pane,
+        |frame| {
+            frame.contains("Earlier work ›")
+                && frame.contains(SURVEY_NEWEST)
+                && !frame.contains(SURVEY_FIRST)
+        },
+        "the long turn opened mid-way",
+    )?;
+    journey.frame(&pane, "earlier-work")?;
+    focus_line(journey, &pane, "Earlier work")?;
+    journey.keys(&pane, &["Enter"])?;
+    journey.wait_terms(&pane, &["Earlier work ⌄", SURVEY_FIRST])?;
+    journey.frame(&pane, "earlier-work-opened")?;
+    // The reader is reading the opened work, so the turn's end waits below
+    // until they go to the newest row.
+    journey.request(open_gate("survey-done"), None)?;
+    journey.wait(&pane, |frame| !working(frame), "the long turn ended")?;
+    journey.keys(&pane, &["C-End"])?;
+    journey.wait_terms(&pane, &[SURVEYED])?;
+
     let chat = journey.wait_chat(
         "desk",
         "tour",
@@ -266,6 +304,7 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
         "the background shell was counted in the chat's state line while it ran, and its end opened a turn of its own".to_owned(),
         "opened, the first turn showed its messages and its run of reads; the commands' run opened to its steps with no output".to_owned(),
         "the agent never prompted opened on an empty chat".to_owned(),
+        "opened while its long turn ran, the chat showed the prompt, Earlier work and the newest work; opened, the earlier work came in under the row".to_owned(),
         format!(
             "the desk holds each prompt once, the steer {} among them",
             quoted(STEER)

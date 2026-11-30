@@ -5,7 +5,7 @@
   ],
   "settle": true,
   "agents": [
-    {"name": "quiet", "host": "desk", "kind": "claude_sdk", "script": {"steps": []}},
+    {"name": "quiet", "host": "desk", "kind": "claude_sdk", "script_file": "../scripts/turns-long.json"},
     {"name": "tour", "host": "desk", "kind": "claude_sdk", "script_file": "../scripts/turns-tour.json"}
   ]
 }

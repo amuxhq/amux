@@ -4,18 +4,17 @@ chat.feed |  |  | 0,118,411,470
 chat.row.<id> |  |  | 16,130,379,52
 chat.row.kind.prompt |  |  | 16,130,379,40
 markdown.root | Tidy the pairing section. |  | 207,140,174,20
-chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,182,379,32
-chat.row.kind.prose |  |  | 16,182,379,20
-markdown.root | Tidied. |  | 16,182,379,20
-chat.row.turn:1 | Worked for <t> |  | 16,214,379,30
-chat.row.turn-end | <volatile>
-chat.row.<id> |  |  | 16,244,379,52
-chat.row.kind.prompt |  |  | 16,244,379,40
-markdown.root | Check the links. |  | 266,254,115,20
-chat.row.<id> | Expand |  | 16,296,379,121
-chat.row.error | Expand |  | 16,296,379,107
-chat.row.turn:2 | Worked for <t> · failed |  | 16,417,379,30
-chat.row.turn-end | <volatile>
+chat.row.turn-line:1 | Worked for <t> |  | 16,182,379,48
+chat.row.turn-line | <volatile>
+chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,230,379,32
+chat.row.kind.prose |  |  | 16,230,379,20
+markdown.root | Tidied. |  | 16,230,379,20
+chat.row.<id> |  |  | 16,262,379,52
+chat.row.kind.prompt |  |  | 16,262,379,40
+markdown.root | Check the links. |  | 266,272,115,20
+chat.row.turn-line:2 | Failed after <t>, Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token. |  | 16,314,379,119
+chat.row.turn-line | <volatile>
+chat.row.turn-detail | Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token. |  | 16,362,379,59
 chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,592,387,297
 chat.foot.sign-in | Claude needs you to sign in | Sign-in failed · fake@example.com\nFailed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your existing token.\nRun claude and sign in with /login on desk.\nSigned in elsewhere? Send a message to try again. | 12,592,387,195
 chat.field | Reply |  | 28,796,355,36

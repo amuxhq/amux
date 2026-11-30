@@ -98,6 +98,18 @@ It reads the whole list again only when a change batch says it was reloaded,
 which a Reset does, and so does a return to the newest row after more arrived
 than the window holds.
 
+A chat opened with `feed` (`open_chat(agent, tail, folds_turns, feed)`) hands
+over the feed every client draws instead: only the rows that draw, each
+placed in its run, finished turns folded to their opener, steers, line and
+answer. It reads the agent's chat by outline entries, opening with 24 of them
+whatever `tail` says, and holds what the reader opened in one `FoldState`:
+turns by id (`toggle_turn_id`, which reads a turn's work in behind when this
+device does not hold it), runs and groups (`toggle_run`, `toggle_group`). A
+turn opening or folding, or the running turn ending, changes the middle of the
+list, so a feed chat's keys move by splices (`KeysMoved::Splices`), each
+naming the row it follows, the rows it removes and the rows it inserts, and a
+delta's rows are every row inserted and every held row whose content moved.
+
 The host is told the fleet or a chat moved whenever it did, and at most once
 until it takes that one's changes. However many updates land in between, the
 host takes every changed key together on its next turn (`Coalescer`, in
@@ -265,7 +277,7 @@ AmuxRuntime *rt = amux_runtime_start(config_json, &error);
    rt = amux_runtime_attach(attach_json, &error) */
 /* watch amux_runtime_wake_fd(rt); call amux_runtime_step(rt) when readable */
 AmuxProfile *p = amux_profile_open(rt, profile_id, &error);
-AmuxChat *chat = amux_session_open(p, agent_key_json, 0, &error);
+AmuxChat *chat = amux_session_open(p, agent_key_json, 0, false, false, &error);
 /* ... */
 amux_session_close(chat);
 amux_profile_close(p);

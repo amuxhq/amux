@@ -278,18 +278,25 @@ let mut changed = session.changed();  // level-triggered watch channel
 fleet.close(&agent);                  // the chat left the screen
 ```
 
-`Session::open(client, agent, tail, cap, clock)`, which the fleet calls, subscribes with `tail` rows and resolves
+`Session::open(client, agent, tail, cap, clock)` subscribes with `tail` rows and resolves
 once the Snapshot and the rows the runtime already holds are applied, up to the first CaughtUp or Detached marker
 already in hand. The first render is therefore correct at once: from the runtime's own rows for an agent on this
 host, and from its replica for another host's agent even while that host is away. CaughtUp may follow later.
+`Session::open_paged(client, agent, paging, tail, cap, clock)` opens it reading as `paging` says: `Paging::Items`
+(what `open` does) or `Paging::Entries`, which subscribes by outline entries (a finished turn is one entry, its
+record and the items its fold draws) with `tail` and `cap` counted in entries; a client drawing the feed reads so,
+and opens with `OPEN_TAIL_ENTRIES` (24). Both fill the same window and carry every record live, so a session can
+change how it reads (the fleet's `Window` says) and the change takes effect at its next page and its next opening.
 
 | Method | What it does |
 |---|---|
 | `state()` | A `StateGuard` dereferencing to `SessionState`. |
 | `changed()` | A `watch::Receiver<()>` marked on every change. |
-| `take_changes()` | `Changes { keys, reloaded, session }` since the last take, each key once: what a retained list needs to reconfigure only changed cells. |
+| `take_changes()` | `Changes { keys, turns, reloaded, session }` since the last take, each key and turn once: what a retained list needs to reconfigure only changed cells (a turn's record moving changes the line a feed draws for it without changing an item). |
 | `set_entry(agent)`, `set_host(host)` | Feed the chat its inventory row and host from the fleet. |
-| `page_older(n)` | Fetch up to `n` rows older than the oldest held; see [paging](#paging). |
+| `page_older(n)` | Fetch older history: by items up to `n` rows, by entries a size of its own; see [paging](#paging). |
+| `open_turn(turn)`, `close_turn(turn)` | Read a finished turn's work the reader opened, or stop; see [opening a turn](#opening-a-turn). |
+| `paging()` | How the session reads its chat now. |
 | `send(input)`, `send_prompt(text, attachments)` | Send under a fresh input id; returns `Sent { id, outcome }`. |
 | `resume_with(draft)` | ResumeAgent with the draft as the next incarnation's first prompt; on failure the draft is discarded from the state and handed back to the composer. |
 | `withdraw(queued)`, `send_now(queued)` | Take a queued prompt back, or steer it into the running turn; send-now is refused at once for an agent whose capabilities say it does not take a prompt into a running turn. |
@@ -327,8 +334,9 @@ host did. It also holds the sessions:
 
 | Method | What it does |
 |---|---|
-| `session(agent)` | The live agent's session, held off screen with `HELD_ROWS` (16) rows; `None` for an exited agent no chat shows, or while the session is still opening. |
-| `open(agent, window)` | The same session widened to a chat's `Window { tail, cap }`: older rows page in from the local runtime up to the tail. An exited agent's session opens here. |
+| `session(agent)` | The live agent's session, held off screen with `HELD_ROWS` (16) rows, or `HELD_ENTRIES` (8) entries for one reading by entries; `None` for an exited agent no chat shows, or while the session is still opening. |
+| `open(agent, window)` | The same session widened to a chat's `Window { paging, tail, cap }`: older history pages in from the local runtime up to the tail. An exited agent's session opens here. |
+| `set_paging(paging)` | How the sessions the fleet opens off screen from now read; by items until a client says otherwise. A session a chat opened keeps reading as that chat did when it narrows. |
 | `close(agent)` | The chat left the screen. The last close narrows a live agent's session back to its few rows and drops an exited agent's. Every `open` is paired with a `close`. |
 | `set_foreground(foreground)` | The phone leaving or returning to the foreground: every session's stream is dropped, or reopened with a tail. |
 | `sessions()` | Every session held. |
@@ -609,8 +617,9 @@ A client reads each session with `session_line` on its own, then the fleet, so i
 The fleet keeps one live session per live agent, and it is the only session that agent has: home reads it for the
 row's second line, and a chat on the agent reads the same one, so one agent never has two subscriptions.
 
-- **Off screen** a session holds `HELD_ROWS` (16) rows while its reader follows, enough for what the agent last
-  said or the step it is running, and gathers no changes for a list. Opening a chat widens it and pages older
+- **Off screen** a session holds `HELD_ROWS` (16) rows while its reader follows, or `HELD_ENTRIES` (8) outline
+  entries when it reads by entries, enough for what the agent last said or the step it is running, and gathers no
+  changes for a list. Opening a chat widens it and pages older
   rows in from the local runtime; closing the chat narrows it again.
 - **An exited agent has no session** until a chat opens it, and loses it when that chat closes. An agent that
   exits while no chat shows it loses its session at once; one going live again gets a new one.
@@ -646,7 +655,14 @@ chunk of its output.
 
 ### Paging
 
-`page_older(n)` sends `ListItems { before_order: oldest_order, page_size: n }` and applies the response as `Msg::Page`.
+By items, `page_older(n)` sends `ListItems { before_order: oldest_order, page_size: n }` and applies the response as
+`Msg::Page`. Its cursor is the low edge of the items held without a gap (`Transcript::item_floor`): a finished
+turn's record, which an item opening carries for a turn whose first items it cut, says nothing of the items between
+its opener and that edge. By entries it sends `ListEntries { before_order: oldest_entry, page_size }` below the
+outline's low edge (`Transcript::oldest_held`) and applies the response as `Msg::Entries`; the session picks the
+size: `PAGE_ENTRIES` (24), asked again at twice the size while a page adds no row the feed draws (hidden status
+rows, more steps of a folded run), up to `PAGE_ENTRIES_MAX` (500). A client paging by entries passes no size of its
+own.
 Rows merge downward below the window, keep their ids, and never land above the head; a page that comes back
 `exhausted` rules out older history and clears the `open_below` mark of the run at the low edge. Scrolling back
 down fetches nothing: in history the window only grows, and the rows paged in stay.
@@ -654,9 +670,21 @@ down fetches nothing: in history the window only grows, and the rows paged in st
 Paging is the client's decision, never the model's: a client pages when fewer than a page of held rows sits
 above the top of the screen and `has_older()` is true. While the reader follows, `page_older` fetches only what
 fits under the cap (`SessionState::page_room`) and nothing once the window is full, so a following client never
-fetches rows the next live row would trim. When the top visible row is a collapsed run marked
-`open_below`, it asks for a larger page, up to a cap (1000 rows, `RUN_PAGE_CAP` in the terminal and
-`largestPage` on the phone), so a run of two thousand calls costs a few round trips rather than fifty.
+fetches rows the next live row would trim. By items, when the top visible row is a collapsed run marked
+`open_below`, a client asks for a larger page, up to a cap (1000 rows, `RUN_PAGE_CAP` in the terminal and
+`largestPage` on the phone), so a run of two thousand calls costs a few round trips rather than fifty; by entries
+the doubling above does the same in the session.
+
+### Opening a turn
+
+A finished turn a session reads by entries holds only what its fold draws. `open_turn(turn)` reads the rest from
+the turn's top: `ListItems { turn, after_order, page_size: TURN_PAGE_ITEMS }` (200) after the items held from its
+top (`Work::Folded { through }`), each page applied as `Msg::TurnItems` as it lands, until the answer says `done`
+or the window holds the turn whole (`Work::Whole`). A turn already whole, already being read, or not a finished
+turn the window holds reads nothing. On a copy whose owner is out of reach the answer is `HOST_UNREACHABLE`: the
+turn is marked unreachable (`Msg::TurnUnreachable`), its line says so and it stays folded, and `open_turn`
+returns `PageError::OriginUnreachable`; it is not asked again until `close_turn(turn)`, which also stops a read
+after the page in flight. Closing a turn keeps its items while it is in the window.
 
 ### Resets and reconnects
 

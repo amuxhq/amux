@@ -6,7 +6,7 @@ use std::sync::Arc;
 use client::ManualClock;
 use prost::Message as _;
 use support::*;
-use ui_runtime::{DriverEvent, Fleet, HELD_ROWS, TraceEvent, Window};
+use ui_runtime::{DriverEvent, Fleet, HELD_ROWS, Paging, TraceEvent, Window};
 use ui_state::{AgentKey, Connection};
 use wire::{Kind, ListItemsResponse, SessionEvent};
 
@@ -326,7 +326,11 @@ async fn session_of(fleet: &Fleet, agent: &AgentKey) -> Arc<ui_runtime::Session>
     .expect("the agent's session opened")
 }
 
-const CHAT: Window = Window { tail: 40, cap: 200 };
+const CHAT: Window = Window {
+    paging: Paging::Items,
+    tail: 40,
+    cap: 200,
+};
 
 #[tokio::test]
 async fn home_and_the_chat_share_one_session_per_live_agent_and_never_subscribe_twice() {
@@ -408,6 +412,7 @@ async fn home_and_the_chat_share_one_session_per_live_agent_and_never_subscribe_
     let opening = tokio::spawn({
         let fleet = fleet.clone();
         let window = Window {
+            paging: Paging::Items,
             tail: HELD_ROWS,
             cap: HELD_ROWS,
         };

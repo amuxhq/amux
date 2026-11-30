@@ -61,6 +61,7 @@ import sh.amux.values.SentReviewRef
 import sh.amux.values.Segment
 import sh.amux.values.SettingChange
 import sh.amux.values.SettingsView
+import sh.amux.values.Splice
 import sh.amux.values.SubagentGroup
 import sh.amux.values.TurnPart
 import sh.amux.values.TurnPlace
@@ -519,6 +520,7 @@ class ChatModel(
         when (val moved = delta.keys) {
             is KeysMoved.Reload -> swap(moved.value)
             is KeysMoved.Edges -> moveEdges(moved.above, moved.below, moved.dropped)
+            is KeysMoved.Splices -> splice(moved.value)
             null -> Unit
         }
         fill(delta.rows)
@@ -777,6 +779,22 @@ class ChatModel(
         mutableKeys.subList(0, actual).clear()
         firstPlace += actual
         return true
+    }
+
+    /** A feed's rows moved in the middle: each splice, top first, replaces the rows it removes after its anchor with the rows it inserts. */
+    private fun splice(splices: List<Splice>) {
+        val keys = mutableKeys.toMutableList()
+        for (splice in splices) {
+            val at = splice.after?.let { after -> keys.indexOf(after).takeIf { it >= 0 }?.plus(1) } ?: 0
+            val removed = splice.removed.toSet()
+            var end = at
+            while (end < keys.size && keys[end] in removed) end += 1
+            keys.subList(at, end).clear()
+            keys.addAll(at, splice.inserted)
+        }
+        val kept = keys.toSet()
+        cells.keys.retainAll(kept)
+        holdKeys(keys)
     }
 
     private fun swap(newKeys: List<String>) {

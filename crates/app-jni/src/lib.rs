@@ -221,7 +221,12 @@ fn with_profile<T>(handle: i64, f: impl FnOnce(&AmuxProfile) -> T) -> Option<T> 
     guard.as_ref().map(f)
 }
 
-fn open_chat_handle(profile_handle: i64, agent_json: &str, tail: u32) -> Result<i64, String> {
+fn open_chat_handle(
+    profile_handle: i64,
+    agent_json: &str,
+    tail: u32,
+    feed: bool,
+) -> Result<i64, String> {
     let slot = get_profile(profile_handle).ok_or_else(|| "the profile is closed".to_owned())?;
     let guard = slot.inner.read().unwrap_or_else(|p| p.into_inner());
     let Some(profile) = guard.as_ref() else {
@@ -235,7 +240,7 @@ fn open_chat_handle(profile_handle: i64, agent_json: &str, tail: u32) -> Result<
     {
         return Err("the profile is closed".to_owned());
     }
-    let opened = profile.open_chat(Some(agent_json), tail, false)?;
+    let opened = profile.open_chat(Some(agent_json), tail, false, feed)?;
     let mut children = slot.chats.lock().unwrap_or_else(|p| p.into_inner());
     let Some(children) = children.as_mut() else {
         drop(children);
@@ -1369,11 +1374,12 @@ pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionOpen(
     profile_handle: jlong,
     agent_json: JString,
     tail: jint,
+    feed: jboolean,
 ) -> jlong {
     guard_jni(&mut env, 0, |env| {
         let agent = req_string(env, agent_json, "agentJson")?;
         let tail = u32::try_from(tail).unwrap_or(0);
-        open_chat_handle(profile_handle, &agent, tail)
+        open_chat_handle(profile_handle, &agent, tail, feed != 0)
     })
 }
 
@@ -1516,6 +1522,21 @@ pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionToggleTurn(
     guard_jni(&mut env, (), |env| {
         let end = opt_string(env, end)?.unwrap_or_default();
         let _ = with_chat(handle, |chat| chat.toggle_turn(&end));
+        Ok(())
+    });
+}
+
+/// A feed chat opens or closes a finished turn by its id.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionToggleTurnById(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    turn: jlong,
+) {
+    guard_jni(&mut env, (), |_| {
+        let turn = u64::try_from(turn).unwrap_or(0);
+        let _ = with_chat(handle, |chat| chat.toggle_turn_id(turn));
         Ok(())
     });
 }
@@ -1854,7 +1875,10 @@ mod tests {
         assert!(with_runtime(runtime_handle, |_| ()).is_none());
         assert!(with_profile(profile_handle, AmuxProfile::fleet_id).is_none());
         assert!(open_profile_handle(runtime_handle, &profile_id).is_err());
-        assert!(open_chat_handle(profile_handle, "{}", 50).is_err());
+        assert!(open_chat_handle(profile_handle, "{}", 50, false).is_err());
+        assert!(open_chat_handle(profile_handle, "{}", 0, true).is_err());
+        // A chat handle that is not open reads nothing and opens no turn.
+        assert!(with_chat(profile_handle, |chat| chat.toggle_turn_id(1)).is_none());
 
         // Verify explicit profileClose unlinks from a live parent runtime too.
         let second_runtime = start_runtime_from_json(&config).expect("restart runtime");
@@ -1862,7 +1886,7 @@ mod tests {
             open_profile_handle(second_runtime, &profile_id).expect("reopen profile");
         close_profile_handle(second_profile);
         assert!(with_profile(second_profile, AmuxProfile::fleet_id).is_none());
-        assert!(open_chat_handle(second_profile, "{}", 50).is_err());
+        assert!(open_chat_handle(second_profile, "{}", 50, false).is_err());
         {
             let rt_slot = get_runtime(second_runtime).expect("second runtime slot");
             let children = rt_slot.profiles.lock().unwrap_or_else(|p| p.into_inner());

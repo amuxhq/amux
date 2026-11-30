@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Deref;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use client::{Client, Clock, EventStream, NotSent, RpcError};
@@ -34,6 +34,33 @@ pub const TRANSCRIPT_DUMP: &str = "the client's transcript: ";
 /// usage events name it.
 pub const TRANSCRIPT_CHECK: &str = "transcript.window";
 use crate::{Backoff, inputs};
+
+/// How many outline entries a chat opens with, on every client: a folded
+/// turn is about a phone screen and three to six on a desk, so this is
+/// several screens anywhere, at a median of 36 KB measured against the 150
+/// to 398 KB of the 200 items it replaces.
+pub const OPEN_TAIL_ENTRIES: u32 = 24;
+/// The first page of older entries a session asks for. A page that adds no
+/// row that draws (hidden status rows, more steps of a folded run) is asked
+/// again at twice the size, up to [`PAGE_ENTRIES_MAX`].
+pub const PAGE_ENTRIES: u32 = 24;
+/// The most entries one page asks for: what the runtime serves at most.
+pub const PAGE_ENTRIES_MAX: u32 = 500;
+/// How many of a turn's items one page of opening it reads: a p90 turn
+/// (41 items, 74 KB measured) in one call, a p99 one in two or three.
+pub const TURN_PAGE_ITEMS: u32 = 200;
+
+/// How a session reads its chat: by items, as clients drawing the flat row
+/// list do, or by outline entries, as clients drawing the feed do. Both
+/// fill the same window; they differ in the opening tail the stream asks
+/// for and in what a page older reads. Kept while clients move to the
+/// feed one by one; once every client reads entries, items go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Paging {
+    #[default]
+    Items,
+    Entries,
+}
 
 /// What became of a send.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +96,9 @@ pub enum PageError {
 pub struct Changes {
     /// Every row key an update may have changed, once each.
     pub keys: Vec<Key>,
+    /// Every turn whose record, or the work of it held, moved, once each:
+    /// the rows its fold draws may differ.
+    pub turns: Vec<u64>,
     /// A Reset's transcript was swapped in: every row id may be new.
     pub reloaded: bool,
     /// Something outside the rows moved.
@@ -82,12 +112,17 @@ impl Changes {
                 self.keys.push(key.clone());
             }
         }
+        for turn in &outcome.turns {
+            if !self.turns.contains(turn) {
+                self.turns.push(*turn);
+            }
+        }
         self.reloaded |= outcome.reloaded;
         self.session |= outcome.session;
     }
 
     pub fn is_empty(&self) -> bool {
-        self.keys.is_empty() && !self.reloaded && !self.session
+        self.keys.is_empty() && self.turns.is_empty() && !self.reloaded && !self.session
     }
 }
 
@@ -139,6 +174,13 @@ pub(crate) struct Inner {
     agent_id: Vec<u8>,
     /// The rows a (re)opened stream starts with.
     tail: AtomicU32,
+    /// Whether the session reads its chat by outline entries
+    /// ([`Paging::Entries`]) rather than by items.
+    entries: AtomicBool,
+    /// The turns being read because the reader opened them, each with the
+    /// read's number: a read stops once its turn is closed or read anew.
+    reading: Mutex<HashMap<u64, u64>>,
+    next_read: AtomicU64,
     clock: Arc<dyn Clock>,
     model: Mutex<Model>,
     changed: watch::Sender<()>,
@@ -172,6 +214,12 @@ struct Asked {
 }
 
 impl Inner {
+    fn reading(&self) -> MutexGuard<'_, HashMap<u64, u64>> {
+        self.reading
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
     fn asked(&self) -> MutexGuard<'_, Asked> {
         self.asked
             .lock()
@@ -225,14 +273,13 @@ impl Inner {
         // Rows wake home only when they move the line it draws for the
         // agent: a new running step, the step ending, what it last said.
         // Read at time zero, so a step's age alone never counts as a move.
-        let line_moved = home.is_some()
-            && (!outcome.changed.is_empty() || outcome.reloaded || outcome.session)
-            && {
-                let line = ui_view::session_line(state, 0);
-                home_line.replace(line.clone()).as_ref() != Some(&line)
-            };
+        let rows_moved = !outcome.changed.is_empty() || !outcome.turns.is_empty();
+        let line_moved = home.is_some() && (rows_moved || outcome.reloaded || outcome.session) && {
+            let line = ui_view::session_line(state, 0);
+            home_line.replace(line.clone()).as_ref() != Some(&line)
+        };
         drop(model);
-        let moved = !outcome.changed.is_empty() || outcome.reloaded || outcome.session;
+        let moved = rows_moved || outcome.reloaded || outcome.session;
         if moved {
             self.changed.send_replace(());
         }
@@ -261,7 +308,31 @@ impl Inner {
 
     async fn subscribe(&self) -> Result<EventStream<SessionEvent>, RpcError> {
         let tail = self.tail.load(Ordering::Acquire);
-        self.client.sessions().subscribe(&self.agent_id, tail).await
+        match self.paging() {
+            Paging::Items => self.client.sessions().subscribe(&self.agent_id, tail).await,
+            Paging::Entries => {
+                self.client
+                    .sessions()
+                    .subscribe_outline(&self.agent_id, tail)
+                    .await
+            }
+        }
+    }
+
+    fn paging(&self) -> Paging {
+        if self.entries.load(Ordering::Acquire) {
+            Paging::Entries
+        } else {
+            Paging::Items
+        }
+    }
+
+    fn subscribed(&self) -> DriverEvent {
+        let tail = self.tail.load(Ordering::Acquire);
+        match self.paging() {
+            Paging::Items => DriverEvent::Subscribed { tail },
+            Paging::Entries => DriverEvent::SubscribedByEntries { tail },
+        }
     }
 
     /// Applies one stream event, answering an Append whose base is not
@@ -562,7 +633,21 @@ impl Session {
         cap: u32,
         clock: impl Clock,
     ) -> Result<Session, RpcError> {
-        Self::start(client, agent, tail, cap, clock, true, Arc::default()).await
+        Self::open_paged(client, agent, Paging::Items, tail, cap, clock).await
+    }
+
+    /// [`Session::open`], reading the chat as `paging` says: by entries,
+    /// `tail` and `cap` count outline entries.
+    pub async fn open_paged(
+        client: Client,
+        agent: Agent,
+        paging: Paging,
+        tail: u32,
+        cap: u32,
+        clock: impl Clock,
+    ) -> Result<Session, RpcError> {
+        let window = (paging, tail, cap);
+        Self::start(client, agent, window, clock, true, Arc::default()).await
     }
 
     /// Opens on screen, fetching the catalogue, or off screen, where
@@ -570,8 +655,7 @@ impl Session {
     pub(crate) async fn start(
         client: Client,
         agent: Agent,
-        tail: u32,
-        cap: u32,
+        (paging, tail, cap): (Paging, u32, u32),
         clock: impl Clock,
         on_screen: bool,
         catalogues: Arc<Catalogues>,
@@ -583,6 +667,9 @@ impl Session {
             client,
             agent_id: agent.agent_id,
             tail: AtomicU32::new(tail),
+            entries: AtomicBool::new(paging == Paging::Entries),
+            reading: Mutex::default(),
+            next_read: AtomicU64::new(1),
             clock: Arc::new(clock),
             model: Mutex::new(Model {
                 trace: Ring::new(state.clone()),
@@ -604,7 +691,7 @@ impl Session {
             asked: Mutex::default(),
         });
         let mut stream = inner.subscribe().await?;
-        inner.note(DriverEvent::Subscribed { tail });
+        inner.note(inner.subscribed());
         inner.apply(Msg::Connection(Connection::Live));
         let mut ended = None;
         // The Opening and the Snapshot lead the opening.
@@ -674,10 +761,17 @@ impl Session {
         let _ = self.inner.home.set(wake);
     }
 
-    /// Sets the window: the tail a reopened stream starts with and the most
-    /// rows held while the reader follows. Off screen the reader follows
-    /// and nobody takes the changes; on screen they are gathered from now.
-    pub(crate) fn set_window(&self, tail: u32, cap: u32, on_screen: bool) {
+    /// Sets the window: how it reads the chat, the tail a reopened stream
+    /// starts with and the most rows held while the reader follows. Off
+    /// screen the reader follows and nobody takes the changes; on screen
+    /// they are gathered from now. The stream open now carries on as it
+    /// is: both kinds of stream carry every record live, and both fill the
+    /// same window, so a change of paging takes effect at the next page
+    /// and the next opening.
+    pub(crate) fn set_window(&self, paging: Paging, tail: u32, cap: u32, on_screen: bool) {
+        self.inner
+            .entries
+            .store(paging == Paging::Entries, Ordering::Release);
         self.inner.tail.store(tail, Ordering::Release);
         self.inner.note(DriverEvent::Window { tail, cap });
         {
@@ -743,6 +837,11 @@ impl Session {
         &self.inner.agent_id
     }
 
+    /// How the session reads its chat now.
+    pub fn paging(&self) -> Paging {
+        self.inner.paging()
+    }
+
     /// The agent's host services, at its host.
     pub(crate) fn host_services(&self) -> &client::Agent {
         &self.inner.agent
@@ -788,10 +887,21 @@ impl Session {
         self.inner.apply(Msg::Following(following));
     }
 
-    /// Fetches up to `n` rows older than the oldest held and merges them
-    /// under the window; returns how many arrived. While the reader follows
-    /// it fetches only what fits under the cap, and nothing at the cap.
+    /// Fetches older history and merges it under the window; returns how
+    /// many rows or entries arrived. By items it fetches up to `n` rows
+    /// older than the oldest held. By entries the session picks the size
+    /// itself and `n` is not read: [`PAGE_ENTRIES`], asked again at twice
+    /// the size while a page adds no row that draws, up to
+    /// [`PAGE_ENTRIES_MAX`]. While the reader follows it fetches only what
+    /// fits under the cap, and nothing at the cap.
     pub async fn page_older(&self, n: u32) -> Result<usize, PageError> {
+        match self.paging() {
+            Paging::Items => self.page_items(n).await,
+            Paging::Entries => self.page_entries().await,
+        }
+    }
+
+    async fn page_items(&self, n: u32) -> Result<usize, PageError> {
         let (before, epoch, room) = {
             let model = self.inner.model();
             (
@@ -800,7 +910,7 @@ impl Session {
                 model.state.page_room(),
             )
         };
-        let n = room.map_or(n, |room| n.min(u32::try_from(room).unwrap_or(u32::MAX)));
+        let n = within(n, room);
         if n == 0 {
             return Ok(0);
         }
@@ -810,28 +920,154 @@ impl Session {
             .client
             .sessions()
             .list_items(&self.inner.agent_id, before, n)
-            .await;
-        match page {
-            Ok(page) => {
-                let count = page.items.len();
-                self.inner.apply(Msg::Page {
-                    items: page.items,
-                    exhausted: page.exhausted,
-                    epoch,
-                });
-                Ok(count)
-            }
-            Err(error) => {
-                self.inner.note(DriverEvent::PageFailed {
-                    error: DriverError::from(&error),
-                });
-                if error.reason() == Some(wire::ErrorReason::HostUnreachable) {
-                    Err(PageError::OriginUnreachable)
-                } else {
-                    Err(PageError::Rpc(error))
+            .await
+            .map_err(|error| self.page_failed(error))?;
+        let count = page.items.len();
+        self.inner.apply(Msg::Page {
+            items: page.items,
+            exhausted: page.exhausted,
+            epoch,
+        });
+        Ok(count)
+    }
+
+    async fn page_entries(&self) -> Result<usize, PageError> {
+        let mut size = PAGE_ENTRIES;
+        let mut arrived = 0;
+        loop {
+            let (before, epoch, room, drawn) = {
+                let model = self.inner.model();
+                let state = &model.state;
+                if arrived > 0 && !state.transcript().has_older_entries() {
+                    break;
                 }
+                (
+                    state.oldest_entry(),
+                    state.epoch(),
+                    state.page_room(),
+                    drawn_rows(state),
+                )
+            };
+            let n = within(size, room);
+            if n == 0 {
+                break;
+            }
+            self.inner.note(DriverEvent::Entries { before, limit: n });
+            let page = self
+                .inner
+                .client
+                .sessions()
+                .list_entries(&self.inner.agent_id, before, n)
+                .await
+                .map_err(|error| self.page_failed(error))?;
+            let count = page.entries.len();
+            let exhausted = page.exhausted;
+            self.inner.apply(Msg::Entries {
+                entries: page.entries,
+                exhausted,
+                epoch,
+            });
+            arrived += count;
+            let now_drawn = drawn_rows(&self.inner.model().state);
+            if count == 0 || exhausted || now_drawn > drawn {
+                break;
+            }
+            size = size.saturating_mul(2).min(PAGE_ENTRIES_MAX);
+        }
+        Ok(arrived)
+    }
+
+    fn page_failed(&self, error: RpcError) -> PageError {
+        self.inner.note(DriverEvent::PageFailed {
+            error: DriverError::from(&error),
+        });
+        if error.reason() == Some(wire::ErrorReason::HostUnreachable) {
+            PageError::OriginUnreachable
+        } else {
+            PageError::Rpc(error)
+        }
+    }
+
+    /// Reads the work of a finished turn the reader opened, from its top,
+    /// [`TURN_PAGE_ITEMS`] at a time, until the window holds it whole or
+    /// the reader closes it; each page lands as it arrives. A turn already
+    /// held whole, already being read, or not a finished turn the window
+    /// holds reads nothing. With the agent's owner out of reach the turn is
+    /// marked unreachable, so it stays folded with its line saying so,
+    /// until the reader closes it.
+    pub async fn open_turn(&self, turn: u64) -> Result<(), PageError> {
+        let read = self.inner.next_read.fetch_add(1, Ordering::Relaxed);
+        {
+            let mut reading = self.inner.reading();
+            if reading.contains_key(&turn) {
+                return Ok(());
+            }
+            reading.insert(turn, read);
+        }
+        let result = self.read_turn(turn, read).await;
+        let mut reading = self.inner.reading();
+        if reading.get(&turn) == Some(&read) {
+            reading.remove(&turn);
+        }
+        result
+    }
+
+    async fn read_turn(&self, turn: u64, read: u64) -> Result<(), PageError> {
+        loop {
+            if self.inner.reading().get(&turn) != Some(&read) {
+                return Ok(());
+            }
+            let (after, epoch) = {
+                let model = self.inner.model();
+                let transcript = model.state.transcript();
+                let unreachable = transcript.turn(turn).is_some_and(|held| held.unreachable);
+                match transcript.work(turn) {
+                    Some(ui_state::Work::Folded { through }) if !unreachable => {
+                        (through, model.state.epoch())
+                    }
+                    _ => return Ok(()),
+                }
+            };
+            self.inner.note(DriverEvent::TurnPage {
+                turn,
+                after,
+                limit: TURN_PAGE_ITEMS,
+            });
+            let page = self
+                .inner
+                .client
+                .sessions()
+                .list_items_of_turn(&self.inner.agent_id, turn, after, TURN_PAGE_ITEMS)
+                .await;
+            let page = match page {
+                Ok(page) => page,
+                Err(error) => {
+                    let error = self.page_failed(error);
+                    if error == PageError::OriginUnreachable {
+                        self.inner.apply(Msg::TurnUnreachable { turn, epoch });
+                    }
+                    return Err(error);
+                }
+            };
+            let (count, done) = (page.items.len(), page.done);
+            self.inner.apply(Msg::TurnItems {
+                turn,
+                items: page.items,
+                done,
+                epoch,
+            });
+            if done || count == 0 {
+                return Ok(());
             }
         }
+    }
+
+    /// The reader closed a turn: a read of it stops after the page in
+    /// flight, and a turn its owner could not be reached for is tried again
+    /// when it opens next. Its items stay while the turn is in the window.
+    pub fn close_turn(&self, turn: u64) {
+        self.inner.reading().remove(&turn);
+        self.inner.apply(Msg::TurnClosed { turn });
     }
 
     /// Sends an input, under a fresh id when it has none. The optimistic
@@ -1151,6 +1387,19 @@ impl DriverTrace<SessionState, Msg> {
     }
 }
 
+/// `n`, or less when only `room` more fit under the window's cap.
+fn within(n: u32, room: Option<usize>) -> u32 {
+    room.map_or(n, |room| n.min(u32::try_from(room).unwrap_or(u32::MAX)))
+}
+
+/// How many rows the chat draws with nothing opened: what a page of older
+/// entries must add to before the session stops asking.
+fn drawn_rows(state: &SessionState) -> usize {
+    ui_view::feed(state, &ui_view::FoldState::default())
+        .rows
+        .len()
+}
+
 pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -1228,9 +1477,7 @@ async fn pump(inner: Arc<Inner>, stream: Option<EventStream<SessionEvent>>, ende
             }
             match inner.subscribe().await {
                 Ok(opened) => {
-                    inner.note(DriverEvent::Subscribed {
-                        tail: inner.tail.load(Ordering::Acquire),
-                    });
+                    inner.note(inner.subscribed());
                     inner.apply(Msg::Connection(Connection::Live));
                     stream = Some(opened);
                 }

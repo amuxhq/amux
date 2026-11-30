@@ -1147,6 +1147,7 @@ impl App {
         let fleet = self.fleet.clone();
         self.spawn(async move {
             let window = Window {
+                paging: ui_runtime::Paging::Items,
                 tail: PAGE,
                 cap: CAP,
             };

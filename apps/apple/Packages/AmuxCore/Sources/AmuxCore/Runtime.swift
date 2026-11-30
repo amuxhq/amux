@@ -737,7 +737,7 @@ public final class Profile: @unchecked Sendable {
         let opened = Intervals.measure(.chatOpen) { loop.blocking { [self] () -> Result<Live, RuntimeFailure> in
             var error: UnsafeMutablePointer<CChar>?
             let opened = call(nil) { live in
-                agent.withCString { amux_session_open(live, $0, tail, foldsTurns, &error) }
+                agent.withCString { amux_session_open(live, $0, tail, foldsTurns, false, &error) }
             }
             guard let opened else {
                 return .failure(Bridge.failure(error, otherwise: "the chat did not open"))

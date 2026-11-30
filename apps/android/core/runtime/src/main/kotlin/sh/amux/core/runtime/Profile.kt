@@ -215,7 +215,7 @@ class Profile internal constructor(
                 if (live == 0L) {
                     throw RuntimeFailure("the chat did not open")
                 }
-                val chatHandle = NativeBridge.sessionOpen(live, agentJson, tail)
+                val chatHandle = NativeBridge.sessionOpen(live, agentJson, tail, false)
                 if (chatHandle == 0L) {
                     throw RuntimeFailure("the chat did not open")
                 }

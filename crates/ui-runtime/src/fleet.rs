@@ -24,17 +24,31 @@ use wire::{
 
 use crate::Backoff;
 use crate::drafts::Drafts;
-use crate::session::{Catalogues, Session};
+use crate::session::{Catalogues, Paging, Session};
 use crate::trace::{DriverError, DriverEvent, DriverTrace, Ring, Structure as _, TraceEvent};
 
 /// The rows a session holds while it is off screen: enough for the fleet
 /// row's second line, which reads what the agent last said or is running.
 pub const HELD_ROWS: u32 = 16;
+/// The outline entries a session reading by entries holds off screen: the
+/// fleet row reads the newest (the running turn's newest steps, or the last
+/// answer). Measured at a median of 8 KB and at most 27 KB.
+pub const HELD_ENTRIES: u32 = 8;
 
-/// A chat's window: the rows it opens with and the most it keeps while the
-/// reader follows the newest (never fewer than the tail).
+/// What a session holds off screen when it reads by `paging`.
+fn held(paging: Paging) -> u32 {
+    match paging {
+        Paging::Items => HELD_ROWS,
+        Paging::Entries => HELD_ENTRIES,
+    }
+}
+
+/// A chat's window: how it reads the chat, the rows (or entries) it opens
+/// with and the most it keeps while the reader follows the newest (never
+/// fewer than the tail).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
+    pub paging: Paging,
     pub tail: u32,
     pub cap: u32,
 }
@@ -127,6 +141,8 @@ struct Inner {
     /// Never locked while the model is, nor the model while this is.
     sessions: Mutex<HashMap<AgentKey, Slot>>,
     foreground: AtomicBool,
+    /// Whether the sessions the fleet opens off screen read by entries.
+    entries: AtomicBool,
     /// Shared by every session, so a catalogue is fetched once per hash.
     catalogues: Arc<Catalogues>,
     /// Each agent's draft saves, kept here so they outlive its chat.
@@ -163,6 +179,14 @@ impl Inner {
                 self.apply(FleetMsg::DropClose(agent));
                 Err(error)
             }
+        }
+    }
+
+    fn paging(&self) -> Paging {
+        if self.entries.load(Ordering::Acquire) {
+            Paging::Entries
+        } else {
+            Paging::Items
         }
     }
 
@@ -251,8 +275,14 @@ impl Inner {
             };
             let opened = key.clone();
             let opening = tokio::spawn(async move {
+                let paging = inner.paging();
+                let window = Window {
+                    paging,
+                    tail: held(paging),
+                    cap: held(paging),
+                };
                 let made = cell
-                    .get_or_try_init(|| inner.make(key.clone(), entry, HELD_ROWS, HELD_ROWS, false))
+                    .get_or_try_init(|| inner.make(key.clone(), entry, window, false))
                     .await;
                 if made.is_err() {
                     // The agent's next row, or a chat opening it, tries again.
@@ -278,16 +308,15 @@ impl Inner {
         &self,
         key: AgentKey,
         entry: Agent,
-        tail: u32,
-        cap: u32,
+        window: Window,
         on_screen: bool,
     ) -> Result<Arc<Session>, RpcError> {
         let host = self.model().state.host(&entry.host_id).cloned();
+        let Window { paging, tail, cap } = window;
         let session = Session::start(
             self.client.clone(),
             entry,
-            tail,
-            cap,
+            (paging, tail, cap),
             self.clock.clone(),
             on_screen,
             self.catalogues.clone(),
@@ -295,7 +324,7 @@ impl Inner {
         .await?;
         let session = Arc::new(session);
         if !on_screen {
-            session.set_window(tail, cap, false);
+            session.set_window(paging, tail, cap, false);
         }
         if let Some(host) = host {
             session.set_host(host);
@@ -415,6 +444,7 @@ impl Fleet {
             closed: AtomicBool::new(false),
             sessions: Mutex::new(HashMap::new()),
             foreground: AtomicBool::new(true),
+            entries: AtomicBool::new(false),
             catalogues: Arc::default(),
             drafts: Drafts::default(),
             me: me.clone(),
@@ -453,6 +483,15 @@ impl Fleet {
 
     pub fn state(&self) -> FleetGuard<'_> {
         FleetGuard(self.inner.model())
+    }
+
+    /// How the sessions the fleet opens off screen from now read their
+    /// chats; by items until a client says otherwise. A session a chat
+    /// opened keeps reading as that chat's window says when it narrows.
+    pub fn set_paging(&self, paging: Paging) {
+        self.inner
+            .entries
+            .store(paging == Paging::Entries, Ordering::Release);
     }
 
     /// A person's close of the agent, stopping it when live. One whose
@@ -568,10 +607,7 @@ impl Fleet {
             slot.session.clone()
         };
         let made = cell
-            .get_or_try_init(|| {
-                self.inner
-                    .make(agent.clone(), entry, window.tail, window.cap, true)
-            })
+            .get_or_try_init(|| self.inner.make(agent.clone(), entry, window, true))
             .await;
         let session = match made {
             Ok(session) => session.clone(),
@@ -580,10 +616,14 @@ impl Fleet {
                 return Err(error.into());
             }
         };
-        session.set_window(window.tail, window.cap, true);
+        session.set_window(window.paging, window.tail, window.cap, true);
         let (held, older) = {
             let state = session.state();
-            (state.transcript().len(), state.transcript().has_older())
+            let transcript = state.transcript();
+            match window.paging {
+                Paging::Items => (transcript.len(), transcript.has_older()),
+                Paging::Entries => (transcript.entries_len(), transcript.has_older_entries()),
+            }
         };
         let wanted = (window.tail as usize).saturating_sub(held);
         if !self.inner.foreground.load(Ordering::Acquire) {
@@ -654,7 +694,8 @@ impl Fleet {
             slot.session.get().cloned()
         };
         if let Some(session) = narrow {
-            session.set_window(HELD_ROWS, HELD_ROWS, false);
+            let paging = session.paging();
+            session.set_window(paging, held(paging), held(paging), false);
             if !self.inner.foreground.load(Ordering::Acquire) {
                 session.set_foreground(false);
             }

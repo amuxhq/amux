@@ -148,6 +148,24 @@ impl Mirror {
             self.keys.drain(..dropped);
             self.keys.splice(0..0, keys(&edges["below"]));
             self.keys.extend(keys(&edges["above"]));
+        } else if let Some(splices) = moved["Splices"].as_array() {
+            for splice in splices {
+                let at = splice["after"].as_str().map_or(0, |after| {
+                    self.keys
+                        .iter()
+                        .position(|key| key == after)
+                        .expect("after a held row")
+                        + 1
+                });
+                let removed = keys(&splice["removed"]);
+                assert_eq!(
+                    self.keys[at..at + removed.len()],
+                    removed[..],
+                    "a splice removes the rows after its anchor"
+                );
+                self.keys
+                    .splice(at..at + removed.len(), keys(&splice["inserted"]));
+            }
         }
         if !delta["frame"].is_null() {
             self.frame = delta["frame"].clone();
@@ -319,9 +337,25 @@ impl Phone {
 
     /// Opens a chat as the app's model does; null when it does not open.
     fn open_chat(&self, profile: *const AmuxProfile, agent: &CStr, tail: u32) -> *mut AmuxChat {
+        self.open(profile, agent, tail, false)
+    }
+
+    /// Opens a feed chat as the app's model does.
+    fn open_feed(&self, profile: *const AmuxProfile, agent: &CStr) -> *mut AmuxChat {
+        self.open(profile, agent, 0, true)
+    }
+
+    fn open(
+        &self,
+        profile: *const AmuxProfile,
+        agent: &CStr,
+        tail: u32,
+        feed: bool,
+    ) -> *mut AmuxChat {
         let mut error = std::ptr::null_mut();
         // SAFETY: the profile is open; the strings live for the call.
-        let chat = unsafe { amux_session_open(profile, agent.as_ptr(), tail, false, &mut error) };
+        let chat =
+            unsafe { amux_session_open(profile, agent.as_ptr(), tail, false, feed, &mut error) };
         if chat.is_null() {
             return chat;
         }
@@ -773,6 +807,31 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
     // SAFETY: the chat is open, and closed once.
     unsafe { amux_session_close(chat) };
 
+    // The same chat as a feed: finished turns folded to their lines, and a
+    // turn opened by its id splices its work in under its line.
+    let feed = phone.open_feed(phone.profile, &agent_c);
+    assert!(!feed.is_null());
+    let line = "turn-line:2";
+    phone.until("the second turn's line", || {
+        phone.chat(feed, |held| held.keys.iter().any(|key| key == line))
+    });
+    let folded = phone.chat(feed, |held| held.keys.clone());
+    // SAFETY: the chat is open.
+    unsafe { amux_session_toggle_turn_id(feed, 2) };
+    phone.until("the turn's work under its line", || {
+        phone.chat(feed, |held| held.keys.len() > folded.len())
+    });
+    let opened = phone.chat(feed, |held| held.keys.clone());
+    let at = opened.iter().position(|key| key == line).unwrap();
+    assert_eq!(opened[..=at], folded[..=at], "nothing above the line moved");
+    assert_eq!(
+        opened[opened.len() - (folded.len() - at - 1)..],
+        folded[at + 1..],
+        "the answer and what follows stay below"
+    );
+    // SAFETY: the chat is open, and closed once.
+    unsafe { amux_session_close(feed) };
+
     // A live agent's session stays with the fleet once its chat closes; an
     // exited one's goes, and a one-row chat on it pages its history in
     // below the oldest it holds.
@@ -1157,7 +1216,16 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     let mut error = std::ptr::null_mut();
     let not_json = c("not json");
     // SAFETY: the runtime is live; the string lives for the call.
-    let chat = unsafe { amux_session_open(phone.profile, not_json.as_ptr(), 0, false, &mut error) };
+    let chat = unsafe {
+        amux_session_open(
+            phone.profile,
+            not_json.as_ptr(),
+            0,
+            false,
+            false,
+            &mut error,
+        )
+    };
     assert!(chat.is_null());
     assert!(!error.is_null());
     // SAFETY: returned by the library, freed once.
@@ -1165,7 +1233,8 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     let nobody = c(&json!({"host": [1], "agent": [2]}).to_string());
     let mut error = std::ptr::null_mut();
     // SAFETY: the runtime is live; the string lives for the call.
-    let chat = unsafe { amux_session_open(phone.profile, nobody.as_ptr(), 0, false, &mut error) };
+    let chat =
+        unsafe { amux_session_open(phone.profile, nobody.as_ptr(), 0, false, false, &mut error) };
     assert!(chat.is_null());
     // SAFETY: returned by the library.
     let reason = unsafe { CStr::from_ptr(error) }
@@ -1496,6 +1565,8 @@ fn null_handles_read_as_nothing_and_null_results_free_as_nothing() {
     unsafe { amux_session_toggle_turn(std::ptr::null(), c"k".as_ptr()) };
     // SAFETY: as above.
     unsafe { amux_session_fold_turns(std::ptr::null(), true) };
+    // SAFETY: as above.
+    unsafe { amux_session_toggle_turn_id(std::ptr::null(), 1) };
     // SAFETY: as above.
     unsafe { amux_fleet_toggle_family(std::ptr::null(), c"[1]".as_ptr()) };
     // SAFETY: as above.

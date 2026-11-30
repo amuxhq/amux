@@ -54,6 +54,7 @@ pub enum Call {
     ),
     Inventory(Reply<EventStream<InventoryEvent>>),
     Fetch(wire::ListItemsRequest, Reply<ListItemsResponse>),
+    Entries(wire::ListEntriesRequest, Reply<wire::ListEntriesResponse>),
     Get(wire::GetItemRequest, Reply<Item>),
     SendInput(wire::SendInputRequest, Reply<SendInputResponse>),
     Resume(wire::ResumeAgentRequest, Reply<Agent>),
@@ -71,6 +72,7 @@ impl std::fmt::Debug for Call {
             Call::Subscribe(request, _) => write!(f, "Subscribe({request:?})"),
             Call::Inventory(_) => write!(f, "Inventory"),
             Call::Fetch(request, _) => write!(f, "Fetch({request:?})"),
+            Call::Entries(request, _) => write!(f, "Entries({request:?})"),
             Call::Get(request, _) => write!(f, "Get({request:?})"),
             Call::SendInput(request, _) => write!(f, "SendInput({request:?})"),
             Call::Resume(request, _) => write!(f, "Resume({request:?})"),
@@ -246,9 +248,12 @@ impl SessionService for FakeRuntime {
 
     async fn list_entries(
         &self,
-        _: Request<wire::ListEntriesRequest>,
+        request: Request<wire::ListEntriesRequest>,
     ) -> Result<Response<wire::ListEntriesResponse>, Status> {
-        Err(Status::unimplemented("the session reads items"))
+        let request = request.into_inner();
+        Ok(Response::new(
+            self.call(|reply| Call::Entries(request, reply)).await?,
+        ))
     }
 
     async fn list_items(
@@ -260,6 +265,7 @@ impl SessionService for FakeRuntime {
         Ok(Response::new(wire::ListItemsResponse {
             items: page.items,
             exhausted: page.exhausted,
+            done: page.done,
             ..wire::ListItemsResponse::default()
         }))
     }
@@ -607,6 +613,15 @@ impl Calls {
         }
     }
 
+    pub async fn list_entries(
+        &mut self,
+    ) -> (wire::ListEntriesRequest, Reply<wire::ListEntriesResponse>) {
+        match self.next().await {
+            Call::Entries(request, reply) => (request, reply),
+            other => panic!("expected Entries, got {other:?}"),
+        }
+    }
+
     pub async fn get_item(&mut self) -> (wire::GetItemRequest, Reply<Item>) {
         match self.next().await {
             Call::Get(request, reply) => (request, reply),
@@ -725,6 +740,86 @@ pub fn text_item(kind: Kind, order: u64, revision: u64, text: &str) -> Item {
         at_ms: 1_000 + order as i64,
         ..Item::default()
     }
+}
+
+/// An item of headless Claude's with `body` (Claude's item body), in turn
+/// `turn` (zero: loose).
+fn claude(order: u64, turn: u64, kind: wire::claude_item::Kind) -> Item {
+    use prost::Message as _;
+    Item {
+        key: format!("k{order}"),
+        order,
+        revision: order,
+        kind: Kind::ClaudeSdk as i32,
+        body: wire::ClaudeItem { kind: Some(kind) }.encode_to_vec(),
+        at_ms: 1_000 + order as i64,
+        turn,
+        ..Item::default()
+    }
+}
+
+/// Something headless Claude said, which every reader draws.
+pub fn said(order: u64, turn: u64) -> Item {
+    Item {
+        text: format!("said at {order}"),
+        ..claude(
+            order,
+            turn,
+            wire::claude_item::Kind::Message(wire::Text { complete: true }),
+        )
+    }
+}
+
+/// The person's prompt, which opens a turn.
+pub fn prompted(order: u64, turn: u64) -> Item {
+    Item {
+        text: format!("asked at {order}"),
+        ..claude(
+            order,
+            turn,
+            wire::claude_item::Kind::Prompt(wire::Prompt { continued: false }),
+        )
+    }
+}
+
+/// Headless Claude's own turn-end item, which no feed draws: the turn's
+/// line says it.
+pub fn turn_end(order: u64, turn: u64) -> Item {
+    claude(
+        order,
+        turn,
+        wire::claude_item::Kind::Turn(wire::TurnItem::default()),
+    )
+}
+
+/// A finished turn as a stream or a page carries it: completed, its items
+/// `first..=last`, opened by `first` and answered by `last`, both shown.
+pub fn finished_turn(id: u64, first: u64, last: u64) -> wire::TurnEntry {
+    wire::TurnEntry {
+        turn: Some(wire::Turn {
+            id,
+            revision: last + 1,
+            first_order: first,
+            last_order: last,
+            started_at_ms: 1_000 + first as i64,
+            ended_at_ms: Some(1_000 + last as i64),
+            outcome: wire::TurnOutcome::Completed as i32,
+            opened_by: vec![format!("k{first}")],
+            answer: vec![format!("k{last}")],
+            ..wire::Turn::default()
+        }),
+        shown: vec![prompted(first, id), said(last, id)],
+    }
+}
+
+pub fn item_entry(item: Item) -> wire::Entry {
+    wire::Entry {
+        of: Some(wire::entry::Of::Item(item)),
+    }
+}
+
+pub fn ev_turn(entry: wire::TurnEntry) -> SessionEvent {
+    event(session_event::Of::Turn(entry))
 }
 
 /// A prompt's reflection: the item carrying the input id.

@@ -13,7 +13,7 @@ use ui_view::{
     AskCard, ChatAgents, ComposerView, ContextView, ControlsSummary, FleetView, FormValue,
     OnboardingView, Overview, PLACEHOLDER, QuestionResponse, QueuedRow, Reach, RefusedPrompt,
     Repository, ReviewAnchor, ReviewChip, ReviewPage, ReviewView, Row, SentPrompt, SettingChange,
-    SettingsView, SetupStep, SignInView,
+    SettingsView, SetupStep, SignInView, Splice,
 };
 use wire::{BlobRef, Platform, RouteKind};
 
@@ -175,13 +175,19 @@ pub struct ChatDelta {
     pub kept_draft: Option<Draft>,
 }
 
-/// How the window's keys moved. Row ids are item keys and never move, so
-/// the window's sequence changes only at its two edges until a reload.
+/// How the window's keys moved. In a chat of rows, row ids are item keys
+/// and never move, so the sequence changes only at its two edges until a
+/// reload. In a feed chat a turn opening, folding or filling in changes the
+/// middle of the sequence, so it moves by splices instead.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum KeysMoved {
     /// Every key may be new: the whole window, oldest first.
     Reload(Vec<Key>),
+    /// A feed chat's rows moved: each splice, top first, takes the rows
+    /// `removed` out after the row `after` (None: at the top) and puts
+    /// `inserted` in their place. Rows both feeds hold never trade places.
+    Splices(Vec<Splice>),
     Edges {
         /// Keys newer than the newest held, oldest first.
         above: Vec<Key>,

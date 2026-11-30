@@ -59,6 +59,10 @@ pub enum DriverEvent {
     Subscribed {
         tail: u32,
     },
+    /// The stream was opened by outline entries, with a tail of `tail`.
+    SubscribedByEntries {
+        tail: u32,
+    },
     /// The local runtime did not answer the subscribe.
     SubscribeFailed,
     /// The stream ended; `error` when the transport failed rather than the
@@ -84,6 +88,18 @@ pub enum DriverEvent {
     },
     Page {
         before: Option<u64>,
+        limit: u32,
+    },
+    /// A page of older outline entries was asked for.
+    Entries {
+        before: Option<u64>,
+        limit: u32,
+    },
+    /// A page of a turn the reader opened was asked for: its items above
+    /// `after`.
+    TurnPage {
+        turn: u64,
+        after: u64,
         limit: u32,
     },
     PageFailed {

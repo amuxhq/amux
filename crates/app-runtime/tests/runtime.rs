@@ -169,7 +169,7 @@ async fn draft_read(chat: &Chat) {
 
 /// Opens a chat as the host's model does: the opening hands it over whole.
 async fn opened(runtime: &AppRuntime, agent: &AgentKey, tail: u32) -> Arc<Chat> {
-    let chat = runtime.open_chat(agent, tail, false).await.unwrap();
+    let chat = runtime.open_chat(agent, tail, false, false).await.unwrap();
     chat.opening();
     chat
 }
@@ -422,7 +422,10 @@ async fn older_rows_arrive_below_the_oldest_the_host_holds() {
     let everything = chat.keys();
     drop(chat);
 
-    let chat = runtime.open_chat(&worker(&net), 1, false).await.unwrap();
+    let chat = runtime
+        .open_chat(&worker(&net), 1, false, false)
+        .await
+        .unwrap();
     let Some(KeysMoved::Reload(held)) = chat.opening().keys else {
         panic!("an opening hands the window over whole");
     };
@@ -1323,4 +1326,272 @@ async fn a_review_page_on_a_host_without_reviews_says_so_and_sends_nothing() {
     drop(open);
     drop(chat);
     net.shutdown().await.unwrap();
+}
+
+// --- feed chats ------------------------------------------------------------
+
+fn explore() -> Step {
+    Step::Tool(Tool {
+        name: None,
+        class: ToolClass::Exploration,
+        input: None,
+        outcome: Default::default(),
+        wait_for: None,
+    })
+}
+
+/// A worker whose first turn works (a message, two steps) before its
+/// answer, and whose second, on the next prompt, runs a step and answers.
+fn working() -> Topology {
+    Topology::new().host("desk").agent(
+        AgentDecl::new("worker", "desk")
+            .kind(FakeKind::ClaudeSdk)
+            .steps(vec![
+                text("looking around"),
+                explore(),
+                explore(),
+                text("turn one answer"),
+                Step::TurnEnd,
+                explore(),
+                text("turn two answer"),
+                Step::TurnEnd,
+            ])
+            .prompt("go"),
+    )
+}
+
+/// The keys a host holds after applying `moved` to `held`.
+fn moved_keys(held: &mut Vec<String>, moved: KeysMoved) {
+    match moved {
+        KeysMoved::Reload(keys) => *held = keys,
+        KeysMoved::Edges { .. } => panic!("a feed moves by splices"),
+        KeysMoved::Splices(splices) => {
+            for splice in splices {
+                let at = splice.after.map_or(0, |after| {
+                    held.iter().position(|key| *key == after).unwrap() + 1
+                });
+                let mut end = at;
+                while end < held.len() && splice.removed.contains(&held[end]) {
+                    end += 1;
+                }
+                assert_eq!(end - at, splice.removed.len(), "removes what it names");
+                held.splice(at..end, splice.inserted);
+            }
+        }
+    }
+}
+
+/// A feed chat the host opened, with the keys it holds.
+async fn opened_feed(runtime: &AppRuntime, agent: &AgentKey) -> (Arc<Chat>, Vec<String>) {
+    let chat = runtime.open_chat(agent, 0, false, true).await.unwrap();
+    let mut held = Vec::new();
+    moved_keys(
+        &mut held,
+        chat.opening().keys.expect("an opening hands the feed over"),
+    );
+    (chat, held)
+}
+
+/// Takes deltas until `check` holds over the keys the host holds, each
+/// delta's rows those of keys the host holds after it; returns the deltas.
+async fn feed_until(
+    host: &mut Host,
+    chat: &Chat,
+    held: &mut Vec<String>,
+    what: &str,
+    check: impl Fn(&Chat, &[String]) -> bool,
+) -> Vec<ChatDelta> {
+    let mut deltas = Vec::new();
+    let found = tokio::time::timeout(PATIENCE, async {
+        loop {
+            if check(chat, held) {
+                return;
+            }
+            if let Some(delta) = host.turn(chat).await {
+                if let Some(moved) = delta.keys.clone() {
+                    moved_keys(held, moved);
+                }
+                for row in &delta.rows {
+                    assert!(held.contains(&row.id), "a row the host does not hold");
+                }
+                deltas.push(delta);
+            }
+        }
+    })
+    .await;
+    assert!(found.is_ok(), "never saw {what}: {held:?}");
+    deltas
+}
+
+fn turn_lines(chat: &Chat) -> Vec<ui_view::TurnLine> {
+    chat.feed()
+        .unwrap()
+        .rows
+        .into_iter()
+        .filter_map(|row| match row.kind {
+            RowKind::TurnLine(line) => Some(line),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_feed_chat_sends_a_splice_when_a_turn_opens() {
+    let net = Net::start(working()).await.unwrap();
+    let (runtime, mut host) = open(&net).await;
+    let (chat, mut held) = opened_feed(&runtime, &worker(&net)).await;
+    feed_until(
+        &mut host,
+        &chat,
+        &mut held,
+        "the first turn folded",
+        |chat, held| {
+            chat.frame().caught_up && turn_lines(chat).len() == 1 && held == chat.keys().as_slice()
+        },
+    )
+    .await;
+    let line = ui_view::turn_line_id(turn_lines(&chat)[0].turn);
+    let folded = held.clone();
+    assert!(
+        !says(&chat, "looking around"),
+        "a folded turn draws none of its work: {folded:?}"
+    );
+
+    chat.toggle_turn_id(turn_lines(&chat)[0].turn);
+    let deltas = feed_until(
+        &mut host,
+        &chat,
+        &mut held,
+        "the turn's work",
+        |chat, held| says(chat, "looking around") && held == chat.keys().as_slice(),
+    )
+    .await;
+    // The work went in under the line, as splices after it, each new row
+    // handed over with it; the line itself read open.
+    let inserted: Vec<String> = deltas
+        .iter()
+        .filter_map(|delta| match &delta.keys {
+            Some(KeysMoved::Splices(splices)) => Some(splices.clone()),
+            _ => None,
+        })
+        .flatten()
+        .inspect(|splice| assert!(splice.removed.is_empty(), "{splice:?}"))
+        .flat_map(|splice| splice.inserted)
+        .collect();
+    assert!(!inserted.is_empty());
+    let at = held.iter().position(|key| *key == line).unwrap();
+    assert_eq!(&held[at + 1..at + 1 + inserted.len()], inserted.as_slice());
+    assert!(turn_lines(&chat)[0].open);
+    for key in &inserted {
+        assert!(
+            deltas
+                .iter()
+                .any(|delta| delta.rows.iter().any(|row| &row.id == key)),
+            "no row came with {key}"
+        );
+    }
+
+    // Closed, the work leaves the feed as one splice.
+    chat.toggle_turn_id(turn_lines(&chat)[0].turn);
+    feed_until(
+        &mut host,
+        &chat,
+        &mut held,
+        "the turn folded again",
+        |_, held| held == folded.as_slice(),
+    )
+    .await;
+    net.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_feed_chat_sends_a_splice_when_the_running_turn_folds() {
+    let net = Net::start(working()).await.unwrap();
+    let (runtime, mut host) = open(&net).await;
+    let (chat, mut held) = opened_feed(&runtime, &worker(&net)).await;
+    feed_until(
+        &mut host,
+        &chat,
+        &mut held,
+        "the first turn folded",
+        |chat, _| {
+            chat.frame().caught_up
+                && matches!(chat.frame().phase, PhaseView::Idle)
+                && turn_lines(chat).len() == 1
+        },
+    )
+    .await;
+    host.settle(&chat);
+    held = chat.keys();
+
+    chat.send(&Draft::words("again")).await;
+    let deltas = feed_until(
+        &mut host,
+        &chat,
+        &mut held,
+        "the second turn folded",
+        |chat, held| turn_lines(chat).len() == 2 && held == chat.keys().as_slice(),
+    )
+    .await;
+    let second = ui_view::turn_line_id(turn_lines(&chat)[1].turn);
+    // The turn's end took its step out and put its line in, in the middle
+    // of the feed: between its prompt and its answer.
+    let folding = deltas
+        .iter()
+        .filter_map(|delta| match &delta.keys {
+            Some(KeysMoved::Splices(splices)) => Some(splices),
+            _ => None,
+        })
+        .flatten()
+        .find(|splice| splice.inserted.contains(&second))
+        .expect("a splice puts the line in");
+    assert!(!folding.removed.is_empty(), "{folding:?}");
+    let at = held.iter().position(|key| *key == second).unwrap();
+    assert!(
+        says_row(&chat, &held[at + 1], "turn two answer"),
+        "the answer stays below the line: {held:?}"
+    );
+    net.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_feed_chat_holds_its_open_turns_across_a_reconnect() {
+    let net = Net::start(working()).await.unwrap();
+    let (runtime, mut host) = open(&net).await;
+    let (chat, mut held) = opened_feed(&runtime, &worker(&net)).await;
+    feed_until(
+        &mut host,
+        &chat,
+        &mut held,
+        "the first turn folded",
+        |chat, _| chat.frame().caught_up && turn_lines(chat).len() == 1,
+    )
+    .await;
+    let turn = turn_lines(&chat)[0].turn;
+    chat.toggle_turn_id(turn);
+    feed_until(&mut host, &chat, &mut held, "the turn's work", |chat, _| {
+        says(chat, "looking around")
+    })
+    .await;
+
+    runtime.set_foreground(false);
+    runtime.set_foreground(true);
+    feed_until(
+        &mut host,
+        &chat,
+        &mut held,
+        "caught up again",
+        |chat, held| chat.frame().caught_up && held == chat.keys().as_slice(),
+    )
+    .await;
+    assert!(chat.fold_state().unwrap().turns.contains(&turn));
+    assert!(turn_lines(&chat)[0].open);
+    assert!(says(&chat, "looking around"), "{held:?}");
+    net.shutdown().await.unwrap();
+}
+
+fn says_row(chat: &Chat, key: &str, wanted: &str) -> bool {
+    chat.rows_for(&[key.to_owned()])
+        .iter()
+        .any(|row| format!("{:?}", row.kind).contains(wanted))
 }

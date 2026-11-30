@@ -36,7 +36,7 @@ AmuxRuntime *rt = amux_runtime_start(config_json, &error);
 int fd = amux_runtime_wake_fd(rt);                   /* watch for readable */
 char *stepped = amux_runtime_step(rt);               /* on every wake */
 AmuxProfile *p = amux_profile_open(rt, profile_id, &error);
-AmuxChat *chat = amux_session_open(p, agent_key_json, 0, false, &error);
+AmuxChat *chat = amux_session_open(p, agent_key_json, 0, false, false, &error);
 ...
 amux_session_close(chat);
 amux_profile_close(p);
@@ -183,6 +183,28 @@ follows the newest row, the window keeps at most its cap). `Reload` hands
 over every key. A delta's `rows` are the rows that changed among those the
 host held; a row new at either edge, or held through a reload, is read with
 `amux_session_rows_for` when it is drawn.
+
+A chat opened with `feed` true (the fifth argument of `amux_session_open`)
+hands over the feed every client draws instead: only the rows that draw, in
+order, each placed in its run (`placement`), finished turns folded to what
+opened them, their steers, their line (a `TurnLine` row, id
+`turn-line:<turn>`, saying how the turn ended and how long it took) and
+their final message. It opens with the newest 24 outline entries, whatever
+`tail` says, and pages older ones by its own rule (`PageOlder`'s count is
+not read). Opening or folding a turn, and the running turn ending, change
+the middle of the sequence, so a feed chat's `sequence` moves by `Splices`:
+each, top first, takes the rows `removed` out after the row `after` (null:
+at the top) and puts `inserted` in their place; rows both sides hold never
+trade places. A delta's `rows` are then every row inserted and every held
+row whose content moved, so the host reads none as it draws.
+`amux_session_toggle_turn_id(chat, turn)` opens or closes a finished turn by
+the `turn` its line names: the line reads open at once, and a turn whose
+work this device does not hold is read in behind, its rows spliced in under
+the line as they land; with the agent's host out of reach the line reads
+`unreachable` and the turn stays folded until it is closed and opened again.
+`amux_session_toggle_run` and `amux_session_toggle_group` open runs and
+groups in a feed as they do in a chat of rows; `amux_session_fold_turns`
+and `amux_session_toggle_turn` are for a chat of rows only.
 
 A row that opens an agent (a subagent's or a child's call) carries its id
 in `opens`; the delta's `agents` says how each such agent stands, from the

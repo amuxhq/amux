@@ -1120,3 +1120,180 @@ async fn an_attachment_the_agent_does_not_take_is_refused_and_kept_as_a_refused_
     );
     drop(feed);
 }
+
+/// Opens a session by entries, its stream holding `opening` before
+/// CaughtUp; returns it with its calls and stream.
+async fn open_by_entries(
+    opening: Vec<wire::SessionEvent>,
+) -> (Arc<Session>, Calls, Feed<wire::SessionEvent>) {
+    let (client, mut calls) = runtime();
+    let open = tokio::spawn(Session::open_paged(
+        client,
+        agent(KIND),
+        ui_runtime::Paging::Entries,
+        ui_runtime::OPEN_TAIL_ENTRIES,
+        CAP,
+        ManualClock::new(0),
+    ));
+    let (request, feed) = calls.subscribe_session().await;
+    assert!(request.outline, "a session by entries opens by entries");
+    assert_eq!(request.tail, ui_runtime::OPEN_TAIL_ENTRIES);
+    feed.send(snapshot(KIND, 1_000, &[]));
+    for event in opening {
+        feed.send(event);
+    }
+    feed.send(caught_up(1_000));
+    let session = Arc::new(open.await.unwrap().expect("the session opens"));
+    until(session.changed(), || {
+        session.state().caught_up().then_some(())
+    })
+    .await;
+    (session, calls, feed)
+}
+
+#[tokio::test]
+async fn entries_mode_opens_with_the_newest_24_entries() {
+    let (session, mut calls, _feed) =
+        open_by_entries(vec![ev_turn(finished_turn(1, 1, 4)), ev(said(5, 0))]).await;
+    {
+        let state = session.state();
+        assert_eq!(state.transcript().entries_len(), 2);
+        assert_eq!(state.oldest_entry(), Some(1));
+        assert!(!state.transcript().has_older_entries());
+    }
+    // A reconnect opens by entries again, with the same tail.
+    assert_eq!(session.paging(), ui_runtime::Paging::Entries);
+    calls.none().await;
+}
+
+#[tokio::test]
+async fn paging_older_doubles_while_a_page_draws_nothing() {
+    let (session, mut calls, _feed) = open_by_entries(vec![ev(said(100, 0))]).await;
+    let paging = tokio::spawn({
+        let session = session.clone();
+        // By entries the session picks the size; the one passed is unread.
+        async move { session.page_older(7).await }
+    });
+    let (request, reply) = calls.list_entries().await;
+    assert_eq!(request.before_order, Some(100));
+    assert_eq!(request.page_size, ui_runtime::PAGE_ENTRIES);
+    // A page of turn-end items, which no feed draws.
+    let nothing: Vec<wire::Entry> = (76..=99)
+        .rev()
+        .map(|order| item_entry(turn_end(order, 0)))
+        .collect();
+    reply
+        .send(Ok(wire::ListEntriesResponse {
+            entries: nothing,
+            exhausted: false,
+        }))
+        .ok();
+    let (request, reply) = calls.list_entries().await;
+    assert_eq!(request.before_order, Some(76));
+    assert_eq!(request.page_size, 2 * ui_runtime::PAGE_ENTRIES);
+    reply
+        .send(Ok(wire::ListEntriesResponse {
+            entries: vec![
+                item_entry(turn_end(75, 0)),
+                wire::Entry {
+                    of: Some(wire::entry::Of::Turn(finished_turn(1, 1, 74))),
+                },
+            ],
+            exhausted: false,
+        }))
+        .ok();
+    // That page drew a turn: the session stops there.
+    assert_eq!(paging.await.unwrap(), Ok(26));
+    calls.none().await;
+    let state = session.state();
+    assert_eq!(state.oldest_entry(), Some(1));
+    assert_eq!(state.transcript().entries_len(), 27);
+}
+
+#[tokio::test]
+async fn opening_a_turn_reads_it_from_the_top_until_done() {
+    let (session, mut calls, _feed) =
+        open_by_entries(vec![ev_turn(finished_turn(1, 1, 5)), ev(said(6, 0))]).await;
+    assert_eq!(
+        session.state().transcript().work(1),
+        Some(ui_state::Work::Folded { through: 1 })
+    );
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (request, reply) = calls.list_items().await;
+    assert_eq!(
+        (request.turn, request.after_order, request.page_size),
+        (1, 1, ui_runtime::TURN_PAGE_ITEMS),
+        "from the turn's top, after what is held of it"
+    );
+    reply
+        .send(Ok(ListItemsResponse {
+            items: vec![said(2, 1), said(3, 1)],
+            done: false,
+            ..ListItemsResponse::default()
+        }))
+        .ok();
+    let (request, reply) = calls.list_items().await;
+    assert_eq!((request.turn, request.after_order), (1, 3));
+    reply
+        .send(Ok(ListItemsResponse {
+            items: vec![said(4, 1), said(5, 1)],
+            done: true,
+            ..ListItemsResponse::default()
+        }))
+        .ok();
+    assert_eq!(reading.await.unwrap(), Ok(()));
+    assert_eq!(
+        session.state().transcript().work(1),
+        Some(ui_state::Work::Whole)
+    );
+    // Held whole, opening it again reads nothing.
+    assert_eq!(session.open_turn(1).await, Ok(()));
+    calls.none().await;
+}
+
+#[tokio::test]
+async fn a_turn_on_a_copy_with_the_owner_away_reads_unreachable() {
+    let (session, mut calls, _feed) = open_by_entries(vec![ev_turn(finished_turn(1, 1, 5))]).await;
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (_, reply) = calls.list_items().await;
+    reply.send(Err(host_unreachable())).ok();
+    assert_eq!(reading.await.unwrap(), Err(PageError::OriginUnreachable));
+    let unreachable = |session: &Session| {
+        session
+            .state()
+            .transcript()
+            .turn(1)
+            .is_some_and(|turn| turn.unreachable)
+    };
+    assert!(unreachable(&session), "the line says the owner is away");
+    // Opened again while it reads unreachable, nothing is asked; closed and
+    // opened, it is tried again.
+    assert_eq!(session.open_turn(1).await, Ok(()));
+    calls.none().await;
+    session.close_turn(1);
+    assert!(!unreachable(&session));
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (request, reply) = calls.list_items().await;
+    assert_eq!(request.turn, 1);
+    reply
+        .send(Ok(ListItemsResponse {
+            items: (2..=5).map(|order| said(order, 1)).collect(),
+            done: true,
+            ..ListItemsResponse::default()
+        }))
+        .ok();
+    assert_eq!(reading.await.unwrap(), Ok(()));
+    assert_eq!(
+        session.state().transcript().work(1),
+        Some(ui_state::Work::Whole)
+    );
+}

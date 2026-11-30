@@ -37,6 +37,7 @@ fn apply(held: &mut Vec<Key>, sequence: KeysMoved) {
             held.splice(0..0, below);
             held.extend(above);
         }
+        KeysMoved::Splices(_) => unreachable!("a chat of rows moves at its edges"),
     }
 }
 

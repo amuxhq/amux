@@ -4,15 +4,18 @@
 use std::collections::{HashSet, VecDeque};
 
 use ui_state::{Key, Transcript};
-use ui_view::{AskCard, ChatAgents, Overview, SettingsView};
+use ui_view::{AskCard, ChatAgents, Feed, Overview, Row, SettingsView};
 
 use crate::values::{ChatFrame, KeysMoved};
 
 /// Each field is None until it was first handed over.
 #[derive(Default)]
 pub(crate) struct Sent {
-    /// The keys the host holds, oldest first, with their orders.
+    /// The keys the host holds, oldest first, with their orders: a chat of
+    /// rows.
     keys: VecDeque<(Key, u64)>,
+    /// The feed the host holds: a feed chat.
+    feed: Option<Feed>,
     /// With the clock taken out: see [`drawn`].
     frame: Option<ChatFrame>,
     ask: Option<Option<AskCard>>,
@@ -111,6 +114,42 @@ impl Sent {
         };
         let held = self.keys.len() - dropped + above.len() + below.len();
         (held == transcript.len()).then_some((above, below, dropped))
+    }
+
+    /// How a feed chat's rows moved since the feed was last handed over,
+    /// and the rows that go with the move: every row new to the host, and
+    /// every row it holds whose content moved. Nothing moved is None and no
+    /// rows; a reload, or the first feed, hands every row over.
+    pub(crate) fn feed_moved(
+        &mut self,
+        feed: Feed,
+        reloaded: bool,
+    ) -> (Option<KeysMoved>, Vec<Row>) {
+        let held = match self.feed.take() {
+            Some(held) if !reloaded => held,
+            _ => {
+                let ids = feed.rows.iter().map(|row| row.id.clone()).collect();
+                let rows = feed.rows.clone();
+                self.feed = Some(feed);
+                return (Some(KeysMoved::Reload(ids)), rows);
+            }
+        };
+        let changes = ui_view::feed_changes(&held, &feed);
+        let wanted: HashSet<&Key> = changes
+            .splices
+            .iter()
+            .flat_map(|splice| &splice.inserted)
+            .chain(&changes.changed)
+            .collect();
+        let rows = feed
+            .rows
+            .iter()
+            .filter(|row| wanted.contains(&row.id))
+            .cloned()
+            .collect();
+        let moved = (!changes.splices.is_empty()).then_some(KeysMoved::Splices(changes.splices));
+        self.feed = Some(feed);
+        (moved, rows)
     }
 
     /// The frame when it moved other than with the clock.

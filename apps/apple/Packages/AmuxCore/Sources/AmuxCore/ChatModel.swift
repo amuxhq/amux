@@ -450,6 +450,7 @@ public final class ChatModel {
         switch delta.keys {
         case .reload(let keys)?: swap(keys, handed: Set(delta.rows.map(\.id)))
         case .edges(let above, let below, let dropped)?: move(above: above, below: below, dropped: Int(dropped))
+        case .splices(let splices)?: splice(splices)
         case nil: break
         }
         fill(delta.rows)
@@ -632,6 +633,21 @@ public final class ChatModel {
             moved = true
         }
         if moved { sequenceChanged() }
+    }
+
+    /// A feed's rows moved in the middle: each splice, top first, replaces
+    /// the rows it removes after its anchor with the rows it inserts.
+    private func splice(_ splices: [Splice]) {
+        var keys = ids
+        for splice in splices {
+            let at = splice.after.flatMap { after in keys.firstIndex(of: after).map { $0 + 1 } } ?? 0
+            let removed = Set(splice.removed)
+            var end = at
+            while end < keys.count, removed.contains(keys[end]) { end += 1 }
+            keys.replaceSubrange(at..<end, with: splice.inserted)
+        }
+        for key in Set(ids).subtracting(keys) { cells[key] = nil }
+        hold(keys: keys)
     }
 
     /// The window dropped its oldest rows: the first `count` keys go, and

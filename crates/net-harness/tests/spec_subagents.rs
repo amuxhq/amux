@@ -159,7 +159,7 @@ impl Client {
         .await;
         let chat = self
             .runtime
-            .open_chat(agent, DEFAULT_TAIL, false)
+            .open_chat(agent, DEFAULT_TAIL, false, false)
             .await
             .unwrap();
         chat.opening();

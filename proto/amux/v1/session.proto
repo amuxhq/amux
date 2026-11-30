@@ -32,6 +32,29 @@ message SessionEvent {
     Reset reset = 6;
     Detached detached = 7;
     Opening opening = 8;
+    // A turn's record: when it opens and when it ends, and in an outline's
+    // tail. Only a stream that asked for the outline carries it.
+    TurnEntry turn = 9;
+  }
+}
+
+// A turn as a stream or a page carries it. For a finished turn, `shown`
+// holds the items a folded turn draws, each in full: its opened_by items,
+// its steers, then its answer. Empty for the unfinished turn, whose items
+// travel as items.
+message TurnEntry {
+  Turn turn = 1;
+  repeated Item shown = 2;
+}
+
+// One entry of a chat's outline: each finished turn as one entry, every
+// other item as itself.
+message Entry {
+  oneof of {
+    // A loose item, or one of the unfinished turn's.
+    Item item = 1;
+    // A finished turn with its shown items, or the unfinished turn's record.
+    TurnEntry turn = 2;
   }
 }
 

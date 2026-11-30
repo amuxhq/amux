@@ -1096,7 +1096,7 @@ fn is_status(held: &Held) -> bool {
 /// A turn's end. A turn interrupted so the person's reply could go instead
 /// of answering a question ended for that reply, not because anyone
 /// stopped it, so it ends as a turn does.
-fn turn_row(state: &SessionState, held: &Held, turn: &wire::Turn) -> RowKind {
+fn turn_row(state: &SessionState, held: &Held, turn: &wire::TurnItem) -> RowKind {
     let duration_ms =
         (turn.started_at_ms > 0).then(|| (held.item.at_ms - turn.started_at_ms).max(0));
     match TurnOutcome::try_from(turn.outcome).unwrap_or(TurnOutcome::Unspecified) {
@@ -1109,10 +1109,12 @@ fn turn_row(state: &SessionState, held: &Held, turn: &wire::Turn) -> RowKind {
             duration_ms,
             failed: true,
         },
-        TurnOutcome::Completed | TurnOutcome::Unspecified => RowKind::TurnEnd {
-            duration_ms,
-            failed: false,
-        },
+        TurnOutcome::Completed | TurnOutcome::Exited | TurnOutcome::Unspecified => {
+            RowKind::TurnEnd {
+                duration_ms,
+                failed: false,
+            }
+        }
     }
 }
 

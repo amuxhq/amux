@@ -4062,7 +4062,7 @@ fn a_turn_ended_by_reply_instead_is_not_drawn_as_stopped() {
     );
     let turn = codex_item(
         2,
-        wire::codex_item::Kind::Turn(wire::Turn {
+        wire::codex_item::Kind::Turn(wire::TurnItem {
             turn_id: 1,
             outcome: wire::TurnOutcome::Interrupted as i32,
             started_at_ms: 500,

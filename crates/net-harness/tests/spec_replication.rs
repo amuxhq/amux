@@ -129,6 +129,7 @@ async fn fetch(
             agent_id: id.as_bytes().to_vec(),
             before_order,
             page_size: limit,
+            ..ListItemsRequest::default()
         })
         .await
 }

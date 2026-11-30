@@ -358,6 +358,7 @@ fn item_row(row: &Row<'_>) -> rusqlite::Result<(Item, Option<Vec<u8>>)> {
             kind: row.get(6)?,
             attachments: Vec::new(),
             body: row.get(8)?,
+            turn: 0,
         },
         row.get(7)?,
     ))

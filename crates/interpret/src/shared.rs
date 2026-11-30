@@ -448,6 +448,7 @@ impl Lane<'_> {
             kind,
             body: draft.body,
             at_ms,
+            turn: 0,
         };
         let watched = self.watched(&item.key);
         if draft.complete {

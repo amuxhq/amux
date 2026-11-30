@@ -29,7 +29,7 @@ use wire::{
     AccessGrant, ApiError, BackgroundJob, CodexAsk, CodexDecision, CodexUsage, CodexUsageWindow,
     CommandApproval, DecisionOutcome, FileChangeApproval, FormAsk, Limit, LinkAsk, McpToolApproval,
     OfferedModel, Question, QuestionAsk, QuestionOption, ReviewerVerdict, SignIn, SignInState,
-    TaskListStatus, ToolClass, ToolDecision, ToolServer, ToolServerStatus, ToolState, Turn,
+    TaskListStatus, ToolClass, ToolDecision, ToolServer, ToolServerStatus, ToolState, TurnItem,
     TurnOutcome, UsageMeter, UsageState, Work, codex_ask, codex_item, work,
 };
 
@@ -2878,7 +2878,7 @@ impl State {
                 emit,
                 ItemDraft {
                     key: format!("turn:{}", ended.id),
-                    body: item_body(codex_item::Kind::Turn(Turn {
+                    body: item_body(codex_item::Kind::Turn(TurnItem {
                         turn_id: ended.id,
                         outcome: outcome as i32,
                         started_at_ms,

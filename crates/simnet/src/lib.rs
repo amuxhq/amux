@@ -1106,6 +1106,7 @@ impl World for SimNet {
                 agent_id: id.as_bytes().to_vec(),
                 before_order,
                 page_size: limit,
+                ..wire::ListItemsRequest::default()
             }),
         );
         let what = format!("a page of {agent} at {host}");

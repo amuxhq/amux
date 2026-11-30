@@ -1078,6 +1078,7 @@ impl Daemon {
             request: PeerRequest::FollowSession(FollowSessionRequest {
                 agent_id: agent.agent.clone(),
                 from: Some(from),
+                ..FollowSessionRequest::default()
             }),
         });
         Some((call, tail))
@@ -1122,6 +1123,7 @@ impl Daemon {
                         calls.push(PeerRequest::FollowSession(FollowSessionRequest {
                             agent_id: row.agent.agent.clone(),
                             from: Some(self.source_from(row)),
+                            ..FollowSessionRequest::default()
                         }));
                     }
                 }
@@ -1316,6 +1318,9 @@ impl Daemon {
             }
             // An origin follows its own agents; it never detaches them.
             Some(session_event::Of::Detached(_)) | None => return,
+            // Sent only on a stream that follows by outline entries, which
+            // no copy asks for yet.
+            Some(session_event::Of::Turn(_)) => return,
         };
         if let Some(held) = catch_up.as_mut() {
             held.events.push(event_of(record));
@@ -1507,6 +1512,7 @@ impl Daemon {
                 agent_id: agent.agent.clone(),
                 before_order,
                 page_size: limit,
+                ..wire::ListItemsRequest::default()
             }),
         });
         Ok(())
@@ -1590,6 +1596,7 @@ pub(crate) fn answer_page(
             ListItemsResponse {
                 items,
                 exhausted: older.exhausted,
+                ..ListItemsResponse::default()
             }
         }
         None if held.is_empty() => {
@@ -1602,6 +1609,7 @@ pub(crate) fn answer_page(
         None => ListItemsResponse {
             items: held,
             exhausted: false,
+            ..ListItemsResponse::default()
         },
     };
     answered(call, Response::Fetched(response), out);
@@ -1621,7 +1629,8 @@ fn streaming(call: CallId, tail: bool) -> Feeding {
 
 /// A replacing catch-up as the store absorbs it: the tail with each key in
 /// its newest state, the newest snapshot, and the appends that do not
-/// apply to a row of the tail, kept in order for a delta.
+/// apply to a row of the tail and the turn records, kept in order for a
+/// delta.
 fn fold_tail(events: Vec<Record>, row: &AgentRow) -> (Vec<Item>, wire::Snapshot, Vec<Record>) {
     let mut items: HashMap<String, Item> = HashMap::new();
     let mut snapshot: Option<wire::Snapshot> = None;
@@ -1651,6 +1660,7 @@ fn fold_tail(events: Vec<Record>, row: &AgentRow) -> (Vec<Item>, wire::Snapshot,
                     snapshot = Some(next);
                 }
             }
+            Record::Turn(turn) => rest.push(Record::Turn(turn)),
         }
     }
     let snapshot = snapshot.unwrap_or_else(|| wire::Snapshot {
@@ -1671,6 +1681,10 @@ fn record_of(record: Record) -> session_event::Of {
         Record::Item(item) => session_event::Of::Item(item),
         Record::Append(append) => session_event::Of::Append(append),
         Record::Snapshot(snapshot) => session_event::Of::Snapshot(snapshot),
+        Record::Turn(turn) => session_event::Of::Turn(wire::TurnEntry {
+            turn: Some(turn),
+            shown: Vec::new(),
+        }),
     }
 }
 
@@ -2254,6 +2268,7 @@ mod tests {
                         agent_id: THEIRS.to_vec(),
                         before_order: None,
                         page_size: 10,
+                        ..wire::ListItemsRequest::default()
                     }),
                 },
             );
@@ -2274,6 +2289,7 @@ mod tests {
                     answer: Answer::Reply(Box::new(PeerReply::Fetched(wire::ListItemsResponse {
                         items,
                         exhausted: false,
+                        ..wire::ListItemsResponse::default()
                     }))),
                 },
             )

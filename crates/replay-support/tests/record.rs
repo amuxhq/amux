@@ -307,6 +307,7 @@ fn marked_history() -> ClientSessionHistory {
         kind: kind as i32,
         body: wire::ClaudeItem { kind: Some(body) }.encode_to_vec(),
         at_ms: order as i64,
+        turn: 0,
     };
     let items = vec![
         item("prompt", 1, Claude::Prompt(Default::default())),

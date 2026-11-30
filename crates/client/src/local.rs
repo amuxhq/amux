@@ -83,6 +83,7 @@ impl Sessions {
         let request = wire::SubscribeSessionRequest {
             agent_id: agent_id.to_vec(),
             tail,
+            ..wire::SubscribeSessionRequest::default()
         };
         let stream = self.stub().subscribe_session(request).await?.into_inner();
         Ok(held_events(stream, |response| response.event))
@@ -100,12 +101,9 @@ impl Sessions {
             agent_id: agent_id.to_vec(),
             before_order,
             page_size,
+            ..wire::ListItemsRequest::default()
         };
-        let page = self.stub().list_items(request).await?.into_inner();
-        Ok(ListItemsResponse {
-            items: page.items,
-            exhausted: page.exhausted,
-        })
+        Ok(self.stub().list_items(request).await?.into_inner())
     }
 
     pub async fn get_item(&self, agent_id: &[u8], key: &str) -> Result<Item, RpcError> {

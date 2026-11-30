@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use wire::claude_item::Kind;
 use wire::{
-    BoundaryKind, ClaudeAsk, ClaudePermissionAsk, DecisionOutcome, ToolState, Turn, TurnOutcome,
+    BoundaryKind, ClaudeAsk, ClaudePermissionAsk, DecisionOutcome, ToolState, TurnItem, TurnOutcome,
 };
 
 use super::{
@@ -1722,7 +1722,7 @@ impl State {
             emit,
             ItemDraft {
                 key: format!("turn:{}", turn.id),
-                body: item_body(Kind::Turn(Turn {
+                body: item_body(Kind::Turn(TurnItem {
                     turn_id: turn.id,
                     outcome: outcome as i32,
                     started_at_ms,

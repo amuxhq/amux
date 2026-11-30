@@ -26,7 +26,10 @@ service SessionService {
   // One conversation from this node's copy: the first event names the
   // generation its rows belong to, then a tail, CaughtUp, and what follows.
   rpc SubscribeSession(SubscribeSessionRequest) returns (stream SubscribeSessionResponse);
-  // Older items, a page at a time.
+  // Older outline entries, a page at a time.
+  rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);
+  // Older items, a page at a time; or, naming a turn, that turn's items:
+  // what opening a turn reads.
   rpc ListItems(ListItemsRequest) returns (ListItemsResponse);
   rpc GetItem(GetItemRequest) returns (GetItemResponse);
   // A file a conversation references. One this node does not hold yet it
@@ -38,25 +41,57 @@ service SessionService {
 // daemon's copy follows its source, on PeerService.FollowSession.
 message SubscribeSessionRequest {
   bytes agent_id = 1;
-  // How many of the newest rows to start from.
+  // How many of the newest rows to start from; with `outline`, outline
+  // entries.
   uint32 tail = 2;
+  // Open by outline entries: the tail counts entries, a finished turn
+  // arrives as one `turn` event with its shown items, and turn records
+  // stream live. False opens by items, as a client that predates turns
+  // does; it goes once every client opens by entries.
+  bool outline = 3;
 }
 
 message SubscribeSessionResponse {
   SessionEvent event = 1;
 }
 
-message ListItemsRequest {
+message ListEntriesRequest {
   bytes agent_id = 1;
-  // Items before this order; absent, the newest.
+  // Entries wholly below this order; absent, from the newest.
   optional uint64 before_order = 2;
   uint32 page_size = 3;
 }
 
-// By order, newest first; exhausted means no older history exists.
+// Newest first; exhausted means nothing older exists.
+message ListEntriesResponse {
+  repeated Entry entries = 1;
+  bool exhausted = 2;
+}
+
+// Zero `turn` pages a chat's items older than `before_order`; a turn's id
+// pages that turn's items above `after_order` instead.
+message ListItemsRequest {
+  bytes agent_id = 1;
+  // Items before this order; absent, the newest. Read only when `turn` is
+  // zero.
+  optional uint64 before_order = 2;
+  uint32 page_size = 3;
+  // The turn whose items to read; zero pages by `before_order`.
+  uint64 turn = 4;
+  // With `turn`: items above this order; zero, from the turn's first.
+  uint64 after_order = 5;
+}
+
+// A chat's page by order, newest first, where exhausted means no older
+// history exists; a turn's page oldest first, where done means the turn's
+// last item is in it.
 message ListItemsResponse {
   repeated Item items = 1;
   bool exhausted = 2;
+  bool done = 3;
+  // The records of the turns the page's items belong to, so a reader that
+  // pages by item still learns every turn it holds.
+  repeated Turn turns = 4;
 }
 
 message GetItemRequest {

@@ -2045,7 +2045,7 @@ fn boundary(kind: Kind, item: &Item) -> Option<wire::Boundary> {
     }
 }
 
-fn turn(kind: Kind, item: &Item) -> Option<wire::Turn> {
+fn turn(kind: Kind, item: &Item) -> Option<wire::TurnItem> {
     use wire::claude_item::Kind as Claude;
     use wire::codex_item::Kind as Codex;
     match ItemBody::decode(kind, &item.body) {

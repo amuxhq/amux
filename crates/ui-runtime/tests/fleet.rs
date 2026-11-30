@@ -363,6 +363,7 @@ async fn home_and_the_chat_share_one_session_per_live_agent_and_never_subscribe_
         .send(Ok(ListItemsResponse {
             items,
             exhausted: true,
+            ..ListItemsResponse::default()
         }))
         .ok();
     let (opened, fleet) = opening.await.unwrap();

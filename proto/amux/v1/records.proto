@@ -148,6 +148,9 @@ message Step {
   // the input. On the step rather than in a body because the host reads it
   // for every kind without decoding one.
   optional AgentSettings picked = 7;
+  // The turns this step opened or ended, each in full, in the order they
+  // happened: a step may end one turn and open the next.
+  repeated Turn turns = 8;
 }
 
 // One provider subagent's part of a step, filed under the subagent's own
@@ -168,6 +171,9 @@ message AgentStep {
   optional Snapshot snapshot = 5;
   // Set on the subagent's last step: why it ended. Absent while it runs.
   optional IncarnationEnd end = 6;
+  // The subagent's own turns: each run, from its start to its end, counted
+  // per subagent.
+  repeated Turn turns = 7;
 }
 
 // What a provider subagent's row is made from, when the provider starts or
@@ -213,6 +219,9 @@ message Item {
   // When the item happened: the provider's own timestamp where it has one,
   // else the interpreter's clock. Durations are differences of two of these.
   int64 at_ms = 9;
+  // The turn open when the item was first emitted; zero between turns (a
+  // loose item). Kept from the key's first commit, like order.
+  uint64 turn = 10;
 }
 
 // The one delta: extends `text` on an open item. Sent only live, after
@@ -659,8 +668,8 @@ message TurnEnd {
   bool last = 4;
 }
 
-// How a turn ended: on a kind's Turn item, on the step's TurnEnd, and on a
-// child's finished report to its parent.
+// How a turn ended: on its Turn record, on a kind's Turn item, on the
+// step's TurnEnd, and on a child's finished report to its parent.
 enum TurnOutcome {
   TURN_OUTCOME_UNSPECIFIED = 0;
   TURN_OUTCOME_COMPLETED = 1;
@@ -669,6 +678,43 @@ enum TurnOutcome {
   TURN_OUTCOME_FAILED = 3;
   // The turn was cut short because the agent was stopped.
   TURN_OUTCOME_STOPPED = 4;
+  // The provider exited under the turn.
+  TURN_OUTCOME_EXITED = 5;
+}
+
+// One stretch of the provider's work, full state at its revision. The
+// interpreter writes it when the turn opens and when it ends; the owning
+// daemon assigns revision, first_order and last_order at commit. A finished
+// turn never changes. Like Item and Snapshot it is an envelope: the daemon
+// reads its fields, and what only clients read is in `body`.
+message Turn {
+  // The interpreter's per-agent counter, from 1, never reused.
+  uint64 id = 1;
+  // Zero in the journal; the owning daemon's revision of its newest write.
+  uint64 revision = 2;
+  // The orders of its first and newest item; zero until it has one. Its
+  // items are exactly the orders first_order through last_order.
+  uint64 first_order = 3;
+  uint64 last_order = 4;
+  int64 started_at_ms = 5;
+  // Absent while the turn is unfinished.
+  optional int64 ended_at_ms = 6;
+  // UNSPECIFIED while unfinished, and for a turn the store ended because a
+  // newer one opened while it was unfinished.
+  TurnOutcome outcome = 7;
+  // The keys of the input items that opened it, oldest first; the first is
+  // the turn's first item. Empty when the provider began on its own.
+  // Written with the end.
+  repeated string opened_by = 8;
+  // The keys of the inputs delivered into the running turn, oldest first.
+  // Written with the end.
+  repeated string steers = 9;
+  // The keys of the turn's last stretch of the agent's reply, oldest first;
+  // empty when it ended without one. Written with the end.
+  repeated string answer = 10;
+  // An encoded TurnBody: what only clients read. Daemons forward it
+  // untouched, so a field it gains passes through an older daemon.
+  bytes body = 11;
 }
 
 // A person's queued prompt, or an agent's message where its provider has no

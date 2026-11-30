@@ -369,6 +369,7 @@ impl Daemon {
                 Response::Fetched(ListItemsResponse {
                     exhausted: page.end == PageEnd::Exhausted,
                     items: page.items,
+                    ..ListItemsResponse::default()
                 }),
                 out,
             );
@@ -529,6 +530,7 @@ fn revision(event: &SessionEvent) -> Option<u64> {
         session_event::Of::Item(item) => Some(item.revision),
         session_event::Of::Append(append) => Some(append.revision),
         session_event::Of::Snapshot(snapshot) => Some(snapshot.revision),
+        session_event::Of::Turn(entry) => entry.turn.as_ref().map(|turn| turn.revision),
         session_event::Of::CaughtUp(caught_up) => Some(caught_up.revision),
         _ => None,
     }

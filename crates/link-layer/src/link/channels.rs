@@ -145,6 +145,7 @@ impl EarlyCall {
                     .follow_session(FollowSessionRequest {
                         agent_id: session,
                         from: Some(from),
+                        ..FollowSessionRequest::default()
                     })
                     .await?
                     .into_inner(),
@@ -1096,6 +1097,13 @@ mod tests {
                 Ok(Response::new(Box::pin(futures_util::stream::iter([Ok(
                     event,
                 )]))))
+            }
+
+            async fn fetch_entries(
+                &self,
+                _: Request<wire::FetchEntriesRequest>,
+            ) -> Answer<wire::FetchEntriesResponse> {
+                unanswered()
             }
 
             async fn fetch_items(

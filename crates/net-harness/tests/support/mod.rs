@@ -262,6 +262,7 @@ pub async fn open_session(
         .follow_session(wire::FollowSessionRequest {
             agent_id: agent.as_bytes().to_vec(),
             from: Some(wire::follow_session_request::From::Tail(10)),
+            ..wire::FollowSessionRequest::default()
         })
         .await?
         .into_inner();

@@ -315,11 +315,22 @@ enum SendState {
   SEND_STATE_REJECTED = 3;
 }
 
-message Turn {
+// A kind's own item marking a turn's end. Clients fold turns from it until
+// every client reads the turn record (records.proto's Turn) instead; then it
+// goes. Named apart from the record, which states the same fact once for
+// every kind.
+message TurnItem {
   uint64 turn_id = 1;
   TurnOutcome outcome = 2;
   // When the turn started; "Worked 1m 42s" is at_ms minus this.
   int64 started_at_ms = 3;
+}
+
+// What only clients read of a turn record (Turn.body), encoded on its own.
+message TurnBody {
+  // Why it failed, or how the provider exited, in the provider's or the
+  // daemon's words; empty otherwise.
+  string detail = 1;
 }
 
 message Compaction {

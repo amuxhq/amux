@@ -1839,7 +1839,7 @@ impl State {
                 emit,
                 ItemDraft {
                     key: format!("turn:{}", ended.id),
-                    body: item_body(acp_item::Kind::Turn(wire::Turn {
+                    body: item_body(acp_item::Kind::Turn(wire::TurnItem {
                         turn_id: ended.id,
                         outcome,
                         started_at_ms: ended.started_at_ms,

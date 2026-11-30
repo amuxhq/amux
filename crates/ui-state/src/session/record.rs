@@ -171,12 +171,29 @@ fn event(kind: Kind, event: SessionEvent, hashes: &mut Hashes) -> SessionEvent {
                 revision: append.revision,
                 text: String::new(),
             }),
+            Of::Turn(entry) => Of::Turn(wire::TurnEntry {
+                turn: entry.turn.map(turn),
+                shown: entry
+                    .shown
+                    .into_iter()
+                    .map(|held| item(kind, held, hashes))
+                    .collect(),
+            }),
             other @ (Of::CaughtUp(_)
             | Of::Lagged(_)
             | Of::Reset(_)
             | Of::Detached(_)
             | Of::Opening(_)) => other,
         }),
+    }
+}
+
+/// A turn record keeps its envelope, whose keys and times the model reads;
+/// its body holds the failure's or the exit's words.
+fn turn(turn: wire::Turn) -> wire::Turn {
+    wire::Turn {
+        body: Vec::new(),
+        ..turn
     }
 }
 
@@ -196,6 +213,7 @@ fn item(kind: Kind, item: Item, hashes: &mut Hashes) -> Item {
         kind: item.kind,
         body,
         at_ms: item.at_ms,
+        turn: item.turn,
     }
 }
 

@@ -188,6 +188,7 @@ async fn a_daemon_asks_a_paired_one_only_on_the_peer_service() {
                 agent_id: coder.clone(),
                 before_order: None,
                 page_size: 20,
+                ..wire::ListItemsRequest::default()
             })
             .await
             .map_err(|error| error.to_string())?;

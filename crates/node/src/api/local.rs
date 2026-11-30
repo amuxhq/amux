@@ -19,10 +19,10 @@ use wire::inventory_service_server::InventoryService;
 use wire::session_service_server::SessionService;
 use wire::{
     ErrorCode, GetBlobRequest, GetBlobResponse, GetDraftRequest, GetDraftResponse, GetItemRequest,
-    GetItemResponse, HostEntry, ListItemsRequest, ListItemsResponse, ResolveAgentRequest,
-    ResolveAgentResponse, ResolveHostRequest, ResolveHostResponse, SubscribeInventoryRequest,
-    SubscribeInventoryResponse, SubscribeSessionRequest, SubscribeSessionResponse,
-    UpdateDraftRequest, UpdateDraftResponse,
+    GetItemResponse, HostEntry, ListEntriesRequest, ListEntriesResponse, ListItemsRequest,
+    ListItemsResponse, ResolveAgentRequest, ResolveAgentResponse, ResolveHostRequest,
+    ResolveHostResponse, SubscribeInventoryRequest, SubscribeInventoryResponse,
+    SubscribeSessionRequest, SubscribeSessionResponse, UpdateDraftRequest, UpdateDraftResponse,
 };
 
 use crate::api::Entry;
@@ -172,6 +172,11 @@ impl SessionService for Local {
             .reading(&request, &request.get_ref().agent_id, CHATS)
             .await?;
         let request = request.into_inner();
+        if request.outline {
+            return Err(unserved(
+                "this build does not open a session by outline entries",
+            ));
+        }
         let subscription = runtime
             .subscribe_session(&request.agent_id, request.tail)
             .await
@@ -186,6 +191,13 @@ impl SessionService for Local {
         Ok(Response::new(Box::pin(stream)))
     }
 
+    async fn list_entries(
+        &self,
+        _: Request<ListEntriesRequest>,
+    ) -> Result<Response<ListEntriesResponse>, Status> {
+        Err(unserved("this build does not page outline entries"))
+    }
+
     async fn list_items(
         &self,
         request: Request<ListItemsRequest>,
@@ -193,6 +205,9 @@ impl SessionService for Local {
         let runtime = self
             .reading(&request, &request.get_ref().agent_id, CHATS)
             .await?;
+        if request.get_ref().turn != 0 {
+            return Err(unserved("this build does not page one turn's items"));
+        }
         runtime
             .list_items(&request.into_inner())
             .await
@@ -365,4 +380,11 @@ impl ProfileRuntime {
             }),
         }
     }
+}
+
+/// What this build's store cannot read yet: the store holds no turns, so a
+/// read by turn or by outline entry is refused rather than answered from
+/// items as if the chat had none.
+fn unserved(why: &'static str) -> Status {
+    status(wire_error(ErrorCode::Unimplemented, why))
 }

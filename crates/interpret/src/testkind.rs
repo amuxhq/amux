@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wire::{
     AgentSpec, ClaudeAsk, ClaudeItem, ClaudePermissionAsk, ClaudeSnapshot, ClaudeToolCall,
-    Envelope, Input, NativeStart, Refusal, Snapshot, Step, ToolState, Turn, TurnOutcome,
+    Envelope, Input, NativeStart, Refusal, Snapshot, Step, ToolState, TurnItem, TurnOutcome,
     claude_item, claude_sdk_input,
 };
 
@@ -367,7 +367,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                         emit,
                         ItemDraft {
                             key: format!("turn:{}", turn.id),
-                            body: body(claude_item::Kind::Turn(Turn {
+                            body: body(claude_item::Kind::Turn(TurnItem {
                                 turn_id: turn.id,
                                 outcome: outcome as i32,
                                 started_at_ms: turn.started_at_ms,

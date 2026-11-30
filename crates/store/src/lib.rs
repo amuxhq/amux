@@ -13,7 +13,7 @@
 //! the work, with one conformance suite holding it to its answers.
 
 use prost::Message as _;
-pub use wire::{Append, Attachment, Item, Snapshot, Step};
+pub use wire::{Append, Attachment, Item, Snapshot, Step, Turn};
 
 mod rows;
 mod schema;
@@ -213,12 +213,14 @@ impl AgentRow {
 
 /// One committed or absorbed record, as it is broadcast after the
 /// transaction: items with their order and revision, appends with the base
-/// revision a client must hold to apply them.
+/// revision a client must hold to apply them, turn records with the orders
+/// of their first and newest item.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Record {
     Item(Item),
     Append(Append),
     Snapshot(Snapshot),
+    Turn(Turn),
 }
 
 impl Record {
@@ -227,6 +229,7 @@ impl Record {
             Self::Item(item) => item.revision,
             Self::Append(append) => append.revision,
             Self::Snapshot(snapshot) => snapshot.revision,
+            Self::Turn(turn) => turn.revision,
         }
     }
 }

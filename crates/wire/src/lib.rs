@@ -135,7 +135,7 @@ pub mod amux {
         #![allow(dead_code, clippy::enum_variant_names, clippy::large_enum_variant)]
         include!("generated/amux.experimental.rs");
 
-        pub use crate::entry::{Entry, Map};
+        pub use crate::experimental_entry::{Entry, Map};
 
         /// The workspaces experiment's entry on an agent's row:
         /// `Agent.experimental["workspaces/1"]`.
@@ -183,8 +183,8 @@ mod authority;
 mod caller_header;
 mod capabilities;
 pub mod codex;
-mod entry;
 mod error;
+mod experimental_entry;
 mod host_name;
 pub mod permissions;
 #[cfg(test)]
@@ -901,8 +901,8 @@ mod tests {
     /// The types code encodes on its own rather than inside another
     /// message or a call: frames on an agent's sockets, the journal's
     /// steps, the spec an agent starts from, the link's framing, the error
-    /// reason, and each provider's item, input and snapshot bodies, which
-    /// travel as bytes.
+    /// reason, each provider's item, input and snapshot bodies, and a turn
+    /// record's body, which travel as bytes.
     const ENCODED_ON_THEIR_OWN: &[&str] = &[
         "AgentSpec",
         "CtlFrame",
@@ -924,6 +924,7 @@ mod tests {
         "AcpItem",
         "AcpInput",
         "AcpSnapshot",
+        "TurnBody",
     ];
 
     /// Every message, nested ones included, and every enum, by full name.

@@ -1235,6 +1235,9 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                             Record::Snapshot(snapshot)
                         })
                     }
+                    // The store holds no turns yet, and a copy follows its
+                    // source by items, so no source sends one.
+                    Record::Turn(_) => None,
                 };
                 if let Some(record) = record {
                     if live {

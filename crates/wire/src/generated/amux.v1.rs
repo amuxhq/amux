@@ -803,6 +803,10 @@ pub struct Step {
     /// for every kind without decoding one.
     #[prost(message, optional, tag = "7")]
     pub picked: ::core::option::Option<AgentSettings>,
+    /// The turns this step opened or ended, each in full, in the order they
+    /// happened: a step may end one turn and open the next.
+    #[prost(message, repeated, tag = "8")]
+    pub turns: ::prost::alloc::vec::Vec<Turn>,
 }
 impl ::prost::Name for Step {
     const NAME: &'static str = "Step";
@@ -839,6 +843,10 @@ pub struct AgentStep {
     /// Set on the subagent's last step: why it ended. Absent while it runs.
     #[prost(message, optional, tag = "6")]
     pub end: ::core::option::Option<IncarnationEnd>,
+    /// The subagent's own turns: each run, from its start to its end, counted
+    /// per subagent.
+    #[prost(message, repeated, tag = "7")]
+    pub turns: ::prost::alloc::vec::Vec<Turn>,
 }
 impl ::prost::Name for AgentStep {
     const NAME: &'static str = "AgentStep";
@@ -929,6 +937,10 @@ pub struct Item {
     /// else the interpreter's clock. Durations are differences of two of these.
     #[prost(int64, tag = "9")]
     pub at_ms: i64,
+    /// The turn open when the item was first emitted; zero between turns (a
+    /// loose item). Kept from the key's first commit, like order.
+    #[prost(uint64, tag = "10")]
+    pub turn: u64,
 }
 impl ::prost::Name for Item {
     const NAME: &'static str = "Item";
@@ -1682,6 +1694,62 @@ impl ::prost::Name for TurnEnd {
         "type.googleapis.com/amux.v1.TurnEnd".into()
     }
 }
+/// One stretch of the provider's work, full state at its revision. The
+/// interpreter writes it when the turn opens and when it ends; the owning
+/// daemon assigns revision, first_order and last_order at commit. A finished
+/// turn never changes. Like Item and Snapshot it is an envelope: the daemon
+/// reads its fields, and what only clients read is in `body`.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Turn {
+    /// The interpreter's per-agent counter, from 1, never reused.
+    #[prost(uint64, tag = "1")]
+    pub id: u64,
+    /// Zero in the journal; the owning daemon's revision of its newest write.
+    #[prost(uint64, tag = "2")]
+    pub revision: u64,
+    /// The orders of its first and newest item; zero until it has one. Its
+    /// items are exactly the orders first_order through last_order.
+    #[prost(uint64, tag = "3")]
+    pub first_order: u64,
+    #[prost(uint64, tag = "4")]
+    pub last_order: u64,
+    #[prost(int64, tag = "5")]
+    pub started_at_ms: i64,
+    /// Absent while the turn is unfinished.
+    #[prost(int64, optional, tag = "6")]
+    pub ended_at_ms: ::core::option::Option<i64>,
+    /// UNSPECIFIED while unfinished, and for a turn the store ended because a
+    /// newer one opened while it was unfinished.
+    #[prost(enumeration = "TurnOutcome", tag = "7")]
+    pub outcome: i32,
+    /// The keys of the input items that opened it, oldest first; the first is
+    /// the turn's first item. Empty when the provider began on its own.
+    /// Written with the end.
+    #[prost(string, repeated, tag = "8")]
+    pub opened_by: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The keys of the inputs delivered into the running turn, oldest first.
+    /// Written with the end.
+    #[prost(string, repeated, tag = "9")]
+    pub steers: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The keys of the turn's last stretch of the agent's reply, oldest first;
+    /// empty when it ended without one. Written with the end.
+    #[prost(string, repeated, tag = "10")]
+    pub answer: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// An encoded TurnBody: what only clients read. Daemons forward it
+    /// untouched, so a field it gains passes through an older daemon.
+    #[prost(bytes = "vec", tag = "11")]
+    pub body: ::prost::alloc::vec::Vec<u8>,
+}
+impl ::prost::Name for Turn {
+    const NAME: &'static str = "Turn";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.Turn".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.Turn".into()
+    }
+}
 /// A person's queued prompt, or an agent's message where its provider has no
 /// injection channel. Labelled by sender so nothing is parsed from text.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -2182,8 +2250,8 @@ impl Phase {
         }
     }
 }
-/// How a turn ended: on a kind's Turn item, on the step's TurnEnd, and on a
-/// child's finished report to its parent.
+/// How a turn ended: on its Turn record, on a kind's Turn item, on the
+/// step's TurnEnd, and on a child's finished report to its parent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
 pub enum TurnOutcome {
@@ -2194,6 +2262,8 @@ pub enum TurnOutcome {
     Failed = 3,
     /// The turn was cut short because the agent was stopped.
     Stopped = 4,
+    /// The provider exited under the turn.
+    Exited = 5,
 }
 impl TurnOutcome {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2207,6 +2277,7 @@ impl TurnOutcome {
             Self::Interrupted => "TURN_OUTCOME_INTERRUPTED",
             Self::Failed => "TURN_OUTCOME_FAILED",
             Self::Stopped => "TURN_OUTCOME_STOPPED",
+            Self::Exited => "TURN_OUTCOME_EXITED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -2217,6 +2288,7 @@ impl TurnOutcome {
             "TURN_OUTCOME_INTERRUPTED" => Some(Self::Interrupted),
             "TURN_OUTCOME_FAILED" => Some(Self::Failed),
             "TURN_OUTCOME_STOPPED" => Some(Self::Stopped),
+            "TURN_OUTCOME_EXITED" => Some(Self::Exited),
             _ => None,
         }
     }
@@ -2719,8 +2791,12 @@ impl ::prost::Name for AgentMessage {
         "type.googleapis.com/amux.v1.AgentMessage".into()
     }
 }
+/// A kind's own item marking a turn's end. Clients fold turns from it until
+/// every client reads the turn record (records.proto's Turn) instead; then it
+/// goes. Named apart from the record, which states the same fact once for
+/// every kind.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct Turn {
+pub struct TurnItem {
     #[prost(uint64, tag = "1")]
     pub turn_id: u64,
     #[prost(enumeration = "TurnOutcome", tag = "2")]
@@ -2729,14 +2805,32 @@ pub struct Turn {
     #[prost(int64, tag = "3")]
     pub started_at_ms: i64,
 }
-impl ::prost::Name for Turn {
-    const NAME: &'static str = "Turn";
+impl ::prost::Name for TurnItem {
+    const NAME: &'static str = "TurnItem";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.Turn".into()
+        "amux.v1.TurnItem".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.Turn".into()
+        "type.googleapis.com/amux.v1.TurnItem".into()
+    }
+}
+/// What only clients read of a turn record (Turn.body), encoded on its own.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TurnBody {
+    /// Why it failed, or how the provider exited, in the provider's or the
+    /// daemon's words; empty otherwise.
+    #[prost(string, tag = "1")]
+    pub detail: ::prost::alloc::string::String,
+}
+impl ::prost::Name for TurnBody {
+    const NAME: &'static str = "TurnBody";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TurnBody".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TurnBody".into()
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -5193,7 +5287,7 @@ impl ::prost::Name for After {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SessionEvent {
-    #[prost(oneof = "session_event::Of", tags = "1, 2, 3, 4, 5, 6, 7, 8")]
+    #[prost(oneof = "session_event::Of", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9")]
     pub of: ::core::option::Option<session_event::Of>,
 }
 /// Nested message and enum types in `SessionEvent`.
@@ -5216,6 +5310,10 @@ pub mod session_event {
         Detached(super::Detached),
         #[prost(message, tag = "8")]
         Opening(super::Opening),
+        /// A turn's record: when it opens and when it ends, and in an outline's
+        /// tail. Only a stream that asked for the outline carries it.
+        #[prost(message, tag = "9")]
+        Turn(super::TurnEntry),
     }
 }
 impl ::prost::Name for SessionEvent {
@@ -5226,6 +5324,56 @@ impl ::prost::Name for SessionEvent {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.SessionEvent".into()
+    }
+}
+/// A turn as a stream or a page carries it. For a finished turn, `shown`
+/// holds the items a folded turn draws, each in full: its opened_by items,
+/// its steers, then its answer. Empty for the unfinished turn, whose items
+/// travel as items.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TurnEntry {
+    #[prost(message, optional, tag = "1")]
+    pub turn: ::core::option::Option<Turn>,
+    #[prost(message, repeated, tag = "2")]
+    pub shown: ::prost::alloc::vec::Vec<Item>,
+}
+impl ::prost::Name for TurnEntry {
+    const NAME: &'static str = "TurnEntry";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.TurnEntry".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.TurnEntry".into()
+    }
+}
+/// One entry of a chat's outline: each finished turn as one entry, every
+/// other item as itself.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Entry {
+    #[prost(oneof = "entry::Of", tags = "1, 2")]
+    pub of: ::core::option::Option<entry::Of>,
+}
+/// Nested message and enum types in `Entry`.
+pub mod entry {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Of {
+        /// A loose item, or one of the unfinished turn's.
+        #[prost(message, tag = "1")]
+        Item(super::Item),
+        /// A finished turn with its shown items, or the unfinished turn's record.
+        #[prost(message, tag = "2")]
+        Turn(super::TurnEntry),
+    }
+}
+impl ::prost::Name for Entry {
+    const NAME: &'static str = "Entry";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.Entry".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.Entry".into()
     }
 }
 /// The first event of every stream: the origin generation its rows and
@@ -6099,9 +6247,16 @@ pub mod inventory_service_server {
 pub struct SubscribeSessionRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// How many of the newest rows to start from.
+    /// How many of the newest rows to start from; with `outline`, outline
+    /// entries.
     #[prost(uint32, tag = "2")]
     pub tail: u32,
+    /// Open by outline entries: the tail counts entries, a finished turn
+    /// arrives as one `turn` event with its shown items, and turn records
+    /// stream live. False opens by items, as a client that predates turns
+    /// does; it goes once every client opens by entries.
+    #[prost(bool, tag = "3")]
+    pub outline: bool,
 }
 impl ::prost::Name for SubscribeSessionRequest {
     const NAME: &'static str = "SubscribeSessionRequest";
@@ -6129,14 +6284,61 @@ impl ::prost::Name for SubscribeSessionResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ListItemsRequest {
+pub struct ListEntriesRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// Items before this order; absent, the newest.
+    /// Entries wholly below this order; absent, from the newest.
     #[prost(uint64, optional, tag = "2")]
     pub before_order: ::core::option::Option<u64>,
     #[prost(uint32, tag = "3")]
     pub page_size: u32,
+}
+impl ::prost::Name for ListEntriesRequest {
+    const NAME: &'static str = "ListEntriesRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListEntriesRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListEntriesRequest".into()
+    }
+}
+/// Newest first; exhausted means nothing older exists.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListEntriesResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub entries: ::prost::alloc::vec::Vec<Entry>,
+    #[prost(bool, tag = "2")]
+    pub exhausted: bool,
+}
+impl ::prost::Name for ListEntriesResponse {
+    const NAME: &'static str = "ListEntriesResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ListEntriesResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ListEntriesResponse".into()
+    }
+}
+/// Zero `turn` pages a chat's items older than `before_order`; a turn's id
+/// pages that turn's items above `after_order` instead.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListItemsRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Items before this order; absent, the newest. Read only when `turn` is
+    /// zero.
+    #[prost(uint64, optional, tag = "2")]
+    pub before_order: ::core::option::Option<u64>,
+    #[prost(uint32, tag = "3")]
+    pub page_size: u32,
+    /// The turn whose items to read; zero pages by `before_order`.
+    #[prost(uint64, tag = "4")]
+    pub turn: u64,
+    /// With `turn`: items above this order; zero, from the turn's first.
+    #[prost(uint64, tag = "5")]
+    pub after_order: u64,
 }
 impl ::prost::Name for ListItemsRequest {
     const NAME: &'static str = "ListItemsRequest";
@@ -6148,13 +6350,21 @@ impl ::prost::Name for ListItemsRequest {
         "type.googleapis.com/amux.v1.ListItemsRequest".into()
     }
 }
-/// By order, newest first; exhausted means no older history exists.
+/// A chat's page by order, newest first, where exhausted means no older
+/// history exists; a turn's page oldest first, where done means the turn's
+/// last item is in it.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListItemsResponse {
     #[prost(message, repeated, tag = "1")]
     pub items: ::prost::alloc::vec::Vec<Item>,
     #[prost(bool, tag = "2")]
     pub exhausted: bool,
+    #[prost(bool, tag = "3")]
+    pub done: bool,
+    /// The records of the turns the page's items belong to, so a reader that
+    /// pages by item still learns every turn it holds.
+    #[prost(message, repeated, tag = "4")]
+    pub turns: ::prost::alloc::vec::Vec<Turn>,
 }
 impl ::prost::Name for ListItemsResponse {
     const NAME: &'static str = "ListItemsResponse";
@@ -6339,7 +6549,33 @@ pub mod session_service_client {
                 .insert(GrpcMethod::new("amux.v1.SessionService", "SubscribeSession"));
             self.inner.server_streaming(req, path, codec).await
         }
-        /// Older items, a page at a time.
+        /// Older outline entries, a page at a time.
+        pub async fn list_entries(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ListEntriesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListEntriesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.SessionService/ListEntries",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.SessionService", "ListEntries"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Older items, a page at a time; or, naming a turn, that turn's items:
+        /// what opening a turn reads.
         pub async fn list_items(
             &mut self,
             request: impl tonic::IntoRequest<super::ListItemsRequest>,
@@ -6448,7 +6684,16 @@ pub mod session_service_server {
             tonic::Response<Self::SubscribeSessionStream>,
             tonic::Status,
         >;
-        /// Older items, a page at a time.
+        /// Older outline entries, a page at a time.
+        async fn list_entries(
+            &self,
+            request: tonic::Request<super::ListEntriesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ListEntriesResponse>,
+            tonic::Status,
+        >;
+        /// Older items, a page at a time; or, naming a turn, that turn's items:
+        /// what opening a turn reads.
         async fn list_items(
             &self,
             request: tonic::Request<super::ListItemsRequest>,
@@ -6587,6 +6832,51 @@ pub mod session_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.SessionService/ListEntries" => {
+                    #[allow(non_camel_case_types)]
+                    struct ListEntriesSvc<T: SessionService>(pub Arc<T>);
+                    impl<
+                        T: SessionService,
+                    > tonic::server::UnaryService<super::ListEntriesRequest>
+                    for ListEntriesSvc<T> {
+                        type Response = super::ListEntriesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ListEntriesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as SessionService>::list_entries(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ListEntriesSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)
@@ -9481,6 +9771,12 @@ impl ::prost::Name for FollowAgentsResponse {
 pub struct FollowSessionRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Follow by outline entries: the tail counts entries, the cap counts
+    /// outline records, and turn records stream. False follows by items, as a
+    /// copy that predates turns does; it goes once every copy follows by
+    /// entries.
+    #[prost(bool, tag = "4")]
+    pub outline: bool,
     #[prost(oneof = "follow_session_request::From", tags = "2, 3")]
     pub from: ::core::option::Option<follow_session_request::From>,
 }
@@ -9522,14 +9818,61 @@ impl ::prost::Name for FollowSessionResponse {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FetchItemsRequest {
+pub struct FetchEntriesRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// Items before this order; absent, the newest.
+    /// Entries wholly below this order; absent, from the newest.
     #[prost(uint64, optional, tag = "2")]
     pub before_order: ::core::option::Option<u64>,
     #[prost(uint32, tag = "3")]
     pub page_size: u32,
+}
+impl ::prost::Name for FetchEntriesRequest {
+    const NAME: &'static str = "FetchEntriesRequest";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FetchEntriesRequest".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FetchEntriesRequest".into()
+    }
+}
+/// Newest first; exhausted means nothing older exists.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct FetchEntriesResponse {
+    #[prost(message, repeated, tag = "1")]
+    pub entries: ::prost::alloc::vec::Vec<Entry>,
+    #[prost(bool, tag = "2")]
+    pub exhausted: bool,
+}
+impl ::prost::Name for FetchEntriesResponse {
+    const NAME: &'static str = "FetchEntriesResponse";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.FetchEntriesResponse".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.FetchEntriesResponse".into()
+    }
+}
+/// Zero `turn` pages a chat's items older than `before_order`; a turn's id
+/// pages that turn's items above `after_order` instead.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FetchItemsRequest {
+    #[prost(bytes = "vec", tag = "1")]
+    pub agent_id: ::prost::alloc::vec::Vec<u8>,
+    /// Items before this order; absent, the newest. Read only when `turn` is
+    /// zero.
+    #[prost(uint64, optional, tag = "2")]
+    pub before_order: ::core::option::Option<u64>,
+    #[prost(uint32, tag = "3")]
+    pub page_size: u32,
+    /// The turn whose items to read; zero pages by `before_order`.
+    #[prost(uint64, tag = "4")]
+    pub turn: u64,
+    /// With `turn`: items above this order; zero, from the turn's first.
+    #[prost(uint64, tag = "5")]
+    pub after_order: u64,
 }
 impl ::prost::Name for FetchItemsRequest {
     const NAME: &'static str = "FetchItemsRequest";
@@ -9541,13 +9884,21 @@ impl ::prost::Name for FetchItemsRequest {
         "type.googleapis.com/amux.v1.FetchItemsRequest".into()
     }
 }
-/// By order, newest first; exhausted means no older history exists.
+/// A chat's page by order, newest first, where exhausted means no older
+/// history exists; a turn's page oldest first, where done means the turn's
+/// last item is in it.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct FetchItemsResponse {
     #[prost(message, repeated, tag = "1")]
     pub items: ::prost::alloc::vec::Vec<Item>,
     #[prost(bool, tag = "2")]
     pub exhausted: bool,
+    #[prost(bool, tag = "3")]
+    pub done: bool,
+    /// The records of the turns the page's items belong to, so a copy that
+    /// pages by item still learns every turn it holds.
+    #[prost(message, repeated, tag = "4")]
+    pub turns: ::prost::alloc::vec::Vec<Turn>,
 }
 impl ::prost::Name for FetchItemsResponse {
     const NAME: &'static str = "FetchItemsResponse";
@@ -9767,7 +10118,34 @@ pub mod peer_service_client {
                 .insert(GrpcMethod::new("amux.v1.PeerService", "FollowSession"));
             self.inner.server_streaming(req, path, codec).await
         }
-        /// Older items of one of this host's conversations, a page at a time.
+        /// Older outline entries of one of this host's conversations, a page at a
+        /// time, as SessionService.ListEntries.
+        pub async fn fetch_entries(
+            &mut self,
+            request: impl tonic::IntoRequest<super::FetchEntriesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::FetchEntriesResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/amux.v1.PeerService/FetchEntries",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("amux.v1.PeerService", "FetchEntries"));
+            self.inner.unary(req, path, codec).await
+        }
+        /// Older items of one of this host's conversations, a page at a time; or,
+        /// naming a turn, that turn's items, as SessionService.ListItems.
         pub async fn fetch_items(
             &mut self,
             request: impl tonic::IntoRequest<super::FetchItemsRequest>,
@@ -9892,7 +10270,17 @@ pub mod peer_service_server {
             tonic::Response<Self::FollowSessionStream>,
             tonic::Status,
         >;
-        /// Older items of one of this host's conversations, a page at a time.
+        /// Older outline entries of one of this host's conversations, a page at a
+        /// time, as SessionService.ListEntries.
+        async fn fetch_entries(
+            &self,
+            request: tonic::Request<super::FetchEntriesRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::FetchEntriesResponse>,
+            tonic::Status,
+        >;
+        /// Older items of one of this host's conversations, a page at a time; or,
+        /// naming a turn, that turn's items, as SessionService.ListItems.
         async fn fetch_items(
             &self,
             request: tonic::Request<super::FetchItemsRequest>,
@@ -10085,6 +10473,51 @@ pub mod peer_service_server {
                                 max_encoding_message_size,
                             );
                         let res = grpc.server_streaming(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/amux.v1.PeerService/FetchEntries" => {
+                    #[allow(non_camel_case_types)]
+                    struct FetchEntriesSvc<T: PeerService>(pub Arc<T>);
+                    impl<
+                        T: PeerService,
+                    > tonic::server::UnaryService<super::FetchEntriesRequest>
+                    for FetchEntriesSvc<T> {
+                        type Response = super::FetchEntriesResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::FetchEntriesRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as PeerService>::fetch_entries(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = FetchEntriesSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
                         Ok(res)
                     };
                     Box::pin(fut)
@@ -15404,7 +15837,7 @@ pub mod acp_item {
         #[prost(message, tag = "4")]
         Tool(super::AcpTool),
         #[prost(message, tag = "5")]
-        Turn(super::Turn),
+        Turn(super::TurnItem),
         /// A queued prompt sent into the running turn, which the agent folded
         /// into it; the text is the envelope's.
         #[prost(message, tag = "6")]
@@ -16781,7 +17214,7 @@ pub mod claude_item {
         #[prost(message, tag = "4")]
         Tool(super::ClaudeToolCall),
         #[prost(message, tag = "5")]
-        Turn(super::Turn),
+        Turn(super::TurnItem),
         #[prost(message, tag = "6")]
         Compaction(super::Compaction),
         #[prost(message, tag = "7")]
@@ -17257,7 +17690,7 @@ pub mod codex_item {
         #[prost(message, tag = "4")]
         Work(super::Work),
         #[prost(message, tag = "5")]
-        Turn(super::Turn),
+        Turn(super::TurnItem),
         /// A prompt delivered into the running turn; the text is the envelope's.
         #[prost(message, tag = "6")]
         Steer(super::Steer),

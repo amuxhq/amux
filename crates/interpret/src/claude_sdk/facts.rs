@@ -17,7 +17,7 @@ use wire::claude_item::Kind;
 use wire::{
     BoundaryKind, ClaudePermissionAsk, ClaudeUsage, ClaudeUsageWindow, DecisionOutcome, FormAsk,
     Limit, LinkAsk, SignIn, SignInState, TaskState as WireTaskState, ToolServer, ToolServerStatus,
-    ToolState, Turn, TurnOutcome, UsageMeter, UsageState,
+    ToolState, TurnItem, TurnOutcome, UsageMeter, UsageState,
 };
 
 use super::{AskMeta, Call, Request, State, StreamingCall, TaskState, Tool, streamed};
@@ -1471,7 +1471,7 @@ impl State {
             emit,
             ItemDraft {
                 key: format!("turn:{}", turn.id),
-                body: item_body(Kind::Turn(Turn {
+                body: item_body(Kind::Turn(TurnItem {
                     turn_id: turn.id,
                     outcome: outcome as i32,
                     started_at_ms,

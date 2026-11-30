@@ -228,6 +228,7 @@ mod tests {
             crate::payload::PeerRead::FollowSession(wire::FollowSessionRequest {
                 agent_id: MINE.to_vec(),
                 from: Some(follow_session_request::From::Tail(8)),
+                ..wire::FollowSessionRequest::default()
             })
         };
         for (link, call) in [(1, minted(1)), (2, minted(2))] {

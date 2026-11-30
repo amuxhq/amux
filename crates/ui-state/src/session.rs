@@ -832,6 +832,10 @@ impl SessionState {
                     outcome.session = true;
                 }
             }
+            // The transcript still finds a turn's bounds from each kind's
+            // own turn item, which every interpreter writes beside the
+            // record; the record is read once the transcript holds turns.
+            Of::Turn(_) => {}
         }
     }
 

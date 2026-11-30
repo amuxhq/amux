@@ -987,6 +987,7 @@ async fn fetch_and_get_are_store_reads() {
         agent_id: id.clone(),
         before_order,
         page_size: limit,
+        ..ListItemsRequest::default()
     };
     let keys = |response: &wire::ListItemsResponse| {
         response
@@ -1034,6 +1035,7 @@ async fn fetch_and_get_are_store_reads() {
             agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
             before_order: None,
             page_size: 5,
+            ..ListItemsRequest::default()
         })
         .await
         .unwrap_err();

@@ -378,6 +378,7 @@ impl World for Net {
                 agent_id: id.as_bytes().to_vec(),
                 before_order,
                 page_size: limit,
+                ..wire::ListItemsRequest::default()
             })
             .await?)
     }

@@ -271,6 +271,7 @@ async fn the_extension_sends_a_page_review_through_the_bridge() {
                     agent_id: agent.clone(),
                     before_order: None,
                     page_size: 50,
+                    ..wire::ListItemsRequest::default()
                 },
             )
             .await;

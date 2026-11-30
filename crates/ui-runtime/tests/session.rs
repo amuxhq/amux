@@ -283,6 +283,7 @@ async fn page_older_asks_below_the_oldest_held_row_and_merges_under_the_window()
         .send(Ok(ListItemsResponse {
             items,
             exhausted: false,
+            ..ListItemsResponse::default()
         }))
         .ok();
     assert_eq!(paging.await.unwrap(), Ok(3));

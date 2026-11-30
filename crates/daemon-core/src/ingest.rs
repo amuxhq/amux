@@ -251,6 +251,10 @@ impl Daemon {
                             moved = true;
                             session_event::Of::Snapshot(snapshot)
                         }
+                        Record::Turn(turn) => session_event::Of::Turn(wire::TurnEntry {
+                            turn: Some(turn),
+                            shown: Vec::new(),
+                        }),
                     };
                     self.publish_session(&owner, Arc::new(event(of)), out);
                 }

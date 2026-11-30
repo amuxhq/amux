@@ -103,7 +103,7 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
                     explore,
                     subagent,
                 } => pty::Kind::Tool(tool(name, state, explore, subagent)),
-                Body::Turn => pty::Kind::Turn(wire::Turn::default()),
+                Body::Turn => pty::Kind::Turn(wire::TurnItem::default()),
                 Body::Retry { attempt, max } => pty::Kind::ApiError(retry(attempt, max)),
                 Body::Compacting => pty::Kind::Compaction(wire::Compaction::default()),
             };
@@ -120,7 +120,7 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
                     explore,
                     subagent,
                 } => sdk::Kind::Tool(tool(name, state, explore, subagent)),
-                Body::Turn => sdk::Kind::Turn(wire::Turn::default()),
+                Body::Turn => sdk::Kind::Turn(wire::TurnItem::default()),
                 Body::Retry { attempt, max } => sdk::Kind::ApiError(retry(attempt, max)),
                 Body::Compacting => sdk::Kind::Status(wire::ClaudeStatus {
                     status: wire::SdkStatus::Compacting as i32,
@@ -158,7 +158,7 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
                         ..wire::Work::default()
                     })
                 }
-                Body::Turn => codex::Kind::Turn(wire::Turn::default()),
+                Body::Turn => codex::Kind::Turn(wire::TurnItem::default()),
                 Body::Retry { attempt, max } => codex::Kind::Error(retry(attempt, max)),
                 // Codex has no compacting status item; a boundary stands in.
                 Body::Compacting => codex::Kind::Boundary(wire::Boundary::default()),

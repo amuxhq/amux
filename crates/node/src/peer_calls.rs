@@ -37,6 +37,8 @@ impl ProfileRuntime {
                         agent_id: request.agent_id,
                         before_order: request.before_order,
                         page_size: request.page_size,
+                        turn: request.turn,
+                        after_order: request.after_order,
                     })
                     .await
                     .map(|page| {
@@ -44,6 +46,8 @@ impl ProfileRuntime {
                         PeerReply::Fetched(wire::ListItemsResponse {
                             items: page.items,
                             exhausted: page.exhausted,
+                            done: page.done,
+                            turns: page.turns,
                         })
                     }),
                 PeerRequest::DeliverReport(report) => client

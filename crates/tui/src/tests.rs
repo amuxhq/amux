@@ -4033,7 +4033,7 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
         let mut item = item(order, None);
         item.text = String::new();
         item.body = wire::ClaudeItem {
-            kind: Some(K::Turn(wire::Turn::default())),
+            kind: Some(K::Turn(wire::TurnItem::default())),
         }
         .encode_to_vec();
         item
@@ -4102,7 +4102,7 @@ fn tool_steps_switch_between_collapse_show_all_and_hide() {
     let mut turn_end = item(7, None);
     turn_end.text = String::new();
     turn_end.body = wire::ClaudeItem {
-        kind: Some(K::Turn(wire::Turn::default())),
+        kind: Some(K::Turn(wire::TurnItem::default())),
     }
     .encode_to_vec();
     items.push(turn_end);
@@ -4220,7 +4220,7 @@ fn a_described_command_reads_as_its_description_over_the_command() {
     let mut turn_end = item(6, None);
     turn_end.text = String::new();
     turn_end.body = wire::ClaudeItem {
-        kind: Some(K::Turn(wire::Turn::default())),
+        kind: Some(K::Turn(wire::TurnItem::default())),
     }
     .encode_to_vec();
     items.push(turn_end);

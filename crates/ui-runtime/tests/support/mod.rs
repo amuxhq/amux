@@ -244,6 +244,13 @@ impl SessionService for FakeRuntime {
         }))
     }
 
+    async fn list_entries(
+        &self,
+        _: Request<wire::ListEntriesRequest>,
+    ) -> Result<Response<wire::ListEntriesResponse>, Status> {
+        Err(Status::unimplemented("the session reads items"))
+    }
+
     async fn list_items(
         &self,
         request: Request<wire::ListItemsRequest>,
@@ -253,6 +260,7 @@ impl SessionService for FakeRuntime {
         Ok(Response::new(wire::ListItemsResponse {
             items: page.items,
             exhausted: page.exhausted,
+            ..wire::ListItemsResponse::default()
         }))
     }
 

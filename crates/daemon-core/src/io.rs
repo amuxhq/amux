@@ -836,6 +836,7 @@ mod tests {
                         cap: 4,
                         generation: 5,
                     })),
+                    ..wire::FollowSessionRequest::default()
                 }),
             },
             Input::PeerCall {

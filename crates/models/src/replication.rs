@@ -736,6 +736,10 @@ impl Transition<'_> {
                 store::Record::Item(item) => session_event::Of::Item(item),
                 store::Record::Append(append) => session_event::Of::Append(append),
                 store::Record::Snapshot(snapshot) => session_event::Of::Snapshot(snapshot),
+                store::Record::Turn(turn) => session_event::Of::Turn(wire::TurnEntry {
+                    turn: Some(turn),
+                    shown: Vec::new(),
+                }),
             };
             let answered = self.origin(Input::ShellSession {
                 agent: agent(),
@@ -802,6 +806,7 @@ impl Transition<'_> {
                 agent_id: AGENT.0.to_vec(),
                 before_order: Some(floor),
                 page_size: self.model.cap,
+                ..wire::ListItemsRequest::default()
             }),
         });
         let Some((made, request)) = asked.into_iter().find_map(|output| match output {

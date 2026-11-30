@@ -162,6 +162,7 @@ fn tail(agent: &SyntheticAgent, rows: u32) -> FollowSessionRequest {
     FollowSessionRequest {
         agent_id: agent.id.as_bytes().to_vec(),
         from: Some(follow_session_request::From::Tail(rows)),
+        ..FollowSessionRequest::default()
     }
 }
 
@@ -170,6 +171,7 @@ fn page(agent: &SyntheticAgent) -> FetchItemsRequest {
         agent_id: agent.id.as_bytes().to_vec(),
         before_order: None,
         page_size: 10,
+        ..FetchItemsRequest::default()
     }
 }
 
@@ -335,6 +337,7 @@ async fn a_replicas_agent_is_not_found_on_any_read_and_its_file_is_not_given() {
     peer.follow_session(FollowSessionRequest {
         agent_id: pair.notes.id.as_bytes().to_vec(),
         from: Some(follow_session_request::From::After(wire::After::default())),
+        ..FollowSessionRequest::default()
     })
     .await
     .expect("a copy follows from its cursor");
@@ -574,6 +577,7 @@ async fn the_local_services_are_not_served_on_a_link() {
                         wire::SubscribeSessionRequest {
                             agent_id: notes.clone(),
                             tail: 10,
+                            ..wire::SubscribeSessionRequest::default()
                         },
                         header,
                     ))
@@ -588,6 +592,7 @@ async fn the_local_services_are_not_served_on_a_link() {
                             agent_id: notes.clone(),
                             before_order: None,
                             page_size: 10,
+                            ..wire::ListItemsRequest::default()
                         },
                         header,
                     ))

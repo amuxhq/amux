@@ -114,7 +114,7 @@ pub(crate) fn item(order: u64, it: &It) -> Item {
             ),
             "",
         ),
-        It::Turn => (K::Turn(wire::Turn::default()), ""),
+        It::Turn => (K::Turn(wire::TurnItem::default()), ""),
     };
     Item {
         key: format!("k{order}"),

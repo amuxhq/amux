@@ -64,6 +64,7 @@ async fn reads(channel: &Channel, agent: &[u8], hash: &[u8]) -> Vec<(&'static st
                 .subscribe_session(SubscribeSessionRequest {
                     agent_id: agent.to_vec(),
                     tail: 5,
+                    ..SubscribeSessionRequest::default()
                 })
                 .await
                 .err()
@@ -76,6 +77,7 @@ async fn reads(channel: &Channel, agent: &[u8], hash: &[u8]) -> Vec<(&'static st
                     agent_id: agent.to_vec(),
                     before_order: None,
                     page_size: 10,
+                    ..ListItemsRequest::default()
                 })
                 .await
                 .err()

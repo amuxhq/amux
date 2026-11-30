@@ -26,10 +26,10 @@ effect reply e1 accepted
 item agent-message:6531 agent_message final input=e1 at=1800000001000 text="Also say DONE." turn=1
 pending [e1]
 ## 9 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-1","status":"completed"}}}}
-item turn:1 turn final at=1800000001000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000
+item turn:1 turn final at=1800000001000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000 turn=1
 snapshot said "1 2 3"
 snapshot IDLE queue=[] working_on=- at=1800000001000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 1 ended completed at=1800000001000 started=1800000000000 opened_by=[] steers=[] answer=[msg-1]
+turn 1 ended completed at=1800000001000 started=1800000000000 opened_by=[prompt:7031] steers=[agent-message:6531] answer=[msg-1]
 turn_end 1 last=msg-1
 ## 10 fact {"channel":"rpc","json":{"id":"amux-2","result":{}}}
 effect write "{\"id\":\"amux-3\",\"method\":\"turn/start\",\"params\":{\"input\":[],\"threadId\":\"t1\"}}"
@@ -44,7 +44,7 @@ item msg-2 message open at=1800000001000 text="" turn=2
 item msg-2 message final at=1800000001000 text="DONE" turn=2
 ## 15 tick 1800000002000
 ## 16 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-2","status":"completed"}}}}
-item turn:2 turn final at=1800000002000 text="" #2 TURN_OUTCOME_COMPLETED started=1800000001000
+item turn:2 turn final at=1800000002000 text="" #2 TURN_OUTCOME_COMPLETED started=1800000001000 turn=2
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1800000002000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 2 ended completed at=1800000002000 started=1800000001000 opened_by=[] steers=[] answer=[msg-2]

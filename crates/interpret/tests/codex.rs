@@ -4135,3 +4135,299 @@ fn implementing_a_plan_moves_the_mode_and_holds_nothing() {
     assert_eq!(mode.as_deref(), Some("default"));
     assert!(Codex::holds(&state).nothing(), "{:?}", Codex::holds(&state));
 }
+
+// --- turns: each turn's record, and nothing written into a turn after it
+// ended.
+
+/// Steps `state` through `events`, failing on any check a step broke, and
+/// returns every step.
+fn steps(state: &mut State, events: Vec<Event>) -> Vec<interpret::Stepped> {
+    events
+        .into_iter()
+        .map(|event| {
+            let stepped = Codex::step(state, event);
+            assert!(stepped.broken.is_none(), "{:?}", stepped.broken);
+            stepped
+        })
+        .collect()
+}
+
+/// The turn records the steps wrote that ended a turn.
+fn ended_turns(stepped: &[interpret::Stepped]) -> Vec<wire::Turn> {
+    stepped
+        .iter()
+        .flat_map(|stepped| stepped.step.turns.iter())
+        .filter(|turn| turn.ended_at_ms.is_some())
+        .cloned()
+        .collect()
+}
+
+fn work_of(item: &wire::Item) -> Option<wire::Work> {
+    use prost::Message as _;
+    match wire::CodexItem::decode(item.body.as_slice()).ok()?.kind? {
+        wire::codex_item::Kind::Work(work) => Some(work),
+        _ => None,
+    }
+}
+
+fn turn_completed(status: &str, error: Value) -> Event {
+    rpc(
+        json!({"method": "turn/completed", "params": {"threadId": "t1",
+        "turn": {"id": "turn-1", "status": status, "error": error}}}),
+    )
+}
+
+/// A command Codex leaves running when its turn ends is final then, read
+/// as running in the background; its later output and its end change only
+/// the job list, never the item of the turn that ended.
+#[test]
+fn a_background_terminal_is_final_when_its_turn_ends() {
+    let mut state = command_running();
+    let ended = steps(
+        &mut state,
+        vec![
+            output("[watching]\n"),
+            turn_completed("completed", Value::Null),
+        ],
+    );
+    let last = ended[1]
+        .step
+        .items
+        .iter()
+        .find(|item| item.key == "cmd-1")
+        .expect("the command is written at its turn's end");
+    let work = work_of(last).unwrap();
+    let Some(wire::work::Of::Command(command)) = &work.of else {
+        panic!("{work:?}");
+    };
+    assert!(command.background, "{work:?}");
+    assert!(
+        state.shared().open_item("cmd-1").is_none(),
+        "still streaming"
+    );
+    let after = steps(
+        &mut state,
+        vec![
+            rpc(
+                json!({"id": "amux-jobs-1-1", "result": {"data": [{"command": "cargo watch",
+                "itemId": "cmd-1", "processId": "91"}], "nextCursor": null}}),
+            ),
+            output("[done]\n"),
+            rpc(
+                json!({"method": "item/completed", "params": {"threadId": "t1", "turnId": "turn-1",
+                "item": {"type": "commandExecution", "id": "cmd-1", "command": "cargo watch",
+                "cwd": "/work", "commandActions": [], "status": "completed", "exitCode": 0,
+                "aggregatedOutput": "[watching]\n[done]\n"}}}),
+            ),
+        ],
+    );
+    let listed = |stepped: &interpret::Stepped| {
+        stepped
+            .step
+            .snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.jobs.clone())
+            .map(|jobs| jobs.jobs.len())
+    };
+    assert_eq!(listed(&after[0]), Some(1), "listed while it runs");
+    assert!(
+        after.iter().all(
+            |stepped| stepped.step.items.iter().all(|item| item.key != "cmd-1")
+                && stepped.step.appends.is_empty()
+        ),
+        "the ended turn's command is written again"
+    );
+    assert_eq!(listed(&after[2]), Some(0), "its end leaves the list");
+}
+
+/// An agent message an idle Codex takes opens the turn that answers it, as
+/// that turn's first item and its named opener; one taken while a turn runs
+/// is a steer of it.
+#[test]
+fn an_agent_message_taken_idle_opens_its_turn_and_one_taken_mid_turn_steers_it() {
+    let mut state = idle_codex();
+    let idle = steps(&mut state, vec![agent_message(b"e1")]);
+    let opened = idle[0]
+        .step
+        .turns
+        .first()
+        .expect("the message opens a turn");
+    let message = idle[0]
+        .step
+        .items
+        .iter()
+        .find(|item| item.input_id == b"e1")
+        .expect("the message's item");
+    assert_eq!(message.turn, opened.id, "the message is not of its turn");
+    let more = steps(
+        &mut state,
+        vec![
+            rpc(
+                json!({"method": "turn/started", "params": {"threadId": "t1", "turn": {"id": "turn-1"}}}),
+            ),
+            agent_message(b"e2"),
+            turn_completed("completed", Value::Null),
+        ],
+    );
+    let [turn] = ended_turns(&more).try_into().unwrap();
+    assert_eq!(
+        (turn.opened_by, turn.steers),
+        (
+            vec![message.key.clone()],
+            vec![more[1].step.items[0].key.clone()]
+        )
+    );
+}
+
+/// A turn that failed says why, in Codex's words, and its turn-end item
+/// is stamped with the turn it ends and ends as the record says.
+#[test]
+fn a_failed_turn_carries_codexs_words_and_its_end_item_is_its_own() {
+    use prost::Message as _;
+    let mut state = idle_codex();
+    let stepped = steps(
+        &mut state,
+        vec![
+            prompt(b"p1", "go"),
+            rpc(
+                json!({"method": "turn/started", "params": {"threadId": "t1", "turn": {"id": "turn-1"}}}),
+            ),
+            turn_completed(
+                "failed",
+                json!({"message": "stream closed", "codexErrorInfo": "other", "additionalDetails": null}),
+            ),
+        ],
+    );
+    let [turn] = ended_turns(&stepped).try_into().unwrap();
+    assert_eq!(turn.outcome, wire::TurnOutcome::Failed as i32);
+    assert_eq!(turn.opened_by, vec!["prompt:7031".to_owned()]);
+    let body = wire::TurnBody::decode(turn.body.as_slice()).unwrap();
+    assert_eq!(body.detail, "stream closed");
+    let end = stepped[2]
+        .step
+        .items
+        .iter()
+        .find(|item| item.key == format!("turn:{}", turn.id))
+        .expect("the turn-end item");
+    let Some(wire::codex_item::Kind::Turn(item)) =
+        wire::CodexItem::decode(end.body.as_slice()).unwrap().kind
+    else {
+        panic!("{end:?}");
+    };
+    assert_eq!((end.turn, item.outcome), (turn.id, turn.outcome));
+}
+
+/// A turn Codex refuses to start failed, in Codex's words, rather than
+/// reading as a turn that worked.
+#[test]
+fn a_turn_codex_refuses_to_start_fails_with_its_words() {
+    use prost::Message as _;
+    let mut state = idle_codex();
+    let sent = steps(&mut state, vec![prompt(b"p1", "go")]);
+    let id = writes(&sent[0].effects)
+        .into_iter()
+        .find(|write| write["method"] == "turn/start")
+        .map(|write| write["id"].clone())
+        .unwrap();
+    let refused = steps(
+        &mut state,
+        vec![rpc(
+            json!({"id": id, "error": {"code": -32600, "message": "thread busy"}}),
+        )],
+    );
+    let [turn] = ended_turns(&refused).try_into().unwrap();
+    assert_eq!(turn.outcome, wire::TurnOutcome::Failed as i32);
+    assert_eq!(
+        wire::TurnBody::decode(turn.body.as_slice()).unwrap().detail,
+        "thread busy"
+    );
+}
+
+/// The plan's item takes the person's decision, so the turn that proposed
+/// it stays open until then, Codex's turn over or not: the decision is
+/// written in that turn, which ends with it, and the next turn opens with
+/// what the decision sent.
+#[test]
+fn a_plan_holds_its_turn_open_until_it_is_decided() {
+    let script = interpret::fixture_script::<Codex>(&fixtures().join("plans.json")).unwrap();
+    let (mut state, _) = Codex::initial(&script.spec);
+    let mut asked = None;
+    let mut decided = None;
+    for (_, event) in script.events {
+        let Some(event) = event else { continue };
+        let answers = matches!(&event, Event::Input(input) if input.input_id == b"a1");
+        let stepped = Codex::step(&mut state, event);
+        assert!(stepped.broken.is_none(), "{:?}", stepped.broken);
+        if asked.is_none() && state.shared().asks().get("plan:turn-1-plan").is_some() {
+            asked = Some(stepped.step.turn_end.clone());
+        }
+        if answers {
+            decided = Some(stepped);
+            break;
+        }
+    }
+    assert_eq!(
+        asked,
+        Some(None),
+        "the plan's turn ended before its decision"
+    );
+    let decided = decided.expect("the fixture approves its plan");
+    let [ended] = ended_turns(std::slice::from_ref(&decided))
+        .try_into()
+        .unwrap();
+    let plan = decided
+        .step
+        .items
+        .iter()
+        .find(|item| item.key == "turn-1-plan")
+        .expect("the decision is written onto the plan");
+    assert_eq!(
+        plan.turn, ended.id,
+        "the decision is outside the plan's turn"
+    );
+    assert!(
+        decided
+            .step
+            .turns
+            .iter()
+            .any(|turn| turn.ended_at_ms.is_none() && turn.id == ended.id + 1),
+        "the implementing turn opens"
+    );
+}
+
+/// Replying instead of answering Codex's question interrupts the turn, which
+/// reads as completed with the question as its answer.
+#[test]
+fn a_reply_instead_ends_the_turn_with_the_question_as_its_answer() {
+    let script =
+        interpret::fixture_script::<Codex>(&fixtures().join("question_answers.json")).unwrap();
+    let (mut state, _) = Codex::initial(&script.spec);
+    let mut ended = Vec::new();
+    for (_, event) in script.events {
+        let Some(event) = event else { continue };
+        ended.push(Codex::step(&mut state, event));
+    }
+    let [turn] = ended_turns(&ended).try_into().unwrap();
+    assert_eq!(turn.outcome, wire::TurnOutcome::Completed as i32);
+    assert_eq!(turn.answer, vec!["ask:10".to_owned()]);
+}
+
+/// A subagent's reply is its own run's answer, never its parent's.
+#[test]
+fn a_subagents_reply_answers_its_own_run() {
+    let mut agent = with_a_child();
+    agent.rpc(json!({"method": "item/completed", "params": {"threadId": "child", "turnId": "child-turn",
+        "item": {"type": "agentMessage", "id": "child-msg", "text": "Found it.", "phase": "final_answer"}}}));
+    let child = child_turn_ends(&mut agent, "completed");
+    let parent = turn_ends(&mut agent);
+    let run = child
+        .step
+        .agents
+        .iter()
+        .flat_map(|part| part.turns.iter())
+        .find(|turn| turn.ended_at_ms.is_some())
+        .expect("the child's run ends with its turn");
+    assert_eq!(run.answer, vec!["child-msg".to_owned()]);
+    let [own] = ended_turns(&[parent]).try_into().unwrap();
+    assert!(own.answer.is_empty(), "{:?}", own.answer);
+}

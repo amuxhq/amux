@@ -64,7 +64,7 @@ agent sub-8130de30 snapshot said "CHILD_DONE"
 agent sub-8130de30 snapshot WORKING queue=[] working_on=- at=1793447812536 conversation=01a191d1-d044-7700-8114-6e5e81275e41 model_name=? sign_in=? background=[-:"subagent"@1793447809117] asks=[] approval=? context=? plan=? usage=? servers=[]
 ## 67 recorded 66: fact Rpc method=turn/completed
 agent sub-8130de30 snapshot WORKING queue=[] working_on=- at=1793447812562 conversation=01a191d1-d044-7700-8114-6e5e81275e41 model_name=? sign_in=? background=[] asks=[] approval=? context=? plan=? usage=? servers=[]
-agent sub-8130de30 turn 1 ended completed at=1793447812562 started=1793447812465 opened_by=[] steers=[] answer=[]
+agent sub-8130de30 turn 1 ended completed at=1793447812562 started=1793447812465 opened_by=[] steers=[] answer=[msg_03ffb5685cc6a742016ae5d784756481919339504e824a8dab]
 agent sub-8130de30 end FINISHED
 ## 70 recorded 69: fact Rpc method=item/completed
 item call_54cac0d815d747589d49f51c46ef389d work final at=1793447810956 text="" collab wait threads=[] prompt="" TOOL_STATE_SUCCEEDED ended=1793447812562 turn=1
@@ -83,8 +83,8 @@ item msg_0c6b658a6a75b4bf016ae5d785e6c08191987eb5541bc27c1f message final at=179
 ## 84 recorded 83: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447813993 conversation=01a191d1-c38c-7c11-823d-8f50b87ef540 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15475/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 90 recorded 89: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447813999 text="" #1 TURN_OUTCOME_COMPLETED started=1793447805955
+item turn:1 turn final at=1793447813999 text="" #1 TURN_OUTCOME_COMPLETED started=1793447805955 turn=1
 snapshot said "CHILD_DONE"
 snapshot IDLE queue=[] working_on=- at=1793447813999 conversation=01a191d1-c38c-7c11-823d-8f50b87ef540 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15475/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793447813999 started=1793447805946 opened_by=[] steers=[] answer=[msg_0c6b658a6a75b4bf016ae5d785e6c08191987eb5541bc27c1f]
+turn 1 ended completed at=1793447813999 started=1793447805946 opened_by=[prompt:93d1dfb3cab64daea690783b6044bdfb] steers=[] answer=[msg_0c6b658a6a75b4bf016ae5d785e6c08191987eb5541bc27c1f]
 turn_end 1 last=msg_0c6b658a6a75b4bf016ae5d785e6c08191987eb5541bc27c1f

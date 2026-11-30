@@ -245,7 +245,7 @@ impl State {
                 state.emit_item(
                     emit,
                     ItemDraft {
-                        key,
+                        key: key.clone(),
                         text,
                         body: item_body(wire::codex_item::Kind::Prompt(wire::Prompt::default())),
                         complete: true,
@@ -253,6 +253,7 @@ impl State {
                     },
                 )
             });
+            self.shared.subagent(emit, thread).opened_by(&key);
             self.settle_child(emit, thread);
         }
         for line in held {

@@ -50,8 +50,8 @@ snapshot WORKING queue=[] working_on=- at=1793447525105 conversation=01a191cd-67
 ## 56 recorded 55: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1793447525106 conversation=01a191cd-67cb-7d93-9740-841bce178dd9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15348/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 59 recorded 58: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447525111 text="" #1 TURN_OUTCOME_COMPLETED started=1793447520370
+item turn:1 turn final at=1793447525111 text="" #1 TURN_OUTCOME_COMPLETED started=1793447520370 turn=1
 snapshot said "399"
 snapshot IDLE queue=[] working_on=- at=1793447525111 conversation=01a191cd-67cb-7d93-9740-841bce178dd9 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15348/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793447525111 started=1793447520359 opened_by=[] steers=[] answer=[msg_029584f7bd91a598016ae5d664fc7c819197b40c257463ba18]
+turn 1 ended completed at=1793447525111 started=1793447520359 opened_by=[prompt:9aa109de282c495a8802ee67ecb12f99] steers=[] answer=[msg_029584f7bd91a598016ae5d664fc7c819197b40c257463ba18]
 turn_end 1 last=msg_029584f7bd91a598016ae5d664fc7c819197b40c257463ba18

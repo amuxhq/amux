@@ -69,11 +69,11 @@ append msg-1 "The lexer is split."
 item msg-1 message final at=1800000000000 text="The lexer is split." turn=1
 ## 34 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"durationMs":4000,"id":"turn-1","status":"completed"}}}}
 effect write "{\"id\":\"amux-jobs-1-1\",\"method\":\"thread/backgroundTerminals/list\",\"params\":{\"threadId\":\"t1\"}}"
-item cmd-1 work open at=1800000001000 text="[watching]\n" command "cargo watch" cwd=/work background TOOL_STATE_RUNNING turn=1
-item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_COMPLETED started=1799999996000
+item cmd-1 work final at=1800000001000 text="[watching]\n" command "cargo watch" cwd=/work background TOOL_STATE_RUNNING turn=1
+item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_COMPLETED started=1799999996000 turn=1
 snapshot said "The lexer is split."
 snapshot IDLE queue=[] working_on="Splitting the lexer" at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=48000/258400 plan=[1:TASK_LIST_STATUS_COMPLETED:"Read the parser",2:TASK_LIST_STATUS_IN_PROGRESS:"Split the lexer",3:TASK_LIST_STATUS_PENDING:"Run the tests"] usage=blocked 5h:100%(blocked) 7d:40%(ok) credits=0 servers=[docs:TOOL_SERVER_STATUS_FAILED]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[] steers=[] answer=[msg-1]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[] answer=[msg-1]
 turn_end 1 last=msg-1
 agent sub-f81c969d start child=child-thread call=host/- title=""
 agent sub-f81c969d snapshot capabilities stops_job model=- effort=- permission=- mode=-
@@ -82,7 +82,6 @@ agent sub-f81c969d turn 1 open at=1800000000000
 ## 35 fact {"channel":"rpc","json":{"id":"amux-jobs-1-1","result":{"data":[{"command":"/bin/zsh -lc 'cargo watch'","cpuPercent":null,"cwd":"/work","itemId":"cmd-1","osPid":null,"processId":"91","rssKb":null}],"nextCursor":null}}}
 snapshot IDLE queue=[] working_on="Splitting the lexer" at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=[cmd-1:"/bin/zsh -lc 'cargo watch'"@1800000001000] asks=[] approval=on-request context=48000/258400 plan=[1:TASK_LIST_STATUS_COMPLETED:"Read the parser",2:TASK_LIST_STATUS_IN_PROGRESS:"Split the lexer",3:TASK_LIST_STATUS_PENDING:"Run the tests"] usage=blocked 5h:100%(blocked) 7d:40%(ok) credits=0 servers=[docs:TOOL_SERVER_STATUS_FAILED]
 ## 36 fact {"channel":"rpc","json":{"method":"item/completed","params":{"completedAtMs":1800000010000,"item":{"aggregatedOutput":"[watching]\n[done]\n","command":"/bin/zsh -lc 'cargo watch'","commandActions":[{"command":"cargo watch","type":"unknown"}],"cwd":"/work","durationMs":9000,"exitCode":0,"id":"cmd-1","status":"completed","type":"commandExecution"},"threadId":"t1","turnId":"turn-1"}}}
-item cmd-1 work final at=1800000001000 text="[watching]\n[done]\n" command "cargo watch" cwd=/work exit=0 background TOOL_STATE_SUCCEEDED started=1800000001000 ended=1800000010000 turn=1
 snapshot IDLE queue=[] working_on="Splitting the lexer" at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=48000/258400 plan=[1:TASK_LIST_STATUS_COMPLETED:"Read the parser",2:TASK_LIST_STATUS_IN_PROGRESS:"Split the lexer",3:TASK_LIST_STATUS_PENDING:"Run the tests"] usage=blocked 5h:100%(blocked) 7d:40%(ok) credits=0 servers=[docs:TOOL_SERVER_STATUS_FAILED]
 ## 37 input {"id":"p2","prompt":{"text":"Run the tests."}}
 effect reply p2 accepted
@@ -98,11 +97,15 @@ item error:turn-2 error final at=1800000000000 text="" responseStreamDisconnecte
 item error:turn-2 error final at=1800000000000 text="" responseStreamDisconnected "upstream returned 502" retry=true 2/3 turn=2
 ## 42 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"error":{"additionalDetails":null,"codexErrorInfo":"other","message":"stream closed"},"id":"turn-2","status":"failed"}}}}
 item error:turn-2 error final at=1800000000000 text="" other "stream closed" retry=false 0/0 turn=2
-item turn:2 turn final at=1800000000000 text="" #2 TURN_OUTCOME_FAILED started=1800000000000
+item turn:2 turn final at=1800000000000 text="" #2 TURN_OUTCOME_FAILED started=1800000000000 turn=2
 snapshot IDLE queue=[] working_on="Splitting the lexer" at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=48000/258400 plan=[1:TASK_LIST_STATUS_COMPLETED:"Read the parser",2:TASK_LIST_STATUS_IN_PROGRESS:"Split the lexer",3:TASK_LIST_STATUS_PENDING:"Run the tests"] usage=blocked 5h:100%(blocked) 7d:40%(ok) credits=0 servers=[docs:TOOL_SERVER_STATUS_FAILED]
 notice blocked failed "stream closed"
-turn 2 ended failed at=1800000000000 started=1800000000000 opened_by=[] steers=[] answer=[]
+turn 2 ended failed at=1800000000000 started=1800000000000 opened_by=[prompt:7032] steers=[] answer=[] detail="stream closed"
 turn_end 2 last=-
 ## 43 fact {"channel":"rpc","json":{"method":"account/updated","params":{"authMode":null,"planType":null,"threadId":"t1"}}}
 snapshot IDLE queue=[] working_on="Splitting the lexer" at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_OUT - background=[] asks=[] approval=on-request context=48000/258400 plan=[1:TASK_LIST_STATUS_COMPLETED:"Read the parser",2:TASK_LIST_STATUS_IN_PROGRESS:"Split the lexer",3:TASK_LIST_STATUS_PENDING:"Run the tests"] usage=blocked 5h:100%(blocked) 7d:40%(ok) credits=0 servers=[docs:TOOL_SERVER_STATUS_FAILED]
 notice blocked failed "stream closed"
+## 44 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"child-thread","turn":{"id":"child-turn","status":"completed"}}}}
+agent sub-f81c969d snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=child-thread model_name=? sign_in=? background=[] asks=[] approval=? context=? plan=? usage=? servers=[]
+agent sub-f81c969d turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[] steers=[] answer=[]
+agent sub-f81c969d end FINISHED

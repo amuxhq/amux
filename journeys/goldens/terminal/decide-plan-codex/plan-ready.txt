@@ -13,6 +13,8 @@
 
 
 
+
+
     Move the journal.                                                                                hh:mm
 
 
@@ -21,8 +23,6 @@
     1. Copy the journal to the new store.
     2. Point the daemon at it.
     3. Delete the old journal.
-
-    Worked <t>
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ ● Plan ready                                                                                           │

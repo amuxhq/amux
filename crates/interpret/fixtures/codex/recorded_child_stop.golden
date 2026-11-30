@@ -118,9 +118,8 @@ agent sub-f9a283a6 item msg_008eea8cbd430d05016afa4ae99dbc87d29eebb8f3d67db42f w
 agent sub-f9a283a6 item exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 work open at=1794788074679 text="" command "sleep 97; echo LATE" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING turn=1
 ## 115 recorded 114: fact Rpc method=turn/completed
 effect write "{\"id\":\"amux-child-jobs-2-1\",\"method\":\"thread/backgroundTerminals/list\",\"params\":{\"threadId\":\"01a1e1b4-8e16-7160-a720-5f9be7e827cc\"}}"
-agent sub-f9a283a6 item exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 work open at=1794788074679 text="" command "sleep 97; echo LATE" cwd=<MACHINE_PATH> background TOOL_STATE_RUNNING turn=1
+agent sub-f9a283a6 item exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 work final at=1794788074679 text="" command "sleep 97; echo LATE" cwd=<MACHINE_PATH> background TOOL_STATE_RUNNING turn=1
 ## 117 recorded 116: fact Rpc method=item/completed
-agent sub-f9a283a6 item exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 work final at=1794788074679 text="" command "sleep 97; echo LATE" cwd=<MACHINE_PATH> exit=-1 background TOOL_STATE_FAILED started=1794788074681 ended=1794788083195 turn=1
 agent sub-f9a283a6 snapshot WORKING queue=[] working_on=- at=1794788083257 conversation=01a1e1b4-8e16-7160-a720-5f9be7e827cc model_name=? sign_in=? background=[] asks=[] approval=? context=? plan=? usage=? servers=[]
 agent sub-f9a283a6 turn 1 ended stopped at=1794788083257 started=1794788073553 opened_by=[] steers=[] answer=[]
 agent sub-f9a283a6 end STOPPED
@@ -149,8 +148,8 @@ item msg_0511c8b5137d6fa3016afa4b070eb887d29565b47382224039 message final at=179
 ## 139 recorded 138: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1794788103116 conversation=01a1e1b4-7221-7e52-9a9a-c89038d6818a model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15651/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 144 recorded 143: fact Rpc method=turn/completed
-item turn:1 turn final at=1794788103142 text="" #1 TURN_OUTCOME_COMPLETED started=1794788062800
+item turn:1 turn final at=1794788103142 text="" #1 TURN_OUTCOME_COMPLETED started=1794788062800 turn=1
 snapshot said "STOPPED"
 snapshot IDLE queue=[] working_on=- at=1794788103142 conversation=01a1e1b4-7221-7e52-9a9a-c89038d6818a model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15651/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1794788103142 started=1794788062772 opened_by=[] steers=[] answer=[msg_0511c8b5137d6fa3016afa4b070eb887d29565b47382224039]
+turn 1 ended completed at=1794788103142 started=1794788062772 opened_by=[prompt:1097dcb0cee54067a3fec0a4f9f3b7cd] steers=[steer:df0d8fd0ed23486fa1bbc8d608ff3a86] answer=[msg_0511c8b5137d6fa3016afa4b070eb887d29565b47382224039]
 turn_end 1 last=msg_0511c8b5137d6fa3016afa4b070eb887d29565b47382224039

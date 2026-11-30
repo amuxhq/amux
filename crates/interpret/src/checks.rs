@@ -67,6 +67,7 @@ pub const KEEPS_TURNS: &[wire::Kind] = &[
     wire::Kind::Acp,
     wire::Kind::ClaudePty,
     wire::Kind::ClaudeSdk,
+    wire::Kind::Codex,
     // The test kind, which the daemon's and the agent process's own tests
     // run on.
     wire::Kind::Unspecified,

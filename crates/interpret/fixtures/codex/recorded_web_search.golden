@@ -68,8 +68,8 @@ item msg_0376c45f89b1dbae016ae5d77d89f88191bccb309f6fbc69c2 message final at=179
 ## 65 recorded 64: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447805648 conversation=01a191d1-a75b-70e2-98a1-6ad8984f4a56 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=19426/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 69 recorded 68: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447805650 text="" #1 TURN_OUTCOME_COMPLETED started=1793447798682
+item turn:1 turn final at=1793447805650 text="" #1 TURN_OUTCOME_COMPLETED started=1793447798682 turn=1
 snapshot said "Canberra"
 snapshot IDLE queue=[] working_on=- at=1793447805650 conversation=01a191d1-a75b-70e2-98a1-6ad8984f4a56 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=19426/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793447805650 started=1793447798677 opened_by=[] steers=[] answer=[msg_0376c45f89b1dbae016ae5d77d89f88191bccb309f6fbc69c2]
+turn 1 ended completed at=1793447805650 started=1793447798677 opened_by=[prompt:1a103d21cc9f4df28765b36283769981] steers=[] answer=[msg_0376c45f89b1dbae016ae5d77d89f88191bccb309f6fbc69c2]
 turn_end 1 last=msg_0376c45f89b1dbae016ae5d77d89f88191bccb309f6fbc69c2

@@ -54,10 +54,10 @@ effect reply p2 queued
 snapshot WORKING queue=[p2] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 20 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-1","status":"completed"}}}}
 effect write "{\"id\":\"amux-4\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7032\",\"input\":[{\"text\":\"Then summarise.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
-item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000
+item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000 turn=1
 item prompt:7032 prompt final input=p2 at=1800000000000 text="Then summarise." turn=2
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[] steers=[] answer=[]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[] steers=[steer:7031,agent-message:6531] answer=[]
 turn 2 open at=1800000000000
 turn_end 1 last=-
 ## 21 input {"id":"n5","send_now":{"target":"p2"}}
@@ -74,10 +74,10 @@ effect write "{\"id\":\"amux-5\",\"method\":\"turn/steer\",\"params\":{\"clientU
 snapshot WORKING queue=[p3(steered)] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 27 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-2","status":"completed"}}}}
 effect write "{\"id\":\"amux-6\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7033\",\"input\":[{\"text\":\"Also check the logs.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
-item turn:2 turn final at=1800000000000 text="" #2 TURN_OUTCOME_COMPLETED started=1800000000000
+item turn:2 turn final at=1800000000000 text="" #2 TURN_OUTCOME_COMPLETED started=1800000000000 turn=2
 item prompt:7033 prompt final input=p3 at=1800000000000 text="Also check the logs." turn=3
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[] steers=[] answer=[]
+turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7032] steers=[] answer=[]
 turn 3 open at=1800000000000
 turn_end 2 last=-
 ## 28 fact {"channel":"rpc","json":{"error":{"code":-32600,"message":"no active turn to steer"},"id":"amux-5"}}
@@ -85,7 +85,7 @@ turn_end 2 last=-
 ## 30 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-3","status":"inProgress"}}}}
 ## 31 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"content":[{"text":"Also check the logs.","type":"text"}],"id":"u-4","type":"userMessage"},"threadId":"t1","turnId":"turn-3"}}}
 ## 32 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-3","status":"completed"}}}}
-item turn:3 turn final at=1800000000000 text="" #3 TURN_OUTCOME_COMPLETED started=1800000000000
+item turn:3 turn final at=1800000000000 text="" #3 TURN_OUTCOME_COMPLETED started=1800000000000 turn=3
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[] steers=[] answer=[]
+turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7033] steers=[] answer=[]
 turn_end 3 last=-

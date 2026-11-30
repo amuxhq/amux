@@ -486,7 +486,6 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: before.0.to_vec(),
                     tail: 8,
-                    outline: false,
                 },
             },
         );

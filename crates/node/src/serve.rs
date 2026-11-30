@@ -94,10 +94,9 @@ impl ServeError {
 }
 
 impl ProfileRuntime {
-    /// A page of older items by order, newest first. Held rows answer it;
-    /// below a replica's block the history is at the origin, which is asked
-    /// and whose answer extends the block where it joins it. An origin that
-    /// cannot be asked is an error, never an empty page.
+    /// A page of one turn's items, oldest first. A turn a replica holds as
+    /// its outline is asked of the origin, and an origin that cannot be
+    /// asked is an error, never the outline.
     pub async fn list_items(
         &self,
         request: &ListItemsRequest,
@@ -106,9 +105,9 @@ impl ProfileRuntime {
         fetched(answers).await
     }
 
-    /// A page of older outline entries, newest first, as `list_items` pages
-    /// items: held entries answer it, and below a replica's block the
-    /// origin is asked, and an origin that cannot be asked is an error.
+    /// A page of older outline entries, newest first. Held entries answer
+    /// it; below a replica's block the origin is asked, and an origin that
+    /// cannot be asked is an error, never an empty page.
     pub async fn list_entries(
         &self,
         request: &ListEntriesRequest,
@@ -133,8 +132,8 @@ impl ProfileRuntime {
         entries(answers).await
     }
 
-    /// A page of older items of one of this host's own agents, or of one
-    /// turn's items, for the paired host `from`. An agent this host only
+    /// A page of one turn of one of this host's own agents, for the paired
+    /// host `from`. An agent this host only
     /// replicates is not found.
     pub(crate) async fn peer_list_items(
         &self,

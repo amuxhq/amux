@@ -157,7 +157,6 @@ pub(crate) enum Ask {
     SubscribeSession {
         agent_id: Vec<u8>,
         tail: u32,
-        outline: bool,
     },
     ListEntries(wire::ListEntriesRequest),
     ListItems(ListItemsRequest),
@@ -1690,17 +1689,9 @@ impl ProfileRuntime {
     /// point the core answers it.
     fn client_request(&self, store: &Sqlite, ask: Ask) -> ClientRequest {
         match ask {
-            Ask::SubscribeSession {
-                agent_id,
-                tail,
-                outline,
-            } => {
+            Ask::SubscribeSession { agent_id, tail } => {
                 self.used(store, &agent_id);
-                ClientRequest::SubscribeSession {
-                    agent_id,
-                    tail,
-                    outline,
-                }
+                ClientRequest::SubscribeSession { agent_id, tail }
             }
             Ask::ListEntries(request) => {
                 self.used(store, &request.agent_id);

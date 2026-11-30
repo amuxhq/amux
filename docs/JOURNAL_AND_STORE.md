@@ -422,7 +422,7 @@ history any client on the machine reads.
 The profile runtime is the store's only writer and only reader: the daemon on
 a desktop, and the embedded runtime in the phone app. No client opens the file,
 not even the terminal client on the same machine. Every client reads through
-`SubscribeSession`, `ListItems` and `GetItem` against its local runtime; on the phone that is
+`SubscribeSession`, `ListEntries`, `ListItems` and `GetItem` against its local runtime; on the phone that is
 an in-process call. The profile's core thread owns the open store: every
 write is made in the core step that decides it, and every read the runtime
 serves runs on that thread in one read transaction, so each read sees one
@@ -440,10 +440,11 @@ The runtime's interface is `store::Sqlite`, in
 | --- | --- |
 | `agent`, `agents` | Agent rows, own and replica |
 | `agent_by_id`, `agents_of_parent`, `agent_by_name` | The row an agent id names (this host's own first), a parent's children on any host, and every row with a name |
-| `cut(agent, n)` | The snapshot, the newest `n` rows of the block and the marker, read together: what a subscription opens with |
-| `page(agent, before_order, limit)` | Older rows by order, newest first, from the block only; says whether it ended at the limit, at the block's boundary, or at the end of history |
+| `cut(agent, n, budget)` | The snapshot, the newest `n` outline entries of the block within `budget` bytes and the marker, read together: what a subscription opens with |
+| `entries(agent, before_order, limit, budget)` | Older outline entries, newest first, from the block only; says whether it ended at the limit, at the block's boundary, or at the end of history |
+| `turn_items(agent, turn, after_order, limit, budget)`, `turn_whole` | One turn's items, oldest first; whether a copy holds a finished turn whole |
 | `get(agent, key)` | One held item, in the block or not |
-| `after(agent, revision, cap)` | What a peer holding everything through `revision` is missing, or `None` when that is more than `cap` rows |
+| `after(agent, revision, cap)` | The outline records a peer holding everything through `revision` is missing, or `None` when that is more than `cap` of them |
 | `commit` | Journal frames into an own row |
 | `absorb` | Records from a peer into a replica row |
 | `item_by_input`, `last_n`, `cursor`, `live_descendants` | The item carrying an input (for an agent message, proof its recipient took it), the newest rows of the block, a row's cursor (ingest for an own row, source for a replica), and the live agents below a parent across hosts |
@@ -716,8 +717,8 @@ only by delete and by retention.
 Replica rows are a cache of a paired host's agent. Only `absorb` writes their
 records, copying the origin's revisions and orders as received. Each replica
 agent has one source in [`crates/daemon-core/src/sources.rs`](../crates/daemon-core/src/sources.rs):
-one `PeerService.FollowSession` to the origin. With no block it asks for a tail of K rows; with
-one it asks for what came after its `source_cursor`, capped at K, under its
+one `PeerService.FollowSession` to the origin. With no block it asks for a tail of K outline entries; with
+one it asks for what came after its `source_cursor`, capped at K outline records, under its
 `source_generation`, and the origin answers either that delta or `Reset` and a
 fresh tail. The source holds
 a catch-up until the origin's `CaughtUp` and then absorbs it in one go, so a
@@ -730,8 +731,8 @@ That is what lets many subscriptions and any number of pages share one cache
 with no reconciliation: a page inside the block is served from it; a page below
 it is fetched from the origin and extends the block.
 
-**Outline entries.** A chat is also read by outline entries
-(`Sqlite::entries`, `cut_entries`, `after_entries`): each finished turn with
+**Outline entries.** A chat is read by outline entries
+(`Sqlite::entries`, `cut`, `after`): each finished turn with
 items is one entry, at its first item's order, carrying the items a folded
 turn draws (its openers, steers and answer); every other item, loose or of the
 unfinished turn, is an entry of its own, and the unfinished turn's record sits
@@ -746,7 +747,7 @@ below one entry, the running turn's itemless record aside, so a page always
 holds an order to page below. A page below an order holds the entries wholly
 below it: a finished turn reaching the order is not among them.
 `turn_items` reads one turn's items, oldest first. A catch-up
-by entries is every record revised since, as an outline holds it: an item no
+is every record revised since, as an outline holds it: an item no
 finished turn holds, the unfinished turn's record, and each turn that ended
 since as its entry. Since a finished turn never changes, a turn that ended
 before the copy's cursor is never in it.
@@ -767,7 +768,7 @@ its orders span; no column records it) and otherwise **outline** (its record,
 the items it draws, and any a fetch has brought so far). A stream carries every
 item revised since the copy last heard, so a turn whose end it carries after
 its items is whole. A turn's entry carries only the items it draws, so a turn
-the copy did not hear end, in a catch-up by entries, a tail or a page, keeps
+the copy did not hear end, in a catch-up, a tail or a page, keeps
 those alone: any other item of it the copy heard while it ran may have changed
 since. A Reset under the same generation drops what the copy heard of turns
 still running, for the same reason. A fetch of a turn's items brings them in
@@ -779,10 +780,9 @@ holds every turn whole.
 | `Absorb` | Effect |
 | --- | --- |
 | `Delta { events, shown, live }` | Joins the block above its newest row. Items are upserted unless a newer revision is held; an append applies only when its base matches; a snapshot only when newer; a turn record only when newer. Live records advance `source_cursor`; a catch-up does not. `shown` are the items the ended turns' events carry, kept wherever their orders fall without moving the block, so a copy that joined a turn late folds it with its opener. |
-| `Outline { entries }` | A catch-up by entries, absorbed as a delta that is not live; a turn that ended since keeps only the items its entry brought. |
-| `Reset { tail, turns, snapshot, generation }` | Starts the block again from the tail under the origin's `generation`: `complete_from_order` moves to the tail's oldest order, or an outline tail's oldest entry, a finished turn's first order among them. Rows below stay stored and are served by `GetItem`, but do not count as contiguous; the items of turns not held finished go. Under a generation other than the block's, every held row is forgotten first: the origin numbers orders and revisions afresh after an unclean reboot, so nothing held compares with the tail. |
-| `Page { before_order, items, turns, exhausted }` | Extends the block downward, only when `before_order` is the block's boundary, with the records of the turns its items touch. A page that does not join is served to its requester and not stored, because only a source starts a block. |
-| `Entries { before_order, entries, exhausted }` | Extends the block downward by an origin's page of entries wholly below `before_order`, as `Page` does, where `before_order` meets the outline's block. |
+| `Outline { entries }` | A catch-up, absorbed as a delta that is not live; a turn that ended since keeps only the items its entry brought. |
+| `Reset { tail, turns, snapshot, generation }` | Starts the block again from the tail under the origin's `generation`: `complete_from_order` moves to the tail's oldest entry, a finished turn's first order among them. Rows below stay stored and are served by `GetItem`, but do not count as contiguous; the items of turns not held finished go. Under a generation other than the block's, every held row is forgotten first: the origin numbers orders and revisions afresh after an unclean reboot, so nothing held compares with the tail. |
+| `Entries { before_order, entries, exhausted }` | Extends the block downward by an origin's page of entries wholly below `before_order`, only where `before_order` meets the outline's block. A page that does not join is served to its requester and not stored, because only a source starts a block. |
 | `TurnItems { items }` | Keeps a page of one finished turn's items fetched from the origin; the turn is whole once every item of it is held. |
 | `CaughtUp(revision)` | Sets `source_cursor` to the revision the origin's replay is complete through |
 
@@ -849,7 +849,7 @@ the profile's own budget:
 3. When every such agent is at K and the pool is still over, the sweep stops;
    from there the budget is soft.
 
-A trim sets the agent's `complete_from_order` and `exhausted`, so `ListItems`
+A trim sets the agent's `complete_from_order` and `exhausted`, so `ListEntries`
 truthfully reports no older history. Trimmed own history is gone for good,
 since the journal below the cursor was already deleted.
 

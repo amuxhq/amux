@@ -65,7 +65,6 @@ async fn reads(channel: &Channel, agent: &[u8], hash: &[u8]) -> Vec<(&'static st
                 .subscribe_session(SubscribeSessionRequest {
                     agent_id: agent.to_vec(),
                     tail: 5,
-                    ..SubscribeSessionRequest::default()
                 })
                 .await
                 .err()
@@ -76,25 +75,16 @@ async fn reads(channel: &Channel, agent: &[u8], hash: &[u8]) -> Vec<(&'static st
             sessions
                 .list_items(ListItemsRequest {
                     agent_id: agent.to_vec(),
-                    before_order: None,
+                    turn: 1,
+                    after_order: 0,
                     page_size: 10,
-                    ..ListItemsRequest::default()
                 })
                 .await
                 .err()
-                .map(|status| status.code()),
-        ),
-        (
-            "SubscribeSession by entries",
-            sessions
-                .subscribe_session(SubscribeSessionRequest {
-                    agent_id: agent.to_vec(),
-                    tail: 5,
-                    outline: true,
-                })
-                .await
-                .err()
-                .map(|status| status.code()),
+                .map(|status| status.code())
+                // A turn the agent has not had yet is a read it was let
+                // make.
+                .filter(|code| *code != Code::NotFound),
         ),
         (
             "ListEntries",

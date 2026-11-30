@@ -63,8 +63,8 @@ enum OpenCall {
     Session(Key),
     /// A SubscribeInventory stream, `only` one host's when it names one.
     Inventory { only: Option<Vec<u8>> },
-    /// A page (of items, entries or one turn's items) waiting on the
-    /// agent's origin.
+    /// A page (of entries or one turn's items) waiting on the agent's
+    /// origin.
     Page,
 }
 
@@ -108,11 +108,9 @@ impl Daemon {
         out: &mut Vec<Output>,
     ) {
         let answered = match request {
-            ClientRequest::SubscribeSession {
-                agent_id,
-                tail,
-                outline,
-            } => self.subscribe_session(call, &agent_id, Opening::Tail { tail, outline }, out),
+            ClientRequest::SubscribeSession { agent_id, tail } => {
+                self.subscribe_session(call, &agent_id, Opening::Tail { tail }, out)
+            }
             ClientRequest::ListEntries(request) => self.list_entries(call, &request, out),
             ClientRequest::ListItems(request) => self.list_items(call, &request, out),
             ClientRequest::GetItem(request) => self.get_item(call, &request, out),
@@ -245,69 +243,29 @@ impl Daemon {
         let agent = &row.agent;
         let (reset, rows, cut) = match from {
             // A client's tail never exceeds what a replica keeps.
-            Opening::Tail {
-                tail,
-                outline: false,
-            } => {
-                let mut cut = store.cut(agent, tail.min(self.settings.tail_rows))?;
+            Opening::Tail { tail } => {
+                let mut cut = store.cut(agent, tail.min(self.settings.tail_entries), PAGE_BYTES)?;
                 let held = std::mem::take(&mut cut.held);
-                let turns = std::mem::take(&mut cut.turns);
-                (false, self.item_events(agent, held, turns)?, cut)
-            }
-            Opening::Tail {
-                tail,
-                outline: true,
-            } => {
-                let opened =
-                    store.cut_entries(agent, tail.min(self.settings.tail_entries), PAGE_BYTES)?;
-                let cut = store::Cut {
-                    snapshot: opened.snapshot,
-                    marker: opened.marker,
-                    ..store::Cut::default()
-                };
-                (false, entry_events(opened.held), cut)
+                (false, entry_events(held), cut)
             }
             Opening::After {
                 revision,
                 cap,
                 generation: held,
-                outline,
             } => {
                 // A cursor of another generation names revisions this
                 // origin may have minted again for different content, so
                 // it is answered as a cursor too far behind is: with a
                 // fresh tail.
                 let current = held == generation;
-                match outline {
-                    false => match current.then(|| store.after(agent, revision, cap)) {
-                        Some(Ok(Some(delta))) => {
-                            let rows = delta
-                                .into_iter()
-                                .map(|record| self.record_event(agent, record))
-                                .collect::<Result<Vec<_>, _>>()?;
-                            (false, rows, store.cut(agent, 0)?)
-                        }
-                        Some(Err(error)) => return Err(error.into()),
-                        Some(Ok(None)) | None => {
-                            let mut cut = store.cut(agent, cap)?;
-                            let held = std::mem::take(&mut cut.held);
-                            let turns = std::mem::take(&mut cut.turns);
-                            (true, self.item_events(agent, held, turns)?, cut)
-                        }
-                    },
-                    true => match current.then(|| store.after_entries(agent, revision, cap)) {
-                        Some(Ok(Some(delta))) => (false, entry_events(delta), store.cut(agent, 0)?),
-                        Some(Err(error)) => return Err(error.into()),
-                        Some(Ok(None)) | None => {
-                            let opened = store.cut_entries(agent, cap, PAGE_BYTES)?;
-                            let cut = store::Cut {
-                                snapshot: opened.snapshot,
-                                marker: opened.marker,
-                                ..store::Cut::default()
-                            };
-                            (true, entry_events(opened.held), cut)
-                        }
-                    },
+                match current.then(|| store.after(agent, revision, cap)) {
+                    Some(Ok(Some(delta))) => (false, entry_events(delta), store.cut(agent, 0, 0)?),
+                    Some(Err(error)) => return Err(error.into()),
+                    Some(Ok(None)) | None => {
+                        let mut cut = store.cut(agent, cap, PAGE_BYTES)?;
+                        let held = std::mem::take(&mut cut.held);
+                        (true, entry_events(held), cut)
+                    }
                 }
             }
         };
@@ -392,10 +350,12 @@ impl Daemon {
         Ok(())
     }
 
-    /// A page of older items by order, newest first. Held rows answer it;
-    /// below a replica's block the history is at the origin, which is asked
-    /// and whose answer extends the block where it joins it. An origin that
-    /// cannot be asked is an error, never an empty page.
+    /// One turn's items, oldest first: what opening a turn, or the running
+    /// turn's earlier work, reads. Own rows and a turn a copy holds whole
+    /// answer from the store; a turn a copy holds as its outline (the
+    /// running one too, when the copy opened on it after it began), or
+    /// does not hold, is asked of its origin, and its answer kept, which an
+    /// origin out of reach fails rather than answering with the outline.
     pub(crate) fn list_items(
         &mut self,
         call: CallId,
@@ -407,60 +367,6 @@ impl Daemon {
             .store
             .agent_by_id(&request.agent_id)?
             .ok_or(CallError::NoAgent)?;
-        if request.turn != 0 {
-            return self.list_turn_items(call, &row, request, out);
-        }
-        let page = self.store.page(&row.agent, request.before_order, limit)?;
-        let own = row.agent.host == self.store.own_host();
-        if own || page.end != PageEnd::Boundary || page.items.len() >= limit as usize {
-            answered(
-                call,
-                Response::Fetched(ListItemsResponse {
-                    exhausted: page.end == PageEnd::Exhausted,
-                    items: page.items,
-                    turns: page.turns,
-                    ..ListItemsResponse::default()
-                }),
-                out,
-            );
-            return Ok(());
-        }
-        // Below the block: the origin's page starts where the held rows
-        // stop, or where the request asked if that is lower still.
-        let before_order = match (row.complete_from_order, request.before_order) {
-            (Some(floor), Some(before)) => Some(floor.min(before)),
-            (Some(floor), None) => Some(floor),
-            (None, before) => before,
-        };
-        let rest = limit - page.items.len() as u32;
-        let asked = Asked::Items {
-            before_order,
-            held: page.items,
-            turns: page.turns,
-        };
-        match self.ask_page(call, &row.agent, asked, rest, out) {
-            Ok(()) => {
-                self.answers.open.insert(call, OpenCall::Page);
-            }
-            Err(asked) => crate::sources::answer_page(call, asked, None, out),
-        }
-        Ok(())
-    }
-
-    /// One turn's items, oldest first: what opening a turn, or the running
-    /// turn's earlier work, reads. Own rows and a turn a copy holds whole
-    /// answer from the store; a turn a copy holds as its outline (the
-    /// running one too, when the copy opened on it after it began), or
-    /// does not hold, is asked of its origin, and its answer kept, which an
-    /// origin out of reach fails rather than answering with the outline.
-    fn list_turn_items(
-        &mut self,
-        call: CallId,
-        row: &AgentRow,
-        request: &ListItemsRequest,
-        out: &mut Vec<Output>,
-    ) -> Result<(), CallError> {
-        let limit = request.page_size.min(MAX_PAGE);
         let own = row.agent.host == self.store.own_host();
         let whole = self.store.turn_whole(&row.agent, request.turn)? == Some(true);
         if own || whole {
@@ -479,7 +385,6 @@ impl Daemon {
                 Response::Fetched(ListItemsResponse {
                     items: page.items,
                     done: page.done,
-                    ..ListItemsResponse::default()
                 }),
                 out,
             );
@@ -499,9 +404,10 @@ impl Daemon {
         }
     }
 
-    /// A page of older outline entries, newest first, as `list_items` pages
-    /// items: held entries answer it, and below a replica's block the
-    /// origin is asked and its answer extends the block where it joins it.
+    /// A page of older outline entries, newest first. Held entries answer
+    /// it; below a replica's block the history is at the origin, which is
+    /// asked and whose answer extends the block where it joins it. An
+    /// origin that cannot be asked is an error, never an empty page.
     pub(crate) fn list_entries(
         &mut self,
         call: CallId,
@@ -548,27 +454,6 @@ impl Daemon {
             Err(asked) => crate::sources::answer_page(call, asked, None, out),
         }
         Ok(())
-    }
-
-    /// An item opening's events: each item, the record of its turn just
-    /// before the first of them, so a reader that opens by item still
-    /// learns every turn it holds.
-    fn item_events(
-        &self,
-        agent: &AgentKey,
-        held: Vec<wire::Item>,
-        turns: Vec<wire::Turn>,
-    ) -> Result<Vec<session_event::Of>, store::StoreError> {
-        let mut turns: BTreeMap<u64, wire::Turn> =
-            turns.into_iter().map(|turn| (turn.id, turn)).collect();
-        let mut events = Vec::new();
-        for item in held {
-            if let Some(turn) = turns.remove(&item.turn) {
-                events.push(self.turn_event(agent, turn)?);
-            }
-            events.push(session_event::Of::Item(item));
-        }
-        Ok(events)
     }
 
     /// One item in full.
@@ -855,7 +740,6 @@ mod tests {
         ClientRequest::SubscribeSession {
             agent_id: agent_id.to_vec(),
             tail: 10,
-            outline: false,
         }
     }
 

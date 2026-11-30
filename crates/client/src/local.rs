@@ -75,8 +75,10 @@ impl Sessions {
         )
     }
 
-    /// One conversation from the newest `tail` rows: its opening, the rows,
-    /// CaughtUp, and what follows.
+    /// One conversation from its newest `tail` outline entries: its
+    /// opening, a finished turn as one `turn` event with the items its fold
+    /// draws and any other item as its own entry, then CaughtUp and what
+    /// follows.
     pub async fn subscribe(
         &self,
         agent_id: &[u8],
@@ -85,24 +87,6 @@ impl Sessions {
         let request = wire::SubscribeSessionRequest {
             agent_id: agent_id.to_vec(),
             tail,
-            ..wire::SubscribeSessionRequest::default()
-        };
-        let stream = self.stub().subscribe_session(request).await?.into_inner();
-        Ok(held_events(stream, |response| response.event))
-    }
-
-    /// One conversation from its newest `tail` outline entries: a finished
-    /// turn is one `turn` event with the items its fold draws, any other
-    /// item its own entry; then CaughtUp and what follows.
-    pub async fn subscribe_outline(
-        &self,
-        agent_id: &[u8],
-        tail: u32,
-    ) -> Result<EventStream<SessionEvent>, RpcError> {
-        let request = wire::SubscribeSessionRequest {
-            agent_id: agent_id.to_vec(),
-            tail,
-            outline: true,
         };
         let stream = self.stub().subscribe_session(request).await?.into_inner();
         Ok(held_events(stream, |response| response.event))
@@ -126,7 +110,7 @@ impl Sessions {
 
     /// Up to `page_size` of one turn's items above `after_order` (zero,
     /// from its first), oldest first; `done` once its last is in the page.
-    pub async fn list_items_of_turn(
+    pub async fn list_items(
         &self,
         agent_id: &[u8],
         turn: u64,
@@ -138,24 +122,6 @@ impl Sessions {
             turn,
             after_order,
             page_size,
-            ..wire::ListItemsRequest::default()
-        };
-        Ok(self.stub().list_items(request).await?.into_inner())
-    }
-
-    /// Up to `page_size` items older than `before_order`, newest first;
-    /// absent, the newest.
-    pub async fn list_items(
-        &self,
-        agent_id: &[u8],
-        before_order: Option<u64>,
-        page_size: u32,
-    ) -> Result<ListItemsResponse, RpcError> {
-        let request = wire::ListItemsRequest {
-            agent_id: agent_id.to_vec(),
-            before_order,
-            page_size,
-            ..wire::ListItemsRequest::default()
         };
         Ok(self.stub().list_items(request).await?.into_inner())
     }

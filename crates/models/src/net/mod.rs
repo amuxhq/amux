@@ -433,7 +433,7 @@ impl State {
                     subagent_finished: origin.agents_of_parent(&key).unwrap().iter().any(|row| {
                         row.native.is_some()
                             && row.exit_cause == wire::ExitCause::Finished as i32
-                            && !origin.page(&row.agent, None, 1).unwrap().items.is_empty()
+                            && !origin.last_n(&row.agent, 1).unwrap().is_empty()
                     }),
                 }
             });

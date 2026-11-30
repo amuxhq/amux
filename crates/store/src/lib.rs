@@ -253,7 +253,7 @@ pub enum Entry {
 /// turn draws, each in full and once, its openers, steers and answer in that
 /// order; or the running turn's record with what opened and steered it so
 /// far, its newest items following it as items of their own (see
-/// [`EntryCut`]).
+/// [`Cut`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TurnEntry {
     pub turn: Turn,
@@ -458,31 +458,19 @@ pub enum Absorb {
     /// steered it: the block counts from the oldest entry, a turn's first
     /// order among them, so a running turn the tail carries only the newest
     /// items of is held as its outline is, its earlier work at the origin.
-    /// An item tail carries none; the turns its items touch come as records
-    /// after it.
     Reset {
         tail: Vec<Item>,
         turns: Vec<TurnEntry>,
         snapshot: Snapshot,
         generation: u64,
     },
-    /// An origin page for orders below `before_order`. Stored only when it
-    /// joins the block, that is when `before_order` is the block's
-    /// boundary; otherwise it is served to its requester and dropped,
-    /// because only a source starts a block. `turns` are the records of the
-    /// turns its items touch, kept with them.
-    Page {
-        before_order: u64,
-        items: Vec<Item>,
-        turns: Vec<Turn>,
-        exhausted: bool,
-    },
     /// An origin page of outline entries wholly below `before_order`,
-    /// newest first, joined to the block as [`Absorb::Page`] is: where
-    /// `before_order` meets the block, which for an outline is anywhere
-    /// from the first order of a finished turn reaching across the item
-    /// floor up to that floor. Each turn ended there keeps the items it
-    /// brought, as [`Absorb::Outline`] does.
+    /// newest first. Stored only when it joins the block, where
+    /// `before_order` meets it: anywhere from the first order of a finished
+    /// turn reaching across the item floor up to that floor. Otherwise it
+    /// is served to its requester and dropped, because only a source starts
+    /// a block. Each turn ended there keeps the items it brought, as
+    /// [`Absorb::Outline`] does.
     Entries {
         before_order: u64,
         entries: Vec<Entry>,
@@ -515,19 +503,6 @@ pub enum Marker {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cut {
     pub snapshot: Option<Snapshot>,
-    /// The newest rows of the block, oldest first.
-    pub held: Vec<Item>,
-    /// The records of the turns those rows belong to, by id: a reader that
-    /// opens by item still learns every turn it holds.
-    pub turns: Vec<Turn>,
-    pub marker: Option<Marker>,
-}
-
-/// A subscription's opening by outline entries: one point in the commit
-/// sequence.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct EntryCut {
-    pub snapshot: Option<Snapshot>,
     /// The newest entries of the block, oldest first. The running turn is
     /// the newest of them and one entry however long it has run: its
     /// record with what opened and steered it, then its newest items (at
@@ -539,21 +514,12 @@ pub struct EntryCut {
 /// How a page ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageEnd {
-    /// The limit was reached; ask again below the oldest item.
+    /// The limit was reached; ask again below the oldest entry.
     More,
     /// No older history exists anywhere.
     Exhausted,
     /// The block ends here; older history is at the origin.
     Boundary,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Page {
-    /// Newest first.
-    pub items: Vec<Item>,
-    /// The records of the turns the items belong to, by id.
-    pub turns: Vec<Turn>,
-    pub end: PageEnd,
 }
 
 /// A page of outline entries.

@@ -34,8 +34,8 @@ service PeerService {
   // Older outline entries of one of this host's conversations, a page at a
   // time, as SessionService.ListEntries.
   rpc FetchEntries(FetchEntriesRequest) returns (FetchEntriesResponse);
-  // Older items of one of this host's conversations, a page at a time; or,
-  // naming a turn, that turn's items, as SessionService.ListItems.
+  // One turn of one of this host's conversations, a page at a time, as
+  // SessionService.ListItems.
   rpc FetchItems(FetchItemsRequest) returns (FetchItemsResponse);
   // A file in one of this host's agents' directories; never one this host
   // holds as a copy of another's.
@@ -56,16 +56,11 @@ message FollowAgentsResponse {
 message FollowSessionRequest {
   bytes agent_id = 1;
   oneof from {
-    // The newest rows, for a copy that holds no cursor yet.
+    // The newest outline entries, for a copy that holds no cursor yet.
     uint32 tail = 2;
     // From the cursor the copy holds.
     After after = 3;
   }
-  // Follow by outline entries: the tail counts entries, the cap counts
-  // outline records, and turn records stream. False follows by items, as a
-  // copy that predates turns does; it goes once every copy follows by
-  // entries.
-  bool outline = 4;
 }
 
 message FollowSessionResponse {
@@ -85,30 +80,20 @@ message FetchEntriesResponse {
   bool exhausted = 2;
 }
 
-// Zero `turn` pages a chat's items older than `before_order`; a turn's id
-// pages that turn's items above `after_order` instead.
+// A page of one turn's items. A turn this host holds no record of is
+// NOT_FOUND.
 message FetchItemsRequest {
   bytes agent_id = 1;
-  // Items before this order; absent, the newest. Read only when `turn` is
-  // zero.
-  optional uint64 before_order = 2;
-  uint32 page_size = 3;
-  // The turn whose items to read; zero pages by `before_order`.
-  uint64 turn = 4;
-  // With `turn`: items above this order; zero, from the turn's first.
-  uint64 after_order = 5;
+  uint64 turn = 2;
+  // Items above this order; zero, from the turn's first.
+  uint64 after_order = 3;
+  uint32 page_size = 4;
 }
 
-// A chat's page by order, newest first, where exhausted means no older
-// history exists; a turn's page oldest first, where done means the turn's
-// last item is in it.
+// Oldest first; done means the turn's last item is in the page.
 message FetchItemsResponse {
   repeated Item items = 1;
-  bool exhausted = 2;
-  bool done = 3;
-  // The records of the turns the page's items belong to, so a copy that
-  // pages by item still learns every turn it holds.
-  repeated Turn turns = 4;
+  bool done = 2;
 }
 
 message FetchBlobRequest {

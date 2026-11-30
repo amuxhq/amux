@@ -6,9 +6,9 @@ use std::sync::Arc;
 use client::ManualClock;
 use prost::Message as _;
 use support::*;
-use ui_runtime::{DriverEvent, Fleet, HELD_ROWS, Paging, TraceEvent, Window};
+use ui_runtime::{DriverEvent, Fleet, HELD_ENTRIES, TraceEvent, Window};
 use ui_state::{AgentKey, Connection};
-use wire::{Kind, ListItemsResponse, SessionEvent};
+use wire::{Kind, SessionEvent};
 
 use crate::support;
 
@@ -326,11 +326,7 @@ async fn session_of(fleet: &Fleet, agent: &AgentKey) -> Arc<ui_runtime::Session>
     .expect("the agent's session opened")
 }
 
-const CHAT: Window = Window {
-    paging: Paging::Items,
-    tail: 40,
-    cap: 200,
-};
+const CHAT: Window = Window { tail: 40, cap: 200 };
 
 #[tokio::test]
 async fn home_and_the_chat_share_one_session_per_live_agent_and_never_subscribe_twice() {
@@ -339,10 +335,10 @@ async fn home_and_the_chat_share_one_session_per_live_agent_and_never_subscribe_
 
     // Only the live agent is subscribed to, with the fleet's few rows.
     let (agent, tail) = streams.answer(&mut calls).await;
-    assert_eq!((agent.as_slice(), tail), (&b"a"[..], HELD_ROWS));
+    assert_eq!((agent.as_slice(), tail), (&b"a"[..], HELD_ENTRIES));
     serve(streams.feed(b"a"), 30, tail);
     let held = session_of(&fleet, &key(b"a")).await;
-    assert_eq!(held.state().transcript().len(), HELD_ROWS as usize);
+    assert_eq!(held.state().transcript().len(), HELD_ENTRIES as usize);
     assert!(
         fleet.session(&key(b"b")).is_none(),
         "an exited agent has none"
@@ -356,18 +352,17 @@ async fn home_and_the_chat_share_one_session_per_live_agent_and_never_subscribe_
         let opened = fleet.clone();
         async move { (opened.open(&key(b"a"), CHAT).await, fleet) }
     });
-    let (request, reply) = calls.list_items().await;
-    assert_eq!(request.before_order, Some(15));
-    assert_eq!(request.page_size, CHAT.tail - HELD_ROWS);
-    let items = (1..=14)
+    let (request, reply) = calls.list_entries().await;
+    assert_eq!(request.before_order, Some(23));
+    assert_eq!(request.page_size, CHAT.tail - HELD_ENTRIES);
+    let entries = (1..=22)
         .rev()
-        .map(|order| text_item(Kind::Codex, order, order, "older"))
+        .map(|order| item_entry(text_item(Kind::Codex, order, order, "older")))
         .collect();
     reply
-        .send(Ok(ListItemsResponse {
-            items,
+        .send(Ok(wire::ListEntriesResponse {
+            entries,
             exhausted: true,
-            ..ListItemsResponse::default()
         }))
         .ok();
     let (opened, fleet) = opening.await.unwrap();
@@ -379,8 +374,8 @@ async fn home_and_the_chat_share_one_session_per_live_agent_and_never_subscribe_
 
     // Closing the chat narrows the session back to the fleet's rows.
     fleet.close(&key(b"a"));
-    assert_eq!(held.state().transcript().len(), HELD_ROWS as usize);
-    assert_eq!(held.state().oldest_order(), Some(15));
+    assert_eq!(held.state().transcript().len(), HELD_ENTRIES as usize);
+    assert_eq!(held.state().oldest_order(), Some(23));
     assert_eq!(streams.open(b"a"), 1);
 
     // The exited agent's session exists only while a chat shows it.
@@ -412,14 +407,13 @@ async fn home_and_the_chat_share_one_session_per_live_agent_and_never_subscribe_
     let opening = tokio::spawn({
         let fleet = fleet.clone();
         let window = Window {
-            paging: Paging::Items,
-            tail: HELD_ROWS,
-            cap: HELD_ROWS,
+            tail: HELD_ENTRIES,
+            cap: HELD_ENTRIES,
         };
         async move { fleet.open(&key(b"a"), window).await.map(drop) }
     });
     let (agent, tail) = streams.answer(&mut calls).await;
-    assert_eq!((agent.as_slice(), tail), (&b"a"[..], HELD_ROWS));
+    assert_eq!((agent.as_slice(), tail), (&b"a"[..], HELD_ENTRIES));
     serve(streams.feed(b"a"), 31, tail);
     opening.await.unwrap().expect("the chat opens");
     assert!(!held.suspended());
@@ -430,7 +424,7 @@ async fn home_and_the_chat_share_one_session_per_live_agent_and_never_subscribe_
 
     fleet.set_foreground(true);
     let (agent, tail) = streams.answer(&mut calls).await;
-    assert_eq!((agent.as_slice(), tail), (&b"a"[..], HELD_ROWS));
+    assert_eq!((agent.as_slice(), tail), (&b"a"[..], HELD_ENTRIES));
     serve(streams.feed(b"a"), 32, tail);
     until(held.changed(), || held.state().caught_up().then_some(())).await;
     assert!(!held.suspended());
@@ -857,13 +851,12 @@ async fn a_close_is_held_only_when_it_never_left_for_its_host() {
     }
 }
 
-/// A chat by entries opening on a session the fleet holds warm pages in
+/// A chat opening on a session the fleet holds warm pages in
 /// exactly what its opening tail lacks, in one read: doubling a page that
 /// drew nothing is for the reader scrolling back, not for the opening.
 #[tokio::test]
-async fn a_chat_widening_a_warm_session_by_entries_reads_only_what_its_tail_lacks() {
+async fn a_chat_widening_a_warm_session_reads_only_what_its_tail_lacks() {
     let (fleet, mut calls, inventory) = fleet_of(vec![]).await;
-    fleet.set_paging(Paging::Entries);
     inventory.send(inventory_agent(named(b"a")));
     let mut streams = Streams::default();
     let (_, tail) = streams.answer(&mut calls).await;
@@ -873,7 +866,6 @@ async fn a_chat_widening_a_warm_session_by_entries_reads_only_what_its_tail_lack
     assert_eq!(held.state().transcript().entries_len(), 8);
 
     let window = Window {
-        paging: Paging::Entries,
         tail: ui_runtime::OPEN_TAIL_ENTRIES,
         cap: 200,
     };

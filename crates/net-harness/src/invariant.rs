@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use store::{AgentKey, PageEnd, TurnEntry};
+use store::{AgentKey, TurnEntry};
 use wire::{Item, Turn};
 
 /// How a replica's rows broke the invariant, with both sides for the
@@ -21,28 +21,17 @@ pub struct BlockViolation {
 
 /// Every row of an agent's block in `store`, oldest first.
 pub fn block(store: &store::Sqlite, agent: &AgentKey) -> Result<Vec<Item>, String> {
-    let mut items = Vec::new();
     // A host that has never heard of the agent holds no rows for it.
     if store
         .agent(agent)
         .map_err(|error| error.to_string())?
         .is_none()
     {
-        return Ok(items);
+        return Ok(Vec::new());
     }
-    let mut before = None;
-    loop {
-        let page = store
-            .page(agent, before, 256)
-            .map_err(|error| error.to_string())?;
-        before = page.items.last().map(|item| item.order);
-        items.extend(page.items);
-        if page.end != PageEnd::More || before.is_none() {
-            break;
-        }
-    }
-    items.reverse();
-    Ok(items)
+    store
+        .last_n(agent, u32::MAX)
+        .map_err(|error| error.to_string())
 }
 
 /// The record of each turn the block's items belong to, and whether the

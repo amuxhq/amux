@@ -437,7 +437,7 @@ async fn older_rows_arrive_below_the_oldest_the_host_holds() {
     assert!(chat.frame().has_older);
     let mut pages = 0;
     while chat.frame().has_older {
-        assert!(matches!(chat.page_older(1).await, PageOutcome::Arrived(_)));
+        assert!(matches!(chat.page_older().await, PageOutcome::Arrived(_)));
         pages += 1;
         assert!(pages < 20, "paging never reached the first row");
     }
@@ -461,13 +461,14 @@ async fn older_rows_arrive_below_the_oldest_the_host_holds() {
     net.shutdown().await.unwrap();
 }
 
-/// A chat opens with the rows this device holds and pages in the rest of
-/// its tail behind the opening: here the chat of an exited agent, whose
-/// session goes with each chat and is opened anew. Opened again and again,
-/// every chat comes to hold every row without the host asking.
+/// A chat opens with the rows this device holds: here the chat of an
+/// exited agent, whose session goes with each chat and is opened anew, and
+/// whose long turn is one entry, folded to its opener, its line and its
+/// answer. Opened again and again, every chat comes to hold the same rows
+/// without the host asking.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reopened_chat_of_an_exited_agent_holds_its_rows_at_once() {
-    // A turn of many rows, so an opening is many answers.
+    // A turn of many rows, which the opening carries folded.
     let steps = (0..60)
         .flat_map(|row| {
             let tool = Tool {
@@ -518,7 +519,10 @@ async fn a_reopened_chat_of_an_exited_agent_holds_its_rows_at_once() {
     let chat = opened(&runtime, &worker(&net), 200).await;
     until(&mut host, &chat, "the exit", |chat| chat.frame().caught_up).await;
     let everything = chat.keys();
-    assert!(everything.len() > 100, "{}", everything.len());
+    assert!(
+        says(&chat, "row 59") && !says(&chat, "row 0"),
+        "{everything:?}"
+    );
     drop(chat);
 
     for opening in 0..100 {

@@ -1103,20 +1103,6 @@ impl Rows<'_> {
         Ok(max.unwrap_or(0) as u64)
     }
 
-    /// The rows of the turns named, by id; one with no row is left out.
-    pub(crate) fn turns_named(
-        &self,
-        agent: &AgentKey,
-        ids: impl IntoIterator<Item = u64>,
-    ) -> Result<Vec<Turn>, StoreError> {
-        let ids: std::collections::BTreeSet<u64> = ids.into_iter().filter(|id| *id != 0).collect();
-        let mut turns = Vec::new();
-        for id in ids {
-            turns.extend(self.turn(agent, id)?);
-        }
-        Ok(turns)
-    }
-
     /// Items whose revision is above `revision` and that no finished turn
     /// holds, oldest revision first: what an outline carries as items.
     pub(crate) fn open_items_after(
@@ -1229,20 +1215,6 @@ impl Rows<'_> {
             agent,
             "AND position >= ?3 AND position < ?4 ORDER BY position DESC LIMIT ?5",
             &[&signed(min_position), &below, &limit],
-        )
-    }
-
-    /// Items whose revision is above `revision`, oldest revision first.
-    pub(crate) fn items_after(
-        &self,
-        agent: &AgentKey,
-        revision: u64,
-        limit: u32,
-    ) -> Result<Vec<Item>, StoreError> {
-        self.items_where(
-            agent,
-            "AND revision > ?3 ORDER BY revision LIMIT ?4",
-            &[&signed(revision), &limit],
         )
     }
 

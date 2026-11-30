@@ -1877,8 +1877,8 @@ impl Net {
             .iter()
             .map(|repository| own.dir.join(REPOSITORIES).join(repository))
             .collect();
-        if let Some(k) = own.decl.tail_rows {
-            launch.core.tail_rows = k;
+        if let Some(k) = own.decl.tail_entries {
+            launch.core.tail_entries = k;
         }
         launch.experiments = own.decl.enabled_experiments();
         if let Some(hook) = &self.launch_hook {
@@ -3432,7 +3432,7 @@ impl Net {
         }
         let mut subscription = self
             .runtime(host)?
-            .subscribe_session(id.as_bytes(), tail, false)
+            .subscribe_session(id.as_bytes(), tail)
             .await?;
         let (sender, incoming) = mpsc::unbounded_channel();
         let reader = tokio::spawn(async move {
@@ -3699,7 +3699,7 @@ impl Net {
             let mut outline = Outline::default();
             let mut stream = match tokio::time::timeout_at(
                 deadline,
-                sessions.subscribe_outline(agent.id.as_bytes(), 200),
+                sessions.subscribe(agent.id.as_bytes(), 200),
             )
             .await
             {

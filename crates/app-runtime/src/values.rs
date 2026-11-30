@@ -738,8 +738,8 @@ pub enum ChatAct {
     /// its first prompt; on anything but Done the draft stays the
     /// composer's.
     Resume(Draft),
-    /// Up to this many rows older than the oldest held; they arrive below
-    /// the oldest.
+    /// A page of older outline entries, below the oldest held. The count is
+    /// not read: the session's page size is.
     PageOlder(u32),
 }
 

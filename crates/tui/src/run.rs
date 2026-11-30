@@ -51,9 +51,6 @@ pub async fn run(
     mut attach: AttachFn,
 ) -> Result<()> {
     let fleet = Fleet::connect(client.clone(), SystemClock).await?;
-    // Chats read their history by outline entries, as the feed draws it;
-    // so do the sessions home holds off screen.
-    fleet.set_paging(ui_runtime::Paging::Entries);
     let mut app = App::new(client, fleet, config);
     if let Some(desk) = desk {
         app = app.with_desk(desk);

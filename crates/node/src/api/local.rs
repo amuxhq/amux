@@ -173,7 +173,7 @@ impl SessionService for Local {
             .await?;
         let request = request.into_inner();
         let subscription = runtime
-            .subscribe_session(&request.agent_id, request.tail, request.outline)
+            .subscribe_session(&request.agent_id, request.tail)
             .await
             .map_err(|error| status(error.to_wire()))?;
         let stream = futures_util::stream::unfold(subscription, |mut subscription| async move {

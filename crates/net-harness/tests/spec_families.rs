@@ -237,7 +237,7 @@ async fn open_ask(net: &Net, agent: &str) -> String {
     let cut = net
         .runtime(&at.host)
         .unwrap()
-        .read_store(move |store| store.cut(&key, 0).unwrap())
+        .read_store(move |store| store.cut(&key, 0, 0).unwrap())
         .await
         .unwrap();
     let snapshot = cut.snapshot.expect("a snapshot");
@@ -1190,7 +1190,7 @@ async fn the_agent_row_counts_live_descendants_and_background_jobs() {
             let cut = net
                 .runtime("desk")
                 .unwrap()
-                .read_store(move |store| store.cut(&key, 0).unwrap())
+                .read_store(move |store| store.cut(&key, 0, 0).unwrap())
                 .await
                 .unwrap();
             let jobs = cut

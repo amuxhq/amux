@@ -1,7 +1,7 @@
 //! The unary calls a daemon makes of a paired daemon for itself, on that
 //! host's peer service: a page of history older than its copy of an agent
-//! holds, a child's report to its parent there, and a file one of that
-//! host's agents sent in a message. The follows are streams, opened by the
+//! holds, or of a turn it holds as its outline; a child's report to its
+//! parent there; and a file one of that host's agents sent in a message. The follows are streams, opened by the
 //! driver's origin tasks.
 //!
 //! None carries a caller header: the caller is this daemon, as the link's
@@ -35,19 +35,16 @@ impl ProfileRuntime {
                     .peer
                     .fetch_items(FetchItemsRequest {
                         agent_id: request.agent_id,
-                        before_order: request.before_order,
-                        page_size: request.page_size,
                         turn: request.turn,
                         after_order: request.after_order,
+                        page_size: request.page_size,
                     })
                     .await
                     .map(|page| {
                         let page = page.into_inner();
                         PeerReply::Fetched(wire::ListItemsResponse {
                             items: page.items,
-                            exhausted: page.exhausted,
                             done: page.done,
-                            turns: page.turns,
                         })
                     }),
                 PeerRequest::ListEntries(request) => client

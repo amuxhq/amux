@@ -68,15 +68,6 @@ pub(crate) struct Page {
 /// What a replica asked its origin for on a client's behalf.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Asked {
-    /// Items below the block, joined to it at `before_order`, led by the
-    /// held items and the records of their turns.
-    Items {
-        before_order: Option<u64>,
-        #[serde(with = "codec::messages")]
-        held: Vec<wire::Item>,
-        #[serde(with = "codec::messages")]
-        turns: Vec<wire::Turn>,
-    },
     /// Outline entries below the block, joined to it at `before_order`, led
     /// by the held entries.
     Entries {
@@ -159,18 +150,14 @@ impl Daemon {
         let answered = match request {
             PeerRead::FollowAgents => self.subscribe_inventory(call, Some(own), out),
             PeerRead::FollowSession(request) => {
-                let outline = request.outline;
                 let from = match request.from {
                     Some(follow_session_request::From::After(after)) => Opening::After {
                         revision: after.revision,
                         cap: after.cap,
                         generation: after.generation,
-                        outline,
                     },
-                    Some(follow_session_request::From::Tail(tail)) => {
-                        Opening::Tail { tail, outline }
-                    }
-                    None => Opening::Tail { tail: 0, outline },
+                    Some(follow_session_request::From::Tail(tail)) => Opening::Tail { tail },
+                    None => Opening::Tail { tail: 0 },
                 };
                 self.own(&request.agent_id)
                     .and_then(|()| self.subscribe_session(call, &request.agent_id, from, out))
@@ -259,7 +246,6 @@ mod tests {
             crate::payload::PeerRead::FollowSession(wire::FollowSessionRequest {
                 agent_id: MINE.to_vec(),
                 from: Some(follow_session_request::From::Tail(8)),
-                ..wire::FollowSessionRequest::default()
             })
         };
         for (link, call) in [(1, minted(1)), (2, minted(2))] {

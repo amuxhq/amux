@@ -69,7 +69,7 @@ pub fn replica_current(store: &Sqlite, key: &AgentKey, newest: u64) -> Result<()
         .agent(key)
         .map_err(|error| error.to_string())?
         .ok_or_else(|| format!("no replica row; origin newest {newest}"))?;
-    let marker = store.cut(key, 0).map_err(|error| error.to_string())?.marker;
+    let marker = store.markers().get(key).copied();
     if row.source_cursor != newest || marker != Some(Marker::CaughtUp) {
         return Err(format!(
             "replica cursor {}, marker {marker:?}; origin newest {newest}",

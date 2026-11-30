@@ -71,7 +71,7 @@ impl Pair {
         captured_log();
         let launch = || {
             let mut launch = quiet_launch();
-            launch.core.tail_rows = TAIL;
+            launch.core.tail_entries = TAIL;
             launch
         };
         let desk = Install::new();
@@ -155,8 +155,8 @@ impl Pair {
 /// A laptop follows a desk, reads a page of an agent's history older than
 /// its copy holds, delivers a child's report to its parent there, and
 /// fetches the file the desk's agent sent one of its own: every call either
-/// daemon makes of the other is on the peer service, and each of its five
-/// methods is used.
+/// daemon makes of the other is on the peer service, and each method those
+/// acts need is used.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_asks_a_paired_one_only_on_the_peer_service() {
     let mut pair = Pair::new().await;
@@ -184,15 +184,14 @@ async fn a_daemon_asks_a_paired_one_only_on_the_peer_service() {
     let page = until("the laptop to read the coder's whole history", || async {
         let page = pair
             .laptop_runtime
-            .list_items(&wire::ListItemsRequest {
+            .list_entries(&wire::ListEntriesRequest {
                 agent_id: coder.clone(),
                 before_order: None,
                 page_size: 20,
-                ..wire::ListItemsRequest::default()
             })
             .await
             .map_err(|error| error.to_string())?;
-        (page.items.len() == SAID.len())
+        (page.entries.len() == SAID.len())
             .then_some(page)
             .ok_or_else(|| "a short page".to_owned())
     })
@@ -294,7 +293,7 @@ async fn a_daemon_asks_a_paired_one_only_on_the_peer_service() {
     for method in [
         "FollowAgents",
         "FollowSession",
-        "FetchItems",
+        "FetchEntries",
         "DeliverReport",
         "FetchBlob",
     ] {
@@ -362,8 +361,7 @@ fn finished_turn(id: u64, bytes: usize) -> [wire::Step; 2] {
 }
 
 /// A desk whose coder has finished `turns` heavy turns, and a laptop
-/// paired with it whose copies follow by entries when `outline`; linked
-/// until the copy of the coder holds all of them.
+/// paired with it; linked until the copy of the coder holds all of them.
 struct Copied {
     desk: Install,
     laptop: Install,
@@ -378,12 +376,8 @@ struct Copied {
 }
 
 impl Copied {
-    async fn new(turns: u64, outline: bool) -> Self {
-        let launch = || {
-            let mut launch = quiet_launch();
-            launch.core.outline_sources = outline;
-            launch
-        };
+    async fn new(turns: u64) -> Self {
+        let launch = quiet_launch;
         let desk = Install::new();
         let mut coder = SyntheticAgent::new(&desk, "coder", SEGMENTS);
         coder.register(&desk);
@@ -528,7 +522,7 @@ fn keys(page: &wire::ListItemsResponse) -> Vec<&str> {
 /// copy opens it with the desk gone.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_opens_a_whole_turn_with_the_owner_down() {
-    let mut copied = Copied::new(2, true).await;
+    let mut copied = Copied::new(2).await;
     assert_eq!(
         copied.held().await,
         [(1, false, 2), (2, false, 2)],
@@ -552,7 +546,7 @@ async fn a_copy_opens_a_whole_turn_with_the_owner_down() {
 /// with the outline.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_says_the_owner_is_unreachable_for_an_outline_turn() {
-    let mut copied = Copied::new(2, true).await;
+    let mut copied = Copied::new(2).await;
     copied.sever().await;
     let refused = copied.open_turn(2).await.unwrap_err();
     assert_eq!(
@@ -570,55 +564,33 @@ async fn a_copy_says_the_owner_is_unreachable_for_an_outline_turn() {
 }
 
 /// A copy away while its agent finishes three heavy turns catches up by
-/// entries: three turns, each as its prompt and answer, none of its work;
-/// following by items it would carry all of it. The bytes each way crosses
-/// the link are printed for the record.
+/// entries: three turns, each as its prompt and answer, none of its work.
+/// The bytes the link carries are printed for the record.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reconnect_after_three_turns_sends_three_entries() {
-    let mut carried = Vec::new();
-    for outline in [true, false] {
-        let mut copied = Copied::new(1, outline).await;
-        copied.sever().await;
-        for id in 2..=4 {
-            for step in finished_turn(id, 2_048) {
-                copied.coder.append(&step);
-            }
+    let mut copied = Copied::new(1).await;
+    copied.sever().await;
+    for id in 2..=4 {
+        for step in finished_turn(id, 2_048) {
+            copied.coder.append(&step);
         }
-        copied.coder.nudge().await;
-        copied.relink().await;
-        copied.until_copied(4).await;
-        let bytes = copied.link.as_ref().map_or(0, LoopbackLink::carried);
-        let held = copied.held().await;
-        if outline {
-            assert_eq!(
-                held,
-                [(1, false, 2), (2, false, 2), (3, false, 2), (4, false, 2)],
-                "the catch-up carried three entries, not their work"
-            );
-        } else {
-            let items: Vec<usize> = held.iter().map(|(_, _, items)| *items).collect();
-            assert_eq!(items, [WORK + 2; 4], "following by items carries the work");
-        }
-        eprintln!(
-            "reconnect after three turns of {WORK} x 2 KiB, {}: {bytes} bytes on the link",
-            if outline { "by entries" } else { "by items" }
-        );
-        carried.push(bytes);
-        copied.stop().await;
     }
-    assert!(
-        carried[0] * 3 < carried[1],
-        "entries cost a fraction of the items: {carried:?}"
+    copied.coder.nudge().await;
+    copied.relink().await;
+    copied.until_copied(4).await;
+    let bytes = copied.link.as_ref().map_or(0, LoopbackLink::carried);
+    assert_eq!(
+        copied.held().await,
+        [(1, false, 2), (2, false, 2), (3, false, 2), (4, false, 2)],
+        "the catch-up carried three entries, not their work"
     );
+    eprintln!("reconnect after three turns of {WORK} x 2 KiB: {bytes} bytes on the link");
+    copied.stop().await;
 }
 
 /// The bytes of a stream's opening on `runtime`, through its CaughtUp.
-async fn opening_bytes(runtime: &ProfileRuntime, agent: &[u8], outline: bool) -> usize {
-    let tail = if outline { 48 } else { 200 };
-    let mut subscription = runtime
-        .subscribe_session(agent, tail, outline)
-        .await
-        .unwrap();
+async fn opening_bytes(runtime: &ProfileRuntime, agent: &[u8]) -> usize {
+    let mut subscription = runtime.subscribe_session(agent, 48).await.unwrap();
     let mut seen = Vec::new();
     read_until(&mut subscription, &mut seen, "the opening", |seen| {
         caught_ups(seen) > 0
@@ -628,46 +600,29 @@ async fn opening_bytes(runtime: &ProfileRuntime, agent: &[u8], outline: bool) ->
 }
 
 /// The bytes it takes to open a short and a long chat of heavy turns, on
-/// its own host and on a copy, by items and by entries: what a client's
-/// stream carries, and what the link carries to bring the copy up to date.
-/// Printed as one JSON line each, for the record.
+/// its own host and on a copy: what a client's stream carries, and what
+/// the link carries to bring the copy up to date. Printed as one JSON line
+/// each, for the record.
 #[tokio::test(flavor = "multi_thread")]
-async fn bytes_to_open_a_chat_here_and_on_a_copy_by_items_and_by_entries() {
-    let mut measured = Vec::new();
+async fn bytes_to_open_a_chat_here_and_on_a_copy() {
     for (chat, turns) in [("short", 5), ("long", 40)] {
-        for outline in [false, true] {
-            let copied = Copied::new(turns, outline).await;
-            let copy_sync = copied.link.as_ref().map_or(0, LoopbackLink::carried);
-            let id = copied.coder_id();
-            let own = opening_bytes(&copied.desk_runtime, &id, outline).await;
-            let link_before = copied.link.as_ref().map_or(0, LoopbackLink::carried);
-            let copy = opening_bytes(&copied.laptop_runtime, &id, outline).await;
-            let copy_link = copied.link.as_ref().map_or(0, LoopbackLink::carried) - link_before;
-            let line = serde_json::json!({
-                "chat": chat,
-                "turns": turns,
-                "items_per_turn": WORK + 2,
-                "mode": if outline { "entries" } else { "items" },
-                "open_here_bytes": own,
-                "copy_up_to_date_link_bytes": copy_sync,
-                "open_on_copy_bytes": copy,
-                "open_on_copy_link_bytes": copy_link,
-            });
-            println!("{line}");
-            measured.push((chat, outline, own, copy_sync));
-            copied.stop().await;
-        }
-    }
-    for chat in ["short", "long"] {
-        let of = |outline| {
-            measured
-                .iter()
-                .find(|(name, mode, ..)| *name == chat && *mode == outline)
-                .map(|(_, _, own, sync)| (*own, *sync))
-                .unwrap()
-        };
-        let ((items_open, items_sync), (entries_open, entries_sync)) = (of(false), of(true));
-        assert!(entries_open < items_open, "{chat}: {measured:?}");
-        assert!(entries_sync < items_sync, "{chat}: {measured:?}");
+        let copied = Copied::new(turns).await;
+        let copy_sync = copied.link.as_ref().map_or(0, LoopbackLink::carried);
+        let id = copied.coder_id();
+        let own = opening_bytes(&copied.desk_runtime, &id).await;
+        let link_before = copied.link.as_ref().map_or(0, LoopbackLink::carried);
+        let copy = opening_bytes(&copied.laptop_runtime, &id).await;
+        let copy_link = copied.link.as_ref().map_or(0, LoopbackLink::carried) - link_before;
+        let line = serde_json::json!({
+            "chat": chat,
+            "turns": turns,
+            "items_per_turn": WORK + 2,
+            "open_here_bytes": own,
+            "copy_up_to_date_link_bytes": copy_sync,
+            "open_on_copy_bytes": copy,
+            "open_on_copy_link_bytes": copy_link,
+        });
+        println!("{line}");
+        copied.stop().await;
     }
 }

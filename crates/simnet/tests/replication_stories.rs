@@ -75,7 +75,7 @@ mod stories {
         steps
     }
 
-    /// A desk and a laptop linked, each keeping a tail of `k`.
+    /// A desk and a laptop linked, each keeping a tail of `k` entries.
     fn desk_and_laptop(k: u32) -> Topology {
         Topology::new()
             .host_keeping("desk", k)
@@ -89,12 +89,36 @@ mod stories {
         let key = at.key();
         let mut rows = net
             .read_store(&at.host.clone(), move |store| {
-                store.cut(&key, u32::MAX).unwrap().held
+                store.last_n(&key, u32::MAX).unwrap()
             })
             .await
             .unwrap();
         rows.sort_by_key(|item| item.order);
         rows
+    }
+
+    /// How many outline entries the origin holds for `agent`.
+    pub async fn origin_entries(net: &impl World, agent: &str) -> usize {
+        let at = net.agent(agent).unwrap();
+        let key = at.key();
+        net.read_store(&at.host.clone(), move |store| {
+            store
+                .entries(&key, None, u32::MAX, usize::MAX)
+                .unwrap()
+                .entries
+                .len()
+        })
+        .await
+        .unwrap()
+    }
+
+    /// The entries among `marks`, none of them a running turn's: each
+    /// finished turn and each loose item.
+    fn entries(marks: &[Mark]) -> usize {
+        marks
+            .iter()
+            .filter(|mark| matches!(mark, Mark::Item(_) | Mark::Turn(_)))
+            .count()
     }
 
     /// The origin's newest revision for `agent`: what a CaughtUp carries.
@@ -119,7 +143,7 @@ mod stories {
         let key = net.agent(agent).unwrap().key();
         net.read_store(host, move |store| {
             let row = store.agent(&key).unwrap()?;
-            Some((row.source_cursor, store.cut(&key, 0).unwrap().marker))
+            Some((row.source_cursor, store.markers().get(&key).copied()))
         })
         .await
         .unwrap()
@@ -140,6 +164,25 @@ mod stories {
                         .collect::<Vec<_>>()
                 ))
             }
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Waits until `n` of the agent's turns have ended at its origin.
+    pub async fn wait_origin_turns_ended(net: &impl World, agent: &str, n: usize) {
+        let at = net.agent(agent).unwrap();
+        net.until(&format!("{agent}'s {n} turns to end"), || async {
+            let key = at.key();
+            let ended = net
+                .read_store(&at.host.clone(), move |store| {
+                    net_harness::probes::ended_turns(store, &key).map(|turns| turns.len())
+                })
+                .await
+                .unwrap()?;
+            (ended >= n)
+                .then_some(())
+                .ok_or_else(|| format!("{ended} turns ended"))
         })
         .await
         .unwrap();
@@ -225,7 +268,8 @@ mod stories {
         .unwrap();
     }
 
-    const TAIL_K: u32 = 6;
+    /// One entry: two finished turns are already past it.
+    const TAIL_K: u32 = 1;
 
     pub fn tail_topology() -> Topology {
         desk_and_laptop(TAIL_K).agent(
@@ -239,7 +283,7 @@ mod stories {
     /// after a break that fits the cap and a Reset with a fresh tail after one
     /// that does not; its markers arrive in sequence with the rows they cover,
     /// again after every reconnect, and never while the host is away. A client
-    /// asking for more than K rows gets K.
+    /// asking for more than K entries gets K.
     pub async fn a_replica_takes_a_tail_live_records_a_delta_and_a_reset_with_markers_in_sequence(
         mut net: impl World,
     ) {
@@ -265,6 +309,9 @@ mod stories {
         )
         .await
         .unwrap();
+        // Ended, the turn is one entry: running, its items would count
+        // beside it.
+        wait_origin_turns_ended(&net, "worker", 2).await;
         net.current("laptop", "worker").await.unwrap();
 
         // N is clamped to K, at the replica and at the origin alike.
@@ -275,12 +322,13 @@ mod stories {
                 .await
                 .unwrap();
             let opening = catch_up_since_detached(opening);
-            let held = opening
-                .iter()
-                .filter(|mark| matches!(mark, Mark::Item(_)))
-                .count();
-            assert_eq!(held, K as usize, "{host}: {}", wide.transcript());
-            assert!(origin_rows(&net, "worker").await.len() > K as usize);
+            assert_eq!(
+                entries(&opening),
+                K as usize,
+                "{host}: {}",
+                wide.transcript()
+            );
+            assert!(origin_entries(&net, "worker").await > K as usize);
             assert!(
                 matches!(opening[..], [Mark::Opening(_), Mark::Snapshot, ..]),
                 "{host}: {}",
@@ -323,8 +371,8 @@ mod stories {
             "a delta, not a Reset: {delta:?}"
         );
         assert!(
-            delta.iter().any(|mark| matches!(mark, Mark::Item(_))),
-            "the missed rows arrive before CaughtUp: {delta:?}"
+            delta.iter().any(|mark| matches!(mark, Mark::Turn(_))),
+            "the missed turn arrives before CaughtUp: {delta:?}"
         );
         net.current("laptop", "worker").await.unwrap();
 
@@ -349,11 +397,7 @@ mod stories {
         let reset = catch_up_since_detached(events);
         assert_eq!(reset.first(), Some(&Mark::Reset), "{reset:?}");
         assert_eq!(reset.get(1), Some(&Mark::Snapshot), "{reset:?}");
-        let tail = reset
-            .iter()
-            .filter(|mark| matches!(mark, Mark::Item(_)))
-            .count();
-        assert_eq!(tail, K as usize, "{reset:?}");
+        assert_eq!(entries(&reset), K as usize, "{reset:?}");
         net.current("laptop", "worker").await.unwrap();
         println!(
             "the laptop's chat on the desk's worker, K = {K}:\n{}",
@@ -362,7 +406,8 @@ mod stories {
         net.shutdown().await.unwrap();
     }
 
-    const FETCH_K: u32 = 4;
+    /// One entry: two turns finished away are past it.
+    const FETCH_K: u32 = 1;
 
     pub fn fetch_topology() -> Topology {
         desk_and_laptop(FETCH_K)
@@ -414,23 +459,25 @@ mod stories {
         .await
         .unwrap();
 
-        // Inside the block: the replica's own rows.
-        let top = net.fetch("laptop", "worker", None, 2).await.unwrap();
-        assert_eq!(top.items.len(), 2);
+        // Inside the block: the replica's own entries.
+        let top = net.fetch("laptop", "worker", None, K).await.unwrap();
+        assert_eq!(top.entries.len(), K as usize);
         assert!(!top.exhausted);
 
-        // Below it: the origin, and the block grows down to the first row.
-        let origin = origin_rows(&net, "worker").await;
-        assert!(origin.len() > K as usize);
+        // Below it: the origin, and the block grows down to the first entry.
+        let origin = origin_entries(&net, "worker").await;
+        assert!(origin > K as usize);
         let all = net.fetch("laptop", "worker", None, 100).await.unwrap();
-        assert_eq!(all.items.len(), origin.len());
+        assert_eq!(all.entries.len(), origin);
         assert!(all.exhausted);
         let key = net.agent("worker").unwrap().key();
         let page = net
-            .read_store("laptop", move |store| store.page(&key, None, 100).unwrap())
+            .read_store("laptop", move |store| {
+                store.entries(&key, None, 100, usize::MAX).unwrap()
+            })
             .await
             .unwrap();
-        assert_eq!(page.items.len(), origin.len());
+        assert_eq!(page.entries.len(), origin);
         assert_eq!(
             page.end,
             store::PageEnd::Exhausted,
@@ -443,12 +490,16 @@ mod stories {
         sever(&mut net).await;
         let held = net.fetch("laptop", "other", None, 100).await.unwrap();
         assert_eq!(
-            held.items.len(),
+            held.entries.len(),
             K as usize,
             "the block, and no claim of more"
         );
         assert!(!held.exhausted);
-        let floor = held.items.last().unwrap().order;
+        let floor = match &held.entries.last().unwrap().of {
+            Some(wire::entry::Of::Item(item)) => item.order,
+            Some(wire::entry::Of::Turn(entry)) => entry.turn.as_ref().unwrap().first_order,
+            None => unreachable!("an entry is an item or a turn"),
+        };
         let below = net.fetch("laptop", "other", Some(floor), 10).await;
         assert!(
             matches!(

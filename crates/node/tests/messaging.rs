@@ -161,7 +161,7 @@ async fn deliveries(runtime: &ProfileRuntime) -> usize {
 async fn items_with_input(runtime: &ProfileRuntime, key: &AgentKey) -> Vec<wire::Item> {
     let key = key.clone();
     runtime
-        .read_store(move |store| store.page(&key, None, 1_000).unwrap().items)
+        .read_store(move |store| store.last_n(&key, 1_000).unwrap())
         .await
         .unwrap()
         .into_iter()

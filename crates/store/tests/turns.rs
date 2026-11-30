@@ -628,49 +628,6 @@ fn a_copy_that_joined_mid_turn_holds_it_as_outline() {
 }
 
 #[test]
-fn catch_up_carries_the_turns_revised_since_in_revision_order() {
-    let mut origin = fresh();
-    let agent = origin.agent.clone();
-    origin.commit(vec![Step {
-        items: vec![item("p1", 1, 1)],
-        turns: vec![opened(1, 1)],
-        ..Default::default()
-    }]);
-    let held = newest(&origin);
-    origin.commit(vec![Step {
-        items: vec![item("a1", 1, 2)],
-        turns: vec![ended(1, 1, 2, &["p1"], &["a1"])],
-        ..Default::default()
-    }]);
-    let missing = origin.store.after(&agent, held, 10).unwrap().unwrap();
-    assert_eq!(shapes(&missing), ["a1@2 t1", "turn 1 1..2 ended"]);
-    assert_eq!(missing.last().unwrap().revision(), newest(&origin));
-    // The cap weighs items against a tail of as many: the turn's record
-    // rides along.
-    assert_eq!(origin.store.after(&agent, held, 1).unwrap(), Some(missing));
-    assert_eq!(origin.store.after(&agent, 0, 1).unwrap(), None);
-
-    // Absorbed as a catch-up, the copy holds the turn, and its CaughtUp
-    // makes it current.
-    let dir = tempfile::tempdir().unwrap();
-    let mut copy = copy(&dir);
-    let everything = origin.store.after(&agent, 0, 10).unwrap().unwrap();
-    copy.absorb(
-        &agent,
-        Absorb::Delta {
-            shown: Vec::new(),
-            events: everything,
-            live: false,
-        },
-    )
-    .unwrap();
-    copy.absorb(&agent, Absorb::CaughtUp(newest(&origin)))
-        .unwrap();
-    assert_eq!(copy.turn(&agent, 1).unwrap().unwrap(), origin.turn(1));
-    assert_eq!(copy.turn_whole(&agent, 1).unwrap(), Some(true));
-}
-
-#[test]
 fn a_copy_forgets_its_turns_when_the_origin_numbers_afresh() {
     let mut origin = fresh();
     let dir = tempfile::tempdir().unwrap();

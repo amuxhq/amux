@@ -953,8 +953,9 @@ impl Chat {
         }
     }
 
-    pub async fn page_older(&self, n: u32) -> PageOutcome {
-        match self.session.page_older(n).await {
+    /// Pages older outline entries in, as many as the session's page holds.
+    pub async fn page_older(&self) -> PageOutcome {
+        match self.session.page_older().await {
             Ok(count) => PageOutcome::Arrived(count as u32),
             Err(PageError::OriginUnreachable) => PageOutcome::OriginUnreachable,
             Err(PageError::Rpc(error)) => PageOutcome::Failed(error.to_string()),

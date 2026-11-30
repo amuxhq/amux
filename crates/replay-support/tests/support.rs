@@ -247,8 +247,7 @@ pub fn shapes(store: &Sqlite) -> Vec<String> {
             git(&row.status.git),
             row.ingest_cursor,
         ));
-        let page = store.page(&row.agent, None, u32::MAX).unwrap();
-        for item in page.items {
+        for item in store.last_n(&row.agent, u32::MAX).unwrap() {
             shapes.push(format!(
                 "  item {} order {} revision {} kind {} text {} body {} attachments {}",
                 item.key,
@@ -404,7 +403,6 @@ pub fn core_violation() -> Dumped {
         request: ClientRequest::SubscribeSession {
             agent_id: agent.to_vec(),
             tail: 16,
-            outline: false,
         },
     };
     let run = |generation| StartOptions {

@@ -69,11 +69,11 @@ One run measures, in order:
 | Metric | Statistic | Budget | Gate |
 | --- | --- | --- | --- |
 | `flood fleet caught up`: the viewer's fleet reaching CaughtUp | worst | 1,000 ms | budget |
-| `flood chat caught up`: one chat's tail of K rows and snapshot while the rest catch up beside it | worst | 2,000 ms | budget |
+| `flood chat caught up`: one chat's tail of K entries and snapshot while the rest catch up beside it | worst | 2,000 ms | budget |
 | `flood ingest lag`: a journal write to its commit in the store | p99 | 250 ms | budget |
 | `flood agent process memory`: each agent process's footprint | peak | 48 MiB | budget and drift |
-| `flood catch-up under K`: the viewer cut off for K/2 rows, then restored, to CaughtUp | worst | 2,000 ms | budget |
-| `flood catch-up over K`: the same for 5K rows, answered with a reset and a tail | worst | 2,000 ms | budget |
+| `flood catch-up under K`: the viewer cut off for K/2 records, then restored, to CaughtUp | worst | 2,000 ms | budget |
+| `flood catch-up over K`: the same for 5K records, answered with a reset and a tail | worst | 2,000 ms | budget |
 | `flood backlog growth with the daemon killed`: journal growth while the host's daemon is dead | worst | 1,200 MiB/min | budget |
 | `flood backlog drain after restart`: every journal read to its end after the restart | worst | 5,000 ms | budget |
 | `flood ingest cost per frame`: ingest draining a held backlog alone, per committed frame | median | 100 µs | budget and drift |

@@ -19,8 +19,8 @@ use net_harness::{AgentDecl, JournalCut, Net, NetOptions, PATIENCE, Topology, un
 use node::Launch;
 use prost::Message as _;
 use provider_fakes::script::{Ask, Question, Step, Tool, ToolClass};
-use store::{Marker, PageEnd};
-use wire::{Item, ListItemsRequest, SessionEvent, session_event};
+use store::{Entry, Marker, PageEnd};
+use wire::{Item, ListEntriesRequest, SessionEvent, session_event};
 
 fn text(text: &str) -> Step {
     Step::Text {
@@ -60,12 +60,12 @@ fn worked_turns(turns: usize) -> Vec<Step> {
     steps
 }
 
-/// A net whose hosts keep a tail of `k`, with `more` for any other
+/// A net whose hosts keep a tail of `k` entries, with `more` for any other
 /// parameter by host.
 fn options(k: u32, more: impl Fn(&str, &mut Launch) + Send + Sync + 'static) -> NetOptions {
     NetOptions {
         launch: Some(Arc::new(move |host: &str, launch: &mut Launch| {
-            launch.core.tail_rows = k;
+            launch.core.tail_entries = k;
             more(host, launch);
         })),
         ..NetOptions::default()
@@ -85,11 +85,28 @@ async fn origin_rows(net: &Net, agent: &str) -> Vec<Item> {
     let runtime = net.runtime(&agent.host).unwrap();
     let key = agent.key();
     let mut rows = runtime
-        .read_store(move |store| store.cut(&key, u32::MAX).unwrap().held)
+        .read_store(move |store| store.last_n(&key, u32::MAX).unwrap())
         .await
         .unwrap();
     rows.sort_by_key(|item| item.order);
     rows
+}
+
+/// How many outline entries the origin holds for `agent`.
+async fn all_entries(net: &Net, agent: &str) -> usize {
+    let agent = net.agent(agent).unwrap().clone();
+    let key = agent.key();
+    net.runtime(&agent.host)
+        .unwrap()
+        .read_store(move |store| {
+            store
+                .entries(&key, None, u32::MAX, usize::MAX)
+                .unwrap()
+                .entries
+                .len()
+        })
+        .await
+        .unwrap()
 }
 
 /// The replica's source cursor and marker at `host`.
@@ -99,7 +116,7 @@ async fn replica_state(net: &Net, host: &str, agent: &str) -> Option<(u64, Optio
     runtime
         .read_store(move |store| {
             let row = store.agent(&key).unwrap()?;
-            Some((row.source_cursor, store.cut(&key, 0).unwrap().marker))
+            Some((row.source_cursor, store.markers().get(&key).copied()))
         })
         .await
         .unwrap()
@@ -141,17 +158,29 @@ async fn fetch(
     agent: &str,
     before_order: Option<u64>,
     limit: u32,
-) -> Result<wire::ListItemsResponse, node::ServeError> {
+) -> Result<wire::ListEntriesResponse, node::ServeError> {
     let id = net.agent(agent).unwrap().id;
     net.runtime(host)
         .unwrap()
-        .list_items(&ListItemsRequest {
+        .list_entries(&ListEntriesRequest {
             agent_id: id.as_bytes().to_vec(),
             before_order,
             page_size: limit,
-            ..ListItemsRequest::default()
         })
         .await
+}
+
+/// The items a page of entries carries: a loose item, and the items each
+/// turn shows.
+fn entry_items(entries: &[wire::Entry]) -> Vec<Item> {
+    entries
+        .iter()
+        .flat_map(|entry| match &entry.of {
+            Some(wire::entry::Of::Item(item)) => vec![item.clone()],
+            Some(wire::entry::Of::Turn(turn)) => turn.shown.clone(),
+            None => Vec::new(),
+        })
+        .collect()
 }
 
 async fn sever(net: &mut Net) {
@@ -210,15 +239,15 @@ async fn a_replica_is_carried_compressed() {
 }
 
 /// After a Reset the old block's rows lie below the new one; the replica
-/// retention sweep takes them first and then trims the block to K, and
-/// paging down from the top never skips an order. The sweep runs on the
+/// retention sweep takes them first and then trims the block to K entries,
+/// and paging down from the top never skips an order. The sweep runs on the
 /// retention interval of the policy clock.
 #[tokio::test(flavor = "multi_thread")]
 async fn trimming_after_a_reset_keeps_the_block_whole_and_runs_on_the_retention_interval() {
     const K: u32 = 4;
     let topology = desk_and_laptop().agent(
         AgentDecl::new("worker", "desk")
-            .steps(turns(6, 2))
+            .steps(turns(8, 2))
             .prompt("go"),
     );
     let mut net = Net::start_with(
@@ -240,11 +269,16 @@ async fn trimming_after_a_reset_keeps_the_block_whole_and_runs_on_the_retention_
     // The whole history, paged down from the origin into the block.
     let all = fetch(&net, "laptop", "worker", None, 100).await.unwrap();
     assert!(all.exhausted);
+    let oldest = entry_items(&all.entries)
+        .into_iter()
+        .min_by_key(|item| item.order)
+        .unwrap()
+        .key;
 
-    // Beyond the cap while away: the reconnect is a Reset, and the old
-    // rows stay below the fresh tail.
+    // Beyond the cap while away, each turn one outline record: the
+    // reconnect is a Reset, and the old rows stay below the fresh tail.
     sever(&mut net).await;
-    for turn in 2..5 {
+    for turn in 2..8 {
         net.send("worker", &format!("turn {turn}")).await.unwrap();
         wait_origin_says(&net, "worker", &format!("t{turn}-1")).await;
     }
@@ -252,7 +286,7 @@ async fn trimming_after_a_reset_keeps_the_block_whole_and_runs_on_the_retention_
     net.current("laptop", "worker").await.unwrap();
     let (floor, stored) = {
         let runtime = net.runtime("laptop").unwrap();
-        let (key, item) = (key.clone(), all.items.last().unwrap().key.clone());
+        let (key, item) = (key.clone(), oldest.clone());
         runtime
             .read_store(move |store| {
                 let row = store.agent(&key).unwrap().unwrap();
@@ -281,28 +315,33 @@ async fn trimming_after_a_reset_keeps_the_block_whole_and_runs_on_the_retention_
     assert!(!sweep.steps.is_empty(), "{sweep:?}");
     {
         let runtime = net.runtime("laptop").unwrap();
-        let (key, item) = (key.clone(), all.items.last().unwrap().key.clone());
-        let (orders, end, stale) = runtime
+        let (key, item) = (key.clone(), oldest.clone());
+        // Each entry's orders, newest first: a turn's from its first to
+        // its last.
+        let (spans, end, stale) = runtime
             .read_store(move |store| {
-                let mut orders = Vec::new();
+                let mut spans = Vec::new();
                 let mut before = None;
                 let end = loop {
-                    let page = store.page(&key, before, 2).unwrap();
-                    orders.extend(page.items.iter().map(|item| item.order));
-                    before = page.items.last().map(|item| item.order);
+                    let page = store.entries(&key, before, 2, usize::MAX).unwrap();
+                    spans.extend(page.entries.iter().map(|entry| match entry {
+                        Entry::Item(item) => (item.order, item.order),
+                        Entry::Turn(entry) => (entry.turn.first_order, entry.turn.last_order),
+                    }));
+                    before = page.entries.last().map(Entry::order);
                     if page.end != PageEnd::More {
                         break page.end;
                     }
                 };
-                (orders, end, store.get(&key, &item).unwrap())
+                (spans, end, store.get(&key, &item).unwrap())
             })
             .await
             .unwrap();
         assert_eq!(end, PageEnd::Boundary);
-        assert_eq!(orders.len(), K as usize, "{orders:?}");
+        assert_eq!(spans.len(), K as usize, "{spans:?}");
         assert!(
-            orders.windows(2).all(|pair| pair[0] == pair[1] + 1),
-            "paging down yields no gap: {orders:?}"
+            spans.windows(2).all(|pair| pair[0].0 == pair[1].1 + 1),
+            "paging down yields no gap: {spans:?}"
         );
         assert!(stale.is_none(), "the stale rows went first");
     }
@@ -321,12 +360,15 @@ async fn trimming_after_a_reset_keeps_the_block_whole_and_runs_on_the_retention_
         if page.exhausted {
             Ok(page)
         } else {
-            Err(format!("{} held items, not exhausted", page.items.len()))
+            Err(format!(
+                "{} held entries, not exhausted",
+                page.entries.len()
+            ))
         }
     })
     .await
     .unwrap();
-    assert_eq!(older.items.len(), origin_rows(&net, "worker").await.len());
+    assert_eq!(older.entries.len(), all_entries(&net, "worker").await);
 
     // The sweep is scheduled: one retention interval of policy time runs it.
     let runtime = net.runtime("laptop").unwrap();
@@ -460,11 +502,13 @@ async fn a_rewound_origin_resets_every_source_that_resumes_under_its_old_generat
             .iter()
             .rposition(|event| matches!(event.of, Some(session_event::Of::Detached(_))))
             .unwrap_or(0);
+        let lost = |item: &Item| item.text.contains("t1-0");
         assert!(
-            !events[from..].iter().any(|event| matches!(
-                &event.of,
-                Some(session_event::Of::Item(item)) if item.text.contains("t1-0")
-            )),
+            !events[from..].iter().any(|event| match &event.of {
+                Some(session_event::Of::Item(item)) => lost(item),
+                Some(session_event::Of::Turn(turn)) => turn.shown.iter().any(lost),
+                _ => false,
+            }),
             "the chat never sees a row the origin lost again: {}",
             chat.transcript()
         );
@@ -477,7 +521,7 @@ async fn a_rewound_origin_resets_every_source_that_resumes_under_its_old_generat
         laptop
             .read_store(move |store| {
                 (
-                    store.cut(&key, u32::MAX).unwrap().held,
+                    store.last_n(&key, u32::MAX).unwrap(),
                     store.agent(&key).unwrap().unwrap(),
                     store.host_generation(desk_id.as_bytes()).unwrap(),
                 )
@@ -555,7 +599,7 @@ async fn a_rewound_origin_resets_a_settled_replica_too() {
     let (held, row) = laptop
         .read_store(move |store| {
             (
-                store.cut(&key, u32::MAX).unwrap().held,
+                store.last_n(&key, u32::MAX).unwrap(),
                 store.agent(&key).unwrap().unwrap(),
             )
         })
@@ -720,7 +764,7 @@ async fn held_ask(net: &Net, host: &str, agent: &str) -> (Option<String>, Option
     let key = net.agent(agent).unwrap().key();
     let runtime = net.runtime(host).unwrap();
     let snapshot = runtime
-        .read_store(move |store| store.cut(&key, 0).unwrap().snapshot)
+        .read_store(move |store| store.agent(&key).unwrap().and_then(|row| row.snapshot))
         .await
         .unwrap();
     let Some(snapshot) = snapshot else {
@@ -848,11 +892,11 @@ async fn open_turn(
     let id = net.agent(agent).unwrap().id;
     net.runtime(host)
         .unwrap()
-        .list_items(&ListItemsRequest {
+        .list_items(&wire::ListItemsRequest {
             agent_id: id.as_bytes().to_vec(),
             turn,
+            after_order: 0,
             page_size: 100,
-            ..ListItemsRequest::default()
         })
         .await
 }
@@ -881,7 +925,7 @@ fn carried_since(net: &Net, what: &str, from: &mut u64) {
     *from = now;
 }
 
-/// The copy story with copies that follow by entries, on two hosts with
+/// The copy story, on two hosts with
 /// a real agent. Live, a copy hears every item and holds the turn whole;
 /// away for two turns, it catches up by entries and holds them as their
 /// outline, contiguous with the rest of the block. Opening one fetches it
@@ -891,7 +935,7 @@ fn carried_since(net: &Net, what: &str, from: &mut u64) {
 /// drops any history, and the desk fills it again when it is opened. The
 /// link's bytes for each step are printed.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_copy_that_follows_by_entries_holds_the_outline_and_opens_turns_from_the_desk() {
+async fn a_copy_holds_the_outline_and_opens_turns_from_the_desk() {
     // No first prompt: the laptop must be following before turn 1 opens to
     // hear it live. A copy that starts following after a turn ended holds it
     // as its outline, as it should; started with the agent, a short turn can
@@ -900,10 +944,12 @@ async fn a_copy_that_follows_by_entries_holds_the_outline_and_opens_turns_from_t
     // The laptop's replica budget, read each time its daemon starts.
     let budget = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
     let laptop_budget = budget.clone();
+    // K is two entries: the two turns finished away come back as a
+    // catch-up, and of three turns the oldest is past the newest K a sweep
+    // keeps whole.
     let mut net = Net::start_with(
         topology,
-        options(1, move |host, launch| {
-            launch.core.outline_sources = true;
+        options(2, move |host, launch| {
             if host == "laptop" {
                 launch.replica_budget_bytes =
                     laptop_budget.load(std::sync::atomic::Ordering::Relaxed);
@@ -969,8 +1015,9 @@ async fn a_copy_that_follows_by_entries_holds_the_outline_and_opens_turns_from_t
     // Short of room by a byte, the laptop folds its oldest whole turn to
     // its outline, and that is enough: nothing is dropped. The budget is
     // read as the daemon starts, whose first sweep drops a copy no source
-    // feeds yet, so the laptop comes back with the chat by entries and
-    // opens its two older turns again before the sweep that is watched.
+    // feeds yet, so the laptop comes back with the chat's newest K entries,
+    // pages the oldest turn in from the desk, and opens its two older turns
+    // again before the sweep that is watched.
     restore(&mut net).await;
     net.current("laptop", "worker").await.unwrap();
     let pool = || async {
@@ -985,6 +1032,16 @@ async fn a_copy_that_follows_by_entries_holds_the_outline_and_opens_turns_from_t
     net.restart_daemon("laptop").await.unwrap();
     net.wait_link("desk", "laptop", true).await.unwrap();
     net.current("laptop", "worker").await.unwrap();
+    until("the laptop to page the desk's oldest turn in", || async {
+        let page = fetch(&net, "laptop", "worker", None, 10)
+            .await
+            .map_err(|error| error.to_string())?;
+        page.exhausted
+            .then_some(())
+            .ok_or_else(|| format!("{} entries, not exhausted", page.entries.len()))
+    })
+    .await
+    .unwrap();
     assert_eq!(
         held_turns(&net, "laptop", "worker").await,
         [(1, false, true), (2, false, true), (3, false, true)],

@@ -253,56 +253,14 @@ async fn an_uncertain_input_is_settled_from_the_queue_or_the_items_and_otherwise
 }
 
 #[tokio::test]
-async fn page_older_asks_below_the_oldest_held_row_and_merges_under_the_window() {
-    let (client, mut calls) = runtime();
-    let open = tokio::spawn(Session::open(
-        client,
-        agent(KIND),
-        2,
-        CAP,
-        ManualClock::new(0),
-    ));
-    let (_, feed) = calls.subscribe_session().await;
-    feed.send(snapshot(KIND, 6, &[]));
-    feed.send(ev(text_item(KIND, 5, 5, "five")));
-    feed.send(ev(text_item(KIND, 6, 6, "six")));
-    feed.send(caught_up(6));
-    let session = Arc::new(open.await.unwrap().unwrap());
-    let paging = tokio::spawn({
-        let session = session.clone();
-        async move { session.page_older(3).await }
-    });
-    let (request, reply) = calls.list_items().await;
-    assert_eq!(request.before_order, Some(5));
-    assert_eq!(request.page_size, 3);
-    let items = (2..=4)
-        .rev()
-        .map(|order| text_item(KIND, order, order, "older"))
-        .collect();
-    reply
-        .send(Ok(ListItemsResponse {
-            items,
-            exhausted: false,
-            ..ListItemsResponse::default()
-        }))
-        .ok();
-    assert_eq!(paging.await.unwrap(), Ok(3));
-    let state = session.state();
-    assert_eq!(state.oldest_order(), Some(2));
-    assert_eq!(state.transcript().len(), 5);
-    assert!(state.transcript().has_older());
-    drop(feed);
-}
-
-#[tokio::test]
 async fn an_unreachable_origin_is_an_error_never_an_empty_page() {
     let clock = ManualClock::new(0);
     let (session, mut calls, _feed) = open_caught_up(&clock, 3).await;
     let paging = tokio::spawn({
         let session = session.clone();
-        async move { session.page_older(40).await }
+        async move { session.page_older().await }
     });
-    let (_, reply) = calls.list_items().await;
+    let (_, reply) = calls.list_entries().await;
     reply.send(Err(unreachable())).ok();
     assert_eq!(paging.await.unwrap(), Err(PageError::OriginUnreachable));
     assert_eq!(session.state().transcript().len(), 3);
@@ -798,7 +756,7 @@ async fn a_following_window_trims_to_its_cap_and_a_return_past_the_held_rows_rel
     })
     .await;
     assert_eq!(keys(&session), ["k2", "k3", "k4"]);
-    assert_eq!(session.page_older(40).await, Ok(0));
+    assert_eq!(session.page_older().await, Ok(0));
     calls.none().await;
 
     // In history, arrivals are held apart until they pass the cap.
@@ -882,11 +840,11 @@ async fn a_return_whose_held_rows_fit_releases_them_without_a_fetch() {
     let paging = tokio::spawn({
         let session = Arc::new(session);
         let paged = session.clone();
-        async move { (paged.page_older(40).await, session) }
+        async move { (paged.page_older().await, session) }
     });
-    let (request, reply) = calls.list_items().await;
-    assert_eq!(request.page_size, 40);
-    reply.send(Ok(wire::ListItemsResponse::default())).ok();
+    let (request, reply) = calls.list_entries().await;
+    assert_eq!(request.page_size, ui_runtime::PAGE_ENTRIES);
+    reply.send(Ok(wire::ListEntriesResponse::default())).ok();
     let (_, session) = paging.await.unwrap();
     session.follow(true);
     calls.none().await;
@@ -1121,22 +1079,21 @@ async fn an_attachment_the_agent_does_not_take_is_refused_and_kept_as_a_refused_
     drop(feed);
 }
 
-/// Opens a session by entries, its stream holding `opening` before
-/// CaughtUp; returns it with its calls and stream.
+/// Opens a session with the opening tail every client asks for, its
+/// stream holding `opening` before CaughtUp; returns it with its calls and
+/// stream.
 async fn open_by_entries(
     opening: Vec<wire::SessionEvent>,
 ) -> (Arc<Session>, Calls, Feed<wire::SessionEvent>) {
     let (client, mut calls) = runtime();
-    let open = tokio::spawn(Session::open_paged(
+    let open = tokio::spawn(Session::open(
         client,
         agent(KIND),
-        ui_runtime::Paging::Entries,
         ui_runtime::OPEN_TAIL_ENTRIES,
         CAP,
         ManualClock::new(0),
     ));
     let (request, feed) = calls.subscribe_session().await;
-    assert!(request.outline, "a session by entries opens by entries");
     assert_eq!(request.tail, ui_runtime::OPEN_TAIL_ENTRIES);
     feed.send(snapshot(KIND, 1_000, &[]));
     for event in opening {
@@ -1152,7 +1109,7 @@ async fn open_by_entries(
 }
 
 #[tokio::test]
-async fn entries_mode_opens_with_the_newest_24_entries() {
+async fn a_session_opens_with_the_newest_24_entries() {
     let (session, mut calls, _feed) =
         open_by_entries(vec![ev_turn(finished_turn(1, 1, 4)), ev(said(5, 0))]).await;
     {
@@ -1161,8 +1118,6 @@ async fn entries_mode_opens_with_the_newest_24_entries() {
         assert_eq!(state.oldest_entry(), Some(1));
         assert!(!state.transcript().has_older_entries());
     }
-    // A reconnect opens by entries again, with the same tail.
-    assert_eq!(session.paging(), ui_runtime::Paging::Entries);
     calls.none().await;
 }
 
@@ -1173,8 +1128,7 @@ async fn paging_older_asks_one_page_of_entries() {
     let (session, mut calls, _feed) = open_by_entries(vec![ev(said(100, 0))]).await;
     let paging = tokio::spawn({
         let session = session.clone();
-        // By entries the session picks the size; the one passed is unread.
-        async move { session.page_older(7).await }
+        async move { session.page_older().await }
     });
     let (request, reply) = calls.list_entries().await;
     assert_eq!(request.before_order, Some(100));
@@ -1228,7 +1182,6 @@ async fn expanding_the_running_turns_earlier_work_reads_it_from_the_top() {
         .send(Ok(ListItemsResponse {
             items: (5..=204).map(|order| said(order, 2)).collect(),
             done: false,
-            ..ListItemsResponse::default()
         }))
         .ok();
     let (request, reply) = calls.list_items().await;
@@ -1237,7 +1190,6 @@ async fn expanding_the_running_turns_earlier_work_reads_it_from_the_top() {
         .send(Ok(ListItemsResponse {
             items: (205..=301).map(|order| said(order, 2)).collect(),
             done: true,
-            ..ListItemsResponse::default()
         }))
         .ok();
     assert_eq!(reading.await.unwrap(), Ok(()));
@@ -1270,7 +1222,6 @@ async fn opening_a_turn_reads_it_from_the_top_until_done() {
         .send(Ok(ListItemsResponse {
             items: vec![said(2, 1), said(3, 1)],
             done: false,
-            ..ListItemsResponse::default()
         }))
         .ok();
     let (request, reply) = calls.list_items().await;
@@ -1279,7 +1230,6 @@ async fn opening_a_turn_reads_it_from_the_top_until_done() {
         .send(Ok(ListItemsResponse {
             items: vec![said(4, 1), said(5, 1)],
             done: true,
-            ..ListItemsResponse::default()
         }))
         .ok();
     assert_eq!(reading.await.unwrap(), Ok(()));
@@ -1326,7 +1276,6 @@ async fn a_turn_on_a_copy_with_the_owner_away_reads_unreachable() {
         .send(Ok(ListItemsResponse {
             items: (2..=5).map(|order| said(order, 1)).collect(),
             done: true,
-            ..ListItemsResponse::default()
         }))
         .ok();
     assert_eq!(reading.await.unwrap(), Ok(()));
@@ -1370,7 +1319,6 @@ async fn an_unreachable_answer_to_a_closed_turns_read_marks_nothing() {
         .send(Ok(ListItemsResponse {
             items: (2..=5).map(|order| said(order, 1)).collect(),
             done: true,
-            ..ListItemsResponse::default()
         }))
         .ok();
     assert_eq!(reading.await.unwrap(), Ok(()));
@@ -1412,7 +1360,6 @@ async fn a_turn_that_fails_to_read_for_another_reason_stops_loading() {
         .send(Ok(ListItemsResponse {
             items: vec![said(2, 1)],
             done: true,
-            ..ListItemsResponse::default()
         }))
         .ok();
     assert_eq!(reading.await.unwrap(), Ok(()));

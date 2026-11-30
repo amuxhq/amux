@@ -129,15 +129,16 @@ pub trait World {
     /// Fails unless the host's block of the agent's rows is whole against
     /// what the agent's own host holds.
     async fn block_whole(&self, host: &str, agent: &str) -> Result<(), NetError>;
-    /// A page of the agent's older items, as a client on the host asks for
-    /// it: from the host's own rows, or below them from the agent's host.
+    /// A page of the agent's older outline entries, as a client on the host
+    /// asks for it: from the host's own rows, or below them from the
+    /// agent's host.
     async fn fetch(
         &self,
         host: &str,
         agent: &str,
         before_order: Option<u64>,
         limit: u32,
-    ) -> Result<wire::ListItemsResponse, NetError>;
+    ) -> Result<wire::ListEntriesResponse, NetError>;
     /// Sets which replica agents keep a source open on the host, as its
     /// app does going to the background and back.
     fn set_source_policy(&self, host: &str, policy: node::SourcePolicy) -> Result<Ack, NetError>;
@@ -370,15 +371,14 @@ impl World for Net {
         agent: &str,
         before_order: Option<u64>,
         limit: u32,
-    ) -> Result<wire::ListItemsResponse, NetError> {
+    ) -> Result<wire::ListEntriesResponse, NetError> {
         let id = Net::agent(self, agent)?.id;
         Ok(self
             .runtime(host)?
-            .list_items(&wire::ListItemsRequest {
+            .list_entries(&wire::ListEntriesRequest {
                 agent_id: id.as_bytes().to_vec(),
                 before_order,
                 page_size: limit,
-                ..wire::ListItemsRequest::default()
             })
             .await?)
     }

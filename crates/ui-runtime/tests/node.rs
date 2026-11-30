@@ -9,7 +9,7 @@ use client::{Client, Surface, SystemClock};
 use net_harness::{AgentDecl, FakeKind, Net, Topology};
 use provider_fakes::script::Step;
 use support::until_within;
-use ui_runtime::{Fleet, Paging, Session, Window};
+use ui_runtime::{Fleet, Session, Window};
 use ui_state::{Connection, InputState};
 
 use crate::support;
@@ -113,14 +113,7 @@ async fn drive(client: Client, net: &Net) {
 
     // The first turn is written before the session sends anything.
     let session = fleet
-        .open(
-            &agent,
-            Window {
-                paging: Paging::Items,
-                tail: 2,
-                cap: CAP,
-            },
-        )
+        .open(&agent, Window { tail: 2, cap: CAP })
         .await
         .unwrap();
     until_within(PATIENCE, session.changed(), || {
@@ -148,11 +141,12 @@ async fn drive(client: Client, net: &Net) {
     })
     .await;
 
-    // The window started two rows from the head; page it down to order one.
+    // The window started two entries from the head; page it down to order
+    // one.
     let mut pages = 0;
-    while session.state().transcript().has_older() {
+    while session.state().transcript().has_older_entries() {
         session
-            .page_older(3)
+            .page_older()
             .await
             .expect("an own agent's history pages");
         pages += 1;
@@ -206,14 +200,7 @@ async fn a_session_over_the_socket_reconnects_across_a_daemon_restart() {
         .map(ui_state::agent_key)
         .unwrap();
     let session = fleet
-        .open(
-            &agent,
-            Window {
-                paging: Paging::Items,
-                tail: 40,
-                cap: CAP,
-            },
-        )
+        .open(&agent, Window { tail: 40, cap: CAP })
         .await
         .unwrap();
     until_within(PATIENCE, session.changed(), || {
@@ -308,14 +295,7 @@ async fn a_prompt_for_an_unreachable_host_is_refused_and_goes_only_when_sent_aga
     })
     .await;
     let session = fleet
-        .open(
-            &agent,
-            Window {
-                paging: Paging::Items,
-                tail: 20,
-                cap: CAP,
-            },
-        )
+        .open(&agent, Window { tail: 20, cap: CAP })
         .await
         .unwrap();
     until_within(PATIENCE, session.changed(), || {
@@ -426,14 +406,7 @@ async fn no_report_carries_a_word_of_the_chat_on_screen() {
         .map(ui_state::agent_key)
         .unwrap();
     let session = fleet
-        .open(
-            &agent,
-            Window {
-                paging: Paging::Items,
-                tail: 40,
-                cap: CAP,
-            },
-        )
+        .open(&agent, Window { tail: 40, cap: CAP })
         .await
         .unwrap();
     until_within(PATIENCE, session.changed(), || {

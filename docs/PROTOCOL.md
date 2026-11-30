@@ -942,8 +942,8 @@ calls in full):
 
 Each local read has its feed in the peer service: a node keeps its copy of
 another host's inventory from `FollowAgents`, a conversation from
-`FollowSession`, older pages from `FetchItems` and `FetchEntries`, a turn's
-items from `FetchItems` by turn, and files from `FetchBlob`.
+`FollowSession`, older pages from `FetchEntries`, a turn's
+items from `FetchItems`, and files from `FetchBlob`.
 Replication is a daemon calling the peer service of its peer. A page older
 than the copy holds, and a file not fetched yet, make the node ask the owner
 while a client waits; that is the copy filling itself, asked as the node, and

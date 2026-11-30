@@ -1195,7 +1195,8 @@ impl Daemon {
     ) -> Result<Doing, StoreError> {
         let snapshot = self
             .store
-            .cut(&self.own_key(resume.agent), 0)?
+            .agent(&self.own_key(resume.agent))?
+            .ok_or(StoreError::UnknownAgent)?
             .snapshot
             .map(Box::new);
         let job = self.pending.mint();

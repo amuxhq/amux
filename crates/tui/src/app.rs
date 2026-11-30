@@ -1137,7 +1137,6 @@ impl App {
         let fleet = self.fleet.clone();
         self.spawn(async move {
             let window = Window {
-                paging: ui_runtime::Paging::Entries,
                 tail: ui_runtime::OPEN_TAIL_ENTRIES,
                 cap: CAP,
             };
@@ -2005,9 +2004,8 @@ impl App {
                     chat.view.page_sent(&state);
                 }
                 self.spawn(async move {
-                    // Paging by entries, the session picks the page's size.
                     session
-                        .page_older(ui_runtime::PAGE_ENTRIES)
+                        .page_older()
                         .await
                         .err()
                         .map(|error| AppEvent::Notice(error.to_string(), Tone::Warn))

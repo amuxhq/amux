@@ -1740,7 +1740,6 @@ async fn malformed_peer_requests_and_handshake_floods_are_refused_and_the_link_c
             .follow_session(wire::FollowSessionRequest {
                 agent_id: short.clone(),
                 from: Some(wire::follow_session_request::From::Tail(5)),
-                ..wire::FollowSessionRequest::default()
             })
             .await
             .map(|_| ()),
@@ -1751,7 +1750,6 @@ async fn malformed_peer_requests_and_handshake_floods_are_refused_and_the_link_c
             .follow_session(wire::FollowSessionRequest {
                 agent_id: unknown.clone(),
                 from: Some(wire::follow_session_request::From::Tail(5)),
-                ..wire::FollowSessionRequest::default()
             })
             .await
             .map(|_| ()),
@@ -1761,9 +1759,9 @@ async fn malformed_peer_requests_and_handshake_floods_are_refused_and_the_link_c
         peer.peer
             .fetch_items(wire::FetchItemsRequest {
                 agent_id: short.clone(),
-                before_order: None,
+                turn: 1,
+                after_order: 0,
                 page_size: 10,
-                ..wire::FetchItemsRequest::default()
             })
             .await
             .map(|_| ()),

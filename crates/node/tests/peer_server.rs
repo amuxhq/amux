@@ -88,7 +88,7 @@ impl Pair {
         // A person on the laptop opens the desk's agent: the laptop's
         // replica now holds its rows.
         let mut session = laptop_runtime
-            .subscribe_session(coder.id.as_bytes(), 10, false)
+            .subscribe_session(coder.id.as_bytes(), 10)
             .await
             .unwrap();
         let mut seen = Vec::new();
@@ -162,16 +162,16 @@ fn tail(agent: &SyntheticAgent, rows: u32) -> FollowSessionRequest {
     FollowSessionRequest {
         agent_id: agent.id.as_bytes().to_vec(),
         from: Some(follow_session_request::From::Tail(rows)),
-        ..FollowSessionRequest::default()
     }
 }
 
+/// A page of the agent's first turn.
 fn page(agent: &SyntheticAgent) -> FetchItemsRequest {
     FetchItemsRequest {
         agent_id: agent.id.as_bytes().to_vec(),
-        before_order: None,
+        turn: 1,
+        after_order: 0,
         page_size: 10,
-        ..FetchItemsRequest::default()
     }
 }
 
@@ -330,7 +330,8 @@ async fn a_replicas_agent_is_not_found_on_any_read_and_its_file_is_not_given() {
         .await
         .expect("the laptop holds the replica's copy");
 
-    // The laptop's own agent: a tail, a cursor, a page and its file.
+    // The laptop's own agent: a tail, a cursor, a page of entries, a turn
+    // it never had and its file.
     let mut opened = peer
         .follow_session(tail(&pair.notes, 10))
         .await
@@ -345,16 +346,9 @@ async fn a_replicas_agent_is_not_found_on_any_read_and_its_file_is_not_given() {
     peer.follow_session(FollowSessionRequest {
         agent_id: pair.notes.id.as_bytes().to_vec(),
         from: Some(follow_session_request::From::After(wire::After::default())),
-        ..FollowSessionRequest::default()
     })
     .await
     .expect("a copy follows from its cursor");
-    let items = peer
-        .fetch_items(page(&pair.notes))
-        .await
-        .unwrap()
-        .into_inner();
-    assert!(items.items.iter().any(|item| item.key == "n1"), "{items:?}");
     let outline = peer
         .fetch_entries(entries(&pair.notes))
         .await
@@ -367,20 +361,6 @@ async fn a_replicas_agent_is_not_found_on_any_read_and_its_file_is_not_given() {
         )),
         "{outline:?}"
     );
-    let mut by_entries = peer
-        .follow_session(FollowSessionRequest {
-            outline: true,
-            ..tail(&pair.notes, 10)
-        })
-        .await
-        .unwrap()
-        .into_inner();
-    let first = tokio::time::timeout(PATIENCE, by_entries.message())
-        .await
-        .unwrap()
-        .unwrap()
-        .expect("the follow by entries opens");
-    assert!(first.event.is_some(), "{first:?}");
     let no_turn = peer
         .fetch_items(FetchItemsRequest {
             turn: 7,
@@ -623,7 +603,6 @@ async fn the_local_services_are_not_served_on_a_link() {
                         wire::SubscribeSessionRequest {
                             agent_id: notes.clone(),
                             tail: 10,
-                            ..wire::SubscribeSessionRequest::default()
                         },
                         header,
                     ))
@@ -636,9 +615,9 @@ async fn the_local_services_are_not_served_on_a_link() {
                     .list_items(carried_or(
                         wire::ListItemsRequest {
                             agent_id: notes.clone(),
-                            before_order: None,
+                            turn: 1,
+                            after_order: 0,
                             page_size: 10,
-                            ..wire::ListItemsRequest::default()
                         },
                         header,
                     ))

@@ -39,7 +39,7 @@
 //! by a timer, so it is always opened by a step that holds the store, never
 //! by one that reports a link.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -148,8 +148,6 @@ enum Feeding {
         generation: Option<u64>,
         catch_up: Option<CatchUp>,
         caught_up: bool,
-        /// It follows by outline entries.
-        outline: bool,
     },
     /// Lost: opened again when its backoff timer fires.
     Waiting,
@@ -1046,7 +1044,7 @@ impl Daemon {
             Source {
                 session,
                 backoff: None,
-                feeding: streaming(call, tail, self.settings.outline_sources),
+                feeding: streaming(call, tail),
             },
         );
         out.push(Output::Shell(ShellWork::Sourcing {
@@ -1082,8 +1080,7 @@ impl Daemon {
         Some((call, tail))
     }
 
-    /// The FollowSession that feeds `row`'s replica from `from`, by outline
-    /// entries when copies follow so.
+    /// The FollowSession that feeds `row`'s replica from `from`.
     fn follow_request(
         &self,
         row: &AgentRow,
@@ -1092,18 +1089,13 @@ impl Daemon {
         FollowSessionRequest {
             agent_id: row.agent.agent.clone(),
             from: Some(from),
-            outline: self.settings.outline_sources,
         }
     }
 
-    /// Where a replica's FollowSession starts: a tail of K with no block,
-    /// otherwise after its cursor. K counts entries when copies follow by
-    /// them.
+    /// Where a replica's FollowSession starts: a tail of K entries with no
+    /// block, otherwise after its cursor.
     fn source_from(&self, row: &AgentRow) -> follow_session_request::From {
-        let k = match self.settings.outline_sources {
-            true => self.settings.tail_entries,
-            false => self.settings.tail_rows,
-        };
+        let k = self.settings.tail_entries;
         if row.complete_from_order.is_some() {
             follow_session_request::From::After(wire::After {
                 revision: row.source_cursor,
@@ -1232,7 +1224,7 @@ impl Daemon {
         match self.source_call(&key.agent_key(), host, out) {
             Some((call, tail)) => {
                 if let Some(source) = self.sources.open.get_mut(&key) {
-                    source.feeding = streaming(call, tail, self.settings.outline_sources);
+                    source.feeding = streaming(call, tail);
                 }
             }
             None => self.source_ended(&key, false, out),
@@ -1256,12 +1248,10 @@ impl Daemon {
             generation,
             catch_up,
             caught_up,
-            outline,
         } = &mut source.feeding
         else {
             return;
         };
-        let outline = *outline;
         if *call != made {
             return;
         }
@@ -1303,14 +1293,8 @@ impl Daemon {
                     events: Vec::new(),
                 });
                 let agent = key.agent_key();
-                let landed = self.land_catch_up(
-                    &agent,
-                    session,
-                    held,
-                    (marker.revision, generation),
-                    outline,
-                    out,
-                );
+                let landed =
+                    self.land_catch_up(&agent, session, held, (marker.revision, generation), out);
                 match landed {
                     Ok(Some(true)) => self.source_ended(key, true, out),
                     Ok(Some(false)) => {
@@ -1373,7 +1357,6 @@ impl Daemon {
         session: u64,
         catch_up: CatchUp,
         (revision, generation): (u64, u64),
-        outline: bool,
         out: &mut Vec<Output>,
     ) -> Result<Option<bool>, StoreError> {
         let Some(host) = HostId::from_slice(&key.host) else {
@@ -1385,81 +1368,7 @@ impl Daemon {
         let Some(row) = self.store.agent(key)? else {
             return Ok(None);
         };
-        let publish = |daemon: &mut Daemon, out: &mut Vec<Output>, of| {
-            daemon.publish_session(key, Arc::new(event(of)), out);
-        };
-        if outline {
-            self.land_outline(key, &row, catch_up, generation, out)?;
-            return self.caught_up_at(key, revision, out);
-        }
-        let (events, shown): (Vec<Record>, Vec<Vec<Item>>) = catch_up
-            .events
-            .into_iter()
-            .filter_map(|event| event.of.map(source_event))
-            .unzip();
-        let shown: Vec<Item> = shown.into_iter().flatten().collect();
-        if catch_up.reset {
-            let (tail, snapshot, rest) = fold_tail(events, &row);
-            self.store.absorb(
-                key,
-                Absorb::Reset {
-                    tail: tail.clone(),
-                    turns: Vec::new(),
-                    snapshot,
-                    generation,
-                },
-            )?;
-            self.pending.peers.block_replaced(&Key::from(key));
-            let absorbed_rest = if rest.is_empty() {
-                Vec::new()
-            } else {
-                self.store
-                    .absorb(
-                        key,
-                        Absorb::Delta {
-                            events: rest,
-                            shown,
-                            live: false,
-                        },
-                    )?
-                    .stored
-            };
-            // Forget the transcript; the fresh tail of the block under the
-            // origin's generation follows, as the store now holds it. A
-            // subscriber learns the generation here: its stream opened under
-            // the block this one replaces, or under none.
-            publish(
-                self,
-                out,
-                session_event::Of::Reset(wire::Reset { generation }),
-            );
-            let held = self.store.agent(key)?.unwrap_or(row);
-            if let Some(snapshot) = held.snapshot {
-                publish(self, out, session_event::Of::Snapshot(snapshot));
-            }
-            for item in tail {
-                if let Some(stored) = self.store.get(key, &item.key)? {
-                    publish(self, out, session_event::Of::Item(stored));
-                }
-            }
-            for record in absorbed_rest {
-                let of = self.record_event(key, record)?;
-                publish(self, out, of);
-            }
-        } else if !events.is_empty() {
-            let absorbed = self.store.absorb(
-                key,
-                Absorb::Delta {
-                    events,
-                    shown,
-                    live: false,
-                },
-            )?;
-            for record in absorbed.stored {
-                let of = self.record_event(key, record)?;
-                publish(self, out, of);
-            }
-        }
+        self.land_entries(key, &row, catch_up, generation, out)?;
         self.caught_up_at(key, revision, out)
     }
 
@@ -1481,13 +1390,12 @@ impl Daemon {
         Ok(row.map(|row| row.lifecycle == wire::Lifecycle::Exited as i32))
     }
 
-    /// Absorbs a catch-up of a stream that follows by outline entries. A
-    /// tail is entries: loose items and the running turn's, the running
+    /// Absorbs a catch-up's entries and records. A tail is entries: loose items and the running turn's, the running
     /// turn's record, and each finished turn with the items it draws, whose
     /// first order may be the block's floor. A delta is the outline records
     /// revised since, a turn that ended since as its entry; the snapshot and
     /// any appends come as records beside them.
-    fn land_outline(
+    fn land_entries(
         &mut self,
         key: &AgentKey,
         row: &AgentRow,
@@ -1518,7 +1426,7 @@ impl Daemon {
                     Entry::Turn(entry) => turns.push(entry),
                 }
             }
-            let (_, snapshot, appends) = fold_tail(records, row);
+            let (snapshot, appends) = fold_records(records, row);
             self.store.absorb(
                 key,
                 Absorb::Reset {
@@ -1639,12 +1547,6 @@ impl Daemon {
         };
         let agent_id = agent.agent.clone();
         let request = match &asked {
-            Asked::Items { before_order, .. } => PeerRequest::ListItems(wire::ListItemsRequest {
-                agent_id,
-                before_order: *before_order,
-                page_size: limit,
-                ..wire::ListItemsRequest::default()
-            }),
             Asked::Entries { before_order, .. } => {
                 PeerRequest::ListEntries(wire::ListEntriesRequest {
                     agent_id,
@@ -1661,7 +1563,6 @@ impl Daemon {
                 turn: *turn,
                 after_order: *after_order,
                 page_size: *page_size,
-                ..wire::ListItemsRequest::default()
             }),
         };
         let page = Page {
@@ -1699,15 +1600,6 @@ impl Daemon {
             .is_some_and(|host| self.sources.is_current(host, page.session));
         let keep = current && !page.replaced && self.store.agent(&agent).ok().flatten().is_some();
         let (absorb, older) = match (&page.asked, reply) {
-            (Asked::Items { before_order, .. }, Some(PeerReply::Fetched(older))) => (
-                before_order.map(|before_order| Absorb::Page {
-                    before_order,
-                    items: older.items.clone(),
-                    turns: older.turns.clone(),
-                    exhausted: older.exhausted,
-                }),
-                Some(Older::Items(older)),
-            ),
             (Asked::Entries { before_order, .. }, Some(PeerReply::Entries(older))) => (
                 before_order.map(|before_order| Absorb::Entries {
                     before_order,
@@ -1731,11 +1623,6 @@ impl Daemon {
         };
         if let (true, Some(absorb)) = (keep, absorb) {
             let page_of = match &absorb {
-                Absorb::Page {
-                    before_order,
-                    items,
-                    ..
-                } => Some((*before_order, items.iter().map(|item| item.order).collect())),
                 Absorb::Entries {
                     before_order,
                     entries,
@@ -1800,30 +1687,6 @@ pub(crate) fn answer_page(call: CallId, asked: Asked, older: Option<Older>, out:
         });
     };
     let response = match (asked, older) {
-        (Asked::Items { held, turns, .. }, older) => match older {
-            Some(Older::Items(older)) => {
-                let mut items = held;
-                items.extend(older.items);
-                let mut all = turns;
-                for turn in older.turns {
-                    if !all.iter().any(|held| held.id == turn.id) {
-                        all.push(turn);
-                    }
-                }
-                Response::Fetched(ListItemsResponse {
-                    items,
-                    exhausted: older.exhausted,
-                    turns: all,
-                    ..ListItemsResponse::default()
-                })
-            }
-            _ if held.is_empty() => return unreachable(out),
-            _ => Response::Fetched(ListItemsResponse {
-                items: held,
-                turns,
-                ..ListItemsResponse::default()
-            }),
-        },
         (Asked::Entries { held, .. }, older) => match older {
             Some(Older::Entries(older)) => {
                 let mut entries = held;
@@ -1839,19 +1702,13 @@ pub(crate) fn answer_page(call: CallId, asked: Asked, older: Option<Older>, out:
                 exhausted: false,
             }),
         },
-        (Asked::TurnItems { .. }, Some(Older::Items(older))) => {
-            Response::Fetched(ListItemsResponse {
-                items: older.items,
-                done: older.done,
-                ..ListItemsResponse::default()
-            })
-        }
+        (Asked::TurnItems { .. }, Some(Older::Items(older))) => Response::Fetched(older),
         (Asked::TurnItems { .. }, _) => return unreachable(out),
     };
     answered(call, response, out);
 }
 
-fn streaming(call: CallId, tail: bool, outline: bool) -> Feeding {
+fn streaming(call: CallId, tail: bool) -> Feeding {
     Feeding::Streaming {
         call,
         generation: None,
@@ -1860,35 +1717,17 @@ fn streaming(call: CallId, tail: bool, outline: bool) -> Feeding {
             events: Vec::new(),
         }),
         caught_up: false,
-        outline,
     }
 }
 
-/// A replacing catch-up as the store absorbs it: the tail with each key in
-/// its newest state, the newest snapshot, and the appends that do not
-/// apply to a row of the tail and the turn records, kept in order for a
-/// delta.
-fn fold_tail(events: Vec<Record>, row: &AgentRow) -> (Vec<Item>, wire::Snapshot, Vec<Record>) {
-    let mut items: HashMap<String, Item> = HashMap::new();
+/// A replacing catch-up's records as the store absorbs them beside its
+/// entries: the newest snapshot, and the appends and turn records, kept in
+/// order for a delta.
+fn fold_records(records: Vec<Record>, row: &AgentRow) -> (wire::Snapshot, Vec<Record>) {
     let mut snapshot: Option<wire::Snapshot> = None;
     let mut rest = Vec::new();
-    for event in events {
-        match event {
-            Record::Item(item) => {
-                if items
-                    .get(&item.key)
-                    .is_none_or(|held| held.revision < item.revision)
-                {
-                    items.insert(item.key.clone(), item);
-                }
-            }
-            Record::Append(append) => match items.get_mut(&append.key) {
-                Some(held) if held.revision == append.base_revision => {
-                    held.text.push_str(&append.text);
-                    held.revision = append.revision;
-                }
-                _ => rest.push(Record::Append(append)),
-            },
+    for record in records {
+        match record {
             Record::Snapshot(next) => {
                 if snapshot
                     .as_ref()
@@ -1897,7 +1736,7 @@ fn fold_tail(events: Vec<Record>, row: &AgentRow) -> (Vec<Item>, wire::Snapshot,
                     snapshot = Some(next);
                 }
             }
-            Record::Turn(turn) => rest.push(Record::Turn(turn)),
+            other => rest.push(other),
         }
     }
     let snapshot = snapshot.unwrap_or_else(|| wire::Snapshot {
@@ -1908,9 +1747,7 @@ fn fold_tail(events: Vec<Record>, row: &AgentRow) -> (Vec<Item>, wire::Snapshot,
         })),
         ..wire::Snapshot::default()
     });
-    let mut tail: Vec<Item> = items.into_values().collect();
-    tail.sort_by_key(|item| item.order);
-    (tail, snapshot, rest)
+    (snapshot, rest)
 }
 
 /// A record as a catch-up holds it until its CaughtUp.
@@ -1919,10 +1756,9 @@ fn event_of(of: session_event::Of) -> SessionEvent {
 }
 
 /// A record of a source's stream as the store absorbs it, and the items a
-/// folded turn draws that an ended turn's event carries. A stream that
-/// follows by items sent them already, unless the copy joined the turn
-/// after its opener: kept, they let it fold the turn with its prompt. Only
-/// records are held or landed.
+/// folded turn draws that an ended turn's event carries: kept, they let a
+/// copy that joined the turn after its opener fold it with its prompt.
+/// Only records are held or landed.
 fn source_event(of: session_event::Of) -> (Record, Vec<Item>) {
     match of {
         session_event::Of::Item(item) => (Record::Item(item), Vec::new()),
@@ -2224,16 +2060,13 @@ mod tests {
         let source = match calls(&caught_up).as_slice() {
             [(call, PeerRequest::FollowSession(request))] => {
                 assert_eq!(request.agent_id, THEIRS.to_vec());
-                let (k, outline) = match daemon.settings.outline_sources {
-                    true => (daemon.settings.tail_entries, true),
-                    false => (daemon.settings.tail_rows, false),
-                };
                 assert_eq!(
                     request.from,
-                    Some(follow_session_request::From::Tail(k)),
+                    Some(follow_session_request::From::Tail(
+                        daemon.settings.tail_entries
+                    )),
                     "with no block it asks for a tail of K"
                 );
-                assert_eq!(request.outline, outline, "and follows as told");
                 *call
             }
             other => panic!("the sweep opens the listed agent's source: {other:?}"),
@@ -2344,7 +2177,6 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: THEIRS.to_vec(),
                     tail: 10,
-                    outline: false,
                 },
             },
         );
@@ -2427,7 +2259,6 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: THEIRS.to_vec(),
                     tail: 10,
-                    outline: false,
                 },
             },
         );
@@ -2498,7 +2329,6 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: THEIRS.to_vec(),
                     tail: 10,
-                    outline: false,
                 },
             },
         );
@@ -2618,7 +2448,6 @@ mod tests {
     /// answer) and the running turn 3, watched by an item-mode client: what
     /// the catch-up's landing told.
     fn outline_copy(daemon: &mut Daemon) -> (CallId, Vec<Output>) {
-        daemon.settings.outline_sources = true;
         let (inventory, source) = sourced(daemon);
         step(
             daemon,
@@ -2627,7 +2456,6 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: THEIRS.to_vec(),
                     tail: 10,
-                    outline: false,
                 },
             },
         );
@@ -2712,7 +2540,6 @@ mod tests {
     #[test]
     fn a_copy_opening_mid_turn_holds_and_serves_the_running_turn_as_one_entry() {
         let mut daemon = daemon();
-        daemon.settings.outline_sources = true;
         let (_, source) = sourced(&mut daemon);
         let running = wire::Turn {
             id: 2,
@@ -2755,7 +2582,6 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: THEIRS.to_vec(),
                     tail: 24,
-                    outline: true,
                 },
             },
         );
@@ -2878,7 +2704,6 @@ mod tests {
                 answer: Answer::Reply(Box::new(PeerReply::Fetched(wire::ListItemsResponse {
                     items: items.clone(),
                     done: true,
-                    ..wire::ListItemsResponse::default()
                 }))),
             },
         );
@@ -2979,7 +2804,6 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: THEIRS.to_vec(),
                     tail: 10,
-                    outline: false,
                 },
             },
         );
@@ -3058,16 +2882,15 @@ mod tests {
                 &mut daemon,
                 Input::ClientCall {
                     call,
-                    request: ClientRequest::ListItems(wire::ListItemsRequest {
+                    request: ClientRequest::ListEntries(wire::ListEntriesRequest {
                         agent_id: THEIRS.to_vec(),
                         before_order: None,
                         page_size: 10,
-                        ..wire::ListItemsRequest::default()
                     }),
                 },
             );
             match calls(&asked).as_slice() {
-                [(page, PeerRequest::ListItems(request))] => {
+                [(page, PeerRequest::ListEntries(request))] => {
                     assert_eq!(request.before_order, Some(5));
                     *page
                 }
@@ -3075,16 +2898,23 @@ mod tests {
             }
         };
         let (first, second) = (ask(CallId(60)), ask(CallId(61)));
-        let mut answer = |page, items| {
+        let mut answer = |page, items: Vec<Item>| {
+            let entries = items
+                .into_iter()
+                .map(|item| wire::Entry {
+                    of: Some(wire::entry::Of::Item(item)),
+                })
+                .collect();
             step(
                 &mut daemon,
                 Input::PeerAnswer {
                     call: page,
-                    answer: Answer::Reply(Box::new(PeerReply::Fetched(wire::ListItemsResponse {
-                        items,
-                        exhausted: false,
-                        ..wire::ListItemsResponse::default()
-                    }))),
+                    answer: Answer::Reply(Box::new(PeerReply::Entries(
+                        wire::ListEntriesResponse {
+                            entries,
+                            exhausted: false,
+                        },
+                    ))),
                 },
             )
         };
@@ -3301,7 +3131,8 @@ mod tests {
             revision: 1,
             ..Item::default()
         };
-        let (tail, snapshot, _) = fold_tail(vec![Record::Item(item)], &row);
+        let tail = vec![item];
+        let (snapshot, _) = fold_records(Vec::new(), &row);
         assert_eq!(
             snapshot.kind, UNKNOWN,
             "the default snapshot takes the row's kind"

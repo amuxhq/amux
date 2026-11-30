@@ -102,10 +102,7 @@ async fn a_profile_a_release_wrote_opens_with_its_agent_and_history() {
                 let agents = store.agents().unwrap();
                 let row = agents.iter().find(|row| row.name == AGENT);
                 let key = &row.expect("the release's agent is listed").agent;
-                (
-                    key.agent.clone(),
-                    store.page(key, None, 1_000).unwrap().items,
-                )
+                (key.agent.clone(), store.last_n(key, 1_000).unwrap())
             })
             .await
             .unwrap();
@@ -279,7 +276,7 @@ async fn write_this_releases_profile() {
         let runtime = runtime.clone();
         async move {
             let items = runtime
-                .read_store(move |store| store.page(&key, None, 1_000).unwrap().items)
+                .read_store(move |store| store.last_n(&key, 1_000).unwrap())
                 .await
                 .unwrap();
             match items.iter().any(|item| item.text == REPLY) {

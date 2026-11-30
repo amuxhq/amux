@@ -20,13 +20,17 @@ pub fn gate(name: &str) -> Step {
     Step::WaitFor { path: name.into() }
 }
 
-/// The texts of every item seen, in order.
+/// The texts of every item seen, in order, a finished turn's as its entry
+/// carries them.
 pub fn texts(events: &[SessionEvent]) -> Vec<String> {
     events
         .iter()
-        .filter_map(|event| match &event.of {
-            Some(session_event::Of::Item(item)) => Some(item.text.clone()),
-            _ => None,
+        .flat_map(|event| match &event.of {
+            Some(session_event::Of::Item(item)) => vec![item.text.clone()],
+            Some(session_event::Of::Turn(entry)) => {
+                entry.shown.iter().map(|item| item.text.clone()).collect()
+            }
+            _ => Vec::new(),
         })
         .collect()
 }

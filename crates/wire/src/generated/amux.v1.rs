@@ -5240,8 +5240,9 @@ impl ::prost::Name for SubmitReportResponse {
         "type.googleapis.com/amux.v1.SubmitReportResponse".into()
     }
 }
-/// The delta if it is at most cap rows and the origin still runs the
-/// generation the cursor was taken under; else Reset and a tail of cap. A
+/// The delta if it is at most cap outline records and the origin still runs
+/// the generation the cursor was taken under; else Reset and a tail of cap
+/// entries. A
 /// revision belongs to a generation: after an unclean reboot the origin
 /// mints the same numbers again for different content.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -5288,8 +5289,8 @@ pub mod session_event {
         Detached(super::Detached),
         #[prost(message, tag = "8")]
         Opening(super::Opening),
-        /// A turn's record: when it opens and when it ends, and in an outline's
-        /// tail. Only a stream that asked for the outline carries it.
+        /// A turn's record: when it opens and when it ends, and in the opening's
+        /// tail.
         #[prost(message, tag = "9")]
         Turn(super::TurnEntry),
     }
@@ -6225,16 +6226,11 @@ pub mod inventory_service_server {
 pub struct SubscribeSessionRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// How many of the newest rows to start from; with `outline`, outline
-    /// entries.
+    /// How many of the newest outline entries the opening carries; the node
+    /// caps it. A finished turn is one entry, arriving as one `turn` event
+    /// with its shown items.
     #[prost(uint32, tag = "2")]
     pub tail: u32,
-    /// Open by outline entries: the tail counts entries, a finished turn
-    /// arrives as one `turn` event with its shown items, and turn records
-    /// stream live. False opens by items, as a client that predates turns
-    /// does; it goes once every client opens by entries.
-    #[prost(bool, tag = "3")]
-    pub outline: bool,
 }
 impl ::prost::Name for SubscribeSessionRequest {
     const NAME: &'static str = "SubscribeSessionRequest";
@@ -6299,24 +6295,19 @@ impl ::prost::Name for ListEntriesResponse {
         "type.googleapis.com/amux.v1.ListEntriesResponse".into()
     }
 }
-/// Zero `turn` pages a chat's items older than `before_order`; a turn's id
-/// pages that turn's items above `after_order` instead.
+/// A page of one turn's items. A turn the node holds no record of is
+/// NOT_FOUND.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ListItemsRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// Items before this order; absent, the newest. Read only when `turn` is
-    /// zero.
-    #[prost(uint64, optional, tag = "2")]
-    pub before_order: ::core::option::Option<u64>,
-    #[prost(uint32, tag = "3")]
-    pub page_size: u32,
-    /// The turn whose items to read; zero pages by `before_order`.
-    #[prost(uint64, tag = "4")]
+    #[prost(uint64, tag = "2")]
     pub turn: u64,
-    /// With `turn`: items above this order; zero, from the turn's first.
-    #[prost(uint64, tag = "5")]
+    /// Items above this order; zero, from the turn's first.
+    #[prost(uint64, tag = "3")]
     pub after_order: u64,
+    #[prost(uint32, tag = "4")]
+    pub page_size: u32,
 }
 impl ::prost::Name for ListItemsRequest {
     const NAME: &'static str = "ListItemsRequest";
@@ -6328,21 +6319,13 @@ impl ::prost::Name for ListItemsRequest {
         "type.googleapis.com/amux.v1.ListItemsRequest".into()
     }
 }
-/// A chat's page by order, newest first, where exhausted means no older
-/// history exists; a turn's page oldest first, where done means the turn's
-/// last item is in it.
+/// Oldest first; done means the turn's last item is in the page.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ListItemsResponse {
     #[prost(message, repeated, tag = "1")]
     pub items: ::prost::alloc::vec::Vec<Item>,
     #[prost(bool, tag = "2")]
-    pub exhausted: bool,
-    #[prost(bool, tag = "3")]
     pub done: bool,
-    /// The records of the turns the page's items belong to, so a reader that
-    /// pages by item still learns every turn it holds.
-    #[prost(message, repeated, tag = "4")]
-    pub turns: ::prost::alloc::vec::Vec<Turn>,
 }
 impl ::prost::Name for ListItemsResponse {
     const NAME: &'static str = "ListItemsResponse";
@@ -6502,7 +6485,8 @@ pub mod session_service_client {
             self
         }
         /// One conversation from this node's copy: the first event names the
-        /// generation its rows belong to, then a tail, CaughtUp, and what follows.
+        /// generation its rows belong to, then a tail of outline entries,
+        /// CaughtUp, and what follows.
         pub async fn subscribe_session(
             &mut self,
             request: impl tonic::IntoRequest<super::SubscribeSessionRequest>,
@@ -6552,8 +6536,7 @@ pub mod session_service_client {
                 .insert(GrpcMethod::new("amux.v1.SessionService", "ListEntries"));
             self.inner.unary(req, path, codec).await
         }
-        /// Older items, a page at a time; or, naming a turn, that turn's items:
-        /// what opening a turn reads.
+        /// One turn's items, a page at a time: what opening a turn reads.
         pub async fn list_items(
             &mut self,
             request: impl tonic::IntoRequest<super::ListItemsRequest>,
@@ -6654,7 +6637,8 @@ pub mod session_service_server {
             + std::marker::Send
             + 'static;
         /// One conversation from this node's copy: the first event names the
-        /// generation its rows belong to, then a tail, CaughtUp, and what follows.
+        /// generation its rows belong to, then a tail of outline entries,
+        /// CaughtUp, and what follows.
         async fn subscribe_session(
             &self,
             request: tonic::Request<super::SubscribeSessionRequest>,
@@ -6670,8 +6654,7 @@ pub mod session_service_server {
             tonic::Response<super::ListEntriesResponse>,
             tonic::Status,
         >;
-        /// Older items, a page at a time; or, naming a turn, that turn's items:
-        /// what opening a turn reads.
+        /// One turn's items, a page at a time: what opening a turn reads.
         async fn list_items(
             &self,
             request: tonic::Request<super::ListItemsRequest>,
@@ -9749,12 +9732,6 @@ impl ::prost::Name for FollowAgentsResponse {
 pub struct FollowSessionRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// Follow by outline entries: the tail counts entries, the cap counts
-    /// outline records, and turn records stream. False follows by items, as a
-    /// copy that predates turns does; it goes once every copy follows by
-    /// entries.
-    #[prost(bool, tag = "4")]
-    pub outline: bool,
     #[prost(oneof = "follow_session_request::From", tags = "2, 3")]
     pub from: ::core::option::Option<follow_session_request::From>,
 }
@@ -9762,7 +9739,7 @@ pub struct FollowSessionRequest {
 pub mod follow_session_request {
     #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum From {
-        /// The newest rows, for a copy that holds no cursor yet.
+        /// The newest outline entries, for a copy that holds no cursor yet.
         #[prost(uint32, tag = "2")]
         Tail(u32),
         /// From the cursor the copy holds.
@@ -9833,24 +9810,19 @@ impl ::prost::Name for FetchEntriesResponse {
         "type.googleapis.com/amux.v1.FetchEntriesResponse".into()
     }
 }
-/// Zero `turn` pages a chat's items older than `before_order`; a turn's id
-/// pages that turn's items above `after_order` instead.
+/// A page of one turn's items. A turn this host holds no record of is
+/// NOT_FOUND.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FetchItemsRequest {
     #[prost(bytes = "vec", tag = "1")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// Items before this order; absent, the newest. Read only when `turn` is
-    /// zero.
-    #[prost(uint64, optional, tag = "2")]
-    pub before_order: ::core::option::Option<u64>,
-    #[prost(uint32, tag = "3")]
-    pub page_size: u32,
-    /// The turn whose items to read; zero pages by `before_order`.
-    #[prost(uint64, tag = "4")]
+    #[prost(uint64, tag = "2")]
     pub turn: u64,
-    /// With `turn`: items above this order; zero, from the turn's first.
-    #[prost(uint64, tag = "5")]
+    /// Items above this order; zero, from the turn's first.
+    #[prost(uint64, tag = "3")]
     pub after_order: u64,
+    #[prost(uint32, tag = "4")]
+    pub page_size: u32,
 }
 impl ::prost::Name for FetchItemsRequest {
     const NAME: &'static str = "FetchItemsRequest";
@@ -9862,21 +9834,13 @@ impl ::prost::Name for FetchItemsRequest {
         "type.googleapis.com/amux.v1.FetchItemsRequest".into()
     }
 }
-/// A chat's page by order, newest first, where exhausted means no older
-/// history exists; a turn's page oldest first, where done means the turn's
-/// last item is in it.
+/// Oldest first; done means the turn's last item is in the page.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct FetchItemsResponse {
     #[prost(message, repeated, tag = "1")]
     pub items: ::prost::alloc::vec::Vec<Item>,
     #[prost(bool, tag = "2")]
-    pub exhausted: bool,
-    #[prost(bool, tag = "3")]
     pub done: bool,
-    /// The records of the turns the page's items belong to, so a copy that
-    /// pages by item still learns every turn it holds.
-    #[prost(message, repeated, tag = "4")]
-    pub turns: ::prost::alloc::vec::Vec<Turn>,
 }
 impl ::prost::Name for FetchItemsResponse {
     const NAME: &'static str = "FetchItemsResponse";
@@ -10122,8 +10086,8 @@ pub mod peer_service_client {
                 .insert(GrpcMethod::new("amux.v1.PeerService", "FetchEntries"));
             self.inner.unary(req, path, codec).await
         }
-        /// Older items of one of this host's conversations, a page at a time; or,
-        /// naming a turn, that turn's items, as SessionService.ListItems.
+        /// One turn of one of this host's conversations, a page at a time, as
+        /// SessionService.ListItems.
         pub async fn fetch_items(
             &mut self,
             request: impl tonic::IntoRequest<super::FetchItemsRequest>,
@@ -10257,8 +10221,8 @@ pub mod peer_service_server {
             tonic::Response<super::FetchEntriesResponse>,
             tonic::Status,
         >;
-        /// Older items of one of this host's conversations, a page at a time; or,
-        /// naming a turn, that turn's items, as SessionService.ListItems.
+        /// One turn of one of this host's conversations, a page at a time, as
+        /// SessionService.ListItems.
         async fn fetch_items(
             &self,
             request: tonic::Request<super::FetchItemsRequest>,

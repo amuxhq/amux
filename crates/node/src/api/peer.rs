@@ -122,6 +122,7 @@ impl PeerService for Peer {
         }))
     }
 
+    /// A page of one turn of one of this host's own agents.
     async fn fetch_items(
         &self,
         request: Request<FetchItemsRequest>,
@@ -135,19 +136,16 @@ impl PeerService for Peer {
                 from,
                 wire::ListItemsRequest {
                     agent_id: request.agent_id,
-                    before_order: request.before_order,
-                    page_size: request.page_size,
                     turn: request.turn,
                     after_order: request.after_order,
+                    page_size: request.page_size,
                 },
             )
             .await
             .map_err(|error| status(error.to_wire()))?;
         Ok(Response::new(FetchItemsResponse {
             items: page.items,
-            exhausted: page.exhausted,
             done: page.done,
-            turns: page.turns,
         }))
     }
 

@@ -88,22 +88,20 @@ pub enum ChannelError {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct PublicKey(pub Vec<u8>);
 
-/// Where a Subscribe stream starts, and whether it reads by outline
-/// entries: the tail and the cap then count entries, and a finished turn
-/// is one `turn` event with the items it draws folded. Read by items, the
-/// opening still names the turns its items belong to. Item streams go
-/// once every reader opens by entries.
+/// Where a Subscribe stream starts. The tail and the cap count outline
+/// entries: a finished turn is one `turn` event with the items it draws
+/// folded.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) enum Opening {
-    /// A client's, or a copy's with no block: the newest `tail` rows.
-    Tail { tail: u32, outline: bool },
-    /// A peer source's: what came after the revision it holds, taken
-    /// under `generation` of this origin, when there are at most `cap`.
+    /// A client's, or a copy's with no block: the newest `tail` entries.
+    Tail { tail: u32 },
+    /// A peer source's: the outline records revised after the revision it
+    /// holds, taken under `generation` of this origin, when there are at
+    /// most `cap`.
     After {
         revision: u64,
         cap: u32,
         generation: u64,
-        outline: bool,
     },
 }
 
@@ -114,16 +112,12 @@ pub enum ClientRequest {
     /// every change.
     SubscribeSession {
         agent_id: Vec<u8>,
-        /// How many of the newest rows it opens with; with `outline`,
-        /// entries.
+        /// How many of the newest outline entries it opens with.
         tail: u32,
-        /// Open by outline entries rather than items.
-        #[serde(default)]
-        outline: bool,
     },
     /// A page of older outline entries.
     ListEntries(#[serde(with = "codec::message")] wire::ListEntriesRequest),
-    /// A page of older items, or of one turn's items.
+    /// A page of one turn's items.
     ListItems(#[serde(with = "codec::message")] wire::ListItemsRequest),
     /// One item in full.
     GetItem(#[serde(with = "codec::message")] wire::GetItemRequest),
@@ -280,9 +274,8 @@ pub enum PeerRequest {
     /// called host. The host it reaches hands it on as a message from the
     /// child, as [`report_envelope`] spells it.
     DeliverReport(#[serde(with = "codec::message")] wire::DeliverReportRequest),
-    /// PeerService.FetchItems: a page of one of this host's agents' older
-    /// items, or of one turn's items, whose request is this one field for
-    /// field.
+    /// PeerService.FetchItems: a page of one turn of one of this host's
+    /// agents, whose request is this one field for field.
     ListItems(#[serde(with = "codec::message")] wire::ListItemsRequest),
     /// PeerService.FetchEntries: a page of one of this host's agents' older
     /// outline entries, whose request is this one field for field.

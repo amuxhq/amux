@@ -202,14 +202,12 @@ mod stories {
     async fn received(net: &impl World, agent: &str) -> Vec<wire::Item> {
         let at = net.agent(agent).unwrap().clone();
         let key = at.key();
-        net.read_store(&at.host, move |store| {
-            store.page(&key, None, 1_000).unwrap().items
-        })
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|item| !item.input_id.is_empty() && item.input_id != b"testnet-first")
-        .collect()
+        net.read_store(&at.host, move |store| store.last_n(&key, 1_000).unwrap())
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|item| !item.input_id.is_empty() && item.input_id != b"testnet-first")
+            .collect()
     }
 
     async fn with_input(net: &impl World, agent: &str, input_id: &[u8]) -> usize {

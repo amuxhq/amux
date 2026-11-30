@@ -230,7 +230,7 @@ daemon, whose pid may since be another process's: the pid is believed only when 
 file's last write). Its agents
 keep running through a kill, in their grace, and the next daemon adopts them. The net reaches it as a client does,
 over its front door and profile socket: the waits that listen inside an in-process runtime (`fence`, `turn_ended`, `input_settled`) use the
-profile's Subscribe stream instead, back-filling with Fetch past the 200 rows a subscription opens with.
+profile's Subscribe stream instead, back-filling with ListEntries past the entries a subscription opens with.
 Subscribing on a host that only replicates an agent can start replication there, which the in-process wait does
 not. It lists no interface addresses to its peers (`AMUX_TEST_INTERFACES` is set empty), as an in-process host on
 loopback lists none: the machine's real interfaces would give a peer's path machine a way around a cut, gated or

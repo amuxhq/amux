@@ -106,8 +106,6 @@ pub struct Replication {
     pub replays: u8,
     /// How many turns the agent opens.
     pub turns: u64,
-    /// The replica follows by outline entries rather than items.
-    pub outline: bool,
 }
 
 impl Replication {
@@ -124,7 +122,6 @@ impl Replication {
             losses: 1,
             replays: 1,
             turns: 1,
-            outline: true,
         }
     }
 
@@ -143,9 +140,7 @@ impl Replication {
 
     fn settings(&self) -> Settings {
         Settings {
-            tail_rows: self.cap,
             tail_entries: self.cap,
-            outline_sources: self.outline,
             ..Settings::default()
         }
     }
@@ -868,14 +863,8 @@ impl Transition<'_> {
             Action::PageArrives => {
                 let (call, page) = self.next.page.take().expect("a page in flight");
                 let answer = match page {
-                    Some(page) if self.model.outline => {
-                        Answer::Reply(Box::new(PeerReply::Entries(
-                            wire::ListEntriesResponse::decode(page.as_slice())
-                                .expect("a page decodes"),
-                        )))
-                    }
-                    Some(page) => Answer::Reply(Box::new(PeerReply::Fetched(
-                        wire::ListItemsResponse::decode(page.as_slice()).expect("a page decodes"),
+                    Some(page) => Answer::Reply(Box::new(PeerReply::Entries(
+                        wire::ListEntriesResponse::decode(page.as_slice()).expect("a page decodes"),
                     ))),
                     None => Answer::Failed(PeerFailure::Uncertain),
                 };
@@ -1000,20 +989,11 @@ impl Transition<'_> {
         let Some(floor) = floor else {
             unreachable!("paged without a block")
         };
-        // A reader of a copy that follows by entries pages by entries.
-        let request = match self.model.outline {
-            true => ClientRequest::ListEntries(wire::ListEntriesRequest {
-                agent_id: AGENT.0.to_vec(),
-                before_order: Some(floor),
-                page_size: self.model.cap,
-            }),
-            false => ClientRequest::ListItems(wire::ListItemsRequest {
-                agent_id: AGENT.0.to_vec(),
-                before_order: Some(floor),
-                page_size: self.model.cap,
-                ..wire::ListItemsRequest::default()
-            }),
-        };
+        let request = ClientRequest::ListEntries(wire::ListEntriesRequest {
+            agent_id: AGENT.0.to_vec(),
+            before_order: Some(floor),
+            page_size: self.model.cap,
+        });
         let asked = self.replica(Input::ClientCall {
             call: CLIENT,
             request,
@@ -1021,7 +1001,7 @@ impl Transition<'_> {
         let Some((made, request)) = asked.into_iter().find_map(|output| match output {
             Output::Call {
                 call,
-                request: request @ (PeerRequest::ListItems(_) | PeerRequest::ListEntries(_)),
+                request: request @ PeerRequest::ListEntries(_),
                 ..
             } => Some((call, request)),
             _ => None,
@@ -1032,10 +1012,6 @@ impl Transition<'_> {
         let page = answered
             .into_iter()
             .find_map(|output| match output {
-                Output::Answer {
-                    call,
-                    response: Response::Fetched(page),
-                } if call == made => Some(Some(page.encode_to_vec())),
                 Output::Answer {
                     call,
                     response: Response::Entries(page),

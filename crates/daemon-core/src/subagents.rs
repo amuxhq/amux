@@ -1084,7 +1084,6 @@ mod tests {
         let (call, out) = rig.call(ClientRequest::SubscribeSession {
             agent_id: agent.0.to_vec(),
             tail: 10,
-            outline: false,
         });
         out.iter().any(|output| {
             matches!(output, Output::Answer {

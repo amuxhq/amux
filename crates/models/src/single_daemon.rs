@@ -87,7 +87,6 @@ fn early_read() -> PeerRead {
     PeerRead::FollowSession(wire::FollowSessionRequest {
         agent_id: AGENT.0.to_vec(),
         from: Some(wire::follow_session_request::From::Tail(TAIL)),
-        ..wire::FollowSessionRequest::default()
     })
 }
 
@@ -618,7 +617,6 @@ impl Machine for SingleDaemon {
                 let request = ClientRequest::SubscribeSession {
                     agent_id: AGENT.0.to_vec(),
                     tail: TAIL,
-                    outline: false,
                 };
                 let input = Input::ClientCall { call, request };
                 self.step(&mut next, input, false);

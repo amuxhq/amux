@@ -964,13 +964,17 @@ pub async fn dispatch(net: &mut Net, control: Control) -> Result<Value, NetError
         }
         Control::Chat { host, agent } => {
             // Everything the host holds of the chat: a tail long enough for
-            // any journey, read to its first CaughtUp.
+            // any journey, read to its first CaughtUp, with each turn in it
+            // opened for the work its fold leaves out.
             // An agent a client created has no declared name: its id.
-            let mut chat = match Uuid::parse_str(&agent) {
+            let (mut chat, id) = match Uuid::parse_str(&agent) {
                 Ok(id) if net.agent(&agent).is_err() => {
-                    net.observe_id(&host, &agent, id, 1_000).await?
+                    (net.observe_id(&host, &agent, id, 1_000).await?, id)
                 }
-                _ => net.observe(&host, &agent, 1_000).await?,
+                _ => (
+                    net.observe(&host, &agent, 1_000).await?,
+                    net.agent(&agent)?.id,
+                ),
             };
             let events = chat
                 .observe_until(observe::caught_up, observe::PATIENCE)
@@ -979,18 +983,26 @@ pub async fn dispatch(net: &mut Net, control: Control) -> Result<Value, NetError
             let mut phase = Value::Null;
             let mut model = Value::Null;
             let mut asks = Value::Array(Vec::new());
+            let mut turns = Vec::new();
+            let keep = |items: &mut Vec<Value>, item: &wire::Item| {
+                items.retain(|held| held["key"] != item.key.as_str());
+                items.push(json!({
+                    "key": item.key,
+                    "order": item.order,
+                    "text": item.text,
+                    "input_id": hex(&item.input_id),
+                    "attachments": item.attachments.iter().map(attachment).collect::<Vec<_>>(),
+                    "body": item_body(item),
+                }));
+            };
             for event in events {
                 match &event.of {
-                    Some(wire::session_event::Of::Item(item)) => {
-                        items.retain(|held| held["key"] != item.key.as_str());
-                        items.push(json!({
-                            "key": item.key,
-                            "order": item.order,
-                            "text": item.text,
-                            "input_id": hex(&item.input_id),
-                            "attachments": item.attachments.iter().map(attachment).collect::<Vec<_>>(),
-                            "body": item_body(item),
-                        }));
+                    Some(wire::session_event::Of::Item(item)) => keep(&mut items, item),
+                    Some(wire::session_event::Of::Turn(entry)) => {
+                        for item in &entry.shown {
+                            keep(&mut items, item);
+                        }
+                        turns.extend(entry.turn.as_ref().map(|turn| turn.id));
                     }
                     Some(wire::session_event::Of::Snapshot(snapshot)) => {
                         phase = json!(snapshot.phase().as_str_name().trim_start_matches("PHASE_"));
@@ -999,6 +1011,24 @@ pub async fn dispatch(net: &mut Net, control: Control) -> Result<Value, NetError
                         asks = json!(pending_asks(snapshot));
                     }
                     _ => {}
+                }
+            }
+            turns.sort_unstable();
+            turns.dedup();
+            let sessions = net.person(&host).await?.sessions();
+            for turn in turns {
+                let mut after_order = 0;
+                loop {
+                    let page = sessions
+                        .list_items(id.as_bytes(), turn, after_order, 500)
+                        .await?;
+                    for item in &page.items {
+                        after_order = item.order;
+                        keep(&mut items, item);
+                    }
+                    if page.done || page.items.is_empty() {
+                        break;
+                    }
                 }
             }
             items.sort_by_key(|item| item["order"].as_u64());

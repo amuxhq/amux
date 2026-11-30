@@ -48,18 +48,6 @@ pub const PAGE_ENTRIES: u32 = 24;
 /// (41 items, 74 KB measured) in one call, a p99 one in two or three.
 pub const TURN_PAGE_ITEMS: u32 = 200;
 
-/// How a session reads its chat: by items, as clients drawing the flat row
-/// list do, or by outline entries, as clients drawing the feed do. Both
-/// fill the same window; they differ in the opening tail the stream asks
-/// for and in what a page older reads. Kept while clients move to the
-/// feed one by one; once every client reads entries, items go.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Paging {
-    #[default]
-    Items,
-    Entries,
-}
-
 /// What became of a send.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sent {
@@ -170,11 +158,8 @@ pub(crate) struct Inner {
     /// The agent's host services, at its host.
     agent: client::Agent,
     agent_id: Vec<u8>,
-    /// The rows a (re)opened stream starts with.
+    /// The outline entries a (re)opened stream starts with.
     tail: AtomicU32,
-    /// Whether the session reads its chat by outline entries
-    /// ([`Paging::Entries`]) rather than by items.
-    entries: AtomicBool,
     /// The turns being read because the reader opened them, each with the
     /// read's number: a read stops once its turn is closed or read anew.
     reading: Mutex<HashMap<u64, u64>>,
@@ -306,31 +291,12 @@ impl Inner {
 
     async fn subscribe(&self) -> Result<EventStream<SessionEvent>, RpcError> {
         let tail = self.tail.load(Ordering::Acquire);
-        match self.paging() {
-            Paging::Items => self.client.sessions().subscribe(&self.agent_id, tail).await,
-            Paging::Entries => {
-                self.client
-                    .sessions()
-                    .subscribe_outline(&self.agent_id, tail)
-                    .await
-            }
-        }
-    }
-
-    fn paging(&self) -> Paging {
-        if self.entries.load(Ordering::Acquire) {
-            Paging::Entries
-        } else {
-            Paging::Items
-        }
+        self.client.sessions().subscribe(&self.agent_id, tail).await
     }
 
     fn subscribed(&self) -> DriverEvent {
         let tail = self.tail.load(Ordering::Acquire);
-        match self.paging() {
-            Paging::Items => DriverEvent::Subscribed { tail },
-            Paging::Entries => DriverEvent::SubscribedByEntries { tail },
-        }
+        DriverEvent::Subscribed { tail }
     }
 
     /// Applies one stream event, answering an Append whose base is not
@@ -618,12 +584,12 @@ enum End {
 }
 
 impl Session {
-    /// Subscribes with a tail of `tail` rows and resolves once the Snapshot
-    /// and the rows the runtime already holds are applied, so the first
-    /// render is correct: at once for an own agent, and from the replica
-    /// for another host's even with that host away. CaughtUp may follow.
-    /// While the reader follows, the window keeps at most `cap` rows, never
-    /// fewer than the tail.
+    /// Subscribes with a tail of `tail` outline entries and resolves once
+    /// the Snapshot and the entries the runtime already holds are applied,
+    /// so the first render is correct: at once for an own agent, and from
+    /// the replica for another host's even with that host away. CaughtUp
+    /// may follow. While the reader follows, the window keeps at most `cap`
+    /// entries, never fewer than the tail.
     pub async fn open(
         client: Client,
         agent: Agent,
@@ -631,21 +597,7 @@ impl Session {
         cap: u32,
         clock: impl Clock,
     ) -> Result<Session, RpcError> {
-        Self::open_paged(client, agent, Paging::Items, tail, cap, clock).await
-    }
-
-    /// [`Session::open`], reading the chat as `paging` says: by entries,
-    /// `tail` and `cap` count outline entries.
-    pub async fn open_paged(
-        client: Client,
-        agent: Agent,
-        paging: Paging,
-        tail: u32,
-        cap: u32,
-        clock: impl Clock,
-    ) -> Result<Session, RpcError> {
-        let window = (paging, tail, cap);
-        Self::start(client, agent, window, clock, true, Arc::default()).await
+        Self::start(client, agent, (tail, cap), clock, true, Arc::default()).await
     }
 
     /// Opens on screen, fetching the catalogue, or off screen, where
@@ -653,7 +605,7 @@ impl Session {
     pub(crate) async fn start(
         client: Client,
         agent: Agent,
-        (paging, tail, cap): (Paging, u32, u32),
+        (tail, cap): (u32, u32),
         clock: impl Clock,
         on_screen: bool,
         catalogues: Arc<Catalogues>,
@@ -665,7 +617,6 @@ impl Session {
             client,
             agent_id: agent.agent_id,
             tail: AtomicU32::new(tail),
-            entries: AtomicBool::new(paging == Paging::Entries),
             reading: Mutex::default(),
             next_read: AtomicU64::new(1),
             clock: Arc::new(clock),
@@ -759,17 +710,11 @@ impl Session {
         let _ = self.inner.home.set(wake);
     }
 
-    /// Sets the window: how it reads the chat, the tail a reopened stream
-    /// starts with and the most rows held while the reader follows. Off
-    /// screen the reader follows and nobody takes the changes; on screen
-    /// they are gathered from now. The stream open now carries on as it
-    /// is: both kinds of stream carry every record live, and both fill the
-    /// same window, so a change of paging takes effect at the next page
-    /// and the next opening.
-    pub(crate) fn set_window(&self, paging: Paging, tail: u32, cap: u32, on_screen: bool) {
-        self.inner
-            .entries
-            .store(paging == Paging::Entries, Ordering::Release);
+    /// Sets the window: the tail a reopened stream starts with and the
+    /// most entries held while the reader follows. Off screen the reader
+    /// follows and nobody takes the changes; on screen they are gathered
+    /// from now. The stream open now carries on as it is.
+    pub(crate) fn set_window(&self, tail: u32, cap: u32, on_screen: bool) {
         self.inner.tail.store(tail, Ordering::Release);
         self.inner.note(DriverEvent::Window { tail, cap });
         {
@@ -835,11 +780,6 @@ impl Session {
         &self.inner.agent_id
     }
 
-    /// How the session reads its chat now.
-    pub fn paging(&self) -> Paging {
-        self.inner.paging()
-    }
-
     /// The agent's host services, at its host.
     pub(crate) fn host_services(&self) -> &client::Agent {
         &self.inner.agent
@@ -885,56 +825,17 @@ impl Session {
         self.inner.apply(Msg::Following(following));
     }
 
-    /// Fetches older history and merges it under the window; returns how
-    /// many rows or entries arrived. By items it fetches up to `n` rows
-    /// older than the oldest held. By entries the session picks the size
-    /// itself and `n` is not read: [`PAGE_ENTRIES`]. While the reader
-    /// follows it fetches only what fits under the cap, and nothing at the
-    /// cap.
-    pub async fn page_older(&self, n: u32) -> Result<usize, PageError> {
-        match self.paging() {
-            Paging::Items => self.page_items(n).await,
-            Paging::Entries => self.page_entries(PAGE_ENTRIES).await,
-        }
+    /// Fetches [`PAGE_ENTRIES`] older outline entries and merges them under
+    /// the window; returns how many arrived. While the reader follows it
+    /// fetches only what fits under the cap, and nothing at the cap.
+    pub async fn page_older(&self) -> Result<usize, PageError> {
+        self.page_entries(PAGE_ENTRIES).await
     }
 
-    /// Fetches the `n` rows or entries a chat's opening tail still lacks
-    /// below the oldest held, in one read.
+    /// Fetches the `n` entries a chat's opening tail still lacks below the
+    /// oldest held, in one read.
     pub(crate) async fn fill_tail(&self, n: u32) -> Result<usize, PageError> {
-        match self.paging() {
-            Paging::Items => self.page_items(n).await,
-            Paging::Entries => self.page_entries(n).await,
-        }
-    }
-
-    async fn page_items(&self, n: u32) -> Result<usize, PageError> {
-        let (before, epoch, room) = {
-            let model = self.inner.model();
-            (
-                model.state.oldest_order(),
-                model.state.epoch(),
-                model.state.page_room(),
-            )
-        };
-        let n = within(n, room);
-        if n == 0 {
-            return Ok(0);
-        }
-        self.inner.note(DriverEvent::Page { before, limit: n });
-        let page = self
-            .inner
-            .client
-            .sessions()
-            .list_items(&self.inner.agent_id, before, n)
-            .await
-            .map_err(|error| self.page_failed(error))?;
-        let count = page.items.len();
-        self.inner.apply(Msg::Page {
-            items: page.items,
-            exhausted: page.exhausted,
-            epoch,
-        });
-        Ok(count)
+        self.page_entries(n).await
     }
 
     /// Pages `n` entries older than the oldest held.
@@ -1031,7 +932,7 @@ impl Session {
                 .inner
                 .client
                 .sessions()
-                .list_items_of_turn(&self.inner.agent_id, turn, after, TURN_PAGE_ITEMS)
+                .list_items(&self.inner.agent_id, turn, after, TURN_PAGE_ITEMS)
                 .await;
             let page = match page {
                 Ok(page) => page,

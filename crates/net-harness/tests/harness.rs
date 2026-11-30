@@ -363,11 +363,16 @@ async fn the_block_invariant_holds_at_the_origin_and_catches_a_replica_with_a_ho
     let (origin, snapshot) = {
         let runtime = net.runtime("desk").unwrap();
         let key = key.clone();
-        let cut = runtime
-            .read_store(move |store| store.cut(&key, 50).unwrap())
+        runtime
+            .read_store(move |store| {
+                let snapshot = store.agent(&key).unwrap().and_then(|row| row.snapshot);
+                (
+                    store.last_n(&key, 50).unwrap(),
+                    snapshot.unwrap_or_default(),
+                )
+            })
             .await
-            .unwrap();
-        (cut.held, cut.snapshot.unwrap_or_default())
+            .unwrap()
     };
     assert!(origin.len() >= 3, "{origin:#?}");
     let mut holed = origin.clone();

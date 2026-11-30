@@ -145,7 +145,6 @@ impl EarlyCall {
                     .follow_session(FollowSessionRequest {
                         agent_id: session,
                         from: Some(from),
-                        ..FollowSessionRequest::default()
                     })
                     .await?
                     .into_inner(),

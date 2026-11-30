@@ -59,8 +59,11 @@ fn a_store_a_newer_build_added_to_opens_and_works() {
     store
         .commit(&key, &[(10, step(&["a", "b"]))], CLOCK)
         .unwrap();
-    let page = store.page(&key, None, 10).unwrap();
-    assert_eq!(page.items.len(), 2, "this build reads what it wrote");
+    assert_eq!(
+        store.last_n(&key, 10).unwrap().len(),
+        2,
+        "this build reads what it wrote"
+    );
 
     let conn = store.connection();
     let stamp: u32 = conn

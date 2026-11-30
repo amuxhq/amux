@@ -224,7 +224,7 @@ async fn startup_prepares_after_looking_and_writes_only_after_go() {
         .read_store(move |store| {
             (
                 store.agent(&away_key).unwrap().unwrap(),
-                store.cut(&away_key, 10).unwrap().marker,
+                store.markers().get(&away_key).copied(),
                 store.agent(&missing_key).unwrap().unwrap(),
             )
         })
@@ -719,7 +719,7 @@ async fn a_stop_and_a_kill_end_the_process_and_record_why() {
         let key = key(&runtime, id);
         assert_eq!(
             runtime
-                .read_store(move |store| store.cut(&key, 1).unwrap().marker)
+                .read_store(move |store| store.markers().get(&key).copied())
                 .await
                 .unwrap(),
             Some(Marker::CaughtUp),
@@ -1457,7 +1457,7 @@ async fn a_restarted_daemon_adopts_live_agents_and_sweeps_exited_ones() {
                     .unwrap()
                     .iter()
                     .any(|item| item.text.contains("done while away")),
-                store.cut(&leaves_key, 1).unwrap().marker,
+                store.markers().get(&leaves_key).copied(),
             )
         })
         .await
@@ -2245,7 +2245,7 @@ async fn a_resume_keeps_the_permission_and_effort_the_agent_last_ran_with() {
     until("the snapshot to hold the new settings", || async {
         let key = key(&runtime, id);
         let cut = runtime
-            .read_store(move |store| store.cut(&key, 0).unwrap())
+            .read_store(move |store| store.cut(&key, 0, 0).unwrap())
             .await
             .unwrap();
         let settings = cut

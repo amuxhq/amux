@@ -98,7 +98,7 @@ thread. A chat is a `ChatModel` over an open `Chat`:
   session's window. Keys never move, and the list changes only at its two
   edges: newer keys above the newest it holds, older ones below its oldest
   when the reader scrolls up, and while the reader follows, the oldest keys
-  the window drops as it trims to its cap of 200 rows.
+  the window drops as it trims to its cap of 200 entries.
 - `following` is told to the session whenever it changes: leaving the newest
   row, and returning to it by reaching the bottom, New activity, or a send.
   In history the session holds arrivals apart from the window, and New

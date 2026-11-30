@@ -56,11 +56,8 @@ impl From<&client::RpcError> for DriverError {
 /// The driver's own acts, recorded between the messages they caused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DriverEvent {
+    /// The stream was opened, with a tail of `tail` outline entries.
     Subscribed {
-        tail: u32,
-    },
-    /// The stream was opened by outline entries, with a tail of `tail`.
-    SubscribedByEntries {
         tail: u32,
     },
     /// The local runtime did not answer the subscribe.
@@ -85,10 +82,6 @@ pub enum DriverEvent {
     GetFailed {
         key: String,
         error: DriverError,
-    },
-    Page {
-        before: Option<u64>,
-        limit: u32,
     },
     /// A page of older outline entries was asked for.
     Entries {

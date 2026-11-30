@@ -261,13 +261,9 @@ impl SessionService for FakeRuntime {
         request: Request<wire::ListItemsRequest>,
     ) -> Result<Response<wire::ListItemsResponse>, Status> {
         let request = request.into_inner();
-        let page = self.call(|reply| Call::Fetch(request, reply)).await?;
-        Ok(Response::new(wire::ListItemsResponse {
-            items: page.items,
-            exhausted: page.exhausted,
-            done: page.done,
-            ..wire::ListItemsResponse::default()
-        }))
+        Ok(Response::new(
+            self.call(|reply| Call::Fetch(request, reply)).await?,
+        ))
     }
 
     async fn get_item(

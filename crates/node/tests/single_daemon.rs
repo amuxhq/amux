@@ -15,7 +15,7 @@ use node::{Daemon, Launch, ProfileRuntime, ServeError};
 use support::synthetic::*;
 use support::*;
 use wire::{
-    ErrorCode, GetItemRequest, InventoryEvent, Lifecycle, ListItemsRequest, Phase, SessionEvent,
+    ErrorCode, GetItemRequest, InventoryEvent, Lifecycle, ListEntriesRequest, Phase, SessionEvent,
     Step, inventory_event, session_event,
 };
 
@@ -54,14 +54,13 @@ async fn held(runtime: &ProfileRuntime, agent: &SyntheticAgent, install: &Instal
         .read_store(move |store| {
             (
                 store.agent(&key).unwrap(),
-                store.page(&key, None, 1_000).unwrap(),
+                store.last_n(&key, 1_000).unwrap(),
             )
         })
         .await
         .unwrap();
     let row = row.expect("the row");
     let items = page
-        .items
         .into_iter()
         .map(|item| (item.key.clone(), (item.order, item.revision, item.text)))
         .collect();
@@ -266,7 +265,7 @@ async fn cut_run(cut: Cut, at: usize) -> Held {
         }
         Cut::CommitFailsAtItemWrite | Cut::CommitFailsAtCursorWrite => {
             let mut subscription = runtime
-                .subscribe_session(agent.id.as_bytes(), 0, false)
+                .subscribe_session(agent.id.as_bytes(), 0)
                 .await
                 .unwrap();
             let mut opening = Vec::new();
@@ -357,7 +356,7 @@ async fn torn_tails_are_never_read_whether_the_writer_lives_or_dies() {
     agent.go_live();
     let (daemon, runtime) = start(&install, "boot-1", quiet_launch()).await;
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 10, false)
+        .subscribe_session(agent.id.as_bytes(), 10)
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -400,7 +399,7 @@ async fn torn_tails_are_never_read_whether_the_writer_lives_or_dies() {
         .unwrap();
     let (daemon, runtime) = start(&install, "boot-1", quiet_launch()).await;
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 10, false)
+        .subscribe_session(agent.id.as_bytes(), 10)
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -464,11 +463,11 @@ async fn a_lagging_subscriber_is_closed_with_lagged_and_ingest_never_waits() {
     };
     let (daemon, runtime) = start(&install, "boot-1", launch).await;
     let mut stalled = runtime
-        .subscribe_session(agent.id.as_bytes(), 10, false)
+        .subscribe_session(agent.id.as_bytes(), 10)
         .await
         .unwrap();
     let mut keeping_up = runtime
-        .subscribe_session(agent.id.as_bytes(), 10, false)
+        .subscribe_session(agent.id.as_bytes(), 10)
         .await
         .unwrap();
     let mut kept = Vec::new();
@@ -514,7 +513,7 @@ async fn a_lagging_subscriber_is_closed_with_lagged_and_ingest_never_waits() {
 
     // Re-tailing through the ordinary path reads the store.
     let mut again = runtime
-        .subscribe_session(agent.id.as_bytes(), 3, false)
+        .subscribe_session(agent.id.as_bytes(), 3)
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -578,7 +577,7 @@ async fn a_withdrawn_prompt_is_never_read_as_queued() {
     let (daemon, runtime) = start(&install, "boot-1", quiet_launch()).await;
     write_and_ingest(&runtime, &mut agent, &[queued.clone(), withdrawn.clone()]).await;
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 10, false)
+        .subscribe_session(agent.id.as_bytes(), 10)
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -603,7 +602,7 @@ async fn a_withdrawn_prompt_is_never_read_as_queued() {
     write_and_ingest(&runtime, &mut agent, &[queued]).await;
     agent.append(&withdrawn);
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 10, false)
+        .subscribe_session(agent.id.as_bytes(), 10)
         .await
         .unwrap();
     runtime.ingest(agent.id).await.unwrap();
@@ -763,7 +762,7 @@ async fn a_journal_cut_below_a_durable_cursor_rewinds_it_and_re_derived_steps_co
     );
 
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 10, false)
+        .subscribe_session(agent.id.as_bytes(), 10)
         .await
         .unwrap();
     let mut opening = Vec::new();
@@ -848,7 +847,7 @@ async fn a_batch_that_fails_on_a_later_frame_commits_and_broadcasts_none_of_it()
     let steps = steps();
     write_and_ingest(&runtime, &mut agent, &steps[..1]).await;
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 0, false)
+        .subscribe_session(agent.id.as_bytes(), 0)
         .await
         .unwrap();
     let mut opening = Vec::new();
@@ -954,7 +953,7 @@ async fn the_sweep_ingests_a_finished_childs_journal_before_marking_it_exited() 
         "one finished delivery and no failed one"
     );
     let mut subscription = runtime
-        .subscribe_session(child.id.as_bytes(), 10, false)
+        .subscribe_session(child.id.as_bytes(), 10)
         .await
         .unwrap();
     let mut opening = Vec::new();
@@ -985,31 +984,34 @@ async fn fetch_and_get_are_store_reads() {
     let (daemon, runtime) = start(&install, "boot-1", quiet_launch()).await;
     write_and_ingest(&runtime, &mut agent, &steps()).await;
     let id = agent.id.as_bytes().to_vec();
-    let fetch = |before_order: Option<u64>, limit: u32| ListItemsRequest {
+    let fetch = |before_order: Option<u64>, limit: u32| ListEntriesRequest {
         agent_id: id.clone(),
         before_order,
         page_size: limit,
-        ..ListItemsRequest::default()
     };
-    let keys = |response: &wire::ListItemsResponse| {
+    // Loose rows: each entry is a row.
+    let keys = |response: &wire::ListEntriesResponse| {
         response
-            .items
+            .entries
             .iter()
-            .map(|item| item.key.clone())
+            .filter_map(|entry| match &entry.of {
+                Some(wire::entry::Of::Item(item)) => Some(item.key.clone()),
+                _ => None,
+            })
             .collect::<Vec<_>>()
     };
 
-    let newest = runtime.list_items(&fetch(None, 2)).await.unwrap();
+    let newest = runtime.list_entries(&fetch(None, 2)).await.unwrap();
     assert_eq!(
         (keys(&newest), newest.exhausted),
         (vec!["d".into(), "c".into()], false)
     );
-    let older = runtime.list_items(&fetch(Some(3), 2)).await.unwrap();
+    let older = runtime.list_entries(&fetch(Some(3), 2)).await.unwrap();
     assert_eq!(
         (keys(&older), older.exhausted),
         (vec!["b".into(), "a".into()], false)
     );
-    let oldest = runtime.list_items(&fetch(Some(1), 2)).await.unwrap();
+    let oldest = runtime.list_entries(&fetch(Some(1), 2)).await.unwrap();
     assert_eq!((keys(&oldest), oldest.exhausted), (vec![], true));
 
     let item = runtime
@@ -1033,11 +1035,10 @@ async fn fetch_and_get_are_store_reads() {
     assert!(matches!(missing, ServeError::NoItem(_)));
     assert_eq!(missing.to_wire().code, ErrorCode::NotFound as i32);
     let nobody = runtime
-        .list_items(&ListItemsRequest {
+        .list_entries(&ListEntriesRequest {
             agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
             before_order: None,
             page_size: 5,
-            ..ListItemsRequest::default()
         })
         .await
         .unwrap_err();
@@ -1235,7 +1236,7 @@ async fn table(runtime: &ProfileRuntime, named: &Named) -> Vec<String> {
                 .unwrap()
                 .into_iter()
                 .map(|row| {
-                    let held = store.page(&row.agent, None, 10_000).unwrap().items.len();
+                    let held = store.last_n(&row.agent, 10_000).unwrap().len();
                     (row, held)
                 })
                 .collect();
@@ -1310,7 +1311,7 @@ async fn retention_sweep() {
         "retention",
         vec![text("done"), provider_fakes::script::Step::TurnEnd],
     );
-    launch.core.tail_rows = K;
+    launch.core.tail_entries = K;
     launch.retention_chunk_bytes = 6 * 1024;
     launch.retention_interval_ms = 60_000;
     let options = StartOptions {
@@ -1477,7 +1478,7 @@ async fn retention_sweep() {
         .read_store(move |store| {
             (
                 store.agent(&big_key).unwrap().unwrap(),
-                store.page(&big_key, None, 1_000).unwrap().items.len(),
+                store.last_n(&big_key, 1_000).unwrap().len(),
             )
         })
         .await
@@ -1550,7 +1551,7 @@ async fn a_backlog_is_committed_in_batches_and_caught_up_once_at_its_end() {
     agent.go_live();
     let (daemon, runtime) = start(&install, "boot-1", quiet_launch()).await;
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 0, false)
+        .subscribe_session(agent.id.as_bytes(), 0)
         .await
         .unwrap();
     let mut seen = Vec::new();
@@ -1696,12 +1697,12 @@ async fn a_subscribes_opening_reaches_its_reader_whole() {
         agent.append(&item(&format!("k{row}"), "a row"));
     }
     let mut launch = quiet_launch();
-    launch.core.tail_rows = ROWS;
+    launch.core.tail_entries = ROWS;
     let (daemon, runtime) = start(&install, "boot-1", launch).await;
     runtime.ingest(agent.id).await.unwrap();
     for opening in 0..20 {
         let mut subscription = runtime
-            .subscribe_session(agent.id.as_bytes(), ROWS, false)
+            .subscribe_session(agent.id.as_bytes(), ROWS)
             .await
             .unwrap();
         let mut seen = Vec::new();
@@ -1765,7 +1766,7 @@ async fn a_chat_opened_by_entries_reads_its_outline_and_opens_a_turn() {
     agent.go_live();
     let (daemon, runtime) = start(&install, "boot-1", quiet_launch()).await;
     let mut subscription = runtime
-        .subscribe_session(agent.id.as_bytes(), 10, true)
+        .subscribe_session(agent.id.as_bytes(), 10)
         .await
         .unwrap();
     let mut seen = Vec::new();

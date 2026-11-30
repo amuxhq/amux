@@ -12,8 +12,9 @@ import "amux/v1/records.proto";
 // and by the agent process, which carries input and verdicts on its own
 // sockets.
 
-// The delta if it is at most cap rows and the origin still runs the
-// generation the cursor was taken under; else Reset and a tail of cap. A
+// The delta if it is at most cap outline records and the origin still runs
+// the generation the cursor was taken under; else Reset and a tail of cap
+// entries. A
 // revision belongs to a generation: after an unclean reboot the origin
 // mints the same numbers again for different content.
 message After {
@@ -32,8 +33,8 @@ message SessionEvent {
     Reset reset = 6;
     Detached detached = 7;
     Opening opening = 8;
-    // A turn's record: when it opens and when it ends, and in an outline's
-    // tail. Only a stream that asked for the outline carries it.
+    // A turn's record: when it opens and when it ends, and in the opening's
+    // tail.
     TurnEntry turn = 9;
   }
 }

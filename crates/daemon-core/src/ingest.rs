@@ -559,7 +559,6 @@ mod tests {
         let subscribe = ClientRequest::SubscribeSession {
             agent_id: AGENT.0.to_vec(),
             tail: 10,
-            outline: false,
         };
         let call = CallId(1);
         step(
@@ -773,7 +772,6 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: AGENT.0.to_vec(),
                     tail: 10,
-                    outline: false,
                 },
             },
         );
@@ -882,7 +880,6 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: AGENT.0.to_vec(),
                     tail: 10,
-                    outline: false,
                 },
             },
         );
@@ -1202,8 +1199,8 @@ mod tests {
         assert!(violation.detail.contains("late"), "{violation}");
     }
 
-    /// A client's stream opened by `tail` rows or, with `outline`, entries.
-    fn subscribed_by(daemon: &mut Daemon, call: CallId, tail: u32, outline: bool) -> Vec<Output> {
+    /// A client's stream opened by `tail` entries.
+    fn subscribed_by(daemon: &mut Daemon, call: CallId, tail: u32) -> Vec<Output> {
         step(
             daemon,
             Input::ClientCall {
@@ -1211,7 +1208,6 @@ mod tests {
                 request: ClientRequest::SubscribeSession {
                     agent_id: AGENT.0.to_vec(),
                     tail,
-                    outline,
                 },
             },
         )
@@ -1282,16 +1278,16 @@ mod tests {
         ]
     }
 
-    /// An outline opening is the snapshot, then the newest entries oldest
+    /// An opening is the snapshot, then the newest entries oldest
     /// first: a finished turn as one event with the items it draws, a loose
     /// row as itself, and the running turn as one entry, its record before
     /// its newest items.
     #[test]
-    fn an_outline_opening_is_the_snapshot_then_the_newest_entries() {
+    fn an_opening_is_the_snapshot_then_the_newest_entries() {
         let mut rig = rig();
         let out = ingested(&mut rig, three_turns());
         assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
-        let opened = subscribed_by(&mut rig.daemon, CallId(1), 2, true);
+        let opened = subscribed_by(&mut rig.daemon, CallId(1), 2);
         assert_eq!(
             told(&opened, CallId(1)),
             [
@@ -1304,7 +1300,7 @@ mod tests {
                 "caught_up r14",
             ]
         );
-        let whole = subscribed_by(&mut rig.daemon, CallId(2), 48, true);
+        let whole = subscribed_by(&mut rig.daemon, CallId(2), 48);
         assert_eq!(
             told(&whole, CallId(2)),
             [
@@ -1354,10 +1350,7 @@ mod tests {
         let out = ingested(&mut rig, frames);
         assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
 
-        let opened = told(
-            &subscribed_by(&mut rig.daemon, CallId(1), 24, true),
-            CallId(1),
-        );
+        let opened = told(&subscribed_by(&mut rig.daemon, CallId(1), 24), CallId(1));
         let newest: Vec<String> = (276..300).map(|n| format!("w{n}")).collect();
         assert_eq!(
             opened[..4],
@@ -1414,12 +1407,12 @@ mod tests {
         }
     }
 
-    /// A stream by outline entries hears each turn open and end as the
+    /// A stream hears each turn open and end as the
     /// commit makes them, and the running turn's items as they land.
     #[test]
     fn a_turn_event_announces_each_turn_open_and_end() {
         let mut rig = rig();
-        subscribed_by(&mut rig.daemon, CallId(1), 48, true);
+        subscribed_by(&mut rig.daemon, CallId(1), 48);
         let out = ingested(&mut rig, three_turns());
         let told = told(&out, CallId(1));
         let turns: Vec<&str> = told
@@ -1446,7 +1439,7 @@ mod tests {
     #[test]
     fn the_ending_turn_event_carries_its_shown_items() {
         let mut rig = rig();
-        subscribed_by(&mut rig.daemon, CallId(1), 48, true);
+        subscribed_by(&mut rig.daemon, CallId(1), 48);
         let out = ingested(
             &mut rig,
             vec![
@@ -1488,28 +1481,5 @@ mod tests {
             .map(|key_of| rig.daemon.store.get(&key, key_of).unwrap().unwrap())
             .collect();
         assert_eq!(entry.shown, stored);
-    }
-
-    /// A stream opened by item rows learns each turn its rows belong to,
-    /// the turn's record just before the first of them, even a turn whose
-    /// opener fell outside the tail.
-    #[test]
-    fn item_mode_openings_carry_the_records_of_the_turns_they_touch() {
-        let mut rig = rig();
-        ingested(&mut rig, three_turns());
-        let opened = subscribed_by(&mut rig.daemon, CallId(1), 3, false);
-        assert_eq!(
-            told(&opened, CallId(1)),
-            [
-                "opening",
-                "snapshot",
-                "turn 2 TURN_OUTCOME_COMPLETED [p2 a2]",
-                "a2",
-                "turn 3 open",
-                "p3",
-                "w3",
-                "caught_up r14",
-            ]
-        );
     }
 }

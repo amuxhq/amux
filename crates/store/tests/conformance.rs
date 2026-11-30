@@ -7,6 +7,29 @@ use store::{
 };
 use wire::{Append, Item, Phase, Snapshot, Step, TurnReport};
 
+/// A page of the block's outline entries, each as the items it carries: a
+/// loose row is its own entry.
+struct Page {
+    items: Vec<Item>,
+    end: PageEnd,
+}
+
+fn entry_page(store: &Sqlite, agent: &AgentKey, before: Option<u64>, limit: u32) -> Page {
+    let page = store.entries(agent, before, limit, usize::MAX).unwrap();
+    let items = page
+        .entries
+        .into_iter()
+        .flat_map(|entry| match entry {
+            store::Entry::Item(item) => vec![item],
+            store::Entry::Turn(entry) => entry.shown,
+        })
+        .collect();
+    Page {
+        items,
+        end: page.end,
+    }
+}
+
 const OWN: &[u8] = b"own-host";
 const PEER: &[u8] = b"peer-host";
 const CLOCK: CommitClock = CommitClock {
@@ -126,7 +149,7 @@ fn rewind_cursor_moves_only_the_cursor_and_only_back() {
     store.rewind_cursor(&agent, 10).unwrap();
     let row = store.agent(&agent).unwrap().unwrap();
     assert_eq!((row.ingest_cursor, row.next_revision), (10, 3));
-    assert_eq!(store.page(&agent, None, 10).unwrap().items.len(), 2);
+    assert_eq!(entry_page(&store, &agent, None, 10).items.len(), 2);
     store.rewind_cursor(&agent, 30).unwrap();
     assert_eq!(
         store.cursor(&agent).unwrap(),
@@ -646,12 +669,12 @@ fn commit_writes_the_cursor_and_serves_pages_newest_first() {
     store.commit(&agent, &frames, CLOCK).unwrap();
     assert_eq!(store.cursor(&agent).unwrap(), 700);
 
-    let first = store.page(&agent, None, 3).unwrap();
+    let first = entry_page(&store, &agent, None, 3);
     assert_eq!(keys(&first.items), ["k7", "k6", "k5"]);
     assert_eq!(first.end, PageEnd::More);
-    let second = store.page(&agent, Some(5), 3).unwrap();
+    let second = entry_page(&store, &agent, Some(5), 3);
     assert_eq!(keys(&second.items), ["k4", "k3", "k2"]);
-    let last = store.page(&agent, Some(2), 3).unwrap();
+    let last = entry_page(&store, &agent, Some(2), 3);
     assert_eq!(keys(&last.items), ["k1"]);
     assert_eq!(last.end, PageEnd::Exhausted);
     assert_eq!(keys(&store.last_n(&agent, 2).unwrap()), ["k6", "k7"]);
@@ -868,7 +891,7 @@ fn a_reset_replaces_the_block_and_keeps_older_rows_for_get() {
     assert_eq!(row.phase(), Phase::Working);
     assert_eq!(held_snapshot(&row), 42);
     assert_eq!(keys(&store.last_n(&agent, 10).unwrap()), ["k8", "k9"]);
-    let page = store.page(&agent, None, 10).unwrap();
+    let page = entry_page(&store, &agent, None, 10);
     assert_eq!(keys(&page.items), ["k9", "k8"]);
     assert_eq!(page.end, PageEnd::Boundary);
     // The old rows are held, but not counted.
@@ -1008,17 +1031,16 @@ fn a_replica_without_a_block_serves_nothing() {
         )
         .unwrap();
     assert!(store.last_n(&agent, 10).unwrap().is_empty());
-    let page = store.page(&agent, None, 10).unwrap();
+    let page = entry_page(&store, &agent, None, 10);
     assert!(page.items.is_empty());
     assert_eq!(page.end, PageEnd::Boundary);
     assert!(store.get(&agent, "k1").unwrap().is_some());
     let page = store
         .absorb(
             &agent,
-            Absorb::Page {
-                turns: Vec::new(),
+            Absorb::Entries {
                 before_order: 1,
-                items: vec![],
+                entries: vec![],
                 exhausted: true,
             },
         )
@@ -1031,30 +1053,41 @@ fn cut_reads_snapshot_rows_and_marker_together() {
     let store = fresh();
     let agent = own("a");
     let mut store = with_agent(store, &agent);
-    assert_eq!(store.cut(&agent, 5).unwrap(), Cut::default());
+    assert_eq!(store.cut(&agent, 5, usize::MAX).unwrap(), Cut::default());
     let step = Step {
         items: vec![item("k1", ""), item("k2", ""), item("k3", "")],
         snapshot: Some(snapshot(Phase::Idle, None, 1)),
         ..Default::default()
     };
     store.commit(&agent, &[(1, step)], CLOCK).unwrap();
-    let cut = store.cut(&agent, 2).unwrap();
+    let cut = store.cut(&agent, 2, usize::MAX).unwrap();
     assert_eq!(cut.snapshot.unwrap().revision, 4);
-    assert_eq!(keys(&cut.held), ["k2", "k3"]);
+    let held: Vec<Item> = cut
+        .held
+        .into_iter()
+        .filter_map(|entry| match entry {
+            store::Entry::Item(item) => Some(item),
+            store::Entry::Turn(_) => None,
+        })
+        .collect();
+    assert_eq!(keys(&held), ["k2", "k3"]);
     assert_eq!(cut.marker, None);
     store.set_marker(&agent, Some(Marker::CaughtUp));
-    assert_eq!(store.cut(&agent, 2).unwrap().marker, Some(Marker::CaughtUp));
+    assert_eq!(
+        store.cut(&agent, 2, usize::MAX).unwrap().marker,
+        Some(Marker::CaughtUp)
+    );
 
     let replica = peer("r");
     let mut store = with_agent(store, &replica);
     store.absorb(&replica, Absorb::CaughtUp(3)).unwrap();
     assert_eq!(
-        store.cut(&replica, 2).unwrap().marker,
+        store.cut(&replica, 2, usize::MAX).unwrap().marker,
         Some(Marker::CaughtUp)
     );
     store.set_marker(&replica, Some(Marker::Detached));
     assert_eq!(
-        store.cut(&replica, 2).unwrap().marker,
+        store.cut(&replica, 2, usize::MAX).unwrap().marker,
         Some(Marker::Detached)
     );
     store
@@ -1068,8 +1101,8 @@ fn cut_reads_snapshot_rows_and_marker_together() {
             },
         )
         .unwrap();
-    assert_eq!(store.cut(&replica, 2).unwrap().marker, None);
-    assert!(store.cut(&own("ghost"), 1).is_err());
+    assert_eq!(store.cut(&replica, 2, usize::MAX).unwrap().marker, None);
+    assert!(store.cut(&own("ghost"), 1, usize::MAX).is_err());
 }
 
 /// A Reset under another generation takes the origin's envelope whatever

@@ -6,6 +6,29 @@ use std::collections::{HashMap, HashSet};
 use store::{Absorb, AgentKey, AgentRow, BlobLru, CommitClock, PageEnd, Sqlite, Sweep, SweepStep};
 use wire::{Item, Lifecycle, Phase, Snapshot, Step, TurnReport};
 
+/// A page of the block's outline entries, each as the items it carries: a
+/// loose row is its own entry.
+struct Page {
+    items: Vec<Item>,
+    end: PageEnd,
+}
+
+fn entry_page(store: &Sqlite, agent: &AgentKey, before: Option<u64>, limit: u32) -> Page {
+    let page = store.entries(agent, before, limit, usize::MAX).unwrap();
+    let items = page
+        .entries
+        .into_iter()
+        .flat_map(|entry| match entry {
+            store::Entry::Item(item) => vec![item],
+            store::Entry::Turn(entry) => entry.shown,
+        })
+        .collect();
+    Page {
+        items,
+        end: page.end,
+    }
+}
+
 const OWN: &[u8] = b"own-host";
 const PEER: &[u8] = b"peer-host";
 const CLOCK: CommitClock = CommitClock {
@@ -197,7 +220,7 @@ fn retention_of_a_replica_block_under_the_floor_takes_only_the_stale_rows_below_
     let sourced = HashSet::from([followed.clone()]);
     let block = |store: &Sqlite| {
         let row = store.agent(&followed).unwrap().unwrap();
-        let page = store.page(&followed, None, 10).unwrap();
+        let page = entry_page(store, &followed, None, 10);
         let orders: Vec<u64> = page.items.iter().map(|item| item.order).collect();
         (row.complete_from_order, orders, page.end)
     };
@@ -298,7 +321,7 @@ fn retention_of_a_replica_drops_rows_a_reset_left_below_the_block_before_trimmin
     );
     let row = store.agent(&followed).unwrap().unwrap();
     assert_eq!((row.complete_from_order, row.exhausted), (Some(12), false));
-    let page = store.page(&followed, None, 10).unwrap();
+    let page = entry_page(&store, &followed, None, 10);
     let orders: Vec<u64> = page.items.iter().map(|item| item.order).collect();
     assert_eq!(orders, [14, 13, 12], "paging down yields no gap");
     assert_eq!(page.end, PageEnd::Boundary);
@@ -374,14 +397,14 @@ fn retention_sweep_order() {
     // The parent's trimmed history is gone for good and says so.
     let row = store.agent(&parent).unwrap().unwrap();
     assert_eq!((row.complete_from_order, row.exhausted), (Some(17), true));
-    let page = store.page(&parent, None, 10).unwrap();
+    let page = entry_page(&store, &parent, None, 10);
     assert_eq!(page.items.len(), 4);
     assert_eq!(page.end, PageEnd::Exhausted);
 
     // The children are whole, and the parent can resume one: the next
     // incarnation commits on top of its history.
     for child in &children {
-        assert_eq!(store.page(child, None, 10).unwrap().items.len(), 5);
+        assert_eq!(entry_page(&store, child, None, 10).items.len(), 5);
         println!("kept {} whole: its parent is live", name(child));
     }
     let mut resumed = store.agent(&children[0]).unwrap().unwrap();
@@ -522,13 +545,13 @@ fn retention_empties_ended_provider_subagents_oldest_first_while_their_host_live
         describe(&sweep)
     );
     assert!(sweep.removed.is_empty(), "{:?}", describe(&sweep));
-    let page = store.page(&older, None, 10).unwrap();
+    let page = entry_page(&store, &older, None, 10);
     assert!(page.items.is_empty());
     assert_eq!(page.end, PageEnd::Exhausted);
 
     let sweep = store.sweep_own(0, ROW, 1).unwrap();
     assert!(
-        store.page(&newer, None, 10).unwrap().items.is_empty(),
+        entry_page(&store, &newer, None, 10).items.is_empty(),
         "{:?}",
         describe(&sweep)
     );
@@ -550,7 +573,7 @@ fn a_continued_subagent_numbers_on_from_its_emptied_block() {
     let held = store.agent(&sub).unwrap().unwrap();
     store.sweep_own(0, ROW, 1).unwrap();
     assert!(
-        store.page(&sub, None, 10).unwrap().items.is_empty(),
+        entry_page(&store, &sub, None, 10).items.is_empty(),
         "emptied"
     );
 
@@ -575,7 +598,7 @@ fn a_continued_subagent_numbers_on_from_its_emptied_block() {
     let item = store.get(&sub, "again").unwrap().expect("filed");
     assert_eq!(item.order, 3, "above the two it held");
     assert!(item.revision >= held.next_revision, "{item:?} {held:?}");
-    let page = store.page(&sub, None, 10).unwrap();
+    let page = entry_page(&store, &sub, None, 10);
     assert_eq!(page.items.len(), 1);
 }
 
@@ -703,7 +726,7 @@ fn retention_of_replicas_evicts_unfollowed_agents_by_last_use_then_trims_to_k() 
     // older history is still at the origin.
     let row = store.agent(&peer("followed")).unwrap().unwrap();
     assert_eq!((row.complete_from_order, row.exhausted), (Some(8), false));
-    let page = store.page(&peer("followed"), None, 10).unwrap();
+    let page = entry_page(&store, &peer("followed"), None, 10);
     assert_eq!(page.items.len(), 3);
     assert_eq!(page.end, PageEnd::Boundary);
     // Own rows are a different pool.
@@ -746,14 +769,14 @@ fn retention_of_a_replica_keeps_its_agents_row_for_the_children_here() {
         (None, false, 0, Lifecycle::Live as i32, 3)
     );
     assert!(store.get(&parent, "01").unwrap().is_none());
-    let page = store.page(&parent, None, 10).unwrap();
+    let page = entry_page(&store, &parent, None, 10);
     assert!(page.items.is_empty());
     assert_eq!(page.end, PageEnd::Boundary);
 
     // (a) The parent's row still says live, so its exited child stays.
     let sweep = store.sweep_own(0, ROW, 1).unwrap();
     assert!(sweep.removed.is_empty());
-    assert_eq!(store.page(&child, None, 10).unwrap().items.len(), 2);
+    assert_eq!(entry_page(&store, &child, None, 10).items.len(), 2);
 
     // (b) The child's next turn end still names its parent.
     let step = Step {

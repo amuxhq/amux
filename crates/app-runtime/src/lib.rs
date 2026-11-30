@@ -33,21 +33,22 @@ use prost::Message as _;
 pub use review::ReviewSession;
 use tokio::task::JoinHandle;
 pub use ui_runtime::OpenError;
-use ui_runtime::{Fleet, Paging, Window};
+use ui_runtime::{Fleet, Window};
 use ui_state::AgentKey;
 use ui_view::{FamilyHeader, FleetCard, FleetView, Repository, SettleWarning};
 use values::{AgentAct, Directories, Directory, HostProvider, NewAgent};
 pub use values::{FleetDelta, HostView};
 use wire::{DumpRequest, Filing, Kind};
 
-/// How many rows a chat opens with unless the host says otherwise.
+/// How many outline entries a chat of rows opens with unless the host says
+/// otherwise.
 pub const DEFAULT_TAIL: u32 = 200;
-/// The most rows (or, for a feed chat, outline entries) a chat's window keeps
-/// while the reader follows the newest: the tail it opened with. In a feed
-/// chat it guards against a flood in the running turn, whose items are
-/// entries of their own. The list pages only at a top marker it can see,
-/// which a following reader sees only when the whole window fits on screen,
-/// far fewer rows than this; a longer tail raises the cap with it.
+/// The most outline entries a chat's window keeps while the reader follows
+/// the newest. It guards against a flood in the running turn, whose items
+/// are entries of their own. The list pages only at a top marker it can
+/// see, which a following reader sees only when the whole window fits on
+/// screen, far fewer entries than this; a longer tail raises the cap with
+/// it.
 pub const DEFAULT_CAP: u32 = DEFAULT_TAIL;
 
 /// What moved: the fleet, or the chat with this id.
@@ -126,14 +127,11 @@ impl AppRuntime {
     }
 
     /// Opens a chat on a fleet agent: the fleet's session for it, widened
-    /// to `tail` rows, each finished turn folded to its answer when
-    /// `folds_turns`. With `feed` the chat reads the agent's chat by
-    /// outline entries and hands over the shared feed instead: it opens
-    /// with [`ui_runtime::OPEN_TAIL_ENTRIES`] whatever `tail` says, and
-    /// `folds_turns` is not read, since the feed folds every finished turn.
-    /// A client that opens a feed chat reads every agent so, and the
-    /// sessions its fleet holds off screen read by entries from then on.
-    /// Resolves as soon as the session is widened, with the rows this
+    /// to `tail` outline entries, its rows each finished turn folded to its
+    /// answer when `folds_turns`. With `feed` the chat hands over the
+    /// shared feed instead: it opens with [`ui_runtime::OPEN_TAIL_ENTRIES`]
+    /// whatever `tail` says, and `folds_turns` is not read, since the feed
+    /// folds every finished turn. Resolves as soon as the session is widened, with the rows this
     /// device already holds: the rest of the tail arrives as a page, and
     /// the draft this device kept for the agent in a later delta, so
     /// opening never waits on a round trip. Dropping the chat narrows the
@@ -146,15 +144,12 @@ impl AppRuntime {
         feed: bool,
     ) -> Result<Arc<Chat>, OpenError> {
         let window = if feed {
-            self.fleet.set_paging(Paging::Entries);
             Window {
-                paging: Paging::Entries,
                 tail: ui_runtime::OPEN_TAIL_ENTRIES,
                 cap: DEFAULT_CAP,
             }
         } else {
             Window {
-                paging: Paging::Items,
                 tail,
                 cap: DEFAULT_CAP.max(tail),
             }

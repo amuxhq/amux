@@ -9,7 +9,8 @@ use wire::Rejected;
 use wire::dump::{
     ClientBlob, ClientBlobState, ClientCatalogue, ClientConnection, ClientEntries, ClientInput,
     ClientInputState, ClientSent, ClientSession, ClientSessionMsg, ClientTranscript, ClientTurn,
-    ClientTurnItems, ClientTurnUnread, ClientUnread, client_sent, client_session_msg,
+    ClientTurnAsked, ClientTurnItems, ClientTurnUnread, ClientUnread, client_sent,
+    client_session_msg,
 };
 
 use super::{Arrivals, Msg, SessionState};
@@ -82,6 +83,7 @@ impl SessionState {
                     Some(HeldTurn {
                         unread: from_unread(turn.unread()),
                         kept: turn.kept,
+                        asked: turn.asked,
                         record: turn.record?,
                     })
                 })
@@ -170,6 +172,10 @@ impl Msg {
                 done: *done,
                 epoch: *epoch,
             }),
+            Msg::TurnAsked { turn, epoch } => Of::TurnAsked(ClientTurnAsked {
+                turn: *turn,
+                epoch: *epoch,
+            }),
             Msg::TurnUnread { turn, epoch, why } => Of::TurnUnread(ClientTurnUnread {
                 turn: *turn,
                 epoch: *epoch,
@@ -234,6 +240,10 @@ impl Msg {
                 done: page.done,
                 epoch: page.epoch,
             },
+            Of::TurnAsked(asked) => Msg::TurnAsked {
+                turn: asked.turn,
+                epoch: asked.epoch,
+            },
             Of::TurnUnread(held) => Msg::TurnUnread {
                 turn: held.turn,
                 epoch: held.epoch,
@@ -280,6 +290,7 @@ fn transcript(transcript: &Transcript) -> ClientTranscript {
                 record: Some(turn.record.clone()),
                 unread: unread(turn.unread) as i32,
                 kept: turn.kept,
+                asked: turn.asked,
             })
             .collect(),
         gap_revisions: transcript.gap_revisions().cloned().collect(),

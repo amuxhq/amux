@@ -482,6 +482,7 @@ pub(crate) fn message_kind(msg: &Msg) -> String {
         },
         Msg::Entries { entries, .. } => format!("Entries page of {}", entries.len()),
         Msg::TurnItems { turn, items, .. } => format!("Turn {turn}'s items, {}", items.len()),
+        Msg::TurnAsked { turn, .. } => format!("Turn {turn}'s items asked for"),
         Msg::TurnUnread { turn, why, .. } => format!("Turn {turn} unread: {why:?}"),
         Msg::TurnClosed { turn } => format!("Turn {turn} closed"),
         Msg::Connection(connection) => format!("Connection {connection:?}"),

@@ -74,10 +74,13 @@ pub struct Transcript {
     by_key: BTreeMap<Key, u64>,
     by_input: BTreeMap<Vec<u8>, Key>,
     /// Revisions of the running turn's earlier work that arrived while the
-    /// window lacked that work, by order, the newest of each: a read of the
-    /// work may have been answered before one arrived and carry an older
-    /// revision, so the read merges these. Never drawn: the gap holds only
-    /// the turn's steers.
+    /// window lacked that work and a page of it was on its way, by order,
+    /// the newest of each: the page may have been answered before one
+    /// arrived and carry an older revision, so it merges these when it
+    /// lands, whether or not the turn has ended meanwhile. Kept only while
+    /// that page is out ([`HeldTurn::asked`]): a page asked for later is
+    /// answered with them, and holding them otherwise would grow outside
+    /// the window's cap. Never drawn: the gap holds only the turn's steers.
     gap_revisions: BTreeMap<u64, Item>,
     exhausted: bool,
     runs: RunIndex,
@@ -95,6 +98,9 @@ pub struct HeldTurn {
     /// for it: the window keeps all of the turn, as it keeps an opened
     /// finished turn, until the reader closes it.
     pub kept: bool,
+    /// A page of its items is on its way: from when the driver asks for it
+    /// until it lands, the read fails or the reader closes the turn.
+    pub(crate) asked: bool,
 }
 
 /// Why reading a finished turn's work failed. Either way the turn stays
@@ -582,13 +588,14 @@ impl Transcript {
                     // A revision of earlier work the window lacks (a step
                     // that began before the tail and ends now): it comes
                     // with the rest when the reader asks for that work,
-                    // and is kept for that read to merge, which may have
-                    // been answered before it.
-                    match self.gap_revisions.get(&order) {
-                        Some(kept) if kept.key == item.key && kept.revision >= item.revision => {}
-                        _ => {
-                            self.gap_revisions.insert(order, item);
-                        }
+                    // and is kept for a page of it already on its way to
+                    // merge, which may have been answered before it.
+                    let newer = self
+                        .gap_revisions
+                        .get(&order)
+                        .is_none_or(|kept| kept.key != item.key || kept.revision < item.revision);
+                    if newer && self.running_turn().is_some_and(|turn| turn.asked) {
+                        self.gap_revisions.insert(order, item);
                     }
                     return;
                 }
@@ -679,20 +686,21 @@ impl Transcript {
         }
         let kept =
             record.ended_at_ms.is_none() && self.turns.get(&id).is_some_and(|held| held.kept);
+        // A page asked for while the turn ran still lands once it has
+        // ended, merging what it may have been answered without.
+        let asked = self.turns.get(&id).is_some_and(|held| held.asked);
         let turn = HeldTurn {
             record,
             unread: None,
             kept,
+            asked,
         };
         let finished = turn.finished();
-        if finished {
-            // A finished turn's work is read whole from its owner.
-            self.gap_revisions.retain(|_, item| item.turn != id);
-        }
         match turn.span() {
             // A finished turn with no items has no place in the outline.
             None if finished => {
                 self.turns.remove(&id);
+                self.answered(id);
             }
             Some(span) if finished => {
                 self.placed.insert(*span.start(), id);
@@ -760,6 +768,24 @@ impl Transcript {
         }
     }
 
+    /// The driver asked for a page of the turn's items: until it lands, the
+    /// read fails or the reader closes the turn, revisions of its earlier
+    /// work the window lacks are kept for the page to merge.
+    pub(crate) fn asked(&mut self, id: u64) {
+        if let Some(turn) = self.turns.get_mut(&id) {
+            turn.asked = true;
+        }
+    }
+
+    /// No page of the turn's items is on its way any more: what was kept
+    /// for one goes.
+    fn answered(&mut self, id: u64) {
+        if let Some(turn) = self.turns.get_mut(&id) {
+            turn.asked = false;
+        }
+        self.gap_revisions.retain(|_, item| item.turn != id);
+    }
+
     /// A page of one turn's items, read from its top because the reader
     /// opened it, or asked for the running turn's earlier work: each lands
     /// inside the turn's orders (the running turn's up to the head), where
@@ -767,6 +793,7 @@ impl Transcript {
     /// until the reader closes it.
     pub(crate) fn turn_items(&mut self, id: u64, items: Vec<Item>, changed: &mut Changed) {
         let Some(span) = self.work_span(id) else {
+            self.answered(id);
             return;
         };
         if let Some(turn) = self.turns.get_mut(&id)
@@ -799,6 +826,7 @@ impl Transcript {
                 None => {}
             }
         }
+        self.answered(id);
         changed.turn(id);
         if self.work(id) == Some(Work::Whole)
             && let Some(turn) = self.turns.get_mut(&id)
@@ -828,6 +856,9 @@ impl Transcript {
     /// Why the turn's work could not be read, or None: the reader closed
     /// it, so opening it later tries again. A turn held whole reads.
     pub(crate) fn unread(&mut self, id: u64, why: Option<Unread>, changed: &mut Changed) {
+        // Either way no page of it is coming: the read failed, or the
+        // reader closed the turn and the page in flight lands nowhere.
+        self.answered(id);
         let why = why.filter(|_| self.work(id) != Some(Work::Whole));
         if let Some(turn) = self.turns.get_mut(&id)
             && turn.unread != why
@@ -957,6 +988,7 @@ impl Transcript {
             }
             self.placed.pop_first();
             self.turns.remove(&id);
+            self.gap_revisions.retain(|_, item| item.turn != id);
             changed.turn(id);
         }
         while self
@@ -1060,6 +1092,16 @@ impl Transcript {
                     gap.end()
                 ));
             }
+        }
+        if let Some(stray) = self
+            .gap_revisions
+            .values()
+            .find(|item| !self.turns.get(&item.turn).is_some_and(|turn| turn.asked))
+        {
+            return Err(format!(
+                "{} is kept for a page of turn {} that is not on its way",
+                stray.key, stray.turn
+            ));
         }
         for (key, order) in &self.by_key {
             if self.items.get(order).map(|held| &held.item.key) != Some(key) {

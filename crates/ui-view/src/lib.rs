@@ -46,7 +46,8 @@ pub use composer::{
     refused_prompts, sign_in, switched_away, untaken, untaken_by, untaken_file,
 };
 pub use feed::{
-    Feed, FeedChanges, FoldState, Splice, earlier_work_id, feed, feed_changes, turn_line_id,
+    Feed, FeedCache, FeedChanges, FoldState, Splice, earlier_work_id, feed, feed_changes,
+    feed_with, turn_line_id,
 };
 pub use fleet::{
     ActivityLine, ExitCause, FamilyHeader, FleetCard, FleetFilter, FleetOnly, FleetRow,

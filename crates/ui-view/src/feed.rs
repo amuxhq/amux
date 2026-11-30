@@ -22,7 +22,7 @@
 //! change the middle of the sequence, so a client follows the feed by the
 //! splices [`feed_changes`] finds between two of them, keyed by row id.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::RangeInclusive;
 
 #[cfg(feature = "schema")]
@@ -63,16 +63,55 @@ pub fn earlier_work_id(turn: u64) -> Key {
     format!("earlier-work:{turn}")
 }
 
+/// The rows of folded finished turns as a feed last built them, for the
+/// next build of the same chat to reuse. A finished turn never changes, and
+/// folded it draws its opener, its steers, its line and its final message,
+/// each built from the turn's record and those few items; a long chat holds
+/// dozens of such turns, and a client builds the feed again on every change
+/// to the chat while a turn streams in. A turn's rows are reused while its
+/// record's revision, how its work was read and the revisions of the items
+/// it draws are what they were built from.
+#[derive(Debug, Default)]
+pub struct FeedCache {
+    /// The provider the rows were built for: a line names it when the
+    /// provider exited under the turn.
+    provider: String,
+    folded: HashMap<u64, (FoldedFrom, Vec<Row>)>,
+}
+
+/// What a folded turn's rows were built from.
+#[derive(Debug, PartialEq)]
+struct FoldedFrom {
+    revision: u64,
+    unread: Option<Unread>,
+    items: Vec<Option<u64>>,
+}
+
 /// The chat as the reader has it folded.
 pub fn feed(state: &SessionState, fold: &FoldState) -> Feed {
+    feed_with(state, fold, &mut FeedCache::default())
+}
+
+/// [`feed`], reusing the rows of folded finished turns `cache` holds from
+/// an earlier build of the same chat, and keeping this build's for the
+/// next.
+pub fn feed_with(state: &SessionState, fold: &FoldState, cache: &mut FeedCache) -> Feed {
     let mut open: HashSet<Key> = fold.runs.clone();
     open.extend(fold.groups.iter().cloned());
+    let provider = state.provider_name();
+    if cache.provider != provider {
+        cache.folded.clear();
+        cache.provider = provider;
+    }
+    let mut kept = std::mem::take(&mut cache.folded);
     let mut out = Out {
         state,
         open: &open,
         groups: Groups::default(),
         seen: HashSet::new(),
         rows: Vec::new(),
+        kept: &mut kept,
+        built: &mut cache.folded,
     };
     for entry in state.transcript().entries() {
         match entry {
@@ -95,6 +134,10 @@ struct Out<'a> {
     /// Each row id once, whatever names an item twice.
     seen: HashSet<Key>,
     rows: Vec<Row>,
+    /// Folded turns' rows from the last build, taken as they are reused.
+    kept: &'a mut HashMap<u64, (FoldedFrom, Vec<Row>)>,
+    /// Folded turns' rows from this build, for the next.
+    built: &'a mut HashMap<u64, (FoldedFrom, Vec<Row>)>,
 }
 
 impl Out<'_> {
@@ -122,12 +165,62 @@ impl Out<'_> {
 
     /// A finished turn: folded, or opened by the reader.
     fn finished(&mut self, turn: &HeldTurn, opened: bool) {
-        let transcript = self.state.transcript();
-        let record = &turn.record;
-        let whole = transcript.work(turn.id()) == Some(Work::Whole);
         // A turn whose work could not be read stays folded, its line
         // saying why.
         let open = opened && turn.unread.is_none();
+        if open {
+            self.finished_rows(turn, true);
+            return;
+        }
+        let from = self.folded_from(turn);
+        if let Some((was, rows)) = self.kept.remove(&turn.id())
+            && was == from
+            && rows.iter().all(|row| !self.seen.contains(&row.id))
+        {
+            self.seen.extend(rows.iter().map(|row| row.id.clone()));
+            self.rows.extend(rows.iter().cloned());
+            self.built.insert(turn.id(), (from, rows));
+            return;
+        }
+        let first = self.rows.len();
+        self.finished_rows(turn, false);
+        let rows = &self.rows[first..];
+        // Only rows built from the turn alone are kept: a row in a run
+        // reads the reader's fold, and the rest may read the agent's state.
+        let alone = rows.iter().all(|row| {
+            row.run.is_none()
+                && matches!(
+                    row.kind,
+                    RowKind::Prompt { .. } | RowKind::Prose { .. } | RowKind::TurnLine(_)
+                )
+        });
+        if alone {
+            self.built.insert(turn.id(), (from, rows.to_vec()));
+        }
+    }
+
+    /// What a folded turn's rows are built from: its record, how its work
+    /// was read, and the items it draws.
+    fn folded_from(&self, turn: &HeldTurn) -> FoldedFrom {
+        let transcript = self.state.transcript();
+        let record = &turn.record;
+        FoldedFrom {
+            revision: record.revision,
+            unread: turn.unread,
+            items: record
+                .opened_by
+                .iter()
+                .chain(&record.steers)
+                .chain(&record.answer)
+                .map(|key| transcript.get(key).map(|held| held.item.revision))
+                .collect(),
+        }
+    }
+
+    fn finished_rows(&mut self, turn: &HeldTurn, open: bool) {
+        let transcript = self.state.transcript();
+        let record = &turn.record;
+        let whole = transcript.work(turn.id()) == Some(Work::Whole);
         for key in &record.opened_by {
             self.key(key, None);
         }

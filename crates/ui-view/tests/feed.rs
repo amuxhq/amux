@@ -7,8 +7,8 @@
 use prost::Message as _;
 use ui_state::{Msg, SessionState, Unread};
 use ui_view::{
-    AskRow, CallPhase, Feed, FoldState, Placement, Resolution, Row, RowKind, Splice, TurnEnding,
-    earlier_work_id, feed, feed_changes, turn_line_id,
+    AskRow, CallPhase, Feed, FeedCache, FoldState, Placement, Resolution, Row, RowKind, Splice,
+    TurnEnding, earlier_work_id, feed, feed_changes, feed_with, turn_line_id,
 };
 use wire::{Item, ToolState, TurnOutcome, session_event};
 
@@ -25,6 +25,9 @@ struct Chat {
     /// The newest turn's id.
     turns: u64,
     first: u64,
+    /// The rows of folded turns each feed built, which the next reuses: every
+    /// feed read here is checked against one built afresh.
+    cache: std::cell::RefCell<FeedCache>,
 }
 
 impl Chat {
@@ -60,6 +63,7 @@ impl Chat {
             turn: 0,
             turns: 0,
             first: 0,
+            cache: std::cell::RefCell::default(),
         }
     }
 
@@ -171,6 +175,11 @@ impl Chat {
     fn feed(&self, fold: &FoldState) -> Feed {
         let feed = feed(&self.state, fold);
         assert_drawn(&feed);
+        let reused = feed_with(&self.state, fold, &mut self.cache.borrow_mut());
+        assert_eq!(
+            reused, feed,
+            "a feed reusing folded turns' rows reads as one built afresh"
+        );
         feed
     }
 
@@ -1226,4 +1235,47 @@ fn waiting_on_background_work_reads_as_the_jobs() {
         line.step.map(|step| step.activity.kind),
         Some(ui_state::ActivityKind::Background { jobs: 2 })
     );
+}
+
+/// Folded turns' rows are reused from one build of the feed to the next
+/// only while what they were built from holds: a turn that opens, a read of
+/// its work that fails, a revision of an item it draws and a new turn each
+/// read as a feed built afresh (`Chat::feed` checks every build).
+#[test]
+fn a_feed_reusing_folded_turns_reads_as_one_built_afresh() {
+    let mut chat = Chat::new();
+    for turn in 1..=3u64 {
+        chat.open();
+        let prompt = chat.add(It::Prompt("go"));
+        chat.add(It::Read("a.rs"));
+        chat.add(It::Run("cargo test", if turn == 2 { 1 } else { 0 }));
+        let answer = chat.add(It::Say("done"));
+        chat.end(TurnOutcome::Completed, "", &[&prompt], &[], &[&answer]);
+        chat.folded();
+    }
+    chat.open();
+    chat.add(It::Prompt("stream"));
+    for _ in 0..5 {
+        chat.add(It::Read("b.rs"));
+        chat.folded();
+        chat.opened(&[2]);
+        chat.folded();
+    }
+    // A read of turn 2's work that failed says so on its line.
+    let epoch = chat.state.epoch();
+    chat.state.update(Msg::TurnUnread {
+        turn: 2,
+        epoch,
+        why: Unread::Failed,
+    });
+    chat.folded();
+    // An item a folded turn draws, revised.
+    let mut answer = chat.state.transcript().get("k4").unwrap().item.clone();
+    answer.revision = chat.rev();
+    answer.text = "done, again".into();
+    chat.state.update(event(session_event::Of::Item(answer)));
+    assert!(chat.feed(&FoldState::default()).rows.iter().any(|row| matches!(
+        &row.kind,
+        RowKind::Prose { text, .. } if text.iter().any(|part| part.source() == Some("done, again"))
+    )));
 }

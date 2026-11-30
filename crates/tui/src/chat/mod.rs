@@ -301,6 +301,8 @@ pub struct ChatView {
     /// the feed again only when one of them moved, since building it walks
     /// the whole window.
     rows_read: Option<(u64, ui_view::FoldState)>,
+    /// The folded turns' rows the last read built, which the next reuses.
+    feed_cache: ui_view::FeedCache,
     /// Opened turns whose work is to be read again: a Reset, or a
     /// reconnect that re-tailed the running turn, dropped what was held of
     /// it. The app takes them after each frame.
@@ -494,6 +496,7 @@ impl ChatView {
             fold: ui_view::FoldState::default(),
             rows: layout::Rows::default(),
             rows_read: None,
+            feed_cache: ui_view::FeedCache::default(),
             owed_reads: Vec::new(),
             whole: std::collections::BTreeSet::new(),
             running_turn: None,

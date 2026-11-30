@@ -1050,7 +1050,8 @@ impl ChatView {
             .as_ref()
             .is_some_and(|(revision, fold)| *revision == state.revision() && *fold == self.fold);
         if !current {
-            self.rows = layout::Rows::new(ui_view::feed(state, &self.fold));
+            self.rows =
+                layout::Rows::new(ui_view::feed_with(state, &self.fold, &mut self.feed_cache));
             self.rows_read = Some((state.revision(), self.fold.clone()));
         }
     }

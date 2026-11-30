@@ -42,6 +42,9 @@ pub struct Chat {
     changed_files: Mutex<Option<GetChangesResponse>>,
     /// The reader's fold: the turns, runs and groups opened.
     fold: Mutex<FoldState>,
+    /// The folded turns' rows the last feed built, which the next reuses:
+    /// the feed is built again on every change while a turn streams in.
+    feed_cache: Mutex<ui_view::FeedCache>,
     /// The draft this device's daemon kept for the agent, once read: it is
     /// read as the chat opens, without holding the opening up for it.
     kept: Arc<Mutex<Kept>>,
@@ -131,6 +134,7 @@ impl Chat {
             clock,
             changed_files: Mutex::new(None),
             fold: Mutex::new(FoldState::default()),
+            feed_cache: Mutex::new(ui_view::FeedCache::default()),
             kept: Arc::new(Mutex::new(Kept::Reading)),
             sent: Mutex::new(None),
             review: Mutex::new(None),
@@ -156,7 +160,7 @@ impl Chat {
         // The session's state is taken before the fold, everywhere.
         let state = self.session.state();
         let fold = self.fold.lock().unwrap();
-        ui_view::feed(&state, &fold)
+        ui_view::feed_with(&state, &fold, &mut self.feed_cache.lock().unwrap())
     }
 
     /// The fold the reader made: the turns, runs and groups opened.
@@ -409,7 +413,8 @@ impl Chat {
             ui_view::keep_open_runs(&state, &mut fold.groups);
         }
         self.read_open_turns(&state, &fold);
-        let (keys, rows) = sent.feed_moved(ui_view::feed(&state, &fold), reloaded);
+        let feed = ui_view::feed_with(&state, &fold, &mut self.feed_cache.lock().unwrap());
+        let (keys, rows) = sent.feed_moved(feed, reloaded);
         drop(fold);
         self.views(sent, &state, files, ended, keys, rows)
     }

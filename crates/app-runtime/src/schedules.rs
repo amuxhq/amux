@@ -49,6 +49,7 @@ fn walk(seed: u64) {
     let fold = FoldState::default();
     let mut sent = Sent::default();
     let mut held = Vec::new();
+    let mut cache = ui_view::FeedCache::default();
     let opening = sent.feed_moved(ui_view::feed(&session, &fold), true).0;
     apply(&mut held, opening.expect("an opening is a reload"));
     for actions in walk.actions.chunks(every(seed)) {
@@ -62,6 +63,11 @@ fn walk(seed: u64) {
             }
         }
         let feed = ui_view::feed(&session, &fold);
+        assert_eq!(
+            ui_view::feed_with(&session, &fold, &mut cache),
+            feed,
+            "seed {seed}: a feed built reusing the last build's folded turns differs"
+        );
         let window: Vec<Key> = feed.rows.iter().map(|row| row.id.clone()).collect();
         let (sequence, rows) = sent.feed_moved(feed, reloaded);
         let was = held.clone();

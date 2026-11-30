@@ -837,6 +837,21 @@ async fn open_turn(
         .await
 }
 
+/// Waits for the desk to hold the worker's turn `turn` ended: its last
+/// message is not yet its end, and a copy current before the end comes
+/// would hold the turn running.
+async fn wait_desk_ended(net: &Net, turn: u64) {
+    until(&format!("the desk to end turn {turn}"), || async {
+        let held = held_turns(net, "desk", "worker").await;
+        match held.iter().any(|(id, _, ended)| *id == turn && *ended) {
+            true => Ok(()),
+            false => Err(format!("{held:?}")),
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// The link's bytes since `from`, printed beside what they paid for.
 fn carried_since(net: &Net, what: &str, from: &mut u64) {
     let now = net.link_carried("desk", "laptop").unwrap_or(0);
@@ -857,11 +872,11 @@ fn carried_since(net: &Net, what: &str, from: &mut u64) {
 /// link's bytes for each step are printed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_that_follows_by_entries_holds_the_outline_and_opens_turns_from_the_desk() {
-    let topology = desk_and_laptop().agent(
-        AgentDecl::new("worker", "desk")
-            .steps(turns(3, 3))
-            .prompt("go"),
-    );
+    // No first prompt: the laptop must be following before turn 1 opens to
+    // hear it live. A copy that starts following after a turn ended holds it
+    // as its outline, as it should; started with the agent, a short turn can
+    // end before the laptop's inventory names the agent.
+    let topology = desk_and_laptop().agent(AgentDecl::new("worker", "desk").steps(turns(3, 3)));
     // The laptop's replica budget, read each time its daemon starts.
     let budget = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
     let laptop_budget = budget.clone();
@@ -878,16 +893,18 @@ async fn a_copy_that_follows_by_entries_holds_the_outline_and_opens_turns_from_t
     .await
     .unwrap();
     let mut link = 0;
-    wait_origin_says(&net, "worker", "t0-2").await;
+    net.current("laptop", "worker").await.unwrap();
+    net.send("worker", "go").await.unwrap();
+    wait_desk_ended(&net, 1).await;
     net.current("laptop", "worker").await.unwrap();
     carried_since(&net, "pairing, the inventory and turn 1 live", &mut link);
     let live = held_turns(&net, "laptop", "worker").await;
     assert_eq!(live, [(1, true, true)], "a turn heard live is whole");
 
     sever(&mut net).await;
-    for (turn, said) in [(1, "two"), (2, "three")] {
+    for (turn, said) in [(2, "two"), (3, "three")] {
         net.send("worker", said).await.unwrap();
-        wait_origin_says(&net, "worker", &format!("t{turn}-2")).await;
+        wait_desk_ended(&net, turn).await;
     }
     restore(&mut net).await;
     net.current("laptop", "worker").await.unwrap();

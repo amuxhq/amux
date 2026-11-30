@@ -727,6 +727,21 @@ impl Rows<'_> {
             .unwrap_or_default())
     }
 
+    /// The turn a held key was first committed in; None when it is not
+    /// held.
+    pub(crate) fn item_turn(&self, agent: &AgentKey, key: &str) -> Result<Option<u64>, StoreError> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT turn FROM items WHERE origin_host = ?1 AND agent_id = ?2 AND key = ?3",
+            )?
+            .query_row(params![agent.host, agent.agent, key], |row| {
+                row.get::<_, i64>(0)
+            })
+            .optional()?
+            .map(|turn| turn as u64))
+    }
+
     /// Writes an own item: a new key takes `next_position` and the item's
     /// turn, a held key keeps the position and turn it was first committed
     /// with. Returns the position and turn the item has.
@@ -992,6 +1007,25 @@ impl Rows<'_> {
             (Some(first), Some(last)) => Some((first as u64, last as u64)),
             _ => None,
         })
+    }
+
+    /// The keys of the items stamped with `turn`, in order, each with
+    /// whether it reflects an input (carries an input id).
+    pub(crate) fn turn_inputs(
+        &self,
+        agent: &AgentKey,
+        turn: u64,
+    ) -> Result<Vec<(String, bool)>, StoreError> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT key, input_id IS NOT NULL FROM items \
+             WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3 ORDER BY position",
+        )?;
+        let keys = statement
+            .query_map(params![agent.host, agent.agent, signed(turn)], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(keys)
     }
 
     /// When the item at `position` happened, if one is held there.

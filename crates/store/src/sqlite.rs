@@ -1070,6 +1070,22 @@ impl Writing {
         Ok(())
     }
 
+    /// The turns a step says again the end of, which had already ended:
+    /// what a new incarnation writes as it closes the turn its killed
+    /// predecessor left open, which the daemon ended when it found the
+    /// process gone. The same step finalizes the rows the kill cut off (a
+    /// streaming text, a running call, an open ask); for these turns those
+    /// changes are not filed, and are no interpreter's bug.
+    fn recovered(&mut self, rows: &Rows<'_>, turns: &[Turn]) -> Result<BTreeSet<u64>, StoreError> {
+        let mut recovered = BTreeSet::new();
+        for turn in turns.iter().filter(|turn| turn.ended_at_ms.is_some()) {
+            if self.ended(rows, turn.id)? {
+                recovered.insert(turn.id);
+            }
+        }
+        Ok(recovered)
+    }
+
     /// Files the turn records a step carries, in their order: each upserted
     /// by its id with the agent's next revision. One for a turn that has
     /// ended is not applied: a finished turn never changes, and the record
@@ -1124,8 +1140,21 @@ impl Writing {
             turns,
         } = part;
         let agent = self.row.agent.clone();
+        let recovered = self.recovered(rows, turns)?;
+        // What the recovery changes of a turn it closes again is kept as
+        // the kill left it: the turn was announced finished, and a finished
+        // turn never changes for anyone who cached it.
+        let recovering = |key: &str| -> Result<bool, StoreError> {
+            Ok(!recovered.is_empty()
+                && rows
+                    .item_turn(&agent, key)?
+                    .is_some_and(|turn| recovered.contains(&turn)))
+        };
         let mut filed = BTreeSet::new();
         for item in items {
+            if recovering(&item.key)? {
+                continue;
+            }
             let mut item = item.clone();
             item.revision = self.row.next_revision;
             self.row.next_revision += 1;
@@ -1140,7 +1169,7 @@ impl Writing {
             let new = order == self.next_position;
             if new {
                 self.next_position += 1;
-                if late {
+                if late && !recovered.contains(&stamped) {
                     self.broke(
                         stamped,
                         TurnBreak::NewKeyAfterEnd {
@@ -1164,6 +1193,9 @@ impl Writing {
         }
         self.follow_items(rows, filed)?;
         for append in appends {
+            if recovering(&append.key)? {
+                continue;
+            }
             let revision = self.row.next_revision;
             let Some((base_revision, turn)) =
                 rows.extend(&agent, &append.key, &append.text, revision, None)?
@@ -1274,6 +1306,22 @@ fn end_turn(
     };
     turn.ended_at_ms = Some(newest.unwrap_or(turn.started_at_ms).max(turn.started_at_ms));
     turn.outcome = outcome as i32;
+    // An open record names none of its inputs; the interpreter states them
+    // with the end it never wrote. What the store can tell is which items
+    // reflect an input: those it began with opened it, any later one
+    // steered it. Without them a folded turn would draw no prompt.
+    if turn.opened_by.is_empty() && turn.steers.is_empty() {
+        let mut opening = true;
+        for (key, input) in rows.turn_inputs(agent, turn.id)? {
+            opening &= input;
+            if input {
+                match opening {
+                    true => turn.opened_by.push(key),
+                    false => turn.steers.push(key),
+                }
+            }
+        }
+    }
     if !detail.is_empty() {
         turn.body = wire::TurnBody {
             detail: detail.to_owned(),

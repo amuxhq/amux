@@ -233,7 +233,10 @@ contiguous: exactly the orders from its row's `first_position` to its
   is filed loose; a revision or append to an ended turn's item is committed.
   An end record for a turn that has already ended is not applied: the first
   end stands, as when a new incarnation ends a turn its killed predecessor
-  left open and the daemon already ended.
+  left open and the daemon already ended. The step that says it is that
+  incarnation closing what the kill cut off (a streaming text, a running
+  call, an open ask): its changes to the turn's items are not filed either,
+  and are not reported, so the turn reads as the kill left it.
 - Only an agent's newest turn is unfinished. A record with a higher id while
   the newest is unfinished ends that one first, outcome unspecified, at its
   newest item's time.
@@ -241,7 +244,9 @@ contiguous: exactly the orders from its row's `first_position` to its
   unfinished turn ends in the same write, outcome exited, with the row's exit
   words in its body and at its newest item's time: its process was killed or
   gone before its interpreter could end it. So does each provider subagent's
-  that ends with it.
+  that ends with it. The store names the inputs such an end never stated: the
+  items the turn began with that carry an input id opened it, and any later
+  one steered it.
 
 Each of the three breaks, a new key or a change in an ended turn and an
 older turn left unfinished, is an interpreter's bug: the check at the end of

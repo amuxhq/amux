@@ -1080,6 +1080,101 @@ mod tests {
         assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
     }
 
+    /// A process killed while its agent streams leaves rows half written:
+    /// the daemon ends the turn as it finds the process gone. Resumed, the
+    /// next incarnation first closes what the last one left (agent-core's
+    /// start replays the provider's exit before it reincarnates): it says
+    /// the turn's end again and finalizes the streaming reply and the open
+    /// ask, beside a loose boundary row. The turn was announced finished, so
+    /// none of that changes it, and none of it is an interpreter's bug.
+    #[test]
+    fn a_resumed_incarnations_recovery_leaves_the_turn_the_kill_ended() {
+        let mut rig = rig();
+        let call = CallId(1);
+        subscribed(&mut rig.daemon, call);
+        step(&mut rig.daemon, Input::AgentHello { agent: AGENT });
+        let prompt = Item {
+            input_id: b"first".to_vec(),
+            ..stamped("p1", 1, 1_000)
+        };
+        rig.journal
+            .append(&Step {
+                items: vec![
+                    prompt,
+                    stamped("ask", 1, 2_000),
+                    stamped("reply", 1, 3_000),
+                ],
+                appends: vec![wire::Append {
+                    key: "reply".into(),
+                    text: " and the".into(),
+                    ..wire::Append::default()
+                }],
+                turns: vec![opened(1, 1_000)],
+                ..Step::default()
+            })
+            .expect("the journal takes a step");
+        step(&mut rig.daemon, Input::Nudge { agent: AGENT });
+        let out = step(
+            &mut rig.daemon,
+            Input::ControlClosed {
+                agent: AGENT,
+                ended: crate::Ended::Exited,
+            },
+        );
+        assert_eq!(answered(&out, call), ["turn 1 TURN_OUTCOME_EXITED [p1]"]);
+        let key = AgentKey::new(OWN, AGENT.0);
+        let killed = rig.daemon.store.turn(&key, 1).unwrap().unwrap();
+        let reply = rig.daemon.store.get(&key, "reply").unwrap().unwrap();
+
+        // Resumed: the row is live in its next incarnation.
+        let mut row = rig.daemon.store.agent(&key).unwrap().unwrap();
+        row.lifecycle = wire::Lifecycle::Live as i32;
+        row.incarnation += 1;
+        rig.daemon.store.put_agent(&row).unwrap();
+        step(&mut rig.daemon, Input::AgentHello { agent: AGENT });
+        let mut finished = stamped("reply", 1, 3_500);
+        finished.text = "text of reply and the rest".into();
+        let mut dismissed = stamped("ask", 1, 3_500);
+        dismissed.text = "dismissed".into();
+        rig.journal
+            .append(&Step {
+                items: vec![dismissed, finished, stamped("boundary", 0, 3_500)],
+                appends: vec![wire::Append {
+                    key: "reply".into(),
+                    text: " rest".into(),
+                    ..wire::Append::default()
+                }],
+                turns: vec![wire::Turn {
+                    outcome: wire::TurnOutcome::Exited as i32,
+                    ..ended(1, 3_500, &["p1"], &[])
+                }],
+                ..Step::default()
+            })
+            .expect("the journal takes the recovery step");
+        rig.journal
+            .append(&Step {
+                items: vec![stamped("p2", 2, 4_000)],
+                turns: vec![opened(2, 4_000)],
+                ..Step::default()
+            })
+            .expect("the journal takes the resume");
+        let out = step(&mut rig.daemon, Input::Nudge { agent: AGENT });
+
+        assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
+        assert!(
+            !answered(&out, call)
+                .iter()
+                .any(|told| told == "reply" || told == "ask" || told.starts_with("turn 1")),
+            "nothing of the ended turn is told again: {:?}",
+            answered(&out, call)
+        );
+        assert_eq!(rig.daemon.store.turn(&key, 1).unwrap().unwrap(), killed);
+        assert_eq!(rig.daemon.store.get(&key, "reply").unwrap().unwrap(), reply);
+        let boundary = rig.daemon.store.get(&key, "boundary").unwrap().unwrap();
+        assert_eq!(boundary.turn, 0, "the boundary row is loose");
+        assert_eq!(rig.daemon.store.get(&key, "p2").unwrap().unwrap().turn, 2);
+    }
+
     /// An item stamped with a turn that has ended is filed loose, and the
     /// interpreter that wrote it is reported with a dump.
     #[test]

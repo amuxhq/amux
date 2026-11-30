@@ -26,7 +26,7 @@ effect reply 0x98663ab4362d4fb3a7975e161738cab4 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"98663ab4362d4fb3a7975e161738cab4\",\"input\":[{\"text\":\"Reply with exactly SIGNED_OUT.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191cd-8e0e-7c71-8f8a-d4539f0844f3\"}}"
 item prompt:98663ab4362d4fb3a7975e161738cab4 prompt final input=0x98663ab4362d4fb3a7975e161738cab4 at=1793447530059 text="Reply with exactly SIGNED_OUT." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447530059 conversation=01a191cd-8e0e-7c71-8f8a-d4539f0844f3 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 open at=1793447530059
+turn 1 open at=1793447530059 opened_by=[prompt:98663ab4362d4fb3a7975e161738cab4]
 ## 31 recorded 30: fact Rpc method=error
 item error:01a191cd-8e4d-7052-bc16-685dc4f61d2e error final at=1793447530824 text="" responseStreamDisconnected "unexpected status 401 Unauthorized: Missing bearer or basic authentication in he…" retry=true 2/5 turn=1
 ## 33 recorded 32: fact Rpc method=error

@@ -32,7 +32,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"What is the main colour of the attached image? Reply with one word.\",\"type\":\"text\"}],\"sessionId\":\"01a1fa62-fb38-7673-b957-0da68fd663d7\"}}" attachments=1
 item prompt:70312d33 prompt final input=p1-3 at=356 text="What is the main colour of the attached image? Reply with one word." attachments=1 turn=1
 snapshot WORKING queue=[] working_on=- at=356 conversation=01a1fa62-fb38-7673-b957-0da68fd663d7 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=356
+turn 1 open at=356 opened_by=[prompt:70312d33]
 ## 53 recorded 52: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=383 conversation=01a1fa62-fb38-7673-b957-0da68fd663d7 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH]
 ## 55 recorded 54: fact Rpc method=_x.ai/mcp/server_status

@@ -69,6 +69,8 @@ message ClientTurn {
   amux.v1.Turn record = 1;
   // Why its work could not be read, if it could not.
   ClientUnread unread = 2;
+  // The running turn's earlier work was read: the window keeps all of it.
+  bool kept = 3;
 }
 
 // Why a finished turn's work could not be read.

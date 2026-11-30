@@ -2072,11 +2072,20 @@ pub fn render_item<I: Interpreter>(item: &Item) -> String {
 }
 
 /// A turn record as an emission golden prints it, from `turn <id>` on:
-/// when it opened, and for its end how and when it ended, what opened it,
-/// its steers, its answer and the failure's or the exit's words.
+/// when it opened and, while it runs, what opened and steered it so far;
+/// for its end how and when it ended, what opened it, its steers, its
+/// answer and the failure's or the exit's words.
 fn render_turn(turn: &wire::Turn) -> String {
+    let keys = |keys: &[String]| format!("[{}]", keys.join(","));
     let Some(ended_at_ms) = turn.ended_at_ms else {
-        return format!("turn {} open at={}", turn.id, turn.started_at_ms);
+        let mut open = format!("turn {} open at={}", turn.id, turn.started_at_ms);
+        if !turn.opened_by.is_empty() {
+            open.push_str(&format!(" opened_by={}", keys(&turn.opened_by)));
+        }
+        if !turn.steers.is_empty() {
+            open.push_str(&format!(" steers={}", keys(&turn.steers)));
+        }
+        return open;
     };
     let outcome = wire::TurnOutcome::try_from(turn.outcome).map_or("?".to_owned(), |outcome| {
         outcome
@@ -2084,7 +2093,6 @@ fn render_turn(turn: &wire::Turn) -> String {
             .trim_start_matches("TURN_OUTCOME_")
             .to_lowercase()
     });
-    let keys = |keys: &[String]| format!("[{}]", keys.join(","));
     let detail = wire::TurnBody::decode(turn.body.as_slice())
         .map(|body| body.detail)
         .unwrap_or_default();

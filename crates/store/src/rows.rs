@@ -1161,38 +1161,31 @@ impl Rows<'_> {
         agent: &AgentKey,
         turn: u64,
     ) -> Result<Option<(u64, u64)>, StoreError> {
-        let span: (Option<i64>, Option<i64>) = self
-            .conn
-            .prepare_cached(
-                "SELECT MIN(position), MAX(position) FROM items \
-                 WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3",
-            )?
-            .query_row(params![agent.host, agent.agent, signed(turn)], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?;
-        Ok(match span {
-            (Some(first), Some(last)) => Some((first as u64, last as u64)),
-            _ => None,
-        })
+        let (lowest, highest, count) = self.turn_held(agent, turn)?;
+        Ok((count > 0).then_some((lowest, highest)))
     }
 
-    /// The keys of the items stamped with `turn`, in order, each with
-    /// whether it reflects an input (carries an input id).
-    pub(crate) fn turn_inputs(
+    /// The lowest and highest order of the items held stamped with
+    /// `turn`, and how many there are; zeros with none.
+    pub(crate) fn turn_held(
         &self,
         agent: &AgentKey,
         turn: u64,
-    ) -> Result<Vec<(String, bool)>, StoreError> {
-        let mut statement = self.conn.prepare_cached(
-            "SELECT key, input_id IS NOT NULL FROM items \
-             WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3 ORDER BY position",
-        )?;
-        let keys = statement
-            .query_map(params![agent.host, agent.agent, signed(turn)], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(keys)
+    ) -> Result<(u64, u64, u64), StoreError> {
+        let held: (Option<i64>, Option<i64>, i64) = self
+            .conn
+            .prepare_cached(
+                "SELECT MIN(position), MAX(position), COUNT(*) FROM items \
+                 WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3",
+            )?
+            .query_row(params![agent.host, agent.agent, signed(turn)], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?;
+        Ok((
+            held.0.unwrap_or(0) as u64,
+            held.1.unwrap_or(0) as u64,
+            held.2 as u64,
+        ))
     }
 
     /// When the item at `position` happened, if one is held there.

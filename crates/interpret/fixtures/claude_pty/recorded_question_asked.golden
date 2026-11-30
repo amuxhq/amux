@@ -16,7 +16,7 @@ snapshot IDLE queue=[] working_on=- at=1793452896194 conversation=d1cf660c-094d-
 ## 13 recorded 11: fact Transcript type=user uuid=fda75653-3ce5-4c7c-8ab2-d6db8158decb
 item fda75653-3ce5-4c7c-8ab2-d6db8158decb prompt final at=1793452896885 text="Use AskUserQuestion to ask exactly one single-select question with header Color, question 'Which color do you prefer?', and options Red and Blue. Then repeat my answer." turn=1
 snapshot WORKING queue=[] working_on=- at=1793452896885 conversation=d1cf660c-094d-4d1a-9887-e222d9ebe5ff model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793452896885
+turn 1 open at=1793452896885 opened_by=[fda75653-3ce5-4c7c-8ab2-d6db8158decb]
 ## 38 recorded 36: fact Hook hook_event_name=PreToolUse tool_use_id=toolu_01GJtuEUcGE4C2x6rxm8S2Vp
 snapshot WORKING queue=[] working_on=- at=1793452897803 conversation=d1cf660c-094d-4d1a-9887-e222d9ebe5ff model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[] running=toolu_01GJtuEUcGE4C2x6rxm8S2Vp AskUserQuestion since=1793452897803
 ## 40 recorded 38: fact Hook hook_event_name=PermissionRequest

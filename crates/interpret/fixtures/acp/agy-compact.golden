@@ -30,7 +30,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: one\",\"type\":\"text\"}],\"sessionId\":\"5ba007bd-4187-4e34-a7cd-d7c3eeb2c8d3\"}}"
 item prompt:70312d33 prompt final input=p1-3 at=1000 text="Reply with exactly the word: one" turn=1
 snapshot WORKING queue=[] working_on=- at=1000 conversation=5ba007bd-4187-4e34-a7cd-d7c3eeb2c8d3 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=1000
+turn 1 open at=1000 opened_by=[prompt:70312d33]
 ## 17 recorded 16: fact Rpc method=session/update
 effect catalogue 24764d94 models=[gemini-4-neon{low/medium/high},gemini-4-argon{low/medium/high},gemini-4-hydrogen{low/medium/high},gemini-pro-orchestrator-neon{low/medium/high},gemini-pro-orchestrator-g1-pro{low/medium/high},gemini-3.8-flash{low/medium/high},claude-opus-5-5{low/medium/high},claude-sonnet-5-5{low/medium/high},gpt-oss-120b-medium{low/medium/high}] commands=13 permissions=[default,accept-edits,auto] modes=[default,plan]
 snapshot catalogue 24764d94
@@ -53,7 +53,7 @@ effect reply p1-4 accepted
 effect write "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"/compact\",\"type\":\"text\"}],\"sessionId\":\"5ba007bd-4187-4e34-a7cd-d7c3eeb2c8d3\"}}"
 item prompt:70312d34 prompt final input=p1-4 at=2798 text="/compact" turn=2
 snapshot WORKING queue=[] working_on=- at=2798 conversation=5ba007bd-4187-4e34-a7cd-d7c3eeb2c8d3 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=8934/1048576 plan=? usage=in:8933/out:1/thought:0/total:8934 cost=?
-turn 2 open at=2798
+turn 2 open at=2798 opened_by=[prompt:70312d34]
 ## 33 recorded 32: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=7052 conversation=5ba007bd-4187-4e34-a7cd-d7c3eeb2c8d3 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=10100/1048576 plan=? usage=in:8933/out:1/thought:0/total:8934 cost=?
 ## 35 recorded 34: fact Rpc "{\"id\":\"amux-prompt-70312d34\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…

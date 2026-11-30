@@ -16,7 +16,7 @@ snapshot IDLE queue=[] working_on=- at=1793453296082 conversation=8fcb44a9-2157-
 ## 13 recorded 11: fact Transcript type=user uuid=732f82f6-8a7f-4aad-a8a6-cd66acfbfdb8
 item 732f82f6-8a7f-4aad-a8a6-cd66acfbfdb8 prompt final at=1793453296278 text="Use the Bash tool to run exactly: printf allowed > allowed.txt. Then reply with the single word done." turn=1
 snapshot WORKING queue=[] working_on=- at=1793453296278 conversation=8fcb44a9-2157-4a5d-a043-44ae754dbb62 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793453296278
+turn 1 open at=1793453296278 opened_by=[732f82f6-8a7f-4aad-a8a6-cd66acfbfdb8]
 ## 38 recorded 36: fact Hook hook_event_name=PreToolUse tool_use_id=toolu_01PLdSkd8FSfhDKUe7brrG9C
 snapshot WORKING queue=[] working_on=- at=1793453297062 conversation=8fcb44a9-2157-4a5d-a043-44ae754dbb62 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[] running=toolu_01PLdSkd8FSfhDKUe7brrG9C Bash since=1793453297062
 ## 40 recorded 38: fact Hook hook_event_name=PermissionRequest

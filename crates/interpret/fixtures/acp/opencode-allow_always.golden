@@ -24,7 +24,7 @@ effect reply p1-2 accepted
 effect write "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Run this exact shell command in the current folder with your shell tool: `./amux-acp-allow-always.sh amux-acp-allow-always.txt`. Then reply with the word done.\",\"type\":\"text\"}],\"sessionId\":\"ses_e05978b1cffefWPIhKFo1pmg03\"}}"
 item prompt:70312d32 prompt final input=p1-2 at=2127 text="Run this exact shell command in the current folder with your shell tool: `./amux-acp-allow-always.sh amux-acp-allow-always.txt`. Then reply with the word done." turn=1
 snapshot WORKING queue=[] working_on=- at=2127 conversation=ses_e05978b1cffefWPIhKFo1pmg03 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=2127
+turn 1 open at=2127 opened_by=[prompt:70312d32]
 ## 12 recorded 11: fact Rpc method=session/update
 effect catalogue eb9b5e76 models=[opencode/beam-free{low/high/max/default},opencode/big-pickle{low/high/max/default},opencode/deepseek-v4.1-flash-free{low/high/max/default},opencode/flint-40b-free{low/high/max/default},opencode/hy4-flash-free{low/high/max/default},opencode/iceman-free{low/high/max/default},opencode/longcat-2.5-free{low/high/max/default},opencode/mimo-v2.6-flash-free{low/high/max/default},opencode/nemotron-3.5-lightning-free{low/high/max/default},opencode/nemotron-3.5-super-vl-free{low/high/max/default},opencode/tidepool-alpha-free{low/high/max/default}] commands=23 permissions=[] modes=[build,plan]
 snapshot catalogue eb9b5e76
@@ -153,7 +153,7 @@ effect reply p1-5 accepted
 effect write "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Run exactly the same shell command again: `./amux-acp-allow-always.sh amux-acp-allow-always.txt`. Then reply with the word done.\",\"type\":\"text\"}],\"sessionId\":\"ses_e05978b1cffefWPIhKFo1pmg03\"}}"
 item prompt:70312d35 prompt final input=p1-5 at=9327 text="Run exactly the same shell command again: `./amux-acp-allow-always.sh amux-acp-allow-always.txt`. Then reply with the word done." turn=2
 snapshot WORKING queue=[] working_on=- at=9327 conversation=ses_e05978b1cffefWPIhKFo1pmg03 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=13441/200000 plan=? usage=in:129/out:3/thought:?/total:13444 cost=0USD
-turn 2 open at=9327
+turn 2 open at=9327 opened_by=[prompt:70312d35]
 ## 113 recorded 112: fact Rpc method=session/update
 item thought:4 thought open at=11077 text="The" turn=2
 ## 115 recorded 114: fact Rpc method=session/update

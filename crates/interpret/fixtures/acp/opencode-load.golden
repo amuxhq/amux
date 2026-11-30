@@ -24,7 +24,7 @@ effect reply p1-2 accepted
 effect write "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Remember the word kiwi. Reply with exactly the word: ok\",\"type\":\"text\"}],\"sessionId\":\"ses_e059d1273ffeAeNOGDlVTpTx5K\"}}"
 item prompt:70312d32 prompt final input=p1-2 at=993 text="Remember the word kiwi. Reply with exactly the word: ok" turn=1
 snapshot WORKING queue=[] working_on=- at=993 conversation=ses_e059d1273ffeAeNOGDlVTpTx5K model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=993
+turn 1 open at=993 opened_by=[prompt:70312d32]
 ## 10 recorded 9: fact Rpc method=session/update
 effect catalogue eb9b5e76 models=[opencode/beam-free{low/high/max/default},opencode/big-pickle{low/high/max/default},opencode/deepseek-v4.1-flash-free{low/high/max/default},opencode/flint-40b-free{low/high/max/default},opencode/hy4-flash-free{low/high/max/default},opencode/iceman-free{low/high/max/default},opencode/longcat-2.5-free{low/high/max/default},opencode/mimo-v2.6-flash-free{low/high/max/default},opencode/nemotron-3.5-lightning-free{low/high/max/default},opencode/nemotron-3.5-super-vl-free{low/high/max/default},opencode/tidepool-alpha-free{low/high/max/default}] commands=23 permissions=[] modes=[build,plan]
 snapshot catalogue eb9b5e76
@@ -54,7 +54,7 @@ effect reply p2-1 accepted
 effect write "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Which word did I ask you to remember? Reply with that word only.\",\"type\":\"text\"}],\"sessionId\":\"ses_e059d1273ffeAeNOGDlVTpTx5K\"}}"
 item prompt:70322d31 prompt final input=p2-1 at=3006 text="Which word did I ask you to remember? Reply with that word only." turn=2
 snapshot WORKING queue=[] working_on=- at=3006 conversation=ses_e059d1273ffeAeNOGDlVTpTx5K model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=[] asks=[] context=12903/200000 plan=? usage=in:11111/out:3/thought:?/total:12906 cost=0USD
-turn 2 open at=3006
+turn 2 open at=3006 opened_by=[prompt:70322d31]
 ## 29 recorded 11: fact Rpc method=session/update
 item message:2 message open at=4632 text="kiwi" turn=2
 ## 31 recorded 13: fact Rpc method=session/update

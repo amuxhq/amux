@@ -216,6 +216,12 @@ pub const ATTACHMENT_SIZE_LIMIT: usize = 64 * 1024 * 1024;
 /// at the attachment limit still fits in one message.
 pub const CHANNEL_MESSAGE_SIZE_LIMIT: usize = ATTACHMENT_SIZE_LIMIT + 1024 * 1024;
 
+/// How many of the running turn's newest items a chat's opening by outline
+/// entries carries, the running turn being one entry of it: about a
+/// screen of steps anywhere. Its earlier work is read only when the reader
+/// asks for it, and a client that closes that work again keeps this many.
+pub const RUNNING_TURN_TAIL: u32 = 24;
+
 /// The request header a client of a profile socket names itself in, for
 /// the usage counts only: `terminal`, `mac`, `phone` or `browser`. It is
 /// optional: a client that sends none, or a word amux doesn't know, is

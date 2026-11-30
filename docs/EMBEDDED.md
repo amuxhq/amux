@@ -104,7 +104,8 @@ placed in its run, finished turns folded to their opener, steers, line and
 answer. It reads the agent's chat by outline entries, opening with 24 of them
 whatever `tail` says, and holds what the reader opened in one `FoldState`:
 turns by id (`toggle_turn_id`, which reads a turn's work in behind when this
-device does not hold it), runs and groups (`toggle_run`, `toggle_group`). A
+device does not hold it, and opens the running turn's `EarlierWork` row the
+same way), runs and groups (`toggle_run`, `toggle_group`). A
 turn opening or folding, or the running turn ending, changes the middle of the
 list, so a feed chat's keys move by splices (`KeysMoved::Splices`), each
 naming the row it follows, the rows it removes and the rows it inserts, and a

@@ -12,7 +12,7 @@ effect user 8941e734-6cd9-442b-932e-ce2b6db9f6ee "Call the mcp__external__ask_th
 item boundary:1 boundary final at=1793424667838 text="" BOUNDARY_KIND_STARTED
 item 8941e734-6cd9-442b-932e-ce2b6db9f6ee prompt final input=0x8941e7346cd9442b932ece2b6db9f6ee at=1793424667838 text="Call the mcp__external__ask_the_operator tool with word set to LINK, then reply with exactly what it returned." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424667838 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793424667838
+turn 1 open at=1793424667838 opened_by=[8941e734-6cd9-442b-932e-ce2b6db9f6ee]
 ## 6 recorded 5: fact Stream type=control_response
 snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
 snapshot WORKING queue=[] working_on=- at=1793424668105 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]

@@ -202,6 +202,11 @@ the `turn` its line names: the line reads open at once, and a turn whose
 work this device does not hold is read in behind, its rows spliced in under
 the line as they land; with the agent's host out of reach the line reads
 `unreachable` and the turn stays folded until it is closed and opened again.
+A chat that opens on a turn already running draws its earlier work, the work
+between what opened it and its newest items, as one `EarlierWork` row (id
+`earlier-work:<turn>`, worded "Earlier work"); the same call with the `turn`
+it names opens and closes it as it does a turn's line, the work spliced in
+under the row as it is read.
 `amux_session_toggle_run` and `amux_session_toggle_group` open runs and
 groups in a feed as they do in a chat of rows; `amux_session_fold_turns`
 and `amux_session_toggle_turn` are for a chat of rows only.

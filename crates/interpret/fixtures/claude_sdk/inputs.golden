@@ -5,7 +5,7 @@ snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_na
 effect reply p1 accepted
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
 item 70310000-0000-4000-8000-000000000000 prompt final input=p1 at=1800000000000 text="first" turn=1
-turn 1 open at=1800000000000
+turn 1 open at=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000]
 ## 2 fact {"channel":"stream","json":{"claude_code_version":"2.1.282","model":"claude-opus-5-5","permissionMode":"default","session_id":"s1","subtype":"init","type":"system","uuid":"init-s1"}}
 effect user 70310000-0000-4000-8000-000000000000 "first"
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
@@ -55,7 +55,7 @@ effect reply c1 accepted
 effect user 63310000-0000-4000-8000-000000000000 "/clear"
 item 63310000-0000-4000-8000-000000000000 prompt final input=c1 at=1800000000000 text="/clear" turn=2
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 2 open at=1800000000000
+turn 2 open at=1800000000000 opened_by=[63310000-0000-4000-8000-000000000000]
 ## 17 fact {"channel":"stream","json":{"new_conversation_id":"s2","type":"conversation_reset","uuid":"cr"}}
 item boundary:2 boundary final at=1800000000000 text="" BOUNDARY_KIND_CLEARED turn=2
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=? model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
@@ -71,4 +71,4 @@ item agent-message:656e762d31 agent_message final input=env-1 at=1800000000000 t
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=? model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 pending [env-1]
 accepted [env-1]
-turn 3 open at=1800000000000
+turn 3 open at=1800000000000 opened_by=[agent-message:656e762d31]

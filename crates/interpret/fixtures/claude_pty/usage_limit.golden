@@ -14,7 +14,7 @@ snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=
 ## 4 fact {"channel":"transcript","json":{"message":{"content":"carry on","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.010Z","type":"user","uuid":"u1"}}
 item u1 prompt final at=1800000000010 text="carry on" turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000010 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1800000000010
+turn 1 open at=1800000000010 opened_by=[u1]
 ## 5 tick 1800000000100
 ## 6 fact {"channel":"transcript","json":{"apiError":"usage_limit_reached","apiErrorStatus":429,"error":"rate_limit","isApiErrorMessage":true,"message":{"content":[{"text":"You've hit your 5-hour limit · resets 2:30am (Europe/Oslo)","type":"text"}],"id":"m1","model":"<synthetic>","role":"assistant","stop_reason":"stop_sequence","type":"message","usage":{"input_tokens":0,"output_tokens":0}},"parentUuid":"u1","quotaLimits":{"isUsingOverage":false,"overageStatus":"rejected","rateLimitType":"five_hour","resetsAt":1800003600,"status":"rejected"},"sessionId":"s1","timestamp":"2027-01-15T08:00:00.100Z","type":"assistant","uuid":"a1"}}
 item a1 api_error final at=1800000000100 text="" rate_limit "You've hit your 5-hour limit · resets 2:30am (Europe/Oslo)" retry=false 0/0 turn=1
@@ -28,4 +28,4 @@ turn_end 1 last=-
 ## 9 fact {"channel":"transcript","json":{"message":{"content":"try again","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.300Z","type":"user","uuid":"u2"}}
 item u2 prompt final at=1800000000300 text="try again" turn=2
 snapshot WORKING queue=[] working_on=- at=1800000000300 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 2 open at=1800000000300
+turn 2 open at=1800000000300 opened_by=[u2]

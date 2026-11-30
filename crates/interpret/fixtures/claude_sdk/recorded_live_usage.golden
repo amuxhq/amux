@@ -12,7 +12,7 @@ effect user 36275abb-f047-4f1f-ab66-e2843df670ef "Reply with the single word pon
 item boundary:1 boundary final at=1793424638464 text="" BOUNDARY_KIND_STARTED
 item 36275abb-f047-4f1f-ab66-e2843df670ef prompt final input=0x36275abbf0474f1fab66e2843df670ef at=1793424638464 text="Reply with the single word pong and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424638464 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793424638464
+turn 1 open at=1793424638464 opened_by=[36275abb-f047-4f1f-ab66-e2843df670ef]
 ## 6 recorded 5: fact Stream type=control_response
 snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
 snapshot WORKING queue=[] working_on=- at=1793424638651 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]

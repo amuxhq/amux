@@ -13,7 +13,7 @@ effect reply p1 accepted
 effect write "{\"id\":\"amux-prompt-7031\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Show me the chart and the notes.\",\"type\":\"text\"}],\"sessionId\":\"s1\"}}"
 item prompt:7031 prompt final input=p1 at=1800000000000 text="Show me the chart and the notes." turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=1800000000000
+turn 1 open at=1800000000000 opened_by=[prompt:7031]
 ## 4 fact {"channel":"rpc","json":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":{"text":"Here is the chart ","type":"text"},"sessionUpdate":"agent_message_chunk"}}}}
 item message:1 message open at=1800000000000 text="Here is the chart " turn=1
 ## 5 fact {"channel":"rpc","json":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":{"data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==","mimeType":"image/png","type":"image"},"sessionUpdate":"agent_message_chunk"}}}}

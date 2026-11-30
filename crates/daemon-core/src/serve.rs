@@ -447,11 +447,12 @@ impl Daemon {
         Ok(())
     }
 
-    /// One turn's items, oldest first: what opening a turn reads. Own rows,
-    /// the unfinished turn and a turn a copy holds whole answer from the
-    /// store; a turn a copy holds as its outline, or does not hold, is
-    /// asked of its origin, and its answer kept, which an origin out of
-    /// reach fails rather than answering with the outline.
+    /// One turn's items, oldest first: what opening a turn, or the running
+    /// turn's earlier work, reads. Own rows and a turn a copy holds whole
+    /// answer from the store; a turn a copy holds as its outline (the
+    /// running one too, when the copy opened on it after it began), or
+    /// does not hold, is asked of its origin, and its answer kept, which an
+    /// origin out of reach fails rather than answering with the outline.
     fn list_turn_items(
         &mut self,
         call: CallId,
@@ -461,11 +462,7 @@ impl Daemon {
     ) -> Result<(), CallError> {
         let limit = request.page_size.min(MAX_PAGE);
         let own = row.agent.host == self.store.own_host();
-        let held = self.store.turn(&row.agent, request.turn)?;
-        let whole = held.as_ref().is_some_and(|turn| {
-            turn.ended_at_ms.is_none()
-                || self.store.turn_whole(&row.agent, turn.id).ok().flatten() == Some(true)
-        });
+        let whole = self.store.turn_whole(&row.agent, request.turn)? == Some(true);
         if own || whole {
             let page = self
                 .store

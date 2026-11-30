@@ -36,7 +36,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-allowed.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so.\",\"type\":\"text\"}],\"sessionId\":\"3e3ea054-2142-41b2-9523-c3725cbeba10\"}}"
 item prompt:70312d33 prompt final input=p1-3 at=1377 text="Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-allowed.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so." turn=1
 snapshot WORKING queue=[] working_on=- at=1377 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=1377
+turn 1 open at=1377 opened_by=[prompt:70312d33]
 ## 28 recorded 27: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=3545 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9046/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 30 recorded 29: fact Rpc method=session/update

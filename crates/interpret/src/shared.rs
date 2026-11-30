@@ -208,9 +208,11 @@ impl<A: OpenAsk> Asks<A> {
 /// incarnation began); an ask is mid-turn.
 ///
 /// Its id is the agent's own counter, from 1 and never reused, so the
-/// counter outlives the incarnation. Each turn's record is written twice,
-/// when it opens and, whole, when it ends; every item written while it runs
-/// carries its id.
+/// counter outlives the incarnation. Each turn's record is written when it
+/// opens, again in each step an input joins it (its opener, a steer), so the
+/// running turn's record names what it was opened and steered by and a
+/// reader that joins it late draws its prompt from the record, and whole
+/// when it ends; every item written while it runs carries its id.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TurnCounter {
     last_id: u64,
@@ -412,6 +414,7 @@ impl TurnCounter {
         };
         if !turn.opened_by.iter().any(|held| held == key) {
             turn.opened_by.push(key.to_owned());
+            self.restate();
         }
         true
     }
@@ -422,6 +425,32 @@ impl TurnCounter {
             && !turn.steers.iter().any(|held| held == key)
         {
             turn.steers.push(key.to_owned());
+            self.restate();
+        }
+    }
+
+    /// Writes the running turn's record again with the inputs it now
+    /// names: in place of one this step already wrote for it, so a turn
+    /// opened by a prompt in one step has one open record.
+    fn restate(&mut self) {
+        let Some(turn) = &self.current else { return };
+        let written = self
+            .records
+            .iter_mut()
+            .rev()
+            .find(|record| record.id == turn.id && record.ended_at_ms.is_none());
+        match written {
+            Some(record) => {
+                record.opened_by.clone_from(&turn.opened_by);
+                record.steers.clone_from(&turn.steers);
+            }
+            None => self.records.push(wire::Turn {
+                id: turn.id,
+                started_at_ms: turn.started_at_ms,
+                opened_by: turn.opened_by.clone(),
+                steers: turn.steers.clone(),
+                ..Default::default()
+            }),
         }
     }
 
@@ -3193,11 +3222,14 @@ mod tests {
         shared.opened_by("prompt");
         let step = shared.finish(emit, Vec::new(), None).step;
         assert_eq!(step.items[0].turn, 1);
+        // One open record, naming the prompt that opened it in the step
+        // that did.
         assert_eq!(
             step.turns,
             [wire::Turn {
                 id: 1,
                 started_at_ms: 20,
+                opened_by: vec!["prompt".into()],
                 ..Default::default()
             }]
         );
@@ -3255,6 +3287,7 @@ mod tests {
             [wire::Turn {
                 id: 1,
                 started_at_ms: 10,
+                opened_by: vec!["prompt".into()],
                 ..Default::default()
             }]
         );
@@ -3505,8 +3538,12 @@ mod tests {
         assert!(step.turns.is_empty(), "the agent's own turns are apart");
         let part = &step.agents[0];
         assert!(part.items.iter().all(|item| item.turn == 1));
-        assert_eq!(part.turns.len(), 2);
-        let turn = &part.turns[1];
+        // Opened as the run started, again naming the task that opened it,
+        // and ended.
+        assert_eq!(part.turns.len(), 3);
+        assert_eq!(part.turns[1].opened_by, ["task"]);
+        assert_eq!(part.turns[1].ended_at_ms, None);
+        let turn = &part.turns[2];
         assert_eq!(turn.outcome, wire::TurnOutcome::Completed as i32);
         assert_eq!(
             (turn.opened_by.as_slice(), turn.answer.as_slice()),

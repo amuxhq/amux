@@ -1,13 +1,14 @@
 //! The feed: finished turns folded to what opened them, their steers, their
 //! line and their answer; an opened turn's work between its line and its
-//! answer; the running turn under the live run fold; and only rows that
-//! draw, each placed.
+//! answer; the running turn under the live run fold, its earlier work one
+//! row when a chat opened on it mid-way; and only rows that draw, each
+//! placed.
 
 use prost::Message as _;
 use ui_state::{Msg, SessionState, Unread};
 use ui_view::{
     AskRow, CallPhase, Feed, FoldState, Placement, Resolution, Row, RowKind, Splice, TurnEnding,
-    feed, feed_changes, turn_line_id,
+    earlier_work_id, feed, feed_changes, turn_line_id,
 };
 use wire::{Item, ToolState, TurnOutcome, session_event};
 
@@ -810,6 +811,224 @@ fn opening_a_turn_is_one_splice() {
             inserted: vec!["turn-line:2".into()],
         }]
     );
+}
+
+/// An item of the running turn's as an opening carries it.
+fn at(order: u64, turn: u64, it: It) -> Item {
+    Item {
+        key: format!("k{order}"),
+        order,
+        turn,
+        revision: order,
+        ..item(order, &it)
+    }
+}
+
+/// A chat opened mid-way through a running turn: turn 1 finished (orders
+/// 1–3), then turn 2, opened by its prompt at 4, `steered` at 100 or not,
+/// and 300 items long, of which the opening carries its newest 24.
+fn opened_mid_turn(steered: bool) -> Chat {
+    let mut chat = Chat::new();
+    chat.send(
+        wire::Turn {
+            id: 1,
+            revision: 3,
+            first_order: 1,
+            last_order: 3,
+            started_at_ms: 1_000,
+            ended_at_ms: Some(3_000),
+            outcome: TurnOutcome::Completed as i32,
+            opened_by: vec!["k1".into()],
+            answer: vec!["k3".into()],
+            ..wire::Turn::default()
+        },
+        vec![at(1, 1, It::Prompt("first")), at(3, 1, It::Say("done"))],
+    );
+    let mut shown = vec![at(4, 2, It::Prompt("go on"))];
+    let mut steers = Vec::new();
+    if steered {
+        let mut steer = steer();
+        (steer.key, steer.order, steer.turn, steer.revision) = ("k100".into(), 100, 2, 100);
+        shown.push(steer);
+        steers.push("k100".to_owned());
+    }
+    chat.send(
+        wire::Turn {
+            id: 2,
+            revision: 400,
+            first_order: 4,
+            last_order: 300,
+            started_at_ms: 4_000,
+            opened_by: vec!["k4".into()],
+            steers,
+            ..wire::Turn::default()
+        },
+        shown,
+    );
+    for order in 277..=300 {
+        chat.state.update(event(session_event::Of::Item(at(
+            order,
+            2,
+            It::Say("more"),
+        ))));
+    }
+    chat
+}
+
+fn earlier(feed: &Feed, turn: u64) -> (bool, bool, bool, bool) {
+    match &row(feed, &earlier_work_id(turn)).kind {
+        RowKind::EarlierWork {
+            open,
+            loading,
+            unreachable,
+            failed,
+            ..
+        } => (*open, *loading, *unreachable, *failed),
+        other => panic!("not the earlier work: {other:?}"),
+    }
+}
+
+fn keys(orders: std::ops::RangeInclusive<u64>) -> Vec<String> {
+    orders.map(|order| format!("k{order}")).collect()
+}
+
+/// A chat that opens on a running turn draws its prompt, one row for the
+/// work it does not hold, and its newest items; a steer from that work
+/// draws above the row as a plain bubble.
+#[test]
+fn a_chat_opened_mid_turn_draws_its_prompt_earlier_work_and_newest_items() {
+    let chat = opened_mid_turn(false);
+    let folded = chat.feed(&FoldState::default());
+    let mut expected = vec!["k1", "turn-line:1", "k3", "k4", "earlier-work:2"]
+        .into_iter()
+        .map(String::from)
+        .collect::<Vec<_>>();
+    expected.extend(keys(277..=300));
+    assert_eq!(ids(&folded), expected);
+    assert_eq!(earlier(&folded, 2), (false, false, false, false));
+
+    let chat = opened_mid_turn(true);
+    let folded = chat.feed(&FoldState::default());
+    assert_eq!(
+        ids(&folded)[3..6],
+        ["k4", "k100", "earlier-work:2"],
+        "the steer sits with the prompt"
+    );
+    assert!(matches!(
+        row(&folded, "k100").kind,
+        RowKind::Prompt { steered: false, .. }
+    ));
+}
+
+/// Expanding the earlier work leaves every row on screen where it is: the
+/// row reads open and loading, and each page's rows go in under it, above
+/// the newest items. Closed again, the chat is as it opened.
+#[test]
+fn expanding_earlier_work_inserts_between_the_prompt_and_the_newest_items() {
+    let mut chat = opened_mid_turn(false);
+    let folded = chat.feed(&FoldState::default());
+    let open = opening(&[2]);
+    let opened = chat.feed(&open);
+    let changes = feed_changes(&folded, &opened);
+    assert!(changes.splices.is_empty(), "{:?}", changes.splices);
+    assert_eq!(changes.changed, ["earlier-work:2"]);
+    assert_eq!(earlier(&opened, 2), (true, true, false, false));
+
+    let epoch = chat.state.epoch();
+    let page = |orders: std::ops::RangeInclusive<u64>| Msg::TurnItems {
+        turn: 2,
+        items: orders
+            .map(|order| at(order, 2, It::Say("earlier")))
+            .collect(),
+        done: false,
+        epoch,
+    };
+    chat.state.update(page(5..=150));
+    let first = chat.feed(&open);
+    let changes = feed_changes(&opened, &first);
+    assert_eq!(
+        changes.splices,
+        [Splice {
+            after: Some("earlier-work:2".into()),
+            removed: vec![],
+            inserted: keys(5..=150),
+        }]
+    );
+    assert!(changes.changed.is_empty(), "{:?}", changes.changed);
+
+    chat.state.update(page(151..=276));
+    let whole = chat.feed(&open);
+    let changes = feed_changes(&first, &whole);
+    assert_eq!(
+        changes.splices,
+        [Splice {
+            after: Some("k150".into()),
+            removed: vec![],
+            inserted: keys(151..=276),
+        }]
+    );
+    assert_eq!(changes.changed, ["earlier-work:2"], "it stops loading");
+    assert_eq!(earlier(&whole, 2), (true, false, false, false));
+    assert_eq!(chat.state.transcript().check(), Ok(()));
+
+    // New items keep arriving at the bottom.
+    chat.state
+        .update(event(session_event::Of::Item(at(301, 2, It::Say("newer")))));
+    assert_eq!(ids(&chat.feed(&open)).last().unwrap(), "k301");
+
+    // Closed, its earlier work goes back into the gap: the chat reads as
+    // an opening on it would.
+    chat.state.update(Msg::TurnClosed { turn: 2 });
+    let closed = chat.feed(&FoldState::default());
+    let mut expected = vec!["k1", "turn-line:1", "k3", "k4", "earlier-work:2"]
+        .into_iter()
+        .map(String::from)
+        .collect::<Vec<_>>();
+    expected.extend(keys(278..=301));
+    assert_eq!(ids(&closed), expected);
+    assert_eq!(chat.state.transcript().check(), Ok(()));
+}
+
+/// When the running turn ends it folds as any turn: its prompt, its line
+/// and its answer, the earlier-work row gone; one the reader opened stays
+/// open.
+#[test]
+fn the_running_turn_ending_folds_it() {
+    let mut chat = opened_mid_turn(true);
+    let end = wire::Turn {
+        id: 2,
+        revision: 401,
+        first_order: 4,
+        last_order: 300,
+        started_at_ms: 4_000,
+        ended_at_ms: Some(300_000),
+        outcome: TurnOutcome::Completed as i32,
+        opened_by: vec!["k4".into()],
+        steers: vec!["k100".into()],
+        answer: vec!["k300".into()],
+        ..wire::Turn::default()
+    };
+    let shown = ["k4", "k100", "k300"]
+        .iter()
+        .map(|key| chat.state.transcript().get(key).unwrap().item.clone())
+        .collect();
+    chat.send(end, shown);
+    assert_eq!(
+        chat.folded(),
+        [
+            "k1",
+            "turn-line:1",
+            "k3",
+            "k4",
+            "k100",
+            "turn-line:2",
+            "k300"
+        ]
+    );
+    let opened = chat.opened(&[2]);
+    assert_eq!(opened[3..5], ["k4", "turn-line:2"]);
+    assert!(line(&chat.feed(&opening(&[2])), 2).loading);
+    assert_eq!(chat.state.transcript().check(), Ok(()));
 }
 
 #[test]

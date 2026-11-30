@@ -46,7 +46,7 @@ effect reply p1-5 accepted
 effect write "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: ok\",\"type\":\"text\"}],\"sessionId\":\"01a1fa63-1921-7ad1-b2a0-163dc5f5d38f\"}}"
 item prompt:70312d35 prompt final input=p1-5 at=2976 text="Reply with exactly the word: ok" turn=1
 snapshot WORKING queue=[] working_on=- at=2976 conversation=01a1fa63-1921-7ad1-b2a0-163dc5f5d38f model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
-turn 1 open at=2976
+turn 1 open at=2976 opened_by=[prompt:70312d35]
 ## 87 recorded 86: fact Rpc method=session/update
 item message:1 message open at=5356 text="ok" turn=1
 snapshot WORKING queue=[] working_on=- at=5356 conversation=01a1fa63-1921-7ad1-b2a0-163dc5f5d38f model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1472/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]

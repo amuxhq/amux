@@ -812,6 +812,23 @@ pub fn finished_turn(id: u64, first: u64, last: u64) -> wire::TurnEntry {
     }
 }
 
+/// The running turn as an opening carries it: opened by its prompt at
+/// `first`, which comes with the record, and still going.
+pub fn running_turn(id: u64, first: u64) -> wire::TurnEntry {
+    wire::TurnEntry {
+        turn: Some(wire::Turn {
+            id,
+            revision: first + 1,
+            first_order: first,
+            last_order: first,
+            started_at_ms: 1_000 + first as i64,
+            opened_by: vec![format!("k{first}")],
+            ..wire::Turn::default()
+        }),
+        shown: vec![prompted(first, id)],
+    }
+}
+
 pub fn item_entry(item: Item) -> wire::Entry {
     wire::Entry {
         of: Some(wire::entry::Of::Item(item)),

@@ -15,7 +15,7 @@ effect user a2aa07cb-349f-4b1b-8c05-60b020327e48 "Count from 1 to 1000, one numb
 item boundary:1 boundary final at=1793424943749 text="" BOUNDARY_KIND_STARTED
 item a2aa07cb-349f-4b1b-8c05-60b020327e48 prompt final input=0xa2aa07cb349f4b1b8c0560b020327e48 at=1793424943749 text="Count from 1 to 1000, one number per line, in plain text." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424943749 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793424943749
+turn 1 open at=1793424943749 opened_by=[a2aa07cb-349f-4b1b-8c05-60b020327e48]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=3f47e2cb-0318-4057-aec0-a251dfb5400b
 item boundary:1 boundary final at=1793424943774 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default

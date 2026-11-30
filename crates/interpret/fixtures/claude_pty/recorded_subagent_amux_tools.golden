@@ -16,7 +16,7 @@ snapshot IDLE queue=[] working_on=- at=1794787848573 conversation=a48ec55f-d1bd-
 ## 14 recorded 12: fact Transcript type=user uuid=cec0032a-2385-4859-9900-b27784befebf
 item cec0032a-2385-4859-9900-b27784befebf prompt final at=1794787848750 text="Launch the `reporter` subagent and wait for it. When it has reported, reply with exactly what it said." turn=1
 snapshot WORKING queue=[] working_on=- at=1794787848750 conversation=a48ec55f-d1bd-4f5b-a1f5-80a5d68e5e42 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1794787848750
+turn 1 open at=1794787848750 opened_by=[cec0032a-2385-4859-9900-b27784befebf]
 ## 41 recorded 39: fact Hook hook_event_name=SubagentStart
 effect follow subagent aa0dcd9d80449ee8d
 ## 48 recorded 46: fact Transcript type=assistant uuid=d7bbc68f-da65-4f38-804c-52cbf329b922
@@ -31,6 +31,7 @@ agent sub-4a624cb0 turn 1 open at=1794787851980
 item toolu_0178uDxBqXBZfv443vRkiBtq tool final at=1794787852042 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-4a624cb0 started=1794787852042 ended=1794787852107 input=subagent:"Run reporter subagent" turn=1
 ## 59 recorded 57: fact SubagentTranscript type=user uuid=2f0ef270-5422-417b-a06f-96aee3283aa1
 agent sub-4a624cb0 item 2f0ef270-5422-417b-a06f-96aee3283aa1 prompt final at=1794787852071 text="Report your status through amux and list the fleet, as your role describes. Return your report." turn=1
+agent sub-4a624cb0 turn 1 open at=1794787851980 opened_by=[2f0ef270-5422-417b-a06f-96aee3283aa1]
 ## 61 recorded 59: fact Hook hook_event_name=MessageDisplay
 item stream:a9881b96-8ea9-4eb3-bc5b-8092ae7309a2 message open at=1794787853620 text="The reporter subagent is running in the background. I'll reply with its report once it comes back." turn=1
 ## 62 recorded 60: fact Hook hook_event_name=Stop
@@ -59,6 +60,7 @@ snapshot WORKING queue=[] working_on=- at=1794787857948 conversation=a48ec55f-d1
 turn 2 open at=1794787857948
 ## 98 recorded 96: fact Transcript type=user uuid=d3f0ba0f-ea39-423d-ba03-fa5a27b519be
 item notification:d3f0ba0f-ea39-423d-ba03-fa5a27b519be task final at=1794787858098 text="DONE" aa0dcd9d80449ee8d TASK_STATE_COMPLETED "Run reporter subagent" tools=0 last=- tokens=0 turn=2
+turn 2 open at=1794787857948 opened_by=[notification:d3f0ba0f-ea39-423d-ba03-fa5a27b519be]
 ## 99 recorded 97: fact SubagentTranscript type=assistant uuid=c8b8e201-0207-4e16-8abe-5e82ffc06e25
 agent sub-4a624cb0 item msg_011Ch5dvYEDB9YPiMzqM6NGq:0 thinking final at=1794787858043 text="" turn=1
 ## 100 recorded 98: fact SubagentTranscript type=assistant uuid=41a039e7-72c5-4ab1-86b7-38b9bb61517f

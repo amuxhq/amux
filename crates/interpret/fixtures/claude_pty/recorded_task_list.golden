@@ -16,7 +16,7 @@ snapshot IDLE queue=[] working_on=- at=1793452969967 conversation=980bf433-d1ed-
 ## 13 recorded 11: fact Transcript type=user uuid=ed2cdc78-88db-4837-ad44-939c2fc828ad
 item ed2cdc78-88db-4837-ad44-939c2fc828ad prompt final at=1793452970268 text="Track this work with your task or todo tool: create three tasks named Draft, Review and Publish. Then mark Draft in progress, then mark Draft completed. Do nothing else, then stop." turn=1
 snapshot WORKING queue=[] working_on=- at=1793452970268 conversation=980bf433-d1ed-49b1-9f06-5bf7e5eecb24 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793452970268
+turn 1 open at=1793452970268 opened_by=[ed2cdc78-88db-4837-ad44-939c2fc828ad]
 ## 47 recorded 45: fact Transcript type=assistant uuid=0ada9075-ef77-4d17-aceb-4aa5a2befc06
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793452971468 conversation=980bf433-d1ed-49b1-9f06-5bf7e5eecb24 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=8892/? tasks=? active=[] usage=? servers=[]

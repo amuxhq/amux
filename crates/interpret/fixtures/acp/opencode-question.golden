@@ -28,7 +28,7 @@ effect reply p1-2 accepted
 effect write "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Use your built-in tool for asking the user a question (not plain chat) to ask me whether I prefer tea or coffee, offering those two choices. Then reply with my answer in one word.\",\"type\":\"text\"}],\"sessionId\":\"ses_e0595fdd8ffeXJximwK6kAMMXl\"}}"
 item prompt:70312d32 prompt final input=p1-2 at=2021 text="Use your built-in tool for asking the user a question (not plain chat) to ask me whether I prefer tea or coffee, offering those two choices. Then reply with my answer in one word." turn=1
 snapshot WORKING queue=[] working_on=- at=2021 conversation=ses_e0595fdd8ffeXJximwK6kAMMXl model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=2021
+turn 1 open at=2021 opened_by=[prompt:70312d32]
 ## 14 recorded 13: fact Rpc method=session/update
 item thought:1 thought open at=3945 text="The" turn=1
 ## 16 recorded 15: fact Rpc method=session/update

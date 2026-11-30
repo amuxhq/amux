@@ -24,7 +24,7 @@ effect reply 0x6de81ad2ebab47c5a7a00144749caff1 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"6de81ad2ebab47c5a7a00144749caff1\",\"input\":[{\"text\":\"Reply with exactly UNREACHABLE.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191cd-7c4f-7b51-98b2-c2bbbc8c42ae\"}}"
 item prompt:6de81ad2ebab47c5a7a00144749caff1 prompt final input=0x6de81ad2ebab47c5a7a00144749caff1 at=1793447526794 text="Reply with exactly UNREACHABLE." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447526794 conversation=01a191cd-7c4f-7b51-98b2-c2bbbc8c42ae model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
-turn 1 open at=1793447526794
+turn 1 open at=1793447526794 opened_by=[prompt:6de81ad2ebab47c5a7a00144749caff1]
 ## 29 recorded 28: fact Rpc "{\"id\":\"amux-models-1\",\"result\":{\"data\":[{\"additionalSpeedTiers\":[\"fa…
 effect catalogue 766fca9b models=[gpt-6.1-sol{low*/medium/high/xhigh/max/ultra},gpt-6-astra{low*/medium/high/xhigh/max/ultra},gpt-6-sol{low/medium*/high/xhigh/max/ultra},gpt-6-luna{low/medium*/high/xhigh/max},gpt-5.6-sol{low*/medium/high/xhigh/max/ultra},gpt-6.1-terra{low*/medium/high/xhigh/max/ultra},gpt-5.6-terra{low/medium*/high/xhigh/max/ultra},gpt-5.6-luna{low/medium*/high/xhigh/max},gpt-5.5{low/medium*/high/xhigh}] commands=5 skills=46 permissions=[read-only,default,auto,full-access] modes=[default,plan]
 snapshot catalogue 766fca9b

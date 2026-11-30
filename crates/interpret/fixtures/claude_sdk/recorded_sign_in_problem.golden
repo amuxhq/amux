@@ -15,7 +15,7 @@ effect user 012a0341-f2c3-4d34-bd6a-4d0c512e77fe "Reply with the single word pon
 item boundary:1 boundary final at=1793423943031 text="" BOUNDARY_KIND_STARTED
 item 012a0341-f2c3-4d34-bd6a-4d0c512e77fe prompt final input=0x012a0341f2c34d34bd6a4d0c512e77fe at=1793423943031 text="Reply with the single word pong and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423943031 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN - background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793423943031
+turn 1 open at=1793423943031 opened_by=[012a0341-f2c3-4d34-bd6a-4d0c512e77fe]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=03a97b50-22aa-4fc0-bddb-1a0bd5cffd1b
 item boundary:1 boundary final at=1793423943364 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default

@@ -15,7 +15,7 @@ effect user 4b5102a6-4594-43bb-99c6-76165a175965 "Reply with the single word pon
 item boundary:1 boundary final at=1793423343242 text="" BOUNDARY_KIND_STARTED
 item 4b5102a6-4594-43bb-99c6-76165a175965 prompt final input=0x4b5102a6459443bb99c676165a175965 at=1793423343242 text="Reply with the single word pong and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423343242 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793423343242
+turn 1 open at=1793423343242 opened_by=[4b5102a6-4594-43bb-99c6-76165a175965]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=4318419c-1794-42ba-8a14-c028ab2de6fb
 item boundary:1 boundary final at=1793423343326 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
@@ -43,7 +43,7 @@ effect reply 0x374880027feb4ddf81c5e9fe554abca5 accepted
 effect user 37488002-7feb-4ddf-81c5-e9fe554abca5 "/clear"
 item 37488002-7feb-4ddf-81c5-e9fe554abca5 prompt final input=0x374880027feb4ddf81c5e9fe554abca5 at=1793423344375 text="/clear" turn=2
 snapshot WORKING queue=[] working_on=- at=1793423344375 conversation=035fee03-0346-4efb-978f-98a9c834f9c7 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20358/1000000 tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 open at=1793423344375
+turn 2 open at=1793423344375 opened_by=[37488002-7feb-4ddf-81c5-e9fe554abca5]
 ## 38 recorded 37: fact Stream type=conversation_reset uuid=29463bac-130f-4637-bb22-8d6ed6dc82a6
 item boundary:2 boundary final at=1793423344564 text="" BOUNDARY_KIND_CLEARED turn=2
 snapshot WORKING queue=[] working_on=- at=1793423344564 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]

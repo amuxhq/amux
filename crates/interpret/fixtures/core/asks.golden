@@ -9,6 +9,7 @@ snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_
 turn 1 open at=1000
 ## 3 fact {"channel":"stream","json":{"id":"u1","text":"delete the build dir","type":"user"}}
 item u1 prompt final input=p1 at=1000 text="delete the build dir" turn=1
+turn 1 open at=1000 opened_by=[u1]
 ## 4 fact {"channel":"stream","json":{"id":"t1","input":{"command":"rm -rf build"},"name":"Bash","type":"tool"}}
 item t1 tool final at=1000 text="" Bash TOOL_STATE_RUNNING turn=1
 ## 5 fact {"channel":"stream","json":{"id":"a1","tool":"t1","tool_name":"Bash","type":"ask"}}
@@ -44,6 +45,7 @@ turn 2 open at=600000
 turn_end 1 last=-
 ## 15 fact {"channel":"stream","json":{"id":"u2","text":"while asked","type":"user"}}
 item u2 prompt final input=p2 at=600000 text="while asked" turn=2
+turn 2 open at=600000 opened_by=[u2]
 ## 16 fact {"channel":"stream","json":{"id":"t3","name":"Bash","type":"tool"}}
 item t3 tool final at=600000 text="" Bash TOOL_STATE_RUNNING turn=2
 ## 17 fact {"channel":"stream","json":{"id":"a3","tool":"t3","tool_name":"Bash","type":"ask"}}

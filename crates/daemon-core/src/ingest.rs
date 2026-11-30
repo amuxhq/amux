@@ -350,30 +350,18 @@ impl Daemon {
         Ok(batch)
     }
 
-    /// A turn record as the agent's streams carry it. An ended turn comes
-    /// with the items a folded turn draws, each in full: its openers, its
-    /// steers, then its answer. A reader that joined while it ran then folds
-    /// it with no fetch.
+    /// A turn record as the agent's streams carry it, with the items a
+    /// folded turn draws, each in full: its openers, its steers, then its
+    /// answer, of which a running turn has none yet. A reader that joined
+    /// while it ran then folds it with no fetch.
     pub(crate) fn turn_event(
         &self,
         owner: &AgentKey,
         turn: wire::Turn,
     ) -> Result<session_event::Of, store::StoreError> {
         let mut shown = Vec::new();
-        if turn.ended_at_ms.is_some() {
-            let mut seen = std::collections::HashSet::new();
-            for key in turn
-                .opened_by
-                .iter()
-                .chain(&turn.steers)
-                .chain(&turn.answer)
-            {
-                if seen.insert(key.as_str())
-                    && let Some(item) = self.store.get(owner, key)?
-                {
-                    shown.push(item);
-                }
-            }
+        for key in store::TurnEntry::shown_keys(&turn) {
+            shown.extend(self.store.get(owner, key)?);
         }
         Ok(session_event::Of::Turn(wire::TurnEntry {
             turn: Some(turn),
@@ -536,11 +524,12 @@ mod tests {
                     Some(session_event::Of::CaughtUp(c)) => format!("caught_up r{}", c.revision),
                     Some(session_event::Of::Turn(entry)) => {
                         let turn = entry.turn.as_ref().expect("a turn event carries its turn");
+                        let shown: Vec<&str> =
+                            entry.shown.iter().map(|item| item.key.as_str()).collect();
                         match turn.ended_at_ms {
-                            None => format!("turn {} open", turn.id),
+                            None if shown.is_empty() => format!("turn {} open", turn.id),
+                            None => format!("turn {} open [{}]", turn.id, shown.join(" ")),
                             Some(_) => {
-                                let shown: Vec<&str> =
-                                    entry.shown.iter().map(|item| item.key.as_str()).collect();
                                 format!(
                                     "turn {} {} [{}]",
                                     turn.id,
@@ -1113,7 +1102,12 @@ mod tests {
                     text: " and the".into(),
                     ..wire::Append::default()
                 }],
-                turns: vec![opened(1, 1_000)],
+                // The running record names its prompt, as the interpreter
+                // writes it.
+                turns: vec![wire::Turn {
+                    opened_by: vec!["p1".into()],
+                    ..opened(1, 1_000)
+                }],
                 ..Step::default()
             })
             .expect("the journal takes a step");
@@ -1289,15 +1283,15 @@ mod tests {
     }
 
     /// An outline opening is the snapshot, then the newest entries oldest
-    /// first: a finished turn as one event with the items it draws, the
-    /// running turn's record (an entry of its own) before its items, a
-    /// loose row as itself.
+    /// first: a finished turn as one event with the items it draws, a loose
+    /// row as itself, and the running turn as one entry, its record before
+    /// its newest items.
     #[test]
     fn an_outline_opening_is_the_snapshot_then_the_newest_entries() {
         let mut rig = rig();
         let out = ingested(&mut rig, three_turns());
         assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
-        let opened = subscribed_by(&mut rig.daemon, CallId(1), 4, true);
+        let opened = subscribed_by(&mut rig.daemon, CallId(1), 2, true);
         assert_eq!(
             told(&opened, CallId(1)),
             [
@@ -1325,6 +1319,99 @@ mod tests {
                 "caught_up r14",
             ]
         );
+    }
+
+    /// A chat opened mid-way through a long running turn gets it as one
+    /// entry: its record with the prompt that opened it, then its newest
+    /// items and nothing older of it. Paging older from there reads the
+    /// finished turns before it, never its earlier work.
+    #[test]
+    fn an_opening_mid_way_through_a_long_turn_carries_its_prompt_and_newest_items() {
+        let mut rig = rig();
+        let mut frames = vec![
+            Step {
+                items: vec![stamped("p1", 1, 1_000), stamped("a1", 1, 1_100)],
+                turns: vec![ended(1, 1_100, &["p1"], &["a1"])],
+                ..Step::default()
+            },
+            Step {
+                items: vec![stamped("p2", 2, 2_000)],
+                turns: vec![wire::Turn {
+                    opened_by: vec!["p2".into()],
+                    ..opened(2, 2_000)
+                }],
+                ..Step::default()
+            },
+        ];
+        for batch in 0..10 {
+            frames.push(Step {
+                items: (0..30)
+                    .map(|n| stamped(&format!("w{}", batch * 30 + n), 2, 2_001))
+                    .collect(),
+                ..Step::default()
+            });
+        }
+        let out = ingested(&mut rig, frames);
+        assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
+
+        let opened = told(
+            &subscribed_by(&mut rig.daemon, CallId(1), 24, true),
+            CallId(1),
+        );
+        let newest: Vec<String> = (276..300).map(|n| format!("w{n}")).collect();
+        assert_eq!(
+            opened[..4],
+            [
+                "opening",
+                "snapshot",
+                "turn 1 TURN_OUTCOME_COMPLETED [p1 a1]",
+                "turn 2 open [p2]"
+            ]
+        );
+        assert_eq!(opened[4..opened.len() - 1], newest[..]);
+        assert_eq!(opened.len(), 5 + wire::RUNNING_TURN_TAIL as usize);
+
+        // Older than anything it holds: the finished turn, and nothing of
+        // the running one's earlier work.
+        let page = |daemon: &mut Daemon, call, before_order| {
+            let out = step(
+                daemon,
+                Input::ClientCall {
+                    call,
+                    request: ClientRequest::ListEntries(wire::ListEntriesRequest {
+                        agent_id: AGENT.0.to_vec(),
+                        before_order,
+                        page_size: 24,
+                    }),
+                },
+            );
+            out.into_iter()
+                .find_map(|output| match output {
+                    Output::Answer {
+                        response: Response::Entries(page),
+                        ..
+                    } => Some(page),
+                    _ => None,
+                })
+                .expect("the page is answered")
+        };
+        let below_the_prompt = page(&mut rig.daemon, CallId(2), Some(3));
+        let below_the_newest = page(&mut rig.daemon, CallId(3), Some(279));
+        for older in [below_the_prompt, below_the_newest] {
+            let kinds: Vec<String> = older
+                .entries
+                .iter()
+                .map(|entry| match &entry.of {
+                    Some(wire::entry::Of::Turn(entry)) => {
+                        format!("turn {}", entry.turn.as_ref().unwrap().id)
+                    }
+                    Some(wire::entry::Of::Item(item)) => item.key.clone(),
+                    None => "nothing".into(),
+                })
+                .collect();
+            assert_eq!(kinds, ["turn 1"]);
+            assert!(older.exhausted);
+        }
     }
 
     /// A stream by outline entries hears each turn open and end as the

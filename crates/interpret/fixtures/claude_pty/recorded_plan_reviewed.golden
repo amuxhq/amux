@@ -16,7 +16,7 @@ snapshot IDLE queue=[] working_on=- at=1793452914607 conversation=68ea5f9c-dac0-
 ## 13 recorded 11: fact Transcript type=user uuid=dbed17a4-232f-48e9-9d19-2cb0649b27f5
 item dbed17a4-232f-48e9-9d19-2cb0649b27f5 prompt final at=1793452914802 text="Plan changing README.md's only line from CURRENT to UPDATED. It is a one-step plan: do not ask me anything, and put the plan to me for approval with the ExitPlanMode tool." turn=1
 snapshot WORKING queue=[] working_on=- at=1793452914802 conversation=68ea5f9c-dac0-4ea3-b8fe-fe55cc8835ae model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793452914802
+turn 1 open at=1793452914802 opened_by=[dbed17a4-232f-48e9-9d19-2cb0649b27f5]
 ## 39 recorded 37: fact Hook hook_event_name=PreToolUse tool_use_id=toolu_01BUtMt8Mt6apnU3zDWic2X3
 snapshot WORKING queue=[] working_on=- at=1793452915914 conversation=68ea5f9c-dac0-4ea3-b8fe-fe55cc8835ae model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[] running=toolu_01BUtMt8Mt6apnU3zDWic2X3 ToolSearch since=1793452915914
 ## 41 recorded 39: fact Hook hook_event_name=PostToolUse tool_use_id=toolu_01BUtMt8Mt6apnU3zDWic2X3

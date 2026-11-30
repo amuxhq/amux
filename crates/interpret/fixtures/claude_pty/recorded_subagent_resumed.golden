@@ -16,7 +16,7 @@ snapshot IDLE queue=[] working_on=- at=1794788313887 conversation=4eaf5bb7-95c7-
 ## 14 recorded 12: fact Transcript type=user uuid=bf77b8c2-3dd0-4951-b013-0d6921475c13
 item bf77b8c2-3dd0-4951-b013-0d6921475c13 prompt final at=1794788314098 text="Launch the `sleeper` subagent in the background, then reply with exactly LAUNCHED and do nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1794788314098 conversation=4eaf5bb7-95c7-456a-8256-59bd1bfebc3e model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1794788314098
+turn 1 open at=1794788314098 opened_by=[bf77b8c2-3dd0-4951-b013-0d6921475c13]
 ## 43 recorded 41: fact Hook hook_event_name=SubagentStart
 effect follow subagent a5f812a60e6bd85c2
 ## 48 recorded 46: fact Transcript type=assistant uuid=943910c9-050a-4598-9ce7-72f576da51f3
@@ -33,6 +33,7 @@ agent sub-c11f8550 snapshot WORKING queue=[] working_on=- at=1794788315838 conve
 agent sub-c11f8550 turn 1 open at=1794788315838
 ## 55 recorded 53: fact SubagentTranscript type=user uuid=9b32758b-7f77-44c6-bf15-ae0d85364381
 agent sub-c11f8550 item 9b32758b-7f77-44c6-bf15-ae0d85364381 prompt final at=1794788315968 text="Wait a long time, then report." turn=1
+agent sub-c11f8550 turn 1 open at=1794788315838 opened_by=[9b32758b-7f77-44c6-bf15-ae0d85364381]
 ## 64 recorded 62: fact Hook hook_event_name=MessageDisplay
 item stream:b3b26c9f-f213-482f-97d8-2aae1f659a21 message open at=1794788316818 text="LAUNCHED" turn=1
 ## 66 recorded 64: fact Hook hook_event_name=Stop
@@ -69,8 +70,10 @@ agent sub-c11f8550 turn 1 ended stopped at=1794789015806 started=1794788315838 o
 agent sub-c11f8550 end STOPPED
 ## 187 recorded 185: fact Transcript type=user uuid=bd7b9d87-0ed9-4d7c-a93a-e758e6fe24a1
 item notification:bd7b9d87-0ed9-4d7c-a93a-e758e6fe24a1 task final at=1794788328950 text="Background agent \"Run sleeper in background\" didn't finish before the previous session ended" a5f812a60e6bd85c2 TASK_STATE_STOPPED "Run sleeper in background" tools=0 last=- tokens=0 turn=2
+turn 2 open at=1794789006530 opened_by=[notification:bd7b9d87-0ed9-4d7c-a93a-e758e6fe24a1]
 ## 193 recorded 191: fact Transcript type=user uuid=d4ebfc1a-57d1-4121-ac45-3513cc884f4d
 item d4ebfc1a-57d1-4121-ac45-3513cc884f4d prompt final at=1794788329513 text="Is the `sleeper` subagent you launched still running? Check, and reply in one short sentence." turn=2
+turn 2 open at=1794789006530 opened_by=[notification:bd7b9d87-0ed9-4d7c-a93a-e758e6fe24a1] steers=[d4ebfc1a-57d1-4121-ac45-3513cc884f4d]
 ## 201 recorded 199: fact Hook hook_event_name=MessageDisplay
 item stream:3755387b-310b-4fa5-aeb7-357431714223 message open at=1794789252999 text="No, the `sleeper` agent appears to have stopped: its completion notice says it did not finish before the previous session ended." turn=2
 ## 205 recorded 203: fact Transcript type=assistant uuid=fc78eaeb-9dff-4f8f-9d90-9d3a94166ee9

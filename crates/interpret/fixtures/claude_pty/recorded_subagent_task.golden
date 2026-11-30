@@ -16,7 +16,7 @@ snapshot IDLE queue=[] working_on=- at=1793452991719 conversation=5780c041-6b1c-
 ## 14 recorded 12: fact Transcript type=user uuid=1fb42be9-7de5-4130-93ab-2f141ad4a481
 item 1fb42be9-7de5-4130-93ab-2f141ad4a481 prompt final at=1793452991945 text="Delegate to the `counter` subagent, then reply with exactly what it said." turn=1
 snapshot WORKING queue=[] working_on=- at=1793452991945 conversation=5780c041-6b1c-4d1c-87f1-a5be766d9765 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793452991945
+turn 1 open at=1793452991945 opened_by=[1fb42be9-7de5-4130-93ab-2f141ad4a481]
 ## 46 recorded 44: fact Transcript type=assistant uuid=d819cfbb-e23e-4063-a211-f9b4f3972980
 item toolu_01Q8zwfYAnrWZY75jncoudw8 tool final at=1793452992972 text="" Agent TOOL_STATE_RUNNING started=1793452992972 input=subagent:"Run counter subagent" turn=1
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
@@ -39,7 +39,7 @@ turn_end 1 last=stream:56c4c3db-364c-4ebc-b91e-5bff896feb04
 ## 73 recorded 71: fact Transcript type=user uuid=b511a216-4c4b-40b7-acab-ab71e69b06ff
 item notification:b511a216-4c4b-40b7-acab-ab71e69b06ff task final at=1793452993953 text="ONE TWO THREE" ae943693cb8c05f16 TASK_STATE_COMPLETED "Run counter subagent" tools=0 last=- tokens=0 turn=2
 snapshot WORKING queue=[] working_on=- at=1793452993800 conversation=5780c041-6b1c-4d1c-87f1-a5be766d9765 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36141/? tasks=? active=[] usage=? servers=[]
-turn 2 open at=1793452993800
+turn 2 open at=1793452993800 opened_by=[notification:b511a216-4c4b-40b7-acab-ab71e69b06ff]
 ## 79 recorded 77: fact Transcript type=assistant uuid=1e375f83-9923-4c07-b3fe-498a1df28590
 item 1e375f83-9923-4c07-b3fe-498a1df28590 message final at=1793452994792 text="ONE TWO THREE" turn=2
 snapshot WORKING queue=[] working_on=- at=1793452994696 conversation=5780c041-6b1c-4d1c-87f1-a5be766d9765 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36672/? tasks=? active=[] usage=? servers=[]

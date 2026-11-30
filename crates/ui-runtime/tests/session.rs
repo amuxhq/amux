@@ -1166,8 +1166,10 @@ async fn entries_mode_opens_with_the_newest_24_entries() {
     calls.none().await;
 }
 
+/// Older than an opening are finished turns and loose items, so a page is
+/// one fixed size, asked once whatever it draws.
 #[tokio::test]
-async fn paging_older_doubles_while_a_page_draws_nothing() {
+async fn paging_older_asks_one_page_of_entries() {
     let (session, mut calls, _feed) = open_by_entries(vec![ev(said(100, 0))]).await;
     let paging = tokio::spawn({
         let session = session.clone();
@@ -1177,7 +1179,6 @@ async fn paging_older_doubles_while_a_page_draws_nothing() {
     let (request, reply) = calls.list_entries().await;
     assert_eq!(request.before_order, Some(100));
     assert_eq!(request.page_size, ui_runtime::PAGE_ENTRIES);
-    // A page of turn-end items, which no feed draws.
     let nothing: Vec<wire::Entry> = (76..=99)
         .rev()
         .map(|order| item_entry(turn_end(order, 0)))
@@ -1188,26 +1189,63 @@ async fn paging_older_doubles_while_a_page_draws_nothing() {
             exhausted: false,
         }))
         .ok();
-    let (request, reply) = calls.list_entries().await;
-    assert_eq!(request.before_order, Some(76));
-    assert_eq!(request.page_size, 2 * ui_runtime::PAGE_ENTRIES);
+    assert_eq!(paging.await.unwrap(), Ok(24));
+    calls.none().await;
+    assert_eq!(session.state().oldest_entry(), Some(76));
+}
+
+/// A chat opened mid-way through a running turn holds its prompt and its
+/// newest items. Expanding its earlier work reads the turn from its top,
+/// page by page, into the gap, while its newest items go on arriving live.
+#[tokio::test]
+async fn expanding_the_running_turns_earlier_work_reads_it_from_the_top() {
+    let mut opening = vec![ev_turn(finished_turn(1, 1, 3)), ev_turn(running_turn(2, 4))];
+    opening.extend((277..=300).map(|order| ev(said(order, 2))));
+    let (session, mut calls, feed) = open_by_entries(opening).await;
+    {
+        let state = session.state();
+        let transcript = state.transcript();
+        assert_eq!(transcript.running_gap(), Some(5..=276));
+        assert_eq!(
+            transcript.work(2),
+            Some(ui_state::Work::Folded { through: 4 })
+        );
+        assert_eq!(state.oldest_entry(), Some(1));
+    }
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(2).await }
+    });
+    let (request, reply) = calls.list_items().await;
+    assert_eq!(
+        (request.turn, request.after_order),
+        (2, 4),
+        "from the turn's top, after its prompt"
+    );
+    // A new item arrives live while the page is out.
+    feed.send(ev(said(301, 2)));
     reply
-        .send(Ok(wire::ListEntriesResponse {
-            entries: vec![
-                item_entry(turn_end(75, 0)),
-                wire::Entry {
-                    of: Some(wire::entry::Of::Turn(finished_turn(1, 1, 74))),
-                },
-            ],
-            exhausted: false,
+        .send(Ok(ListItemsResponse {
+            items: (5..=204).map(|order| said(order, 2)).collect(),
+            done: false,
+            ..ListItemsResponse::default()
         }))
         .ok();
-    // That page drew a turn: the session stops there.
-    assert_eq!(paging.await.unwrap(), Ok(26));
-    calls.none().await;
+    let (request, reply) = calls.list_items().await;
+    assert_eq!((request.turn, request.after_order), (2, 204));
+    reply
+        .send(Ok(ListItemsResponse {
+            items: (205..=301).map(|order| said(order, 2)).collect(),
+            done: true,
+            ..ListItemsResponse::default()
+        }))
+        .ok();
+    assert_eq!(reading.await.unwrap(), Ok(()));
     let state = session.state();
-    assert_eq!(state.oldest_entry(), Some(1));
-    assert_eq!(state.transcript().entries_len(), 27);
+    assert_eq!(state.transcript().running_gap(), None);
+    assert_eq!(state.transcript().work(2), Some(ui_state::Work::Whole));
+    assert!(state.transcript().get("k301").is_some());
+    assert_eq!(state.transcript().check(), Ok(()));
 }
 
 #[tokio::test]

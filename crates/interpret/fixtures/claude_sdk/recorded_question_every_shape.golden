@@ -15,7 +15,7 @@ effect user 71f3ee9c-3d5c-4372-925c-0b45a98f8810 "Use exactly one AskUserQuestio
 item boundary:1 boundary final at=1793423395294 text="" BOUNDARY_KIND_STARTED
 item 71f3ee9c-3d5c-4372-925c-0b45a98f8810 prompt final input=0x71f3ee9c3d5c4372925c0b45a98f8810 at=1793423395294 text="Use exactly one AskUserQuestion call containing exactly four questions, in this order. 1: header Color, question 'Which color do you prefer?', single-select, options Red and Blue. 2: header Tools, question 'Which tools do you need?', multiSelect true, options Hammer, Saw and Drill. 3: header Layout, question 'Which layout should the page use?', single-select, four options Sidebar, Topbar, Grid and Stack; give every one of these four options a preview holding a small ASCII sketch of that layout. 4: header Snack, question 'Which snack do you want?', single-select, options Apple, Pretzel and Popcorn. Add nothing else. After I answer, repeat all four answers." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423395294 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793423395294
+turn 1 open at=1793423395294 opened_by=[71f3ee9c-3d5c-4372-925c-0b45a98f8810]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=2b954902-0dea-412a-8f7c-6ed842aa5036
 item boundary:1 boundary final at=1793423395333 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default

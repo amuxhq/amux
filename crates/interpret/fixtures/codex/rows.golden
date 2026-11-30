@@ -20,7 +20,7 @@ effect reply p1 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7031\",\"input\":[{\"text\":\"Refactor the parser.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
 item prompt:7031 prompt final input=p1 at=1800000000000 text="Refactor the parser." turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=blocked 5h:100%(blocked) 7d:40%(ok) credits=0 servers=[docs:TOOL_SERVER_STATUS_FAILED]
-turn 1 open at=1800000000000
+turn 1 open at=1800000000000 opened_by=[prompt:7031]
 ## 7 fact {"channel":"rpc","json":{"id":"amux-1","result":{"turn":{"id":"turn-1"}}}}
 ## 8 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-1","status":"inProgress"}}}}
 ## 9 fact {"channel":"rpc","json":{"method":"model/rerouted","params":{"fromModel":"gpt-5.6-luna","reason":"highRiskCyberActivity","threadId":"t1","toModel":"gpt-5.6-mini","turnId":"turn-1"}}}
@@ -89,7 +89,7 @@ effect reply p2 accepted
 effect write "{\"id\":\"amux-2\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7032\",\"input\":[{\"text\":\"Run the tests.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
 item prompt:7032 prompt final input=p2 at=1800000000000 text="Run the tests." turn=2
 snapshot WORKING queue=[] working_on="Splitting the lexer" at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=48000/258400 plan=[1:TASK_LIST_STATUS_COMPLETED:"Read the parser",2:TASK_LIST_STATUS_IN_PROGRESS:"Split the lexer",3:TASK_LIST_STATUS_PENDING:"Run the tests"] usage=blocked 5h:100%(blocked) 7d:40%(ok) credits=0 servers=[docs:TOOL_SERVER_STATUS_FAILED]
-turn 2 open at=1800000000000
+turn 2 open at=1800000000000 opened_by=[prompt:7032]
 ## 38 fact {"channel":"rpc","json":{"id":"amux-2","result":{"turn":{"id":"turn-2"}}}}
 ## 39 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-2","status":"inProgress"}}}}
 ## 40 fact {"channel":"rpc","json":{"method":"error","params":{"error":{"additionalDetails":"upstream returned 502","codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":502}},"message":"Reconnecting... 1/3"},"threadId":"t1","turnId":"turn-2","willRetry":true}}}

@@ -14,7 +14,7 @@ effect reply p1 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7031\",\"input\":[{\"text\":\"go 1\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
 item prompt:7031 prompt final input=p1 at=1800000000000 text="go 1" turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 1 open at=1800000000000
+turn 1 open at=1800000000000 opened_by=[prompt:7031]
 ## 4 fact {"channel":"rpc","json":{"id":"amux-1","result":{"turn":{"id":"turn-1"}}}}
 ## 5 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-1","status":"inProgress"}}}}
 ## 6 fact {"channel":"rpc","json":{"method":"error","params":{"error":{"additionalDetails":null,"codexErrorInfo":"unauthorized","message":"refused"},"threadId":"t1","turnId":"turn-1","willRetry":true}}}
@@ -29,7 +29,7 @@ effect reply p2 accepted
 effect write "{\"id\":\"amux-2\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7032\",\"input\":[{\"text\":\"go 2\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
 item prompt:7032 prompt final input=p2 at=1800000000000 text="go 2" turn=2
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 2 open at=1800000000000
+turn 2 open at=1800000000000 opened_by=[prompt:7032]
 ## 9 fact {"channel":"rpc","json":{"id":"amux-2","result":{"turn":{"id":"turn-2"}}}}
 ## 10 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-2","status":"inProgress"}}}}
 ## 11 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"error":null,"id":"turn-2","status":"completed"}}}}

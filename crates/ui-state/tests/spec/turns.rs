@@ -1,8 +1,9 @@
 //! The outline: finished turns held by their record and what they draw,
-//! the running turn's items as entries of their own, a turn's work read
-//! when the reader opens it, and the window counted and trimmed in entries.
+//! the running turn as one entry from its first item to the head, a turn's
+//! work read when the reader opens it, and the window counted and trimmed
+//! in entries.
 
-use ui_state::{ActivityKind, Entry, Msg, SessionState, Unread, Work};
+use ui_state::{ActivityKind, Connection, Entry, Msg, SessionState, Unread, Work};
 use wire::{Kind, Phase, ToolState, TurnOutcome};
 
 use crate::spec::harness::*;
@@ -15,6 +16,7 @@ fn outline(state: &SessionState) -> Vec<String> {
         .map(|entry| match entry {
             Entry::Item(held) => held.item.key.clone(),
             Entry::Turn(turn) => format!("turn {}", turn.id()),
+            Entry::Running { turn, .. } => format!("running {}", turn.id()),
         })
         .collect()
 }
@@ -69,7 +71,7 @@ fn an_outline_opening_holds_folded_turns_and_the_running_turns_items() {
     for kind in KINDS {
         let state = opened(kind, CAP);
         let transcript = state.transcript();
-        assert_eq!(outline(&state), ["turn 1", "turn 2", "k9", "k10"]);
+        assert_eq!(outline(&state), ["turn 1", "turn 2", "running 3"]);
         assert_eq!(held_keys(&state), ["k1", "k3", "k5", "k7", "k9", "k10"]);
         assert_eq!(transcript.entries_len(), 4);
         assert_eq!(
@@ -86,9 +88,10 @@ fn an_outline_opening_holds_folded_turns_and_the_running_turns_items() {
         assert_eq!(transcript.work(2), Some(Work::Folded { through: 5 }));
         assert_eq!(
             transcript.work(3),
-            None,
-            "the running turn has no work to fold"
+            Some(Work::Whole),
+            "the running turn is held from its first item"
         );
+        assert_eq!(transcript.running_gap(), None);
         assert_eq!(transcript.running_turn().map(|turn| turn.id()), Some(3));
         assert_eq!(transcript.finished_at(6).map(|turn| turn.id()), Some(2));
         assert_eq!(transcript.finished_at(9).map(|turn| turn.id()), None);
@@ -171,7 +174,7 @@ fn opening_a_turn_fills_it_page_by_page() {
         );
         assert_eq!(state.transcript().work(1), Some(Work::Whole));
         assert_eq!(state.transcript().get("k5").unwrap().item.text, "second");
-        assert_eq!(outline(&state), ["turn 1", "turn 2", "k9", "k10"]);
+        assert_eq!(outline(&state), ["turn 1", "turn 2", "running 3"]);
 
         // With the owner out of reach a turn reads unreachable until the
         // reader closes it, and a page for a turn not held is dropped.
@@ -264,14 +267,15 @@ fn the_window_cap_trims_whole_entries() {
         // Four entries under a cap of three: the oldest turn goes with
         // every item of it held.
         let state = opened(kind, 3);
-        assert_eq!(outline(&state), ["turn 2", "k9", "k10"]);
+        assert_eq!(outline(&state), ["turn 2", "running 3"]);
         assert_eq!(held_keys(&state), ["k5", "k7", "k9", "k10"]);
         assert!(state.transcript().turn(1).is_none());
         assert!(state.transcript().has_older_entries());
         assert_eq!(state.page_room(), Some(0));
 
-        // A running turn longer than the cap loses its oldest items while
-        // it runs; its end covers every order of it again, as one entry.
+        // A running turn longer than the cap loses its oldest work while it
+        // runs, keeping its first item; its end covers every order of it
+        // again, as one entry.
         let mut state = SessionState::new(agent(kind), 2);
         apply_block(
             &mut state,
@@ -289,7 +293,8 @@ fn the_window_cap_trims_whole_entries() {
             );
         }
         apply_block(&mut state, ev_item(of_turn(text(kind, 6, 7, "done"), 1)));
-        assert_eq!(held_keys(&state), ["k5", "k6"]);
+        assert_eq!(held_keys(&state), ["k1", "k6"]);
+        assert_eq!(state.transcript().running_gap(), Some(2..=5));
         apply_block(&mut state, ev_item(of_turn(turn(kind, 7, 8), 1)));
         apply_block(
             &mut state,
@@ -307,6 +312,49 @@ fn the_window_cap_trims_whole_entries() {
             state.transcript().work(1),
             Some(Work::Folded { through: 1 })
         );
+    }
+}
+
+/// A re-tail after a reconnect brings the running turn as an opening does:
+/// its record with its prompt, then its newest items. Meeting the window
+/// they continue it; past a gap they go above a gap of the turn's own, the
+/// work held below them, which may have changed meanwhile, let go but for
+/// the prompt.
+#[test]
+fn a_re_tail_of_the_running_turn_keeps_it_one_unit() {
+    for kind in KINDS {
+        for (from, gap) in [(20, None), (40, Some(10..=39))] {
+            let mut state = opened(kind, CAP);
+            for order in 11..=30 {
+                apply_block(
+                    &mut state,
+                    ev_item(of_turn(text(kind, order, 10 + order, "more"), 3)),
+                );
+            }
+            apply_block(&mut state, Msg::Connection(Connection::Reconnecting));
+            let mut record = Record::open(3, 100, 9_000);
+            record.orders = Some((9, from + 23));
+            record.opened_by = vec!["k9"];
+            apply_block(
+                &mut state,
+                ev_turn(
+                    &record,
+                    vec![of_turn(prompt(kind, 9, 6, "third", b"p3"), 3)],
+                ),
+            );
+            for order in from..from + 24 {
+                apply_block(
+                    &mut state,
+                    ev_item(of_turn(text(kind, order, 200 + order, "newer"), 3)),
+                );
+            }
+            apply_block(&mut state, caught_up(300));
+            let transcript = state.transcript();
+            assert_eq!(transcript.check(), Ok(()));
+            assert_eq!(transcript.running_gap(), gap, "re-tailed from {from}");
+            assert_eq!(outline(&state), ["turn 1", "turn 2", "running 3"]);
+            assert!(transcript.get("k9").is_some(), "the prompt stays");
+        }
     }
 }
 
@@ -342,7 +390,7 @@ fn a_turn_ending_above_the_window_waits_with_the_rows_held_apart() {
         );
         let end = Record::done(3, 9, (9, 11), "k9", "k11");
         apply_block(&mut state, ev_turn(&end, vec![]));
-        assert_eq!(outline(&state), ["turn 1", "turn 2", "k9", "k10"]);
+        assert_eq!(outline(&state), ["turn 1", "turn 2", "running 3"]);
         assert!(state.arrivals_held());
         apply_block(&mut state, Msg::Following(true));
         assert_eq!(outline(&state), ["turn 1", "turn 2", "turn 3"]);

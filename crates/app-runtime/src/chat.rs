@@ -111,13 +111,12 @@ impl Chat {
                             return;
                         };
                         let batch = session.take_changes();
-                        // A feed draws a turn's line from its record, which
-                        // moves without any of its items.
-                        let lines = batch
-                            .turns
-                            .iter()
-                            .filter(|_| feed)
-                            .map(|turn| ui_view::turn_line_id(*turn));
+                        // A feed draws a turn's line, or the running turn's
+                        // earlier-work row, from its record and what is
+                        // held of its work, which move without its items.
+                        let lines = batch.turns.iter().filter(|_| feed).flat_map(|turn| {
+                            [ui_view::turn_line_id(*turn), ui_view::earlier_work_id(*turn)]
+                        });
                         let keys: Vec<Key> = batch.keys.into_iter().chain(lines).collect();
                         changes.push(keys, batch.reloaded, batch.session);
                     }
@@ -312,11 +311,14 @@ impl Chat {
         }
     }
 
-    /// A feed chat opens or closes a finished turn by its id: its line
-    /// reads open at once, and if its work is not held it is read from the
+    /// A feed chat opens or closes a finished turn by its id, or the
+    /// running turn's earlier work: its line (or the earlier-work row)
+    /// reads open at once, and if the work is not held it is read from the
     /// turn's top, its rows arriving under the line in later deltas as the
-    /// pages land. Closed, its work leaves the feed; the items stay held
-    /// while the turn is in the window. A chat of rows ignores it.
+    /// pages land. Closed, its work leaves the feed; a finished turn's items
+    /// stay held while the turn is in the window, and the running turn's
+    /// earlier work goes until it is opened again. A chat of rows ignores
+    /// it.
     pub fn toggle_turn_id(&self, turn: u64) {
         let Some(fold) = &self.fold else {
             return;
@@ -334,8 +336,11 @@ impl Chat {
         } else {
             self.session.close_turn(turn);
         }
-        self.changes
-            .push([ui_view::turn_line_id(turn)], false, false);
+        self.changes.push(
+            [ui_view::turn_line_id(turn), ui_view::earlier_work_id(turn)],
+            false,
+            false,
+        );
     }
 
     /// Reads an opened turn's work behind the chat; what lands moves the

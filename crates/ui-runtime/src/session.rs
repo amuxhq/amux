@@ -40,12 +40,10 @@ use crate::{Backoff, inputs};
 /// several screens anywhere, at a median of 36 KB measured against the 150
 /// to 398 KB of the 200 items it replaces.
 pub const OPEN_TAIL_ENTRIES: u32 = 24;
-/// The first page of older entries a session asks for. A page that adds no
-/// row that draws (hidden status rows, more steps of a folded run) is asked
-/// again at twice the size, up to [`PAGE_ENTRIES_MAX`].
+/// How many older entries a page asks for. Older than any opening are
+/// finished turns and loose items only, a finished turn always drawing its
+/// line, so a page of them draws and one fixed size serves.
 pub const PAGE_ENTRIES: u32 = 24;
-/// The most entries one page asks for: what the runtime serves at most.
-pub const PAGE_ENTRIES_MAX: u32 = 500;
 /// How many of a turn's items one page of opening it reads: a p90 turn
 /// (41 items, 74 KB measured) in one call, a p99 one in two or three.
 pub const TURN_PAGE_ITEMS: u32 = 200;
@@ -890,24 +888,22 @@ impl Session {
     /// Fetches older history and merges it under the window; returns how
     /// many rows or entries arrived. By items it fetches up to `n` rows
     /// older than the oldest held. By entries the session picks the size
-    /// itself and `n` is not read: [`PAGE_ENTRIES`], asked again at twice
-    /// the size while a page adds no row that draws, up to
-    /// [`PAGE_ENTRIES_MAX`]. While the reader follows it fetches only what
-    /// fits under the cap, and nothing at the cap.
+    /// itself and `n` is not read: [`PAGE_ENTRIES`]. While the reader
+    /// follows it fetches only what fits under the cap, and nothing at the
+    /// cap.
     pub async fn page_older(&self, n: u32) -> Result<usize, PageError> {
         match self.paging() {
             Paging::Items => self.page_items(n).await,
-            Paging::Entries => self.page_entries(PAGE_ENTRIES, true).await,
+            Paging::Entries => self.page_entries(PAGE_ENTRIES).await,
         }
     }
 
     /// Fetches the `n` rows or entries a chat's opening tail still lacks
-    /// below the oldest held, in one read: the opening knows how many it
-    /// wants, so a page that draws nothing is not asked again larger.
+    /// below the oldest held, in one read.
     pub(crate) async fn fill_tail(&self, n: u32) -> Result<usize, PageError> {
         match self.paging() {
             Paging::Items => self.page_items(n).await,
-            Paging::Entries => self.page_entries(n, false).await,
+            Paging::Entries => self.page_entries(n).await,
         }
     }
 
@@ -941,51 +937,35 @@ impl Session {
         Ok(count)
     }
 
-    /// Pages `size` entries older than the oldest held; `adaptive`, a
-    /// page that adds no row that draws is asked again at twice the size.
-    async fn page_entries(&self, mut size: u32, adaptive: bool) -> Result<usize, PageError> {
-        let mut arrived = 0;
-        loop {
-            let (before, epoch, room, drawn) = {
-                let model = self.inner.model();
-                let state = &model.state;
-                if arrived > 0 && !state.transcript().has_older_entries() {
-                    break;
-                }
-                (
-                    state.oldest_entry(),
-                    state.epoch(),
-                    state.page_room(),
-                    drawn_rows(state),
-                )
-            };
-            let n = within(size, room);
-            if n == 0 {
-                break;
-            }
-            self.inner.note(DriverEvent::Entries { before, limit: n });
-            let page = self
-                .inner
-                .client
-                .sessions()
-                .list_entries(&self.inner.agent_id, before, n)
-                .await
-                .map_err(|error| self.page_failed(error))?;
-            let count = page.entries.len();
-            let exhausted = page.exhausted;
-            self.inner.apply(Msg::Entries {
-                entries: page.entries,
-                exhausted,
-                epoch,
-            });
-            arrived += count;
-            let now_drawn = drawn_rows(&self.inner.model().state);
-            if !adaptive || count == 0 || exhausted || now_drawn > drawn {
-                break;
-            }
-            size = size.saturating_mul(2).min(PAGE_ENTRIES_MAX);
+    /// Pages `n` entries older than the oldest held.
+    async fn page_entries(&self, n: u32) -> Result<usize, PageError> {
+        let (before, epoch, room) = {
+            let model = self.inner.model();
+            (
+                model.state.oldest_entry(),
+                model.state.epoch(),
+                model.state.page_room(),
+            )
+        };
+        let n = within(n, room);
+        if n == 0 {
+            return Ok(0);
         }
-        Ok(arrived)
+        self.inner.note(DriverEvent::Entries { before, limit: n });
+        let page = self
+            .inner
+            .client
+            .sessions()
+            .list_entries(&self.inner.agent_id, before, n)
+            .await
+            .map_err(|error| self.page_failed(error))?;
+        let count = page.entries.len();
+        self.inner.apply(Msg::Entries {
+            entries: page.entries,
+            exhausted: page.exhausted,
+            epoch,
+        });
+        Ok(count)
     }
 
     fn page_failed(&self, error: RpcError) -> PageError {
@@ -999,11 +979,12 @@ impl Session {
         }
     }
 
-    /// Reads the work of a finished turn the reader opened, from its top,
-    /// [`TURN_PAGE_ITEMS`] at a time, until the window holds it whole or
-    /// the reader closes it; each page lands as it arrives. A turn already
-    /// held whole, already being read, or not a finished turn the window
-    /// holds reads nothing. A read that fails, with the agent's owner out
+    /// Reads the work of a finished turn the reader opened, or the running
+    /// turn's earlier work, from its top, [`TURN_PAGE_ITEMS`] at a time,
+    /// until the window holds it whole or the reader closes it; each page
+    /// lands as it arrives, and the running turn's newest items go on
+    /// arriving live meanwhile. A turn already held whole, already being
+    /// read, or not one the window holds reads nothing. A read that fails, with the agent's owner out
     /// of reach or for any other reason, marks the turn unread with why, so
     /// it stays folded with its line saying so until the reader closes it.
     pub async fn open_turn(&self, turn: u64) -> Result<(), PageError> {
@@ -1429,14 +1410,6 @@ impl DriverTrace<SessionState, Msg> {
 /// `n`, or less when only `room` more fit under the window's cap.
 fn within(n: u32, room: Option<usize>) -> u32 {
     room.map_or(n, |room| n.min(u32::try_from(room).unwrap_or(u32::MAX)))
-}
-
-/// How many rows the chat draws with nothing opened: what a page of older
-/// entries must add to before the session stops asking.
-fn drawn_rows(state: &SessionState) -> usize {
-    ui_view::feed(state, &ui_view::FoldState::default())
-        .rows
-        .len()
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {

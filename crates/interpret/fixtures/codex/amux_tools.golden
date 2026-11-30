@@ -12,7 +12,7 @@ effect reply p1 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7031\",\"input\":[{\"text\":\"Refactor the parser.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
 item prompt:7031 prompt final input=p1 at=1800000000000 text="Refactor the parser." turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 1 open at=1800000000000
+turn 1 open at=1800000000000 opened_by=[prompt:7031]
 ## 3 fact {"channel":"rpc","json":{"id":"amux-1","result":{"turn":{"id":"turn-1"}}}}
 ## 4 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-1","status":"inProgress"}}}}
 ## 5 fact {"channel":"rpc","json":{"method":"item/started","params":{"item":{"arguments":{"working_on":"Splitting the parser"},"id":"st1","server":"amux","status":"inProgress","tool":"set_working_on","type":"mcpToolCall"},"threadId":"t1","turnId":"turn-1"}}}

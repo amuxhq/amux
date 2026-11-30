@@ -28,7 +28,7 @@ effect reply 0x7c326acd6d5a4d748120b107ffb07bbe accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7c326acd6d5a4d748120b107ffb07bbe\",\"input\":[{\"text\":\"Start the shell command `read LINE; echo GOT $LINE` with a yield time of 1000 ms, so the call returns while it waits for input. Then write the text hello followed by a newline to that same running session, read its output, and reply DONE.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191cd-ce07-7af1-af8e-ef356dbe04bf\"}}"
 item prompt:7c326acd6d5a4d748120b107ffb07bbe prompt final input=0x7c326acd6d5a4d748120b107ffb07bbe at=1793447546436 text="Start the shell command `read LINE; echo GOT $LINE` with a yield time of 1000 ms, so the call returns while it waits for input. Then write the text hello followed by a newline to that same running session, read its output, and reply DONE." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447546436 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
-turn 1 open at=1793447546436
+turn 1 open at=1793447546436 opened_by=[prompt:7c326acd6d5a4d748120b107ffb07bbe]
 ## 28 recorded 27: fact Rpc method=mcpServer/startupStatus/updated
 snapshot WORKING queue=[] working_on=- at=1793447546939 conversation=01a191cd-ce07-7af1-af8e-ef356dbe04bf model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 31 recorded 30: fact Rpc method=account/updated

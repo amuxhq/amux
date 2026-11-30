@@ -32,7 +32,7 @@ effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-allowed.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so.\",\"type\":\"text\"}],\"sessionId\":\"01a1fa68-ac10-7ca3-8d2d-6cbbcd8c1a73\"}}"
 item prompt:70312d33 prompt final input=p1-3 at=1914 text="Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-allowed.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so." turn=1
 snapshot WORKING queue=[] working_on=- at=1914 conversation=01a1fa68-ac10-7ca3-8d2d-6cbbcd8c1a73 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=1914
+turn 1 open at=1914 opened_by=[prompt:70312d33]
 ## 67 recorded 66: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=2053 conversation=01a1fa68-ac10-7ca3-8d2d-6cbbcd8c1a73 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH]
 ## 69 recorded 68: fact Rpc method=_x.ai/mcp/server_status

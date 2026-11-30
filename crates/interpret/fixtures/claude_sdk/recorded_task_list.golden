@@ -15,7 +15,7 @@ effect user 3ddeaf36-359b-49ca-9f0d-ec2c4b827104 "Track this work with your task
 item boundary:1 boundary final at=1793424957841 text="" BOUNDARY_KIND_STARTED
 item 3ddeaf36-359b-49ca-9f0d-ec2c4b827104 prompt final input=0x3ddeaf36359b49ca9f0dec2c4b827104 at=1793424957841 text="Track this work with your task or todo tool: create three tasks named Draft, Review and Publish. Then mark Draft in progress, then mark Draft completed. Do nothing else, then stop." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424957841 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1793424957841
+turn 1 open at=1793424957841 opened_by=[3ddeaf36-359b-49ca-9f0d-ec2c4b827104]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=5a0981dc-40a2-4943-8fe0-50a1e4891911
 item boundary:1 boundary final at=1793424957956 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default

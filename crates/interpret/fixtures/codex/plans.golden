@@ -12,7 +12,7 @@ effect reply p1 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7031\",\"input\":[{\"text\":\"Plan the colour change.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
 item prompt:7031 prompt final input=p1 at=1800000000000 text="Plan the colour change." turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 1 open at=1800000000000
+turn 1 open at=1800000000000 opened_by=[prompt:7031]
 ## 3 fact {"channel":"rpc","json":{"id":"amux-1","result":{"turn":{"id":"turn-1"}}}}
 ## 4 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-1","status":"inProgress"}}}}
 ## 5 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"clientId":"7031","content":[{"text":"Plan the colour change.","type":"text"}],"id":"u-1","type":"userMessage"},"threadId":"t1","turnId":"turn-1"}}}
@@ -36,7 +36,7 @@ item prompt:6131 prompt final input=a1 at=1800000000000 text="Implement the plan
 snapshot settings model=gpt-5.6-luna effort=? permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[] answer=[turn-1-plan]
-turn 2 open at=1800000000000
+turn 2 open at=1800000000000 opened_by=[prompt:6131]
 turn_end 1 last=turn-1-plan
 ## 12 fact {"channel":"rpc","json":{"id":"amux-2","result":{"turn":{"id":"turn-2"}}}}
 ## 13 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-2","status":"inProgress"}}}}
@@ -55,7 +55,7 @@ effect reply p2 accepted
 effect write "{\"id\":\"amux-3\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7032\",\"collaborationMode\":{\"mode\":\"plan\",\"settings\":{\"developer_instructions\":null,\"model\":\"gpt-5.6-luna\",\"reasoning_effort\":null}},\"input\":[{\"text\":\"Plan the README too.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
 item prompt:7032 prompt final input=p2 at=1800000000000 text="Plan the README too." turn=3
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 3 open at=1800000000000
+turn 3 open at=1800000000000 opened_by=[prompt:7032]
 ## 18 fact {"channel":"rpc","json":{"id":"amux-3","result":{"turn":{"id":"turn-3"}}}}
 ## 19 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-3","status":"inProgress"}}}}
 ## 20 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"clientId":"7032","content":[{"text":"Plan the README too.","type":"text"}],"id":"u-3","type":"userMessage"},"threadId":"t1","turnId":"turn-3"}}}
@@ -78,7 +78,7 @@ item turn:3 turn final at=1800000000000 text="" #3 TURN_OUTCOME_COMPLETED starte
 item prompt:6132 prompt final input=a2 at=1800000000000 text="Leave the README alone." turn=4
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 3 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7032] steers=[] answer=[turn-3-plan]
-turn 4 open at=1800000000000
+turn 4 open at=1800000000000 opened_by=[prompt:6132]
 turn_end 3 last=turn-3-plan
 ## 27 fact {"channel":"rpc","json":{"id":"amux-4","result":{"turn":{"id":"turn-4"}}}}
 ## 28 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-4","status":"inProgress"}}}}
@@ -106,7 +106,7 @@ effect reply p3 accepted
 effect write "{\"id\":\"amux-5\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7033\",\"input\":[{\"text\":\"One more pass on the plan.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
 item prompt:7033 prompt final input=p3 at=1800000000000 text="One more pass on the plan." turn=5
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 5 open at=1800000000000
+turn 5 open at=1800000000000 opened_by=[prompt:7033]
 ## 37 fact {"channel":"rpc","json":{"id":"amux-5","result":{"turn":{"id":"turn-5"}}}}
 ## 38 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-5","status":"inProgress"}}}}
 ## 39 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"clientId":"7033","content":[{"text":"One more pass on the plan.","type":"text"}],"id":"u-5","type":"userMessage"},"threadId":"t1","turnId":"turn-5"}}}
@@ -129,7 +129,7 @@ item turn:5 turn final at=1800000000000 text="" #5 TURN_OUTCOME_COMPLETED starte
 item prompt:7034 prompt final input=p4 at=1800000000000 text="Forget the plan; just write Blue." turn=6
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 5 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7033] steers=[] answer=[turn-5-plan]
-turn 6 open at=1800000000000
+turn 6 open at=1800000000000 opened_by=[prompt:7034]
 turn_end 5 last=turn-5-plan
 ## 46 input {"answer":{"answer":{"plan":{"choice":"start"}},"ask":"plan:turn-5-plan"},"id":"bad"}
 effect reply bad rejected:CLOSED_ASK

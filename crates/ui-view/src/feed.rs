@@ -11,14 +11,19 @@
 //! opens a turn by its id, and then its work draws between the line and the
 //! answer, each run folded to its line as a live turn's are, steers at
 //! their place with their mark. The running turn's items draw as they
-//! arrive, under the live run fold. A loose item draws as itself. Each
-//! kind's own turn-end item never draws: the line stands for it.
+//! arrive, under the live run fold. A chat that opened on a turn already
+//! running holds what opened and steered it and its newest items: between
+//! them its earlier work draws as one row ("Earlier work ›"), which the
+//! reader opens as a turn's line, its rows arriving under it. A loose item
+//! draws as itself. Each kind's own turn-end item never draws: the line
+//! stands for it.
 //!
 //! Opening or closing a turn, the running turn ending and a page landing
 //! change the middle of the sequence, so a client follows the feed by the
 //! splices [`feed_changes`] finds between two of them, keyed by row id.
 
 use std::collections::{BTreeSet, HashSet};
+use std::ops::RangeInclusive;
 
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
@@ -55,6 +60,11 @@ pub fn turn_line_id(turn: u64) -> Key {
     format!("turn-line:{turn}")
 }
 
+/// The id of the running turn's earlier-work row.
+pub fn earlier_work_id(turn: u64) -> Key {
+    format!("earlier-work:{turn}")
+}
+
 /// The chat as the reader has it folded.
 pub fn feed(state: &SessionState, fold: &FoldState) -> Feed {
     let mut open: HashSet<Key> = fold.runs.clone();
@@ -71,6 +81,9 @@ pub fn feed(state: &SessionState, fold: &FoldState) -> Feed {
         match entry {
             Entry::Item(held) => out.item(held, None),
             Entry::Turn(turn) => out.finished(turn, fold.turns.contains(&turn.id())),
+            Entry::Running { turn, first, head } => {
+                out.running(turn, first..=head, fold.turns.contains(&turn.id()));
+            }
         }
     }
     Feed { rows: out.rows }
@@ -147,6 +160,70 @@ impl Out<'_> {
         for key in &record.answer {
             self.key(key, None);
         }
+    }
+
+    /// The running turn: as its items arrived when the window holds all of
+    /// it; otherwise what opened it, the steers below its newest items (as
+    /// plain bubbles), the earlier-work row and its newest items, or opened
+    /// by the reader, everything held in place under the row.
+    fn running(&mut self, turn: &HeldTurn, span: RangeInclusive<u64>, opened: bool) {
+        let transcript = self.state.transcript();
+        let gap = transcript.running_gap();
+        if gap.is_none() && !opened {
+            for held in transcript.range(span) {
+                self.item(held, None);
+            }
+            return;
+        }
+        let record = &turn.record;
+        let open = opened && turn.unread.is_none();
+        for key in &record.opened_by {
+            self.key(key, None);
+        }
+        let newest = gap.as_ref().map_or(*span.start(), |gap| gap.end() + 1);
+        if !open {
+            for key in &record.steers {
+                if transcript
+                    .get(key)
+                    .is_some_and(|held| held.item.order < newest)
+                {
+                    self.key(key, Some(false));
+                }
+            }
+        }
+        self.earlier(turn, *span.start(), open, open && gap.is_some());
+        let from = if open { *span.start() } else { newest };
+        for held in transcript.range(from..=*span.end()) {
+            if !record.opened_by.contains(&held.item.key) {
+                self.item(held, None);
+            }
+        }
+    }
+
+    fn earlier(&mut self, turn: &HeldTurn, order: u64, open: bool, loading: bool) {
+        let id = earlier_work_id(turn.id());
+        self.seen.insert(id.clone());
+        self.rows.push(Row {
+            id,
+            order,
+            at_ms: turn.record.started_at_ms,
+            kind: RowKind::EarlierWork {
+                turn: turn.id(),
+                open,
+                loading,
+                unreachable: turn.unread == Some(Unread::Unreachable),
+                failed: turn.unread == Some(Unread::Failed),
+            },
+            run: None,
+            placement: Placement::Own,
+            collapsed: false,
+            decision: None,
+            attention: false,
+            parent: None,
+            opens: None,
+            group: None,
+            turn: None,
+        });
     }
 
     fn line(&mut self, turn: &HeldTurn, open: bool, loading: bool) {

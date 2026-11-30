@@ -35,9 +35,10 @@ pub enum Msg {
         exhausted: bool,
         epoch: u64,
     },
-    /// A page of one finished turn's items (`ListItems` of the turn), oldest
-    /// first, read because the reader opened it; `done` when the turn's
-    /// last item is in it. Under `epoch` as a page is.
+    /// A page of one turn's items (`ListItems` of the turn), oldest first,
+    /// read because the reader opened it or asked for the running turn's
+    /// earlier work; `done` when the turn's last item is in it. Under
+    /// `epoch` as a page is.
     TurnItems {
         turn: u64,
         items: Vec<Item>,
@@ -51,7 +52,8 @@ pub enum Msg {
         why: Unread,
     },
     /// The reader closed a turn: a read of it that failed is tried again
-    /// the next time it opens.
+    /// the next time it opens, and the running turn's earlier work goes
+    /// back into its gap.
     TurnClosed {
         turn: u64,
     },
@@ -797,7 +799,7 @@ impl SessionState {
                     self.transcript.unread(turn, Some(why), &mut changed);
                 }
             }
-            Msg::TurnClosed { turn } => self.transcript.unread(turn, None, &mut changed),
+            Msg::TurnClosed { turn } => self.transcript.close(turn, &mut changed),
             Msg::Connection(connection) => {
                 self.connection = connection;
                 if connection == Connection::Reconnecting {
@@ -1004,12 +1006,25 @@ impl SessionState {
                 return false;
             }
         }
-        let gap = self.retail
+        let beyond = self.retail
             && self.transcript.get(&item.key).is_none()
             && self
                 .transcript
                 .head()
                 .is_some_and(|head| item.order > head + 1);
+        let running = self
+            .transcript
+            .running_turn()
+            .filter(|turn| turn.id() == item.turn)
+            .map(|turn| turn.record.clone());
+        if let (true, Some(record)) = (beyond, &running) {
+            // The re-tail's newest items of the running turn do not meet
+            // what the window holds of it: they go above a gap of its own,
+            // and the work held below them, which may have been revised
+            // while the stream was down, goes into that gap.
+            self.forget_running_work(record, changed);
+        }
+        let gap = beyond && running.is_none();
         if gap {
             // A re-tail that does not meet the held window: build it apart
             // and swap it in at CaughtUp, as for a Reset.
@@ -1035,7 +1050,6 @@ impl SessionState {
             pending.apply_turn(entry, &mut Changed::default());
             return;
         }
-        let head = self.transcript.head();
         let finished = record.ended_at_ms.is_some();
         // A turn that ends in a re-tail ran on while the stream was down:
         // what the window held of its work may have been revised since, and
@@ -1058,9 +1072,23 @@ impl SessionState {
                 .collect();
             self.transcript.forget_work(record.id, &shown, changed);
         }
-        if finished
-            && let Some(head) = head
-            && record.last_order > head
+        let head = self.transcript.head();
+        // Of the running turn the entry carries what opened and steered it,
+        // which may lie above the head: held apart while the reader is in
+        // history, and on a re-tail that does not meet the window built
+        // apart, as an ended turn's are.
+        let reaches = match finished {
+            true => record.last_order,
+            false => entry
+                .shown
+                .iter()
+                .map(|item| item.order)
+                .chain([record.first_order])
+                .max()
+                .unwrap_or(0),
+        };
+        if let Some(head) = head
+            && reaches > head
         {
             if !self.following || self.arrivals.turns.contains_key(&record.id) {
                 self.arrivals.hold_turn(entry);
@@ -1075,9 +1103,29 @@ impl SessionState {
                 self.pending = Some(fresh);
                 return;
             }
+            // A re-tail whose running turn steered past what the window
+            // holds of it: its newest items will not meet the window
+            // either.
+            if self.retail
+                && !finished
+                && reaches > head + 1
+                && self
+                    .transcript
+                    .running_turn()
+                    .is_some_and(|held| held.id() == record.id)
+            {
+                self.forget_running_work(record, changed);
+            }
         }
         self.transcript.apply_turn(entry, changed);
         self.trim(changed);
+    }
+
+    /// Lets go of the running turn's work but its first item and what
+    /// opened and steered it, as `record` names them.
+    fn forget_running_work(&mut self, record: &wire::Turn, changed: &mut Changed) {
+        let inputs: Vec<&Key> = record.opened_by.iter().chain(&record.steers).collect();
+        self.transcript.forget_work(record.id, &inputs, changed);
     }
 
     /// The stream ended and the driver opens it again with a fresh tail. A

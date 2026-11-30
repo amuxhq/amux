@@ -32,7 +32,7 @@ effect reply 0xe0b8589a0d71470ab6567509d0847f2a accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"e0b8589a0d71470ab6567509d0847f2a\",\"collaborationMode\":{\"mode\":\"plan\",\"settings\":{\"developer_instructions\":null,\"model\":\"gpt-6.1-sol\",\"reasoning_effort\":null}},\"input\":[{\"text\":\"Reply with the single word pong and nothing else. Do not plan anything.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191d0-35aa-77c2-a575-4a68462c6d97\"}}"
 item prompt:e0b8589a0d71470ab6567509d0847f2a prompt final input=0xe0b8589a0d71470ab6567509d0847f2a at=1793447704037 text="Reply with the single word pong and nothing else. Do not plan anything." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447704037 conversation=01a191d0-35aa-77c2-a575-4a68462c6d97 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING]
-turn 1 open at=1793447704037
+turn 1 open at=1793447704037 opened_by=[prompt:e0b8589a0d71470ab6567509d0847f2a]
 ## 32 recorded 31: fact Rpc method=account/updated
 snapshot WORKING queue=[] working_on=- at=1793447704344 conversation=01a191d0-35aa-77c2-a575-4a68462c6d97 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING]
 ## 34 recorded 33: fact Rpc method=mcpServer/startupStatus/updated

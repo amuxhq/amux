@@ -15,7 +15,7 @@ effect user a992ca0a-7301-408d-a645-fccc1b376e39 "Use the Agent tool (subagent_t
 item boundary:1 boundary final at=1794788259285 text="" BOUNDARY_KIND_STARTED
 item a992ca0a-7301-408d-a645-fccc1b376e39 prompt final input=0xa992ca0a7301408da645fccc1b376e39 at=1794788259285 text="Use the Agent tool (subagent_type general-purpose) to start one subagent whose task is: first call the mcp__amux__set_working_on tool with text set to 'checking from a subagent', then call the mcp__amux__list_agents tool, and report the agent names it lists. When it has reported back, reply with the single word DONE." turn=1
 snapshot WORKING queue=[] working_on=- at=1794788259285 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1794788259285
+turn 1 open at=1794788259285 opened_by=[a992ca0a-7301-408d-a645-fccc1b376e39]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=b8a7ec2c-58c0-4e8d-8d0f-2dd42da36ae9
 item boundary:1 boundary final at=1794788259307 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
@@ -43,6 +43,7 @@ agent sub-ed887bd8 item prompt:toolu_01HPoM2fY5DMtyR6w3zbpX51 prompt final at=17
 agent sub-ed887bd8 snapshot capabilities stops_job model=- effort=- permission=- mode=-
 agent sub-ed887bd8 snapshot WORKING queue=[] working_on=- at=1794788262086 conversation=? model_name=? sign_in=? background=[-:"Check amux status and list agents"@1794788262086] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-ed887bd8 turn 1 open at=1794788262086
+agent sub-ed887bd8 turn 1 open at=1794788262086 opened_by=[prompt:toolu_01HPoM2fY5DMtyR6w3zbpX51]
 ## 100 recorded 99: fact Stream type=rate_limit_event uuid=a5f3889d-414c-4ce0-affa-a40d95fa25f6
 snapshot WORKING queue=[] working_on=- at=1794788262093 conversation=0b324588-4b0a-458f-904e-9364dc481e81 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20679/? tasks=? active=[] usage=ok 7d:18%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 102 recorded 101: fact Stream type=assistant uuid=cc79dd90-f292-4a3d-a5ea-655730b9008f

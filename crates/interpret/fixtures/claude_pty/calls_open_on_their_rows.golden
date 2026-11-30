@@ -14,7 +14,7 @@ snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=
 ## 4 fact {"channel":"transcript","json":{"message":{"content":"run the tests","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:00.010Z","type":"user","uuid":"u1"}}
 item u1 prompt final at=1800000000010 text="run the tests" turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000010 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1800000000010
+turn 1 open at=1800000000010 opened_by=[u1]
 ## 5 tick 1800000001000
 ## 6 fact {"channel":"hook","json":{"hook_event_name":"PreToolUse","tool_input":{"command":"cargo test"},"tool_name":"Bash","tool_use_id":"t1"}}
 snapshot WORKING queue=[] working_on=- at=1800000001000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[] running=t1 Bash since=1800000001000

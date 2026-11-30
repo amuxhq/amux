@@ -24,7 +24,7 @@ effect reply p1-2 accepted
 effect write "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"What is the main colour of the attached image? Reply with one word.\",\"type\":\"text\"}],\"sessionId\":\"ses_e059d7216ffexDuMuT5mV2IZUb\"}}" attachments=1
 item prompt:70312d32 prompt final input=p1-2 at=979 text="What is the main colour of the attached image? Reply with one word." attachments=1 turn=1
 snapshot WORKING queue=[] working_on=- at=979 conversation=ses_e059d7216ffexDuMuT5mV2IZUb model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
-turn 1 open at=979
+turn 1 open at=979 opened_by=[prompt:70312d32]
 ## 10 recorded 9: fact Rpc method=session/update
 effect catalogue eb9b5e76 models=[opencode/beam-free{low/high/max/default},opencode/big-pickle{low/high/max/default},opencode/deepseek-v4.1-flash-free{low/high/max/default},opencode/flint-40b-free{low/high/max/default},opencode/hy4-flash-free{low/high/max/default},opencode/iceman-free{low/high/max/default},opencode/longcat-2.5-free{low/high/max/default},opencode/mimo-v2.6-flash-free{low/high/max/default},opencode/nemotron-3.5-lightning-free{low/high/max/default},opencode/nemotron-3.5-super-vl-free{low/high/max/default},opencode/tidepool-alpha-free{low/high/max/default}] commands=23 permissions=[] modes=[build,plan]
 snapshot catalogue eb9b5e76

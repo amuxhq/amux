@@ -211,7 +211,7 @@ What it leaves out, and where to find it:
 - **Signing in.** Listing agents needs no account. `Installation::sign_in`
   streams the sign-in ([step 4](#4-sign-in)).
 - **Opening a chat.** `Fleet::open` gives the agent's `Session`, and
-  `ui_view::chat_rows_for` turns its state into the chat's rows. Pair every
+  `ui_view::feed` turns its state into the chat's rows. Pair every
   open with `Fleet::close`.
 - **Acting on agents.** `Fleet::stop`, and `client.agent(&row)` for one
   agent: `send_input`, `send_message`, `rename`, `set_filing`, `resume`,

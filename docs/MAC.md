@@ -151,16 +151,13 @@ panel, repository tiles, rows, tabs, chips, cards).
   Mac. A refusal is said under the composer in the host's words.
 - **The chat** fills the centre down a 736-point reading column. The
   prompt is a bubble on the right; the answer is prose on the ground, not
-  in a bubble. A finished turn reads answer first: the prompt, a "Worked
-  for …" line over a rule summarising the steps, then the agent's final
-  words, with the steps folded under the line; an error, and a failed step
-  the turn never fixed, stay in view. While a turn runs, "Working for …"
-  stands in that place and counts. The fold is the shared view's
-  (`ToolRows::Turns`, docs/CLIENT.md), which the app asks for as it opens a
-  chat, so the opening is built folded; the app draws the places it is
-  handed. Under the answer, when the
-  turn changed files, a card lists them with their counts and Open in
-  Review; then copy and the time it was said. Steps read quieter than the
+  in a bubble. A finished turn reads answer first: the prompt, any steers,
+  a "Worked for …" line, then the agent's final words, with the steps
+  folded under the line; the line says how the turn ended, and a failure's
+  words sit under the final words. While a turn runs, "Working for …"
+  stands in that place and counts. The fold is the shared feed's
+  (docs/CLIENT.md), which every chat draws from its opening; the app draws
+  the rows it is handed. Steps read quieter than the
   answer, on one grid of glyph, verb, subject and meta: the verb is
   secondary, the subject monospaced, and only the step at work is lit, with
   its time counting; the activity line under the feed shows only what no

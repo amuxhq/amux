@@ -29,7 +29,7 @@ future client.
 
 | Place | The question | What it is in the system | How clients read it |
 |---|---|---|---|
-| **Chat row** | Would you scroll back to find it? | An item in the agent's journal: a reply, an edit, a command, a decision. It stays in history. | `ui_view::chat_rows`, one row per item |
+| **Chat row** | Would you scroll back to find it? | An item in the agent's journal: a reply, an edit, a command, a decision. It stays in history. | `ui_view::feed`, one row per item that draws |
 | **Activity line** | Does it only matter while it is happening? | Derived from the newest items and the snapshot's phase by `SessionState::activity`, timed by the renderer against item timestamps. Replaced as the agent moves on; never a row. | `ui_view::composer(state, now_ms).activity` |
 | **Ask** | Does it need your decision? | An entry in the snapshot's ask list, opened and closed only by provider facts. It takes over the composer; once settled it leaves a decision in the chat. | `ui_view::ask_card` |
 | **Session fact** | Does it describe the session rather than an event? | The snapshot's fields: what every kind says the same way in its envelope (model, effort, permission, mode, sign-in, background processes) and the rest in its per-kind body (tasks, context, usage, tool servers). Always the latest value. | `ui_view::overview`, `ui_view::context`, `ui_view::sign_in`, `ui_view::settings` |

@@ -94,11 +94,12 @@ changed, the frame, the head ask, the overview and the settings. Rust keeps
 what it last handed over, so nothing is read back or compared on the main
 thread. A chat is a `ChatModel` over an open `Chat`:
 
-- It holds the chat's row keys, oldest first, as the deltas move them: the
-  session's window. Keys never move, and the list changes only at its two
-  edges: newer keys above the newest it holds, older ones below its oldest
-  when the reader scrolls up, and while the reader follows, the oldest keys
-  the window drops as it trims to its cap of 200 entries.
+- It holds the feed's row ids, oldest first, as the deltas move them. An id
+  never changes and rows never trade places, so every move is a splice:
+  newer rows at the bottom, older ones at the top when the reader scrolls
+  up, the oldest the window drops as it trims to its cap of 200 entries
+  while the reader follows, and a turn's work going in under its line or
+  out again as it opens and folds.
 - `following` is told to the session whenever it changes: leaving the newest
   row, and returning to it by reaching the bottom, New activity, or a send.
   In history the session holds arrivals apart from the window, and New
@@ -112,9 +113,9 @@ thread. A chat is a `ChatModel` over an open `Chat`:
   A page is asked for only when fewer than a page of held rows are left
   above the run, one per arrival at the top. New activity, a send and a
   Reset draw the newest run again.
-- Each row is a `RowCell`, read by key when it is first drawn. A delta hands
-  over the row of every key it held that changed, so one changed item
-  redraws one cell; a new row is read as it is drawn.
+- Each row is a `RowCell`. A delta hands over the row of every id a splice
+  inserts and of every id it held that changed, so one changed item redraws
+  one cell.
   Opening or closing a run is handed over the same way, by the next delta.
 - The whole list is handed over again only when a delta reloads it, which is
   what a Reset's swap and the reload of a head that moved on do: the rows on
@@ -180,7 +181,7 @@ thread. A chat is a `ChatModel` over an open `Chat`:
   whose row opens an agent or heads a group are re-stamped.
 - Calls the shared view folds into a `group` draw one row at the group's
   first call, "4 subagents" with what they come to ("2 running · 1 waiting
-  on you · 1 done"); the others arrive `collapsed`. A tap on that row asks
+  on you · 1 done"); the feed leaves the others out. A tap on that row asks
   the session to open or close the group (`toggleGroup`), which comes back
   in the next delta as a run's does; a tap on a call that opens an agent
   pushes that agent's chat. The two gestures never share a target.

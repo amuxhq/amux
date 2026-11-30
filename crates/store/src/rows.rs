@@ -58,6 +58,8 @@ pub(crate) struct WeighedTurn {
     pub(crate) id: u64,
     /// Its first item's order, zero with none.
     pub(crate) first: u64,
+    /// Its last item's order, zero with none.
+    pub(crate) last: u64,
     pub(crate) ended: bool,
     /// Held with every item: as many stamped with it as its orders span.
     pub(crate) whole: bool,
@@ -1573,7 +1575,8 @@ impl Rows<'_> {
     /// Each of the agent's turns, as retention weighs it.
     pub(crate) fn turns_weighed(&self, agent: &AgentKey) -> Result<Vec<WeighedTurn>, StoreError> {
         let mut statement = self.conn.prepare_cached(&format!(
-            "SELECT turn, IFNULL(first_position, 0), ended_at_ms IS NOT NULL, {WHOLE}, {} \
+            "SELECT turn, IFNULL(first_position, 0), IFNULL(last_position, 0), \
+             ended_at_ms IS NOT NULL, {WHOLE}, {} \
              FROM turns WHERE origin_host = ?1 AND agent_id = ?2 ORDER BY turn",
             turn_bytes("")
         ))?;
@@ -1582,9 +1585,10 @@ impl Rows<'_> {
                 Ok(WeighedTurn {
                     id: row.get::<_, i64>(0)? as u64,
                     first: row.get::<_, i64>(1)? as u64,
-                    ended: row.get(2)?,
-                    whole: row.get(3)?,
-                    bytes: row.get::<_, i64>(4)? as u64,
+                    last: row.get::<_, i64>(2)? as u64,
+                    ended: row.get(3)?,
+                    whole: row.get(4)?,
+                    bytes: row.get::<_, i64>(5)? as u64,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;

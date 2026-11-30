@@ -23,7 +23,7 @@ use std::collections::{BTreeSet, HashSet};
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::Serialize;
-use ui_state::{Entry, Held, HeldTurn, Key, SessionState, Work};
+use ui_state::{Entry, Held, HeldTurn, Key, SessionState, Unread, Work};
 use wire::TurnOutcome;
 
 use crate::ToolRows;
@@ -122,9 +122,9 @@ impl Out<'_> {
         let transcript = self.state.transcript();
         let record = &turn.record;
         let whole = transcript.work(turn.id()) == Some(Work::Whole);
-        // With its owner out of reach a turn whose work is not held stays
-        // folded, its line saying why.
-        let open = opened && !turn.unreachable;
+        // A turn whose work could not be read stays folded, its line
+        // saying why.
+        let open = opened && turn.unread.is_none();
         for key in &record.opened_by {
             self.key(key, None);
         }
@@ -173,7 +173,8 @@ impl Out<'_> {
                 detail: detail(self.state, turn, outcome),
                 open,
                 loading,
-                unreachable: turn.unreachable,
+                unreachable: turn.unread == Some(Unread::Unreachable),
+                failed: turn.unread == Some(Unread::Failed),
             }),
             run: None,
             placement: Placement::Own,

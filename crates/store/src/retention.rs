@@ -33,7 +33,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::rows::{self, BLOCK, EVICTED, Rows};
+use crate::rows::{self, BLOCK, EVICTED, Rows, WeighedTurn};
 use crate::sqlite::entries_floor;
 use crate::{AgentKey, AgentRow, StoreError, TurnEntry};
 
@@ -246,7 +246,9 @@ fn empty_subagent(
 struct Unit {
     /// Where it starts: the item's order, or the turn's first item's.
     first: u64,
-    /// Its newest item's order held.
+    /// Where it ends: the item's order, or the turn's last item's, which a
+    /// turn held as its outline need not hold. A cut past it takes the
+    /// turn's record too.
     last: u64,
     /// Its items' bytes, and its turn row's.
     bytes: u64,
@@ -259,12 +261,10 @@ struct Unit {
 
 /// The agent's held history from `floor` up as units, oldest first.
 fn units(tables: &Rows<'_>, agent: &AgentKey, floor: u64) -> Result<Vec<Unit>, StoreError> {
-    // Each turn's first order, whether it is finished and held whole, and
-    // its row's bytes.
-    let turns: HashMap<u64, (u64, bool, u64)> = tables
+    let turns: HashMap<u64, WeighedTurn> = tables
         .turns_weighed(agent)?
         .into_iter()
-        .map(|turn| (turn.id, (turn.first, turn.ended && turn.whole, turn.bytes)))
+        .map(|turn| (turn.id, turn))
         .collect();
     let mut units: Vec<Unit> = Vec::new();
     for (order, bytes, turn) in tables.items_weighed(agent, floor)? {
@@ -272,20 +272,20 @@ fn units(tables: &Rows<'_>, agent: &AgentKey, floor: u64) -> Result<Vec<Unit>, S
             Some(unit) if turn != 0 && unit.turn == turn => {
                 unit.bytes += bytes;
                 unit.items += 1;
-                unit.last = order;
+                unit.last = unit.last.max(order);
             }
             _ => {
                 let held = turns.get(&turn).filter(|_| turn != 0);
                 units.push(Unit {
                     first: match held {
-                        Some((first, ..)) if *first != 0 => (*first).min(order),
+                        Some(held) if held.first != 0 => held.first.min(order),
                         _ => order,
                     },
-                    last: order,
-                    bytes: bytes + held.map_or(0, |(.., row)| *row),
+                    last: held.map_or(order, |held| held.last.max(order)),
+                    bytes: bytes + held.map_or(0, |held| held.bytes),
                     items: 1,
                     turn,
-                    whole: held.is_some_and(|(_, whole, _)| *whole),
+                    whole: held.is_some_and(|held| held.ended && held.whole),
                 });
             }
         }

@@ -1174,3 +1174,44 @@ fn a_sweep_that_removes_every_entry_moves_the_floor_past_them() {
     assert!(page.entries.is_empty());
     assert_eq!(page.end, PageEnd::Boundary);
 }
+
+/// A copy sweeping to no floor removes its newest turn whole even when it
+/// holds that turn as its outline and the turn's last item is not one the
+/// outline keeps: the block starts past the turn's last order, so its
+/// record goes with its items and no empty turn comes back as an entry.
+#[test]
+fn a_sweep_to_no_floor_removes_an_outlined_turn_whose_last_item_it_does_not_hold() {
+    let mut origin = origin();
+    let dir = tempfile::tempdir().unwrap();
+    let mut copy = copy(&dir);
+    copy.absorb(
+        &agent(),
+        Absorb::Reset {
+            tail: Vec::new(),
+            turns: Vec::new(),
+            snapshot: wire::Snapshot::default(),
+            generation: 1,
+        },
+    )
+    .unwrap();
+    copy.absorb(&agent(), live(origin.open(1))).unwrap();
+    // The answer, then a step after it: p1 1, a1 2, w1 3.
+    let records = origin.commit(Step {
+        items: vec![item("a1", 1), item("w1", 1)],
+        turns: vec![end(1, &["p1"], &["a1"])],
+        ..Step::default()
+    });
+    copy.absorb(&agent(), live(records)).unwrap();
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), Some(true));
+
+    let sourced = HashSet::from([agent()]);
+    copy.sweep_replicas(0, 0, &sourced, &HashMap::new())
+        .unwrap();
+    assert_eq!(
+        copy.agent(&agent()).unwrap().unwrap().complete_from_order,
+        Some(4)
+    );
+    assert_eq!(copy.turn_whole(&agent(), 1).unwrap(), None);
+    let page = copy.entries(&agent(), None, 10, ALL).unwrap();
+    assert!(page.entries.is_empty(), "{:?}", shapes(&page.entries));
+}

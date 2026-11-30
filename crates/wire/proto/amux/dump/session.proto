@@ -67,8 +67,18 @@ message ClientTranscript {
 
 message ClientTurn {
   amux.v1.Turn record = 1;
-  // Its work could not be read: the agent's owner was out of reach.
-  bool unreachable = 2;
+  // Why its work could not be read, if it could not.
+  ClientUnread unread = 2;
+}
+
+// Why a finished turn's work could not be read.
+enum ClientUnread {
+  // It could, or nobody has tried since the reader closed it.
+  CLIENT_UNREAD_NONE = 0;
+  // The agent's owner was out of reach.
+  CLIENT_UNREAD_UNREACHABLE = 1;
+  // Anything else: the owner no longer keeps the turn, say.
+  CLIENT_UNREAD_FAILED = 2;
 }
 
 message ClientCatalogue {
@@ -157,7 +167,7 @@ message ClientSessionMsg {
     ClientCatalogue catalogue = 13;
     ClientEntries entries = 14;
     ClientTurnItems turn_items = 15;
-    ClientTurnUnreachable turn_unreachable = 16;
+    ClientTurnUnread turn_unread = 16;
     // The reader closed the turn with this id.
     uint64 turn_closed = 17;
   }
@@ -178,10 +188,11 @@ message ClientTurnItems {
   uint64 epoch = 4;
 }
 
-// The turn's work could not be read: its owner was out of reach.
-message ClientTurnUnreachable {
+// The turn's work could not be read.
+message ClientTurnUnread {
   uint64 turn = 1;
   uint64 epoch = 2;
+  ClientUnread why = 3;
 }
 
 message ClientPage {

@@ -662,7 +662,8 @@ its opener and that edge. By entries it sends `ListEntries { before_order: oldes
 outline's low edge (`Transcript::oldest_held`) and applies the response as `Msg::Entries`; the session picks the
 size: `PAGE_ENTRIES` (24), asked again at twice the size while a page adds no row the feed draws (hidden status
 rows, more steps of a folded run), up to `PAGE_ENTRIES_MAX` (500). A client paging by entries passes no size of its
-own.
+own. Opening a chat (`Fleet::open`) is the exception: it knows how many entries its tail lacks below a warm
+session's and asks for exactly that many, once; the doubling is for the reader scrolling back.
 Rows merge downward below the window, keep their ids, and never land above the head; a page that comes back
 `exhausted` rules out older history and clears the `open_below` mark of the run at the low edge. Scrolling back
 down fetches nothing: in history the window only grows, and the rows paged in stay.
@@ -681,10 +682,13 @@ A finished turn a session reads by entries holds only what its fold draws. `open
 the turn's top: `ListItems { turn, after_order, page_size: TURN_PAGE_ITEMS }` (200) after the items held from its
 top (`Work::Folded { through }`), each page applied as `Msg::TurnItems` as it lands, until the answer says `done`
 or the window holds the turn whole (`Work::Whole`). A turn already whole, already being read, or not a finished
-turn the window holds reads nothing. On a copy whose owner is out of reach the answer is `HOST_UNREACHABLE`: the
-turn is marked unreachable (`Msg::TurnUnreachable`), its line says so and it stays folded, and `open_turn`
-returns `PageError::OriginUnreachable`; it is not asked again until `close_turn(turn)`, which also stops a read
-after the page in flight. Closing a turn keeps its items while it is in the window.
+turn the window holds reads nothing. A read that fails marks the turn unread with why (`Msg::TurnUnread`,
+`HeldTurn::unread`): `Unread::Unreachable` on a copy whose owner is out of reach (`HOST_UNREACHABLE`; `open_turn`
+returns `PageError::OriginUnreachable`), and `Unread::Failed` for anything else, such as an owner whose retention
+no longer keeps the turn, or an answer that says `done` yet leaves the turn short. Either way it stays folded and
+its line says so (the feed's `TurnLine.unreachable` or `TurnLine.failed`, never `loading`), and it is not asked
+again until `close_turn(turn)`, which also stops a read after the page in flight; a failure that answers after
+the close marks nothing. Closing a turn keeps its items while it is in the window.
 
 ### Resets and reconnects
 
@@ -692,7 +696,10 @@ A Reset means the origin's history changed under the chat (a rewind, for example
 screen and builds a fresh transcript from the events that follow; at the next CaughtUp it swaps the fresh one in
 and reports `reloaded`, one of the two times a client reloads its whole list; the other is the reload of a head
 that moved on while the reader was in history. A re-tail after a reconnect whose rows do not meet the held
-window is handled the same way while the reader follows; in history it only marks the head as moved on. So is a
+window is handled the same way while the reader follows; in history it only marks the head as moved on. A
+re-tail that meets the window and brings the end of a turn the window held running lets go of that turn's work
+but what it draws folded: it may have been revised while the stream was down, and the tail carries only the
+folded turn, so opening it reads its work from the owner. So is a
 re-tail whose `Opening` names another generation than the window was built under, since the gap may have
 carried a Reset. The window is built under the generation of the stream's first `Opening` and then of each
 Reset, which names the block it brings, so a re-tail after a Reset the stream carried continues the window; and a transcript being built apart starts over when the stream reopens, the re-tail being its

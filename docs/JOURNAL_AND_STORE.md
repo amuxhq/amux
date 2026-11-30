@@ -870,7 +870,8 @@ since the journal below the cursor was already deleted.
    draws, and opening it again asks its origin.
 4. If still over, they are trimmed to their newest K entries, largest first,
    keeping the block contiguous. A sweep that removes every entry moves the
-   block past the newest it removed.
+   block past the newest it removed: past a turn's last order, which a turn
+   held as its outline need not hold, so its record goes with its items.
 
 **Replica blob files** have their own byte budget, evicted least recently read
 first (`store::BlobLru`), independent of rows: they are disposable and

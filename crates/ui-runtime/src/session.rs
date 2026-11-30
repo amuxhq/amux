@@ -897,7 +897,17 @@ impl Session {
     pub async fn page_older(&self, n: u32) -> Result<usize, PageError> {
         match self.paging() {
             Paging::Items => self.page_items(n).await,
-            Paging::Entries => self.page_entries().await,
+            Paging::Entries => self.page_entries(PAGE_ENTRIES, true).await,
+        }
+    }
+
+    /// Fetches the `n` rows or entries a chat's opening tail still lacks
+    /// below the oldest held, in one read: the opening knows how many it
+    /// wants, so a page that draws nothing is not asked again larger.
+    pub(crate) async fn fill_tail(&self, n: u32) -> Result<usize, PageError> {
+        match self.paging() {
+            Paging::Items => self.page_items(n).await,
+            Paging::Entries => self.page_entries(n, false).await,
         }
     }
 
@@ -931,8 +941,9 @@ impl Session {
         Ok(count)
     }
 
-    async fn page_entries(&self) -> Result<usize, PageError> {
-        let mut size = PAGE_ENTRIES;
+    /// Pages `size` entries older than the oldest held; `adaptive`, a
+    /// page that adds no row that draws is asked again at twice the size.
+    async fn page_entries(&self, mut size: u32, adaptive: bool) -> Result<usize, PageError> {
         let mut arrived = 0;
         loop {
             let (before, epoch, room, drawn) = {
@@ -969,7 +980,7 @@ impl Session {
             });
             arrived += count;
             let now_drawn = drawn_rows(&self.inner.model().state);
-            if count == 0 || exhausted || now_drawn > drawn {
+            if !adaptive || count == 0 || exhausted || now_drawn > drawn {
                 break;
             }
             size = size.saturating_mul(2).min(PAGE_ENTRIES_MAX);
@@ -992,9 +1003,9 @@ impl Session {
     /// [`TURN_PAGE_ITEMS`] at a time, until the window holds it whole or
     /// the reader closes it; each page lands as it arrives. A turn already
     /// held whole, already being read, or not a finished turn the window
-    /// holds reads nothing. With the agent's owner out of reach the turn is
-    /// marked unreachable, so it stays folded with its line saying so,
-    /// until the reader closes it.
+    /// holds reads nothing. A read that fails, with the agent's owner out
+    /// of reach or for any other reason, marks the turn unread with why, so
+    /// it stays folded with its line saying so until the reader closes it.
     pub async fn open_turn(&self, turn: u64) -> Result<(), PageError> {
         let read = self.inner.next_read.fetch_add(1, Ordering::Relaxed);
         {
@@ -1020,9 +1031,11 @@ impl Session {
             let (after, epoch) = {
                 let model = self.inner.model();
                 let transcript = model.state.transcript();
-                let unreachable = transcript.turn(turn).is_some_and(|held| held.unreachable);
+                let unread = transcript
+                    .turn(turn)
+                    .is_some_and(|held| held.unread.is_some());
                 match transcript.work(turn) {
-                    Some(ui_state::Work::Folded { through }) if !unreachable => {
+                    Some(ui_state::Work::Folded { through }) if !unread => {
                         (through, model.state.epoch())
                     }
                     _ => return Ok(()),
@@ -1043,9 +1056,11 @@ impl Session {
                 Ok(page) => page,
                 Err(error) => {
                     let error = self.page_failed(error);
-                    if error == PageError::OriginUnreachable {
-                        self.inner.apply(Msg::TurnUnreachable { turn, epoch });
-                    }
+                    let why = match error {
+                        PageError::OriginUnreachable => ui_state::Unread::Unreachable,
+                        PageError::Rpc(_) => ui_state::Unread::Failed,
+                    };
+                    self.unread(turn, read, epoch, why);
                     return Err(error);
                 }
             };
@@ -1057,17 +1072,41 @@ impl Session {
                 epoch,
             });
             if done || count == 0 {
+                // The owner says it sent all of the turn, yet the window
+                // does not hold it whole: nothing more will come of
+                // reading it, so its line stops reading as loading.
+                let folded = matches!(
+                    self.inner.model().state.transcript().work(turn),
+                    Some(ui_state::Work::Folded { .. })
+                );
+                if folded {
+                    self.unread(turn, read, epoch, ui_state::Unread::Failed);
+                }
                 return Ok(());
             }
         }
     }
 
+    /// Marks a turn unread while `read` is still its read. Held under the
+    /// lock [`Session::close_turn`] takes, so a reader closing the turn
+    /// while its page was out is never followed by the failure of that
+    /// page, which would keep the turn from being read when it opens next.
+    fn unread(&self, turn: u64, read: u64, epoch: u64, why: ui_state::Unread) {
+        let reading = self.inner.reading();
+        if reading.get(&turn) == Some(&read) {
+            self.inner.apply(Msg::TurnUnread { turn, epoch, why });
+        }
+        drop(reading);
+    }
+
     /// The reader closed a turn: a read of it stops after the page in
-    /// flight, and a turn its owner could not be reached for is tried again
-    /// when it opens next. Its items stay while the turn is in the window.
+    /// flight, and a turn whose read failed is tried again when it opens
+    /// next. Its items stay while the turn is in the window.
     pub fn close_turn(&self, turn: u64) {
-        self.inner.reading().remove(&turn);
+        let mut reading = self.inner.reading();
+        reading.remove(&turn);
         self.inner.apply(Msg::TurnClosed { turn });
+        drop(reading);
     }
 
     /// Sends an input, under a fresh id when it has none. The optimistic

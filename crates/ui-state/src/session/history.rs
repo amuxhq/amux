@@ -137,6 +137,7 @@ impl SessionState {
             following: session.following,
             arrivals,
             reload_owed: session.reload_owed,
+            revision: super::Revision::next(),
         };
         restored.offer();
         Ok(restored)

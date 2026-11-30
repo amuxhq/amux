@@ -195,3 +195,20 @@ fn a_window_narrowed_in_history_trims_only_once_the_reader_returns() {
         assert_eq!(state.oldest_entry(), Some(23));
     }
 }
+
+#[test]
+fn the_revision_moves_with_every_message_and_a_clone_keeps_it() {
+    let kind = KINDS[0];
+    let mut state = open_with(kind, 5..=7);
+    let before = state.revision();
+    let copy = state.clone();
+    assert_eq!(copy.revision(), before, "a copy reads as the same change");
+    apply_checked(&mut state, ev_item(text(kind, 8, 10, "new")));
+    assert_ne!(state.revision(), before);
+    assert_eq!(copy.revision(), before, "the copy did not change");
+    assert_ne!(
+        SessionState::new(agent(kind), CAP).revision(),
+        state.revision(),
+        "no two sessions share a change"
+    );
+}

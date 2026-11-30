@@ -158,6 +158,8 @@ pub struct SessionState {
     blobs: BTreeMap<Vec<u8>, BlobStatus>,
     /// The most rows the window keeps while the reader follows.
     cap: usize,
+    /// Which change the session is at (see [`SessionState::revision`]).
+    revision: Revision,
     /// The reader is at the newest row, as the client last said.
     following: bool,
     /// What arrived above the head while the reader was in history.
@@ -271,6 +273,32 @@ impl Arrivals {
     }
 }
 
+/// Which change a session is at: a number no other change of any session
+/// in this process was given. It says nothing about what the session holds,
+/// so two sessions holding the same are equal and print alike whatever
+/// their histories.
+#[derive(Clone, Copy)]
+pub(crate) struct Revision(u64);
+
+impl Revision {
+    pub(crate) fn next() -> Revision {
+        static CHANGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Revision(CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
+impl PartialEq for Revision {
+    fn eq(&self, _: &Revision) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for Revision {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("_")
+    }
+}
+
 impl SessionState {
     /// A session following the newest row, whose window keeps at most `cap`
     /// rows while it does.
@@ -302,6 +330,7 @@ impl SessionState {
             following: true,
             arrivals: Arrivals::default(),
             reload_owed: false,
+            revision: Revision::next(),
         }
     }
 
@@ -383,6 +412,7 @@ impl SessionState {
     /// snapshot names is never replaced by one it does not name; any other
     /// is. Returns whether it was kept.
     pub fn set_catalogue(&mut self, hash: Vec<u8>, catalogue: wire::Catalogue) -> bool {
+        self.revision = Revision::next();
         let named = |hash: &[u8]| self.state.catalogue.as_deref() == Some(hash);
         if self.catalogue.as_ref().is_some_and(|(held, _)| named(held)) && !named(&hash) {
             return false;
@@ -749,7 +779,16 @@ impl SessionState {
             .filter(|turn| turn.ended_at_ms.is_none())
     }
 
+    /// Which change the session is at: it moves with every message and
+    /// catalogue the session takes, and no two changes of any session in
+    /// this process share one, so what a reader built from the session (a
+    /// chat's feed) still holds while the number has not moved.
+    pub fn revision(&self) -> u64 {
+        self.revision.0
+    }
+
     pub fn update(&mut self, msg: Msg) -> Outcome {
+        self.revision = Revision::next();
         let mut outcome = Outcome::default();
         let mut changed = Changed::default();
         match msg {

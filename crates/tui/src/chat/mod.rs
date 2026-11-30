@@ -296,6 +296,11 @@ pub struct ChatView {
     pub fold: ui_view::FoldState,
     /// The feed as last read from the session, which the layout walks.
     rows: layout::Rows,
+    /// The session's revision and the fold `rows` were read at: a frame
+    /// drawn for anything else (a scroll, a key typed, the clock) reads
+    /// the feed again only when one of them moved, since building it walks
+    /// the whole window.
+    rows_read: Option<(u64, ui_view::FoldState)>,
     /// Opened turns whose work is to be read again: a Reset, or a
     /// reconnect that re-tailed the running turn, dropped what was held of
     /// it. The app takes them after each frame.
@@ -488,6 +493,7 @@ impl ChatView {
             anchor: Anchor::Bottom,
             fold: ui_view::FoldState::default(),
             rows: layout::Rows::default(),
+            rows_read: None,
             owed_reads: Vec::new(),
             whole: std::collections::BTreeSet::new(),
             running_turn: None,

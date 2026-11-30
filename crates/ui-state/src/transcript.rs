@@ -76,34 +76,6 @@ pub struct Transcript {
     gap_revisions: BTreeMap<u64, Item>,
     exhausted: bool,
     runs: RunIndex,
-    revision: Revision,
-}
-
-/// Which change a transcript is at: a number no other change of any
-/// transcript in this process was given, so a reader can keep what it read
-/// from one and know it still holds. It says nothing about what the
-/// transcript holds, so two transcripts holding the same items are equal and
-/// print alike whatever their histories.
-#[derive(Clone, Copy, Default)]
-struct Revision(u64);
-
-impl Revision {
-    fn next() -> Revision {
-        static CHANGES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        Revision(CHANGES.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-    }
-}
-
-impl PartialEq for Revision {
-    fn eq(&self, _: &Revision) -> bool {
-        true
-    }
-}
-
-impl std::fmt::Debug for Revision {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("_")
-    }
 }
 
 /// A turn record the window holds.
@@ -244,15 +216,7 @@ impl Transcript {
             gap_revisions: BTreeMap::new(),
             exhausted: false,
             runs: RunIndex::default(),
-            revision: Revision::next(),
         }
-    }
-
-    /// Which change the transcript is at: it moves with every change to
-    /// what it holds and is never the same for two different holdings, so a
-    /// reading kept with it is current while the two agree.
-    pub fn revision(&self) -> u64 {
-        self.revision.0
     }
 
     /// A transcript holding `items` as they are, with its indexes rebuilt
@@ -292,7 +256,6 @@ impl Transcript {
             transcript.items.insert(held.item.order, held);
         }
         transcript.runs = RunIndex::rebuild(&transcript);
-        transcript.revision = Revision::next();
         transcript
     }
 
@@ -654,7 +617,6 @@ impl Transcript {
             }
         }
         if exhausted && !self.exhausted {
-            self.revision = Revision::next();
             // Ruling out older history clears the open-below mark of the run
             // at the low edge.
             let before = self.runs.first(self);
@@ -703,7 +665,6 @@ impl Transcript {
         {
             return;
         }
-        self.revision = Revision::next();
         let before = self.turns.get(&id).map(HeldTurn::finished);
         if let Some(held) = self.turns.get(&id)
             && held.finished()
@@ -807,7 +768,6 @@ impl Transcript {
             && !turn.finished()
             && !turn.kept
         {
-            self.revision = Revision::next();
             turn.kept = true;
         }
         for mut item in items {
@@ -871,7 +831,6 @@ impl Transcript {
         if let Some(turn) = self.turns.get_mut(&id) {
             turn.kept = false;
         }
-        self.revision = Revision::next();
         self.let_go(work, changed);
         changed.turn(id);
     }
@@ -883,7 +842,6 @@ impl Transcript {
         if let Some(turn) = self.turns.get_mut(&id)
             && turn.unread != why
         {
-            self.revision = Revision::next();
             turn.unread = why;
             changed.turn(id);
         }
@@ -957,13 +915,11 @@ impl Transcript {
             .map(|(&order, _)| order)
             .take(excess)
             .collect();
-        self.revision = Revision::next();
         self.let_go(work, changed);
     }
 
     /// Drops every entry below `cut`.
     fn cut_below(&mut self, cut: u64, changed: &mut Changed) {
-        self.revision = Revision::next();
         let first_before = self.runs.first(self);
         while let Some((_, id)) = self
             .placed
@@ -1105,7 +1061,6 @@ impl Transcript {
     }
 
     fn insert(&mut self, item: Item, changed: &mut Changed) {
-        self.revision = Revision::next();
         let order = item.order;
         let held = Held::new(self.kind, item);
         // What passes through a run, arriving at the head, moves none; past
@@ -1132,7 +1087,6 @@ impl Transcript {
         if !self.items.contains_key(&order) {
             return;
         }
-        self.revision = Revision::next();
         let before = self.runs.capture(order, self);
         let Some(held) = self.items.remove(&order) else {
             return;
@@ -1148,7 +1102,6 @@ impl Transcript {
     }
 
     fn replace(&mut self, order: u64, item: Item, changed: &mut Changed) {
-        self.revision = Revision::next();
         let held = Held::new(self.kind, item);
         let old = &self.items[&order];
         if old.item.input_id != held.item.input_id {

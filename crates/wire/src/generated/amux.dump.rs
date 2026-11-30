@@ -115,9 +115,9 @@ impl ::prost::Name for ClientTranscript {
 pub struct ClientTurn {
     #[prost(message, optional, tag = "1")]
     pub record: ::core::option::Option<super::v1::Turn>,
-    /// Its work could not be read: the agent's owner was out of reach.
-    #[prost(bool, tag = "2")]
-    pub unreachable: bool,
+    /// Why its work could not be read, if it could not.
+    #[prost(enumeration = "ClientUnread", tag = "2")]
+    pub unread: i32,
 }
 impl ::prost::Name for ClientTurn {
     const NAME: &'static str = "ClientTurn";
@@ -289,7 +289,7 @@ pub mod client_session_msg {
         #[prost(message, tag = "15")]
         TurnItems(super::ClientTurnItems),
         #[prost(message, tag = "16")]
-        TurnUnreachable(super::ClientTurnUnreachable),
+        TurnUnread(super::ClientTurnUnread),
         /// The reader closed the turn with this id.
         #[prost(uint64, tag = "17")]
         TurnClosed(u64),
@@ -347,22 +347,24 @@ impl ::prost::Name for ClientTurnItems {
         "type.googleapis.com/amux.dump.ClientTurnItems".into()
     }
 }
-/// The turn's work could not be read: its owner was out of reach.
+/// The turn's work could not be read.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ClientTurnUnreachable {
+pub struct ClientTurnUnread {
     #[prost(uint64, tag = "1")]
     pub turn: u64,
     #[prost(uint64, tag = "2")]
     pub epoch: u64,
+    #[prost(enumeration = "ClientUnread", tag = "3")]
+    pub why: i32,
 }
-impl ::prost::Name for ClientTurnUnreachable {
-    const NAME: &'static str = "ClientTurnUnreachable";
+impl ::prost::Name for ClientTurnUnread {
+    const NAME: &'static str = "ClientTurnUnread";
     const PACKAGE: &'static str = "amux.dump";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.dump.ClientTurnUnreachable".into()
+        "amux.dump.ClientTurnUnread".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.dump.ClientTurnUnreachable".into()
+        "type.googleapis.com/amux.dump.ClientTurnUnread".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -455,6 +457,39 @@ impl ::prost::Name for ClientNotSent {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.dump.ClientNotSent".into()
+    }
+}
+/// Why a finished turn's work could not be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ClientUnread {
+    /// It could, or nobody has tried since the reader closed it.
+    None = 0,
+    /// The agent's owner was out of reach.
+    Unreachable = 1,
+    /// Anything else: the owner no longer keeps the turn, say.
+    Failed = 2,
+}
+impl ClientUnread {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::None => "CLIENT_UNREAD_NONE",
+            Self::Unreachable => "CLIENT_UNREAD_UNREACHABLE",
+            Self::Failed => "CLIENT_UNREAD_FAILED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "CLIENT_UNREAD_NONE" => Some(Self::None),
+            "CLIENT_UNREAD_UNREACHABLE" => Some(Self::Unreachable),
+            "CLIENT_UNREAD_FAILED" => Some(Self::Failed),
+            _ => None,
+        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

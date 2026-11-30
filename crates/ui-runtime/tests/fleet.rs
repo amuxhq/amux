@@ -856,3 +856,52 @@ async fn a_close_is_held_only_when_it_never_left_for_its_host() {
         drop(feed);
     }
 }
+
+/// A chat by entries opening on a session the fleet holds warm pages in
+/// exactly what its opening tail lacks, in one read: doubling a page that
+/// drew nothing is for the reader scrolling back, not for the opening.
+#[tokio::test]
+async fn a_chat_widening_a_warm_session_by_entries_reads_only_what_its_tail_lacks() {
+    let (fleet, mut calls, inventory) = fleet_of(vec![]).await;
+    fleet.set_paging(Paging::Entries);
+    inventory.send(inventory_agent(named(b"a")));
+    let mut streams = Streams::default();
+    let (_, tail) = streams.answer(&mut calls).await;
+    assert_eq!(tail, ui_runtime::HELD_ENTRIES);
+    serve(streams.feed(b"a"), 100, tail);
+    let held = session_of(&fleet, &key(b"a")).await;
+    assert_eq!(held.state().transcript().entries_len(), 8);
+
+    let window = Window {
+        paging: Paging::Entries,
+        tail: ui_runtime::OPEN_TAIL_ENTRIES,
+        cap: 200,
+    };
+    let opening = tokio::spawn({
+        let fleet = Arc::new(fleet);
+        let opened = fleet.clone();
+        async move { (opened.open(&key(b"a"), window).await, fleet) }
+    });
+    let (request, reply) = calls.list_entries().await;
+    assert_eq!(request.before_order, Some(93));
+    assert_eq!(request.page_size, ui_runtime::OPEN_TAIL_ENTRIES - 8);
+    // Entries no feed draws: a reader's page would ask again, twice as
+    // many; the opening has what it asked for.
+    let entries = (77..=92)
+        .rev()
+        .map(|order| item_entry(turn_end(order, 0)))
+        .collect();
+    reply
+        .send(Ok(wire::ListEntriesResponse {
+            entries,
+            exhausted: false,
+        }))
+        .ok();
+    let (opened, _fleet) = opening.await.unwrap();
+    let chat = opened.expect("the chat opens");
+    assert_eq!(
+        chat.state().transcript().entries_len(),
+        ui_runtime::OPEN_TAIL_ENTRIES as usize
+    );
+    calls.none().await;
+}

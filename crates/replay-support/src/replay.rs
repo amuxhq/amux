@@ -483,7 +483,7 @@ pub(crate) fn message_kind(msg: &Msg) -> String {
         Msg::Page { items, .. } => format!("Page of {}", items.len()),
         Msg::Entries { entries, .. } => format!("Entries page of {}", entries.len()),
         Msg::TurnItems { turn, items, .. } => format!("Turn {turn}'s items, {}", items.len()),
-        Msg::TurnUnreachable { turn, .. } => format!("Turn {turn} unreachable"),
+        Msg::TurnUnread { turn, why, .. } => format!("Turn {turn} unread: {why:?}"),
         Msg::TurnClosed { turn } => format!("Turn {turn} closed"),
         Msg::Connection(connection) => format!("Connection {connection:?}"),
         Msg::Send(_) => "Send".to_owned(),

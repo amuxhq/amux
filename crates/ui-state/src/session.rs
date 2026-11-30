@@ -15,7 +15,7 @@ use crate::inputs::{InputId, InputOutcome, InputState, InputWhat, Inputs, SentIn
 pub use crate::model::{
     Activity, ActivityKind, BlobStatus, Composer, Connection, JobStop, PhaseView, Waiting,
 };
-use crate::transcript::{Appended, Changed, Held, Transcript};
+use crate::transcript::{Appended, Changed, Held, Transcript, Unread};
 
 /// Everything the driver forwards to a session.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,10 +44,11 @@ pub enum Msg {
         done: bool,
         epoch: u64,
     },
-    /// Reading a turn's work failed: the agent's owner is out of reach.
-    TurnUnreachable {
+    /// Reading a turn's work failed, and why. Under `epoch` as a page is.
+    TurnUnread {
         turn: u64,
         epoch: u64,
+        why: Unread,
     },
     /// The reader closed a turn: a read of it that failed is tried again
     /// the next time it opens.
@@ -791,12 +792,12 @@ impl SessionState {
                     self.transcript.turn_items(turn, items, &mut changed);
                 }
             }
-            Msg::TurnUnreachable { turn, epoch } => {
+            Msg::TurnUnread { turn, epoch, why } => {
                 if epoch == self.epoch {
-                    self.transcript.reachable(turn, false, &mut changed);
+                    self.transcript.unread(turn, Some(why), &mut changed);
                 }
             }
-            Msg::TurnClosed { turn } => self.transcript.reachable(turn, true, &mut changed),
+            Msg::TurnClosed { turn } => self.transcript.unread(turn, None, &mut changed),
             Msg::Connection(connection) => {
                 self.connection = connection;
                 if connection == Connection::Reconnecting {
@@ -1036,6 +1037,27 @@ impl SessionState {
         }
         let head = self.transcript.head();
         let finished = record.ended_at_ms.is_some();
+        // A turn that ends in a re-tail ran on while the stream was down:
+        // what the window held of its work may have been revised since, and
+        // the tail carries only what the turn draws folded. Its other items
+        // go, as a copy keeps only final items of a finished turn, so
+        // reading the turn reads what its owner holds. One that ended while
+        // the stream was up holds its final items and keeps them.
+        if self.retail
+            && finished
+            && !self
+                .transcript
+                .turn(record.id)
+                .is_some_and(|held| held.finished())
+        {
+            let shown: Vec<&Key> = record
+                .opened_by
+                .iter()
+                .chain(&record.steers)
+                .chain(&record.answer)
+                .collect();
+            self.transcript.forget_work(record.id, &shown, changed);
+        }
         if finished
             && let Some(head) = head
             && record.last_order > head

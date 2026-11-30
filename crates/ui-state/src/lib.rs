@@ -34,4 +34,4 @@ pub use session::{
     Activity, ActivityKind, BlobStatus, Composer, Connection, JobStop, Msg, Outcome, PhaseView,
     QueueRow, SessionState, Waiting, record,
 };
-pub use transcript::{Entry, Held, HeldTurn, Run, RunIndex, Transcript, Work};
+pub use transcript::{Entry, Held, HeldTurn, Run, RunIndex, Transcript, Unread, Work};

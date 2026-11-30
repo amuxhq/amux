@@ -97,9 +97,20 @@ impl std::fmt::Debug for Revision {
 pub struct HeldTurn {
     /// Its newest revision.
     pub record: wire::Turn,
-    /// Reading its work failed because the agent's owner was out of reach;
-    /// cleared when its work is whole or the reader closes it.
-    pub unreachable: bool,
+    /// Reading its work failed, and why; cleared when its work is whole or
+    /// the reader closes it.
+    pub unread: Option<Unread>,
+}
+
+/// Why reading a finished turn's work failed. Either way the turn stays
+/// folded, its line saying so, until the reader closes it; opened again,
+/// it is read again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unread {
+    /// The agent's owner was out of reach.
+    Unreachable,
+    /// Anything else: the owner no longer keeps the turn, say.
+    Failed,
 }
 
 impl HeldTurn {
@@ -551,7 +562,7 @@ impl Transcript {
         }
         let turn = HeldTurn {
             record,
-            unreachable: false,
+            unread: None,
         };
         let finished = turn.finished();
         match turn.span() {
@@ -579,8 +590,34 @@ impl Transcript {
         if self.work(id) == Some(Work::Whole)
             && let Some(turn) = self.turns.get_mut(&id)
         {
-            turn.unreachable = false;
+            turn.unread = None;
         }
+    }
+
+    /// Lets go of what the window holds of a turn's work, keeping what it
+    /// draws folded (`shown`): items held of it that may no longer be what
+    /// its owner holds, so a read of it starts after its opener again.
+    pub(crate) fn forget_work(&mut self, id: u64, shown: &[&Key], changed: &mut Changed) {
+        let work: Vec<u64> = self
+            .items
+            .values()
+            .filter(|held| held.item.turn == id && !shown.contains(&&held.item.key))
+            .map(|held| held.item.order)
+            .collect();
+        if work.is_empty() {
+            return;
+        }
+        let first_before = self.runs.first(self);
+        for order in work {
+            self.remove(order, changed);
+        }
+        // The window's oldest run may read open below now, or no longer.
+        if let Some(run) = self.runs.first(self)
+            && first_before.as_ref() != Some(&run)
+        {
+            self.runs.members(&run, self, changed);
+        }
+        changed.turn(id);
     }
 
     /// A page of one finished turn's items, read from its top: each lands
@@ -614,20 +651,19 @@ impl Transcript {
         if self.work(id) == Some(Work::Whole)
             && let Some(turn) = self.turns.get_mut(&id)
         {
-            turn.unreachable = false;
+            turn.unread = None;
         }
     }
 
-    /// Whether the turn's work could be read: false when its owner was out
-    /// of reach; true again when the reader closes it, so opening it later
-    /// tries again.
-    pub(crate) fn reachable(&mut self, id: u64, reachable: bool, changed: &mut Changed) {
-        let whole = self.work(id) == Some(Work::Whole);
+    /// Why the turn's work could not be read, or None: the reader closed
+    /// it, so opening it later tries again. A turn held whole reads.
+    pub(crate) fn unread(&mut self, id: u64, why: Option<Unread>, changed: &mut Changed) {
+        let why = why.filter(|_| self.work(id) != Some(Work::Whole));
         if let Some(turn) = self.turns.get_mut(&id)
-            && turn.unreachable != (!reachable && !whole)
+            && turn.unread != why
         {
             self.revision = Revision::next();
-            turn.unreachable = !reachable && !whole;
+            turn.unread = why;
             changed.turn(id);
         }
     }
@@ -845,6 +881,31 @@ impl Transcript {
             if self.turn_ended_after(order) != ended {
                 changed.key(&self.items[&order].item.key);
             }
+        }
+    }
+
+    /// Lets go of one held item, keeping the indexes and the runs around it
+    /// current.
+    fn remove(&mut self, order: u64, changed: &mut Changed) {
+        let Some(held) = self.items.get(&order) else {
+            return;
+        };
+        self.revision = Revision::next();
+        let turns = bounds_turn(&held.class).then(|| self.turn_steps(order));
+        let before = self.runs.capture(order, self);
+        let Some(held) = self.items.remove(&order) else {
+            return;
+        };
+        let key = &held.item.key;
+        self.by_key.remove(key);
+        if self.by_input.get(&held.item.input_id) == Some(key) {
+            self.by_input.remove(&held.item.input_id);
+        }
+        changed.key(key);
+        self.reindex(order, false);
+        self.runs.compare(before, self, changed);
+        if let Some(turns) = turns {
+            self.turn_steps_moved(turns, changed);
         }
     }
 

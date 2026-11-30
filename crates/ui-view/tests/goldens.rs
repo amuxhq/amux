@@ -595,7 +595,11 @@ fn describe_feed_row(row: &ui_view::Row) -> String {
         if !line.detail.is_empty() {
             let _ = write!(said, " [{}]", line.detail);
         }
-        for (flag, word) in [(line.loading, "loading"), (line.unreachable, "unreachable")] {
+        for (flag, word) in [
+            (line.loading, "loading"),
+            (line.unreachable, "unreachable"),
+            (line.failed, "failed"),
+        ] {
             if flag {
                 let _ = write!(said, " {word}");
             }

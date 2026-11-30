@@ -2,7 +2,7 @@
 //! the running turn's items as entries of their own, a turn's work read
 //! when the reader opens it, and the window counted and trimmed in entries.
 
-use ui_state::{ActivityKind, Entry, Msg, SessionState, Work};
+use ui_state::{ActivityKind, Entry, Msg, SessionState, Unread, Work};
 use wire::{Kind, Phase, ToolState, TurnOutcome};
 
 use crate::spec::harness::*;
@@ -176,11 +176,36 @@ fn opening_a_turn_fills_it_page_by_page() {
         // With the owner out of reach a turn reads unreachable until the
         // reader closes it, and a page for a turn not held is dropped.
         let epoch = state.epoch();
-        let outcome = apply_block(&mut state, Msg::TurnUnreachable { turn: 2, epoch });
+        let outcome = apply_block(
+            &mut state,
+            Msg::TurnUnread {
+                turn: 2,
+                epoch,
+                why: Unread::Unreachable,
+            },
+        );
         assert_eq!(outcome.turns, [2]);
-        assert!(state.transcript().turn(2).unwrap().unreachable);
+        assert_eq!(
+            state.transcript().turn(2).unwrap().unread,
+            Some(Unread::Unreachable)
+        );
         apply_block(&mut state, Msg::TurnClosed { turn: 2 });
-        assert!(!state.transcript().turn(2).unwrap().unreachable);
+        assert_eq!(state.transcript().turn(2).unwrap().unread, None);
+        // Any other failure reads as such, and closing clears it as well.
+        apply_block(
+            &mut state,
+            Msg::TurnUnread {
+                turn: 2,
+                epoch,
+                why: Unread::Failed,
+            },
+        );
+        assert_eq!(
+            state.transcript().turn(2).unwrap().unread,
+            Some(Unread::Failed)
+        );
+        apply_block(&mut state, Msg::TurnClosed { turn: 2 });
+        assert_eq!(state.transcript().turn(2).unwrap().unread, None);
         let outcome = apply_turn_items(&mut state, 7, vec![of_turn(read(kind, 2, 1), 7)], true);
         assert!(outcome.changed.is_empty() && outcome.turns.is_empty());
     }
@@ -452,5 +477,86 @@ fn a_prompt_reflected_only_in_a_turn_record_settles() {
             Some(ui_state::InputState::Settled)
         );
         assert_eq!(state.sending().count(), 0);
+    }
+}
+
+/// A turn that was running when the stream dropped and ended before it
+/// reopened may have changed its work meanwhile, and the outline tail
+/// carries only what the turn draws folded: what the window held of its
+/// work is let go of, so reading it reads what the owner holds. A turn
+/// that ended while the stream was up keeps what it held.
+#[test]
+fn a_turn_that_ended_across_a_reconnect_lets_go_of_the_work_it_held() {
+    for kind in KINDS {
+        let mut state = opened(kind, CAP);
+        apply_block(
+            &mut state,
+            Msg::Connection(ui_state::Connection::Reconnecting),
+        );
+        apply_block(
+            &mut state,
+            ev_snapshot(snapshot(kind, 12, Phase::Idle, &[], &[])),
+        );
+        for (record, shown) in [
+            (
+                Record::done(1, 2, (1, 4), "k1", "k3"),
+                vec![
+                    of_turn(prompt(kind, 1, 1, "first", b"p1"), 1),
+                    of_turn(text(kind, 3, 1, "first answer"), 1),
+                ],
+            ),
+            (
+                Record::done(2, 4, (5, 8), "k5", "k7"),
+                vec![
+                    of_turn(prompt(kind, 5, 3, "second", b"p2"), 2),
+                    of_turn(text(kind, 7, 3, "second answer"), 2),
+                ],
+            ),
+            (
+                Record::done(3, 12, (9, 12), "k9", "k11"),
+                vec![
+                    of_turn(prompt(kind, 9, 6, "third", b"p3"), 3),
+                    of_turn(text(kind, 11, 10, "third answer"), 3),
+                ],
+            ),
+        ] {
+            apply_block(&mut state, ev_turn(&record, shown));
+        }
+        apply_block(&mut state, caught_up(12));
+        assert_eq!(outline(&state), ["turn 1", "turn 2", "turn 3"]);
+        assert!(
+            state.transcript().get("k10").is_none(),
+            "the command held from before the drop may have moved on"
+        );
+        assert_eq!(held_keys(&state), ["k1", "k3", "k5", "k7", "k9", "k11"]);
+        assert_eq!(
+            state.transcript().work(3),
+            Some(Work::Folded { through: 9 }),
+            "a read of it starts after its opener"
+        );
+
+        // Ended while the stream was up, its work is final: a re-tail
+        // that sends its record again keeps all of it.
+        let mut state = opened(kind, CAP);
+        apply_block(
+            &mut state,
+            ev_item(of_turn(text(kind, 11, 8, "third answer"), 3)),
+        );
+        let end = Record::done(3, 9, (9, 11), "k9", "k11");
+        let shown = || {
+            vec![
+                of_turn(prompt(kind, 9, 6, "third", b"p3"), 3),
+                of_turn(text(kind, 11, 8, "third answer"), 3),
+            ]
+        };
+        apply_block(&mut state, ev_turn(&end, shown()));
+        assert_eq!(state.transcript().work(3), Some(Work::Whole));
+        apply_block(
+            &mut state,
+            Msg::Connection(ui_state::Connection::Reconnecting),
+        );
+        apply_block(&mut state, ev_turn(&end, shown()));
+        apply_block(&mut state, caught_up(12));
+        assert_eq!(state.transcript().work(3), Some(Work::Whole));
     }
 }

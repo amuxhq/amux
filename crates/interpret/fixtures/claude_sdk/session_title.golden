@@ -4,14 +4,14 @@ snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_na
 ## 1 input {"id":"p1","prompt":{"text":"Please fix the flaky login retry test"}}
 effect reply p1 accepted
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-item 70310000-0000-4000-8000-000000000000 prompt final input=p1 at=1800000000000 text="Please fix the flaky login retry test"
+item 70310000-0000-4000-8000-000000000000 prompt final input=p1 at=1800000000000 text="Please fix the flaky login retry test" turn=1
+turn 1 open at=1800000000000
 ## 2 fact {"channel":"stream","json":{"claude_code_version":"2.1.319","model":"claude-opus-5-5","permissionMode":"default","session_id":"s1","subtype":"init","type":"system","uuid":"init-s1"}}
 effect user 70310000-0000-4000-8000-000000000000 "Please fix the flaky login retry test"
 effect write "{\"request\":{\"description\":\"Please fix the flaky login retry test\",\"persist\":true,\"subtype\":\"generate_session_title\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-opus-5-5 effort=? permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 open at=1800000000000
 ## 3 fact {"channel":"stream","json":{"response":{"request_id":"amux-1","response":{"title":"Fix flaky login retry test"},"subtype":"success"},"type":"control_response"}}
 snapshot title "Fix flaky login retry test"
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]

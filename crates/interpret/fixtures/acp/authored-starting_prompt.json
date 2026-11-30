@@ -1,0 +1,57 @@
+{
+  "about": "A spawned agent's first prompt is drawn while the agent program is still starting, and opens its turn there: the start's boundary stays between turns, the prompt is the turn's first item and its opener, and the turn's time counts the start the person waited through. Taking the prompt once the session opens begins no second turn.",
+  "spec": {
+    "provider": "opencode",
+    "created_at_ms": 1800000000000,
+    "initial_prompt": "Review the parser."
+  },
+  "events": [
+    { "tick": 1800000000000, "expect": { "phase": "STARTING", "queue": [] } },
+    { "tick": 1800000002000 },
+    {
+      "fact": {
+        "channel": "rpc",
+        "json": {
+          "jsonrpc": "2.0",
+          "id": "agent-initialize",
+          "result": { "protocolVersion": 1, "agentCapabilities": { "loadSession": true } }
+        }
+      }
+    },
+    {
+      "fact": {
+        "channel": "rpc",
+        "json": { "jsonrpc": "2.0", "id": "agent-session", "result": { "sessionId": "s1" } }
+      },
+      "expect": { "phase": "WORKING" }
+    },
+    { "tick": 1800000003000 },
+    {
+      "fact": {
+        "channel": "rpc",
+        "json": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "sessionId": "s1",
+            "update": {
+              "sessionUpdate": "agent_message_chunk",
+              "content": { "type": "text", "text": "The parser looks right." }
+            }
+          }
+        }
+      }
+    },
+    {
+      "fact": {
+        "channel": "rpc",
+        "json": {
+          "jsonrpc": "2.0",
+          "id": "amux-prompt-696e697469616c",
+          "result": { "stopReason": "end_turn" }
+        }
+      },
+      "expect": { "phase": "IDLE" }
+    }
+  ]
+}

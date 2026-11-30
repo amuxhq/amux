@@ -4,7 +4,8 @@ snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_na
 ## 1 input {"id":"p0","prompt":{"text":"Plan it."}}
 effect reply p0 accepted
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-item prompt:7030 prompt final input=p0 at=1800000000000 text="Plan it."
+item prompt:7030 prompt final input=p0 at=1800000000000 text="Plan it." turn=1
+turn 1 open at=1800000000000
 ## 2 input {"id":"p0b","prompt":{"text":"Behind the first."}}
 effect reply p0b queued
 snapshot STARTING queue=[p0b] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? usage=? servers=[]
@@ -19,7 +20,6 @@ effect write "{\"id\":\"amux-skills\",\"method\":\"skills/list\",\"params\":{}}"
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7030\",\"input\":[{\"text\":\"Plan it.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
 snapshot settings model=gpt-5.6-luna effort=? permission=default mode=?
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 1 open at=1800000000000
 ## 6 input {"id":"n1","send_now":{"target":"p1"}}
 effect reply n1 rejected:NOT_QUEUED
 ## 7 fact {"channel":"rpc","json":{"id":"amux-1","result":{"turn":{"id":"turn-1"}}}}
@@ -57,7 +57,7 @@ effect write "{\"id\":\"amux-4\",\"method\":\"turn/start\",\"params\":{\"clientU
 item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000
 item prompt:7032 prompt final input=p2 at=1800000000000 text="Then summarise." turn=2
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[] steers=[] answer=[]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7030] steers=[] answer=[]
 turn 2 open at=1800000000000
 turn_end 1 last=-
 ## 21 input {"id":"n5","send_now":{"target":"p2"}}

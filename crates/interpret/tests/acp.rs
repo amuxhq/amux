@@ -32,6 +32,7 @@ macro_rules! goldens {
 goldens! {
     an_added_agent_with_no_quirks => "authored-added_agent",
     what_an_agent_presents_becomes_attachments => "authored-presented",
+    a_starting_prompt_opens_its_turn_while_the_agent_starts => "authored-starting_prompt",
     recorded_agy_allow => "agy-allow",
     recorded_agy_allow_always => "agy-allow_always",
     recorded_agy_cancel => "agy-cancel",

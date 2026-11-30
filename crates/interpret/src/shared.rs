@@ -201,10 +201,11 @@ impl<A: OpenAsk> Asks<A> {
 }
 
 /// The per-agent turn counter, and each turn's record as the interpreter
-/// writes it. A turn begins when a prompt is submitted, an agent message is
-/// handed to an idle provider or the provider reports one starting, and ends
-/// on the provider's turn-end fact, or when amux knows it cannot go on (the
-/// provider exited, or a new incarnation began); an ask is mid-turn.
+/// writes it. A turn begins when a prompt is submitted or drawn ahead of a
+/// provider still starting, an agent message is handed to an idle provider
+/// or the provider reports one starting, and ends on the provider's turn-end
+/// fact, or when amux knows it cannot go on (the provider exited, or a new
+/// incarnation began); an ask is mid-turn.
 ///
 /// Its id is the agent's own counter, from 1 and never reused, so the
 /// counter outlives the incarnation. Each turn's record is written twice,
@@ -228,6 +229,12 @@ pub struct TurnCounter {
     /// seen: a finished turn never changes.
     #[serde(default, skip_serializing_if = "checks::Recent::is_empty")]
     ended: checks::Recent,
+    /// The keys written between turns since the last turn ended. One
+    /// written again once a turn runs is still loose, as the store keeps the
+    /// stamp a key was first committed with: the start's boundary drawn
+    /// above a first prompt is filled in after that prompt's turn began.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    loose: BTreeSet<String>,
 }
 
 /// The turn running, as it is collected for its end record.
@@ -421,11 +428,15 @@ impl TurnCounter {
 
     /// The stamp of an item under `key` written now that the step does not
     /// already hold: the running turn's id, which takes the key, or 0
-    /// between turns.
+    /// between turns and for a key first written between them.
     pub(crate) fn stamp(&mut self, key: &str, reading: impl FnOnce() -> Reading) -> u64 {
         let Some(turn) = &mut self.current else {
+            self.loose.insert(key.to_owned());
             return 0;
         };
+        if self.loose.contains(key) {
+            return 0;
+        }
         if turn.keys.insert(key.to_owned()) {
             turn.first.get_or_insert_with(|| key.to_owned());
             if reading() == Reading::Other && !turn.answer.is_empty() {
@@ -478,6 +489,7 @@ impl TurnCounter {
         };
         self.records.push(record.clone());
         self.ending.extend(std::mem::take(&mut turn.keys));
+        self.loose.clear();
         Some((turn, record))
     }
 
@@ -1613,8 +1625,36 @@ impl<A: OpenAsk> Shared<A> {
 
     /// Emits an item at its full current state.
     pub fn item(&mut self, emit: &mut Emit, draft: ItemDraft) {
+        let opens = self.opens_early(&draft);
+        if opens {
+            self.turn.begin(self.now_ms);
+        }
+        let opener = opens.then(|| draft.key.clone());
         let (kind, now_ms) = (self.kind, self.now_ms);
         self.lane(emit).item(kind, now_ms, draft);
+        if let Some(key) = opener {
+            self.turn.opened_by(&key);
+        }
+    }
+
+    /// Whether `draft` is the row of the first prompt handed out to be
+    /// drawn before its provider can take it ([`Self::opening_to_draw`]),
+    /// with no turn running. Its turn begins with that row, so the prompt
+    /// is the turn's opener rather than loose above it, and the turn's time
+    /// counts the provider's start, which the person waits through too. It
+    /// begins with the row rather than at the hand-out because each kind
+    /// draws the start's boundary above the prompt first, and that boundary
+    /// is between turns. The agent is busy only once the provider takes
+    /// the prompt ([`Self::next_queued`]), whose begin finds this turn
+    /// running.
+    fn opens_early(&self, draft: &ItemDraft) -> bool {
+        self.turn.current().is_none()
+            && !draft.input_id.is_empty()
+            && self.drawn_early(&draft.input_id)
+            && self
+                .opening
+                .as_ref()
+                .is_some_and(|opening| opening.input_id == draft.input_id)
     }
 
     /// Extends the text of an open item. False, and nothing emitted, when
@@ -1790,7 +1830,7 @@ impl<A: OpenAsk> Shared<A> {
     /// The first prompt still to be drawn, once: the kind writes its row at
     /// the end of a step, the first frame being a bare snapshot. A spawn's
     /// prompt is drawn by the agent's first event, ahead of the provider
-    /// taking input.
+    /// taking input, and its row begins its turn ([`Self::item`]).
     pub fn opening_to_draw(&mut self) -> Option<QueuedInput> {
         let opening = self.opening.as_ref()?;
         if self.drawn_early.as_ref() == Some(&opening.input_id) {
@@ -3133,6 +3173,89 @@ mod tests {
         );
         let idle = shared.finish(Emit::default(), Vec::new(), None).step;
         assert!(idle.turns.is_empty(), "a record is written once");
+    }
+
+    #[test]
+    fn a_first_prompt_drawn_while_the_provider_starts_opens_its_turn() {
+        let spec = AgentSpec {
+            agent_id: b"a".to_vec(),
+            created_at_ms: 10,
+            bootstrap: Some(wire::Bootstrap {
+                of: Some(bootstrap::Of::Prompt(wire::PromptSubmission {
+                    input_id: b"p0".to_vec(),
+                    prompt: Some(PromptInput {
+                        text: "Review the parser".into(),
+                        ..Default::default()
+                    }),
+                    continued: false,
+                })),
+            }),
+            ..Default::default()
+        };
+        let mut shared: Shared<ClaudeAsk> = Shared::new(&spec, wire::Kind::Unspecified);
+        shared.initial_step(Vec::new());
+        // As every kind draws it: the start's boundary, then the prompt.
+        let mut emit = Emit::default();
+        let entry = shared.opening_to_draw().expect("the spawn's prompt");
+        write(
+            &mut shared,
+            &mut emit,
+            "boundary",
+            body(wire::claude_item::Kind::Boundary(Default::default())),
+        );
+        shared.item(
+            &mut emit,
+            ItemDraft {
+                key: "prompt".into(),
+                input_id: entry.input_id,
+                body: body(wire::claude_item::Kind::Prompt(Default::default())),
+                complete: true,
+                ..Default::default()
+            },
+        );
+        let drawn = shared.finish(emit, Vec::new(), None).step;
+        let stamps: Vec<(&str, u64)> = drawn
+            .items
+            .iter()
+            .map(|item| (item.key.as_str(), item.turn))
+            .collect();
+        assert_eq!(stamps, [("boundary", 0), ("prompt", 1)]);
+        assert_eq!(
+            drawn.turns,
+            [wire::Turn {
+                id: 1,
+                started_at_ms: 10,
+                ..Default::default()
+            }]
+        );
+        assert!(
+            !shared.is_busy(),
+            "nothing runs until the provider takes it"
+        );
+
+        // The provider starts later and takes the prompt: the same turn,
+        // which started when the person began to wait.
+        shared.tick(50);
+        shared.provider_started();
+        let taken = shared.next_queued().expect("the opening is submitted");
+        assert_eq!(taken.input_id, b"p0");
+        assert!(shared.is_busy());
+        let mut emit = Emit::default();
+        write(&mut shared, &mut emit, "answer", text());
+        shared.note_message("answer");
+        let end = shared
+            .turn_ended(&mut emit, wire::TurnOutcome::Completed, None)
+            .expect("the turn ends");
+        assert_eq!((end.id, end.started_at_ms), (1, 10));
+        assert_eq!(end.opened_by, ["prompt"]);
+        let step = shared.finish(emit, Vec::new(), None).step;
+        assert_eq!(step.items[0].turn, 1);
+        assert_eq!(
+            step.turns.len(),
+            1,
+            "no second open record: {:?}",
+            step.turns
+        );
     }
 
     #[test]

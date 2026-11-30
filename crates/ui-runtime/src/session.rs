@@ -947,12 +947,21 @@ impl Session {
                 }
             };
             let (count, done) = (page.items.len(), page.done);
-            self.inner.apply(Msg::TurnItems {
-                turn,
-                items: page.items,
-                done,
-                epoch,
-            });
+            {
+                // Under the lock `close_turn` takes: a page that answers
+                // after the reader closed the turn lands nowhere, or it
+                // would put back the work the close let go of.
+                let reading = self.inner.reading();
+                if reading.get(&turn) != Some(&read) {
+                    return Ok(());
+                }
+                self.inner.apply(Msg::TurnItems {
+                    turn,
+                    items: page.items,
+                    done,
+                    epoch,
+                });
+            }
             if done || count == 0 {
                 // The owner says it sent all of the turn, yet the window
                 // does not hold it whole: nothing more will come of

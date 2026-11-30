@@ -648,6 +648,9 @@ pub(crate) fn row(
     groups: &mut Groups,
 ) -> Option<Row> {
     let item = &held.item;
+    if crate::run::folded_live(state, held, open) {
+        return None;
+    }
     let (kind, decision, failed) = kind_of(state, held);
     let mut run = crate::run::run_of(state, held, &kind, failed);
     if let Some(run) = run.as_mut() {
@@ -1291,12 +1294,13 @@ fn unrecognized(u: &wire::Unrecognized) -> RowKind {
     }
 }
 
+/// How many lines `text` holds, as `str::lines` counts them: each `\n`
+/// ends one, and text after the last is one more. Counted by byte, since
+/// it runs over every step's output whenever the chat's rows are built.
 pub(crate) fn lines(text: &str) -> u32 {
-    if text.is_empty() {
-        0
-    } else {
-        text.lines().count() as u32
-    }
+    let ends = text.bytes().filter(|&byte| byte == b'\n').count();
+    let open = usize::from(!text.is_empty() && !text.ends_with('\n'));
+    u32::try_from(ends + open).unwrap_or(u32::MAX)
 }
 
 /// What the interpreter read from a call's input: what it names, and the
@@ -1319,22 +1323,41 @@ fn explore_result(verb: ExploreVerb, phase: CallPhase, outcome: &str) -> String 
     }
 }
 
-fn output_head(text: &str) -> (Vec<String>, usize) {
-    let all: Vec<&str> = text.lines().collect();
-    let head = all
-        .iter()
+/// What a command row keeps of its output: the first lines, how many
+/// lines follow them, the last lines and the count. Read from the two ends
+/// of the text without splitting the rest, so a long output costs a count
+/// of its line ends.
+struct Output {
+    head: Vec<String>,
+    more_lines: usize,
+    tail: Vec<String>,
+    lines: u32,
+}
+
+fn command_output(text: &str) -> Output {
+    let lines = lines(text);
+    let head = text
+        .lines()
         .take(OUTPUT_HEAD_LINES)
-        .map(|line| (*line).to_owned())
+        .map(str::to_owned)
         .collect();
-    (head, all.len().saturating_sub(OUTPUT_HEAD_LINES))
+    Output {
+        head,
+        more_lines: (lines as usize).saturating_sub(OUTPUT_HEAD_LINES),
+        tail: output_tail(text),
+        lines,
+    }
 }
 
 fn output_tail(text: &str) -> Vec<String> {
-    let all: Vec<&str> = text.lines().collect();
-    all[all.len().saturating_sub(OUTPUT_TAIL_LINES)..]
-        .iter()
-        .map(|line| (*line).to_owned())
-        .collect()
+    let mut tail: Vec<String> = text
+        .lines()
+        .rev()
+        .take(OUTPUT_TAIL_LINES)
+        .map(str::to_owned)
+        .collect();
+    tail.reverse();
+    tail
 }
 
 fn image_of(attachments: &[Attachment]) -> Option<BlobRef> {
@@ -1404,18 +1427,17 @@ fn claude_tool(
                 duration_ms,
             },
             Some(claude_tool_input::Of::Shell(shell)) => {
-                let output = terminal_text(&tool.outcome_text);
-                let (output_head, more_lines) = output_head(&output);
+                let output = command_output(&terminal_text(&tool.outcome_text));
                 RowKind::Command {
                     command: named.to_owned(),
                     description: shell.description.clone(),
                     state: view,
                     exit_code: tool.exit_code,
-                    output_head,
-                    more_lines,
+                    output_head: output.head,
+                    more_lines: output.more_lines,
                     output_trimmed: false,
-                    output_tail: output_tail(&output),
-                    output_lines: lines(&output),
+                    output_tail: output.tail,
+                    output_lines: output.lines,
                     duration_ms,
                 }
             }
@@ -1618,11 +1640,10 @@ fn codex_work(
         (Some(Of::Command(command)), _)
             if ui_state::body::background_end(&held.item, &held.body) =>
         {
-            let output = terminal_text(&held.item.text);
             RowKind::Task {
                 description: command.command.clone(),
                 state: view,
-                result: output_tail(&output).join("\n"),
+                result: output_tail(&terminal_text(&held.item.text)).join("\n"),
                 exit_code: command.exit_code,
             }
         }
@@ -1636,18 +1657,17 @@ fn codex_work(
                 duration_ms,
             },
             Some(Of::Command(command)) => {
-                let output = terminal_text(&held.item.text);
-                let (output_head, more_lines) = output_head(&output);
+                let output = command_output(&terminal_text(&held.item.text));
                 RowKind::Command {
                     command: command.command.clone(),
                     description: String::new(),
                     state: view,
                     exit_code: command.exit_code,
-                    output_head,
-                    more_lines,
+                    output_head: output.head,
+                    more_lines: output.more_lines,
                     output_trimmed: command.output_dropped_bytes > 0,
-                    output_tail: output_tail(&output),
-                    output_lines: lines(&output),
+                    output_tail: output.tail,
+                    output_lines: output.lines,
                     duration_ms,
                 }
             }
@@ -2154,6 +2174,42 @@ pub(crate) fn first_change(hunks: &[PatchHunk]) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_commands_output_is_counted_and_cut_as_its_lines_read() {
+        for text in [
+            "",
+            "\n",
+            "a",
+            "a\n",
+            "a\n\nb",
+            "a\r\nb\r\n",
+            "\n\n\n",
+            "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14",
+        ] {
+            let all: Vec<&str> = text.lines().collect();
+            let output = command_output(text);
+            assert_eq!(output.lines as usize, all.len(), "{text:?}");
+            assert_eq!(
+                output.head,
+                all.iter()
+                    .take(OUTPUT_HEAD_LINES)
+                    .copied()
+                    .collect::<Vec<_>>(),
+                "{text:?}"
+            );
+            assert_eq!(
+                output.more_lines,
+                all.len().saturating_sub(OUTPUT_HEAD_LINES),
+                "{text:?}"
+            );
+            assert_eq!(
+                output.tail,
+                all[all.len().saturating_sub(OUTPUT_TAIL_LINES)..].to_vec(),
+                "{text:?}"
+            );
+        }
+    }
 
     fn line(number: u32, kind: LineKind, text: &str) -> PatchLine {
         PatchLine {

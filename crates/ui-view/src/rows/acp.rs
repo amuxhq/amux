@@ -10,8 +10,8 @@ use wire::{AcpToolKind, acp_item};
 use super::{
     AskRow, CallPhase, Decision, ExploreVerb, FileChangeView, FileRow, HunkStart, NoticeReason,
     NoticeSeverity, PatchHunk, PatchLine, RowKind, agent_message, amux_call, ask_row, boundary,
-    call_phase, chat_text, compaction, continued, counts, decision_view, duration, error,
-    explore_result, first_change, lines, output_head, output_tail, prose, thinking, unrecognized,
+    call_phase, chat_text, command_output, compaction, continued, counts, decision_view, duration,
+    error, explore_result, first_change, prose, thinking, unrecognized,
 };
 use crate::code::LineKind;
 use crate::text::{terminal_text, within};
@@ -159,18 +159,17 @@ fn tool_row(
         AcpToolKind::Fetch => explore(ExploreVerb::Fetch),
         AcpToolKind::Execute => {
             let (command, description) = command_of(tool, &input);
-            let output = terminal_text(output);
-            let (output_head, more_lines) = output_head(&output);
+            let output = command_output(&terminal_text(output));
             RowKind::Command {
                 command,
                 description,
                 state: view,
                 exit_code: tool.exit_code,
-                output_head,
-                more_lines,
+                output_head: output.head,
+                more_lines: output.more_lines,
                 output_trimmed: tool.output_truncated,
-                output_tail: output_tail(&output),
-                output_lines: lines(&output),
+                output_tail: output.tail,
+                output_lines: output.lines,
                 duration_ms: duration(held.item.at_ms, tool.ended_at_ms),
             }
         }

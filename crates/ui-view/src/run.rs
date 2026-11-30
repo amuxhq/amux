@@ -156,6 +156,22 @@ pub(crate) fn run_of(
     })
 }
 
+/// Whether the item is a step a run under way folds away, which no row
+/// draws whatever it holds: not its run's newest step, not running, and
+/// its run not opened. Decided before the row is built, since building a
+/// step's row reads its output, and a long turn under way holds hundreds
+/// of steps that draw nothing and are built again on every change.
+pub(crate) fn folded_live(state: &SessionState, held: &Held, open: &HashSet<Key>) -> bool {
+    let transcript = state.transcript();
+    let order = held.item.order;
+    let Some(run) = transcript.run_at(order) else {
+        return false;
+    };
+    let live = !run.closed && !transcript.turn_ended(order);
+    let shown = held.class.fold() == Fold::Step && shows_live(held, &run);
+    live && !shown && !run_is_open(state, order, open)
+}
+
 /// Where the row for the item `item` stands in its run, `run` being the
 /// row's own: the one rule every client draws runs by.
 pub(crate) fn placement(state: &SessionState, item: &wire::Item, run: Option<&Run>) -> Placement {

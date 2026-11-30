@@ -84,6 +84,23 @@ Tap an agent to open its chat.
   Planning is a mode, beside the permission: for Claude and Antigravity,
   picking a permission while the agent plans stops planning, and switching
   planning off goes back to the permission it planned under.
+- **Finished turns:** each finished turn folds to your message, any messages
+  you sent while it worked, one line saying how it went and the agent's last
+  reply. The line reads **Worked for 1m 31s**, **Stopped after 40s**,
+  **Failed after 3s** in red with why under the reply, or **Ended after 3m**
+  when the agent's program exited. Tap the line to open the turn: what the
+  agent said along the way and the steps it took appear under the line, which
+  stays where you tapped it. Tap it again to fold it. A turn from a device
+  that's out of reach can't be opened until the device is back, and its line
+  says so. A long turn still running shows its newest steps under
+  **Earlier work**; tap that to see the rest of what it did.
+- **Steps:** the agent's tool steps fold into one line, such as **Read 4 files,
+  ran 3 commands**; tap it to see each step, and tap a step to see how it
+  ended: the last lines of a command's output, or an edit's diff. When Claude
+  says what a command is for, the step reads as Claude's words with the
+  command faint underneath. Work left running in the background is counted
+  above the message box, such as **1 in background**, and when it finishes
+  the agent usually starts a turn of its own to report on it.
 - **Reading back:** scroll up and a button above the message box takes you back
   to the newest message. It says **New activity** once something has arrived.
 - **The overview:** tap the chat header to see the agent's tasks, its

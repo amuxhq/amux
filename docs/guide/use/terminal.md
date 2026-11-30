@@ -38,7 +38,8 @@ in four sections:
 Each row shows the agent's name, its branch, which agent it is (Claude or
 Codex), its folder and, when it isn't this device, its device. The line under
 the name says what's going on: the question it's asking, the step it's
-running, what it last said, or why it can't carry on. A stopped or settled
+running (a command by what Claude says it's for, when it says), what it last
+said, or why it can't carry on. A stopped or settled
 agent keeps the last thing it said there, unless it failed, when the line
 says why. A filled `●` means it's
 working, and a blue `●` means it needs you. Agents are ordered by when they

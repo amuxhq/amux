@@ -79,7 +79,8 @@ Tap an agent to open its chat.
   ended: the last lines of a command's output, or an edit's diff. When Claude
   says what a command is for, the step reads as Claude's words with the
   command faint underneath. Work left running in the background is counted
-  above the message box, such as **1 in background**.
+  above the message box, such as **1 in background**, and when it finishes
+  the agent usually starts a turn of its own to report on it.
 - **Reading back:** scroll up and an arrow above the message box takes you back
   to the newest message. It says **New activity** once something has arrived.
 - **The overview:** shows the agent's tasks, its background jobs and the

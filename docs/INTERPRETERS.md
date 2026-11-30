@@ -163,8 +163,9 @@ stand-in for each API in November 2026 (Claude 2.1.327, Codex 0.166):
 ## The step rule
 
 Every event yields exactly one step: zero or more items, the snapshot when it
-changed, and a turn end when the step ended a turn. The agent appends the
-step to the journal as one frame; a step with nothing in it writes nothing.
+changed, the records of the turns it opened or ended, and a turn end when the
+step ended a turn a parent hears of. The agent appends the step to the
+journal as one frame; a step with nothing in it writes nothing.
 
 - **Items are self-contained.** Each item is emitted at its full current
   state under a stable key. Emitting the same key again is a revision; a key
@@ -184,6 +185,23 @@ step to the journal as one frame; a step with nothing in it writes nothing.
   gives a key its place in the chat when the key first commits, in the order
   frames were written and items sit in a step, and a revision number on
   every commit; a later revision keeps the key's place.
+- **Turns are the provider's.** `Shared`'s turn counter numbers each
+  agent's turns from 1, never reusing an id, and writes a turn's record
+  (`Step.turns`) when it opens and, whole, when it ends: its outcome, the
+  input items that opened it (`Shared::opened_by`), its steers
+  (`Shared::steered`), its answer and, in its body, the failure's or the
+  exit's words. Every item carries the turn running when it was first
+  written (`Item.turn`), 0 between turns. The answer is the turn's last
+  stretch of replies the kind noted (`Shared::note_message`) with nothing
+  between them but thinking and what no client draws. A turn the provider
+  never ends still ends: as exited when the provider exits under it or a new
+  incarnation finds it open, as completed when it was a local command
+  (`turn_abandoned`) or a person replied to its question instead
+  (`replied_instead`). A provider subagent's run is one turn of its own,
+  in its part of the step. Whatever opened a turn is its first item, and
+  nothing is written into a turn after its end: the `agent.turn_opener_first`
+  and `agent.turn_item_after_end` checks, and the goldens' invariants, judge
+  the kinds listed in `checks::KEEPS_TURNS`.
 - **The snapshot rides along when it changed.** `Shared::finish` builds the
   snapshot from the kind-neutral state and the kind's body and includes it
   only when something other than its timestamp differs from the last one

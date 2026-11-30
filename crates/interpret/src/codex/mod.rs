@@ -1033,6 +1033,7 @@ impl State {
                     body: open.body,
                     at_ms: Some(open.at_ms),
                     complete: false,
+                    ..Default::default()
                 },
             );
         }

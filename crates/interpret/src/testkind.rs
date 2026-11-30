@@ -362,7 +362,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                 } else {
                     (TurnOutcome::Completed, TurnOutcome::Completed)
                 };
-                if let Some(turn) = shared.turn_ended(emit, ended) {
+                if let Some(turn) = shared.turn_ended(emit, ended, None) {
                     shared.item(
                         emit,
                         ItemDraft {
@@ -1278,6 +1278,7 @@ mod tests {
             let allowed = EndRules {
                 queue_may_remain: true,
                 streams_may_remain: true,
+                turn_may_remain: true,
             };
             assert!(check_invariants::<TestKind>(&left, &allowed).is_empty());
         }

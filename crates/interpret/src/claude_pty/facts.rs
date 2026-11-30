@@ -1512,6 +1512,7 @@ impl State {
                 input_id,
                 at_ms,
                 complete: true,
+                ..Default::default()
             },
         );
     }
@@ -1569,6 +1570,7 @@ impl State {
                 body: item_body(Kind::Steer(wire::Steer {})),
                 at_ms,
                 complete: true,
+                ..Default::default()
             },
         );
     }
@@ -1713,7 +1715,7 @@ impl State {
         self.ended_prompts.drain(..over);
         // A subagent's calls may outlive the turn, in the background.
         self.announced.retain(|call| call.agent.is_some());
-        let Some(turn) = self.shared.turn_ended(emit, outcome) else {
+        let Some(turn) = self.shared.turn_ended(emit, outcome, None) else {
             return;
         };
         let at_ms = at_ms.unwrap_or_else(|| self.shared.now_ms());

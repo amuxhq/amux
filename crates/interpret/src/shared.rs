@@ -200,34 +200,177 @@ impl<A: OpenAsk> Asks<A> {
     }
 }
 
-/// The per-agent turn counter. A turn begins when a prompt is submitted or
-/// the provider reports one starting, and ends on the provider's turn-end
-/// fact; an ask is mid-turn.
+/// The per-agent turn counter, and each turn's record as the interpreter
+/// writes it. A turn begins when a prompt is submitted, an agent message is
+/// handed to an idle provider or the provider reports one starting, and ends
+/// on the provider's turn-end fact, or when amux knows it cannot go on (the
+/// provider exited, or a new incarnation began); an ask is mid-turn.
+///
+/// Its id is the agent's own counter, from 1 and never reused, so the
+/// counter outlives the incarnation. Each turn's record is written twice,
+/// when it opens and, whole, when it ends; every item written while it runs
+/// carries its id.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TurnCounter {
     last_id: u64,
     current: Option<OpenTurn>,
+    /// The records written in the step in hand, in the order they happened,
+    /// for the step to carry. Empty between steps, where checkpoints are
+    /// taken.
+    #[serde(skip)]
+    records: Vec<wire::Turn>,
+    /// The keys of the turns that ended in the step in hand. The step may
+    /// still write them, since it commits its items before its turn
+    /// records; from the next step on they are [`Self::ended`]'s.
+    #[serde(skip)]
+    ending: Vec<String>,
+    /// The keys of the turns that ended lately, so one written again is
+    /// seen: a finished turn never changes.
+    #[serde(default, skip_serializing_if = "checks::Recent::is_empty")]
+    ended: checks::Recent,
 }
 
+/// The turn running, as it is collected for its end record.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OpenTurn {
     pub id: u64,
     pub started_at_ms: i64,
-    /// The turn's newest complete assistant text item.
-    pub last_message_key: String,
+    /// The input items that opened it, oldest first; the first is its first
+    /// item.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opened_by: Vec<String>,
+    /// The inputs delivered into it while it ran, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steers: Vec<String>,
+    /// Its newest stretch of the agent's reply, oldest first: the keys the
+    /// kind noted as complete replies, with nothing written between them
+    /// but thinking and what no client draws.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answer: Vec<String>,
+    /// Something other than the reply was written since the answer's
+    /// newest key, so the next reply starts a new stretch. The stretch
+    /// stands until then: a turn that ends on a call answers with the words
+    /// before it.
+    #[serde(default)]
+    answer_closed: bool,
+    /// The question a person replied to instead of answering, which is the
+    /// turn's answer: the interpreter interrupts the turn to send the
+    /// reply, and the turn reads as completed.
+    #[serde(default)]
+    replied: Option<String>,
+    /// The key of its first item.
+    #[serde(default)]
+    first: Option<String>,
+    /// The keys of every item written in it.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    keys: BTreeSet<String>,
+}
+
+impl OpenTurn {
+    fn new(id: u64, started_at_ms: i64) -> Self {
+        Self {
+            id,
+            started_at_ms,
+            opened_by: Vec::new(),
+            steers: Vec::new(),
+            answer: Vec::new(),
+            answer_closed: false,
+            replied: None,
+            first: None,
+            keys: BTreeSet::new(),
+        }
+    }
+}
+
+/// How an item stands toward its turn's answer, read from its body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reading {
+    /// The agent's words to the person: part of the answer once the kind
+    /// notes it complete.
+    Reply,
+    /// Thinking, or what no client draws: it neither is the answer nor
+    /// ends it.
+    Quiet,
+    /// Anything else: the reply before it is not the turn's last stretch
+    /// if more follows.
+    Other,
+}
+
+impl Reading {
+    /// The reading of an item of the kind numbered `kind`. The test kind
+    /// writes Claude's bodies under no kind.
+    pub(crate) fn of(kind: i32, body: &[u8]) -> Self {
+        match wire::Kind::try_from(kind) {
+            Ok(wire::Kind::Codex) => Self::codex(body),
+            Ok(wire::Kind::Acp) => Self::acp(body),
+            _ => Self::claude(body),
+        }
+    }
+
+    fn claude(body: &[u8]) -> Self {
+        use wire::claude_item::Kind;
+        use wire::claude_tool_input::Of;
+        let Ok(item) = wire::ClaudeItem::decode(body) else {
+            return Self::Other;
+        };
+        match item.kind {
+            Some(Kind::Message(_)) => Self::Reply,
+            Some(Kind::Thinking(_) | Kind::Turn(_)) => Self::Quiet,
+            Some(Kind::Status(status)) if status.status() != wire::SdkStatus::Compacting => {
+                Self::Quiet
+            }
+            Some(Kind::Tool(tool))
+                if matches!(
+                    tool.input.as_ref().and_then(|input| input.of.as_ref()),
+                    Some(Of::TaskList(_))
+                ) =>
+            {
+                Self::Quiet
+            }
+            _ => Self::Other,
+        }
+    }
+
+    fn codex(body: &[u8]) -> Self {
+        use wire::codex_item::Kind;
+        let Ok(item) = wire::CodexItem::decode(body) else {
+            return Self::Other;
+        };
+        match item.kind {
+            Some(Kind::Message(_)) => Self::Reply,
+            Some(Kind::Reasoning(_) | Kind::SafetyCheck(_) | Kind::Turn(_)) => Self::Quiet,
+            _ => Self::Other,
+        }
+    }
+
+    fn acp(body: &[u8]) -> Self {
+        use wire::acp_item::Kind;
+        let Ok(item) = wire::AcpItem::decode(body) else {
+            return Self::Other;
+        };
+        match item.kind {
+            Some(Kind::Message(_)) => Self::Reply,
+            Some(Kind::Thought(_) | Kind::Turn(_)) => Self::Quiet,
+            // A question tool's call is drawn by its ask's row.
+            Some(Kind::Tool(tool)) if !tool.ask_item_key.is_empty() => Self::Quiet,
+            _ => Self::Other,
+        }
+    }
 }
 
 impl TurnCounter {
-    /// The running turn's id, starting one if none is running.
+    /// The running turn's id, starting one if none is running: its open
+    /// record goes in the step.
     pub fn begin(&mut self, now_ms: i64) -> u64 {
         if let Some(turn) = &self.current {
             return turn.id;
         }
         self.last_id += 1;
-        self.current = Some(OpenTurn {
+        self.current = Some(OpenTurn::new(self.last_id, now_ms));
+        self.records.push(wire::Turn {
             id: self.last_id,
             started_at_ms: now_ms,
-            last_message_key: String::new(),
+            ..Default::default()
         });
         self.last_id
     }
@@ -236,14 +379,123 @@ impl TurnCounter {
         self.current.as_ref()
     }
 
+    /// A complete reply under `key`: it joins the answer's stretch, or
+    /// starts a new one when something else was written since.
     pub fn note_message(&mut self, key: &str) {
         if let Some(turn) = &mut self.current {
-            turn.last_message_key = key.to_owned();
+            if std::mem::take(&mut turn.answer_closed) {
+                turn.answer.clear();
+            }
+            if !turn.answer.iter().any(|held| held == key) {
+                turn.answer.push(key.to_owned());
+            }
         }
     }
 
-    pub fn end(&mut self) -> Option<OpenTurn> {
-        self.current.take()
+    /// The input item `key` opened the running turn; false when none runs.
+    pub(crate) fn opened_by(&mut self, key: &str) -> bool {
+        let Some(turn) = &mut self.current else {
+            return false;
+        };
+        if !turn.opened_by.iter().any(|held| held == key) {
+            turn.opened_by.push(key.to_owned());
+        }
+        true
+    }
+
+    /// The input item `key` was delivered into the running turn.
+    pub(crate) fn steered(&mut self, key: &str) {
+        if let Some(turn) = &mut self.current
+            && !turn.steers.iter().any(|held| held == key)
+        {
+            turn.steers.push(key.to_owned());
+        }
+    }
+
+    /// A person replied to the question `key` instead of answering it.
+    pub(crate) fn replied_instead(&mut self, key: &str) {
+        if let Some(turn) = &mut self.current {
+            turn.replied = Some(key.to_owned());
+        }
+    }
+
+    /// The stamp of an item under `key` written now that the step does not
+    /// already hold: the running turn's id, which takes the key, or 0
+    /// between turns.
+    pub(crate) fn stamp(&mut self, key: &str, reading: impl FnOnce() -> Reading) -> u64 {
+        let Some(turn) = &mut self.current else {
+            return 0;
+        };
+        if turn.keys.insert(key.to_owned()) {
+            turn.first.get_or_insert_with(|| key.to_owned());
+            if reading() == Reading::Other && !turn.answer.is_empty() {
+                turn.answer_closed = true;
+            }
+        }
+        turn.id
+    }
+
+    /// Whether `key` is an item of a turn that ended before the step in
+    /// hand.
+    pub(crate) fn was_ended(&self, key: &str) -> bool {
+        self.ended.contains(key)
+    }
+
+    /// Ends the running turn at `now_ms` as `outcome`, with the failure's
+    /// or the exit's words: its end record goes in the step, whole. The
+    /// turn as it ran and its record are returned; None when none ran.
+    pub(crate) fn end(
+        &mut self,
+        now_ms: i64,
+        outcome: wire::TurnOutcome,
+        detail: Option<String>,
+    ) -> Option<(OpenTurn, wire::Turn)> {
+        let mut turn = self.current.take()?;
+        let outcome = match turn.replied.take() {
+            Some(question) if outcome == wire::TurnOutcome::Interrupted => {
+                turn.answer = vec![question];
+                wire::TurnOutcome::Completed
+            }
+            Some(question) if outcome == wire::TurnOutcome::Completed => {
+                turn.answer = vec![question];
+                outcome
+            }
+            _ => outcome,
+        };
+        let detail = detail.filter(|detail| !detail.is_empty());
+        let record = wire::Turn {
+            id: turn.id,
+            started_at_ms: turn.started_at_ms,
+            ended_at_ms: Some(now_ms.max(turn.started_at_ms)),
+            outcome: outcome as i32,
+            opened_by: turn.opened_by.clone(),
+            steers: turn.steers.clone(),
+            answer: turn.answer.clone(),
+            body: detail
+                .map(|detail| wire::TurnBody { detail }.encode_to_vec())
+                .unwrap_or_default(),
+            ..Default::default()
+        };
+        self.records.push(record.clone());
+        self.ending.extend(std::mem::take(&mut turn.keys));
+        Some((turn, record))
+    }
+
+    /// The records written in the step in hand, for the step; the keys of
+    /// a turn it ended count as ended from the next step on.
+    pub(crate) fn take_records(&mut self) -> (Vec<wire::Turn>, Vec<String>) {
+        let ending = std::mem::take(&mut self.ending);
+        for key in &ending {
+            self.ended.remember(key);
+        }
+        (std::mem::take(&mut self.records), ending)
+    }
+
+    /// Forgets the keys of ended turns: a provider subagent's run is one
+    /// turn, and what is written for it after its end is outside its run,
+    /// which its own check sees.
+    pub(crate) fn forget_ended(&mut self) {
+        self.ended = checks::Recent::default();
     }
 }
 
@@ -265,6 +517,11 @@ pub struct ItemDraft {
     /// No append will follow. Anything not complete stays open, and a
     /// resume re-emits it in full.
     pub complete: bool,
+    /// The turn it belongs to, for the one item written for a turn that
+    /// already ended: the kind's own turn-end item, written in the end's
+    /// step. None for everything else, which belongs to the turn running
+    /// when it is first written, or to none.
+    pub turn: Option<u64>,
 }
 
 /// Bytes an agent presented as an attachment of its reply: an image or a
@@ -419,6 +676,8 @@ pub(crate) struct Lane<'p> {
     pub(crate) items: &'p mut Vec<Item>,
     pub(crate) appends: &'p mut Vec<Append>,
     pub(crate) watch: &'p mut Watch,
+    /// The turns of the agent these are, which stamp each item.
+    pub(crate) turns: &'p mut TurnCounter,
     /// The subagent these are, None for the agent's own. Item keys are
     /// unique within one agent's chat only, so the keys the checks remember
     /// closing are kept apart per agent.
@@ -438,6 +697,22 @@ impl Lane<'_> {
         let at_ms = draft
             .at_ms
             .unwrap_or_else(|| self.open.get(&draft.key).map_or(now_ms, |open| open.at_ms));
+        self.turn_written(kind, &draft.key);
+        // An item keeps the turn it was first written in, as the store
+        // keeps it: one the step already holds, or one still streaming, is
+        // stamped as it was.
+        let held = self
+            .items
+            .iter()
+            .find(|held| held.key == draft.key)
+            .or_else(|| self.open.get(&draft.key))
+            .map(|held| held.turn);
+        let turn = match (draft.turn, held) {
+            (Some(turn), _) | (None, Some(turn)) => turn,
+            (None, None) => self
+                .turns
+                .stamp(&draft.key, || Reading::of(kind, &draft.body)),
+        };
         let item = Item {
             key: draft.key,
             order: 0,
@@ -448,7 +723,7 @@ impl Lane<'_> {
             kind,
             body: draft.body,
             at_ms,
-            turn: 0,
+            turn,
         };
         let watched = self.watched(&item.key);
         if draft.complete {
@@ -473,7 +748,22 @@ impl Lane<'_> {
         }
     }
 
-    pub(crate) fn append(&mut self, key: &str, text: &str) -> bool {
+    /// Notes a write to `key` when it is an item of a turn that already
+    /// ended, for a kind judged by the turn checks.
+    fn turn_written(&mut self, kind: i32, key: &str) {
+        if checks::keeps_turns(kind) && self.turns.was_ended(key) {
+            self.watch.broke(
+                checks::TURN_ITEM_AFTER_END,
+                format!("{key} was written after its turn ended"),
+            );
+        }
+    }
+
+    pub(crate) fn append(&mut self, kind: i32, key: &str, text: &str) -> bool {
+        if !self.open.contains_key(key) {
+            return false;
+        }
+        self.turn_written(kind, key);
         let Some(item) = self.open.get_mut(key) else {
             return false;
         };
@@ -491,12 +781,12 @@ impl Lane<'_> {
         true
     }
 
-    pub(crate) fn append_output(&mut self, key: &str, text: &str) -> Output {
+    pub(crate) fn append_output(&mut self, kind: i32, key: &str, text: &str) -> Output {
         let Some(item) = self.open.get_mut(key) else {
             return Output::NotOpen;
         };
         if item.text.len() + text.len() <= 2 * OUTPUT_CAP {
-            self.append(key, text);
+            self.append(kind, key, text);
             return Output::Appended;
         }
         item.text.push_str(text);
@@ -624,6 +914,11 @@ pub struct Shared<A: OpenAsk> {
     /// the provider's id for each. A checkpoint with none writes none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     subagents: BTreeMap<String, Native<A>>,
+    /// Each provider subagent's turns, by the provider's id for it: one per
+    /// run. Kept past the subagent's end, so a continuation's turn takes
+    /// the next id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    subagent_turns: BTreeMap<String, TurnCounter>,
     /// What the agent can do, as its snapshot says: fixed by the kind for
     /// Claude and Codex, and for an ACP agent set by its interpreter from
     /// what the agent's program said. None until then.
@@ -752,6 +1047,7 @@ impl<A: OpenAsk> Shared<A> {
             housekeeping: false,
             housekept: false,
             subagents: BTreeMap::new(),
+            subagent_turns: BTreeMap::new(),
             capabilities: fixed_capabilities(kind),
             reported: Reported::default(),
             continued: None,
@@ -765,6 +1061,18 @@ impl<A: OpenAsk> Shared<A> {
     /// the clock moves on, and a prompt the spec brings (a resume or wake
     /// with a prompt, or a parent's message) is taken as a new agent's is.
     pub fn reincarnate(&mut self, spec: &AgentSpec) {
+        // A turn the last incarnation left running ended with it: its
+        // process was gone before the interpreter saw it exit, and a new
+        // provider process cannot carry on the old one's work. So did the
+        // run of each subagent it never ended.
+        if self.close_turn(wire::TurnOutcome::Exited, None).is_some() {
+            self.busy = false;
+        }
+        let now_ms = self.now_ms;
+        for turns in self.subagent_turns.values_mut() {
+            turns.end(now_ms, wire::TurnOutcome::Exited, None);
+            turns.forget_ended();
+        }
         self.stopping = false;
         self.leaving = false;
         self.ended_idle = false;
@@ -836,6 +1144,7 @@ impl<A: OpenAsk> Shared<A> {
     /// kind's explicit unknowns.
     pub fn initial_step(&mut self, unknown_body: Vec<u8>) -> Step {
         let mut emit = Emit::default();
+        self.flush_turns(&mut emit);
         self.snapshot_into(&mut emit, unknown_body, None, true);
         emit.step
     }
@@ -844,12 +1153,37 @@ impl<A: OpenAsk> Shared<A> {
     /// it changed, and judges the step by every interpreter's checks.
     pub fn finish(&mut self, mut emit: Emit, body: Vec<u8>, notice: Option<Notice>) -> Stepped {
         self.settle_subagents(&mut emit);
+        self.flush_turns(&mut emit);
         self.snapshot_into(&mut emit, body, notice, false);
         self.judge(&emit);
         Stepped {
             step: emit.step,
             effects: emit.effects,
             broken: self.watch.finish(),
+        }
+    }
+
+    /// Moves the turn records the step wrote into it: the agent's own, and
+    /// a subagent's that was not written with its part (the end of a run
+    /// its incarnation never ended). An item of a turn that ended here is
+    /// final by the step's end.
+    fn flush_turns(&mut self, emit: &mut Emit) {
+        let (records, ending) = self.turn.take_records();
+        emit.step.turns.extend(records);
+        if checks::keeps_turns(self.kind)
+            && let Some(key) = ending.iter().find(|key| self.open_items.contains_key(*key))
+        {
+            self.watch.broke(
+                checks::TURN_ITEM_AFTER_END,
+                format!("{key} is still streaming when its turn ended"),
+            );
+        }
+        for (child, turns) in &mut self.subagent_turns {
+            let (records, _) = turns.take_records();
+            if !records.is_empty() {
+                let agent = subagent_id(&self.agent, child);
+                crate::subagent::part(emit, &agent).turns.extend(records);
+            }
         }
     }
 
@@ -950,6 +1284,7 @@ impl<A: OpenAsk> Shared<A> {
                 emit.step.agents.push(part);
             }
         }
+        self.flush_turns(&mut emit);
         let notice = self
             .last_snapshot
             .as_ref()
@@ -1082,11 +1417,16 @@ impl<A: OpenAsk> Shared<A> {
         self.subagents
             .entry(provider_child_id.to_owned())
             .or_insert_with(|| Native::new(agent.clone()));
+        let turns = self
+            .subagent_turns
+            .entry(provider_child_id.to_owned())
+            .or_default();
         Subagent {
             natives: &mut self.subagents,
             child: provider_child_id.to_owned(),
             agent,
             watch: &mut self.watch,
+            turns,
             emit,
             kind: self.kind,
             now_ms: self.now_ms,
@@ -1154,12 +1494,15 @@ impl<A: OpenAsk> Shared<A> {
             }
         }
         self.subagents.retain(|_, native| native.started);
+        self.subagent_turns
+            .retain(|_, turns| *turns != TurnCounter::default());
         emit.step.agents.retain(|part| {
             part.start.is_some()
                 || !part.items.is_empty()
                 || !part.appends.is_empty()
                 || part.snapshot.is_some()
                 || part.end.is_some()
+                || !part.turns.is_empty()
         });
     }
 
@@ -1277,7 +1620,8 @@ impl<A: OpenAsk> Shared<A> {
     /// Extends the text of an open item. False, and nothing emitted, when
     /// the key is not open: the caller emits a full item instead.
     pub fn append(&mut self, emit: &mut Emit, key: &str, text: &str) -> bool {
-        self.lane(emit).append(key, text)
+        let kind = self.kind;
+        self.lane(emit).append(kind, key, text)
     }
 
     /// Extends a running command's output. Past twice [`OUTPUT_CAP`] the
@@ -1285,7 +1629,8 @@ impl<A: OpenAsk> Shared<A> {
     /// nothing is emitted: the caller sends the item again whole, with the
     /// bytes dropped in its body, and appends continue from there.
     pub fn append_output(&mut self, emit: &mut Emit, key: &str, text: &str) -> Output {
-        self.lane(emit).append_output(key, text)
+        let kind = self.kind;
+        self.lane(emit).append_output(kind, key, text)
     }
 
     /// The agent's own part of the step, for its items and appends.
@@ -1295,6 +1640,7 @@ impl<A: OpenAsk> Shared<A> {
             items: &mut emit.step.items,
             appends: &mut emit.step.appends,
             watch: &mut self.watch,
+            turns: &mut self.turn,
             scope: None,
         }
     }
@@ -1757,9 +2103,38 @@ impl<A: OpenAsk> Shared<A> {
         self.turn.begin(self.now_ms)
     }
 
-    /// A complete assistant text item: the turn's newest message so far.
+    /// A complete assistant text item: the turn's newest message so far,
+    /// which joins its answer's stretch or starts a new one.
     pub fn note_message(&mut self, key: &str) {
         self.turn.note_message(key);
+    }
+
+    /// The input item written under `key` opened the running turn: a
+    /// person's prompt, an agent's message or a background job's
+    /// notification. Write it after the turn begins, so it is the turn's
+    /// first item. Naming one with no turn running breaks the opener's
+    /// check.
+    pub fn opened_by(&mut self, key: &str) {
+        if !self.turn.opened_by(key) && checks::keeps_turns(self.kind) {
+            self.watch.broke(
+                checks::TURN_OPENER_FIRST,
+                format!("{key} was named an opener with no turn running"),
+            );
+        }
+    }
+
+    /// The input item written under `key` was delivered into the running
+    /// turn: a steer.
+    pub fn steered(&mut self, key: &str) {
+        self.turn.steered(key);
+    }
+
+    /// The person replied to the question written under `key` instead of
+    /// answering it, and the kind interrupts the turn to send the reply:
+    /// the turn ends completed, however the provider words its end, with
+    /// the question as its answer.
+    pub fn replied_instead(&mut self, key: &str) {
+        self.turn.replied_instead(key);
     }
 
     /// A complete reply to the person, emitted in this step under `key`:
@@ -1778,10 +2153,17 @@ impl<A: OpenAsk> Shared<A> {
         self.turn.current()
     }
 
-    /// The provider reports the turn over, ended as `outcome`: the step
-    /// carries TurnEnd, and the ended turn is returned for the kind's Turn
-    /// item. None when no turn was running.
-    pub fn turn_ended(&mut self, emit: &mut Emit, outcome: wire::TurnOutcome) -> Option<OpenTurn> {
+    /// The provider reports the turn over, ended as `outcome`, with the
+    /// failure's words when it failed: the step carries the turn's end
+    /// record and its TurnEnd, and the record is returned for the kind's
+    /// turn-end item, whose outcome is the record's. None when no turn was
+    /// running.
+    pub fn turn_ended(
+        &mut self,
+        emit: &mut Emit,
+        outcome: wire::TurnOutcome,
+        detail: Option<String>,
+    ) -> Option<wire::Turn> {
         if self.busy {
             self.idle_since_ms = Some(self.now_ms);
         }
@@ -1792,16 +2174,30 @@ impl<A: OpenAsk> Shared<A> {
             _ if stopping => wire::TurnOutcome::Stopped,
             _ => outcome,
         };
-        let turn = self.turn.end()?;
+        let turn = self.close_turn(outcome, detail)?;
         emit.step.turn_end = Some(TurnEnd {
             turn_id: turn.id,
-            last_message_key: turn.last_message_key.clone(),
-            outcome: outcome as i32,
+            last_message_key: turn.answer.last().cloned().unwrap_or_default(),
+            outcome: turn.outcome,
             // Marked by the agent process, which alone knows whether the
             // incarnation exits after this turn.
             last: false,
         });
         Some(turn)
+    }
+
+    /// Ends the running turn as `outcome`, judging its opener: its end
+    /// record is the step's. None when none ran.
+    fn close_turn(
+        &mut self,
+        outcome: wire::TurnOutcome,
+        detail: Option<String>,
+    ) -> Option<wire::Turn> {
+        let (turn, record) = self.turn.end(self.now_ms, outcome, detail)?;
+        if checks::keeps_turns(self.kind) {
+            opener_first(&mut self.watch, &turn);
+        }
+        Some(record)
     }
 
     /// The daemon asked the agent to stop: the turn the kind now cancels
@@ -1822,11 +2218,12 @@ impl<A: OpenAsk> Shared<A> {
     }
 
     /// What began as a turn was a local command (terminal Claude's
-    /// /compact runs no model turn): nothing runs any more, and no TurnEnd
-    /// is written because no turn happened.
+    /// /compact runs no model turn): nothing runs any more. Its record was
+    /// written when it began, so it ends completed, but no TurnEnd is
+    /// written: no model turn happened, and no parent hears of it.
     pub fn turn_abandoned(&mut self) {
         self.busy = false;
-        self.turn.end();
+        self.close_turn(wire::TurnOutcome::Completed, None);
     }
 
     /// The provider is gone as the incarnation ends for `end`: as
@@ -1836,12 +2233,12 @@ impl<A: OpenAsk> Shared<A> {
     /// whether work was cut off. A subagent still running is the agent's
     /// work under way, as it is to the one-shot rule and to suspension.
     /// Called before the interpreter ends its subagents.
-    pub fn provider_exited_as(&mut self, end: &wire::IncarnationEnd) -> Option<OpenTurn> {
+    pub fn provider_exited_as(&mut self, end: &wire::IncarnationEnd) -> Option<wire::Turn> {
         use wire::ExitCause;
         let own =
             end.cause == ExitCause::ProviderExited as i32 || end.cause == ExitCause::Quit as i32;
         let idle = self.started && !self.busy && self.running_subagents().next().is_none();
-        let open = self.provider_exited();
+        let open = self.exited(Some(ended_words(Some(end))));
         self.ended_idle = end.cause == ExitCause::Suspended as i32 || own && idle && open.is_none();
         open
     }
@@ -1888,8 +2285,15 @@ impl<A: OpenAsk> Shared<A> {
     }
 
     /// The provider is gone: no turn runs and nothing is submitted. A turn
-    /// cut short has no TurnEnd; the daemon reports the incarnation failed.
-    pub fn provider_exited(&mut self) -> Option<OpenTurn> {
+    /// cut short ends as exited, and has no TurnEnd: the daemon reports the
+    /// incarnation failed.
+    pub fn provider_exited(&mut self) -> Option<wire::Turn> {
+        self.exited(None)
+    }
+
+    /// [`Self::provider_exited`], with how the incarnation ended in words
+    /// for the turn it cut short.
+    fn exited(&mut self, words: Option<String>) -> Option<wire::Turn> {
         self.watch.exited = true;
         self.started = false;
         // A clean exit stops its jobs; a provider killed alone may orphan
@@ -1902,7 +2306,7 @@ impl<A: OpenAsk> Shared<A> {
         self.idle_since_ms = None;
         self.submitted.clear();
         self.queue.drop_steered();
-        self.turn.end()
+        self.close_turn(wire::TurnOutcome::Exited, words)
     }
 
     /// A one-shot agent may exit: no turn running, nothing queued, no typed
@@ -1970,6 +2374,23 @@ impl<A: OpenAsk> Shared<A> {
 
     pub fn working_on(&self) -> Option<&str> {
         self.working_on.as_deref()
+    }
+}
+
+/// The opener check on a turn as it ended: the first input named as its
+/// opener is the first item written in it.
+pub(crate) fn opener_first(watch: &mut Watch, turn: &OpenTurn) {
+    if let Some(opener) = turn.opened_by.first()
+        && turn.first.as_ref() != Some(opener)
+    {
+        watch.broke(
+            checks::TURN_OPENER_FIRST,
+            format!(
+                "turn {} was opened by {opener}, but its first item is {}",
+                turn.id,
+                turn.first.as_deref().unwrap_or("none")
+            ),
+        );
     }
 }
 
@@ -2631,7 +3052,7 @@ mod tests {
         );
         assert_eq!(
             shared
-                .turn_ended(&mut emit, wire::TurnOutcome::Completed)
+                .turn_ended(&mut emit, wire::TurnOutcome::Completed, None)
                 .map(|turn| turn.id),
             Some(1)
         );
@@ -2640,24 +3061,370 @@ mod tests {
             shared.next_queued().map(|entry| entry.input_id),
             Some(b"p2".to_vec())
         );
-        shared.turn_ended(&mut emit, wire::TurnOutcome::Completed);
+        shared.turn_ended(&mut emit, wire::TurnOutcome::Completed, None);
         assert!(shared.quiescent());
     }
 
+    /// An item body of `kind`, for the turn tests.
+    fn body(kind: wire::claude_item::Kind) -> Vec<u8> {
+        wire::ClaudeItem { kind: Some(kind) }.encode_to_vec()
+    }
+
+    fn text() -> Vec<u8> {
+        body(wire::claude_item::Kind::Message(wire::Text {
+            complete: true,
+        }))
+    }
+
+    fn write(shared: &mut Shared<ClaudeAsk>, emit: &mut Emit, key: &str, body: Vec<u8>) {
+        shared.item(
+            emit,
+            ItemDraft {
+                key: key.into(),
+                body,
+                complete: true,
+                ..Default::default()
+            },
+        );
+    }
+
+    fn tool() -> Vec<u8> {
+        body(wire::claude_item::Kind::Tool(Default::default()))
+    }
+
+    fn ended(step: &Step) -> &wire::Turn {
+        step.turns
+            .iter()
+            .find(|turn| turn.ended_at_ms.is_some())
+            .expect("an end record")
+    }
+
     #[test]
-    fn a_provider_exit_mid_turn_has_no_turn_end() {
+    fn a_submission_opens_a_turn_record_and_stamps_the_prompt() {
+        let mut shared = shared();
+        shared.provider_started();
+        shared.tick(20);
+        let mut emit = Emit::default();
+        let prompt = PromptInput {
+            text: "go".into(),
+            ..Default::default()
+        };
+        assert!(
+            shared
+                .admit_prompt(&mut emit, b"p1", prompt, person())
+                .is_some()
+        );
+        write(
+            &mut shared,
+            &mut emit,
+            "prompt",
+            body(wire::claude_item::Kind::Prompt(Default::default())),
+        );
+        shared.opened_by("prompt");
+        let step = shared.finish(emit, Vec::new(), None).step;
+        assert_eq!(step.items[0].turn, 1);
+        assert_eq!(
+            step.turns,
+            [wire::Turn {
+                id: 1,
+                started_at_ms: 20,
+                ..Default::default()
+            }]
+        );
+        let idle = shared.finish(Emit::default(), Vec::new(), None).step;
+        assert!(idle.turns.is_empty(), "a record is written once");
+    }
+
+    #[test]
+    fn a_turn_end_writes_the_whole_record() {
+        let mut shared = shared();
+        shared.provider_started();
+        shared.tick(20);
+        shared.turn_started();
+        let mut emit = Emit::default();
+        write(
+            &mut shared,
+            &mut emit,
+            "prompt",
+            body(wire::claude_item::Kind::Prompt(Default::default())),
+        );
+        shared.opened_by("prompt");
+        write(
+            &mut shared,
+            &mut emit,
+            "steer",
+            body(wire::claude_item::Kind::Steer(Default::default())),
+        );
+        shared.steered("steer");
+        write(&mut shared, &mut emit, "answer", text());
+        shared.note_message("answer");
+        shared.tick(90);
+        let turn = shared
+            .turn_ended(
+                &mut emit,
+                wire::TurnOutcome::Failed,
+                Some("overloaded".into()),
+            )
+            .unwrap();
+        let stepped = shared.finish(emit, Vec::new(), None);
+        assert_eq!(stepped.broken, None);
+        let step = stepped.step;
+        assert_eq!(step.turns.last(), Some(&turn));
+        assert_eq!(turn.id, 1);
+        assert_eq!((turn.started_at_ms, turn.ended_at_ms), (20, Some(90)));
+        assert_eq!(turn.outcome, wire::TurnOutcome::Failed as i32);
+        assert_eq!(turn.opened_by, ["prompt"]);
+        assert_eq!(turn.steers, ["steer"]);
+        assert_eq!(turn.answer, ["answer"]);
+        assert_eq!(
+            wire::TurnBody::decode(turn.body.as_slice()).unwrap().detail,
+            "overloaded"
+        );
+        let end = step.turn_end.unwrap();
+        assert_eq!((end.turn_id, end.last_message_key.as_str()), (1, "answer"));
+    }
+
+    #[test]
+    fn the_answer_is_the_last_stretch_of_text() {
         let mut shared = shared();
         shared.provider_started();
         shared.turn_started();
         let mut emit = Emit::default();
-        assert_eq!(shared.provider_exited().map(|turn| turn.id), Some(1));
+        write(&mut shared, &mut emit, "early", text());
+        shared.note_message("early");
+        write(&mut shared, &mut emit, "call", tool());
+        write(&mut shared, &mut emit, "a", text());
+        shared.note_message("a");
+        write(
+            &mut shared,
+            &mut emit,
+            "thinking",
+            body(wire::claude_item::Kind::Thinking(Default::default())),
+        );
+        write(&mut shared, &mut emit, "b", text());
+        shared.note_message("b");
+        // A call's result is the call written again: it ends no stretch.
+        write(&mut shared, &mut emit, "call", tool());
+        write(&mut shared, &mut emit, "c", text());
+        shared.note_message("c");
+        // A call the turn ends on leaves the words before it its answer.
+        write(&mut shared, &mut emit, "last call", tool());
+        let turn = shared
+            .turn_ended(&mut emit, wire::TurnOutcome::Completed, None)
+            .unwrap();
+        assert_eq!(turn.answer, ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_provider_exit_mid_turn_ends_it_exited() {
+        let mut shared = shared();
+        shared.provider_started();
+        shared.turn_started();
+        let mut emit = Emit::default();
+        let end = wire::IncarnationEnd {
+            cause: wire::ExitCause::ProviderExited as i32,
+            detail: Some("exit code 1".into()),
+        };
+        let turn = shared.provider_exited_as(&end).unwrap();
+        assert_eq!(turn.outcome, wire::TurnOutcome::Exited as i32);
+        assert_eq!(
+            wire::TurnBody::decode(turn.body.as_slice()).unwrap().detail,
+            "the provider exited: exit code 1"
+        );
         assert!(
             shared
-                .turn_ended(&mut emit, wire::TurnOutcome::Completed)
+                .turn_ended(&mut emit, wire::TurnOutcome::Completed, None)
                 .is_none()
         );
-        assert!(emit.step.turn_end.is_none());
+        let step = shared.finish(emit, Vec::new(), None).step;
+        assert!(step.turn_end.is_none(), "no parent hears of a cut turn");
+        assert_eq!(ended(&step).id, 1);
         assert_eq!(shared.phase(), Phase::Starting);
+    }
+
+    #[test]
+    fn reincarnating_ends_the_turn_the_last_incarnation_left_open() {
+        let mut shared = shared();
+        shared.provider_started();
+        shared.turn_started();
+        shared.finish(Emit::default(), Vec::new(), None);
+        // The process was killed: no exit reached the interpreter.
+        shared.reincarnate(&AgentSpec {
+            agent_id: b"a".to_vec(),
+            created_at_ms: 50,
+            ..Default::default()
+        });
+        let resumed = shared.resume_step(Vec::new());
+        let turn = ended(&resumed);
+        assert_eq!(
+            (turn.id, turn.outcome),
+            (1, wire::TurnOutcome::Exited as i32)
+        );
+        assert!(resumed.turn_end.is_none());
+        assert_ne!(shared.phase(), Phase::Working, "no turn runs any more");
+        shared.provider_started();
+        assert_eq!(
+            shared.turn_started(),
+            2,
+            "a new process's turn is a new one"
+        );
+    }
+
+    #[test]
+    fn an_abandoned_turn_ends_completed_with_no_report() {
+        let mut shared = shared();
+        shared.provider_started();
+        shared.turn_started();
+        shared.turn_abandoned();
+        let step = shared.finish(Emit::default(), Vec::new(), None).step;
+        assert_eq!(ended(&step).outcome, wire::TurnOutcome::Completed as i32);
+        assert!(step.turn_end.is_none());
+    }
+
+    #[test]
+    fn a_reply_instead_ends_the_turn_completed_with_the_question_as_answer() {
+        let mut shared = shared();
+        shared.provider_started();
+        shared.turn_started();
+        let mut emit = Emit::default();
+        write(&mut shared, &mut emit, "words", text());
+        shared.note_message("words");
+        write(&mut shared, &mut emit, "question", tool());
+        shared.replied_instead("question");
+        // The interpreter interrupts the turn to send the reply.
+        let turn = shared
+            .turn_ended(&mut emit, wire::TurnOutcome::Interrupted, None)
+            .unwrap();
+        assert_eq!(turn.outcome, wire::TurnOutcome::Completed as i32);
+        assert_eq!(turn.answer, ["question"]);
+        let end = emit.step.turn_end.unwrap();
+        assert_eq!(end.outcome, wire::TurnOutcome::Completed as i32);
+        assert_eq!(end.last_message_key, "question");
+    }
+
+    #[test]
+    fn a_subagent_run_is_a_turn_of_its_own() {
+        let mut shared = shared();
+        shared.provider_started();
+        let mut emit = Emit::default();
+        let mut view = shared.subagent(&mut emit, "child");
+        view.start(wire::NativeStart::default());
+        view.item(ItemDraft {
+            key: "task".into(),
+            body: body(wire::claude_item::Kind::Prompt(Default::default())),
+            complete: true,
+            ..Default::default()
+        });
+        view.opened_by("task");
+        view.item(ItemDraft {
+            key: "reply".into(),
+            body: text(),
+            complete: true,
+            ..Default::default()
+        });
+        view.note_message("reply");
+        view.end(wire::IncarnationEnd {
+            cause: wire::ExitCause::Finished as i32,
+            detail: None,
+        });
+        let stepped = shared.finish(emit, Vec::new(), None);
+        assert_eq!(stepped.broken, None);
+        let step = stepped.step;
+        assert!(step.turns.is_empty(), "the agent's own turns are apart");
+        let part = &step.agents[0];
+        assert!(part.items.iter().all(|item| item.turn == 1));
+        assert_eq!(part.turns.len(), 2);
+        let turn = &part.turns[1];
+        assert_eq!(turn.outcome, wire::TurnOutcome::Completed as i32);
+        assert_eq!(
+            (turn.opened_by.as_slice(), turn.answer.as_slice()),
+            (&["task".to_owned()][..], &["reply".to_owned()][..])
+        );
+    }
+
+    #[test]
+    fn a_subagent_continued_opens_its_next_turn() {
+        let mut shared = shared();
+        shared.provider_started();
+        let stopped = wire::IncarnationEnd {
+            cause: wire::ExitCause::Stopped as i32,
+            detail: None,
+        };
+        for expected in [1, 2] {
+            let mut emit = Emit::default();
+            let mut view = shared.subagent(&mut emit, "child");
+            view.start(wire::NativeStart::default());
+            view.end(stopped.clone());
+            let step = shared.finish(emit, Vec::new(), None).step;
+            let ids: Vec<_> = step.agents[0]
+                .turns
+                .iter()
+                .map(|turn| (turn.id, turn.outcome))
+                .collect();
+            assert_eq!(
+                ids,
+                [(expected, 0), (expected, wire::TurnOutcome::Stopped as i32)]
+            );
+        }
+    }
+
+    #[test]
+    fn an_item_emitted_again_after_its_turn_ended_breaks_its_check() {
+        crate::checks::judge_every_kind();
+        let mut shared = shared();
+        shared.provider_started();
+        shared.turn_started();
+        let mut emit = Emit::default();
+        write(&mut shared, &mut emit, "call", tool());
+        shared.turn_ended(&mut emit, wire::TurnOutcome::Completed, None);
+        // Written again in the end's own step: committed before the end.
+        write(&mut shared, &mut emit, "call", tool());
+        assert_eq!(shared.finish(emit, Vec::new(), None).broken, None);
+        shared.turn_started();
+        let mut emit = Emit::default();
+        write(&mut shared, &mut emit, "call", tool());
+        let broken = shared.finish(emit, Vec::new(), None).broken;
+        assert_eq!(
+            broken.map(|broken| broken.invariant),
+            Some(checks::TURN_ITEM_AFTER_END)
+        );
+    }
+
+    #[test]
+    fn an_opener_that_is_not_its_turns_first_item_breaks_its_check() {
+        crate::checks::judge_every_kind();
+        let mut shared = shared();
+        shared.provider_started();
+        let mut emit = Emit::default();
+        // The prompt drawn before its turn began is no item of the turn.
+        write(
+            &mut shared,
+            &mut emit,
+            "prompt",
+            body(wire::claude_item::Kind::Prompt(Default::default())),
+        );
+        shared.opened_by("prompt");
+        assert_eq!(
+            shared
+                .finish(emit, Vec::new(), None)
+                .broken
+                .map(|broken| broken.invariant),
+            Some(checks::TURN_OPENER_FIRST),
+            "an opener named with no turn running"
+        );
+        shared.turn_started();
+        let mut emit = Emit::default();
+        write(&mut shared, &mut emit, "status", text());
+        write(&mut shared, &mut emit, "prompt", tool());
+        shared.opened_by("prompt");
+        shared.turn_ended(&mut emit, wire::TurnOutcome::Completed, None);
+        assert_eq!(
+            shared
+                .finish(emit, Vec::new(), None)
+                .broken
+                .map(|broken| broken.invariant),
+            Some(checks::TURN_OPENER_FIRST)
+        );
     }
 
     #[test]
@@ -2712,7 +3479,7 @@ mod tests {
 
         shared.tick(60);
         let mut emit = Emit::default();
-        shared.turn_ended(&mut emit, wire::TurnOutcome::Completed);
+        shared.turn_ended(&mut emit, wire::TurnOutcome::Completed, None);
         let done = shared.finish(emit, Vec::new(), None).step;
         assert_eq!(since(&done), Some((Phase::Idle as i32, 60)));
     }

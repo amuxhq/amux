@@ -28,16 +28,17 @@ effect log "Codex deprecation notice: Full-history hydration is deprecated for p
 ## 25 recorded 24: input 0xe5ad0b2d1e864117901dc667cc10b364
 effect reply 0xe5ad0b2d1e864117901dc667cc10b364 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"e5ad0b2d1e864117901dc667cc10b364\",\"input\":[{\"text\":\"Reply with the single word pong and nothing else.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191cf-68dc-7721-8b2d-9b42c449f138\"}}"
-item prompt:e5ad0b2d1e864117901dc667cc10b364 prompt final input=0xe5ad0b2d1e864117901dc667cc10b364 at=1793447652787 text="Reply with the single word pong and nothing else."
+item prompt:e5ad0b2d1e864117901dc667cc10b364 prompt final input=0xe5ad0b2d1e864117901dc667cc10b364 at=1793447652787 text="Reply with the single word pong and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447652787 conversation=01a191cf-68dc-7721-8b2d-9b42c449f138 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
+turn 1 open at=1793447652787
 ## 33 recorded 32: fact Rpc method=mcpServer/startupStatus/updated
 snapshot WORKING queue=[] working_on=- at=1793447653531 conversation=01a191cf-68dc-7721-8b2d-9b42c449f138 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 39 recorded 38: fact Rpc method=item/started
-item msg_0ced3c90a0ed3bf9016ae5d6e7c8e48191afb0912798c8287a message open at=1793447655841 text=""
+item msg_0ced3c90a0ed3bf9016ae5d6e7c8e48191afb0912798c8287a message open at=1793447655841 text="" turn=1
 ## 40 recorded 39: fact Rpc method=item/agentMessage/delta
 append msg_0ced3c90a0ed3bf9016ae5d6e7c8e48191afb0912798c8287a "pong"
 ## 42 recorded 41: fact Rpc method=item/completed
-item msg_0ced3c90a0ed3bf9016ae5d6e7c8e48191afb0912798c8287a message final at=1793447655841 text="pong"
+item msg_0ced3c90a0ed3bf9016ae5d6e7c8e48191afb0912798c8287a message final at=1793447655841 text="pong" turn=1
 ## 44 recorded 43: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447655900 conversation=01a191cf-68dc-7721-8b2d-9b42c449f138 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15551/475000 plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 45 recorded 44: fact Rpc method=account/rateLimits/updated
@@ -46,4 +47,5 @@ snapshot WORKING queue=[] working_on=- at=1793447655900 conversation=01a191cf-68
 item turn:1 turn final at=1793447655903 text="" #1 TURN_OUTCOME_COMPLETED started=1793447652792
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793447655903 conversation=01a191cf-68dc-7721-8b2d-9b42c449f138 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15551/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+turn 1 ended completed at=1793447655903 started=1793447652787 opened_by=[] steers=[] answer=[msg_0ced3c90a0ed3bf9016ae5d6e7c8e48191afb0912798c8287a]
 turn_end 1 last=msg_0ced3c90a0ed3bf9016ae5d6e7c8e48191afb0912798c8287a

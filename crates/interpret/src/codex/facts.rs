@@ -2872,7 +2872,7 @@ impl State {
         }
         let at_ms = self.shared.now_ms();
         let duration = turn.duration_ms;
-        if let Some(ended) = self.shared.turn_ended(emit, outcome) {
+        if let Some(ended) = self.shared.turn_ended(emit, outcome, None) {
             let started_at_ms = duration.map_or(ended.started_at_ms, |duration| at_ms - duration);
             self.emit_item(
                 emit,

@@ -26,14 +26,15 @@ effect log "Codex deprecation notice: Full-history hydration is deprecated for p
 ## 22 recorded 21: input 0x806d3aa66cd540099f63c391f52d932d
 effect reply 0x806d3aa66cd540099f63c391f52d932d accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"806d3aa66cd540099f63c391f52d932d\",\"input\":[{\"text\":\"Reply with exactly BEFORE_COMPACT and nothing else.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191d1-762a-7022-8b94-19cc3f4254a4\"}}"
-item prompt:806d3aa66cd540099f63c391f52d932d prompt final input=0x806d3aa66cd540099f63c391f52d932d at=1793447786087 text="Reply with exactly BEFORE_COMPACT and nothing else."
+item prompt:806d3aa66cd540099f63c391f52d932d prompt final input=0x806d3aa66cd540099f63c391f52d932d at=1793447786087 text="Reply with exactly BEFORE_COMPACT and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447786087 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
+turn 1 open at=1793447786087
 ## 29 recorded 28: fact Rpc method=account/updated
 snapshot WORKING queue=[] working_on=- at=1793447786416 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 31 recorded 30: fact Rpc method=mcpServer/startupStatus/updated
 snapshot WORKING queue=[] working_on=- at=1793447786605 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 38 recorded 37: fact Rpc method=item/started
-item msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 message open at=1793447791053 text=""
+item msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 message open at=1793447791053 text="" turn=1
 ## 40 recorded 39: fact Rpc method=item/agentMessage/delta
 append msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 "BE"
 ## 42 recorded 41: fact Rpc method=item/agentMessage/delta
@@ -43,7 +44,7 @@ append msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 "_COM"
 ## 44 recorded 43: fact Rpc method=item/agentMessage/delta
 append msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 "PACT"
 ## 46 recorded 45: fact Rpc method=item/completed
-item msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 message final at=1793447791053 text="BEFORE_COMPACT"
+item msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 message final at=1793447791053 text="BEFORE_COMPACT" turn=1
 ## 48 recorded 47: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447791139 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15311/475000 plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 49 recorded 48: fact Rpc method=account/rateLimits/updated
@@ -52,17 +53,20 @@ snapshot WORKING queue=[] working_on=- at=1793447791139 conversation=01a191d1-76
 item turn:1 turn final at=1793447791143 text="" #1 TURN_OUTCOME_COMPLETED started=1793447786093
 snapshot said "BEFORE_COMPACT"
 snapshot IDLE queue=[] working_on=- at=1793447791143 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15311/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+turn 1 ended completed at=1793447791143 started=1793447786087 opened_by=[] steers=[] answer=[msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14]
 turn_end 1 last=msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14
 ## 54 recorded 53: input stdin-9
 effect reply stdin-9 accepted
 effect write "{\"id\":\"amux-2\",\"method\":\"thread/compact/start\",\"params\":{\"threadId\":\"01a191d1-762a-7022-8b94-19cc3f4254a4\"}}"
-item prompt:737464696e2d39 prompt final input=stdin-9 at=1793447791242 text="/compact"
+item prompt:737464696e2d39 prompt final input=stdin-9 at=1793447791242 text="/compact" turn=2
 snapshot WORKING queue=[] working_on=- at=1793447791242 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15311/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+turn 2 open at=1793447791242
 ## 63 recorded 62: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447796735 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=20080/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 67 recorded 66: fact Rpc method=item/completed
-item 01a191d1-8a99-7b92-a8bf-a02d53b8003a compaction final at=1793447796737 text="" ?→?
+item 01a191d1-8a99-7b92-a8bf-a02d53b8003a compaction final at=1793447796737 text="" ?→? turn=2
 ## 70 recorded 69: fact Rpc method=turn/completed
 item turn:2 turn final at=1793447796740 text="" #2 TURN_OUTCOME_COMPLETED started=1793447791253
 snapshot IDLE queue=[] working_on=- at=1793447796740 conversation=01a191d1-762a-7022-8b94-19cc3f4254a4 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=20080/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
+turn 2 ended completed at=1793447796740 started=1793447791242 opened_by=[] steers=[] answer=[]
 turn_end 2 last=-

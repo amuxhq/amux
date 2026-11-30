@@ -30,8 +30,9 @@ snapshot IDLE queue=[] working_on=- at=402 conversation=01a1fe50-2d8e-7a91-80da-
 ## 49 recorded 48: input p1-3
 effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Use your built-in tool for asking the user a question (not plain chat) to ask me whether I prefer tea or coffee, offering those two choices. Then reply with my answer in one word.\",\"type\":\"text\"}],\"sessionId\":\"01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07\"}}"
-item prompt:70312d33 prompt final input=p1-3 at=402 text="Use your built-in tool for asking the user a question (not plain chat) to ask me whether I prefer tea or coffee, offering those two choices. Then reply with my answer in one word."
+item prompt:70312d33 prompt final input=p1-3 at=402 text="Use your built-in tool for asking the user a question (not plain chat) to ask me whether I prefer tea or coffee, offering those two choices. Then reply with my answer in one word." turn=1
 snapshot WORKING queue=[] working_on=- at=402 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=?
+turn 1 open at=402
 ## 56 recorded 55: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=434 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[posthog:NEEDS_AUTH]
 ## 58 recorded 57: fact Rpc method=_x.ai/mcp/server_status
@@ -39,7 +40,7 @@ snapshot WORKING queue=[] working_on=- at=435 conversation=01a1fe50-2d8e-7a91-80
 ## 68 recorded 67: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=811 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 72 recorded 71: fact Rpc method=session/update
-item message:1 message open at=2652 text="I'll"
+item message:1 message open at=2652 text="I'll" turn=1
 snapshot WORKING queue=[] working_on=- at=2652 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1457/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 73 recorded 72: fact Rpc method=session/update
 append message:1 " ask"
@@ -68,37 +69,38 @@ append message:1 "."
 ## 92 recorded 91: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=2761 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20976/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 96 recorded 95: fact Rpc method=session/update
-item message:1 message final at=2652 text="I'll ask with the question tool, then answer in one word."
-item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" UNSPECIFIED RUNNING "ask_user_question" input="{\"questions\":[{\"options\":[{\"description\":\"You prefer tea.\",\"label\":\"Tea\"},{\"desc…"
+item message:1 message final at=2652 text="I'll ask with the question tool, then answer in one word." turn=1
+item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" UNSPECIFIED RUNNING "ask_user_question" input="{\"questions\":[{\"options\":[{\"description\":\"You prefer tea.\",\"label\":\"Tea\"},{\"desc…" turn=1
 ## 97 recorded 96: fact Rpc method=_x.ai/session_notification
-item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" UNSPECIFIED PENDING "ask_user_question" input="{\"questions\":[{\"options\":[{\"description\":\"You prefer tea.\",\"label\":\"Tea\"},{\"desc…"
+item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" UNSPECIFIED PENDING "ask_user_question" input="{\"questions\":[{\"options\":[{\"description\":\"You prefer tea.\",\"label\":\"Tea\"},{\"desc…" turn=1
 ## 99 recorded 98: fact Rpc method=session/update
-item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" OTHER PENDING "Ask: Do you prefer tea or coffee?" input="{\"questions\":[{\"multiSelect\":null,\"options\":[{\"description\":\"You prefer tea.\",\"l…"
+item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" OTHER PENDING "Ask: Do you prefer tea or coffee?" input="{\"questions\":[{\"multiSelect\":null,\"options\":[{\"description\":\"You prefer tea.\",\"l…" turn=1
 ## 100 recorded 99: fact Rpc method=_x.ai/session_notification
-item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" OTHER RUNNING "Ask: Do you prefer tea or coffee?" input="{\"questions\":[{\"multiSelect\":null,\"options\":[{\"description\":\"You prefer tea.\",\"l…"
+item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" OTHER RUNNING "Ask: Do you prefer tea or coffee?" input="{\"questions\":[{\"multiSelect\":null,\"options\":[{\"description\":\"You prefer tea.\",\"l…" turn=1
 ## 103 recorded 102: fact Rpc method=_x.ai/ask_user_question
-item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" OTHER RUNNING "Ask: Do you prefer tea or coffee?" asks=ask:ask-1 input="{\"questions\":[{\"multiSelect\":null,\"options\":[{\"description\":\"You prefer tea.\",\"l…"
-item ask:ask-1 ask open at=2771 text="" question×1 open
+item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool open at=2767 text="" OTHER RUNNING "Ask: Do you prefer tea or coffee?" asks=ask:ask-1 input="{\"questions\":[{\"multiSelect\":null,\"options\":[{\"description\":\"You prefer tea.\",\"l…" turn=1
+item ask:ask-1 ask open at=2771 text="" question×1 open turn=1
 snapshot said "I'll ask with the question tool, then answer in one word."
 snapshot NEEDS_YOU queue=[] working_on=- at=2771 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[ask-1:question "Do you prefer tea or coffee?"] context=20976/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 notice ask ask-1 question "Do you prefer tea or coffee?" why="" more=0
 ## 104 recorded 103: input p1-4
 effect write "{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{\"answers\":{\"Do you prefer tea or coffee?\":\"Tea\"},\"outcome\":\"accepted\"}}"
 effect reply p1-4 accepted
-item ask:ask-1 ask final at=2771 text="" question×1 ASK_OUTCOME_ANSWERED answered 1 of 1 [Tea]
+item ask:ask-1 ask final at=2771 text="" question×1 ASK_OUTCOME_ANSWERED answered 1 of 1 [Tea] turn=1
 snapshot WORKING queue=[] working_on=- at=2771 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20976/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 107 recorded 106: fact Rpc method=session/update
-item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool final at=2767 text="User has answered your questions: \"Do you prefer tea or coffee?\"=\"Tea\". You can now continue with the user's answers in mind." OTHER SUCCEEDED "Ask: Do you prefer tea or coffee?" asks=ask:ask-1 input="{\"questions\":[{\"multiSelect\":null,\"options\":[{\"description\":\"You prefer tea.\",\"l…"
+item tool:call-058ee3c5-f85e-4103-91ca-fe31bfb26630-0 tool final at=2767 text="User has answered your questions: \"Do you prefer tea or coffee?\"=\"Tea\". You can now continue with the user's answers in mind." OTHER SUCCEEDED "Ask: Do you prefer tea or coffee?" asks=ask:ask-1 input="{\"questions\":[{\"multiSelect\":null,\"options\":[{\"description\":\"You prefer tea.\",\"l…" turn=1
 ## 109 recorded 108: fact Rpc method=session/update
-item message:2 message open at=4197 text="Tea"
+item message:2 message open at=4197 text="Tea" turn=1
 snapshot WORKING queue=[] working_on=- at=4197 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21140/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 111 recorded 110: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=4245 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21165/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 122 recorded 121: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
-item message:2 message final at=4197 text="Tea"
+item message:2 message final at=4197 text="Tea" turn=1
 item turn:1 turn final at=4337 text="" #1 TURN_OUTCOME_COMPLETED started=402
 snapshot said "Tea"
 snapshot IDLE queue=[] working_on=- at=4337 conversation=01a1fe50-2d8e-7a91-80da-6cdc6c0fbb07 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21165/256000 plan=? usage=in:21145/out:13/thought:12/total:21165 cost=? servers=[posthog:NEEDS_AUTH,linear-server:NEEDS_AUTH,stripe:NEEDS_AUTH]
+turn 1 ended completed at=4337 started=402 opened_by=[] steers=[] answer=[message:2]
 turn_end 1 last=message:2
 ## 133 recorded 132: provider_exit Some(0)
 item boundary:2 boundary final at=10034 text="" BOUNDARY_KIND_EXITED cause=QUIT

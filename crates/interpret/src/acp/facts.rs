@@ -1827,7 +1827,7 @@ impl State {
         self.settle_tools(emit);
         self.step_tools.clear();
         self.shared.steers_lost();
-        if let Some(ended) = self.shared.turn_ended(emit, outcome) {
+        if let Some(ended) = self.shared.turn_ended(emit, outcome, None) {
             // As the turn's end records it: a stopped agent's turn ends
             // stopped, however the agent words it.
             let outcome = emit

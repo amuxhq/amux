@@ -34,36 +34,38 @@ snapshot IDLE queue=[] working_on=- at=1373 conversation=3e3ea054-2142-41b2-9523
 ## 21 recorded 20: input p1-3
 effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-allowed.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so.\",\"type\":\"text\"}],\"sessionId\":\"3e3ea054-2142-41b2-9523-c3725cbeba10\"}}"
-item prompt:70312d33 prompt final input=p1-3 at=1377 text="Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-allowed.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so."
+item prompt:70312d33 prompt final input=p1-3 at=1377 text="Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-allowed.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so." turn=1
 snapshot WORKING queue=[] working_on=- at=1377 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
+turn 1 open at=1377
 ## 28 recorded 27: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=3545 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9046/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 30 recorded 29: fact Rpc method=session/update
-item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…"
+item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 ## 32 recorded 31: fact Rpc method=session/update
-item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…"
+item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 ## 33 recorded 32: fact Rpc method=session/request_permission
-item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…"
+item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 snapshot NEEDS_YOU queue=[] working_on=- at=3549 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[ask-1:permission[allow=ALLOW_ONCE,deny=REJECT_ONCE]] context=9046/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 notice ask ask-1 other "" "./amux-make-file.sh amux-shell-allowed.txt" why="" more=0
 ## 34 recorded 33: input p1-4
 effect write "{\"id\":\"1\",\"jsonrpc\":\"2.0\",\"result\":{\"outcome\":{\"optionId\":\"allow\",\"outcome\":\"selected\"}}}"
 effect reply p1-4 accepted
-item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-allowed.txt" decision=ALLOWED input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…"
+item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-allowed.txt" decision=ALLOWED input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 snapshot WORKING queue=[] working_on=- at=3549 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9046/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 36 recorded 35: fact Rpc method=session/update
-item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-allowed.txt" decision=ALLOWED input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…"
+item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-allowed.txt" decision=ALLOWED input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 ## 38 recorded 37: fact Rpc method=session/update
-item tool:call_10957873202281386090 tool final at=3548 text="Created At: 2026-11-20T20:26:50+01:00\nCompleted At: 2026-11-20T20:26:50+01:00\nCommand exited with code 0.\n\nNo output from the command." EXECUTE SUCCEEDED "./amux-make-file.sh amux-shell-allowed.txt" decision=ALLOWED exit=0 input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…"
+item tool:call_10957873202281386090 tool final at=3548 text="Created At: 2026-11-20T20:26:50+01:00\nCompleted At: 2026-11-20T20:26:50+01:00\nCommand exited with code 0.\n\nNo output from the command." EXECUTE SUCCEEDED "./amux-make-file.sh amux-shell-allowed.txt" decision=ALLOWED exit=0 input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 ## 40 recorded 39: fact Rpc method=session/update
-item message:1 message open at=5295 text="done"
+item message:1 message open at=5295 text="done" turn=1
 ## 42 recorded 41: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=5302 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9134/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 44 recorded 43: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
-item message:1 message final at=5295 text="done"
+item message:1 message final at=5295 text="done" turn=1
 item turn:1 turn final at=5307 text="" #1 TURN_OUTCOME_COMPLETED started=1377
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=5307 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9134/1048576 plan=? usage=in:11174/out:57/thought:0/total:18180 cost=?
+turn 1 ended completed at=5307 started=1377 opened_by=[] steers=[] answer=[message:1]
 turn_end 1 last=message:1
 ## 47 recorded 46: provider_exit Some(0)
 item boundary:2 boundary final at=7310 text="" BOUNDARY_KIND_EXITED cause=QUIT

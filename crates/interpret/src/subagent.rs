@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use wire::{AgentStep, IncarnationEnd, Item, NativeStart, Phase, Refusal, Snapshot};
 
 use crate::checks::{self, Watch};
-use crate::shared::{Asks, Emit, ItemDraft, Lane, OpenAsk, Output};
+use crate::shared::{Asks, Emit, ItemDraft, Lane, OpenAsk, Output, TurnCounter, opener_first};
 use crate::{Effect, reply, serde_pb};
 
 /// The namespace every host's own namespace is derived in. Fixed for ever:
@@ -108,12 +108,14 @@ pub(crate) fn part<'e>(emit: &'e mut Emit, agent: &[u8]) -> &'e mut AgentStep {
 /// A subagent's run is its [`start`](Self::start), its parts, and its
 /// [`end`](Self::end), which consumes the view: anything written for it
 /// outside that breaks `agent.subagent_run`, as does an end with an item
-/// still streaming. A continuation starts it again.
+/// still streaming. A continuation starts it again. Each run is one turn of
+/// the subagent's own, its record written at the start and the end.
 pub struct Subagent<'a, A: OpenAsk> {
     pub(crate) natives: &'a mut BTreeMap<String, Native<A>>,
     pub(crate) child: String,
     pub(crate) agent: Vec<u8>,
     pub(crate) watch: &'a mut Watch,
+    pub(crate) turns: &'a mut TurnCounter,
     pub(crate) emit: &'a mut Emit,
     pub(crate) kind: i32,
     pub(crate) now_ms: i64,
@@ -163,7 +165,26 @@ impl<A: OpenAsk> Subagent<'_, A> {
     pub fn start(&mut self, mut start: NativeStart) {
         start.provider_child_id.clone_from(&self.child);
         self.native().started = true;
-        part(self.emit, &self.agent).start = Some(start);
+        self.turns.begin(self.now_ms);
+        let (records, _) = self.turns.take_records();
+        let part = part(self.emit, &self.agent);
+        part.start = Some(start);
+        part.turns.extend(records);
+    }
+
+    /// A complete reply of the subagent's under `key`, as
+    /// [`crate::Shared::note_message`] notes the agent's own.
+    pub fn note_message(&mut self, key: &str) {
+        self.turns.note_message(key);
+    }
+
+    /// The item written under `key` opened the subagent's run: its task
+    /// prompt. Write it after the start, so it is the run's first item.
+    pub fn opened_by(&mut self, key: &str) {
+        if !self.turns.opened_by(key) && checks::keeps_turns(self.kind) {
+            let detail = format!("{key} was named an opener of a subagent not running");
+            self.watch.broke(checks::TURN_OPENER_FIRST, detail);
+        }
     }
 
     /// Emits one of its items at its full current state, as
@@ -180,6 +201,7 @@ impl<A: OpenAsk> Subagent<'_, A> {
             items: &mut part.items,
             appends: &mut part.appends,
             watch: self.watch,
+            turns: self.turns,
             scope: Some(&self.agent),
         }
         .item(self.kind, self.now_ms, draft);
@@ -188,15 +210,17 @@ impl<A: OpenAsk> Subagent<'_, A> {
     /// Extends the text of one of its open items. False, and nothing
     /// emitted, when the key is not open: emit a full item instead.
     pub fn append(&mut self, key: &str, text: &str) -> bool {
+        let kind = self.kind;
         self.lane_for_open(key)
-            .is_some_and(|mut lane| lane.append(key, text))
+            .is_some_and(|mut lane| lane.append(kind, key, text))
     }
 
     /// Extends the output of one of its running commands, cut as
     /// [`crate::Shared::append_output`] cuts the agent's own.
     pub fn append_output(&mut self, key: &str, text: &str) -> Output {
+        let kind = self.kind;
         match self.lane_for_open(key) {
-            Some(mut lane) => lane.append_output(key, text),
+            Some(mut lane) => lane.append_output(kind, key, text),
             None => Output::NotOpen,
         }
     }
@@ -214,6 +238,7 @@ impl<A: OpenAsk> Subagent<'_, A> {
             items: &mut part.items,
             appends: &mut part.appends,
             watch: self.watch,
+            turns: self.turns,
             scope: Some(&self.agent),
         })
     }
@@ -354,7 +379,31 @@ impl<A: OpenAsk> Subagent<'_, A> {
             );
             self.watch.broke(checks::SUBAGENT_RUN, detail);
         }
-        part(self.emit, &self.agent).end = Some(end);
+        let ended = self
+            .turns
+            .end(self.now_ms, run_outcome(&end), end.detail.clone());
+        if let Some((turn, _)) = &ended
+            && checks::keeps_turns(self.kind)
+        {
+            opener_first(self.watch, turn);
+        }
+        let (records, _) = self.turns.take_records();
+        self.turns.forget_ended();
+        let part = part(self.emit, &self.agent);
+        part.turns.extend(records);
+        part.end = Some(end);
+    }
+}
+
+/// How a subagent's run ended, as its turn's outcome, from the cause its
+/// end gives.
+fn run_outcome(end: &IncarnationEnd) -> wire::TurnOutcome {
+    use wire::{ExitCause, TurnOutcome};
+    match ExitCause::try_from(end.cause) {
+        Ok(ExitCause::Finished) => TurnOutcome::Completed,
+        Ok(ExitCause::Stopped) => TurnOutcome::Stopped,
+        Ok(ExitCause::CouldNotStart | ExitCause::DirectoryFailed) => TurnOutcome::Failed,
+        _ => TurnOutcome::Exited,
     }
 }
 

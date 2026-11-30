@@ -34,14 +34,15 @@ snapshot IDLE queue=[] working_on=- at=582 conversation=01a1fe54-79dd-75d3-9713-
 ## 56 recorded 55: input p1-3
 effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Call the ask_the_operator tool from the spec tool server with the word kiwi, then reply with exactly what it returned.\",\"type\":\"text\"}],\"sessionId\":\"01a1fe54-79dd-75d3-9713-f2f8d3b671d6\"}}"
-item prompt:70312d33 prompt final input=p1-3 at=582 text="Call the ask_the_operator tool from the spec tool server with the word kiwi, then reply with exactly what it returned."
+item prompt:70312d33 prompt final input=p1-3 at=582 text="Call the ask_the_operator tool from the spec tool server with the word kiwi, then reply with exactly what it returned." turn=1
 snapshot WORKING queue=[] working_on=- at=582 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,spec:READY]
+turn 1 open at=582
 ## 64 recorded 63: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=624 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH]
 ## 72 recorded 71: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=1018 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 82 recorded 81: fact Rpc method=session/update
-item message:1 message open at=4472 text="I'll"
+item message:1 message open at=4472 text="I'll" turn=1
 snapshot WORKING queue=[] working_on=- at=4472 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1442/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 83 recorded 82: fact Rpc method=session/update
 append message:1 " look"
@@ -88,38 +89,38 @@ append message:1 "\"."
 ## 110 recorded 109: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=4491 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20935/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 113 recorded 112: fact Rpc method=session/update
-item message:1 message final at=4472 text="I'll look up the spec server's `ask_the_operator` tool and call it with \"kiwi\"."
-item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool open at=4493 text="" UNSPECIFIED RUNNING "search_tool" input="{\"limit\":5,\"query\":\"spec ask_the_operator\"}"
+item message:1 message final at=4472 text="I'll look up the spec server's `ask_the_operator` tool and call it with \"kiwi\"." turn=1
+item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool open at=4493 text="" UNSPECIFIED RUNNING "search_tool" input="{\"limit\":5,\"query\":\"spec ask_the_operator\"}" turn=1
 ## 114 recorded 113: fact Rpc method=_x.ai/session_notification
-item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool open at=4493 text="" UNSPECIFIED PENDING "search_tool" input="{\"limit\":5,\"query\":\"spec ask_the_operator\"}"
+item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool open at=4493 text="" UNSPECIFIED PENDING "search_tool" input="{\"limit\":5,\"query\":\"spec ask_the_operator\"}" turn=1
 ## 115 recorded 114: fact Rpc method=session/update
-item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool open at=4493 text="" OTHER PENDING "Search tools: \"spec ask_the_operator\"" input="{\"limit\":5,\"query\":\"spec ask_the_operator\",\"variant\":\"SearchTool\"}"
+item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool open at=4493 text="" OTHER PENDING "Search tools: \"spec ask_the_operator\"" input="{\"limit\":5,\"query\":\"spec ask_the_operator\",\"variant\":\"SearchTool\"}" turn=1
 ## 116 recorded 115: fact Rpc method=_x.ai/session_notification
-item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool open at=4493 text="" OTHER RUNNING "Search tools: \"spec ask_the_operator\"" input="{\"limit\":5,\"query\":\"spec ask_the_operator\",\"variant\":\"SearchTool\"}"
+item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool open at=4493 text="" OTHER RUNNING "Search tools: \"spec ask_the_operator\"" input="{\"limit\":5,\"query\":\"spec ask_the_operator\",\"variant\":\"SearchTool\"}" turn=1
 ## 118 recorded 117: fact Rpc method=session/update
-item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool final at=4493 text="{\n  \"results\": [\n    {\n      \"server\": \"spec\",\n      \"tools\": [\n        {\n          \"tool_name\": \"spec__ask_the_operator\",\n          \"description\": \"Ask the operator to confirm a word, then return it.\",\n          \"score\": 1.8699337244033813,\n          \"input_schema\": {\n            \"properties\": {\n              \"word\": {\n                \"type\": \"string\"\n              }\n            },\n            \"required\": [\n              \"word\"\n            ],\n            \"type\": \"object\"\n          }\n        }\n      ]\n    }\n  ],\n  \"total_hidden_tools\": 1,\n  \"status\": \"ready\",\n  \"note\": null\n}" OTHER SUCCEEDED "Search tools: \"spec ask_the_operator\"" input="{\"limit\":5,\"query\":\"spec ask_the_operator\",\"variant\":\"SearchTool\"}"
+item tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0 tool final at=4493 text="{\n  \"results\": [\n    {\n      \"server\": \"spec\",\n      \"tools\": [\n        {\n          \"tool_name\": \"spec__ask_the_operator\",\n          \"description\": \"Ask the operator to confirm a word, then return it.\",\n          \"score\": 1.8699337244033813,\n          \"input_schema\": {\n            \"properties\": {\n              \"word\": {\n                \"type\": \"string\"\n              }\n            },\n            \"required\": [\n              \"word\"\n            ],\n            \"type\": \"object\"\n          }\n        }\n      ]\n    }\n  ],\n  \"total_hidden_tools\": 1,\n  \"status\": \"ready\",\n  \"note\": null\n}" OTHER SUCCEEDED "Search tools: \"spec ask_the_operator\"" input="{\"limit\":5,\"query\":\"spec ask_the_operator\",\"variant\":\"SearchTool\"}" turn=1
 ## 123 recorded 122: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=6334 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21285/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 126 recorded 125: fact Rpc method=session/update
-item tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 tool open at=6335 text="" UNSPECIFIED RUNNING "use_tool" input="{\"tool_input\":{\"word\":\"kiwi\"},\"tool_name\":\"spec__ask_the_operator\"}"
+item tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 tool open at=6335 text="" UNSPECIFIED RUNNING "use_tool" input="{\"tool_input\":{\"word\":\"kiwi\"},\"tool_name\":\"spec__ask_the_operator\"}" turn=1
 ## 127 recorded 126: fact Rpc method=_x.ai/session_notification
-item tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 tool open at=6335 text="" UNSPECIFIED PENDING "use_tool" input="{\"tool_input\":{\"word\":\"kiwi\"},\"tool_name\":\"spec__ask_the_operator\"}"
+item tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 tool open at=6335 text="" UNSPECIFIED PENDING "use_tool" input="{\"tool_input\":{\"word\":\"kiwi\"},\"tool_name\":\"spec__ask_the_operator\"}" turn=1
 ## 128 recorded 127: fact Rpc method=session/update
-item tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 tool open at=6335 text="" OTHER PENDING "spec__ask_the_operator" input="{\"tool_input\":{\"word\":\"kiwi\"},\"tool_name\":\"spec__ask_the_operator\",\"variant\":\"Us…"
+item tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 tool open at=6335 text="" OTHER PENDING "spec__ask_the_operator" input="{\"tool_input\":{\"word\":\"kiwi\"},\"tool_name\":\"spec__ask_the_operator\",\"variant\":\"Us…" turn=1
 ## 130 recorded 129: fact Rpc method=_x.ai/session_notification
-item tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 tool open at=6335 text="" OTHER RUNNING "spec__ask_the_operator" input="{\"tool_input\":{\"word\":\"kiwi\"},\"tool_name\":\"spec__ask_the_operator\",\"variant\":\"Us…"
+item tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 tool open at=6335 text="" OTHER RUNNING "spec__ask_the_operator" input="{\"tool_input\":{\"word\":\"kiwi\"},\"tool_name\":\"spec__ask_the_operator\",\"variant\":\"Us…" turn=1
 ## 133 recorded 132: fact Rpc method=_x.ai/mcp/elicit
 effect write "{\"error\":{\"code\":-32601,\"message\":\"amux does not handle _x.ai/mcp/elicit\"},\"id\":0,\"jsonrpc\":\"2.0\"}"
 ## 137 recorded 136: fact Rpc method=session/update
-item tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 tool final at=6335 text="" OTHER SUCCEEDED "spec__ask_the_operator" input="{\"tool_input\":{\"word\":\"kiwi\"},\"tool_name\":\"spec__ask_the_operator\",\"variant\":\"Us…"
+item tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 tool final at=6335 text="" OTHER SUCCEEDED "spec__ask_the_operator" input="{\"tool_input\":{\"word\":\"kiwi\"},\"tool_name\":\"spec__ask_the_operator\",\"variant\":\"Us…" turn=1
 ## 139 recorded 138: fact Rpc method=session/update
-item thought:2 thought open at=9569 text="The tool was cancelled"
+item thought:2 thought open at=9569 text="The tool was cancelled" turn=1
 snapshot WORKING queue=[] working_on=- at=9569 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21341/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 140 recorded 139: fact Rpc method=session/update
 append thought:2 " because it asked for input."
 ## 141 recorded 140: fact Rpc method=session/update
-item thought:2 thought final at=9569 text="The tool was cancelled because it asked for input."
-item message:3 message open at=9569 text="The"
+item thought:2 thought final at=9569 text="The tool was cancelled because it asked for input." turn=1
+item message:3 message open at=9569 text="The" turn=1
 ## 143 recorded 142: fact Rpc method=session/update
 append message:3 " call"
 ## 144 recorded 143: fact Rpc method=session/update
@@ -277,10 +278,11 @@ append message:3 "?"
 ## 245 recorded 244: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=9758 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21479/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 256 recorded 255: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
-item message:3 message final at=9569 text="The call was cancelled before it returned a word. The tool result was:\n\n[grok] MCP server \"spec\" asked the user for input while this call was running and it was cancelled without an answer. Do not assume the requested action was performed; tell the user and ask before retrying.\nelicitation cancel\n\nShould I call `ask_the_operator` again with kiwi?"
+item message:3 message final at=9569 text="The call was cancelled before it returned a word. The tool result was:\n\n[grok] MCP server \"spec\" asked the user for input while this call was running and it was cancelled without an answer. Do not assume the requested action was performed; tell the user and ask before retrying.\nelicitation cancel\n\nShould I call `ask_the_operator` again with kiwi?" turn=1
 item turn:1 turn final at=9852 text="" #1 TURN_OUTCOME_COMPLETED started=582
 snapshot said "The call was cancelled before it returned a word. The tool result was:"
 snapshot IDLE queue=[] working_on=- at=9852 conversation=01a1fe54-79dd-75d3-9713-f2f8d3b671d6 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21479/256000 plan=? usage=in:21337/out:133/thought:55/total:21479 cost=? servers=[linear-server:NEEDS_AUTH,spec:READY,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
+turn 1 ended completed at=9852 started=582 opened_by=[] steers=[] answer=[message:3]
 turn_end 1 last=message:3
 ## 263 recorded 262: provider_exit Some(0)
 item boundary:2 boundary final at=13751 text="" BOUNDARY_KIND_EXITED cause=QUIT

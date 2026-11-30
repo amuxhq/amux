@@ -34,26 +34,28 @@ snapshot IDLE queue=[] working_on=- at=1117 conversation=35ec8ec3-90eb-418a-9ff6
 ## 18 recorded 17: input p1-3
 effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-denied.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so.\",\"type\":\"text\"}],\"sessionId\":\"35ec8ec3-90eb-418a-9ff6-3fef6a716abe\"}}"
-item prompt:70312d33 prompt final input=p1-3 at=1118 text="Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-denied.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so."
+item prompt:70312d33 prompt final input=p1-3 at=1118 text="Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-denied.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so." turn=1
 snapshot WORKING queue=[] working_on=- at=1118 conversation=35ec8ec3-90eb-418a-9ff6-3fef6a716abe model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=0/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
+turn 1 open at=1118
 ## 25 recorded 24: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=3218 conversation=35ec8ec3-90eb-418a-9ff6-3fef6a716abe model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9038/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 27 recorded 26: fact Rpc method=session/update
-item tool:call_11170335854778236926 tool open at=3221 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-denied.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-denied.txt\",\"WaitMsBeforeAsync\":5…"
+item tool:call_11170335854778236926 tool open at=3221 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-denied.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-denied.txt\",\"WaitMsBeforeAsync\":5…" turn=1
 ## 28 recorded 27: fact Rpc method=session/update
-item tool:call_11170335854778236926 tool open at=3221 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-denied.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-denied.txt\",\"WaitMsBeforeAsync\":5…"
+item tool:call_11170335854778236926 tool open at=3221 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-denied.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-denied.txt\",\"WaitMsBeforeAsync\":5…" turn=1
 ## 29 recorded 28: fact Rpc method=session/request_permission
-item tool:call_11170335854778236926 tool open at=3221 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-denied.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-denied.txt\",\"WaitMsBeforeAsync\":5…"
+item tool:call_11170335854778236926 tool open at=3221 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-denied.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-denied.txt\",\"WaitMsBeforeAsync\":5…" turn=1
 snapshot NEEDS_YOU queue=[] working_on=- at=3221 conversation=35ec8ec3-90eb-418a-9ff6-3fef6a716abe model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[ask-1:permission[allow=ALLOW_ONCE,deny=REJECT_ONCE]] context=9038/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 notice ask ask-1 other "" "./amux-make-file.sh amux-shell-denied.txt" why="" more=0
 ## 31 recorded 30: input p1-4
 effect write "{\"id\":\"1\",\"jsonrpc\":\"2.0\",\"result\":{\"outcome\":{\"optionId\":\"deny\",\"outcome\":\"selected\"}}}"
 effect reply p1-4 accepted
-item tool:call_11170335854778236926 tool final at=3221 text="" EXECUTE DENIED "./amux-make-file.sh amux-shell-denied.txt" decision=DENIED input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-denied.txt\",\"WaitMsBeforeAsync\":5…"
+item tool:call_11170335854778236926 tool final at=3221 text="" EXECUTE DENIED "./amux-make-file.sh amux-shell-denied.txt" decision=DENIED input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-denied.txt\",\"WaitMsBeforeAsync\":5…" turn=1
 snapshot WORKING queue=[] working_on=- at=3222 conversation=35ec8ec3-90eb-418a-9ff6-3fef6a716abe model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9038/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 36 recorded 35: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item turn:1 turn final at=3224 text="" #1 TURN_OUTCOME_COMPLETED started=1118
 snapshot IDLE queue=[] working_on=- at=3224 conversation=35ec8ec3-90eb-418a-9ff6-3fef6a716abe model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9038/1048576 plan=? usage=in:8983/out:55/thought:0/total:9038 cost=?
+turn 1 ended completed at=3224 started=1118 opened_by=[] steers=[] answer=[]
 turn_end 1 last=-
 ## 39 recorded 38: provider_exit Some(0)
 item boundary:2 boundary final at=5236 text="" BOUNDARY_KIND_EXITED cause=QUIT

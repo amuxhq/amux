@@ -14,18 +14,20 @@ snapshot IDLE queue=[] working_on=- at=1793453271447 conversation=3c0b0145-d26d-
 snapshot settings model=claude-haiku-5-5 effort=? permission=acceptEdits mode=default
 snapshot IDLE queue=[] working_on=- at=1793453272032 conversation=3c0b0145-d26d-47a6-a255-01e469a7e013 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 13 recorded 11: fact Transcript type=user uuid=30f539f9-4484-4628-b077-edcb0c8ba864
-item 30f539f9-4484-4628-b077-edcb0c8ba864 prompt final at=1793453272206 text="Reply with the single word pong and nothing else."
+item 30f539f9-4484-4628-b077-edcb0c8ba864 prompt final at=1793453272206 text="Reply with the single word pong and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793453272206 conversation=3c0b0145-d26d-47a6-a255-01e469a7e013 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+turn 1 open at=1793453272206
 ## 37 recorded 35: fact Hook hook_event_name=MessageDisplay
-item stream:140a7f9c-32dd-4fff-908e-bcac12337f58 message open at=1793453272874 text="pong"
+item stream:140a7f9c-32dd-4fff-908e-bcac12337f58 message open at=1793453272874 text="pong" turn=1
 ## 38 recorded 36: fact Hook hook_event_name=Stop
 snapshot WORKING queue=[] working_on=- at=1793453272874 conversation=3c0b0145-d26d-47a6-a255-01e469a7e013 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 42 recorded 40: fact Transcript type=assistant uuid=f7f6dc52-8cd7-471d-ac3a-d5a02017d2c1
-item stream:140a7f9c-32dd-4fff-908e-bcac12337f58 message final at=1793453273041 text="pong"
+item stream:140a7f9c-32dd-4fff-908e-bcac12337f58 message final at=1793453273041 text="pong" turn=1
 snapshot settings model=claude-haiku-5-5 effort=medium permission=acceptEdits mode=default
 snapshot WORKING queue=[] working_on=- at=1793453273005 conversation=3c0b0145-d26d-47a6-a255-01e469a7e013 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35590/? tasks=? active=[] usage=? servers=[]
 ## 47 recorded 45: fact Transcript type=system subtype=turn_duration uuid=906a33ea-efe2-4a73-8fde-08f4a81a4321
 item turn:1 turn final at=1793453273096 text="" #1 TURN_OUTCOME_COMPLETED started=1793453272197
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793453273018 conversation=3c0b0145-d26d-47a6-a255-01e469a7e013 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35590/? tasks=? active=[] usage=? servers=[]
+turn 1 ended completed at=1793453273018 started=1793453272206 opened_by=[] steers=[] answer=[stream:140a7f9c-32dd-4fff-908e-bcac12337f58]
 turn_end 1 last=stream:140a7f9c-32dd-4fff-908e-bcac12337f58

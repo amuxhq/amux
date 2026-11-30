@@ -14,14 +14,16 @@ snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name=
 ## 4 input {"id":"p1","prompt":{"text":"go 1"}}
 effect reply p1 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7031\",\"input\":[{\"text\":\"go 1\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
-item prompt:7031 prompt final input=p1 at=1800000000000 text="go 1"
+item prompt:7031 prompt final input=p1 at=1800000000000 text="go 1" turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=near 5h:96%(near) servers=[]
+turn 1 open at=1800000000000
 ## 5 fact {"channel":"rpc","json":{"id":"amux-1","result":{"turn":{"id":"turn-1"}}}}
 ## 6 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-1","status":"inProgress"}}}}
 ## 7 fact {"channel":"rpc","json":{"method":"error","params":{"error":{"additionalDetails":null,"codexErrorInfo":"usageLimitExceeded","message":"refused"},"threadId":"t1","turnId":"turn-1","willRetry":false}}}
-item error:turn-1 error final at=1800000000000 text="" usageLimitExceeded "refused" retry=false 0/0
+item error:turn-1 error final at=1800000000000 text="" usageLimitExceeded "refused" retry=false 0/0 turn=1
 ## 8 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"error":{"additionalDetails":null,"codexErrorInfo":"usageLimitExceeded","message":"refused"},"id":"turn-1","status":"failed"}}}}
 item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_FAILED started=1800000000000
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=? plan=? usage=near 5h:96%(near) servers=[]
 notice blocked usage resets=None
+turn 1 ended failed at=1800000000000 started=1800000000000 opened_by=[] steers=[] answer=[]
 turn_end 1 last=-

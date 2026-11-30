@@ -6,10 +6,11 @@ snapshot IDLE queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=
 effect reply p1 accepted
 effect write "{\"text\":\"delete the build dir\",\"type\":\"user\"}"
 snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
+turn 1 open at=1000
 ## 3 fact {"channel":"stream","json":{"id":"u1","text":"delete the build dir","type":"user"}}
-item u1 prompt final input=p1 at=1000 text="delete the build dir"
+item u1 prompt final input=p1 at=1000 text="delete the build dir" turn=1
 ## 4 fact {"channel":"stream","json":{"id":"t1","input":{"command":"rm -rf build"},"name":"Bash","type":"tool"}}
-item t1 tool final at=1000 text="" Bash TOOL_STATE_RUNNING
+item t1 tool final at=1000 text="" Bash TOOL_STATE_RUNNING turn=1
 ## 5 fact {"channel":"stream","json":{"id":"a1","tool":"t1","tool_name":"Bash","type":"ask"}}
 snapshot NEEDS_YOU queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[a1]
 notice ask a1 use "" "Bash" why="" more=0
@@ -25,29 +26,32 @@ snapshot WORKING queue=[p2] working_on=- at=600000 conversation=? model_name=? s
 ## 9 input {"answer":{"answer":{"deny":{"note":"no"}},"ask":"a1"},"id":"ans2"}
 effect reply ans2 rejected:CLOSED_ASK
 ## 10 fact {"channel":"stream","json":{"id":"t1","output":"removed","type":"tool_result"}}
-item t1 tool final at=600000 text="" Bash TOOL_STATE_SUCCEEDED
+item t1 tool final at=600000 text="" Bash TOOL_STATE_SUCCEEDED turn=1
 ## 11 fact {"channel":"stream","json":{"id":"t2","name":"Write","type":"tool"}}
-item t2 tool final at=600000 text="" Write TOOL_STATE_RUNNING
+item t2 tool final at=600000 text="" Write TOOL_STATE_RUNNING turn=1
 ## 12 fact {"channel":"stream","json":{"id":"a2","tool":"t2","tool_name":"Write","type":"ask"}}
 snapshot NEEDS_YOU queue=[p2] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[a2]
 notice ask a2 use "" "Write" why="" more=0
 ## 13 fact {"channel":"stream","json":{"id":"t2","output":"answered in the provider's own interface","type":"tool_result"}}
-item t2 tool final at=600000 text="" Write TOOL_STATE_SUCCEEDED
+item t2 tool final at=600000 text="" Write TOOL_STATE_SUCCEEDED turn=1
 snapshot WORKING queue=[p2] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 14 fact {"channel":"stream","json":{"type":"turn_end"}}
 effect write "{\"text\":\"while asked\",\"type\":\"user\"}"
 item turn:1 turn final at=600000 text="" #1 started=1000
 snapshot WORKING queue=[] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[]
+turn 1 ended completed at=600000 started=1000 opened_by=[] steers=[] answer=[]
+turn 2 open at=600000
 turn_end 1 last=-
 ## 15 fact {"channel":"stream","json":{"id":"u2","text":"while asked","type":"user"}}
-item u2 prompt final input=p2 at=600000 text="while asked"
+item u2 prompt final input=p2 at=600000 text="while asked" turn=2
 ## 16 fact {"channel":"stream","json":{"id":"t3","name":"Bash","type":"tool"}}
-item t3 tool final at=600000 text="" Bash TOOL_STATE_RUNNING
+item t3 tool final at=600000 text="" Bash TOOL_STATE_RUNNING turn=2
 ## 17 fact {"channel":"stream","json":{"id":"a3","tool":"t3","tool_name":"Bash","type":"ask"}}
 snapshot NEEDS_YOU queue=[] working_on=- at=600000 conversation=? model_name=? sign_in=? background=? asks=[a3]
 notice ask a3 use "" "Bash" why="" more=0
 ## 18 provider_exit {"code":1}
 snapshot STARTING queue=[] working_on=- at=600000 conversation=? model_name=? sign_in=? background=[] asks=[]
+turn 2 ended exited at=600000 started=600000 opened_by=[] steers=[] answer=[] detail="the provider exited: exit code 1"
 incarnation_end PROVIDER_EXITED "exit code 1"
 ## 19 input {"answer":{"answer":{"allow":{}},"ask":"a3"},"id":"ans3"}
 effect reply ans3 rejected:CLOSED_ASK

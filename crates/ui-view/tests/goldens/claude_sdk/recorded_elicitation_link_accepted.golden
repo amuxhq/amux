@@ -26,7 +26,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 8941e734-6cd9-442b-932e-ce2b6db9f6ee Prompt { text: [Text("Call the mcp__external__ask_the_operator tool with word set to LINK, then reply with exactly what it returned.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4143), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4143), outcome: Completed, detail: "", answer: Some("msg_011CgZmQTyi7UhEhQYN2gEVD:0"), open: true, loading: false, unreachable: false, failed: false })
      4 msg_011CgZmQF9Hc13K2AkQz6Emm:0 Thinking { text: "", open: false, duration_ms: Some(1214) }
      5 toolu_01DHURjhAAt57YEtWxGmX1Ad Explore { verb: Search, subject: "select:mcp__external__ask_the_operator", state: Succeeded, result: "" } run[toolu_01DHURjhAAt57YEtWxGmX1Ad..toolu_013S6DrSm9oi34Z7JNWwNbtS x2 recent=1]
      7 toolu_013S6DrSm9oi34Z7JNWwNbtS ToolCall { server: "external", tool: "ask_the_operator", fact: "LINK", state: Succeeded, result: "LINK" } run[toolu_01DHURjhAAt57YEtWxGmX1Ad..toolu_013S6DrSm9oi34Z7JNWwNbtS x2 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 1, denied: 0 }]

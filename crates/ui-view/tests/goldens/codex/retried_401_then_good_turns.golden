@@ -12,10 +12,10 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:7031 Prompt { text: [Text("go 1")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
      3 error:turn-1 Error { error_kind: "unauthorized", message: "refused", attempts: 0, gave_up: false }
      4 prompt:7032 Prompt { text: [Text("go 2")], steered: false }
-     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Completed, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context None sign-in None
 == settings

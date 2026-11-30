@@ -44,14 +44,14 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 u1 Prompt { text: [Text("Ask a subagent what this project is.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, detail: "", answer: Some("a1"), open: true, loading: false, unreachable: false, failed: false })
      3 toolu_agent [opens=sub-f1f23e64] Subagent { description: "Look around", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(10) }
      4 a1 Prose { text: [Text("It is running in the background.")], streaming: false, working_note: false }
      5 notification:n1 Task { description: "Look around", state: Succeeded, result: "A command-line multiplexer for agents.", exit_code: None }
-     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Completed, detail: "", answer: Some("a2"), open: true, loading: false, unreachable: false, failed: false })
      6 a2 Prose { text: [Text("The subagent says it is a command-line multiplexer for agents.")], streaming: false, working_note: false }
      7 u3 Prompt { text: [Text("Meanwhile, what time is it?")], steered: false }
-     7 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     7 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(0), outcome: Completed, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
      8 notification:n2 Task { description: "Look around", state: Succeeded, result: "An answer for a call that is no longer drawn.", exit_code: None }
      9 q1 Prompt { text: [Text("Use UTC.")], steered: true }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

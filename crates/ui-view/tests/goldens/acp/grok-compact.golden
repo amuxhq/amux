@@ -10,10 +10,10 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:70312d33 Prompt { text: [Text("Reply with exactly the word: one")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2023), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2023), outcome: Completed, detail: "", answer: Some("message:1"), open: true, loading: false, unreachable: false, failed: false })
      3 message:1 Prose { text: [Text("one")], streaming: false, working_note: false }
      4 prompt:70312d34 Prompt { text: [Text("/compact")], steered: false }
-     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(2667), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(2667), outcome: Completed, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
      5 compaction:auto:2 Compaction { tokens_before: Some(20859), tokens_after: Some(20859), automatic: true, idle: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20859, window_tokens: Some(256000), percent: Some(8), near_full: false }) sign-in None

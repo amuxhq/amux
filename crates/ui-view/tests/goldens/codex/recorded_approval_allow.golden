@@ -18,7 +18,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:8ed461e43ee6414099f0b8bb242c08ae Prompt { text: [Text("Run exactly this shell command once, with your shell tool, and nothing else: touch decided.txt. The sandbox is read-only, so request escalated permissions for it; I will approve. Then reply with the single word done.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(8129), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(8129), outcome: Completed, detail: "", answer: Some("msg_0c9764642eac2b57016ae5d6f026c88191b803dbbb065fc0de"), open: true, loading: false, unreachable: false, failed: false })
      3 exec-e8a96244-1e5d-45bf-b154-9414de3b3672 Command { command: "touch decided.txt", description: "", state: Succeeded, exit_code: Some(0), output_head: [], more_lines: 0, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[exec-e8a96244-1e5d-45bf-b154-9414de3b3672..exec-e8a96244-1e5d-45bf-b154-9414de3b3672 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, …
      4 msg_0c9764642eac2b57016ae5d6f026c88191b803dbbb065fc0de Prose { text: [Text("done")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

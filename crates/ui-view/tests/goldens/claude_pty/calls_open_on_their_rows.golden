@@ -28,7 +28,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 u1 Prompt { text: [Text("run the tests")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(6990), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(6990), outcome: Completed, detail: "", answer: Some("a5"), open: true, loading: false, unreachable: false, failed: false })
      3 a1 Prose { text: [Text("Running the tests.")], streaming: false, working_note: false }
      4 t1 Command { command: "cargo test", description: "", state: Succeeded, exit_code: None, output_head: ["ok"], more_lines: 0, output_trimmed: false, output_tail: ["ok"], output_lines: 1, duration_ms: Some(2001) } run[t1..t3 x3]
      5 t2 Explore { verb: Read, subject: "src/lib.rs", state: Succeeded, result: "" } run[t1..t3 x3 recent=1]

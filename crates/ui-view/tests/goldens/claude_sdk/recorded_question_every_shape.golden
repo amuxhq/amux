@@ -18,7 +18,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 71f3ee9c-3d5c-4372-925c-0b45a98f8810 Prompt { text: [Text("Use exactly one AskUserQuestion call containing exactly four questions, in this order. 1: header Color, question 'Which color do you prefer?', single-select, options Red and Blue. 2: header Tools, question 'Which tools do you need?', multiSelect true, options Hammer, Saw and Drill. 3: header Layout, question 'Which layout should the p…
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4522), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4522), outcome: Completed, detail: "", answer: Some("msg_011CgZjnf65Re2jSmvX9Yu6X:1"), open: true, loading: false, unreachable: false, failed: false })
      4 toolu_01Ei1M1GbMjw96MWUkuN9at4 [Answered: Color = Blue; Tools = Hammer, Drill; Layout = Grid; Snack = "Whatever is fresh" skipped=0] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "Red", preview: "", …
      6 msg_011CgZjnf65Re2jSmvX9Yu6X:0 Thinking { text: "", open: false, duration_ms: Some(2581) }
      7 msg_011CgZjnf65Re2jSmvX9Yu6X:1 Prose { text: [Text("Your answers:\n\n1. **Color:** Blue\n2. **Tools:** Hammer, Drill\n3. **Layout:** Grid\n4. **Snack:** Whatever is fresh (this was not one of the listed options, so I'm quoting your custom answer as given)")], streaming: false, working_note: false }

@@ -10,7 +10,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:9aa109de282c495a8802ee67ecb12f99 Prompt { text: [Text("Think carefully about which is larger, 17 * 23 or 19 * 21, then reply with only the larger product.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4752), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4752), outcome: Completed, detail: "", answer: Some("msg_029584f7bd91a598016ae5d664fc7c819197b40c257463ba18"), open: true, loading: false, unreachable: false, failed: false })
      3 rs_029584f7bd91a598016ae5d6637dcc8191b671150f7eacc225 Thinking { text: "**Computing 391 × 399**", open: false, duration_ms: Some(3328) }
      4 msg_029584f7bd91a598016ae5d664fc7c819197b40c257463ba18 Prose { text: [Text("399")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

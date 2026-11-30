@@ -19,7 +19,7 @@
   [sub-fb65f3c5] composer Native { stop: Unavailable } activity=None phase=Exited { cause: Ended }
 == chat
      2 7f3fe9ea-cae2-4e48-b415-139326dbfb5e Prompt { text: [Text("Launch the `sleeper` subagent in the foreground, with run_in_background set to false, and wait for its answer. Then reply with exactly what it said.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(16868), outcome: Stopped, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(16868), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
      3 toolu_01Dd4XtL7LSAFAXjdZCWLXy8 [opens=sub-fb65f3c5] Subagent { description: "Run sleeper subagent in foreground", continued: false, background: false, state: Cancelled, answer: "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to …
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 33953, window_tokens: None, percent: None, near_full: false }) sign-in None
@@ -38,7 +38,7 @@
   composer Native { stop: Unavailable } phase=Exited { cause: Ended }
 == chat
      1 bab1936e-0250-4e2d-b35c-d5027285b23a Prompt { text: [Text("Wait a long time, then report.")], steered: false }
-     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(15257), outcome: Stopped, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(15257), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
      2 toolu_01QvPxcnTwgmdRpgVZVcKFCw Command { command: "python3 -c 'import select; select.select([], [], [], 120)'; echo WOKE", description: "Sleep 120 seconds then print WOKE", state: Cancelled, exit_code: None, output_head: ["The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are do…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0

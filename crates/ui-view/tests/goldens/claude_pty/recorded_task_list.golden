@@ -6,7 +6,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 ed2cdc78-88db-4837-ad44-939c2fc828ad Prompt { text: [Text("Track this work with your task or todo tool: create three tasks named Draft, Review and Publish. Then mark Draft in progress, then mark Draft completed. Do nothing else, then stop.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3599), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3599), outcome: Completed, detail: "", answer: Some("stream:b386ced7-483d-47d1-a6a3-8efd8df1bb64"), open: true, loading: false, unreachable: false, failed: false })
      3 stream:b386ced7-483d-47d1-a6a3-8efd8df1bb64 Prose { text: [Text("I created three tasks (Draft, Review, Publish), marked Draft in progress, then marked it completed. Review and Publish are still pending, and I've stopped there.")], streaming: false, working_note: false }
 == overview Overview { tasks: Some(TasksView { done: 1, total: 3, current: "", entries: [TaskLine { subject: "Draft", mark: Done }, TaskLine { subject: "Review", mark: Todo }, TaskLine { subject: "Publish", mark: Todo }] }), jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 9493, window_tokens: None, percent: None, near_full: false }) sign-in None

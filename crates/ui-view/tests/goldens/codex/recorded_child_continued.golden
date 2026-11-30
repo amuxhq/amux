@@ -37,11 +37,11 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:9874baba3e7e44698ff887eb89bcc144 Prompt { text: [Text("Call your spawn_agent tool directly, without reading any file or using any skill, to start exactly one agent whose task is: reply with exactly FIRST_ANSWER. Then wait for it to finish and reply with what it answered.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(11085), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(11085), outcome: Completed, detail: "", answer: Some("msg_04b698f95a7d32de016afa48ef2dd887d2965215b8639db623"), open: true, loading: false, unreachable: false, failed: false })
      3 call_3edb9c1122bd468c8af70eb60af72315 [opens=sub-f89f892e] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      5 msg_04b698f95a7d32de016afa48ef2dd887d2965215b8639db623 Prose { text: [Text("FIRST_ANSWER")], streaming: false, working_note: false }
      6 prompt:1521fcbd09cc4ae19ee94e0fd46aa4e3 Prompt { text: [Text("Send the agent you started a follow-up: ask it to reply with exactly SECOND_ANSWER. Wait for it to finish and reply with what it answered.")], steered: false }
-     6 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(8911), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     6 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(8911), outcome: Completed, detail: "", answer: Some("msg_04b698f95a7d32de016afa48f80d0887d2893321df0268fe1b"), open: true, loading: false, unreachable: false, failed: false })
      7 call_c04993f0ef26447c952c324c829e0c31 [opens=sub-f89f892e] Subagent { description: "", continued: true, background: false, state: Succeeded, answer: "", duration_ms: None }
      9 msg_04b698f95a7d32de016afa48f80d0887d2893321df0268fe1b Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
@@ -92,9 +92,9 @@
 == agent sub-f89f892e "" started by host/call_3edb9c1122bd468c8af70eb60af72315
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
-     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(61), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(61), outcome: Completed, detail: "", answer: Some("msg_0e066d487713d71a016afa48ed123487d2af31b96c5527cdc9"), open: true, loading: false, unreachable: false, failed: false })
      1 msg_0e066d487713d71a016afa48ed123487d2af31b96c5527cdc9 Prose { text: [Text("FIRST_ANSWER")], streaming: false, working_note: false }
-     2 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1803), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1803), outcome: Completed, detail: "", answer: Some("msg_0e066d487713d71a016afa48f59f1087d2ada7907e62f7476d"), open: true, loading: false, unreachable: false, failed: false })
      2 msg_0e066d487713d71a016afa48f59f1087d2ada7907e62f7476d Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0

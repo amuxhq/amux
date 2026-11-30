@@ -15,7 +15,7 @@
   ask none
 == chat
      2 u1 Prompt { text: [Text("test it")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Stopped, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
      3 boundary:2 Boundary { kind: DaemonLost, cause: "" }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context None sign-in None

@@ -10,10 +10,10 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:70312d33 Prompt { text: [Text("Remember the word kiwi. Reply with exactly the word: ok")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1922), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1922), outcome: Completed, detail: "", answer: Some("message:1"), open: true, loading: false, unreachable: false, failed: false })
      3 message:1 Prose { text: [Text("ok")], streaming: false, working_note: false }
      6 prompt:70322d31 Prompt { text: [Text("Which word did I ask you to remember? Reply with that word only.")], steered: false }
-     6 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(5273), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     6 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(5273), outcome: Completed, detail: "", answer: Some("message:2"), open: true, loading: false, unreachable: false, failed: false })
      7 message:2 Prose { text: [Text("kiwi")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 9160, window_tokens: Some(1048576), percent: Some(0), near_full: false }) sign-in None

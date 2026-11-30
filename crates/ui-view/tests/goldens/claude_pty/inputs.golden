@@ -20,11 +20,11 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:7031 Prompt { text: [Text("first")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Stopped, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
      3 u3 SlashOutput { command: "/compact", args: "", output: "Compacted" }
-     3 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     3 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Completed, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
      5 agent-message:6531 AgentMessage { from: "reviewer", kind: Message, text: [Text("please look at the diff")], to: "", sent: Unspecified, rejection: "" }
-     5 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     5 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(0), outcome: Completed, detail: "", answer: Some("a5"), open: true, loading: false, unreachable: false, failed: false })
      7 agent-message:6532 AgentMessage { from: "reviewer", kind: Message, text: [Text("and the tests")], to: "", sent: Unspecified, rejection: "" }
      6 a5 Prose { text: [Text("Looking.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

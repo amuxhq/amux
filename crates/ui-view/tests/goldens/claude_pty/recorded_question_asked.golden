@@ -20,7 +20,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 fda75653-3ce5-4c7c-8ab2-d6db8158decb Prompt { text: [Text("Use AskUserQuestion to ask exactly one single-select question with header Color, question 'Which color do you prefer?', and options Red and Blue. Then repeat my answer.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2100), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2100), outcome: Completed, detail: "", answer: Some("stream:caa8ac92-c273-47be-85bf-24ac9dabc07c"), open: true, loading: false, unreachable: false, failed: false })
      3 toolu_01GJtuEUcGE4C2x6rxm8S2Vp [Answered: Color = Blue skipped=0] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "Choose red.", preview: "", recommended: false, label_runs: ["Red"], description_runs: …
      4 stream:caa8ac92-c273-47be-85bf-24ac9dabc07c Prose { text: [Text("You prefer **Blue**.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

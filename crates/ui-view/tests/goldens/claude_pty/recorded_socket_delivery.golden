@@ -20,15 +20,15 @@
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 == chat
      1 f30e3af6-7585-43a0-bff2-42f3eb53493b Prompt { text: [Text("Reply exactly READY and nothing else.")], steered: false }
-     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1479), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1479), outcome: Completed, detail: "", answer: Some("70cca43c-1567-454d-b513-aee897603d83"), open: true, loading: false, unreachable: false, failed: false })
      2 6770e217-dc12-44ac-aa3e-f9d8651ce95e Thinking { text: "", open: false, duration_ms: Some(1448) }
      3 70cca43c-1567-454d-b513-aee897603d83 Prose { text: [Text("READY")], streaming: false, working_note: false }
      4 agent-message:656e762d69646c65 AgentMessage { from: "probe", kind: Message, text: [Text("A2A_SOCKET_IDLE_21240")], to: "", sent: Unspecified, rejection: "" }
-     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(5262), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(5262), outcome: Completed, detail: "", answer: Some("2cb9c201-f99c-449a-80a5-3411ed0f8d59"), open: true, loading: false, unreachable: false, failed: false })
      5 2697ce1c-a9af-488f-80d8-bd2daa5f1106 Thinking { text: "", open: false, duration_ms: Some(4629) }
      6 2cb9c201-f99c-449a-80a5-3411ed0f8d59 Prose { text: [Text("I received the message from the probe session, but I need context to act on it. What should I do with `A2A_SOCKET_IDLE_21240`? \n\nIs it:\n- A process/socket to check or monitor?\n- A test or validation to run?\n- A log entry to search for?\n- Something else?\n\nLet me know what action you'd like me to take.")], streaming: false, worki…
      7 0a501bda-51f2-49be-a643-b0dcbc2053de Prompt { text: [Text("Use the Bash tool to run exactly: sleep 3. Then reply exactly BUSY_DONE.")], steered: false }
-     7 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(6606), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     7 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(6606), outcome: Completed, detail: "", answer: Some("1fa304dd-838d-48a8-bc36-dec87025c783"), open: true, loading: false, unreachable: false, failed: false })
      8 babb0fd4-46ee-43c0-a44c-b5d929f8a9ad Thinking { text: "", open: false, duration_ms: Some(1455) }
      9 toolu_013jKhDLNrgrMEgFPXnugyHG Command { command: "sleep 3", description: "Sleep for 3 seconds", state: Succeeded, exit_code: None, output_head: ["(Bash completed with no output)"], more_lines: 0, output_trimmed: false, output_tail: ["(Bash completed with no output)"], output_lines: 1, duration_ms: Some(3511) } run[toolu_013jKhDLNrgrMEgFPXnugyHG..toolu_013jKhDLNrgrMEgFPXnugyHG x1 recent=0 Run…
     10 d2d590ca-ada1-4446-9283-9a90e27caa78 Thinking { text: "", open: false, duration_ms: Some(4999) }

@@ -18,7 +18,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 prompt:70312d33 Prompt { text: [Text("In greeting.txt in the current folder, replace the word hello with goodbye. Change nothing else.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(7482), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(7482), outcome: Completed, detail: "", answer: Some("message:3"), open: true, loading: false, unreachable: false, failed: false })
      3 thought:1 Thinking { text: "Replacing \"hello\" with \"goodbye\" in greeting.txt.", open: false, duration_ms: Some(2472) }
      4 tool:call-f50aee29-e003-455e-9d02-cff2c8f00422-0 Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[tool:call-f50aee29-e003-455e-9d02-cff2c8f00422-0..tool:call-b2ebe1a4-0343-4b74-b4b3-e4aa1b436179-1 x2 recent=1]
      5 thought:2 Thinking { text: "Replacing hello with goodbye in greeting.txt.", open: false, duration_ms: Some(1940) } run[tool:call-f50aee29-e003-455e-9d02-cff2c8f00422-0..tool:call-b2ebe1a4-0343-4b74-b4b3-e4aa1b436179-1 x2]

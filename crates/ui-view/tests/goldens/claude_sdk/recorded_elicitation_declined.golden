@@ -26,7 +26,7 @@
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
      2 b742743f-0409-4471-a489-c5afda64769e Prompt { text: [Text("Call the mcp__external__ask_the_operator tool with word set to ALBATROSS, then reply with exactly what it returned.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3310), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3310), outcome: Completed, detail: "", answer: Some("msg_011CgZkQv9Sg8WFQWrmoLWAA:0"), open: true, loading: false, unreachable: false, failed: false })
      4 msg_011CgZkQk9gNRy6sAGU1v6Kx:0 Thinking { text: "", open: false, duration_ms: Some(919) }
      5 toolu_01CbaWDAuMPFJfgysPp443hc Explore { verb: Search, subject: "select:mcp__external__ask_the_operator", state: Succeeded, result: "" } run[toolu_01CbaWDAuMPFJfgysPp443hc..toolu_016pZBLH3jCUq3rgKZxAArtR x2 recent=1]
      7 toolu_016pZBLH3jCUq3rgKZxAArtR ToolCall { server: "external", tool: "ask_the_operator", fact: "ALBATROSS", state: Succeeded, result: "elicitation decline" } run[toolu_01CbaWDAuMPFJfgysPp443hc..toolu_016pZBLH3jCUq3rgKZxAArtR x2 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 1, denied: 0 }]

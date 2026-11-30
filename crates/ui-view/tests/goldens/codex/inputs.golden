@@ -30,15 +30,15 @@
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 == chat
      2 prompt:7031 Prompt { text: [Text("Start.")], steered: false }
-     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Stopped, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
      3 steer:7331 Prompt { text: [Text("Use the staging config.")], steered: true }
      4 prompt:7033 Prompt { text: [Text("Next.")], steered: false }
-     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Failed, detail: "model gpt-5.6 is not available", open: true, loading: false, unreachable: false, failed: false }) attention
+     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Failed, detail: "model gpt-5.6 is not available", answer: None, open: true, loading: false, unreachable: false, failed: false }) attention
      5 error:rpc:amux-4 Error { error_kind: "request", message: "model gpt-5.6 is not available", attempts: 0, gave_up: true } attention
      6 prompt:7034 Prompt { text: [Text("Try again.")], steered: false }
-     6 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(0), outcome: Stopped, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     6 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(0), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
      7 prompt:7035 Prompt { text: [Text("/compact")], steered: false }
-     7 turn-line:4 TurnLine(TurnLine { turn: 4, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     7 turn-line:4 TurnLine(TurnLine { turn: 4, duration_ms: Some(0), outcome: Completed, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
      8 cc-1 Compaction { tokens_before: None, tokens_after: None, automatic: false, idle: false }
     11 agent-message:6539 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "" }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

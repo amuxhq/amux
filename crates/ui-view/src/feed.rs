@@ -76,6 +76,11 @@ pub struct FeedCache {
     /// The provider the rows were built for: a line names it when the
     /// provider exited under the turn.
     provider: String,
+    /// The session's epoch the rows were built under. A Reset replaces the
+    /// transcript with the origin's rewritten history, which can reuse a
+    /// turn's id and its items' revisions for different words, so nothing
+    /// built before the swap is reused after it.
+    epoch: u64,
     folded: HashMap<u64, (FoldedFrom, Vec<Row>)>,
 }
 
@@ -99,9 +104,10 @@ pub fn feed_with(state: &SessionState, fold: &FoldState, cache: &mut FeedCache) 
     let mut open: HashSet<Key> = fold.runs.clone();
     open.extend(fold.groups.iter().cloned());
     let provider = state.provider_name();
-    if cache.provider != provider {
+    if cache.provider != provider || cache.epoch != state.epoch() {
         cache.folded.clear();
         cache.provider = provider;
+        cache.epoch = state.epoch();
     }
     let mut kept = std::mem::take(&mut cache.folded);
     let mut out = Out {

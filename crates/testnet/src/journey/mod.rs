@@ -8,6 +8,7 @@
 
 mod accessibility;
 mod android;
+mod android_bench;
 mod common;
 mod device;
 mod driver;
@@ -56,6 +57,15 @@ enum Suite {
     /// The Android app on the pinned emulator: the named stories, or every
     /// one written for Android, one after another.
     Android { stories: Vec<String> },
+    /// The Android app's chat benchmarks on the pinned emulator
+    /// (docs/PERFORMANCE.md, "The chat benchmarks"): medians of `runs`
+    /// runs, written to `out`.
+    AndroidBench {
+        #[arg(long, default_value_t = 3)]
+        runs: usize,
+        #[arg(long, default_value = "target/bench/android.json")]
+        out: PathBuf,
+    },
     /// Every control on the app's live pages audited by a UI test for a
     /// name VoiceOver can read and at least 44 pt to hit.
     Accessibility,
@@ -124,6 +134,7 @@ pub fn main(arguments: Vec<String>) -> ExitCode {
         Suite::Terminal { story } => terminal_stories::run(&story),
         Suite::Phone { native, stories } => phone_stories::run(native, stories),
         Suite::Android { stories } => android::run(stories),
+        Suite::AndroidBench { runs, out } => android_bench::run(runs, out),
         Suite::Accessibility => accessibility::run(),
         Suite::Perf {
             describe,

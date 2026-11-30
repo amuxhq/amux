@@ -118,6 +118,7 @@ _CARGO_PACKAGES = ["//crates/{}:cargo-package".format(name) for name in [
     "app-runtime",
     "attachments",
     "browser-core",
+    "chat-bench",
     "claude-protocol",
     "client",
     "codex-protocol",
@@ -156,6 +157,7 @@ _CARGO_PACKAGES = ["//crates/{}:cargo-package".format(name) for name in [
     "source-tree",
     "store",
     "supervisor-core",
+    "test-chats",
     "testnet",
     "tui",
     "ui-code",
@@ -274,14 +276,14 @@ amux_check(
 # it was given with the list of tracked files.
 _CRATES = [
     "acp-protocol", "agent", "agent-core", "agent-dir", "amux", "analytics", "app-bridge",
-    "app-embedded", "app-ffi", "app-jni", "app-runtime", "attachments", "browser-core",
+    "app-embedded", "app-ffi", "app-jni", "app-runtime", "attachments", "browser-core", "chat-bench",
     "claude-protocol", "client", "codex-protocol", "core-ring", "daemon-core", "exe-resource", "fake-amux",
     "git-facts", "highlight", "installer", "interpret", "ios-tools", "journal", "launch", "link-layer",
     "log-file", "models", "net-harness", "node", "os", "path-core", "patience", "preview", "provider-fakes",
     "provider-script",
     "pty-host", "qualification", "redaction", "relay-core", "release", "replay-support", "settings",
     "shot", "simnet", "socket-core", "source-tree", "store", "supervisor-core", "testnet", "tui",
-    "ui-code", "ui-runtime", "ui-state", "ui-view", "wire", "workspace-core", "xtask",
+    "test-chats", "ui-code", "ui-runtime", "ui-state", "ui-view", "wire", "workspace-core", "xtask",
 ]
 
 # Desktop-platform code only in its homes, the rest held to the allowlist

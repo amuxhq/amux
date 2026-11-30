@@ -268,6 +268,22 @@ pub enum Control {
     ProviderInput {
         agent: String,
     },
+    /// Plays the benchmark chat in the JSON file `chat` into `agent`, whose
+    /// script holds its turns with gates named for the agent, the first of
+    /// them numbered `first` (`test_chats::Chat::steps_from`). Answers once
+    /// its last turn has ended.
+    PlayChat {
+        agent: String,
+        chat: PathBuf,
+        #[serde(default)]
+        first: usize,
+    },
+    /// The bytes the in-process link between `a` and `b` has carried, both
+    /// ways, since it last came up: what a network between them would.
+    LinkCarried {
+        a: String,
+        b: String,
+    },
     Shutdown,
 }
 
@@ -1019,6 +1035,18 @@ pub async fn dispatch(net: &mut Net, control: Control) -> Result<Value, NetError
             }
         }
         Control::ProviderInput { agent } => json!({ "lines": net.provider_input(&agent)? }),
+        Control::PlayChat { agent, chat, first } => {
+            let text = std::fs::read_to_string(&chat)?;
+            let chat: test_chats::Chat =
+                serde_json::from_str(&text).map_err(|error| NetError::Host {
+                    host: agent.clone(),
+                    error: format!("reading {}: {error}", chat.display()),
+                })?;
+            value(net.play_chat(&agent, &chat, &agent, first).await?)
+        }
+        Control::LinkCarried { a, b } => {
+            json!({ "bytes": net.link_carried(&a, &b).ok_or_else(|| NetError::NoLink(a.clone(), b.clone()))? })
+        }
         Control::Shutdown => unreachable!("the connection handles shutdown"),
     })
 }

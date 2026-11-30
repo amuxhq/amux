@@ -323,6 +323,30 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "chat-bench": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/agent-dir:agent-dir",
+            "//crates/client:client",
+            "//crates/net-harness:net-harness",
+            "//crates/qualification:qualification",
+            "//crates/settings:settings",
+            "//crates/test-chats:test-chats",
+            "//crates/tui:tui",
+            "//crates/ui-runtime:ui-runtime",
+            "//crates/wire:wire",
+            "//third-party/rust:anyhow",
+            "//third-party/rust:clap",
+            "//third-party/rust:crossterm",
+            "//third-party/rust:ratatui",
+            "//third-party/rust:serde_json",
+            "//third-party/rust:tempfile",
+            "//third-party/rust:tokio"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
     "claude-protocol": {
         "version": "0.1.0",
         "deps": [
@@ -680,6 +704,7 @@ CRATES = {
             "//crates/release:release",
             "//crates/settings:settings",
             "//crates/store:store",
+            "//crates/test-chats:test-chats",
             "//crates/wire:wire",
             "//third-party/rust:bytes",
             "//third-party/rust:futures-util",
@@ -1142,6 +1167,18 @@ CRATES = {
         "optional": {},
         "dev": []
     },
+    "test-chats": {
+        "version": "0.1.0",
+        "deps": [
+            "//crates/provider-script:provider-script",
+            "//third-party/rust:jiff",
+            "//third-party/rust:serde",
+            "//third-party/rust:serde_json"
+        ],
+        "when": {},
+        "optional": {},
+        "dev": []
+    },
     "testnet": {
         "version": "0.1.0",
         "deps": [
@@ -1152,6 +1189,7 @@ CRATES = {
             "//crates/provider-fakes:provider-fakes",
             "//crates/shot:shot",
             "//crates/source-tree:source-tree",
+            "//crates/test-chats:test-chats",
             "//crates/tui:tui",
             "//third-party/rust:anyhow",
             "//third-party/rust:base64",

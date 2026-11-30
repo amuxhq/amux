@@ -291,6 +291,7 @@ internal object DoorHost {
         "calls",
         "readRuntimeLog",
         "dismissNotifications",
+        "bench",
         -> true
         "tap" -> obj.optionalBoolean("long") == true
         "open" -> obj.optionalString("url") != null ||
@@ -304,6 +305,7 @@ internal object DoorHost {
     suspend fun handleExtended(kind: String, obj: JsonObject): String =
         withContext(Dispatchers.Main.immediate) {
             when (kind) {
+                "bench" -> BenchDoor.handle(obj)
                 "choose" -> {
                     val label = obj.optionalString("label")
                         ?: return@withContext encodeError("choose requires 'label'")
@@ -481,6 +483,13 @@ internal object DoorHost {
         val rootView: View,
         val node: SemanticsNode,
     )
+
+    // What the chat benchmark's verbs (BenchDoor) read the app through.
+    internal fun benchActivity(): Activity? = activityRef?.get()
+
+    internal fun benchComposition(): Composition? = composition
+
+    internal fun benchRoots(): List<Pair<View, RootForTest>> = composeRoots()
 
     private fun composeRoots(): List<Pair<View, RootForTest>> {
         val activity = activityRef?.get()

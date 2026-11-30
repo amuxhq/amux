@@ -3589,16 +3589,21 @@ impl Net {
             async move {
                 let runtime = self.runtime(&host)?;
                 runtime
-                    .read_store(move |store| invariant::block(store, &key))
+                    .read_store(move |store| {
+                        let block = invariant::block(store, &key)?;
+                        let turns = invariant::turns(store, &key, &block)?;
+                        Ok((block, turns))
+                    })
                     .await
                     .map_err(|error| error.to_string())
                     .flatten()
                     .map_err(|error| NetError::Host { host, error })
             }
         };
-        let replica = block(host.to_owned()).await?;
-        let origin = block(origin.to_owned()).await?;
-        invariant::check(&replica, &origin)?;
+        let (replica, replica_turns) = block(host.to_owned()).await?;
+        let (origin, origin_turns) = block(origin.to_owned()).await?;
+        invariant::check(&replica, &invariant::as_copied(&origin, &replica_turns))?;
+        invariant::check_turns(&replica_turns, &origin_turns)?;
         Ok(())
     }
 

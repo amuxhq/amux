@@ -800,3 +800,203 @@ async fn an_ask_open_across_a_daemon_restart_is_the_same_ask_and_is_answered_aft
 
     net.shutdown().await.unwrap();
 }
+
+/// Each turn of `agent` `host` holds a record of, by id: whether whole,
+/// whether ended.
+async fn held_turns(net: &Net, host: &str, agent: &str) -> Vec<(u64, bool, bool)> {
+    let key = net.agent(agent).unwrap().key();
+    net.runtime(host)
+        .unwrap()
+        .read_store(move |store| {
+            let block = net_harness::invariant::block(store, &key).unwrap();
+            net_harness::invariant::turns(store, &key, &block)
+                .unwrap()
+                .into_iter()
+                .map(|(id, (turn, whole))| (id, whole, turn.ended_at_ms.is_some()))
+                .collect()
+        })
+        .await
+        .unwrap()
+}
+
+async fn open_turn(
+    net: &Net,
+    host: &str,
+    agent: &str,
+    turn: u64,
+) -> Result<wire::ListItemsResponse, node::ServeError> {
+    let id = net.agent(agent).unwrap().id;
+    net.runtime(host)
+        .unwrap()
+        .list_items(&ListItemsRequest {
+            agent_id: id.as_bytes().to_vec(),
+            turn,
+            page_size: 100,
+            ..ListItemsRequest::default()
+        })
+        .await
+}
+
+/// The link's bytes since `from`, printed beside what they paid for.
+fn carried_since(net: &Net, what: &str, from: &mut u64) {
+    let now = net.link_carried("desk", "laptop").unwrap_or(0);
+    // A link restored is a new link, counting from zero.
+    let spent = now.checked_sub(*from).unwrap_or(now);
+    println!("{what}: {spent} bytes on the link");
+    *from = now;
+}
+
+/// The copy story with copies that follow by entries, on two hosts with
+/// a real agent. Live, a copy hears every item and holds the turn whole;
+/// away for two turns, it catches up by entries and holds them as their
+/// outline, contiguous with the rest of the block. Opening one fetches it
+/// from the desk once and keeps it, so with the desk away again that turn
+/// still opens and the outline one says the desk is unreachable. Short of
+/// room, the copy folds its oldest whole turn to its outline before it
+/// drops any history, and the desk fills it again when it is opened. The
+/// link's bytes for each step are printed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_that_follows_by_entries_holds_the_outline_and_opens_turns_from_the_desk() {
+    let topology = desk_and_laptop().agent(
+        AgentDecl::new("worker", "desk")
+            .steps(turns(3, 3))
+            .prompt("go"),
+    );
+    // The laptop's replica budget, read each time its daemon starts.
+    let budget = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
+    let laptop_budget = budget.clone();
+    let mut net = Net::start_with(
+        topology,
+        options(1, move |host, launch| {
+            launch.core.outline_sources = true;
+            if host == "laptop" {
+                launch.replica_budget_bytes =
+                    laptop_budget.load(std::sync::atomic::Ordering::Relaxed);
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    let mut link = 0;
+    wait_origin_says(&net, "worker", "t0-2").await;
+    net.current("laptop", "worker").await.unwrap();
+    carried_since(&net, "pairing, the inventory and turn 1 live", &mut link);
+    let live = held_turns(&net, "laptop", "worker").await;
+    assert_eq!(live, [(1, true, true)], "a turn heard live is whole");
+
+    sever(&mut net).await;
+    for (turn, said) in [(1, "two"), (2, "three")] {
+        net.send("worker", said).await.unwrap();
+        wait_origin_says(&net, "worker", &format!("t{turn}-2")).await;
+    }
+    restore(&mut net).await;
+    net.current("laptop", "worker").await.unwrap();
+    link = 0;
+    carried_since(&net, "the reconnect after two turns, by entries", &mut link);
+    net.assert_block_invariant("laptop", "worker")
+        .await
+        .unwrap();
+    assert_eq!(
+        held_turns(&net, "laptop", "worker").await,
+        [(1, true, true), (2, false, true), (3, false, true)],
+        "the turns finished away came back as entries"
+    );
+
+    // Opening a turn on the laptop reads the desk's, and keeps it.
+    let fetched = open_turn(&net, "laptop", "worker", 2).await.unwrap();
+    carried_since(&net, "opening turn 2 on the laptop", &mut link);
+    let origin = open_turn(&net, "desk", "worker", 2).await.unwrap();
+    assert_eq!(fetched, origin, "the laptop opens the desk's turn");
+    assert!(fetched.done);
+    open_turn(&net, "laptop", "worker", 2).await.unwrap();
+    carried_since(&net, "opening turn 2 on the laptop again", &mut link);
+    net.assert_block_invariant("laptop", "worker")
+        .await
+        .unwrap();
+
+    sever(&mut net).await;
+    let again = open_turn(&net, "laptop", "worker", 2).await.unwrap();
+    assert_eq!(again, origin, "a whole turn opens with the desk away");
+    let refused = open_turn(&net, "laptop", "worker", 3).await.unwrap_err();
+    println!("opening turn 3 with the desk away: {refused}");
+    assert_eq!(
+        refused.to_wire().reason(),
+        Some(wire::ErrorReason::HostUnreachable),
+        "{refused}"
+    );
+    assert_eq!(
+        held_turns(&net, "laptop", "worker").await,
+        [(1, true, true), (2, true, true), (3, false, true)]
+    );
+
+    // Short of room by a byte, the laptop folds its oldest whole turn to
+    // its outline, and that is enough: nothing is dropped. The budget is
+    // read as the daemon starts, whose first sweep drops a copy no source
+    // feeds yet, so the laptop comes back with the chat by entries and
+    // opens its two older turns again before the sweep that is watched.
+    restore(&mut net).await;
+    net.current("laptop", "worker").await.unwrap();
+    let pool = || async {
+        net.runtime("laptop")
+            .unwrap()
+            .read_store(|store| store.pool_bytes(false).unwrap())
+            .await
+            .unwrap()
+    };
+    budget.store(pool().await - 1, std::sync::atomic::Ordering::Relaxed);
+    net.stop_daemon("laptop").await.unwrap();
+    net.restart_daemon("laptop").await.unwrap();
+    net.wait_link("desk", "laptop", true).await.unwrap();
+    net.current("laptop", "worker").await.unwrap();
+    assert_eq!(
+        held_turns(&net, "laptop", "worker").await,
+        [(1, false, true), (2, false, true), (3, false, true)],
+        "a copy dropped at the start comes back by entries"
+    );
+    for turn in [1, 2] {
+        open_turn(&net, "laptop", "worker", turn).await.unwrap();
+    }
+    let sweep = net
+        .runtime("laptop")
+        .unwrap()
+        .sweep_retention()
+        .await
+        .unwrap()
+        .replicas
+        .unwrap();
+    println!(
+        "the sweep of {} bytes at {} bytes of budget: {:?}",
+        sweep.pool_before,
+        budget.load(std::sync::atomic::Ordering::Relaxed),
+        sweep.steps
+    );
+    assert!(
+        matches!(
+            sweep.steps.as_slice(),
+            [store::SweepStep::Outlined { turn: 1, .. }]
+        ),
+        "{sweep:?}"
+    );
+    assert_eq!(
+        held_turns(&net, "laptop", "worker").await,
+        [(1, false, true), (2, true, true), (3, false, true)]
+    );
+    net.assert_block_invariant("laptop", "worker")
+        .await
+        .unwrap();
+    link = net.link_carried("desk", "laptop").unwrap_or(0);
+    let reopened = open_turn(&net, "laptop", "worker", 1).await.unwrap();
+    carried_since(&net, "opening the folded turn 1 on the laptop", &mut link);
+    assert_eq!(
+        reopened,
+        open_turn(&net, "desk", "worker", 1).await.unwrap()
+    );
+    // No core asked for a dump on either host: no turn's rule was broken.
+    for host in ["desk", "laptop"] {
+        let reports = net.host(host).unwrap().data_dir.join(node::REPORTS);
+        let filed: Vec<_> = walk(&reports);
+        println!("{host}'s reports: {filed:?}");
+        assert!(filed.is_empty(), "{host} filed {filed:?}");
+    }
+    net.shutdown().await.unwrap();
+}

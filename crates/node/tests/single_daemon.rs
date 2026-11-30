@@ -1721,3 +1721,115 @@ async fn a_subscribes_opening_reaches_its_reader_whole() {
     }
     crash(daemon, runtime).await;
 }
+
+/// A chat opened by entries starts from its outline: a loose row as
+/// itself, a finished turn as one turn event, the running turn's record
+/// before its items. Older entries page the same way, and a finished turn
+/// opens to all of its items, oldest first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_opened_by_entries_reads_its_outline_and_opens_a_turn() {
+    let install = Install::new();
+    let mut agent = SyntheticAgent::new(&install, "outlined", BIG_SEGMENTS);
+    agent.register(&install);
+    let of_turn = |turn, key: &str| wire::Item {
+        turn,
+        ..item(key, &format!("text of {key}")).items.remove(0)
+    };
+    let opened = |id| wire::Turn {
+        id,
+        started_at_ms: 1_000,
+        ..wire::Turn::default()
+    };
+    agent.append(&item("hello", "a loose row"));
+    agent.append(&wire::Step {
+        items: vec![of_turn(1, "p1"), of_turn(1, "w1")],
+        turns: vec![opened(1)],
+        ..wire::Step::default()
+    });
+    agent.append(&wire::Step {
+        items: vec![of_turn(1, "a1")],
+        turns: vec![wire::Turn {
+            ended_at_ms: Some(2_000),
+            outcome: wire::TurnOutcome::Completed as i32,
+            opened_by: vec!["p1".into()],
+            answer: vec!["a1".into()],
+            ..opened(1)
+        }],
+        ..wire::Step::default()
+    });
+    agent.append(&wire::Step {
+        items: vec![of_turn(2, "p2")],
+        turns: vec![opened(2)],
+        ..wire::Step::default()
+    });
+    agent.go_live();
+    let (daemon, runtime) = start(&install, "boot-1", quiet_launch()).await;
+    let mut subscription = runtime
+        .subscribe_session(agent.id.as_bytes(), 10, true)
+        .await
+        .unwrap();
+    let mut seen = Vec::new();
+    read_until(&mut subscription, &mut seen, "the opening", |seen| {
+        caught_ups(seen) == 1
+    })
+    .await;
+    let told: Vec<String> = log(&seen)
+        .into_iter()
+        .filter(|told| !told.starts_with("snapshot") && !told.starts_with("opening"))
+        .map(|told| told.split(" o").next().unwrap_or(&told).to_owned())
+        .collect();
+    assert_eq!(
+        told,
+        ["item hello", "turn 1", "turn 2", "item p2", "caught_up r8"]
+    );
+    let shown: Vec<&str> = seen
+        .iter()
+        .find_map(|event| match &event.of {
+            Some(wire::session_event::Of::Turn(entry))
+                if entry.turn.as_ref().is_some_and(|turn| turn.id == 1) =>
+            {
+                Some(entry.shown.iter().map(|item| item.key.as_str()).collect())
+            }
+            _ => None,
+        })
+        .expect("turn 1 is told");
+    assert_eq!(shown, ["p1", "a1"], "its fold's items, not its work");
+
+    let older = runtime
+        .list_entries(&wire::ListEntriesRequest {
+            agent_id: agent.id.as_bytes().to_vec(),
+            before_order: Some(5),
+            page_size: 10,
+        })
+        .await
+        .unwrap();
+    assert!(older.exhausted);
+    assert_eq!(
+        older.entries.len(),
+        2,
+        "turn 1 and the loose row: {older:?}"
+    );
+
+    let turn = runtime
+        .list_items(&wire::ListItemsRequest {
+            agent_id: agent.id.as_bytes().to_vec(),
+            turn: 1,
+            page_size: 10,
+            ..wire::ListItemsRequest::default()
+        })
+        .await
+        .unwrap();
+    let keys: Vec<&str> = turn.items.iter().map(|item| item.key.as_str()).collect();
+    assert_eq!((keys, turn.done), (vec!["p1", "w1", "a1"], true));
+    let unknown = runtime
+        .list_items(&wire::ListItemsRequest {
+            agent_id: agent.id.as_bytes().to_vec(),
+            turn: 9,
+            page_size: 10,
+            ..wire::ListItemsRequest::default()
+        })
+        .await;
+    assert!(matches!(unknown, Err(ServeError::NoTurn(9))), "{unknown:?}");
+    agent.die().await;
+    crash(daemon, runtime).await;
+}

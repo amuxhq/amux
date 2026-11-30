@@ -4,7 +4,9 @@
 use wire::draft_service_client::DraftServiceClient;
 use wire::inventory_service_client::InventoryServiceClient;
 use wire::session_service_client::SessionServiceClient;
-use wire::{Agent, HostEntry, InventoryEvent, Item, ListItemsResponse, SessionEvent};
+use wire::{
+    Agent, HostEntry, InventoryEvent, Item, ListEntriesResponse, ListItemsResponse, SessionEvent,
+};
 
 use crate::{Conn, EventStream, RpcError, held, held_events, stub};
 
@@ -87,6 +89,58 @@ impl Sessions {
         };
         let stream = self.stub().subscribe_session(request).await?.into_inner();
         Ok(held_events(stream, |response| response.event))
+    }
+
+    /// One conversation from its newest `tail` outline entries: a finished
+    /// turn is one `turn` event with the items its fold draws, any other
+    /// item its own entry; then CaughtUp and what follows.
+    pub async fn subscribe_outline(
+        &self,
+        agent_id: &[u8],
+        tail: u32,
+    ) -> Result<EventStream<SessionEvent>, RpcError> {
+        let request = wire::SubscribeSessionRequest {
+            agent_id: agent_id.to_vec(),
+            tail,
+            outline: true,
+        };
+        let stream = self.stub().subscribe_session(request).await?.into_inner();
+        Ok(held_events(stream, |response| response.event))
+    }
+
+    /// Up to `page_size` outline entries wholly older than `before_order`,
+    /// newest first; absent, the newest.
+    pub async fn list_entries(
+        &self,
+        agent_id: &[u8],
+        before_order: Option<u64>,
+        page_size: u32,
+    ) -> Result<ListEntriesResponse, RpcError> {
+        let request = wire::ListEntriesRequest {
+            agent_id: agent_id.to_vec(),
+            before_order,
+            page_size,
+        };
+        Ok(self.stub().list_entries(request).await?.into_inner())
+    }
+
+    /// Up to `page_size` of one turn's items above `after_order` (zero,
+    /// from its first), oldest first; `done` once its last is in the page.
+    pub async fn list_items_of_turn(
+        &self,
+        agent_id: &[u8],
+        turn: u64,
+        after_order: u64,
+        page_size: u32,
+    ) -> Result<ListItemsResponse, RpcError> {
+        let request = wire::ListItemsRequest {
+            agent_id: agent_id.to_vec(),
+            turn,
+            after_order,
+            page_size,
+            ..wire::ListItemsRequest::default()
+        };
+        Ok(self.stub().list_items(request).await?.into_inner())
     }
 
     /// Up to `page_size` items older than `before_order`, newest first;

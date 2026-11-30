@@ -600,17 +600,27 @@ async fn a_child_answering_exiting_to_its_parents_message_is_resumed_with_it() {
         }
         other => panic!("the parent's message, not {other:?}"),
     }
+    // Accepted as the new incarnation's first input; its row is drawn when
+    // the child's provider takes it into a turn.
     let key = child.key(&install);
-    assert!(
-        runtime
-            .read_store(move |store| store
-                .item_by_input(&key, b"wrap-up.........")
+    until("the new incarnation's item for the message", || {
+        let (runtime, key) = (runtime.clone(), key.clone());
+        async move {
+            runtime
+                .read_store(move |store| {
+                    store
+                        .item_by_input(&key, b"wrap-up.........")
+                        .unwrap()
+                        .is_some()
+                })
+                .await
                 .unwrap()
-                .is_some())
-            .await
-            .unwrap(),
-        "the new incarnation accepted it"
-    );
+                .then_some(())
+                .ok_or_else(|| "no item yet".to_owned())
+        }
+    })
+    .await
+    .unwrap();
     kill_all(&runtime).await;
     drop(runtime);
     daemon.shutdown().await.unwrap();

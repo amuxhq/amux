@@ -25,6 +25,7 @@ struct TranscriptList: View {
     @Environment(\.reportsIdentifiedElementGeometry) private var reportsGeometry
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.codeHighlighting) private var codeHighlighting
+    @Environment(\.chatHost) private var chatHost
     @State private var reported = ReportedElements()
     let model: ChatModel
     /// What stands above the oldest row.
@@ -46,7 +47,7 @@ struct TranscriptList: View {
                     reducesTransparency: reducesTransparency,
                     reportsElements: reportsElements, reportedPrefix: reportedPrefix,
                     reportsGeometry: reportsGeometry, dynamicTypeSize: dynamicTypeSize,
-                    codeHighlighting: codeHighlighting),
+                    codeHighlighting: codeHighlighting, chatHost: chatHost),
                 revision: model.revision, toNewest: model.toNewest,
                 insets: proxy.safeAreaInsets, reported: reported, openAgent: openAgent)
             .ignoresSafeArea()
@@ -88,6 +89,7 @@ struct CellEnvironment: Equatable {
     /// frames cached for the old one.
     var dynamicTypeSize: DynamicTypeSize
     var codeHighlighting: CodeHighlighting
+    var chatHost: String
 }
 
 private extension View {
@@ -101,6 +103,7 @@ private extension View {
             .environment(\.reportedIdentifierPrefix, environment.reportedPrefix)
             .environment(\.reportsIdentifiedElementGeometry, environment.reportsGeometry)
             .environment(\.codeHighlighting, environment.codeHighlighting)
+            .environment(\.chatHost, environment.chatHost)
     }
 }
 
@@ -602,10 +605,15 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// left it. Never a notice: a notice stands above the oldest row, and a
     /// page lands between the two.
     private func hold() -> Held? {
-        layout.stack.hold(
-            offset: view.contentOffset.y, top: view.contentOffset.y + view.adjustedContentInset.top,
-            bottom: view.bounds.maxY
-        ) {
+        let top = view.contentOffset.y + view.adjustedContentInset.top
+        // A turn line the reader opened or closed stays where they tapped
+        // it, whatever its work does to the rows around it.
+        if let id = model.heldRow,
+            let held = layout.stack.hold(.row(id), offset: view.contentOffset.y, top: top, bottom: view.bounds.maxY)
+        {
+            return held
+        }
+        return layout.stack.hold(offset: view.contentOffset.y, top: top, bottom: view.bounds.maxY) {
             if case .row = $0 { return true }
             return false
         }
@@ -654,7 +662,12 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// A tap on the status bar is the reader leaving the bottom too, by an
     /// animation rather than a finger, which the bottom would otherwise be
     /// kept against.
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        model.readerMoved()
+    }
+
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        model.readerMoved()
         model.reading(atNewest: false)
         return true
     }

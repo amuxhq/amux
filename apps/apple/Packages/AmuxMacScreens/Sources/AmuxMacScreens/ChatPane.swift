@@ -118,12 +118,10 @@ private struct ToNewest: View {
 struct FeedCellContent: View {
     let chat: any ChatSurface
     let item: FeedItem
-    /// The activity, for the row it names as at work and for the turn's
-    /// working line; handed in by the feed, so no other row redraws when
-    /// it moves.
+    /// The activity, for the row it names as at work; handed in by the
+    /// feed, so no other row redraws when it moves.
     let live: Activity?
     let host: String
-    let openChanges: @MainActor () -> Void
     let openAgent: @MainActor (AgentKey) -> Void
 
     var body: some View {
@@ -149,9 +147,7 @@ struct FeedCellContent: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 40)
         case .row(let id):
-            RowCell(chat: chat, id: id, live: live, openChanges: openChanges, openAgent: openAgent)
-        case .working:
-            if let live { WorkingLine(activity: live) }
+            RowCell(chat: chat, id: id, live: live, host: host, openAgent: openAgent)
         case .landing(let index):
             if index < chat.landing.count {
                 let prompt = chat.landing[index]
@@ -169,54 +165,34 @@ struct FeedCellContent: View {
     }
 }
 
-/// One row, read on its own so that only it redraws when it moves. A row
-/// of a finished turn draws as its place in the turn says: the prompt with
-/// the line over the turn's work, the turn's end as the foot under its
-/// answer, and a failure the turn left in view without the run around it.
+/// One row, read on its own so that only it redraws when it moves. Every
+/// row the feed hands over draws, placed as given: a finished turn's line
+/// is a row of its own.
 private struct RowCell: View {
     let chat: any ChatSurface
     let id: String
     /// The activity, when it is this row at work: the row then carries
     /// the working dot and the time, and the activity line stands aside.
     let live: Activity?
-    let openChanges: @MainActor () -> Void
+    let host: String
     let openAgent: @MainActor (AgentKey) -> Void
 
     var body: some View {
-        if let row = chat.row(id), chat.shows(row) {
-            switch row.turn?.part {
-            case .prompt(let worked)?:
-                VStack(alignment: .leading, spacing: 0) {
-                    chatRow(row, placement: .own)
-                    if let worked, let turn = row.turn {
-                        WorkedLine(worked: worked, open: turn.open) { chat.toggleTurn(turn) }
-                    }
-                }
-            case .end(let answer, let files)?:
-                AnswerFoot(answer: answer, files: files, atMs: row.atMs, chat: chat, openChanges: openChanges)
-            case .kept? where row.turn?.open == false:
-                chatRow(row, placement: .own)
-            default:
-                chatRow(row, placement: RunPlacement.of(
-                    row, open: row.run?.open ?? false,
-                    counts: { row.run.flatMap(chat.counts(of:)) }))
-            }
+        if let row = chat.row(id) {
+            ChatRow(
+                row: row, expanded: chat.isExpanded(row.id),
+                rail: RailJoin.of(row, next: chat.row(below: row.id)),
+                bytes: chat.bytes(of:),
+                opened: chat.opened(by: row),
+                groupState: row.group.flatMap(chat.state(of:)),
+                toggle: { chat.toggle(row.id) },
+                toggleRun: { if let run = row.run { chat.toggleRun(run) } },
+                toggleGroup: { if let group = row.group { chat.toggleGroup(group) } },
+                toggleTurn: { if case .turnLine(let line) = row.kind { chat.toggleTurn(line, at: row.id) } },
+                openAgent: { openAgent($0) },
+                host: host)
+            .environment(\.liveStep, live)
         }
-    }
-
-    private func chatRow(_ row: Row, placement: RunPlacement) -> some View {
-        ChatRow(
-            row: row, expanded: chat.isExpanded(row.id),
-            rail: RailJoin.of(row, next: chat.row(below: row.id)),
-            placement: placement,
-            bytes: chat.bytes(of:),
-            opened: chat.opened(by: row),
-            groupState: row.group.flatMap(chat.state(of:)),
-            toggle: { chat.toggle(row.id) },
-            toggleRun: { if let run = row.run { chat.toggleRun(run) } },
-            toggleGroup: { if let group = row.group { chat.toggleGroup(group) } },
-            openAgent: { openAgent($0) })
-        .environment(\.liveStep, live)
     }
 }
 
@@ -228,6 +204,11 @@ extension ActivityKind {
 
     var isSubagents: Bool {
         if case .subagents = self { return true }
+        return false
+    }
+
+    var isBackground: Bool {
+        if case .background = self { return true }
         return false
     }
 }
@@ -289,6 +270,12 @@ private struct ActivityLine: View {
                     }
                     if let time {
                         Text(time).foregroundStyle(Palette.textTertiary).monospacedDigit()
+                    }
+                    // Work past a turn is the agent's: counted beside what
+                    // it does now, never on a turn.
+                    if chat.backgroundJobs > 0, !activity.kind.isBackground {
+                        Text(ChatWords.inBackground(chat.backgroundJobs))
+                            .foregroundStyle(Palette.textTertiary)
                     }
                 }
                 .font(.ui(.body))
@@ -438,205 +425,5 @@ private struct QueueList: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.well))
-    }
-}
-
-// MARK: - Answer-first turns
-
-/// "Worked 3m 14s ›" under a finished turn's prompt, opening its work.
-private struct WorkedLine: View {
-    let worked: Worked
-    let open: Bool
-    let toggle: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button(action: toggle) {
-                HStack(spacing: 4) {
-                    Text(ChatWords.turnEnd(durationMs: worked.durationMs, failed: worked.failed))
-                        .foregroundStyle(worked.failed ? AnyShapeStyle(Palette.failure) : AnyShapeStyle(Palette.textSecondary))
-                    Icon("chevron-right", size: 12)
-                        .foregroundStyle(Palette.textTertiary)
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                }
-                .font(.ui(.prose))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(open ? "Hide steps" : "Show steps")
-            Rectangle().fill(Palette.line).frame(height: 1)
-        }
-        .padding(.top, 24)
-        .padding(.bottom, 12)
-    }
-}
-
-/// "Working for 21s" under the prompt of the turn at work, ticking, over a
-/// rule: where the turn's "Worked for" line will stand once it ends.
-private struct WorkingLine: View {
-    let activity: Activity
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let elapsed = activity.sinceMs > 0
-                    ? activity.turnElapsedMs
-                        + Int64(max(0, context.date.timeIntervalSince1970 * 1000 - Double(activity.sinceMs)))
-                    : activity.turnElapsedMs
-                Text("Working for \(ChatWords.duration(elapsed / 1_000 * 1_000))")
-                    .font(.ui(.prose))
-                    .foregroundStyle(Palette.textSecondary)
-                    .monospacedDigit()
-            }
-            Rectangle().fill(Palette.line).frame(height: 1)
-        }
-        .padding(.top, 24)
-        .padding(.bottom, 12)
-    }
-}
-
-/// Under a finished turn's answer: the files it changed, as a card that
-/// opens them in Review, then copying what it said.
-private struct AnswerFoot: View {
-    let answer: [String]
-    let files: [FileRow]
-    /// When the turn ended.
-    let atMs: Int64
-    let chat: any ChatSurface
-    let openChanges: @MainActor () -> Void
-    @State private var copied = false
-
-    /// The most files the card lists before it counts the rest.
-    private static let listed = 6
-
-    /// When a turn ended: the time alone today, with the day before that,
-    /// and with the year once it is another year's.
-    static func stamp(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
-        if calendar.isDate(date, inSameDayAs: now) {
-            return date.formatted(.dateTime.hour().minute())
-        }
-        if calendar.isDate(date, equalTo: now, toGranularity: .year) {
-            return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
-        }
-        return date.formatted(.dateTime.day().month(.abbreviated).year().hour().minute())
-    }
-
-    var body: some View {
-        if !files.isEmpty || !answer.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                if !files.isEmpty {
-                    changed
-                }
-                HStack(spacing: 8) {
-                    if !answer.isEmpty {
-                        Button(action: copy) {
-                            Icon(copied ? "check" : "copy", size: 14, optical: false)
-                                .foregroundStyle(Palette.textTertiary)
-                                .frame(width: 24, height: 24)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(HoverButtonStyle())
-                        .help(copied ? "Copied" : "Copy answer")
-                        .accessibilityLabel(copied ? "Copied" : "Copy answer")
-                    }
-                    if atMs > 0 {
-                        Text(Self.stamp(Date(timeIntervalSince1970: Double(atMs) / 1000)))
-                            .font(.ui(.meta))
-                            .foregroundStyle(Palette.textTertiary)
-                    }
-                }
-            }
-            .padding(.top, 2)
-            .padding(.bottom, 20)
-        }
-    }
-
-    private var changed: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(files.count == 1 ? "1 changed file" : "\(files.count) changed files")
-                    .font(.ui(.body, weight: .medium))
-                Text("+\(files.reduce(0) { $0 + $1.added })").foregroundStyle(Palette.added)
-                    + Text(" −\(files.reduce(0) { $0 + $1.removed })").foregroundStyle(Palette.removed)
-                Spacer(minLength: 8)
-                Button(action: openChanges) {
-                    HStack(spacing: 5) {
-                        Icon("file-diff", size: 12)
-                        Text("Open in Review").font(.ui(.meta))
-                    }
-                    .foregroundStyle(Palette.textSecondary)
-                    .padding(.horizontal, 6)
-                    .frame(height: 24)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(HoverButtonStyle())
-                .help("Open the changes in Review (⌥⌘I)")
-            }
-            .font(.ui(.body))
-            .monospacedDigit()
-            .padding(.leading, 12)
-            .padding(.trailing, 6)
-            .frame(height: 40)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(files.prefix(Self.listed).enumerated()), id: \.offset) { _, file in
-                    FileLine(file: file)
-                }
-                if files.count > Self.listed {
-                    Text("\(files.count - Self.listed) more")
-                        .font(.ui(.meta))
-                        .foregroundStyle(Palette.textTertiary)
-                        .frame(height: 24)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
-        }
-        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(Palette.inset))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.line))
-        .contentShape(Rectangle())
-        .onTapGesture(perform: openChanges)
-    }
-
-    private func copy() {
-        let parts: [String] = answer.compactMap { chat.row($0)?.proseText }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(parts.joined(separator: "\n\n"), forType: .string)
-        copied = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            copied = false
-        }
-    }
-}
-
-/// One changed file: its folder quiet and its name plain, its counts at
-/// the right.
-private struct FileLine: View {
-    let file: FileRow
-
-    var body: some View {
-        let parts = file.path.split(separator: "/", omittingEmptySubsequences: false)
-        let name = parts.last.map(String.init) ?? file.path
-        let folder = parts.count > 1 ? parts.dropLast().joined(separator: "/") + "/" : ""
-        HStack(spacing: 8) {
-            (Text(folder).foregroundStyle(Palette.textTertiary) + Text(name))
-                .font(.mono(.small))
-                .lineLimit(1)
-                .truncationMode(.head)
-            Spacer(minLength: 8)
-            Text("+\(file.added)").foregroundStyle(Palette.added)
-            Text("−\(file.removed)").foregroundStyle(Palette.removed)
-        }
-        .font(.mono(.small))
-        .monospacedDigit()
-        .frame(height: 24)
-    }
-}
-
-extension Row {
-    /// The words of a prose row.
-    var proseText: String? {
-        if case .prose(let text, _, _) = kind { return ChatWords.text(of: text) }
-        return nil
     }
 }

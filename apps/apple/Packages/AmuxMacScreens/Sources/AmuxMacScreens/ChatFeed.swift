@@ -15,8 +15,6 @@ enum FeedItem: Hashable {
     /// rather than standing blank.
     case blank
     case row(String)
-    /// "Working for" under the prompt of the turn at work.
-    case working
     /// A prompt on its way, by its place among those landing.
     case landing(Int)
     /// What the agent is doing now, under the newest row.
@@ -83,7 +81,6 @@ public final class ChatFeedView: NSScrollView {
     private var landing: [SentPrompt] = []
     /// The row at work and its activity, handed to that row's cell alone.
     private var live: (row: String, activity: Activity)?
-    private var workingActivity: Activity?
     /// The column width the heights were measured at.
     private var measuredWidth: CGFloat = 0
     /// The width moved during a live resize: heights are measured again
@@ -169,9 +166,9 @@ public final class ChatFeedView: NSScrollView {
         }
     }
 
-    /// The items the chat draws now: the rows that draw (not a folded
-    /// turn's work, not a step the ask card shows), and around them the
-    /// notices, the turn at work, the prompts on their way and the activity.
+    /// The items the chat draws now: the feed's rows as given, but for a
+    /// step the ask card shows, and around them the notices, the prompts on
+    /// their way and the activity.
     private func items(of chat: any ChatSurface) -> [FeedItem] {
         var items: [FeedItem] = []
         if chat.olderNotice != nil { items.append(.older) }
@@ -182,27 +179,13 @@ public final class ChatFeedView: NSScrollView {
         {
             items.append(.blank)
         }
-        let working = activity == nil ? nil : workingPrompt(of: chat)
         let asked = chat.ask?.itemKey
         let ids = chat.ids
         items.reserveCapacity(ids.count + 4)
-        for id in ids {
-            if id != asked, let row = chat.row(id), chat.shows(row) { items.append(.row(id)) }
-            if id == working { items.append(.working) }
-        }
+        for id in ids where id != asked { items.append(.row(id)) }
         for index in chat.landing.indices { items.append(.landing(index)) }
         if let activity, !activity.kind.isRunningStep { items.append(.activity) }
         return items
-    }
-
-    /// The prompt the turn at work answers: the newest, while the agent
-    /// works.
-    private func workingPrompt(of chat: any ChatSurface) -> String? {
-        guard case .working? = chat.frame?.phase else { return nil }
-        return chat.ids.last { id in
-            if case .prompt? = chat.row(id)?.kind { return true }
-            return false
-        }
     }
 
     private func update() {
@@ -242,10 +225,6 @@ public final class ChatFeedView: NSScrollView {
                 redrawn.insert(.row(id))
             }
             live = running
-        }
-        if activity != workingActivity {
-            workingActivity = activity
-            redrawn.insert(.working)
         }
         forgetMovedJoins(items)
         if items != stack.items { stack.set(items, width: columnWidth) }
@@ -368,7 +347,20 @@ public final class ChatFeedView: NSScrollView {
     /// page lands between the two.
     private func hold() -> FeedStack<FeedItem>.Place? {
         let view = inStack
+        // A turn line the reader opened or closed stays where they clicked
+        // it, whatever its work does to the rows around it.
+        if let id = chat?.heldRow,
+            let held = stack.hold(.row(id), offset: view.minY, top: view.minY, bottom: view.maxY)
+        {
+            return held
+        }
         return stack.hold(offset: view.minY, top: view.minY, bottom: view.maxY) { $0.isRow }
+    }
+
+    /// Where a row starts below the top of the view, while the feed holds
+    /// it; nil when it does not.
+    public func top(of id: String) -> CGFloat? {
+        stack.frame(of: .row(id)).map { $0.minY - inStack.minY }
     }
 
     /// Puts a held row back where it was on screen, if the rows moved it.
@@ -473,11 +465,9 @@ public final class ChatFeedView: NSScrollView {
         guard let chat else { return AnyView(EmptyView()) }
         var live: Activity?
         if case .row(let id) = item, self.live?.row == id { live = self.live?.activity }
-        if case .working = item { live = chat.frame?.composer.activity }
         return AnyView(
             FeedCellContent(
                 chat: chat, item: item, live: live, host: context.host,
-                openChanges: { [weak self] in self?.context.actions.openChanges() },
                 openAgent: { [weak self] in self?.context.actions.openAgent($0) }
             )
             // Its own height: a code block's horizontal scroll view would
@@ -553,6 +543,7 @@ public final class ChatFeedView: NSScrollView {
     }
 
     private func readerBegins() {
+        chat?.readerMoved()
         reader.inWheel += 1
         reader.last = ProcessInfo.processInfo.systemUptime
     }
@@ -569,7 +560,10 @@ public final class ChatFeedView: NSScrollView {
         }
     }
 
-    @objc private func liveScrollStarted() { reader.live = true }
+    @objc private func liveScrollStarted() {
+        chat?.readerMoved()
+        reader.live = true
+    }
 
     @objc private func liveScrollEnded() {
         reader.live = false

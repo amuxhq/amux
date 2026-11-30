@@ -29,7 +29,6 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(
             ChatWords.compaction(before: nil, after: nil, automatic: true, idle: true),
             "Compacted while idle")
-        XCTAssertEqual(ChatWords.turnEnd(durationMs: 102_000, failed: false), "Worked for 1m 42s")
         XCTAssertEqual(ChatWords.thinking(open: false, durationMs: 8_000), "Thought for 8s")
     }
 
@@ -153,9 +152,49 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(RailJoin.of(tool, next: prose), RailJoin(continues: false))
         XCTAssertEqual(RailJoin.of(tool, next: nil), RailJoin(continues: false))
         XCTAssertEqual(RailJoin.of(prose, next: tool), .none)
-        var step = tool
-        step.parent = "agent"
-        XCTAssertEqual(RailJoin.of(step, next: tool), RailJoin(continues: true, nested: true))
+        let line = row(.turnLine(turnLine(.completed)))
+        XCTAssertEqual(RailJoin.of(tool, next: line), RailJoin(continues: false), "a turn's line closes the rail")
+    }
+
+    private func turnLine(
+        _ outcome: TurnEnding, durationMs: Int64? = 91_000, loading: Bool = false, unreachable: Bool = false,
+        failed: Bool = false
+    ) -> TurnLine {
+        TurnLine(
+            turn: 1, outcome: outcome, detail: "", open: false, loading: loading, unreachable: unreachable,
+            failed: failed, durationMs: durationMs)
+    }
+
+    /// A background job's end says how it went, as the terminal says it,
+    /// not as a subagent.
+    func testABackgroundJobsEndSaysHowItWent() {
+        XCTAssertEqual(
+            ChatWords.backgroundTask(.succeeded, "Run the nightly build"), "Background task finished: Run the nightly build")
+        XCTAssertEqual(ChatWords.backgroundTask(.failed, ""), "Background task failed")
+        XCTAssertEqual(ChatWords.backgroundTask(.cancelled, "soak\nmore"), "Background task stopped: soak")
+    }
+
+    /// The line says how the turn ended, as every client says it.
+    func testTheTurnLineSaysHowEachTurnEnded() {
+        XCTAssertEqual(ChatWords.turnLine(turnLine(.completed)), "Worked for 1m 31s")
+        XCTAssertEqual(ChatWords.turnLine(turnLine(.stopped)), "Stopped after 1m 31s")
+        XCTAssertEqual(ChatWords.turnLine(turnLine(.failed, durationMs: 40_000)), "Failed after 40s")
+        XCTAssertEqual(ChatWords.turnLine(turnLine(.exited, durationMs: 180_000)), "Ended after 3m")
+        XCTAssertEqual(ChatWords.turnLine(turnLine(.ended, durationMs: 180_000)), "Ended after 3m")
+        XCTAssertEqual(ChatWords.turnLine(turnLine(.completed, durationMs: nil)), "Worked")
+        XCTAssertNil(ChatWords.turnLineState(turnLine(.completed), host: "Studio"))
+        XCTAssertEqual(ChatWords.turnLineState(turnLine(.completed, loading: true), host: "Studio"), "Loading…")
+        XCTAssertEqual(
+            ChatWords.turnLineState(turnLine(.completed, loading: true, unreachable: true), host: "Studio"),
+            "Can’t reach Studio")
+        XCTAssertEqual(
+            ChatWords.turnLineState(turnLine(.completed, failed: true), host: "Studio"), "Couldn’t load this turn")
+    }
+
+    /// An opened step shows its output's end, the rest counted above it.
+    func testAnOpenedStepCountsTheLinesAboveItsTail() {
+        XCTAssertEqual(ChatWords.earlierLines(1), "… 1 earlier line")
+        XCTAssertEqual(ChatWords.earlierLines(1_204), "… 1,204 earlier lines")
     }
 
     func testADecisionIsMetaWithScopeNoteAndWhereItWasAnswered() {

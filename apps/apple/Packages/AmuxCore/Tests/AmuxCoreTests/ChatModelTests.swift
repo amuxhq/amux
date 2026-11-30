@@ -15,9 +15,10 @@ struct ChatChanges {
     var session: Bool
 }
 
-/// A chat as the runtime hands it over: opened whole, then each delta
-/// computed, as the runtime computes it, against the keys and views it
-/// last handed over.
+/// A chat as the runtime hands it over, a feed: opened whole, then each
+/// delta computed, as the runtime computes it, against the keys and views
+/// it last handed over. Only rows that draw are in it, and the sequence
+/// moves by splices.
 private final class FakeChat: ChatSource, @unchecked Sendable {
     var ordered: [Row]
     var current: ChatFrame
@@ -25,7 +26,10 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
     var pending = ChatChanges(keys: [], reloaded: false, session: false)
     /// Every key the model asked a row for, per call.
     var fetched: [[String]] = []
-    var paged: [UInt32] = []
+    /// How many pages the model asked for.
+    var pages = 0
+    /// How many rows of `earlier` a page brings in.
+    var pageSize = 40
     /// The history before `ordered` that a page brings in, oldest first.
     var earlier: [Row] = []
     var sent: [Draft] = []
@@ -94,7 +98,7 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
 
     func opening() -> ChatDelta {
         pending = ChatChanges(keys: [], reloaded: false, session: false)
-        sentKeys = ordered.map(\.id)
+        sentKeys = drawn
         (sentFrame, sentCard, sentFacts, sentOffered) = (Self.drawn(current), card, facts, offered)
         sentAgents = agents
         return ChatDelta(
@@ -106,18 +110,18 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
     /// What moved since the last delta, or nil when nothing did.
     func delta() -> ChatDelta? {
         defer { pending = ChatChanges(keys: [], reloaded: false, session: false) }
-        let now = ordered.map(\.id)
+        let now = drawn
         var keys: KeysMoved?
         var wanted = Set<String>()
-        if !pending.reloaded, let (above, below, dropped) = Self.edges(from: sentKeys, to: now) {
-            if !above.isEmpty || !below.isEmpty || dropped > 0 {
-                keys = .edges(above: above, below: below, dropped: UInt32(dropped))
-            }
-            wanted = Set(pending.keys).intersection(now)
-            if !handsOverRows { wanted.subtract(below + above) }
-        } else if pending.reloaded || !sentKeys.isEmpty || !now.isEmpty {
+        if pending.reloaded {
             keys = .reload(now)
             if handsOverRows { wanted = Set(now) }
+        } else {
+            let splices = Self.splices(from: sentKeys, to: now)
+            if !splices.isEmpty { keys = .splices(splices) }
+            let inserted = splices.flatMap(\.inserted)
+            wanted = Set(pending.keys).intersection(now)
+            if handsOverRows { wanted.formUnion(inserted) } else { wanted.subtract(inserted) }
         }
         sentKeys = now
         let rows = ordered.filter { wanted.contains($0.id) }
@@ -147,24 +151,33 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
         if let delta = delta() { model.apply(delta) }
     }
 
-    /// The keys new above the newest handed over and below the oldest, and
-    /// how many of the oldest went; nil when the window moved otherwise.
-    private static func edges(
-        from sent: [String], to now: [String]
-    ) -> (above: [String], below: [String], dropped: Int)? {
-        guard let newest = sent.last, let at = now.firstIndex(of: newest), let first = now.first
-        else { return nil }
-        let above = Array(now[(at + 1)...])
-        var below: [String] = []
-        var dropped = 0
-        if let oldest = now.firstIndex(of: sent[0]) {
-            below = Array(now[..<oldest])
-        } else {
-            guard let kept = sent.firstIndex(of: first) else { return nil }
-            dropped = kept
+    /// The ids that draw: a feed holds no folded row.
+    private var drawn: [String] { ordered.filter { !$0.collapsed }.map(\.id) }
+
+    /// The splices that take one sequence to another, as the shared feed
+    /// finds them: rows both hold keep their order, the splices fall
+    /// between them.
+    static func splices(from before: [String], to after: [String]) -> [Splice] {
+        let inAfter = Set(after)
+        let inBefore = Set(before)
+        var splices: [Splice] = []
+        var old = before[...]
+        var new = after[...]
+        var anchor: String?
+        while true {
+            var removed: [String] = []
+            var inserted: [String] = []
+            while let id = old.first, !inAfter.contains(id) { removed.append(old.removeFirst()) }
+            while let id = new.first, !inBefore.contains(id) { inserted.append(new.removeFirst()) }
+            if !removed.isEmpty || !inserted.isEmpty {
+                splices.append(Splice(removed: removed, inserted: inserted, after: anchor))
+            }
+            guard let id = new.first, old.first == id else { break }
+            anchor = id
+            old.removeFirst()
+            new.removeFirst()
         }
-        guard sent.count - dropped + above.count + below.count == now.count else { return nil }
-        return (above, below, dropped)
+        return splices
     }
 
     /// A frame moved only by the clock is not handed over, as the runtime
@@ -240,8 +253,9 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
         responded.append(soFar)
         return .done
     }
-    func foldTurns(_ on: Bool) {}
-    func toggleTurn(_ end: String) {}
+    /// The turns the model opened or closed, by id.
+    var turnsToggled: [UInt64] = []
+    func toggleTurn(_ turn: UInt64) { turnsToggled.append(turn) }
     /// Opens or closes a group as the runtime does: every call of it says
     /// so from then on, and the first draws alone while it is folded.
     func toggleGroup(_ member: String) {
@@ -299,9 +313,9 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
         return .done
     }
 
-    func pageOlder(_ rows: UInt32) async -> PageOutcome? {
-        paged.append(rows)
-        let page = Array(earlier.suffix(Int(rows)))
+    func pageOlder() async -> PageOutcome? {
+        pages += 1
+        let page = Array(earlier.suffix(pageSize))
         earlier.removeLast(page.count)
         ordered.insert(contentsOf: page, at: 0)
         pending.keys.append(contentsOf: page.map(\.id))
@@ -391,6 +405,17 @@ private func row(_ id: String, _ order: UInt64, _ text: String = "", run: Run? =
         id: id, order: order, atMs: 0,
         kind: .prose(text: [.text(Markdown(words: text.isEmpty ? id : text))], streaming: false, workingNote: false),
         placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: run, turn: nil)
+}
+
+/// A finished turn's line, as the feed draws it.
+private func line(_ turn: UInt64, open: Bool) -> Row {
+    Row(
+        id: "turn-line:\(turn)", order: 1, atMs: 0,
+        kind: .turnLine(TurnLine(
+            turn: turn, outcome: .completed, detail: "", open: open, loading: false, unreachable: false,
+            failed: false, durationMs: 91_000)),
+        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil,
+        run: nil, turn: nil)
 }
 
 private func frame(
@@ -624,7 +649,7 @@ final class ChatModelTests: XCTestCase {
             source.deliver(to: model)
             model.reading(atNewest: true)
         }
-        XCTAssertTrue(source.paged.isEmpty, "a following chat pages nothing")
+        XCTAssertEqual(source.pages, 0, "a following chat pages nothing")
         XCTAssertEqual(model.ids, (1_101...1_300).map { "m\($0)" })
         XCTAssertEqual(source.follows, [])
     }
@@ -657,7 +682,7 @@ final class ChatModelTests: XCTestCase {
         source.deliver(to: model)
         XCTAssertEqual(model.ids, (451...650).map { "m\($0)" })
         XCTAssertEqual(model.toNewest, toNewest, "the list keeps the bottom itself while following")
-        XCTAssertTrue(source.paged.isEmpty, "coming back down asks for nothing")
+        XCTAssertEqual(source.pages, 0, "coming back down asks for nothing")
     }
 
     /// New activity takes the reader to the live head, however far up they
@@ -693,7 +718,7 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(model.paging, .fetching)
         XCTAssertNil(model.reachedTop(), "a page on its way is not asked for twice")
         await page?.value
-        XCTAssertEqual(source.paged.count, 1)
+        XCTAssertEqual(source.pages, 1)
         XCTAssertEqual(model.paging, .idle)
         source.deliver(to: model)
         XCTAssertEqual(model.ids.first, "m961", "the page the reader waited for lands above")
@@ -701,7 +726,7 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(model.paging, .idle, "a page landing asks for no other")
 
         await model.reachedTop()?.value
-        XCTAssertEqual(source.paged.count, 2)
+        XCTAssertEqual(source.pages, 2)
         source.deliver(to: model)
         XCTAssertEqual(model.ids.first, "m921")
         XCTAssertEqual(model.ids.count, 100)
@@ -718,51 +743,51 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(model.row(below: "m300")?.id, "m301")
     }
 
-    func testAPageIsTheUsualSizeExceptAtACollapsedRunThatContinuesBelow() async {
-        let run = Run(
-            first: "q", last: "r", steps: 300, live: false, openBelow: true, liveShown: false,
-            unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 300, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil,
-            recent: nil)
-        let source = FakeChat(rows: [row("r", 5, run: run), row("s", 6)], frame: frame(hasOlder: true))
-        let model = ChatModel(source: source)
-        _ = model.cell(for: "r")
-        await model.reachedTop()?.value
-        XCTAssertEqual(source.paged, [300])
-
-        let huge = Run(
-            first: "q", last: "r", steps: 5_000, live: false, openBelow: true, liveShown: false,
-            unresolvedFailure: false, open: false, counts: RunCounts(commands: 0, edits: 0, reads: 5_000, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil,
-            recent: nil)
-        source.ordered[0] = row("r", 5, run: huge)
-        source.pending = ChatChanges(keys: ["r"], reloaded: false, session: false)
-        source.deliver(to: model)
-        await model.reachedTop()?.value
-        XCTAssertEqual(source.paged.last, ChatModel.largestPage)
-
-        let plain = FakeChat(rows: [row("a", 1)], frame: frame(hasOlder: true))
-        let other = ChatModel(source: plain)
-        _ = other.cell(for: "a")
-        await other.reachedTop()?.value
-        XCTAssertEqual(plain.paged, [ChatModel.pageRows])
-    }
-
-    func testTheRowDrawnBelowPassesOverCollapsedAndEmptyRows() {
-        var folded = row("b", 2)
-        folded.collapsed = true
-        var empty = row("c", 3)
-        empty.kind = .hidden
-        let source = FakeChat(
-            rows: [row("a", 1), folded, empty, row("d", 4)], frame: frame())
+    /// A feed holds only rows that draw, so the row below is the next one.
+    func testTheRowBelowIsTheNextRowTheFeedHolds() {
+        let source = FakeChat(rows: [row("a", 1), row("d", 4)], frame: frame())
         let model = ChatModel(source: source)
         XCTAssertEqual(model.row(below: "a")?.id, "d")
         XCTAssertNil(model.row(below: "d"))
+    }
+
+    /// Opening a turn splices its work in under its line, in the middle of
+    /// the sequence, and folding it takes the work out again: the rows
+    /// around keep their cells.
+    func testATurnOpeningAndFoldingSplicesTheMiddle() throws {
+        let source = FakeChat(
+            rows: [row("p", 1), line(1, open: false), row("a", 9), row("p2", 10)], frame: frame())
+        let model = ChatModel(source: source)
+        let answer = model.cell(for: "a")
+        guard case .turnLine(let folded)? = model.cell(for: "turn-line:1").row?.kind else {
+            return XCTFail("the line draws as a turn line")
+        }
+        model.toggleTurn(folded, at: "turn-line:1")
+        XCTAssertEqual(source.turnsToggled, [1])
+        XCTAssertEqual(model.heldRow, "turn-line:1", "the list holds the tapped line")
+        XCTAssertFalse(model.following, "the work pushes the rows below down, off the bottom")
+        source.ordered = [row("p", 1), line(1, open: true), row("w1", 2), row("w2", 3), row("a", 9), row("p2", 10)]
+        source.pending = ChatChanges(keys: ["turn-line:1"], reloaded: false, session: false)
+        source.deliver(to: model)
+        XCTAssertEqual(model.ids, ["p", "turn-line:1", "w1", "w2", "a", "p2"])
+        XCTAssertTrue(model.cell(for: "a") === answer, "the answer's cell is kept through the splice")
+        guard case .turnLine(let open)? = model.cell(for: "turn-line:1").row?.kind else {
+            return XCTFail("the line still draws")
+        }
+        XCTAssertTrue(open.open, "the line's row was handed over again")
+
+        source.ordered = [row("p", 1), line(1, open: false), row("a", 9), row("p2", 10)]
+        source.pending = ChatChanges(keys: ["turn-line:1"], reloaded: false, session: false)
+        source.deliver(to: model)
+        XCTAssertEqual(model.ids, ["p", "turn-line:1", "a", "p2"])
+        XCTAssertTrue(model.cell(for: "a") === answer)
     }
 
     func testNothingIsAskedForWhenNoOlderHistoryExists() async {
         let source = FakeChat(rows: [row("a", 1)], frame: frame(hasOlder: false))
         let model = ChatModel(source: source)
         await model.reachedTop()?.value
-        XCTAssertTrue(source.paged.isEmpty)
+        XCTAssertEqual(source.pages, 0)
     }
 
     func testADraftIsNotSentWhileCatchingUpAndStaysInTheComposer() async {
@@ -1279,16 +1304,14 @@ final class ChatModelTests: XCTestCase {
             agents: [], groups: [GroupView(first: "c1", state: standing)], live: standing)
         let model = ChatModel(source: source)
         XCTAssertEqual(model.liveSubagents, standing, "the activity line's subagents, from the fleet")
-        let shown = ["c1", "c2", "c3"].filter { model.shows(model.cell(for: $0).row!) }
-        XCTAssertEqual(shown, ["c1"], "a folded group draws at its first call alone")
+        XCTAssertEqual(model.ids, ["c1"], "a folded group draws at its first call alone")
         let first = try XCTUnwrap(model.cell(for: "c1").row?.group)
         XCTAssertEqual(model.state(of: first).map(ChatWords.subagentGroupState), "2 running · 1 waiting on you")
         XCTAssertEqual(model.state(of: first).map(ChatWords.subagentGroupStanding), .needsYou)
         model.toggleGroup(first)
         XCTAssertEqual(source.groupsToggled, ["c1"])
         source.deliver(to: model)
-        XCTAssertEqual(["c1", "c2", "c3"].filter { model.shows(model.cell(for: $0).row!) }, ["c1", "c2", "c3"],
-                       "opened, each call draws its own row")
+        XCTAssertEqual(model.ids, ["c1", "c2", "c3"], "opened, each call draws its own row")
         XCTAssertTrue(model.expanded.isEmpty, "a group is not a row's own detail")
     }
 

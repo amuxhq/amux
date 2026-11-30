@@ -49,7 +49,7 @@ public struct ListedStory: Decodable, Sendable {
 
 public enum Stories {
     /// Every story, in the list's order.
-    public static let all: [Story] = launch + setup + fleet + hosts + newAgent + chat + settings
+    public static let all: [Story] = launch + setup + fleet + hosts + newAgent + chat + turns + settings
 
     /// The list's Mac stories, in its order.
     public static func listed(in list: Data) throws -> [ListedStory] {
@@ -388,23 +388,32 @@ public enum Stories {
 
     private static var nowMs: Int64 { Int64(Date.now.timeIntervalSince1970 * 1000) }
 
-    /// A row; `turn` is its part in the finished turn `end` closes, as the
-    /// runtime places it for a client folding turns.
+    /// A row, placed as the feed places it by the chat that holds it.
     private static func r(
-        _ id: String, _ kind: RowKind, run: Run? = nil, collapsed: Bool = false, attention: Bool = false,
-        turn: TurnPart? = nil, end: String = "r9"
+        _ id: String, _ kind: RowKind, run: Run? = nil, attention: Bool = false
     ) -> Row {
         Row(
-            id: id, order: UInt64(id.dropFirst()) ?? 0, atMs: nowMs, kind: kind, placement: .own, collapsed: collapsed,
-            attention: attention, decision: nil, group: nil, opens: nil, parent: nil, run: run,
-            turn: turn.map { TurnPlace(end: end, open: false, part: $0) })
+            id: id, order: UInt64(id.drop { !$0.isNumber }) ?? 0, atMs: nowMs, kind: kind, placement: .own,
+            collapsed: false, attention: attention, decision: nil, group: nil, opens: nil, parent: nil, run: run,
+            turn: nil)
+    }
+
+    /// A finished turn's line.
+    private static func line(
+        _ turn: UInt64, _ outcome: TurnEnding = .completed, ms: Int64 = 194_000, detail: String = ""
+    ) -> Row {
+        r("turn-line:\(turn)", .turnLine(TurnLine(
+            turn: turn, outcome: outcome, detail: detail, open: false, loading: false, unreachable: false, failed: false,
+            durationMs: ms)), attention: outcome == .failed)
     }
 
     private static func command(
-        _ text: String, _ state: CallPhase, output: [String] = [], ms: Int64? = 1_200, exit: Int32? = 0
+        _ text: String, _ state: CallPhase, output: [String] = [], lines: UInt32 = 0, ms: Int64? = 1_200,
+        exit: Int32? = 0, description: String = ""
     ) -> RowKind {
         .command(
-            command: text, description: "", state: state, outputHead: output, moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0,
+            command: text, description: description, state: state, outputHead: [], moreLines: 0,
+            outputTrimmed: false, outputTail: output, outputLines: max(lines, UInt32(output.count)),
             durationMs: state == .running ? nil : ms, exitCode: state == .running ? nil : exit)
     }
 
@@ -439,40 +448,46 @@ public enum Stories {
             reviewChip: chip, signIn: nil)
     }
 
+    /// The relay investigation, folded: the prompt, the turn's line and
+    /// its answer. Its work is `conversationWork`.
     private static let conversationRows: [Row] = [
-        r("r1", .prompt(text: text("The relay test fails about one run in twenty on CI. Can you find out why?"), steered: false),
-          turn: .prompt(worked: Worked(failed: false, durationMs: 194_000))),
-        r("r2", .prose(text: text("I'll start with the test and the last few CI logs."), streaming: false, workingNote: true),
-          turn: .work),
+        r("r1", .prompt(text: text("The relay test fails about one run in twenty on CI. Can you find out why?"), steered: false)),
+        line(1),
+        conversationAnswer,
+    ]
+
+    private static let conversationAnswer = r("r9", .prose(text: text("""
+        Found it. The test cuts the link **before the relay has acknowledged the hello**, so on a slow \
+        runner the reconnect races the first handshake.
+
+        - `reconnect_after_cut` sleeps 50 ms instead of waiting for the link to settle
+        - on CI the hello takes up to 80 ms
+
+        The fix is to wait on the settled event:
+
+        ```rust
+        link.settled().await;
+        relay.cut(&link);
+        ```
+        """), streaming: false, workingNote: false))
+
+    /// What the relay turn did, drawn under its line once it is opened.
+    private static let conversationWork: [Row] = [
+        r("r2", .prose(text: text("I'll start with the test and the last few CI logs."), streaming: false, workingNote: true)),
         r("r3", command("cargo nextest run -p relay reconnect", .succeeded),
           run: Run(first: "r3", last: "r5", steps: 3, live: false, openBelow: false, liveShown: false, unresolvedFailure: false,
-                   open: false, counts: nil, hidden: nil, recent: 2), collapsed: true, turn: .work),
+                   open: false, counts: nil, hidden: nil, recent: 2)),
         r("r4", .explore(verb: .read, subject: "crates/relay/tests/reconnect.rs", state: .succeeded, result: ""),
           run: Run(first: "r3", last: "r5", steps: 3, live: false, openBelow: false, liveShown: false, unresolvedFailure: false,
-                   open: false, counts: nil, hidden: nil, recent: 1), collapsed: true, turn: .work),
+                   open: false, counts: nil, hidden: nil, recent: 1)),
         r("r5", .explore(verb: .search, subject: "sleep(", state: .succeeded, result: ""),
           run: Run(first: "r3", last: "r5", steps: 3, live: false, openBelow: false, liveShown: false, unresolvedFailure: false,
                    open: false, counts: RunCounts(commands: 1, edits: 0, reads: 1, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0), hidden: nil,
-                   recent: 0), turn: .work),
-        r("r6", .prose(text: text("""
-            Found it. The test cuts the link **before the relay has acknowledged the hello**, so on a slow \
-            runner the reconnect races the first handshake.
-
-            - `reconnect_after_cut` sleeps 50 ms instead of waiting for the link to settle
-            - on CI the hello takes up to 80 ms
-
-            The fix is to wait on the settled event:
-
-            ```rust
-            link.settled().await;
-            relay.cut(&link);
-            ```
-            """), streaming: false, workingNote: false), turn: .answer),
-        r("r7", .fileChange(files: [reconnectEdit], state: .succeeded), turn: .work),
+                   recent: 0)),
+        r("r7", .fileChange(files: [reconnectEdit], state: .succeeded)),
         r("r8", command("cargo nextest run -p relay reconnect --retries 0", .succeeded,
-                        output: ["    Starting 4 tests across 1 binary", "        PASS [   0.412s] relay::reconnect", "     Summary [   1.204s] 4 tests run: 4 passed"]),
-          turn: .work),
-        r("r9", .turnEnd(failed: false, durationMs: 194_000), turn: .end(answer: ["r6"], files: [reconnectEdit])),
+                        output: ["        PASS [   0.412s] relay::reconnect", "     Summary [   1.204s] 4 tests run: 4 passed"],
+                        lines: 9)),
     ]
 
     private static let reconnectEdit = FileRow(
@@ -481,11 +496,11 @@ public enum Stories {
     private static let workingRows: [Row] = [
         r("r1", .prompt(text: text("Draft the release notes for 0.9.0 from the changelog."), steered: false)),
         r("r2", .explore(verb: .read, subject: "CHANGELOG.md", state: .succeeded, result: ""),
-          run: liveRun(recent: 3), collapsed: true),
+          run: liveRun(recent: 3)),
         r("r3", .explore(verb: .read, subject: "docs/guide/README.md", state: .succeeded, result: ""),
-          run: liveRun(recent: 2), collapsed: true),
+          run: liveRun(recent: 2)),
         r("r4", .explore(verb: .search, subject: "BREAKING", state: .succeeded, result: ""),
-          run: liveRun(recent: 1), collapsed: true),
+          run: liveRun(recent: 1)),
         r("r5", command("git log --oneline v0.8.7..HEAD", .running),
           run: liveRun(
               recent: 0, shown: true,
@@ -504,12 +519,8 @@ public enum Stories {
     private static var flaky: FleetRow { needsYou.rows[0] }
     private static var notes: FleetRow { live.rows[0] }
 
-    /// The same turn before it ended: nothing in it is placed in a turn yet.
-    private static let askRows: [Row] = conversationRows.prefix(6).map { row in
-        var row = row
-        row.turn = nil
-        return row
-    } + [
+    /// The same turn before it ended: its items draw as they arrived.
+    private static let askRows: [Row] = [conversationRows[0]] + conversationWork.prefix(4) + [
         r("r7", command("cargo test -p relay -- --test-threads 1", .asking), attention: true),
     ]
 
@@ -635,7 +646,7 @@ public enum Stories {
         },
         chatStory("chat.conversation", flaky) {
             StillChat(
-                rows: conversationRows, frame: frame(flaky.card, .idle),
+                rows: conversationRows, work: [1: conversationWork], frame: frame(flaky.card, .idle),
                 changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
         },
         chatStory("chat.asking", flaky) {
@@ -690,6 +701,187 @@ public enum Stories {
                     chat.page = StillReviewPage(page: firstLook())
                     return chat
                 }())
+        },
+    ]
+
+    // MARK: - Every way a turn ends
+
+    /// The agent the turn tour plays on, and the one nobody prompted.
+    private static var tour: FleetRow {
+        row(card(31, "Tour the turns", on: machine, .idle, ago: 30, branch: "turns"),
+            .lastSaid("Looking for fixtures nothing reads."))
+    }
+
+    private static var quiet: FleetRow {
+        row(card(32, "Quiet agent", on: machine, .idle, ago: 5), .lastSaid(""))
+    }
+
+    /// The fleet with the tour's agents on it; `working` names the tour's
+    /// running step by its description, as the fleet row words it.
+    private static func tourFleet(working: String? = nil) -> FleetContent {
+        var head = tour
+        if let working {
+            head = row(card(31, "Tour the turns", on: machine, .working, ago: 8, branch: "turns"), step(working))
+        }
+        let section = FleetSection(kind: .live, families: 2, foldedByDefault: false, rows: [head, quiet])
+        return FleetContent(sections: [section, settled])
+    }
+
+    private static func tourStory(
+        _ name: String, working: String? = nil, agent: FleetRow? = nil, _ chat: @escaping @MainActor () -> StillChat
+    ) -> Story {
+        let shown = agent ?? tour
+        return Story(name) {
+            MainStory(
+                MainContent(profiles: [signedIn], fleet: tourFleet(working: working), hosts: paired, thisMac: thisMac),
+                place: Place(agent: shown.card.agent), chat: chat())
+        }
+    }
+
+    private static func prose(_ id: String, _ words: String, note: Bool = false) -> Row {
+        r(id, .prose(text: text(words), streaming: false, workingNote: note))
+    }
+
+    private static func prompt(_ id: String, _ words: String) -> Row {
+        r(id, .prompt(text: text(words), steered: false))
+    }
+
+    private static func run(
+        _ ids: [String], counts: RunCounts, live: Bool = false, hidden: RunCounts? = nil
+    ) -> (String) -> Run {
+        { id in
+            let at = ids.firstIndex(of: id) ?? 0
+            let after = UInt32(ids.count - 1 - at)
+            let newest = after == 0
+            return Run(
+                first: ids[0], last: ids[ids.count - 1], steps: UInt32(ids.count), live: live, openBelow: false,
+                liveShown: live && newest, unresolvedFailure: false, open: false,
+                counts: newest ? counts : nil, hidden: live && newest ? hidden : nil, recent: after < 2 ? after : nil)
+        }
+    }
+
+    private static func counts(commands: UInt32 = 0, reads: UInt32 = 0, searches: UInt32 = 0) -> RunCounts {
+        RunCounts(
+            commands: commands, edits: 0, reads: reads, searches: searches, lists: 0, fetches: 0, subagents: 0,
+            other: 0, denied: 0)
+    }
+
+    private static let storeTests = (1...48).map { String(format: "test sqlite::case_%02d ... ok", $0) }
+
+    /// The tour's turns, each folded to its opener, its line and its answer.
+    private static let tourTurns: [[Row]] = [
+        [prompt("t10", "How does the journal rotate?"), line(1, ms: 41_000),
+         prose("t17", "The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation.")],
+        [prompt("t20", "Run the store's checks."), line(2, ms: 58_000),
+         prose("t25", "The store's 48 tests pass, the lint is clean and the working tree has no changes.")],
+        [prompt("t30", "Draft the release notes for 0.11.0."),
+         prompt("t32", "Keep each change to one paragraph."), line(3, ms: 36_000),
+         prose("t34", "Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.")],
+        [prompt("t40", "Soak the relay for an hour."), line(4, .stopped, ms: 12_000)],
+        [prompt("t50", "Try that again."), line(5, .failed, ms: 1_000, detail: "Invalid API key · Please run /login")],
+        [prompt("t60", "Start the nightly build."), line(6, ms: 3_000),
+         prose("t62", "The nightly build is running in the background; I'll say when it finishes.")],
+        [r("t70", .task(description: "Run the nightly build", state: .succeeded, result: "", exitCode: 0)),
+         line(7, ms: 2_000), prose("t71", "The nightly build finished: all 214 tests passed.")],
+        [prompt("t80", "Find the fixtures nothing reads."),
+         line(8, .exited, ms: 4_000, detail: "Claude exited: exit code 1")],
+    ]
+
+    /// Each turn's work, drawn under its line when it is opened.
+    private static let tourWork: [UInt64: [Row]] = {
+        let reads = run(["t12", "t13"], counts: counts(reads: 1, searches: 1))
+        let writer = run(["t15"], counts: counts(reads: 1))
+        let checks = run(["t21", "t22", "t23"], counts: counts(commands: 3))
+        return [
+            1: [
+                prose("t11", "I'll start at the journal crate's entry point.", note: true),
+                r("t12", .explore(verb: .read, subject: "crates/journal/src/lib.rs", state: .succeeded, result: ""),
+                  run: reads("t12")),
+                r("t13", .explore(verb: .search, subject: "ROTATE_AT", state: .succeeded, result: ""),
+                  run: reads("t13")),
+                prose("t14", "Rotation lives in the writer; reading that next.", note: true),
+                r("t15", .explore(verb: .read, subject: "crates/journal/src/writer.rs", state: .succeeded, result: ""),
+                  run: writer("t15")),
+            ],
+            2: [
+                r("t21", command("cargo test -p store", .succeeded, output: Array(storeTests.suffix(3)) + ["", "test result: ok. 48 passed; 0 failed; 0 ignored"], lines: 52, ms: 300, description: "Run the store's tests"),
+                  run: checks("t21")),
+                r("t22", command("cargo clippy -p store -- -D warnings", .succeeded, output: ["    Checking store v0.11.0", "    Finished `dev` profile in 4.2s"], ms: 4_200, description: "Lint the store crate"),
+                  run: checks("t22")),
+                r("t23", command("git status --short", .succeeded, ms: 40, description: "Check the working tree"),
+                  run: checks("t23")),
+            ],
+            3: [
+                prose("t31", "Reading what changed since 0.10.2.", note: true),
+                r("t33", command("git log --oneline v0.10.2..HEAD", .succeeded, output: ["9f1c2ab Fold finished turns on every client", "3b7d0e4 Page chats by outline entries", "51aa6c9 Reset every store"], ms: 900, description: "List the changes since 0.10.2")),
+            ],
+            6: [
+                r("t61", .background(command: "scripts/nightly", description: "Run the nightly build", running: false, durationMs: nil)),
+            ],
+            8: [
+                prose("t81", "Looking for fixtures nothing reads.", note: true),
+                r("t82", .explore(verb: .search, subject: "recorded_old_prompt", state: .succeeded, result: "")),
+            ],
+        ]
+    }()
+
+    /// The tour's first `count` turns.
+    private static func tourRows(_ count: Int) -> [Row] { tourTurns.prefix(count).flatMap { $0 } }
+
+    /// The checks' turn while its lint runs: the run's newest step by its
+    /// description, under what the step before it did.
+    private static let tourLive: [Row] = {
+        let checks = run(["t21", "t22"], counts: counts(commands: 2), live: true, hidden: counts(commands: 1))
+        return tourRows(1) + [
+            prompt("t20", "Run the store's checks."),
+            r("t21", command("cargo test -p store", .succeeded, ms: 300, description: "Run the store's tests"),
+              run: checks("t21")),
+            r("t22", command("cargo clippy -p store -- -D warnings", .running, description: "Lint the store crate"),
+              run: checks("t22")),
+        ]
+    }()
+
+    private static func tourFrame(_ phase: PhaseView, activity: ActivityKind? = nil) -> ChatFrame {
+        frame(tour.card, phase, activity: activity)
+    }
+
+    private static let turns = [
+        tourStory("chat.turns-folded") {
+            StillChat(rows: tourRows(8), work: tourWork, frame: tourFrame(.idle))
+        },
+        tourStory("chat.turns-turn-opened") {
+            StillChat(rows: tourRows(2), work: tourWork, openTurns: [1], frame: tourFrame(.idle))
+        },
+        tourStory("chat.turns-run-opened") {
+            StillChat(
+                rows: tourRows(2), work: tourWork, openTurns: [2], openRuns: ["t23"], opened: ["t21"],
+                frame: tourFrame(.idle))
+        },
+        tourStory("chat.turns-live-run", working: "Lint the store crate") {
+            StillChat(rows: tourLive, frame: tourFrame(.working, activity: .running(key: "t22")))
+        },
+        tourStory("chat.turns-steer") {
+            StillChat(rows: tourRows(3), work: tourWork, frame: tourFrame(.idle))
+        },
+        tourStory("chat.turns-stopped") {
+            StillChat(rows: tourRows(4), work: tourWork, frame: tourFrame(.idle))
+        },
+        tourStory("chat.turns-failed") {
+            StillChat(rows: tourRows(5), work: tourWork, frame: tourFrame(.idle))
+        },
+        tourStory("chat.turns-background-running") {
+            StillChat(
+                rows: tourRows(6), work: tourWork, frame: tourFrame(.idle, activity: .background(jobs: 1)),
+                backgroundJobs: 1)
+        },
+        tourStory("chat.turns-background-turn") {
+            StillChat(rows: tourRows(7), work: tourWork, frame: tourFrame(.idle))
+        },
+        tourStory("chat.turns-empty", agent: quiet) {
+            StillChat(rows: [], frame: frame(quiet.card, .idle))
+        },
+        tourStory("chat.turns-fleet-row-command", working: "Lint the store crate") {
+            StillChat(rows: tourLive, frame: tourFrame(.working, activity: .running(key: "t22")))
         },
     ]
 

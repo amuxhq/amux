@@ -285,12 +285,49 @@ public enum ChatWords {
         return words
     }
 
-    /// "Worked 1m 42s".
-    public static func turnEnd(durationMs: Int64?, failed: Bool) -> String {
-        var words = [durationMs.map { String(localized: "Worked for \(duration($0))") }
-            ?? String(localized: "Turn ended")]
-        if failed { words.append(String(localized: "failed")) }
-        return words.joined(separator: " · ")
+    /// A finished turn's line, as it ended: "Worked for 1m 31s", "Stopped
+    /// after 40s", "Failed after 40s", or "Ended after 3m" when the
+    /// provider exited under it or the store closed it.
+    public static func turnLine(_ line: TurnLine) -> String {
+        guard let ms = line.durationMs else {
+            return switch line.outcome {
+            case .completed: String(localized: "Worked")
+            case .stopped: String(localized: "Stopped")
+            case .failed: String(localized: "Failed")
+            case .exited, .ended: String(localized: "Ended")
+            }
+        }
+        let took = duration(ms)
+        return switch line.outcome {
+        case .completed: String(localized: "Worked for \(took)")
+        case .stopped: String(localized: "Stopped after \(took)")
+        case .failed: String(localized: "Failed after \(took)")
+        case .exited, .ended: String(localized: "Ended after \(took)")
+        }
+    }
+
+    /// What the line says beside its words while the reader's opening of it
+    /// is under way or cannot be: its work loading, its device out of
+    /// reach, or its work not to be read. Nil otherwise.
+    public static func turnLineState(_ line: TurnLine, host: String) -> String? {
+        if line.unreachable { return String(localized: "Can’t reach \(host)") }
+        if line.failed { return String(localized: "Couldn’t load this turn") }
+        if line.loading { return String(localized: "Loading…") }
+        return nil
+    }
+
+    /// How a job the agent left in the background ended, as its own row
+    /// says when the provider reports it: "Background task finished: Run
+    /// the nightly build".
+    public static func backgroundTask(_ state: CallPhase, _ description: String) -> String {
+        let what = firstLine(description)
+        let ended = switch state {
+        case .failed: String(localized: "Background task failed")
+        case .cancelled, .denied: String(localized: "Background task stopped")
+        case .asking, .pending, .running: String(localized: "Background task running")
+        case .succeeded: String(localized: "Background task finished")
+        }
+        return what.isEmpty ? ended : String(localized: "\(ended): \(what)")
     }
 
     public static func thinking(open: Bool, durationMs: Int64?) -> String {
@@ -834,6 +871,15 @@ public enum ChatWords {
             return String(localized: "\(tokens(context.usedTokens)) tokens")
         }
         return String(localized: "\(tokens(context.usedTokens)) of \(tokens(window)) tokens")
+    }
+
+    /// "… 1,204 earlier lines": above the tail of a step's output, opened,
+    /// what of it is not shown. The list never shows output; the opened
+    /// step shows how it ended.
+    public static func earlierLines(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "… 1 earlier line")
+            : String(localized: "… \(count.formatted()) earlier lines")
     }
 
     /// "2 in background": the dock's row for what still runs after a turn.

@@ -117,12 +117,10 @@ extension DoorHost {
         var kind = "run"
         for _ in 0..<count {
             let rows = model.ids.reversed().lazy.compactMap { model.cell(for: $0).row }
-            let turn = rows.compactMap(\.turn).first { place in
-                if case .prompt(let worked) = place.part {
-                    return worked != nil && !place.open && !opened.contains(place.end)
-                }
-                return false
-            }
+            let turn = rows.lazy.compactMap { row -> TurnLine? in
+                if case .turnLine(let line) = row.kind { return line }
+                return nil
+            }.first { !$0.open && !opened.contains("turn-line:\($0.turn)") }
             let run = rows.first { row in
                 guard let run = row.run else { return false }
                 return !run.open && !run.live && row.id == run.last && run.steps > 1
@@ -132,16 +130,16 @@ extension DoorHost {
             await meter.quiet()
             let drawn: FirstFrame
             let toggle: () -> Void
-            if let turn {
+            let lineId = turn.map { "turn-line:\($0.turn)" }
+            if let turn, let id = lineId {
                 kind = "turn"
-                opened.insert(turn.end)
+                opened.insert(id)
+                // Open, and its work read: every page of it spliced in.
                 drawn = FirstFrame {
-                    model.ids.contains { id in
-                        guard let place = model.cell(for: id).row?.turn else { return false }
-                        return place.end == turn.end && place.part == .work && place.open
-                    }
+                    guard case .turnLine(let line)? = model.cell(for: id).row?.kind else { return false }
+                    return line.open && !line.loading
                 }
-                toggle = { model.toggleTurn(turn) }
+                toggle = { model.toggleTurn(turn, at: id) }
             } else if let run {
                 opened.insert(run.last)
                 drawn = FirstFrame { model.cell(for: run.last).row?.run?.open == true }
@@ -159,9 +157,8 @@ extension DoorHost {
             times.append(((drawn.at ?? began) - began) * 1000)
             longest = max(longest, span.longest)
             // Folded again, so the chat looks as it did for the next.
-            if kind == "turn", let place = model.ids.lazy.compactMap({ model.cell(for: $0).row?.turn })
-                .first(where: { $0.end == turn?.end }) {
-                model.toggleTurn(place)
+            if kind == "turn", let turn, let lineId {
+                model.toggleTurn(turn, at: lineId)
             } else if let run, let open = model.cell(for: run.last).row?.run {
                 model.toggleRun(open)
             }

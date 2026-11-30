@@ -522,6 +522,7 @@ public struct ChatScreen: View {
     /// SwiftUI views below.
     private var feed: some View {
         TranscriptList(model: model, notices: notices, landings: landings) { actions(.open($0)) }
+            .environment(\.chatHost, subject.host)
     }
 
     /// After the newest row: this client's prompts that land there.
@@ -909,7 +910,7 @@ public struct ChatStanding: View {
 }
 
 /// One row cell: it observes its own row, and the row below it for whether
-/// its rail runs on.
+/// its rail runs on. Every row the feed hands over draws, placed as given.
 struct RowCellView: View {
     let cell: RowCell
     let model: ChatModel
@@ -917,18 +918,16 @@ struct RowCellView: View {
     var openAgent: @MainActor (AgentKey) -> Void = { _ in }
 
     var body: some View {
-        if let row = cell.row, model.shows(row) {
+        if let row = cell.row {
             ChatRowView(
                 row: row, expanded: model.isExpanded(row.id),
                 rail: RailJoin.of(row, next: model.row(below: row.id)),
-                placement: RunPlacement.of(
-                    row, open: row.run?.open ?? false,
-                    counts: { row.run.flatMap(model.counts(of:)) }),
                 opened: model.opened(by: row),
                 groupState: row.group.flatMap(model.state(of:)),
                 toggle: { model.toggle(row.id) },
                 toggleRun: { if let run = row.run { model.toggleRun(run) } },
                 toggleGroup: { if let group = row.group { model.toggleGroup(group) } },
+                toggleTurn: { if case .turnLine(let line) = row.kind { model.toggleTurn(line, at: row.id) } },
                 openAgent: { openAgent($0) })
             .environment(\.attachmentRevision, cell.attachmentRevision)
             // A hosted cell sits under the window, not the screen, so what
@@ -936,8 +935,6 @@ struct RowCellView: View {
             .environment(\.attachmentAccess, AttachmentAccess(
                 bytes: model.bytes(of:), failed: model.fetchFailed(of:), open: model.open(attachment:),
                 openRound: model.open(round:)))
-        } else {
-            Color.clear.frame(height: 0)
         }
     }
 }

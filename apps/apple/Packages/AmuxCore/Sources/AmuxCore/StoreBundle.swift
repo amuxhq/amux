@@ -40,9 +40,6 @@ public final class StoreBundle {
     /// chats viewed within the retention, and a chat a push is bringing
     /// current. A chat still opening has its model and no session yet.
     @ObservationIgnored private var models: [AgentKey: (chat: OpenChat?, model: ChatModel)] = [:]
-    /// Whether this client reads each finished turn answer first: its chats
-    /// open folded, so nothing is built twice.
-    @ObservationIgnored public var foldsTurns = false
     /// The agents whose chat a page shows.
     @ObservationIgnored private var shown: Set<AgentKey> = []
     /// The agents whose chat a push is bringing current.
@@ -248,11 +245,10 @@ public final class StoreBundle {
         guard let profile else { throw RuntimeFailure("nothing is running for this account") }
         let model = ChatModel()
         models[agent] = (nil, model)
-        let folds = foldsTurns
         Task { [weak self] in
             let opened = await Task.detached { () -> Result<Chat, RuntimeFailure> in
                 do throws(RuntimeFailure) {
-                    return .success(try profile.openChat(agent, foldsTurns: folds))
+                    return .success(try profile.openChat(agent))
                 } catch {
                     return .failure(error)
                 }

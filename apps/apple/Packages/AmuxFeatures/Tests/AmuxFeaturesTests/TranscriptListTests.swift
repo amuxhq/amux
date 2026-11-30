@@ -9,37 +9,13 @@ import XCTest
 /// The list's own behaviour, laid out in a collection view without a window.
 @MainActor
 final class TranscriptListTests: XCTestCase {
-    func testTheTopIsReachedPastCollapsedRows() {
-        // A long collapsed tool run leaves the window beginning with many
-        // rows that stand at no height. The list judges the top by row
-        // index, which holds because the collection view displays a cell
-        // at no height like any other, so the oldest rows coming on screen
-        // are the oldest rows; a review claimed otherwise, and this pins
-        // what was found.
-        let collapsed = (0..<25).map { row("c\($0)", UInt64($0), collapsed: true) }
-        let shown = (25..<85).map { row("m\($0)", UInt64($0)) }
-        let chat = StubChat(rows: collapsed + shown, hasOlder: true)
-        let model = ChatModel(source: chat)
-        model.reading(atNewest: false)
-        let list = FeedCoordinator(
-            model: model, environment: environment(), reported: ReportedElements())
-        list.view.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
-
-        list.update(
-            items: model.ids.map { .row($0) }, notices: [], environment: environment(),
-            revision: model.revision, toNewest: model.toNewest, insets: EdgeInsets())
-        list.view.layoutIfNeeded()
-
-        XCTAssertEqual(model.paging, .fetching, "the reader at the top was not given older history")
-    }
-
     func testAskingForRowsChangesNoHeight() throws {
         // UIKit asks for rows at moments of its own, among them while a
         // finger moves the list, ahead of the scroll callback that reads
         // where the reader is. A height changing there meets that callback
         // with the offset not yet answering it.
         let chat = StubChat(
-            rows: (0..<200).map { row("m\($0)", UInt64($0), collapsed: $0 % 5 > 1) }, hasOlder: false)
+            rows: (0..<200).map { row("m\($0)", UInt64($0)) }, hasOlder: false)
         let model = ChatModel(source: chat)
         let list = FeedCoordinator(
             model: model, environment: environment(), reported: ReportedElements())
@@ -216,6 +192,66 @@ final class TranscriptListTests: XCTestCase {
         XCTAssertTrue(model.following, "the list is on its bottom and does not follow")
     }
 
+    func testATappedTurnLineStaysWhereItIsThroughOpeningEachPageAndClosing() throws {
+        // The reader taps a finished turn's line near the bottom of a chat
+        // they follow. Its work goes in between the line and the answer,
+        // page by page, then comes out again; the line never moves on
+        // screen, nor do the rows above it, and the answer is pushed down.
+        let line = "turn-line:1"
+        let chat = StubChat(
+            rows: (0..<30).map { row("m\($0)", UInt64($0)) } + [turnLine(line), row("ans", 40)]
+                + (41..<44).map { row("m\($0)", UInt64($0)) },
+            hasOlder: false)
+        let model = ChatModel(source: chat)
+        let list = FeedCoordinator(model: model, environment: environment(), reported: ReportedElements())
+        list.view.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        func update() {
+            list.update(
+                items: model.ids.map { .row($0) }, notices: [], environment: environment(),
+                revision: model.revision, toNewest: model.toNewest, insets: EdgeInsets())
+            list.view.layoutIfNeeded()
+        }
+        func top(_ id: String) -> CGFloat? {
+            guard let index = model.ids.firstIndex(of: id),
+                let frame = list.view.layoutAttributesForItem(at: IndexPath(item: index, section: 0))?.frame
+            else { return nil }
+            return frame.minY - list.view.contentOffset.y
+        }
+        update()
+        XCTAssertTrue(model.following)
+        let lineTop = try XCTUnwrap(top(line))
+        XCTAssertLessThan(lineTop, 600, "the line is on screen")
+        let aboveTop = try XCTUnwrap(top("m29"))
+        let answerTop = try XCTUnwrap(top("ans"))
+        guard case .turnLine(let folded)? = model.cell(for: line).row?.kind else {
+            return XCTFail("the line draws as a turn line")
+        }
+
+        model.toggleTurn(folded, at: line)
+        let first = (0..<10).map { row("w\($0)", UInt64(31 + $0)) }
+        model.apply(chat.splice([turnLine(line, open: true, loading: true)] + first, inserted: first.map(\.id), after: line))
+        update()
+        XCTAssertEqual(top(line) ?? .nan, lineTop, accuracy: 0.5, "opening moved the line")
+        XCTAssertEqual(top("m29") ?? .nan, aboveTop, accuracy: 0.5, "opening moved the row above the line")
+        XCTAssertGreaterThan(top("ans") ?? .nan, answerTop, "the answer is pushed down")
+
+        let second = (10..<20).map { row("w\($0)", UInt64(31 + $0)) }
+        model.apply(chat.splice([turnLine(line, open: true)] + second, inserted: second.map(\.id), after: "w9"))
+        update()
+        XCTAssertEqual(model.ids.firstIndex(of: "w19").map { $0 + 1 }, model.ids.firstIndex(of: "ans"))
+        XCTAssertEqual(top(line) ?? .nan, lineTop, accuracy: 0.5, "a later page moved the line")
+        XCTAssertEqual(top("m29") ?? .nan, aboveTop, accuracy: 0.5, "a later page moved the row above the line")
+
+        guard case .turnLine(let opened)? = model.cell(for: line).row?.kind else {
+            return XCTFail("the line still draws")
+        }
+        model.toggleTurn(opened, at: line)
+        model.apply(chat.splice([turnLine(line)], removed: (first + second).map(\.id), after: line))
+        update()
+        XCTAssertEqual(top(line) ?? .nan, lineTop, accuracy: 0.5, "closing moved the line")
+        XCTAssertEqual(top("m29") ?? .nan, aboveTop, accuracy: 0.5, "closing moved the row above the line")
+    }
+
     func testALongReplyIsPlacedAsTallAsItsCellDrawsIt() {
         // The turn's caption is drawn over the last lines of a long reply on
         // the phone: the reply's row is placed at the height it was measured
@@ -266,20 +302,30 @@ private func environment(
     CellEnvironment(
         design: .app, photographed: photographed, reducesMotion: reducesMotion, reducesTransparency: true,
         reportsElements: false, reportedPrefix: nil,
-        reportsGeometry: false, dynamicTypeSize: typeSize, codeHighlighting: .plain)
+        reportsGeometry: false, dynamicTypeSize: typeSize, codeHighlighting: .plain, chatHost: "")
 }
 
-private func row(_ id: String, _ order: UInt64, collapsed: Bool = false) -> Row {
+private func row(_ id: String, _ order: UInt64) -> Row {
     Row(
         id: id, order: order, atMs: 0,
         kind: .prose(text: [.text(Markdown(words: id))], streaming: false, workingNote: false),
-        placement: .own, collapsed: collapsed, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
+        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
 }
 
 private func prose(_ id: String, _ order: UInt64, _ text: String) -> Row {
     Row(
         id: id, order: order, atMs: 0,
         kind: .prose(text: [.text(Markdown(words: text))], streaming: false, workingNote: false),
+        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
+}
+
+/// A finished turn's line.
+private func turnLine(_ id: String, open: Bool = false, loading: Bool = false) -> Row {
+    Row(
+        id: id, order: 30, atMs: 0,
+        kind: .turnLine(TurnLine(
+            turn: 1, outcome: .completed, detail: "", open: open, loading: loading, unreachable: false,
+            failed: false, durationMs: 91_000)),
         placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
 }
 
@@ -302,9 +348,26 @@ private final class StubChat: ChatSource, @unchecked Sendable {
 
     /// A row arriving after the newest, as the delta that hands it over.
     func land(_ row: Row) -> ChatDelta {
+        let after = ordered.last?.id
         ordered.append(row)
         return ChatDelta(
-            chat: 0, rows: [row], agents: nil, ask: nil, frame: nil, keptDraft: nil, keys: .edges(above: [row.id], below: [], dropped: 0),
+            chat: 0, rows: [row], agents: nil, ask: nil, frame: nil, keptDraft: nil,
+            keys: .splices([Splice(removed: [], inserted: [row.id], after: after)]),
+            overview: nil, review: nil, settings: nil)
+    }
+
+    /// The feed's rows changing in the middle: `rows` handed over again,
+    /// and `removed` going and `inserted` landing after `after`.
+    func splice(_ rows: [Row], inserted: [String] = [], removed: [String] = [], after: String?) -> ChatDelta {
+        ordered.removeAll { removed.contains($0.id) }
+        for row in rows {
+            if let at = ordered.firstIndex(where: { $0.id == row.id }) { ordered[at] = row }
+        }
+        let at = after.flatMap { id in ordered.firstIndex { $0.id == id } }.map { $0 + 1 } ?? 0
+        ordered.insert(contentsOf: rows.filter { inserted.contains($0.id) }, at: at)
+        return ChatDelta(
+            chat: 0, rows: rows, agents: nil, ask: nil, frame: nil, keptDraft: nil,
+            keys: .splices([Splice(removed: removed, inserted: inserted, after: after)]),
             overview: nil, review: nil, settings: nil)
     }
 
@@ -336,8 +399,7 @@ private final class StubChat: ChatSource, @unchecked Sendable {
     func replyInstead(_ ask: String, text: String, soFar: [QuestionResponse]) async -> ActOutcome? { nil }
     func toggleRun(_ member: String) {}
     func toggleGroup(_ member: String) {}
-    func foldTurns(_ on: Bool) {}
-    func toggleTurn(_ end: String) {}
+    func toggleTurn(_ turn: UInt64) {}
     func answerForm(_ ask: String, values: [FormValue]) async -> ActOutcome? { nil }
     func withdraw(_ input: [UInt8]) async -> ActOutcome? { nil }
     func draft(of input: [UInt8]) -> Draft? { nil }
@@ -348,7 +410,7 @@ private final class StubChat: ChatSource, @unchecked Sendable {
     func stopJob(_ key: String) async -> ActOutcome? { nil }
     func change(_ setting: SettingChange) async -> ActOutcome? { nil }
     func resume(with draft: Draft) async -> ActOutcome? { nil }
-    func pageOlder(_ rows: UInt32) async -> PageOutcome? { nil }
+    func pageOlder() async -> PageOutcome? { nil }
     func attachmentRefusal(name: String, mime: String, size: Int) -> String? { nil }
     func putBlob(_ data: Data, name: String, mime: String) async -> Result<BlobRef, RuntimeFailure> {
         .failure(RuntimeFailure("stub"))

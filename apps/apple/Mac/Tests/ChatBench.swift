@@ -138,38 +138,34 @@ final class ChatBench: XCTestCase {
     }
 
     /// Opens the newest finished turns that are folded, one at a time, and
-    /// measures each to the first frame drawn with its work; each is folded
-    /// again before the next.
+    /// measures each to the first frame drawn with all its work; each is
+    /// folded again before the next.
     private func openFoldedTurns(_ model: AppModel, _ meter: MainThreadMeter, count: Int) async throws {
         let chat = try XCTUnwrap(model.chat)
-        var opened: [String] = []
+        var opened: [UInt64] = []
+        func line(_ id: String) -> TurnLine? {
+            if case .turnLine(let line)? = chat.row(id)?.kind { return line }
+            return nil
+        }
         for _ in 0..<count {
-            let place = chat.ids.reversed().lazy.compactMap { chat.row($0)?.turn }
-                .first { place in
-                    if case .prompt(let worked) = place.part { return worked != nil && !place.open && !opened.contains(place.end) }
-                    return false
-                }
-            guard let place else { break }
-            opened.append(place.end)
+            guard let folded = chat.ids.reversed().lazy.compactMap(line)
+                .first(where: { !$0.open && !opened.contains($0.turn) })
+            else { break }
+            opened.append(folded.turn)
+            let id = "turn-line:\(folded.turn)"
             try await quiet(meter)
-            let drawn = FirstFrame {
-                chat.ids.contains { id in
-                    guard let turn = chat.row(id)?.turn else { return false }
-                    return turn.end == place.end && turn.part == .work && turn.open
-                }
-            }
+            // Open, and every page of its work spliced in under it.
+            let drawn = FirstFrame { line(id).map { $0.open && !$0.loading } ?? false }
             meter.start()
             let began = MainThreadMeter.now
-            chat.toggleTurn(place)
+            chat.toggleTurn(folded, at: id)
             try await until("the turn's work drawn", within: 60) { drawn.at != nil }
             try await quiet(meter)
             let span = meter.stop()
             drawn.stop()
             add("open folded long", "time to rows drawn", "ms", ((drawn.at ?? began) - began) * 1000)
             add("open folded long", "longest main-thread stretch", "ms", span.longest * 1000)
-            if let shut = chat.ids.compactMap({ chat.row($0)?.turn }).first(where: { $0.end == place.end }) {
-                chat.toggleTurn(shut)
-            }
+            if let shut = line(id) { chat.toggleTurn(shut, at: id) }
             try await quiet(meter)
         }
         add("open folded long", "opened", "count", Double(opened.count))

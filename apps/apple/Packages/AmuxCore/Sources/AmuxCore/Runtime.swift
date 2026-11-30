@@ -724,20 +724,18 @@ public final class Profile: @unchecked Sendable {
 
     // MARK: - Chats
 
-    /// Opens an agent's chat with `tail` rows, or the configured number when
-    /// zero, each finished turn folded to its answer when `foldsTurns`.
-    /// Blocks, on the core queue, until the session is widened with the rows
-    /// this device holds, never on the agent's host; call it off the main
-    /// actor all the same. The rest of the tail, and the draft kept for the
-    /// agent, arrive in deltas.
-    public func openChat(
-        _ agent: AgentKey, tail: UInt32 = 0, foldsTurns: Bool = false
-    ) throws(RuntimeFailure) -> Chat {
+    /// Opens an agent's chat as the shared feed: its newest outline entries,
+    /// each finished turn folded. Blocks, on the core queue, until the
+    /// session is widened with what this device holds, never on the agent's
+    /// host; call it off the main actor all the same. The rest of the tail,
+    /// and the draft kept for the agent, arrive in deltas.
+    public func openChat(_ agent: AgentKey) throws(RuntimeFailure) -> Chat {
         let agent = Bridge.json(agent)
         let opened = Intervals.measure(.chatOpen) { loop.blocking { [self] () -> Result<Live, RuntimeFailure> in
             var error: UnsafeMutablePointer<CChar>?
             let opened = call(nil) { live in
-                agent.withCString { amux_session_open(live, $0, tail, foldsTurns, false, &error) }
+                // A feed reads neither the tail nor the fold switch.
+                agent.withCString { amux_session_open(live, $0, 0, false, true, &error) }
             }
             guard let opened else {
                 return .failure(Bridge.failure(error, otherwise: "the chat did not open"))

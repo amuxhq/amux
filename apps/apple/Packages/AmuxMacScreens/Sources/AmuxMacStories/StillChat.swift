@@ -6,13 +6,23 @@ import Observation
 /// A chat that holds still: rows, a frame and perhaps an ask, for a story.
 /// What the person does to it changes what it shows, so a story can be
 /// clicked through, but nothing is sent anywhere.
+///
+/// It hands its screen a feed, as the runtime does: only the rows that
+/// draw, each placed in its run. A story authors the folded chat, each
+/// finished turn as its opener, its line and its answer, and each turn's
+/// work apart, which opening the turn's line draws under it.
 @MainActor
 @Observable
 final class StillChat: ChatSurface {
     private var rows: [Row]
-    private var open: Set<String> = []
-    /// The finished turns opened, by their ends.
-    private var openTurns: Set<String> = []
+    /// Each finished turn's work, by its id, drawn under its line once open.
+    private let work: [UInt64: [Row]]
+    /// The rows opened to their detail.
+    private var open: Set<String>
+    /// The finished turns opened, by id.
+    private var openTurns: Set<UInt64>
+    /// The runs opened, by their newest step.
+    private var openRuns: Set<String>
     /// The groups of calls opened, by their first calls.
     private var openGroups: Set<String> = []
     /// What the fleet says of the agents the rows open, and of each group.
@@ -28,10 +38,13 @@ final class StillChat: ChatSurface {
     var loadingHint = false
     var landing: [SentPrompt] = []
     var changes: ChangeTotals?
+    var backgroundJobs: Int
 
     init(
-        rows: [Row], frame: ChatFrame?, ask: AskCard? = nil, changes: ChangeTotals? = nil, loading: Bool = false,
-        settings: SettingsView? = nil, agents: ChatAgents = ChatAgents(
+        rows: [Row], work: [UInt64: [Row]] = [:], openTurns: Set<UInt64> = [], openRuns: Set<String> = [],
+        opened: Set<String> = [], frame: ChatFrame?, ask: AskCard? = nil, changes: ChangeTotals? = nil,
+        loading: Bool = false,
+        settings: SettingsView? = nil, backgroundJobs: Int = 0, agents: ChatAgents = ChatAgents(
             agents: [], groups: [],
             live: GroupState(
                 agents: 0, running: 0, needsYou: 0, idle: 0, finished: 0, ended: 0, failed: 0, unknown: 0))
@@ -39,48 +52,95 @@ final class StillChat: ChatSurface {
         self.settings = settings
         self.agents = agents
         self.rows = rows
+        self.work = work
+        self.openTurns = openTurns
+        self.openRuns = openRuns
+        self.open = opened
+        self.backgroundJobs = backgroundJobs
         self.frame = frame
         self.ask = ask
         self.changes = changes
         self.loadingHint = loading
     }
 
-    var ids: [String] { rows.map(\.id) }
+    var ids: [String] { feed.map(\.id) }
     /// Moved by every toggle: any row may draw differently after one.
     private(set) var revision = 0
     func revision(of id: String) -> Int { revision }
 
-    func toggleTurn(_ turn: TurnPlace) {
-        if openTurns.remove(turn.end) == nil { openTurns.insert(turn.end) }
+    private(set) var heldRow: String?
+    func readerMoved() { heldRow = nil }
+
+    func toggleTurn(_ line: TurnLine, at id: String) {
+        heldRow = id
+        if openTurns.remove(line.turn) == nil { openTurns.insert(line.turn) }
         revision += 1
     }
-    /// A row as the runtime hands it over: a story's turn placements are
-    /// authored closed, and its work folds until the turn is opened.
-    func row(_ id: String) -> Row? {
-        guard var row = rows.first(where: { $0.id == id }) else { return nil }
-        if let end = row.turn?.end {
-            let opened = openTurns.contains(end)
-            row.turn?.open = opened
-            if row.turn?.part == .work, !opened { row.collapsed = true }
+
+    /// The rows that draw, in order: each finished turn opened by the reader
+    /// with its work under its line.
+    private var feed: [Row] {
+        var drawn: [Row] = []
+        for row in rows {
+            guard var row = folded(row) else { continue }
+            if case .turnLine(var line) = row.kind {
+                line.open = openTurns.contains(line.turn)
+                row.kind = .turnLine(line)
+                drawn.append(row)
+                if line.open { drawn += (work[line.turn] ?? []).compactMap(folded) }
+            } else {
+                drawn.append(row)
+            }
+        }
+        return drawn
+    }
+
+    /// A row as the shared fold leaves it, or nil when it does not draw: a
+    /// folded group draws at its first call, a run as the feed places it.
+    private func folded(_ row: Row) -> Row? {
+        var row = row
+        switch row.kind {
+        case .hidden, .turnEnd, .stopped: return nil
+        default: break
         }
         if let first = row.group?.first {
             let opened = openGroups.contains(first)
             row.group?.open = opened
-            if !opened, row.id != first { row.collapsed = true }
+            if !opened, row.id != first { return nil }
+        }
+        if var run = row.run {
+            run.open = openRuns.contains(run.last)
+            row.run = run
+            let shown = run.live ? run.liveShown : run.recent == 0 || run.unresolvedFailure
+            if !shown, !run.open { return nil }
+            row.placement = placement(of: row, in: run)
         }
         return row
     }
-    func shows(_ row: Row) -> Bool {
-        if let turn = row.turn, !turn.open, turn.part == .work { return false }
-        return !row.collapsed || row.parent.map(open.contains) == true
+
+    /// The feed's one rule for where a step stands in its run.
+    private func placement(of row: Row, in run: Run) -> Placement {
+        let none = RunCounts(
+            commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0)
+        if run.open {
+            guard row.id == run.first else { return .own }
+            let all = (rows + work.values.flatMap { $0 }).first { $0.id == run.last }?.run?.counts
+            return .under(counts: all ?? none, open: true)
+        }
+        if run.live {
+            guard let hidden = run.hidden else { return .own }
+            return .under(counts: hidden, open: false)
+        }
+        if run.recent == 0 { return .folded(counts: run.counts ?? none) }
+        return .kept
     }
 
+    func row(_ id: String) -> Row? { feed.first { $0.id == id } }
+
     func row(below id: String) -> Row? {
-        guard let at = rows.firstIndex(where: { $0.id == id }) else { return nil }
-        return rows[(at + 1)...].lazy.compactMap { self.row($0.id) }.first { row in
-            if case .hidden = row.kind { return false }
-            return shows(row)
-        }
+        let drawn = feed
+        guard let at = drawn.firstIndex(where: { $0.id == id }), at + 1 < drawn.count else { return nil }
+        return drawn[at + 1]
     }
 
     func isExpanded(_ id: String) -> Bool { open.contains(id) }
@@ -90,7 +150,10 @@ final class StillChat: ChatSurface {
         revision += 1
     }
 
-    func toggleRun(_ run: Run) {}
+    func toggleRun(_ run: Run) {
+        if openRuns.remove(run.last) == nil { openRuns.insert(run.last) }
+        revision += 1
+    }
     func toggleGroup(_ group: SubagentGroup) {
         if openGroups.remove(group.first) == nil { openGroups.insert(group.first) }
         revision += 1
@@ -102,7 +165,6 @@ final class StillChat: ChatSurface {
         agents.groups.first { $0.first == group.first }?.state
     }
     var liveSubagents: GroupState { agents.live }
-    func counts(of run: Run) -> RunCounts? { row(run.last)?.run?.counts }
     func bytes(of blob: BlobRef) -> Data? { nil }
 
     var empty: Bool { rows.isEmpty }

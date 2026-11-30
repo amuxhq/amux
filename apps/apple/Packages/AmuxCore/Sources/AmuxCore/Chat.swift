@@ -2,16 +2,15 @@ import AmuxApp
 import AmuxValues
 import Foundation
 
-/// One open chat on the shared runtime.
+/// One open chat on the shared runtime, opened as the shared feed.
 ///
 /// It opens whole, and then moves by the deltas the profile's steps hand
-/// its owner. Rows are handed out by item key, which never moves, so the
-/// sequence of keys changes only at its two edges until a delta reloads
-/// it. The sequence is the chat's window: while the reader follows the
-/// newest row it keeps at most its cap and drops the oldest rows as new
-/// ones arrive; while the reader is in history it stays put, and what
-/// arrives is held apart until the reader returns. The owner says which
-/// with `follow`. Close it before the runtime stops.
+/// its owner: the rows that draw, by id, moved by splices. The chat's
+/// window is counted in outline entries (a finished turn is one): while
+/// the reader follows the newest row it keeps at most its cap and drops
+/// the oldest as new ones arrive; while the reader is in history it stays
+/// put, and what arrives is held apart until the reader returns. The owner
+/// says which with `follow`. Close it before the runtime stops.
 public final class Chat: ChatSource, @unchecked Sendable {
     private let handle: OpaquePointer
     private let loop: CoreLoop
@@ -88,12 +87,8 @@ public final class Chat: ChatSource, @unchecked Sendable {
         call(()) { live in member.withCString { amux_session_toggle_group(live, $0) } }
     }
 
-    public func foldTurns(_ on: Bool) {
-        call(()) { live in amux_session_fold_turns(live, on) }
-    }
-
-    public func toggleTurn(_ end: String) {
-        call(()) { live in end.withCString { amux_session_toggle_turn(live, $0) } }
+    public func toggleTurn(_ turn: UInt64) {
+        call(()) { live in amux_session_toggle_turn_id(live, turn) }
     }
 
     // MARK: - Acts
@@ -179,8 +174,10 @@ public final class Chat: ChatSource, @unchecked Sendable {
         await value(ActOutcome.self, .resume(draft))
     }
 
-    public func pageOlder(_ rows: UInt32) async -> PageOutcome? {
-        await value(PageOutcome.self, .pageOlder(rows))
+    /// The runtime picks a feed's page size itself, so the count is not
+    /// read.
+    public func pageOlder() async -> PageOutcome? {
+        await value(PageOutcome.self, .pageOlder(0))
     }
 
     // MARK: - The review page

@@ -75,8 +75,7 @@ private final class ReviewChat: ChatSource, @unchecked Sendable {
     func replyInstead(_ ask: String, text: String, soFar: [QuestionResponse]) async -> ActOutcome? { .done }
     func toggleRun(_ member: String) {}
     func toggleGroup(_ member: String) {}
-    func foldTurns(_ on: Bool) {}
-    func toggleTurn(_ end: String) {}
+    func toggleTurn(_ turn: UInt64) {}
     func answerForm(_ ask: String, values: [FormValue]) async -> ActOutcome? { .done }
     func withdraw(_ input: [UInt8]) async -> ActOutcome? { .done }
     func draft(of input: [UInt8]) -> Draft? { nil }
@@ -87,7 +86,7 @@ private final class ReviewChat: ChatSource, @unchecked Sendable {
     func stopJob(_ key: String) async -> ActOutcome? { .done }
     func change(_ setting: SettingChange) async -> ActOutcome? { .done }
     func resume(with draft: Draft) async -> ActOutcome? { .done }
-    func pageOlder(_ rows: UInt32) async -> PageOutcome? { .arrived(0) }
+    func pageOlder() async -> PageOutcome? { .arrived(0) }
     func attachmentRefusal(name: String, mime: String, size: Int) -> String? { nil }
     func putBlob(_ data: Data, name: String, mime: String) async -> Result<BlobRef, RuntimeFailure> {
         .failure(RuntimeFailure("no blobs"))
@@ -473,8 +472,7 @@ private final class ReviewChatClosing: ChatSource, @unchecked Sendable {
     func replyInstead(_ ask: String, text: String, soFar: [QuestionResponse]) async -> ActOutcome? { nil }
     func toggleRun(_ member: String) {}
     func toggleGroup(_ member: String) {}
-    func foldTurns(_ on: Bool) {}
-    func toggleTurn(_ end: String) {}
+    func toggleTurn(_ turn: UInt64) {}
     func answerForm(_ ask: String, values: [FormValue]) async -> ActOutcome? { nil }
     func withdraw(_ input: [UInt8]) async -> ActOutcome? { nil }
     func draft(of input: [UInt8]) -> Draft? { nil }
@@ -485,7 +483,7 @@ private final class ReviewChatClosing: ChatSource, @unchecked Sendable {
     func stopJob(_ key: String) async -> ActOutcome? { nil }
     func change(_ setting: SettingChange) async -> ActOutcome? { nil }
     func resume(with draft: Draft) async -> ActOutcome? { nil }
-    func pageOlder(_ rows: UInt32) async -> PageOutcome? { nil }
+    func pageOlder() async -> PageOutcome? { nil }
     func attachmentRefusal(name: String, mime: String, size: Int) -> String? { nil }
     func putBlob(_ data: Data, name: String, mime: String) async -> Result<BlobRef, RuntimeFailure> {
         .failure(RuntimeFailure("closed"))

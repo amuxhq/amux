@@ -472,6 +472,72 @@
       "why": "The terminal draws every story at each of its sizes instead."
     },
     {
+      "name": "chat.turns-folded",
+      "shows": "Every way a turn ends, folded: each to its prompt, its line saying how it went and its answer, a failure's words under its line.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
+    },
+    {
+      "name": "chat.turns-turn-opened",
+      "shows": "A finished turn opened by its line: its work under the line, each run folded to its line, the answer after.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
+    },
+    {
+      "name": "chat.turns-run-opened",
+      "shows": "A run of commands opened inside an opened turn: each command by its description over one faint command line, the newest opened to its output's tail.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
+    },
+    {
+      "name": "chat.turns-live-run",
+      "shows": "A turn at work: the run's newest command by its description, under what the steps before it did.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
+    },
+    {
+      "name": "chat.turns-steer",
+      "shows": "A finished turn that took a steer: the steer folds with it as a plain bubble above its line.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
+    },
+    {
+      "name": "chat.turns-stopped",
+      "shows": "A turn the person stopped: its line says Stopped after, with no answer.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
+    },
+    {
+      "name": "chat.turns-failed",
+      "shows": "A turn that failed: its line in the failure's ink, the provider's words under it.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
+    },
+    {
+      "name": "chat.turns-background-running",
+      "shows": "A turn that left a job running: the agent's state says one in background.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
+    },
+    {
+      "name": "chat.turns-background-turn",
+      "shows": "A turn the background job's finish started, folded like any other.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
+    },
+    {
+      "name": "chat.turns-empty",
+      "shows": "The chat of an agent nobody has prompted.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
+    },
+    {
+      "name": "chat.turns-fleet-row-command",
+      "shows": "The fleet row of an agent at work names its running command by its description.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
+    },
+    {
       "name": "review.page",
       "shows": "The review page over a diff of several files, with a comment written.",
       "clients": ["phone", "terminal", "mac"]

@@ -1691,7 +1691,7 @@ impl State {
         }
         // The turn the prompt starts has begun: its row is the turn's first
         // item. A first prompt drawn while the agent started is already in
-        // the chat, ahead of the turn.
+        // the chat: its row began this turn and is named its opener.
         let key = if message {
             self.message_row(emit, &entry.input_id)
         } else if self.shared.drawn_early(&entry.input_id) {

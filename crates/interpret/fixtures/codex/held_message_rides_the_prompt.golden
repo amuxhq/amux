@@ -4,7 +4,8 @@ snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_na
 ## 1 input {"id":"p1","prompt":{"text":"Review the parser change."}}
 effect reply p1 accepted
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-item prompt:7031 prompt final input=p1 at=1800000000000 text="Review the parser change."
+item prompt:7031 prompt final input=p1 at=1800000000000 text="Review the parser change." turn=1
+turn 1 open at=1800000000000
 ## 2 agent_message {"envelope":"e1","from":"lead","text":"It is on branch parser."}
 effect reply e1 queued
 pending [e1]
@@ -16,7 +17,6 @@ effect write "{\"id\":\"amux-skills\",\"method\":\"skills/list\",\"params\":{}}"
 item agent-message:6531 agent_message final input=e1 at=1800000000000 text="It is on branch parser." turn=1
 snapshot settings model=gpt-5.6-luna effort=? permission=default mode=?
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 1 open at=1800000000000
 ## 4 fact {"channel":"rpc","json":{"id":"amux-1","result":{}}}
 ## 5 fact {"channel":"rpc","json":{"id":"amux-2","result":{"turn":{"id":"turn-1"}}}}
 pending []
@@ -24,5 +24,5 @@ pending []
 ## 7 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-1","status":"completed"}}}}
 item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000 turn=1
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[agent-message:6531] steers=[] answer=[]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7031,agent-message:6531] steers=[] answer=[]
 turn_end 1 last=-

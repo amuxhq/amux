@@ -4,14 +4,14 @@ snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_na
 ## 1 input {"id":"p1","prompt":{"text":"Start."}}
 effect reply p1 accepted
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-item prompt:7031 prompt final input=p1 at=1800000000000 text="Start."
+item prompt:7031 prompt final input=p1 at=1800000000000 text="Start." turn=1
+turn 1 open at=1800000000000
 ## 2 fact {"channel":"rpc","json":{"id":2,"result":{"approvalPolicy":"on-request","model":"gpt-5.6-luna","reasoningEffort":null,"sandbox":{"type":"workspaceWrite"},"thread":{"cliVersion":"0.157.0","id":"t1","turns":[]}}}}
 effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}"
 effect write "{\"id\":\"amux-skills\",\"method\":\"skills/list\",\"params\":{}}"
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7031\",\"input\":[{\"text\":\"Start.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
 snapshot settings model=gpt-5.6-luna effort=? permission=default mode=?
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 1 open at=1800000000000
 ## 3 fact {"channel":"rpc","json":{"id":"amux-1","result":{"turn":{"id":"turn-1"}}}}
 ## 4 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-1","status":"inProgress"}}}}
 ## 5 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"content":[{"text":"Start.","type":"text"}],"id":"u-1","type":"userMessage"},"threadId":"t1","turnId":"turn-1"}}}
@@ -63,7 +63,7 @@ effect write "{\"id\":\"amux-4\",\"method\":\"turn/start\",\"params\":{\"approva
 item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_INTERRUPTED started=1800000000000 turn=1
 item prompt:7033 prompt final input=p3 at=1800000000000 text="Next." turn=2
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 1 ended interrupted at=1800000000000 started=1800000000000 opened_by=[] steers=[steer:7331] answer=[]
+turn 1 ended interrupted at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[steer:7331] answer=[]
 turn 2 open at=1800000000000
 turn_end 1 last=-
 ## 21 fact {"channel":"rpc","json":{"error":{"code":-32600,"message":"model gpt-5.6 is not available"},"id":"amux-4"}}

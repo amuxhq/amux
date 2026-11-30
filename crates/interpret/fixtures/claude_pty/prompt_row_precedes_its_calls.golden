@@ -52,7 +52,7 @@ turn 2 open at=1800000006000
 effect terminal interrupt
 effect hook 101 answered {"hookSpecificOutput":{"hookEventName":"Elicitation","action":"cancel"}}
 effect reply i1 accepted
-item ask:ask:1 ask final at=1800000006000 text="" form tracker ASK_OUTCOME_CANCELLED
+item ask:ask:1 ask final at=1800000006000 text="" form tracker ASK_OUTCOME_CANCELLED turn=2
 snapshot WORKING queue=[] working_on=- at=1800000006000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 19 fact {"channel":"transcript","json":{"message":{"content":"[Request interrupted by user]","role":"user"},"origin":{"kind":"human"},"promptSource":"typed","sessionId":"s1","timestamp":"2027-01-15T08:00:06.100Z","type":"user","uuid":"u3"}}
 item turn:2 turn final at=1800000006100 text="" #2 TURN_OUTCOME_INTERRUPTED started=1800000006000 turn=2

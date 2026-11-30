@@ -18,7 +18,7 @@ snapshot WORKING queue=[] working_on=- at=1800000002000 conversation=s1 model_na
 item message:1 message open at=1800000003000 text="The parser looks right." turn=1
 ## 7 fact {"channel":"rpc","json":{"id":"amux-prompt-696e697469616c","jsonrpc":"2.0","result":{"stopReason":"end_turn"}}}
 item message:1 message final at=1800000003000 text="The parser looks right." turn=1
-item turn:1 turn final at=1800000003000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000
+item turn:1 turn final at=1800000003000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000 turn=1
 snapshot said "The parser looks right."
 snapshot IDLE queue=[] working_on=- at=1800000003000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 turn 1 ended completed at=1800000003000 started=1800000000000 opened_by=[prompt:696e697469616c] steers=[] answer=[message:1]

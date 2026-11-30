@@ -1200,6 +1200,36 @@ async fn expanding_the_running_turns_earlier_work_reads_it_from_the_top() {
     assert_eq!(state.transcript().check(), Ok(()));
 }
 
+/// A page of the running turn's earlier work that answers after the reader
+/// closed it lands nowhere: the work stays in its gap, the turn is not
+/// kept whole, and no more of it is read.
+#[tokio::test]
+async fn a_page_answering_after_the_reader_closed_the_earlier_work_lands_nowhere() {
+    let mut opening = vec![ev_turn(finished_turn(1, 1, 3)), ev_turn(running_turn(2, 4))];
+    opening.extend((277..=300).map(|order| ev(said(order, 2))));
+    let (session, mut calls, _feed) = open_by_entries(opening).await;
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(2).await }
+    });
+    let (_, reply) = calls.list_items().await;
+    session.close_turn(2);
+    reply
+        .send(Ok(ListItemsResponse {
+            items: (5..=204).map(|order| said(order, 2)).collect(),
+            done: false,
+        }))
+        .ok();
+    assert_eq!(reading.await.unwrap(), Ok(()));
+    calls.none().await;
+    let state = session.state();
+    let transcript = state.transcript();
+    assert_eq!(transcript.running_gap(), Some(5..=276));
+    assert!(transcript.get("k5").is_none(), "the page put work back");
+    assert!(!transcript.turn(2).unwrap().kept);
+    assert_eq!(transcript.check(), Ok(()));
+}
+
 #[tokio::test]
 async fn opening_a_turn_reads_it_from_the_top_until_done() {
     let (session, mut calls, _feed) =

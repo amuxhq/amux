@@ -405,11 +405,12 @@ public enum Stories {
     /// A finished turn's line, stamped at its end: after the rows numbered
     /// for it (a turn's ids run from ten times its id to the nine after).
     private static func line(
-        _ turn: UInt64, _ outcome: TurnEnding = .completed, ms: Int64 = 194_000, detail: String = ""
+        _ turn: UInt64, _ outcome: TurnEnding = .completed, ms: Int64 = 194_000, detail: String = "",
+        answer: String? = nil
     ) -> Row {
         r("turn-line:\(turn)", .turnLine(TurnLine(
             turn: turn, outcome: outcome, detail: detail, open: false, loading: false, unreachable: false, failed: false,
-            durationMs: ms)), attention: outcome == .failed, at: stamp(Int64(turn * 10 + 9) * 1_000 + 500))
+            answer: answer, durationMs: ms)), attention: outcome == .failed, at: stamp(Int64(turn * 10 + 9) * 1_000 + 500))
     }
 
     private static func command(
@@ -850,7 +851,7 @@ public enum Stories {
         [r("t70", .task(description: "Run the nightly build", state: .succeeded, result: "", exitCode: 0)),
          line(7, ms: 2_000), prose("t71", "The nightly build finished: all 214 tests passed.")],
         [prompt("t80", "Tidy the stale fixtures."),
-         line(8, .exited, ms: 4_000, detail: "Claude exited: exit code 1"),
+         line(8, .exited, ms: 4_000, detail: "Claude exited: exit code 1", answer: "t81"),
          prose("t81", "Looking for fixtures nothing reads.")],
     ]
 

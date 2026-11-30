@@ -296,9 +296,13 @@ pub struct ChatView {
     pub fold: ui_view::FoldState,
     /// The feed as last read from the session, which the layout walks.
     rows: layout::Rows,
-    /// Opened turns whose work is to be read again: a Reset dropped what
-    /// was held of it. The app takes them after each frame.
+    /// Opened turns whose work is to be read again: a Reset, or a
+    /// reconnect that re-tailed the running turn, dropped what was held of
+    /// it. The app takes them after each frame.
     owed_reads: Vec<u64>,
+    /// The opened turns the last frame held whole, so losing their work
+    /// without a Reset is seen.
+    whole: std::collections::BTreeSet<u64>,
     /// The turn running when the last frame was drawn, so its end is seen.
     running_turn: Option<u64>,
     /// The agent's device by name, as the last frame read it.
@@ -485,6 +489,7 @@ impl ChatView {
             fold: ui_view::FoldState::default(),
             rows: layout::Rows::default(),
             owed_reads: Vec::new(),
+            whole: std::collections::BTreeSet::new(),
             running_turn: None,
             host: None,
             focus: None,

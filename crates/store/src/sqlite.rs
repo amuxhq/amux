@@ -436,14 +436,28 @@ fn running_entry(
         0,
         wire::RUNNING_TURN_TAIL,
     )?;
-    let mut bytes = Entry::Turn(turn.clone()).encoded_len();
+    // An opener or steer among the newest items travels once, as an item
+    // of the tail: the record carries only those below the oldest of them,
+    // so each candidate is weighed with the record as it would then go.
+    let record = turn.turn.encoded_len();
+    let shown_below = |order: u64| -> usize {
+        turn.shown
+            .iter()
+            .filter(|item| item.order < order)
+            .map(Item::encoded_len)
+            .sum()
+    };
+    let mut bytes = record + shown_below(u64::MAX);
+    let mut items = 0;
     let mut tail = Vec::new();
     for item in newest {
         let len = item.encoded_len();
-        if !tail.is_empty() && bytes + len > budget {
+        let with = record + shown_below(item.order) + items + len;
+        if !tail.is_empty() && with > budget {
             break;
         }
-        bytes += len;
+        bytes = with;
+        items += len;
         tail.push(item);
     }
     if let Some(oldest) = tail.last().map(|item| item.order) {

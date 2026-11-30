@@ -387,6 +387,133 @@ fn a_re_tail_of_the_running_turn_keeps_it_one_unit() {
     }
 }
 
+/// A running turn re-tailed past a gap whose earlier work has a step still
+/// running: that step's end lands inside the gap, which holds nothing but
+/// the turn's steers, so it waits there for the reader to ask for the
+/// earlier work; a revision of a step the window holds still applies.
+#[test]
+fn a_revision_of_earlier_work_the_window_lacks_stays_out_of_the_gap() {
+    for kind in KINDS {
+        let mut state = opened(kind, CAP);
+        for order in 11..=30 {
+            apply_block(
+                &mut state,
+                ev_item(of_turn(text(kind, order, 10 + order, "more"), 3)),
+            );
+        }
+        apply_block(&mut state, Msg::Connection(Connection::Reconnecting));
+        let mut record = Record::open(3, 100, 9_000);
+        record.orders = Some((9, 63));
+        record.opened_by = vec!["k9"];
+        apply_block(
+            &mut state,
+            ev_turn(
+                &record,
+                vec![of_turn(prompt(kind, 9, 6, "third", b"p3"), 3)],
+            ),
+        );
+        for order in 40..64 {
+            apply_block(
+                &mut state,
+                ev_item(of_turn(text(kind, order, 200 + order, "newer"), 3)),
+            );
+        }
+        apply_block(&mut state, caught_up(300));
+        assert_eq!(state.transcript().running_gap(), Some(10..=39));
+
+        // The command at order 10 began before the tail and ends now.
+        let outcome = apply_block(
+            &mut state,
+            ev_item(of_turn(command(kind, 10, 400, ToolState::Succeeded), 3)),
+        );
+        assert!(state.transcript().get("k10").is_none(), "held apart");
+        assert!(outcome.changed.is_empty(), "{:?}", outcome.changed);
+        assert_eq!(state.transcript().running_gap(), Some(10..=39));
+
+        let outcome = apply_block(
+            &mut state,
+            ev_item(of_turn(text(kind, 45, 401, "revised"), 3)),
+        );
+        assert_eq!(outcome.changed, ["k45"]);
+    }
+}
+
+/// A turn that ended while the stream was down, re-tailed while the reader
+/// is in history inside its work: the work stays as they see it, the turn
+/// still drawn running, until they return to the newest row, which reloads
+/// the chat to show the turn as its owner ended it.
+#[test]
+fn a_turn_that_ended_during_a_disconnect_keeps_the_readers_work_until_they_return() {
+    for kind in KINDS {
+        let mut state = opened(kind, CAP);
+        for order in 11..=30 {
+            apply_block(
+                &mut state,
+                ev_item(of_turn(text(kind, order, 10 + order, "more"), 3)),
+            );
+        }
+        apply_block(&mut state, Msg::Following(false));
+        apply_block(&mut state, Msg::Connection(Connection::Reconnecting));
+        let end = Record::done(3, 100, (9, 50), "k9", "k50");
+        let outcome = apply_block(
+            &mut state,
+            ev_turn(
+                &end,
+                vec![
+                    of_turn(prompt(kind, 9, 6, "third", b"p3"), 3),
+                    of_turn(text(kind, 50, 99, "third answer"), 3),
+                ],
+            ),
+        );
+        apply_block(&mut state, caught_up(300));
+        assert!(outcome.changed.is_empty(), "{:?}", outcome.changed);
+        let held = held_keys(&state);
+        for order in 10..=30 {
+            assert!(
+                held.contains(&format!("k{order}")),
+                "k{order} went from under the reader: {held:?}"
+            );
+        }
+        assert_eq!(outline(&state), ["turn 1", "turn 2", "running 3"]);
+        assert!(
+            state.arrivals_held(),
+            "the affordance says the chat moved on"
+        );
+
+        let outcome = apply_block(&mut state, Msg::Following(true));
+        assert!(outcome.reload, "the return reloads the chat");
+    }
+}
+
+/// Widening a chat held off screen during a long turn asks for as many
+/// older entries as a cold opening holds: the running turn is one entry
+/// of the tail, whatever number of its items the window holds.
+#[test]
+fn a_warm_chat_counts_the_running_turn_once_against_its_tail() {
+    for kind in KINDS {
+        let mut state = SessionState::new(agent(kind), CAP);
+        apply_block(
+            &mut state,
+            ev_snapshot(snapshot(kind, 1, Phase::Working, &[], &[])),
+        );
+        let mut record = Record::open(5, 100, 9_000);
+        record.orders = Some((40, 48));
+        record.opened_by = vec!["k40"];
+        apply_block(
+            &mut state,
+            ev_turn(&record, vec![of_turn(prompt(kind, 40, 1, "go", b"p5"), 5)]),
+        );
+        for order in 41..=48 {
+            apply_block(&mut state, ev_item(of_turn(read(kind, order, order), 5)));
+        }
+        apply_block(&mut state, caught_up(100));
+        let transcript = state.transcript();
+        assert!(transcript.has_older_entries());
+        assert_eq!(transcript.entries_len(), 9, "the cap counts each item");
+        assert_eq!(transcript.tail_wanted(24), 23);
+    }
+}
+
 #[test]
 fn the_running_turns_start_is_its_records() {
     for kind in KINDS {

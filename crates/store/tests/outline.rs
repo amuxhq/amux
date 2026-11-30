@@ -334,6 +334,48 @@ fn an_opening_mid_way_through_a_long_running_turn_carries_its_prompt_and_newest_
     assert_eq!(shapes(&page.entries), ["turn 1@1 [p1 a1]"]);
 }
 
+/// An opener among the running turn's newest items travels once, as an
+/// item of the tail, and is charged once against the opening's budget: an
+/// opening whose budget is exactly what it sends holds every entry, however
+/// large the prompt.
+#[test]
+fn an_opening_charges_a_prompt_among_the_newest_items_once() {
+    let mut origin = origin();
+    origin.turn(1, 0);
+    let prompt = Item {
+        text: "a long prompt ".repeat(500),
+        ..prompt("p2", 2)
+    };
+    origin.commit(Step {
+        items: vec![prompt],
+        turns: vec![Turn {
+            id: 2,
+            started_at_ms: 2,
+            opened_by: vec!["p2".into()],
+            ..Turn::default()
+        }],
+        ..Step::default()
+    });
+    origin.commit(Step {
+        items: vec![item("w2", 2)],
+        ..Step::default()
+    });
+    let whole = origin.store.cut(&agent(), 2, ALL).unwrap();
+    assert_eq!(
+        shapes(&whole.held),
+        ["turn 1@1 [p1 a1]", "turn 2@3 running []", "p2@3", "w2@4"]
+    );
+    let len = |at: usize| whole.held[at].encoded_len();
+    let sent: usize = whole.held.iter().map(Entry::encoded_len).sum();
+    // Exactly what it sends, and that less the finished turn plus the
+    // prompt again: a prompt charged twice would leave the finished turn
+    // no room in either.
+    for budget in [sent, sent - len(0) + len(2)] {
+        let cut = origin.store.cut(&agent(), 2, budget).unwrap();
+        assert_eq!(shapes(&cut.held), shapes(&whole.held), "within {budget}");
+    }
+}
+
 #[test]
 fn turn_items_page_from_the_turns_first_item_and_say_when_done() {
     let mut origin = origin();

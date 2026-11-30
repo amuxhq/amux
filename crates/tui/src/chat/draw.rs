@@ -48,6 +48,7 @@ impl ChatView {
             self.focus = None;
             self.page_asked = None;
             self.owed_reads.extend(self.fold.turns.iter().copied());
+            self.whole.clear();
         }
         let shown = match &mut self.round {
             Some((_, page)) => Some(page),
@@ -1026,7 +1027,25 @@ impl ChatView {
         self.fold
             .turns
             .retain(|turn| transcript.turn(*turn).is_some());
-        self.rows = layout::Rows::new(state, ui_view::feed(state, &self.fold));
+        // An opened turn held whole that no longer is lost its work without
+        // a Reset (a reconnect re-tailed the running turn past it, or the
+        // turn ended while the stream was down): read it again, or it would
+        // sit on "loading" until the reader closed and opened it.
+        let whole: std::collections::BTreeSet<u64> = self
+            .fold
+            .turns
+            .iter()
+            .copied()
+            .filter(|turn| transcript.work(*turn) == Some(ui_state::Work::Whole))
+            .collect();
+        self.owed_reads.extend(
+            self.fold
+                .turns
+                .iter()
+                .filter(|turn| self.whole.contains(turn) && !whole.contains(turn)),
+        );
+        self.whole = whole;
+        self.rows = layout::Rows::new(ui_view::feed(state, &self.fold));
     }
 
     /// The pane beside the chat: a hairline rule down its left edge, then

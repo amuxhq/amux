@@ -330,7 +330,7 @@ private func turnLine(_ id: String, open: Bool = false, loading: Bool = false) -
         id: id, order: 30, atMs: 0,
         kind: .turnLine(TurnLine(
             turn: 1, outcome: .completed, detail: "", open: open, loading: loading, unreachable: false,
-            failed: false, durationMs: 91_000)),
+            failed: false, answer: nil, durationMs: 91_000)),
         placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: nil)
 }
 

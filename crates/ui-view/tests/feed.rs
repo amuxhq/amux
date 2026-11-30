@@ -314,6 +314,44 @@ fn a_failed_turns_words_sit_under_its_final_message() {
     let feed = chat.feed(&FoldState::default());
     assert_eq!(ids(&feed), ["k1", "turn-line:1", "k2"]);
     assert_eq!(line(&feed, 1).detail, "the model is overloaded");
+    assert_eq!(line(&feed, 1).answer.as_deref(), Some("k2"));
+}
+
+/// A failed turn that ran steps and never answered names no answer row,
+/// folded or opened: its words stay under its line, never under its last
+/// step, which is what follows the line once the turn is opened.
+#[test]
+fn a_turn_with_no_answer_names_no_answer_row_even_opened() {
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("go"));
+    chat.add(It::Read("a.rs"));
+    chat.add(It::Run("cargo test", 101));
+    chat.end(TurnOutcome::Failed, "Invalid API key", &["k1"], &[], &[]);
+    let folded = chat.feed(&FoldState::default());
+    assert_eq!(line(&folded, 1).answer, None);
+    let opened = chat.feed(&opening(&[1]));
+    assert_eq!(ids(&opened)[..2], ["k1", "turn-line:1"]);
+    assert!(ids(&opened).len() > 2, "its steps draw: {:?}", ids(&opened));
+    assert_eq!(line(&opened, 1).answer, None);
+    assert_eq!(line(&opened, 1).detail, "Invalid API key");
+
+    // With an answer, opened, the line names it below the work.
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("go"));
+    chat.add(It::Read("a.rs"));
+    chat.add(It::Say("the key was refused"));
+    chat.end(
+        TurnOutcome::Failed,
+        "Invalid API key",
+        &["k1"],
+        &[],
+        &["k3"],
+    );
+    let opened = chat.feed(&opening(&[1]));
+    assert_eq!(ids(&opened).last().map(String::as_str), Some("k3"));
+    assert_eq!(line(&opened, 1).answer.as_deref(), Some("k3"));
 }
 
 #[test]

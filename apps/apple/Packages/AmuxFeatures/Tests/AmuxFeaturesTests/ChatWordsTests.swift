@@ -173,40 +173,41 @@ final class ChatWordsTests: XCTestCase {
     ) -> TurnLine {
         TurnLine(
             turn: 1, outcome: outcome, detail: "", open: false, loading: loading, unreachable: unreachable,
-            failed: failed, durationMs: durationMs)
+            failed: failed, answer: nil, durationMs: durationMs)
     }
 
-    /// A turn's closing words go under its final message: the last row
-    /// after its line stamped by the turn's end; under the line when the
-    /// turn left none, opened or not; nowhere when it has no words.
-    func testATurnsClosingWordsGoUnderItsFinalMessage() {
-        func at(_ ms: Int64, _ kind: RowKind) -> Row {
+    /// A turn's closing words go under the final message its line names,
+    /// folded or opened; under the line when the turn left none, even
+    /// opened with its steps after it; nowhere when it has no words.
+    func testATurnsClosingWordsGoUnderTheFinalMessageItsLineNames() {
+        func at(_ id: String, _ kind: RowKind) -> Row {
             Row(
-                id: "k", order: 1, atMs: ms, kind: kind, placement: .own, collapsed: false, attention: false,
+                id: id, order: 1, atMs: 0, kind: kind, placement: .own, collapsed: false, attention: false,
                 decision: nil, group: nil, opens: nil, run: nil)
         }
-        func prompt(_ ms: Int64) -> Row { at(ms, .prompt(text: [], steered: false)) }
-        func said(_ ms: Int64) -> Row { at(ms, .prose(text: [], streaming: false, workingNote: false)) }
-        func line(_ ms: Int64, detail: String = "Invalid API key") -> Row {
+        func prompt(_ id: String) -> Row { at(id, .prompt(text: [], steered: false)) }
+        func said(_ id: String) -> Row { at(id, .prose(text: [], streaming: false, workingNote: false)) }
+        func line(answer: String?, detail: String = "Invalid API key") -> Row {
             var line = turnLine(.failed)
             line.detail = detail
-            return at(ms, .turnLine(line))
+            line.answer = answer
+            return at("turn-line:1", .turnLine(line))
         }
         func under(_ rows: [Row]) -> [Int] {
-            rows.indices.filter { place in
-                TurnClosing.under(place: place, count: rows.count) { rows[$0] } != nil
-            }
+            rows.indices.filter { place in TurnClosing.under(place: place) { rows[$0] } != nil }
         }
-        XCTAssertEqual(under([prompt(1), line(10), said(9), prompt(20)]), [2], "folded: under the answer")
-        XCTAssertEqual(under([prompt(1), line(10), prompt(20)]), [1], "no answer: under the line")
-        XCTAssertEqual(under([prompt(1), line(10)]), [1], "the newest turn, no answer: under the line")
+        XCTAssertEqual(under([prompt("p1"), line(answer: "a1"), said("a1"), prompt("p2")]), [2], "folded: under the answer")
+        XCTAssertEqual(under([prompt("p1"), line(answer: nil), prompt("p2")]), [1], "no answer: under the line")
+        XCTAssertEqual(under([prompt("p1"), line(answer: nil)]), [1], "the newest turn, no answer: under the line")
         XCTAssertEqual(
-            under([prompt(1), line(10), said(4), said(6), said(9), prompt(20), said(21)]), [4],
+            under([prompt("p1"), line(answer: "a1"), said("w1"), said("w2"), said("a1"), prompt("p2"), said("l1")]), [4],
             "opened: under the answer, after the work")
-        XCTAssertEqual(under([prompt(1), line(10), said(4), prompt(20)]), [2], "opened, no answer: its last step")
-        XCTAssertEqual(under([prompt(1), line(10, detail: ""), said(9)]), [], "no words, nothing drawn")
         XCTAssertEqual(
-            under([prompt(1), line(10), said(9), said(12)]), [2], "a loose row after the turn is not the turn's")
+            under([prompt("p1"), line(answer: nil), said("w1"), said("w2"), prompt("p2")]), [1],
+            "opened, no answer: under the line, never its last step")
+        XCTAssertEqual(under([prompt("p1"), line(answer: "a1", detail: ""), said("a1")]), [], "no words, nothing drawn")
+        XCTAssertEqual(
+            under([prompt("p1"), line(answer: "a1"), said("a1"), said("l1")]), [2], "a loose row after the turn is not the turn's")
     }
 
     /// A background job's end says how it went, as the terminal says it,

@@ -185,17 +185,17 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     }
 
     /// A finished turn's line, as the feed draws it between what opened the
-    /// turn and its answer.
+    /// turn and its answer, the row `answer` names.
     public static func turnLine(
         _ turn: UInt64, _ order: UInt64, outcome: TurnEnding = .completed, durationMs: Int64? = 91_000,
-        detail: String = "", open: Bool = false, loading: Bool = false, unreachable: Bool = false,
-        failed: Bool = false
+        detail: String = "", answer: String? = nil, open: Bool = false, loading: Bool = false,
+        unreachable: Bool = false, failed: Bool = false
     ) -> Row {
         row(
             "turn-line:\(turn)", order,
             .turnLine(TurnLine(
                 turn: turn, outcome: outcome, detail: detail, open: open, loading: loading,
-                unreachable: unreachable, failed: failed, durationMs: durationMs)),
+                unreachable: unreachable, failed: failed, answer: answer, durationMs: durationMs)),
             attention: outcome == .failed)
     }
 

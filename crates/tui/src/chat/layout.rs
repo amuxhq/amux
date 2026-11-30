@@ -51,46 +51,32 @@ pub const LOOKAHEAD: usize = 40;
 pub struct Rows {
     pub rows: Vec<Row>,
     at: HashMap<Key, usize>,
-    /// For the last row of a finished turn with words to say under its
-    /// final message (a failure's, a provider's exit), that turn's line.
+    /// For the row a finished turn's words go under (a failure's, a
+    /// provider's exit), that turn's line: its final message, or the line.
     under: HashMap<usize, TurnLine>,
 }
 
 impl Rows {
-    pub fn new(state: &SessionState, feed: Feed) -> Rows {
+    pub fn new(feed: Feed) -> Rows {
         let rows = feed.rows;
-        let at = rows
+        let at: HashMap<Key, usize> = rows
             .iter()
             .enumerate()
             .map(|(at, row)| (row.id.clone(), at))
             .collect();
-        // A turn's rows after its line are its work and its answer, items
-        // of that turn; the last of them carries the line's words, so they
-        // sit under the final message, or under the line itself when the
-        // turn has none.
-        let transcript = state.transcript();
-        let of_turn = |row: &Row, turn: u64| {
-            transcript
-                .get(&row.id)
-                .is_some_and(|held| held.item.turn == turn)
-        };
-        let mut under = HashMap::new();
-        let mut open: Option<&TurnLine> = None;
-        for (at, row) in rows.iter().enumerate() {
-            if let RowKind::TurnLine(line) = &row.kind {
-                open = (!line.detail.trim().is_empty()).then_some(line);
-            }
-            let Some(line) = open else {
-                continue;
-            };
-            if !rows
-                .get(at + 1)
-                .is_some_and(|next| of_turn(next, line.turn))
-            {
-                under.insert(at, line.clone());
-                open = None;
-            }
-        }
+        // A turn's words sit under the final message its line names, or
+        // under the line itself when the turn left none.
+        let under = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(place, row)| match &row.kind {
+                RowKind::TurnLine(line) if !line.detail.trim().is_empty() => {
+                    let below = line.answer.as_ref().and_then(|id| at.get(id));
+                    Some((below.copied().unwrap_or(place), line.clone()))
+                }
+                _ => None,
+            })
+            .collect();
         Rows { rows, at, under }
     }
 

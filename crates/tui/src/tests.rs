@@ -4358,6 +4358,79 @@ fn the_earlier_work_row_holds_its_row_through_every_page_and_the_close() {
     }
 }
 
+/// The running turn's earlier work, opened and read whole, then dropped by
+/// a reconnect whose re-tail does not meet it (no Reset, so the chat's
+/// epoch stays): the next frame asks for it to be read again, rather than
+/// leaving the row on "loading" until the reader closes and opens it.
+#[test]
+fn an_open_earlier_work_dropped_by_a_reconnect_is_read_again() {
+    let mut state = turned_chat(Vec::new());
+    let running = 1;
+    let tail = u64::from(wire::RUNNING_TURN_TAIL);
+    let record = |revision: u64, last: u64| {
+        event(session_event::Of::Turn(wire::TurnEntry {
+            turn: Some(wire::Turn {
+                id: running,
+                revision,
+                first_order: 1,
+                last_order: last,
+                started_at_ms: 1_000,
+                opened_by: vec!["k1".into()],
+                ..wire::Turn::default()
+            }),
+            shown: vec![Item {
+                turn: running,
+                ..prompt_item(1, "the running prompt")
+            }],
+        }))
+    };
+    let newest = |state: &mut SessionState, from: u64| {
+        for item in replies(from, from + tail - 1) {
+            state.update(event(session_event::Of::Item(Item {
+                turn: running,
+                ..item
+            })));
+        }
+    };
+    // Opened on the turn past its first six items of work.
+    state.update(record(1, 7 + tail - 1));
+    newest(&mut state, 8);
+    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    // Tall enough for the row to show above a tail of newest items.
+    let feed =
+        |view: &mut ChatView, state: &SessionState| text(&draw(view, state, 0, W, 64, theme()).0);
+    let screen = feed(&mut view, &state);
+    let effects = click(&mut view, &state, &screen, "Earlier work");
+    assert_eq!(effects, vec![ChatEffect::OpenTurn(running)]);
+    let epoch = state.epoch();
+    state.update(Msg::TurnItems {
+        turn: running,
+        items: replies(2, 7)
+            .into_iter()
+            .map(|item| Item {
+                turn: running,
+                ..item
+            })
+            .collect(),
+        done: true,
+        epoch,
+    });
+    feed(&mut view, &state);
+    assert_eq!(view.owed_reads(), Vec::<u64>::new());
+
+    // The stream drops and comes back far past what the window holds.
+    state.update(Msg::Connection(ui_state::Connection::Reconnecting));
+    state.update(record(2, 100 + tail - 1));
+    newest(&mut state, 100);
+    state.update(event(session_event::Of::CaughtUp(wire::CaughtUp {
+        revision: 2,
+    })));
+    assert_eq!(state.epoch(), epoch, "no Reset swapped the transcript");
+    let screen = feed(&mut view, &state);
+    assert!(screen.contains("loading"), "{screen}");
+    assert_eq!(view.owed_reads(), vec![running]);
+}
+
 /// A finished turn folds to its prompt, its line and its answer; Enter on
 /// its focused line opens it, its work drawn between the line and the
 /// answer with its reads folded to a run's line, and closes it again; a
@@ -4496,6 +4569,29 @@ fn the_turn_line_says_how_each_turn_ended() {
     );
     assert!(
         row_of(&screen, "reply number 8") < row_of(&screen, "Claude exited: exit code 1"),
+        "{screen}"
+    );
+}
+
+/// A failed turn that ran steps and never answered keeps its words under
+/// its line when opened, rather than under its last step, which then
+/// follows the line.
+#[test]
+fn a_failed_turn_with_no_answer_keeps_its_words_under_its_line_when_opened() {
+    let mut items = vec![prompt_item(1, "go")];
+    items.push(item(2, Some("src/a.rs")));
+    items.push(item(3, Some("src/b.rs")));
+    let mut turned = Turned::new(1, items, wire::TurnOutcome::Failed);
+    turned.detail = "Invalid API key";
+    turned.answer.clear();
+    let state = turned_chat(vec![turned]);
+    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    view.fold.turns.insert(1);
+    let screen = text(&draw(&mut view, &state, 0, W, 40, theme()).0);
+    assert!(screen.contains("Read 2 files"), "{screen}");
+    assert!(
+        row_of(&screen, "Failed after") < row_of(&screen, "Invalid API key")
+            && row_of(&screen, "Invalid API key") < row_of(&screen, "Read 2 files"),
         "{screen}"
     );
 }

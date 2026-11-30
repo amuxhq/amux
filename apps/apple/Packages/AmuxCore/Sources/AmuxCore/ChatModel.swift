@@ -490,7 +490,7 @@ public final class ChatModel {
     /// left none. See `TurnClosing`.
     public func closing(under id: String) -> TurnLine? {
         guard let place = places[id] else { return nil }
-        return TurnClosing.under(place: place, count: ids.count) { cell(for: ids[$0]).row }
+        return TurnClosing.under(place: place) { cell(for: ids[$0]).row }
     }
 
     /// Opens or closes a row's own detail. Every drawn row is measured

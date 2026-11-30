@@ -354,6 +354,7 @@ internal object CatalogFixtures {
             outcome = TurnEnding.Exited,
             durationMs = 180_000L,
             detail = "Claude exited: exit code 1",
+            answer = "x03",
         ),
     ) + ScriptedChat.finished(4L, listOf(r("x02", 51, explore(ExploreVerb.Read, "fixtures/stale.json")))) + listOf(
         r("x03", 52, says("Two fixtures are stale; removing them next.")),

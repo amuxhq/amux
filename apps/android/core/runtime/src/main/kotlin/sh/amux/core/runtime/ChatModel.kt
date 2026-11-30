@@ -1908,25 +1908,15 @@ class ChatModel(
 /**
  * Where each finished turn's closing words (a failure's reason, the
  * provider's exit) go in a feed of [rows], by the id of the row they draw
- * under. They belong under the turn's final message, which the feed draws
- * after the turn's line (and after its work, opened) but does not name. The
- * rows a turn drew were all stamped before it ended and whatever follows it
- * after, so the words go under the last row after the line stamped no later
- * than the turn's end, the line's own time; under the line when the turn
- * drew none. A row not yet held ends the search.
+ * under: the turn's final message, which its line names, or the line itself
+ * when the turn left none. A line not yet held says nothing yet.
  */
 fun turnNotes(rows: List<Row?>): Map<String, TurnLine> {
     val found = mutableMapOf<String, TurnLine>()
-    for ((index, line) in rows.withIndex()) {
+    for (line in rows) {
         val kind = line?.kind as? RowKind.TurnLine ?: continue
         if (kind.value.detail.isEmpty()) continue
-        var under = line.id
-        for (below in index + 1 until rows.size) {
-            val row = rows[below] ?: break
-            if (row.kind is RowKind.TurnLine || row.atMs > line.atMs) break
-            under = row.id
-        }
-        found[under] = kind.value
+        found[kind.value.answer ?: line.id] = kind.value
     }
     return found
 }

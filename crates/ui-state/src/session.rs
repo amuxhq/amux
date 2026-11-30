@@ -229,13 +229,19 @@ impl Arrivals {
             return;
         }
         if item.order > next || self.rows.len() >= cap {
-            self.clear();
-            self.moved_on = true;
+            self.give_up();
             return;
         }
         self.by_key.insert(item.key.clone(), item.order);
         self.rows.insert(item.order, Held::new(kind, item));
         self.changes += 1;
+    }
+
+    /// Holds nothing more: the head moved on past what can be held, and
+    /// the reader's return reloads the window.
+    fn give_up(&mut self) {
+        self.clear();
+        self.moved_on = true;
     }
 
     /// Holds a turn's record until the reader returns, unless the head has
@@ -1037,8 +1043,11 @@ impl SessionState {
 
     /// Applies a turn's record to the transcript it belongs to. One that
     /// ended above the head while the reader is in history is held apart
-    /// with the rows that arrived there; on a re-tail, one that does not
-    /// meet the held window starts a transcript built apart.
+    /// with the rows that arrived there, unless it ended while the stream
+    /// was down with work of it held, which may since have changed: then
+    /// the window stays as the reader sees it and their return reloads it.
+    /// On a re-tail, one that does not meet the held window starts a
+    /// transcript built apart.
     fn turn_entry(&mut self, entry: wire::TurnEntry, changed: &mut Changed) {
         let Some(record) = entry.turn.as_ref() else {
             return;
@@ -1054,21 +1063,24 @@ impl SessionState {
         // go, as a copy keeps only final items of a finished turn, so
         // reading the turn reads what its owner holds. One that ended while
         // the stream was up holds its final items and keeps them.
-        if self.retail
+        let shown: Vec<Key> = record
+            .opened_by
+            .iter()
+            .chain(&record.steers)
+            .chain(&record.answer)
+            .cloned()
+            .collect();
+        let stale = self.retail
             && finished
             && !self
                 .transcript
                 .turn(record.id)
                 .is_some_and(|held| held.finished())
-        {
-            let shown: Vec<&Key> = record
-                .opened_by
+            && self
+                .transcript
                 .iter()
-                .chain(&record.steers)
-                .chain(&record.answer)
-                .collect();
-            self.transcript.forget_work(record.id, &shown, changed);
-        }
+                .chain(self.arrivals.rows.values())
+                .any(|held| held.item.turn == record.id && !shown.contains(&held.item.key));
         let head = self.transcript.head();
         // Of the running turn the entry carries what opened and steered it,
         // which may lie above the head: held apart while the reader is in
@@ -1088,7 +1100,14 @@ impl SessionState {
             && reaches > head
         {
             if !self.following || self.arrivals.turns.contains_key(&record.id) {
-                self.arrivals.hold_turn(entry);
+                if stale {
+                    // The reader is in history, perhaps in this turn's
+                    // work: it stays as drawn until they return, and then
+                    // a reload brings the turn as its owner ended it.
+                    self.arrivals.give_up();
+                } else {
+                    self.arrivals.hold_turn(entry);
+                }
                 return;
             }
             if self.arrivals.moved_on {
@@ -1113,6 +1132,10 @@ impl SessionState {
             {
                 self.forget_running_work(record, changed);
             }
+        }
+        if stale {
+            let shown: Vec<&Key> = shown.iter().collect();
+            self.transcript.forget_work(record.id, &shown, changed);
         }
         self.transcript.apply_turn(entry, changed);
         self.trim(changed);

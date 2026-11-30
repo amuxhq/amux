@@ -291,8 +291,12 @@ pub struct TurnLine {
     pub outcome: TurnEnding,
     /// Why it failed, in the provider's or the daemon's words, or that the
     /// provider exited ("Claude exited: exit code 1"); empty otherwise.
-    /// Drawn under the turn's final message.
+    /// Drawn under the row `answer` names, or under the line itself when
+    /// the turn left no final message.
     pub detail: String,
+    /// The id of the row that draws the turn's final message, as its record
+    /// names it; None when the turn left none, or none of it draws.
+    pub answer: Option<Key>,
     /// The reader opened it: its work draws between the line and the
     /// answer.
     pub open: bool,

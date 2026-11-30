@@ -522,7 +522,13 @@ class ChatModelTest {
         }
     }
 
-    private fun lineRow(turn: Long, atMs: Long, detail: String = "", outcome: TurnEnding = TurnEnding.Completed): Row =
+    private fun lineRow(
+        turn: Long,
+        atMs: Long,
+        detail: String = "",
+        outcome: TurnEnding = TurnEnding.Completed,
+        answer: String? = null,
+    ): Row =
         proseRow("turn-line:$turn", 0).copy(
             atMs = atMs,
             kind = RowKind.TurnLine(
@@ -530,6 +536,7 @@ class ChatModelTest {
                     turn = turn,
                     outcome = outcome,
                     detail = detail,
+                    answer = answer,
                     open = false,
                     loading = false,
                     unreachable = false,
@@ -566,8 +573,8 @@ class ChatModelTest {
     }
 
     @Test
-    fun aFinishedTurnsClosingWordsGoUnderItsFinalMessage() {
-        val failed = lineRow(1, atMs = 50, detail = "Invalid API key", outcome = TurnEnding.Failed)
+    fun aFinishedTurnsClosingWordsGoUnderTheFinalMessageItsLineNames() {
+        val failed = lineRow(1, atMs = 50, detail = "Invalid API key", outcome = TurnEnding.Failed, answer = "a1")
         val answered = listOf(
             proseRow("p1", 1).copy(atMs = 10),
             failed,
@@ -581,10 +588,13 @@ class ChatModelTest {
         val opened = listOf(answered[0], failed, proseRow("w", 3).copy(atMs = 30)) + answered.drop(2)
         assertEquals(setOf("a1"), turnNotes(opened).keys)
 
-        // With no final message they sit under the line; a turn that ended
-        // well says nothing more.
-        val bare = listOf(answered[0], failed, answered[3], lineRow(2, atMs = 70), proseRow("a2", 8).copy(atMs = 70))
-        assertEquals(setOf("turn-line:1"), turnNotes(bare).keys)
+        // With no final message they sit under the line, even opened with
+        // its steps after it; a turn that ended well says nothing more.
+        val bare = lineRow(1, atMs = 50, detail = "Invalid API key", outcome = TurnEnding.Failed)
+        val steps = listOf(answered[0], bare, proseRow("w", 3).copy(atMs = 30), answered[3])
+        assertEquals(setOf("turn-line:1"), turnNotes(steps).keys)
+        val quiet = listOf(answered[0], bare, answered[3], lineRow(2, atMs = 70), proseRow("a2", 8).copy(atMs = 70))
+        assertEquals(setOf("turn-line:1"), turnNotes(quiet).keys)
     }
 
     private fun proseRow(id: String, order: Long, text: String = "", run: Run? = null): Row = Row(

@@ -586,13 +586,27 @@ perf-profile TEMPLATE LIMIT="300s":
 # writes target/bench/mac.json.
 # Measure how chats feel in the Mac app.
 bench-mac *ARGS:
-    set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 1800 cargo build --locked -p testnet -p amux -p provider-fakes --bins; {{bounded}} 3600 {{buck2}} build //apps/apple:AmuxMacBench --out target/mac/AmuxMacBench.xctest; {{bounded}} 7200 target/debug/testnet journey bench-mac "$@"
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries)
+    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin)
+    export TESTNET_BINARIES
+    {{bounded}} 3600 {{buck2}} build //apps/apple:AmuxMacBench --out target/mac/AmuxMacBench.xctest
+    exec {{bounded}} 7200 "$testnet" journey bench-mac "$@"
 
 # The same benchmarks on the iPhone app, the optimised Measured build on the
 # leased golden simulator; writes target/bench/phone.json.
 # Measure how chats feel in the iPhone app.
 bench-phone *ARGS:
-    set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 1800 cargo build --locked -p ios-tools -p testnet -p amux -p provider-fakes --bins; {{bounded}} 3600 scripts/py -B apps/apple/Tools/ios-build.py --configuration measured; scripts/with iphone -- {{bounded}} 7200 target/debug/testnet journey bench-phone "$@"
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries)
+    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin)
+    export TESTNET_BINARIES
+    {{bounded}} 3600 scripts/py -B apps/apple/Tools/ios-build.py --configuration measured
+    exec scripts/with iphone -- {{bounded}} 7200 "$testnet" journey bench-phone "$@"
 
 # Records the loopback scaling curve of the production relay at 10, 100 and
 # 1,000 connections (aggregate throughput, stream-open latency p50 and p99);
@@ -606,26 +620,43 @@ relay-curve *ARGS:
 # only, never in premerge or CI: the numbers are this machine's.
 # Benchmark the terminal client's chat: open, switch, scroll, unfold, stream.
 bench-tui *ARGS:
-    set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 cargo build --locked --release -p chat-bench -p testnet -p amux -p provider-fakes --bins; {{bounded}} 3600 target/release/chat-bench tui "$@"
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    TESTNET_BINARIES=$({{bounded}} 3600 scripts/built //crates/provider-fakes:binaries "$release")
+    CHAT_BENCH_TESTNET=$({{bounded}} 3600 scripts/built //crates/testnet:testnet-bin "$release")
+    bench=$({{bounded}} 3600 scripts/built //crates/chat-bench:chat-bench "$release")
+    export TESTNET_BINARIES CHAT_BENCH_TESTNET
+    exec {{bounded}} 3600 "$bench" tui "$@"
 
 # Benchmark the daemon's wire: bytes to open a chat here and on a copy, and a copy's catch-up.
 bench-wire *ARGS:
-    set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 3600 cargo build --locked --release -p chat-bench -p testnet -p amux -p provider-fakes --bins; {{bounded}} 3600 target/release/chat-bench wire "$@"
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    TESTNET_BINARIES=$({{bounded}} 3600 scripts/built //crates/provider-fakes:binaries "$release")
+    CHAT_BENCH_TESTNET=$({{bounded}} 3600 scripts/built //crates/testnet:testnet-bin "$release")
+    bench=$({{bounded}} 3600 scripts/built //crates/chat-bench:chat-bench "$release")
+    export TESTNET_BINARIES CHAT_BENCH_TESTNET
+    exec {{bounded}} 3600 "$bench" wire "$@"
 
 # Benchmark the Android app's chat on the pinned emulator, as `bench-tui` does the terminal's.
 bench-android *ARGS:
     #!/usr/bin/env sh
     set -eu
     if [ "${1-}" = -- ]; then shift; fi
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
     AMUX_ANDROID_APK=$({{bounded}} 3000 scripts/built //apps/android/app:debug)
-    {{bounded}} 3600 cargo build --locked --release -p testnet -p amux -p provider-fakes --bins
-    TESTNET_BINARIES=$PWD/target/release
+    TESTNET_BINARIES=$({{bounded}} 3600 scripts/built //crates/provider-fakes:binaries "$release")
+    testnet=$({{bounded}} 3600 scripts/built //crates/testnet:testnet-bin "$release")
     export AMUX_ANDROID_APK TESTNET_BINARIES
-    exec {{bounded}} 3600 target/release/testnet journey android-bench "$@"
+    exec {{bounded}} 3600 "$testnet" journey android-bench "$@"
 
 # Write the benchmark chats as JSON, to read what the benchmarks play.
 bench-chats OUT="target/bench/chats":
-    {{bounded}} 1800 cargo run --locked --release -p chat-bench -- fixture --out "{{OUT}}"
+    bench=$({{bounded}} 1800 scripts/built //crates/chat-bench:chat-bench) && {{bounded}} 600 "$bench" fixture --out "{{OUT}}"
 
 # Run every chat benchmark this machine can: the terminal's and the wire's,
 # Android's where its emulator is set up, and on a Mac the Mac app's and the

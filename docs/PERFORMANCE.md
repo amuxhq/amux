@@ -452,8 +452,9 @@ just bench-chats             # the benchmark chats as JSON, in target/bench/chat
 
 Each benchmark writes `target/bench/<client>.json` and prints a table. Every row of the JSON is one metric of one
 case (`case`, `client`, `metric`, `value`, `unit`, `git_sha`, `date`): its median over the runs, with every run's
-sample beside it. `notes` says what a run could not measure and why. `target/release/chat-bench table <file>`
-prints a file's table again.
+sample beside it. `notes` says what a run could not measure and why. `$(scripts/built //crates/chat-bench:chat-bench)
+table <file>` prints a file's table again. The recipes build through Buck2: the terminal, wire and Android
+benchmarks run release builds of the binaries they start, and the Apple ones the development daemon.
 
 ### The chats
 

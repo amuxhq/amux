@@ -203,6 +203,11 @@ pub fn binaries() -> PathBuf {
         })
 }
 
+/// The `testnet` binary: what `CHAT_BENCH_TESTNET` names (the recipe's
+/// Buck2 build, which keeps it apart from the binaries the net starts),
+/// else the one beside those binaries.
 fn testnet() -> PathBuf {
-    binaries().join(format!("testnet{}", std::env::consts::EXE_SUFFIX))
+    std::env::var_os("CHAT_BENCH_TESTNET")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| binaries().join(format!("testnet{}", std::env::consts::EXE_SUFFIX)))
 }

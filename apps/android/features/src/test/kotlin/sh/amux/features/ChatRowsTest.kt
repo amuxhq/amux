@@ -77,7 +77,6 @@ class ChatRowsTest {
     private fun makeRow(
         id: String,
         kind: RowKind,
-        collapsed: Boolean = false,
         attention: Boolean = false,
         decision: Decision? = null,
         group: SubagentGroup? = null,
@@ -89,7 +88,6 @@ class ChatRowsTest {
         atMs = 1_750_000_000_000L,
         kind = kind,
         placement = Placement.Own,
-        collapsed = collapsed,
         attention = attention,
         decision = decision,
         group = group,
@@ -735,7 +733,7 @@ class ChatRowsTest {
     }
 
     @Test
-    fun aCollapsedStepAndFormFieldNamesRender() {
+    fun aStepAndFormFieldNamesRender() {
         val childStep = makeRow(
             id = "legacy-child",
             kind = RowKind.Explore(
@@ -744,7 +742,6 @@ class ChatRowsTest {
                 state = CallPhase.Succeeded,
                 result = "",
             ),
-            collapsed = true,
         )
         val formRow = makeRow(
             id = "form-1",

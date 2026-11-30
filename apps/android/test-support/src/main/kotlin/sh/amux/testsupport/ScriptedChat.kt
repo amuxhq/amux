@@ -849,7 +849,6 @@ class ScriptedChat(
             attention: Boolean = false,
             decision: Decision? = null,
             run: Run? = null,
-            collapsed: Boolean = false,
             opens: List<Int>? = null,
             group: SubagentGroup? = null,
         ): Row = Row(
@@ -858,7 +857,6 @@ class ScriptedChat(
             atMs = atMsOf(order),
             kind = kind,
             placement = Placement.Own,
-            collapsed = collapsed,
             attention = attention,
             decision = decision,
             group = group,
@@ -1026,7 +1024,6 @@ class ScriptedChat(
                 RowKind.Hidden -> return null
                 else -> Unit
             }
-            if (row.collapsed) return null
             val kind = row.kind
             if (kind is RowKind.TurnLine) {
                 return row.copy(kind = RowKind.TurnLine(kind.value.copy(open = kind.value.turn in turns)))

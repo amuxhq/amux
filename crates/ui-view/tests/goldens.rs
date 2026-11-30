@@ -129,9 +129,6 @@ fn opening(row: &ui_view::Row) -> String {
             if group.open { " open" } else { "" }
         );
     }
-    if row.collapsed {
-        said.push_str(" collapsed");
-    }
     said + "] "
 }
 
@@ -174,9 +171,6 @@ fn describe_row(row: &ui_view::Row) -> String {
     }
     if let Some(decision) = &row.decision {
         let _ = write!(line, " decision={decision:?}");
-    }
-    if row.collapsed {
-        line.push_str(" collapsed");
     }
     if row.attention {
         line.push_str(" attention");

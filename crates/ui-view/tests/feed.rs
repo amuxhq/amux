@@ -200,7 +200,6 @@ fn assert_drawn(feed: &Feed) {
     let mut seen = std::collections::HashSet::new();
     for row in &feed.rows {
         assert!(seen.insert(&row.id), "{} twice", row.id);
-        assert!(!row.collapsed, "{} is collapsed", row.id);
         assert!(
             !matches!(row.kind, RowKind::Hidden),
             "{} draws nothing: {:?}",

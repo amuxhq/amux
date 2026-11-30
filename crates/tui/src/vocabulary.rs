@@ -1293,7 +1293,6 @@ fn row(kind: RowKind) -> Row {
         kind,
         run: None,
         placement: ui_view::Placement::Own,
-        collapsed: false,
         decision: None,
         attention: false,
         opens: None,

@@ -151,8 +151,11 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
         if let delta = delta() { model.apply(delta) }
     }
 
-    /// The ids that draw: a feed holds no folded row.
-    private var drawn: [String] { ordered.filter { !$0.collapsed }.map(\.id) }
+    /// The ids that draw: a feed holds no folded row, and a folded group
+    /// draws at its first call alone.
+    private var drawn: [String] {
+        ordered.filter { row in row.group.map { $0.open || $0.first == row.id } ?? true }.map(\.id)
+    }
 
     /// The splices that take one sequence to another, as the shared feed
     /// finds them: rows both hold keep their order, the splices fall
@@ -263,8 +266,6 @@ private final class FakeChat: ChatSource, @unchecked Sendable {
         guard let first = ordered.first(where: { $0.id == member })?.group?.first else { return }
         for index in ordered.indices where ordered[index].group?.first == first {
             ordered[index].group?.open.toggle()
-            let open = ordered[index].group?.open ?? false
-            ordered[index].collapsed = !open && ordered[index].id != first
             pending.keys.append(ordered[index].id)
         }
     }
@@ -387,7 +388,7 @@ private func call(_ id: String, _ order: UInt64, opens agent: UInt8, group: Suba
     Row(
         id: id, order: order, atMs: 0,
         kind: .subagent(description: "Survey \(id)", continued: false, background: false, state: .succeeded, answer: "", durationMs: nil),
-        placement: .own, collapsed: group.map { !$0.open && $0.first != id } ?? false, attention: false, decision: nil,
+        placement: .own, attention: false, decision: nil,
         group: group, opens: [agent], run: nil)
 }
 
@@ -404,7 +405,7 @@ private func row(_ id: String, _ order: UInt64, _ text: String = "", run: Run? =
     Row(
         id: id, order: order, atMs: 0,
         kind: .prose(text: [.text(Markdown(words: text.isEmpty ? id : text))], streaming: false, workingNote: false),
-        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: run)
+        placement: .own, attention: false, decision: nil, group: nil, opens: nil, run: run)
 }
 
 /// A finished turn's line, as the feed draws it.
@@ -414,7 +415,7 @@ private func line(_ turn: UInt64, open: Bool) -> Row {
         kind: .turnLine(TurnLine(
             turn: turn, outcome: .completed, detail: "", open: open, loading: false, unreachable: false,
             failed: false, answer: nil, durationMs: 91_000)),
-        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil,
+        placement: .own, attention: false, decision: nil, group: nil, opens: nil,
         run: nil)
 }
 

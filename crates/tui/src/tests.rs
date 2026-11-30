@@ -2330,7 +2330,6 @@ fn call_row(kind: ui_view::RowKind) -> ui_view::Row {
         kind,
         run: None,
         placement: ui_view::Placement::Own,
-        collapsed: false,
         decision: None,
         attention: false,
         opens: None,

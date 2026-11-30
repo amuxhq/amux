@@ -70,7 +70,7 @@ impl Default for RowFacts {
 }
 
 /// The lines one row draws at `width`, its trailing blank separator
-/// included. A row the view marks collapsed draws nothing.
+/// included.
 pub fn row_lines(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Line<'static>> {
     let mut lines = body(row, state, width, theme);
     if lines.is_empty() {
@@ -440,9 +440,6 @@ pub(crate) fn explore_verb(verb: ExploreVerb) -> &'static str {
 }
 
 fn body(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Line<'static>> {
-    if row.collapsed {
-        return Vec::new();
-    }
     let open = state.expanded;
     match &row.kind {
         // The feed draws the person's and the agent's words, the steps,

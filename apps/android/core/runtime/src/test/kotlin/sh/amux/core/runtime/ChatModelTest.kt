@@ -346,10 +346,7 @@ class ChatModelTest {
                 val grp = ordered[i].group
                 if (grp != null && grp.first == first) {
                     val nowOpen = !grp.open
-                    ordered[i] = ordered[i].copy(
-                        group = grp.copy(open = nowOpen),
-                        collapsed = !nowOpen && ordered[i].id != first,
-                    )
+                    ordered[i] = ordered[i].copy(group = grp.copy(open = nowOpen))
                     pending.keys.add(ordered[i].id)
                 }
             }
@@ -607,7 +604,6 @@ class ChatModelTest {
             workingNote = false,
         ),
         placement = Placement.Own,
-        collapsed = false,
         attention = false,
         decision = null,
         group = null,
@@ -633,7 +629,6 @@ class ChatModelTest {
             durationMs = null,
         ),
         placement = Placement.Own,
-        collapsed = group?.let { !it.open && it.first != id } ?: false,
         attention = false,
         decision = null,
         group = group,
@@ -1148,7 +1143,11 @@ class ChatModelTest {
         val beforeProseRev = proseCell.revision
         val beforeCallRev = callCell.revision
         assertEquals(AgentStanding.Running, AgentStanding.of(callCell.openedAgent, CallPhase.Succeeded))
-        assertEquals(listOf("p1", "c1"), listOf("p1", "c1", "c2").filter { !model.cell(it).row!!.collapsed })
+        // A folded group draws at its first call alone.
+        fun drawn(id: String): Boolean = model.cell(id).row!!.let { row ->
+            row.group?.let { it.open || it.first == row.id } ?: true
+        }
+        assertEquals(listOf("p1", "c1"), listOf("p1", "c1", "c2").filter(::drawn))
 
         // Fleet reports sub-9 now needs you -> only call/group cells restamp, prose cell untouched.
         val nextStanding = GroupState(agents = 2, running = 1, needsYou = 1, idle = 0, finished = 0, ended = 0, failed = 0, unknown = 0)
@@ -1172,7 +1171,7 @@ class ChatModelTest {
         // Toggling group expands all group calls.
         model.toggleGroup(callCell.row!!.group!!)
         source.deliver(model)
-        assertEquals(listOf("p1", "c1", "c2"), listOf("p1", "c1", "c2").filter { !model.cell(it).row!!.collapsed })
+        assertEquals(listOf("p1", "c1", "c2"), listOf("p1", "c1", "c2").filter(::drawn))
     }
 
     @Test
@@ -1270,7 +1269,6 @@ class ChatModelTest {
                     workingNote = false,
                 ),
                 placement = Placement.Own,
-                collapsed = false,
                 attention = false,
             )
             val git = Git(

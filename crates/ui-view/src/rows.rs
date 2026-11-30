@@ -41,10 +41,6 @@ pub struct Row {
     /// by a folded run. Placed for a view that folds runs; on its own in
     /// one that shows or hides every step.
     pub placement: Placement,
-    /// The feed leaves a collapsed row out: inside a folded run or a
-    /// folded group of subagent calls, or a row that carries nothing to
-    /// draw.
-    pub collapsed: bool,
     /// A permission decision, meta on the tool call's own row.
     pub decision: Option<Decision>,
     /// Drawn in the attention ink: an open ask points at it, or it failed.
@@ -639,17 +635,18 @@ pub enum DecisionView {
     Dismissed,
 }
 
-/// The item's row. Each run folds to its newest step, where its one line
-/// goes, keeping a failure its turn left unresolved; under way it shows its
-/// newest step and any still running. A run `open` holds a step of shows
-/// every step (see [`crate::run_is_open`]), and so does a group of
+/// The item's row, or None when it does not draw: it carries nothing to
+/// draw, or a fold holds it. Each run folds to its newest step, where its
+/// one line goes, keeping a failure its turn left unresolved; under way it
+/// shows its newest step and any still running. A run `open` holds a step
+/// of shows every step (see [`crate::run_is_open`]), and so does a group of
 /// subagent calls `open` holds a call of.
 pub(crate) fn row(
     state: &SessionState,
     held: &Held,
     open: &HashSet<Key>,
     groups: &mut Groups,
-) -> Row {
+) -> Option<Row> {
     let item = &held.item;
     let (kind, decision, failed) = kind_of(state, held);
     let mut run = crate::run::run_of(state, held, &kind, failed);
@@ -667,7 +664,7 @@ pub(crate) fn row(
             !shown && !run.open
         })
     };
-    let collapsed = matches!(kind, RowKind::Hidden) || run_folded();
+    let folded = matches!(kind, RowKind::Hidden) || run_folded();
     // An ask left open in a settled row's turn no longer asks anything.
     let asked = asked(state, held) && !settled(state, held);
     let opens = ui_state::opens(&held.body).map(<[u8]>::to_vec);
@@ -676,21 +673,22 @@ pub(crate) fn row(
     let grouped_away = group
         .as_ref()
         .is_some_and(|group| !group.open && group.first != item.key);
-    let collapsed = collapsed || grouped_away;
+    if folded || grouped_away {
+        return None;
+    }
     let placement = crate::run::placement(state, item, run.as_ref());
-    Row {
+    Some(Row {
         id: item.key.clone(),
         order: item.order,
         at_ms: item.at_ms,
         kind,
         run,
         placement,
-        collapsed,
         decision,
         attention: asked || failed,
         opens,
         group,
-    }
+    })
 }
 
 /// Whether an open ask points at the item.

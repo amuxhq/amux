@@ -8,7 +8,7 @@ import XCTest
 final class ChatWordsTests: XCTestCase {
     private func row(_ kind: RowKind, attention: Bool = false, decision: Decision? = nil) -> Row {
         Row(
-            id: "k", order: 1, atMs: 0, kind: kind, placement: .own, collapsed: false, attention: attention,
+            id: "k", order: 1, atMs: 0, kind: kind, placement: .own, attention: attention,
             decision: decision, group: nil, opens: nil, run: nil)
     }
 
@@ -182,7 +182,7 @@ final class ChatWordsTests: XCTestCase {
     func testATurnsClosingWordsGoUnderTheFinalMessageItsLineNames() {
         func at(_ id: String, _ kind: RowKind) -> Row {
             Row(
-                id: id, order: 1, atMs: 0, kind: kind, placement: .own, collapsed: false, attention: false,
+                id: id, order: 1, atMs: 0, kind: kind, placement: .own, attention: false,
                 decision: nil, group: nil, opens: nil, run: nil)
         }
         func prompt(_ id: String) -> Row { at(id, .prompt(text: [], steered: false)) }

@@ -104,10 +104,9 @@ impl Out<'_> {
         if self.seen.contains(&held.item.key) {
             return;
         }
-        let mut row = row(self.state, held, self.open, &mut self.groups);
-        if !draws(&row) {
+        let Some(mut row) = row(self.state, held, self.open, &mut self.groups) else {
             return;
-        }
+        };
         if let (Some(mark), RowKind::Prompt { steered, .. }) = (steered, &mut row.kind) {
             *steered = mark;
         }
@@ -216,7 +215,6 @@ impl Out<'_> {
             },
             run: None,
             placement: Placement::Own,
-            collapsed: false,
             decision: None,
             attention: false,
             opens: None,
@@ -254,7 +252,6 @@ impl Out<'_> {
             }),
             run: None,
             placement: Placement::Own,
-            collapsed: false,
             decision: None,
             attention: outcome == TurnEnding::Failed,
             opens: None,
@@ -273,12 +270,6 @@ fn detail(state: &SessionState, turn: &HeldTurn, outcome: TurnEnding) -> String 
         TurnEnding::Exited => format!("{} exited: {words}", state.provider_name()),
         _ => words,
     }
-}
-
-/// Whether a row draws in the feed: not folded away, and something a
-/// client draws.
-fn draws(row: &Row) -> bool {
-    !row.collapsed && !matches!(row.kind, RowKind::Hidden)
 }
 
 /// One change to a feed's sequence: after the row `after` (None: at the

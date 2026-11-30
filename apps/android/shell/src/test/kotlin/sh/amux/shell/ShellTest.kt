@@ -1432,7 +1432,6 @@ class ShellTest {
                     workingNote = false,
                 ),
                 placement = Placement.Own,
-                collapsed = false,
                 attention = false,
             ),
         )

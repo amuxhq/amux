@@ -119,7 +119,6 @@ class ChatScreenTest {
             atMs = 1_000L,
             kind = RowKind.Prompt(text = listOf(ProsePart.Text(plainMarkdown("Fix the retry loop."))), steered = false),
             placement = Placement.Own,
-            collapsed = false,
             attention = false,
         ),
         Row(
@@ -132,7 +131,6 @@ class ChatScreenTest {
                 workingNote = false,
             ),
             placement = Placement.Own,
-            collapsed = false,
             attention = false,
         ),
     )
@@ -619,7 +617,6 @@ class ChatScreenTest {
                     workingNote = false,
                 ),
                 placement = Placement.Own,
-                collapsed = false,
                 attention = false,
             )
         }
@@ -683,7 +680,6 @@ class ChatScreenTest {
                 workingNote = false,
             ),
             placement = Placement.Own,
-            collapsed = false,
             attention = false,
         )
         fun message(i: Int, tall: Boolean = false): Row = prose(
@@ -763,7 +759,6 @@ class ChatScreenTest {
                 workingNote = false,
             ),
             placement = Placement.Own,
-            collapsed = false,
             attention = false,
         )
         val line = Row(
@@ -783,7 +778,6 @@ class ChatScreenTest {
                 ),
             ),
             placement = Placement.Own,
-            collapsed = false,
             attention = false,
         )
         val before = (1..30).map { prose("b$it") }
@@ -852,7 +846,6 @@ class ChatScreenTest {
                 workingNote = false,
             ),
             placement = Placement.Own,
-            collapsed = false,
             attention = false,
         )
         fun earlier(open: Boolean, loading: Boolean) = Row(
@@ -861,7 +854,6 @@ class ChatScreenTest {
             atMs = 0L,
             kind = RowKind.EarlierWork(turn = 7L, open = open, loading = loading, unreachable = false, failed = false),
             placement = Placement.Own,
-            collapsed = false,
             attention = false,
         )
         // A chat opened on a running turn: what came before and the turn's

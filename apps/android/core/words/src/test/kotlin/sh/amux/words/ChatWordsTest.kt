@@ -100,7 +100,6 @@ class ChatWordsTest {
         atMs = 0L,
         kind = kind,
         placement = Placement.Own,
-        collapsed = false,
         attention = attention,
         decision = decision,
         group = null,

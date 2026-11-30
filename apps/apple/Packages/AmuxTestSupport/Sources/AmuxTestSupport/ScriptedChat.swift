@@ -175,12 +175,12 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
 
     public static func row(
         _ id: String, _ order: UInt64, _ kind: RowKind, attention: Bool = false,
-        decision: Decision? = nil, run: Run? = nil, collapsed: Bool = false, opens: [UInt8]? = nil,
+        decision: Decision? = nil, run: Run? = nil, opens: [UInt8]? = nil,
         group: SubagentGroup? = nil
     ) -> Row {
         Row(
             id: id, order: order, atMs: 1_790_000_000_000 + Int64(order) * 1_000, kind: kind,
-            placement: .own, collapsed: collapsed, attention: attention, decision: decision,
+            placement: .own, attention: attention, decision: decision,
             group: group, opens: opens, run: run)
     }
 
@@ -361,26 +361,22 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     /// The rows that draw, in order, each as the shared fold leaves it.
     private func feed() -> [Row] {
         ordered.compactMap { row in
-            let row = folding(row)
-            switch row.kind {
-            case .hidden: return nil
-            default: return row.collapsed ? nil : row
-            }
+            if case .hidden = row.kind { return nil }
+            return folding(row)
         }
     }
 
-    /// A row as the shared fold leaves it: a finished run shows its newest
-    /// step and the failures its turn left unfixed, a live run its newest
-    /// step and any still running, and an open run every step, each placed
-    /// as the feed places it. A folded group of calls draws at its first
-    /// call alone.
-    private func folding(_ row: Row) -> Row {
+    /// A row as the shared fold leaves it, or nil when the fold holds it: a
+    /// finished run shows its newest step and the failures its turn left
+    /// unfixed, a live run its newest step and any still running, and an
+    /// open run every step, each placed as the feed places it. A folded
+    /// group of calls draws at its first call alone.
+    private func folding(_ row: Row) -> Row? {
         var row = row
         if var group = row.group {
             group.open = openGroups.contains(group.first)
             row.group = group
-            row.collapsed = row.collapsed || (!group.open && row.id != group.first)
-            return row
+            return !group.open && row.id != group.first ? nil : row
         }
         guard var run = row.run else { return row }
         let shown = run.live
@@ -388,7 +384,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             : run.recent == 0 || run.unresolvedFailure
         run.open = openRuns.contains(run.last)
         row.run = run
-        row.collapsed = row.collapsed || (!shown && !run.open)
+        if !shown && !run.open { return nil }
         row.placement = placement(of: row, in: run)
         return row
     }

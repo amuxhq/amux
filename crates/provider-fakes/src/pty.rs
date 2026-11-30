@@ -8,7 +8,7 @@
 use std::io::{Read, Write};
 use std::path::Path;
 
-pub use engine::{NO_MESSAGING_ENV, RAISES};
+pub use engine::{NO_MESSAGING_ENV, PLAYS, RAISES};
 use serde_json::Value;
 
 use crate::claude::Args;

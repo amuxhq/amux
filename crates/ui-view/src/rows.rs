@@ -305,9 +305,9 @@ pub struct TurnLine {
     /// How long it ran: its end less its start.
     pub duration_ms: Option<i64>,
     pub outcome: TurnEnding,
-    /// Why it failed, or how the provider exited, in the provider's or the
-    /// daemon's words; empty otherwise. Drawn under the turn's final
-    /// message.
+    /// Why it failed, in the provider's or the daemon's words, or that the
+    /// provider exited ("Claude exited: exit code 1"); empty otherwise.
+    /// Drawn under the turn's final message.
     pub detail: String,
     /// The reader opened it: its work draws between the line and the
     /// answer.

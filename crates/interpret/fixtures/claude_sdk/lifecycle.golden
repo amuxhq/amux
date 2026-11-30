@@ -31,5 +31,5 @@ effect write "{\"request\":{\"subtype\":\"interrupt\"},\"request_id\":\"amux-1\"
 item t1 tool final at=1800000000000 text="" Bash TOOL_STATE_CANCELLED ended=1800000000000 input=shell:"rm -rf target"
 item boundary:3 boundary final at=1800000000000 text="" BOUNDARY_KIND_EXITED cause=ORPHANED
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended exited at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[] detail="ended while waiting for an answer nobody could give"
+turn 1 ended exited at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[]
 incarnation_end ORPHANED

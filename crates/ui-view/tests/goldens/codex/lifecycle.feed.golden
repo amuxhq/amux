@@ -1,8 +1,8 @@
 == feed, folded
      2 prompt:7031 Prompt { text: [Text("Deploy it.")], steered: false }
-     2 turn-line:1 ── Ended after 0ms › [stopped]
+     2 turn-line:1 ── Stopped after 0ms ›
 == feed, every turn open
      2 prompt:7031 Prompt { text: [Text("Deploy it.")], steered: false }
-     2 turn-line:1 ── Ended after 0ms ⌄ [stopped]
+     2 turn-line:1 ── Stopped after 0ms ⌄
      3 cmd-1 Command { command: "curl -s https://api.example.com/status", description: "", state: Cancelled, exit_code: None, output_head: [], more_lines: 0, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: None } run[cmd-1..cmd-1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] folded[1 commands]
      4 boundary:2 Boundary { kind: DaemonLost, cause: "" }

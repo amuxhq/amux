@@ -1,10 +1,10 @@
 == feed, folded
      2 prompt:7031 Prompt { text: [Text("Deploy it.")], steered: false }
-     2 turn-line:1 ── Ended after 0ms › [the provider exited: exit code 1]
+     2 turn-line:1 ── Ended after 0ms › [Codex exited: exit code 1]
      5 prompt:7032 Prompt { text: [Text("Summarise the plan.")], steered: false }
      5 turn-line:2 ── Worked for 0ms ›
 == feed, every turn open
      2 prompt:7031 Prompt { text: [Text("Deploy it.")], steered: false }
-     2 turn-line:1 ── Ended after 0ms ⌄ [the provider exited: exit code 1]
+     2 turn-line:1 ── Ended after 0ms ⌄ [Codex exited: exit code 1]
      5 prompt:7032 Prompt { text: [Text("Summarise the plan.")], steered: false }
      5 turn-line:2 ── Worked for 0ms ⌄

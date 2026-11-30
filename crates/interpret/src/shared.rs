@@ -2288,7 +2288,11 @@ impl<A: OpenAsk> Shared<A> {
     }
 
     /// The provider is gone as the incarnation ends for `end`: as
-    /// [`Self::provider_exited`]. A suspension, or the provider's own end
+    /// [`Self::provider_exited`], except that a turn an agent's stop cut
+    /// short ends stopped, as the person's stop it is, and a turn cut short
+    /// otherwise carries only the exit's own words ("exit code 1"): every
+    /// client names the provider that exited itself, as it does for a turn
+    /// the store ends with the row's exit words. A suspension, or the provider's own end
     /// once it had started with no turn under way and no provider subagent
     /// running, leaves the agent idle rather than starting, so its row says
     /// whether work was cut off. A subagent still running is the agent's
@@ -2299,7 +2303,12 @@ impl<A: OpenAsk> Shared<A> {
         let own =
             end.cause == ExitCause::ProviderExited as i32 || end.cause == ExitCause::Quit as i32;
         let idle = self.started && !self.busy && self.running_subagents().next().is_none();
-        let open = self.exited(Some(ended_words(Some(end))));
+        let open = if end.cause == ExitCause::Stopped as i32 {
+            self.exited(wire::TurnOutcome::Stopped, None)
+        } else {
+            let words = end.detail.clone().filter(|detail| !detail.is_empty());
+            self.exited(wire::TurnOutcome::Exited, words)
+        };
         self.ended_idle = end.cause == ExitCause::Suspended as i32 || own && idle && open.is_none();
         open
     }
@@ -2349,12 +2358,12 @@ impl<A: OpenAsk> Shared<A> {
     /// cut short ends as exited, and has no TurnEnd: the daemon reports the
     /// incarnation failed.
     pub fn provider_exited(&mut self) -> Option<wire::Turn> {
-        self.exited(None)
+        self.exited(wire::TurnOutcome::Exited, None)
     }
 
-    /// [`Self::provider_exited`], with how the incarnation ended in words
-    /// for the turn it cut short.
-    fn exited(&mut self, words: Option<String>) -> Option<wire::Turn> {
+    /// [`Self::provider_exited`], ending the turn it cut short with
+    /// `outcome` and the exit's words.
+    fn exited(&mut self, outcome: wire::TurnOutcome, words: Option<String>) -> Option<wire::Turn> {
         self.watch.exited = true;
         self.started = false;
         // A clean exit stops its jobs; a provider killed alone may orphan
@@ -2367,7 +2376,7 @@ impl<A: OpenAsk> Shared<A> {
         self.idle_since_ms = None;
         self.submitted.clear();
         self.queue.drop_steered();
-        self.close_turn(wire::TurnOutcome::Exited, words)
+        self.close_turn(outcome, words)
     }
 
     /// A one-shot agent may exit: no turn running, nothing queued, no typed
@@ -3371,9 +3380,10 @@ mod tests {
         };
         let turn = shared.provider_exited_as(&end).unwrap();
         assert_eq!(turn.outcome, wire::TurnOutcome::Exited as i32);
+        // The exit's own words: a client names the provider that exited.
         assert_eq!(
             wire::TurnBody::decode(turn.body.as_slice()).unwrap().detail,
-            "the provider exited: exit code 1"
+            "exit code 1"
         );
         assert!(
             shared
@@ -3384,6 +3394,21 @@ mod tests {
         assert!(step.turn_end.is_none(), "no parent hears of a cut turn");
         assert_eq!(ended(&step).id, 1);
         assert_eq!(shared.phase(), Phase::Starting);
+    }
+
+    #[test]
+    fn a_stop_that_ends_the_provider_mid_turn_ends_it_stopped() {
+        let mut shared = shared();
+        shared.provider_started();
+        shared.turn_started();
+        shared.stop_requested();
+        let end = wire::IncarnationEnd {
+            cause: wire::ExitCause::Stopped as i32,
+            detail: None,
+        };
+        let turn = shared.provider_exited_as(&end).unwrap();
+        assert_eq!(turn.outcome, wire::TurnOutcome::Stopped as i32);
+        assert!(turn.body.is_empty(), "a stop has nothing more to say");
     }
 
     #[test]

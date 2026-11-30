@@ -335,7 +335,7 @@ fn a_turn_with_no_answer_shows_the_line_and_the_reason_only() {
     let line = line(&feed, 1);
     assert_eq!(
         (line.outcome, line.detail.as_str()),
-        (TurnEnding::Exited, "exit code 1")
+        (TurnEnding::Exited, "Claude exited: exit code 1")
     );
 }
 
@@ -401,6 +401,8 @@ fn rows_in_a_finished_turn_read_settled() {
 
     chat.end(TurnOutcome::Exited, "", &["k1"], &[], &["k5"]);
     let feed = chat.feed(&opening(&[1]));
+    // The daemon's end has no words of the exit's own.
+    assert_eq!(line(&feed, 1).detail, "Claude exited");
     assert!(matches!(
         row(&feed, "k2").kind,
         RowKind::Thinking { open: false, .. }

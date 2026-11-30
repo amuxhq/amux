@@ -2826,8 +2826,10 @@ impl ::prost::Name for TurnItem {
 /// What only clients read of a turn record (Turn.body), encoded on its own.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TurnBody {
-    /// Why it failed, or how the provider exited, in the provider's or the
-    /// daemon's words; empty otherwise.
+    /// Why it failed, in the provider's or the daemon's words; for a turn the
+    /// provider exited under, the exit's own words (its exit code or signal)
+    /// when it gave any, as clients name the provider that exited themselves.
+    /// Empty otherwise.
     #[prost(string, tag = "1")]
     pub detail: ::prost::alloc::string::String,
 }

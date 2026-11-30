@@ -194,8 +194,10 @@ journal as one frame; a step with nothing in it writes nothing.
   written (`Item.turn`), 0 between turns. The answer is the turn's last
   stretch of replies the kind noted (`Shared::note_message`) with nothing
   between them but thinking and what no client draws. A turn the provider
-  never ends still ends: as exited when the provider exits under it or a new
-  incarnation finds it open, as completed when it was a local command
+  never ends still ends: as stopped when an agent's stop ends the provider
+  under it, as exited when the provider exits under it otherwise (with only
+  the exit's own words, such as its exit code; clients name the provider) or
+  a new incarnation finds it open, as completed when it was a local command
   (`turn_abandoned`) or a person replied to its question instead
   (`replied_instead`). A provider subagent's run is one turn of its own,
   in its part of the step, opened by the prompt its parent's model gave it

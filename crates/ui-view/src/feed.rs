@@ -170,7 +170,7 @@ impl Out<'_> {
                 duration_ms: (record.started_at_ms > 0)
                     .then(|| (ended - record.started_at_ms).max(0)),
                 outcome,
-                detail: turn.detail(),
+                detail: detail(self.state, turn, outcome),
                 open,
                 loading,
                 unreachable: turn.unreachable,
@@ -185,6 +185,18 @@ impl Out<'_> {
             group: None,
             turn: None,
         });
+    }
+}
+
+/// What the line says under the turn's final message: a failure's words,
+/// or for a provider that exited under the turn its name and the exit's
+/// own words when it gave any ("Claude exited: exit code 1").
+fn detail(state: &SessionState, turn: &HeldTurn, outcome: TurnEnding) -> String {
+    let words = turn.detail();
+    match outcome {
+        TurnEnding::Exited if words.is_empty() => format!("{} exited", state.provider_name()),
+        TurnEnding::Exited => format!("{} exited: {words}", state.provider_name()),
+        _ => words,
     }
 }
 

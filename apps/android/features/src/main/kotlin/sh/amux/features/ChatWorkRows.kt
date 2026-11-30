@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FrontHand
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.Stop
@@ -67,15 +68,17 @@ internal fun RunHeaderLine(
     rail: RailJoin,
     onToggleRun: () -> Unit,
 ) {
+    // Laid out as every step is, glyph leading and disclosure trailing, so
+    // the column of glyphs down a turn stays one column, as on the Mac and
+    // the iPhone.
     GridRow(
         kindTag = "run",
-        glyph = if (open) Icons.Outlined.ExpandMore else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+        glyph = Icons.Outlined.Layers,
         rail = rail,
         verb = words,
         quiet = true,
         opens = true,
         open = open,
-        trailingChevron = false,
         // Over the steps it lists, the line sits at the foot of its 48 dp
         // target, so the first step follows it as one step follows
         // another, rather than under the target's empty lower half.

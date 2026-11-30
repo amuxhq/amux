@@ -848,7 +848,11 @@ public enum Stories {
         [prompt("t50", "Publish the notes."), line(5, .failed, ms: 1_000, detail: "Invalid API key · Please run /login")],
         [prompt("t60", "Start the nightly build in the background."), line(6, ms: 3_000),
          prose("t62", "The nightly build is running in the background; I'll say when it finishes.")],
-        [r("t70", .task(description: "Run the nightly build", state: .succeeded, result: "", exitCode: 0)),
+        // The row opens to what Claude's notification said, its summary, as
+        // the fake Claude the phone journeys run says it.
+        [r("t70", .task(
+            description: "Run the nightly build", state: .succeeded,
+            result: "Background command \"Run the nightly build\" completed (exit code 0)", exitCode: 0)),
          line(7, ms: 2_000), prose("t71", "The nightly build finished: all 214 tests passed.")],
         [prompt("t80", "Tidy the stale fixtures."),
          line(8, .exited, ms: 4_000, detail: "Claude exited: exit code 1", answer: "t81"),

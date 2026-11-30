@@ -36,10 +36,10 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FrontHand
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -104,6 +104,7 @@ object ChatRowTags {
     fun kind(kind: String): String = "chat.row.kind.$kind"
 
     const val RUN_HEADER: String = "chat.row.run"
+    const val DISCLOSURE: String = "chat.row.disclosure"
     const val SUBAGENT_GROUP: String = "chat.row.subagent-group"
     const val SUBAGENT_OPEN_AGENT: String = "chat.row.subagent.open"
     const val SUBAGENT_TOGGLE_ANSWER: String = "chat.row.subagent.expand"
@@ -470,13 +471,13 @@ private fun ChatRowKindView(
         // turn: how the work ended and what it was for, its words opened.
         is RowKind.Task -> {
             // One line, as the terminal says it: "Background task finished:
-            // Run the nightly build". Its glyph is a bell: a triangle there
-            // would read as a second disclosure mark beside the chevron.
+            // Run the nightly build". Its glyph is the gear the Mac and the
+            // iPhone draw as two, Material having no pair.
             val subject = ChatWords.firstLine(kind.description)
             val verb = ChatWords.task(kind.state)
             GridRow(
                 kindTag = "task",
-                glyph = Icons.Outlined.Notifications,
+                glyph = Icons.Outlined.Settings,
                 failed = kind.state == CallPhase.Failed,
                 rail = rail,
                 verb = if (subject.isEmpty()) verb else "$verb: $subject",
@@ -1117,7 +1118,6 @@ internal fun GridRow(
     detailMaxLines: Int = Int.MAX_VALUE,
     opens: Boolean = false,
     open: Boolean = false,
-    trailingChevron: Boolean = true,
     atFoot: Boolean = false,
     pushes: Boolean = false,
     actionDescription: String? = null,
@@ -1246,7 +1246,7 @@ internal fun GridRow(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (opens && trailingChevron) {
+                    if (opens) {
                         Icon(
                             imageVector = when {
                                 pushes -> Icons.AutoMirrored.Outlined.KeyboardArrowRight
@@ -1255,7 +1255,7 @@ internal fun GridRow(
                             },
                             contentDescription = null,
                             tint = colors.inkFaint,
-                            modifier = Modifier.size(IconSize.Small),
+                            modifier = Modifier.size(IconSize.Small).testTag(ChatRowTags.DISCLOSURE),
                         )
                     }
                 }

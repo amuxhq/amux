@@ -5,8 +5,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -700,10 +702,67 @@ class ChatRowsTest {
 
         composeRule.onNodeWithText("Background task finished: Run the nightly build", useUnmergedTree = true)
             .assertIsDisplayed()
+        composeRule.onAllNodesWithTag(ChatRowTags.DISCLOSURE, useUnmergedTree = true).assertCountEquals(1)
         composeRule.onNodeWithText("all 214 tests passed", useUnmergedTree = true).assertDoesNotExist()
         expanded = true
         composeRule.waitForIdle()
         composeRule.onNodeWithText("all 214 tests passed", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun aBackgroundTasksEndWithNothingSaidNeitherOpensNorSaysItCould() {
+        val row = makeRow(
+            id = "task-2",
+            kind = RowKind.Task(description = "Run the nightly build", state = CallPhase.Succeeded, result = ""),
+        )
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ChatRowView(row = row)
+            }
+        }
+
+        composeRule.onAllNodes(hasClickAction()).assertCountEquals(0)
+        composeRule.onAllNodesWithTag(ChatRowTags.DISCLOSURE, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun aRunsLineLeadsWithItsGlyphAndTrailsItsDisclosure() {
+        val counts = RunCounts(
+            commands = 0, edits = 0, reads = 5, searches = 0, lists = 0, fetches = 0, subagents = 0,
+            other = 0, denied = 0,
+        )
+        val run = Run(
+            first = "r1", last = "r5", steps = 5, live = false, openBelow = false, gapBelow = false,
+            liveShown = false, unresolvedFailure = false, open = false, counts = counts, recent = 0,
+        )
+        val row = makeRow(
+            id = "r5",
+            kind = RowKind.Explore(
+                verb = ExploreVerb.Read, subject = "crates/store/README.md", state = CallPhase.Succeeded, result = "",
+            ),
+            run = run,
+        ).copy(placement = Placement.Folded(counts))
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                ChatRowView(row = row)
+            }
+        }
+
+        // As the Mac draws it: the words, then the mark that it opens, the
+        // glyph column left to the run's glyph as it is to every step's.
+        val words = composeRule.onNodeWithText("Read 5 files", useUnmergedTree = true).fetchSemanticsNode()
+        val disclosures = composeRule.onAllNodesWithTag(ChatRowTags.DISCLOSURE, useUnmergedTree = true)
+        disclosures.assertCountEquals(1)
+        val disclosure = disclosures[0].fetchSemanticsNode()
+        assertTrue(
+            "the disclosure trails the words",
+            disclosure.boundsInRoot.left >= words.boundsInRoot.right,
+        )
+        val header = composeRule.onNodeWithTag(ChatRowTags.RUN_HEADER).fetchSemanticsNode()
+        assertTrue(
+            "the words leave the glyph's cell before them",
+            words.boundsInRoot.left - header.boundsInRoot.left >= 20f,
+        )
     }
 
     @Test

@@ -164,11 +164,13 @@ public struct ChatRowView: View {
     }
 
     /// A run's one line: folded to what its steps did, or the line above an
-    /// open or live run's steps that folds it again.
+    /// open or live run's steps that folds it again. It is laid out as every
+    /// step is, glyph leading and disclosure trailing, so the column of
+    /// glyphs down a turn stays one column, as on the Mac.
     private func runLine(_ words: String, open: Bool, rail: RailJoin) -> some View {
         GridRow(
-            kind: "run", glyph: open ? "chevron.down" : "chevron.right", rail: rail, verb: words,
-            quiet: true, opens: true, open: open, trailingChevron: false, toggle: toggleRun)
+            kind: "run", glyph: "square.stack", rail: rail, verb: words,
+            quiet: true, opens: true, open: open, toggle: toggleRun)
     }
 
     @ViewBuilder
@@ -622,9 +624,6 @@ struct GridRow: View {
     var below: AnyView?
     var opens = false
     var open = false
-    /// Whether an opening row says so at its trailing edge; a run's line
-    /// says it with its own mark instead.
-    var trailingChevron = true
     /// The row opens another page, the chat of the agent it names, rather
     /// than its own detail: its trailing mark points onward.
     var pushes = false
@@ -695,7 +694,7 @@ struct GridRow: View {
                             if !meta.isEmpty { metaText.lineLimit(1).rowLine(.meta) }
                         }
                     }
-                    if opens && trailingChevron {
+                    if opens {
                         Image(systemName: pushes ? "chevron.right" : open ? "chevron.up" : "chevron.down")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(design.inkFaint.color)

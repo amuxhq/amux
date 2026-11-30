@@ -558,6 +558,14 @@ public struct ChatScreen: View {
                     id: "chat.loading", text: String(localized: "Loading this chat from \(subject.host)…"),
                     value: "shown"))
             }
+        } else if model.empty, let frame = model.frame, frame.composer.mode == .send,
+            frame.composer.activity == nil, landings.isEmpty
+        {
+            // Nothing has been said yet and nothing is under way: the chat
+            // says so rather than standing blank.
+            notices.append(FeedNotice(
+                id: "chat.blank", text: String(localized: "Nothing here yet. Write to the agent below to start."),
+                value: "shown"))
         }
         return notices
     }
@@ -922,6 +930,7 @@ struct RowCellView: View {
             ChatRowView(
                 row: row, expanded: model.isExpanded(row.id),
                 rail: RailJoin.of(row, next: model.row(below: row.id)),
+                closing: model.closing(under: row.id),
                 opened: model.opened(by: row),
                 groupState: row.group.flatMap(model.state(of:)),
                 toggle: { model.toggle(row.id) },

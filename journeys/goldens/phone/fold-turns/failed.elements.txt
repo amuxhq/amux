@@ -1,28 +1,28 @@
 shell |  | agents | 0,62,402,778
 chat |  | tour | 0,116,402,724
-chat.row.prompt | Run the store's checks. |  | 16,-20,370,40
-chat.prose.render |  | rendered | 207,-10,165,20
+chat.row.prompt | Run the store's checks. |  | 16,-26,370,40
+chat.prose.render |  | rendered | 207,-16,165,20
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.row.prose | The store's 48 tests pass, the lint is clean and the working tree has no changes. | final | 16,84,370,43
-chat.prose.render |  | rendered | 16,84,370,43
-chat.row.prompt | Draft the release notes for 0.11.0. |  | 16,139,370,40
-chat.prose.render |  | rendered | 138,149,234,20
-chat.row.prompt | Keep each change to one paragraph. |  | 16,191,370,40
-chat.prose.render |  | rendered | 105,201,267,20
+chat.row.prose | The store's 48 tests pass, the lint is clean and the working tree has no changes. | final | 16,78,370,43
+chat.prose.render |  | rendered | 16,78,370,43
+chat.row.prompt | Draft the release notes for 0.11. |  | 16,133,370,40
+chat.prose.render |  | rendered | 151,143,221,20
+chat.row.prompt | Mention the store reset too. |  | 16,185,370,40
+chat.prose.render |  | rendered | 170,195,202,20
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,295,370,43
-chat.prose.render |  | rendered | 16,295,370,43
-chat.row.prompt | Soak the relay for an hour. |  | 16,350,370,40
-chat.prose.render |  | rendered | 184,360,188,20
+chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,289,370,43
+chat.prose.render |  | rendered | 16,289,370,43
+chat.row.prompt | Soak the relay for an hour. |  | 16,344,370,40
+chat.prose.render |  | rendered | 184,354,188,20
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.row.prompt | Try that again. |  | 16,454,370,40
-chat.prose.render |  | rendered | 269,464,103,20
+chat.row.prompt | Publish the notes. |  | 16,448,370,40
+chat.prose.render |  | rendered | 242,458,130,20
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.row.turn-detail | Invalid API key · Please run /login |  | 16,555,222,18
+chat.row.turn-detail | Invalid API key · Please run /login |  | 16,557,222,24
 chat.foot.sign-in | Claude needs you to sign in | Sign-in failed · fake@example.com
 Invalid API key · Please run /login
 Run claude and sign in with /login on desk.
@@ -45,18 +45,18 @@ Signed in elsewhere? Send a message to try again. |  | 58,620,289,92
  | claude-fake-1 · medium |  | 71,779,174,44
  | Dictate |  | 287,779,44,44
  | Send |  | 335,779,44,44 (disabled)
- | Run the store's checks. |  | 16,-20,370,40
- | Worked for <t> |  | 16,32,370,44
- | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,84,370,43
- | Draft the release notes for 0.11.0. |  | 16,139,370,40
- | Keep each change to one paragraph. |  | 16,191,370,40
- | Worked for <t> |  | 16,243,370,44
- | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,295,370,43
- | Soak the relay for an hour. |  | 16,350,370,40
- | Stopped after <t> |  | 16,402,370,44
- | Try that again. |  | 16,454,370,40
- | Failed after <t> |  | 16,505,370,44
- | Invalid API key · Please run /login |  | 16,555,222,18
+ | Run the store's checks. |  | 16,-26,370,40
+ | Worked for <t> |  | 16,26,370,44
+ | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,78,370,43
+ | Draft the release notes for 0.11. |  | 16,133,370,40
+ | Mention the store reset too. |  | 16,185,370,40
+ | Worked for <t> |  | 16,237,370,44
+ | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,289,370,43
+ | Soak the relay for an hour. |  | 16,344,370,40
+ | Stopped after <t> |  | 16,396,370,44
+ | Publish the notes. |  | 16,448,370,40
+ | Failed after <t> |  | 16,499,370,44
+ | Invalid API key · Please run /login |  | 16,557,222,18
 BackButton | Agents |  | 16,62,44,44
  | tour, /p/t/a/n/d/work · desk |  | 76,66,165,36
  | More |  | 350,66,28,36

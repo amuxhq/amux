@@ -12,6 +12,8 @@ struct ChatRow: View {
     let row: Row
     let expanded: Bool
     let rail: RailJoin
+    /// The finished turn whose closing words draw under this row.
+    var closing: TurnLine?
     let bytes: (BlobRef) -> Data?
     /// The agent this row's call opens, as the fleet has it: nil when the
     /// row opens none or the fleet does not hold it yet.
@@ -28,7 +30,7 @@ struct ChatRow: View {
     var host = ""
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if let group = row.group, row.id == group.first {
                 // The calls of a turn that opened several agents: folded,
                 // the first draws the group's one line; open, that line
@@ -44,6 +46,7 @@ struct ChatRow: View {
             } else {
                 placed
             }
+            if let closing { TurnClosingWords(line: closing) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -863,15 +866,24 @@ struct TurnLineRow: View {
             .onHover { hovering = $0 }
             .help(line.open ? "Hide the turn’s work" : "Show the turn’s work")
             Rectangle().fill(Palette.line).frame(height: 1)
-            if !line.detail.isEmpty {
-                Text(line.detail)
-                    .font(.ui(.body))
-                    .foregroundStyle(failed ? AnyShapeStyle(Palette.failure) : AnyShapeStyle(Palette.textSecondary))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .padding(.top, 10)
         .padding(.bottom, 14)
+    }
+}
+
+/// A finished turn's closing words, a failure's or a provider's exit,
+/// under its final message, or under its line when it left none.
+struct TurnClosingWords: View {
+    let line: TurnLine
+
+    var body: some View {
+        Text(line.detail)
+            .font(.ui(.body))
+            .foregroundStyle(
+                line.outcome == .failed ? AnyShapeStyle(Palette.failure) : AnyShapeStyle(Palette.textSecondary))
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 14)
     }
 }

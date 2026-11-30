@@ -1,34 +1,34 @@
 shell |  | agents | 0,62,402,778
 chat |  | tour | 0,116,402,724
-chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,-17,370,43
-chat.prose.render |  | rendered | 16,-17,370,43
-chat.row.prompt | Soak the relay for an hour. |  | 16,38,370,40
-chat.prose.render |  | rendered | 184,48,188,20
+chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,-53,370,43
+chat.prose.render |  | rendered | 16,-53,370,43
+chat.row.prompt | Soak the relay for an hour. |  | 16,3,370,40
+chat.prose.render |  | rendered | 184,13,188,20
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.row.prompt | Try that again. |  | 16,142,370,40
-chat.prose.render |  | rendered | 269,152,103,20
+chat.row.prompt | Publish the notes. |  | 16,106,370,40
+chat.prose.render |  | rendered | 242,116,130,20
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.row.turn-detail | Invalid API key · Please run /login |  | 16,244,222,18
-chat.row.prompt | Start the nightly build. |  | 16,270,370,40
-chat.prose.render |  | rendered | 210,280,162,20
+chat.row.turn-detail | Invalid API key · Please run /login |  | 16,216,222,24
+chat.row.prompt | Start the nightly build in the background. |  | 16,240,370,63
+chat.prose.render |  | rendered | 166,250,206,43
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.row.prose | The nightly build is running in the background; I'll say when it finishes. | final | 16,374,370,43
-chat.prose.render |  | rendered | 16,374,370,43
-chat.row.task | Background task finished: Run the nightly build | folded | 16,417,370,44
+chat.row.prose | The nightly build is running in the background; I'll say when it finishes. | final | 16,368,370,43
+chat.prose.render |  | rendered | 16,368,370,43
+chat.row.task | Background task finished: Run the nightly build | folded | 16,411,370,44
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.row.prose | The nightly build finished: all 214 tests passed. | final | 16,515,370,20
-chat.prose.render |  | rendered | 16,515,370,20
-chat.row.prompt | Find the fixtures nothing reads. |  | 16,547,370,40
-chat.prose.render |  | rendered | 145,557,227,20
+chat.row.prose | The nightly build finished: all 214 tests passed. | final | 16,509,370,20
+chat.prose.render |  | rendered | 16,509,370,20
+chat.row.prompt | Tidy the stale fixtures. |  | 16,541,370,40
+chat.prose.render |  | rendered | 211,551,161,20
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.row.turn-detail | Claude exited: exit code 1 |  | 16,648,173,18
-chat.row.prose | Looking for fixtures nothing reads. | final | 16,675,370,20
-chat.prose.render |  | rendered | 16,675,370,20
+chat.row.prose | Looking for fixtures nothing reads. | final | 16,644,370,20
+chat.prose.render |  | rendered | 16,644,370,20
+chat.row.turn-detail | Claude exited: exit code 1 |  | 16,682,173,24
 chat.exited | Stopped · the provider exited: exit code 1 | desk | 28,720,346,20
 chat.field | Reply |  | 28,750,346,24
 chat.attach | Attach | closed | 23,779,44,44
@@ -43,22 +43,22 @@ chat.title | tour | tour | 76,66,218,36
  | claude-fake-1 |  | 71,779,117,44
  | Dictate |  | 228,779,44,44
  | Resume |  | 276,779,103,44 (disabled)
- | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,-17,370,43
- | Soak the relay for an hour. |  | 16,38,370,40
- | Stopped after <t> |  | 16,90,370,44
- | Try that again. |  | 16,142,370,40
- | Failed after <t> |  | 16,194,370,44
- | Invalid API key · Please run /login |  | 16,244,222,18
- | Start the nightly build. |  | 16,270,370,40
- | Worked for <t> |  | 16,322,370,44
- | The nightly build is running in the background; I'll say when it finishes. |  | 16,374,370,43
- | Background task finished: Run the nightly build |  | 16,417,370,44
- | Worked for <t> |  | 16,463,370,44
- | The nightly build finished: all 214 tests passed. |  | 16,515,370,20
- | Find the fixtures nothing reads. |  | 16,547,370,40
- | Ended after <t> |  | 16,598,370,44
- | Claude exited: exit code 1 |  | 16,648,173,18
- | Looking for fixtures nothing reads. |  | 16,675,370,20
+ | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,-53,370,43
+ | Soak the relay for an hour. |  | 16,3,370,40
+ | Stopped after <t> |  | 16,54,370,44
+ | Publish the notes. |  | 16,106,370,40
+ | Failed after <t> |  | 16,158,370,44
+ | Invalid API key · Please run /login |  | 16,216,222,18
+ | Start the nightly build in the background. |  | 16,240,370,63
+ | Worked for <t> |  | 16,316,370,44
+ | The nightly build is running in the background; I'll say when it finishes. |  | 16,368,370,43
+ | Background task finished: Run the nightly build |  | 16,411,370,44
+ | Worked for <t> |  | 16,457,370,44
+ | The nightly build finished: all 214 tests passed. |  | 16,509,370,20
+ | Tidy the stale fixtures. |  | 16,541,370,40
+ | Ended after <t> |  | 16,592,370,44
+ | Looking for fixtures nothing reads. |  | 16,644,370,20
+ | Claude exited: exit code 1 |  | 16,682,173,18
 BackButton | Agents |  | 16,62,44,44
  | tour, Stopped · the provider exited: exit code 1 |  | 76,66,218,36
  | More |  | 350,66,28,36

@@ -42,6 +42,7 @@ final class MacChat: ChatSurface {
     func toggleTurn(_ line: TurnLine, at id: String) { model.toggleTurn(line, at: id) }
     var heldRow: String? { model.heldRow }
     func readerMoved() { model.readerMoved() }
+    func closing(under id: String) -> TurnLine? { model.closing(under: id) }
     func bytes(of blob: BlobRef) -> Data? { model.bytes(of: blob) }
 
     // MARK: Around the rows

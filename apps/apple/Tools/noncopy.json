@@ -1550,7 +1550,7 @@
       {"literal": "\"revoked\"", "context": "case .offline(.revoked): \"revoked\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"signedOut\"", "context": "case .offline(.signedOut): \"signedOut\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"chat.loading\"", "context": "id: \"chat.loading\", text: String(localized: \"Loading this chat from \\(subject.host)…\"),", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
-      {"literal": "\"shown\"", "context": "value: \"shown\"))", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"shown\"", "context": "value: \"shown\"))", "reason": "Stable element identifier or state value, not a displayed label.", "count": 2},
       {"literal": "\"chat.notice\"", "context": ".identified(\"chat.notice\", label: notice)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"arrow.up.left\"", "context": "Image(systemName: \"arrow.up.left\")", "reason": "SF Symbol name, not interface copy.", "count": 1},
       {"literal": "\"needs-you\"", "context": "value: parent.attention == .needsYou ? \"needs-you\" : nil)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
@@ -1581,7 +1581,8 @@
       {"literal": "\"chat.settle.confirm\"", "context": "choiceButton(String(localized: \"Settle\"), kind: .destructive, id: \"chat.settle.confirm\", action: confirm)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"chat.settle.card\"", "context": ".identified(\"chat.settle.card\", label: said)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"sign-in\"", "context": "kind: \"sign-in\", title: ChatWords.needsSignIn(signIn.providerName),", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
-      {"literal": "\"chat.ended\"", "context": ".identified(\"chat.ended\", label: ended)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1}
+      {"literal": "\"chat.ended\"", "context": ".identified(\"chat.ended\", label: ended)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"chat.blank\"", "context": "id: \"chat.blank\", text: String(localized: \"Nothing here yet. Write to the agent below to start.\"),", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1}
     ],
     "apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift": [
       {"literal": "\"\\(verb) \\(count)\\(plus) \\(noun)\"", "context": "return \"\\(verb) \\(count)\\(plus) \\(noun)\"", "reason": "Joins a catalogued verb, a count and a catalogued noun; it has no words of its own.", "count": 1},

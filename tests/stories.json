@@ -473,7 +473,7 @@
     },
     {
       "name": "chat.turns-folded",
-      "shows": "Every way a turn ends, folded: each to its prompt, its line saying how it went and its answer, a failure's words under its line.",
+      "shows": "Every way a turn ends, folded: each to its prompt, its line saying how it went and its answer, a failure's or an exit's words under the answer, or under the line when the turn left none.",
       "clients": ["mac"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
@@ -509,7 +509,7 @@
     },
     {
       "name": "chat.turns-failed",
-      "shows": "A turn that failed: its line in the failure's ink, the provider's words under it.",
+      "shows": "A turn that failed with no answer: its line in the failure's ink, the provider's words under it.",
       "clients": ["mac"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },

@@ -488,6 +488,14 @@ public final class ChatModel {
         return nil
     }
 
+    /// The finished turn whose closing words (a failure's, a provider's
+    /// exit) draw under this row: its final message, or its line when it
+    /// left none. See `TurnClosing`.
+    public func closing(under id: String) -> TurnLine? {
+        guard let place = places[id] else { return nil }
+        return TurnClosing.under(place: place, count: ids.count) { cell(for: ids[$0]).row }
+    }
+
     /// Opens or closes a row's own detail. Every drawn row is measured
     /// again, since what draws moved without the rows themselves changing.
     public func toggle(_ id: String) {

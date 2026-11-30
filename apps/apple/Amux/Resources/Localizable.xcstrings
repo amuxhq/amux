@@ -12276,6 +12276,18 @@
           }
         }
       }
+    },
+    "Nothing here yet. Write to the agent below to start." : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatScreen.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing here yet. Write to the agent below to start."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

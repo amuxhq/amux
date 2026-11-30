@@ -357,7 +357,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private var jumps = FeedFollowing()
     private var revision: Int?
     /// The rail join each row was measured with.
-    private var joins: [String: RailJoin] = [:]
+    private var joins: [String: RowJoin] = [:]
     private var insets: EdgeInsets?
     private let layout = FeedLayout()
     /// Measures a row's content at the list's width, under the list's
@@ -530,7 +530,15 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             remeasure = true
         }
         self.revision = revision
-        if remeasure || items != self.items, forgetMovedJoins(items) { remeasure = true }
+        if remeasure || items != self.items {
+            // A row whose neighbours moved draws again: its rail, or a
+            // turn's closing words, came or went without the row changing.
+            let moved = forgetMovedJoins(items)
+            if !moved.isEmpty {
+                remeasure = true
+                reconfigure += moved.map { .row($0) }
+            }
+        }
         if items != self.items { apply(items) }
         if !reconfigure.isEmpty {
             var snapshot = dataSource.snapshot()
@@ -542,18 +550,19 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     /// Forgets the height of every measured row whose rail now joins the
-    /// row below differently, and says whether there was one. A rail that
-    /// runs on draws a shorter gap under its row, and what decides it is the
-    /// row below: one landing under the newest row, or going, changes the
-    /// height of a row that did not itself change.
-    private func forgetMovedJoins(_ items: [ListItem]) -> Bool {
-        var moved = false
-        var kept: [String: RailJoin] = [:]
+    /// row below differently, or under which a turn's closing words now
+    /// draw or no longer do, and names them. A rail that runs on draws a
+    /// shorter gap under its row, and what decides it is the row below: one
+    /// landing under the newest row, or going, changes the height of a row
+    /// that did not itself change.
+    private func forgetMovedJoins(_ items: [ListItem]) -> [String] {
+        var moved: [String] = []
+        var kept: [String: RowJoin] = [:]
         for case .row(let id) in items {
             guard let was = joins[id], layout.measured(.row(id)) else { continue }
             if join(of: id) != was {
                 layout.forget(.row(id))
-                moved = true
+                moved.append(id)
             } else {
                 kept[id] = was
             }
@@ -562,8 +571,10 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         return moved
     }
 
-    private func join(of id: String) -> RailJoin? {
-        model.cell(for: id).row.map { RailJoin.of($0, next: model.row(below: id)) }
+    private func join(of id: String) -> RowJoin? {
+        model.cell(for: id).row.map {
+            RowJoin(rail: RailJoin.of($0, next: model.row(below: id)), closing: model.closing(under: id)?.turn)
+        }
     }
 
     /// Rows whose heights were forgotten are measured and placed again,

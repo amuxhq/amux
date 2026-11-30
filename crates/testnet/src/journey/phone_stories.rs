@@ -3321,20 +3321,20 @@ fn restart_daemon(host: &str) -> Control {
 
 // --- fold-turns -------------------------------------------------------------
 
-const TOUR_READ: &str = "How does the journal rotate?";
+const TOUR_READ: &str = "How does the journal rotate its files?";
 const TOUR_READ_DONE: &str = "Readers follow the sequence";
 const TOUR_CHECK: &str = "Run the store's checks.";
 const TOUR_LINT: &str = "Lint the store crate";
 const TOUR_CHECK_DONE: &str = "the lint is clean";
-const TOUR_NOTES: &str = "Draft the release notes for 0.11.0.";
-const TOUR_STEER: &str = "Keep each change to one paragraph.";
+const TOUR_NOTES: &str = "Draft the release notes for 0.11.";
+const TOUR_STEER: &str = "Mention the store reset too.";
 const TOUR_NOTES_DONE: &str = "Drafted the notes";
 const TOUR_SOAK: &str = "Soak the relay for an hour.";
-const TOUR_RETRY: &str = "Try that again.";
-const TOUR_NIGHTLY: &str = "Start the nightly build.";
+const TOUR_RETRY: &str = "Publish the notes.";
+const TOUR_NIGHTLY: &str = "Start the nightly build in the background.";
 const TOUR_NIGHTLY_STARTED: &str = "running in the background";
 const TOUR_NIGHTLY_DONE: &str = "The nightly build finished";
-const TOUR_FIXTURES: &str = "Find the fixtures nothing reads.";
+const TOUR_FIXTURES: &str = "Tidy the stale fixtures.";
 
 /// A turn's line on screen saying how it ended, its words starting so.
 fn line_says(drawn: &Drawn, words: &str) -> bool {

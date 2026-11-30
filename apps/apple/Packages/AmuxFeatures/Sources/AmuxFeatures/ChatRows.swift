@@ -22,6 +22,8 @@ public struct ChatRowView: View {
     let row: Row
     let expanded: Bool
     let rail: RailJoin
+    /// The finished turn whose closing words draw under this row.
+    let closing: TurnLine?
     /// The agent this row's call opens, as the fleet has it: nil when the
     /// row opens none or the fleet does not hold it yet.
     let opened: OpenedAgent?
@@ -34,7 +36,7 @@ public struct ChatRowView: View {
     let openAgent: (AgentKey) -> Void
 
     public init(
-        row: Row, expanded: Bool, rail: RailJoin = .none,
+        row: Row, expanded: Bool, rail: RailJoin = .none, closing: TurnLine? = nil,
         opened: OpenedAgent? = nil, groupState: GroupState? = nil,
         toggle: @escaping () -> Void = {},
         toggleRun: @escaping () -> Void = {},
@@ -45,6 +47,7 @@ public struct ChatRowView: View {
         self.row = row
         self.expanded = expanded
         self.rail = rail
+        self.closing = closing
         self.opened = opened
         self.groupState = groupState
         self.toggle = toggle
@@ -55,7 +58,11 @@ public struct ChatRowView: View {
     }
 
     public var body: some View {
-        content.frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 6) {
+            content
+            if let closing { TurnClosingWords(line: closing) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -1417,16 +1424,25 @@ struct TurnLineRow: View {
                 "chat.row.turn-end", label: [words, state ?? ""].filter { !$0.isEmpty }.joined(separator: ", "),
                 value: line.unreachable
                     ? "unreachable" : line.failed ? "failed" : line.loading ? "loading" : line.open ? "open" : "folded")
-            if !line.detail.isEmpty {
-                Text(line.detail)
-                    .designFont(.detail, design)
-                    .foregroundStyle(failed ? design.removed.color : design.inkMuted.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .identified("chat.row.turn-detail", label: line.detail)
-            }
         }
         .padding(.bottom, RowGrid.afterRun - 6)
+    }
+}
+
+/// A finished turn's closing words, a failure's or a provider's exit,
+/// under its final message, or under its line when it left none.
+struct TurnClosingWords: View {
+    @Environment(\.design) private var design
+    let line: TurnLine
+
+    var body: some View {
+        Text(line.detail)
+            .designFont(.detail, design)
+            .foregroundStyle(line.outcome == .failed ? design.removed.color : design.inkMuted.color)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            .padding(.bottom, 6)
+            .identified("chat.row.turn-detail", label: line.detail)
     }
 }
 

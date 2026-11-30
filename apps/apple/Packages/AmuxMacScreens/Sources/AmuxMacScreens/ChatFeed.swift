@@ -75,7 +75,7 @@ public final class ChatFeedView: NSScrollView {
     /// The chat's row revision when the feed last looked.
     private var revision: Int?
     /// The rail join each row was measured with.
-    private var joins: [String: RailJoin] = [:]
+    private var joins: [String: RowJoin] = [:]
     /// What the items around the rows drew when they were measured.
     private var older: String?
     private var landing: [SentPrompt] = []
@@ -226,7 +226,9 @@ public final class ChatFeedView: NSScrollView {
             }
             live = running
         }
-        forgetMovedJoins(items)
+        // A row whose neighbours moved draws again: its rail, or a turn's
+        // closing words, came or went without the row changing.
+        for id in forgetMovedJoins(items) { redrawn.insert(.row(id)) }
         if items != stack.items { stack.set(items, width: columnWidth) }
         for item in redrawn { cells[item]?.host.rootView = content(for: item) }
         let jumped = jumps.jumpRequested(chat.toNewest)
@@ -239,25 +241,31 @@ public final class ChatFeedView: NSScrollView {
     }
 
     /// Forgets the height of every measured row whose rail now joins the
-    /// row below differently: a rail that runs on draws a shorter gap under
-    /// its row, and what decides it is the row below, which can land or go
-    /// without the row itself changing.
-    private func forgetMovedJoins(_ items: [FeedItem]) {
-        guard let chat else { return }
-        var kept: [String: RailJoin] = [:]
+    /// row below differently, or under which a turn's closing words now
+    /// draw or no longer do, and names them: a rail that runs on draws a
+    /// shorter gap under its row, and what decides it is the row below,
+    /// which can land or go without the row itself changing.
+    private func forgetMovedJoins(_ items: [FeedItem]) -> [String] {
+        guard let chat else { return [] }
+        var moved: [String] = []
+        var kept: [String: RowJoin] = [:]
         for case .row(let id) in items {
             guard let was = joins[id], stack.measured(.row(id)) else { continue }
             if join(of: id, in: chat) != was {
                 stack.forget(.row(id))
+                moved.append(id)
             } else {
                 kept[id] = was
             }
         }
         joins = kept
+        return moved
     }
 
-    private func join(of id: String, in chat: any ChatSurface) -> RailJoin? {
-        chat.row(id).map { RailJoin.of($0, next: chat.row(below: id)) }
+    private func join(of id: String, in chat: any ChatSurface) -> RowJoin? {
+        chat.row(id).map {
+            RowJoin(rail: RailJoin.of($0, next: chat.row(below: id)), closing: chat.closing(under: id)?.turn)
+        }
     }
 
     // MARK: - Placing the rows

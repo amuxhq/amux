@@ -27,3 +27,18 @@ public struct RailJoin: Equatable, Sendable {
         }
     }
 }
+
+/// What a drawn row's height depends on beyond the row itself: how its
+/// rail joins the row below, and which finished turn's closing words draw
+/// under it. Either moves when rows land or go around it, so a list that
+/// measured the row measures it again when this does.
+public struct RowJoin: Equatable, Sendable {
+    public var rail: RailJoin
+    /// The turn whose closing words draw under the row, by its id.
+    public var closing: UInt64?
+
+    public init(rail: RailJoin, closing: UInt64?) {
+        self.rail = rail
+        self.closing = closing
+    }
+}

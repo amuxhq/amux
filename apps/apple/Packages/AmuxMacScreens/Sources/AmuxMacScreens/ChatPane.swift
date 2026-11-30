@@ -182,6 +182,7 @@ private struct RowCell: View {
             ChatRow(
                 row: row, expanded: chat.isExpanded(row.id),
                 rail: RailJoin.of(row, next: chat.row(below: row.id)),
+                closing: chat.closing(under: row.id),
                 bytes: chat.bytes(of:),
                 opened: chat.opened(by: row),
                 groupState: row.group.flatMap(chat.state(of:)),

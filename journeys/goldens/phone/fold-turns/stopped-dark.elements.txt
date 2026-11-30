@@ -1,7 +1,7 @@
 shell |  | agents | 0,62,402,778
 chat |  | tour | 0,116,402,724
-chat.row.prompt | How does the journal rotate? |  | 16,57,370,40
-chat.prose.render |  | rendered | 163,67,209,20
+chat.row.prompt | How does the journal rotate its files? |  | 16,57,370,40
+chat.prose.render |  | rendered | 109,67,263,20
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
 chat.row.prose | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. | final | 16,160,370,90
@@ -12,10 +12,10 @@ chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
 chat.row.prose | The store's 48 tests pass, the lint is clean and the working tree has no changes. | final | 16,366,370,43
 chat.prose.render |  | rendered | 16,366,370,43
-chat.row.prompt | Draft the release notes for 0.11.0. |  | 16,422,370,40
-chat.prose.render |  | rendered | 138,432,234,20
-chat.row.prompt | Keep each change to one paragraph. |  | 16,473,370,40
-chat.prose.render |  | rendered | 105,483,267,20
+chat.row.prompt | Draft the release notes for 0.11. |  | 16,422,370,40
+chat.prose.render |  | rendered | 151,432,221,20
+chat.row.prompt | Mention the store reset too. |  | 16,473,370,40
+chat.prose.render |  | rendered | 170,483,202,20
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
 chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,577,370,43
@@ -36,14 +36,14 @@ chat.title | tour | tour | 76,66,165,36
  | claude-fake-1 · medium |  | 71,779,174,44
  | Dictate |  | 287,779,44,44
  | Send |  | 335,779,44,44 (disabled)
- | How does the journal rotate? |  | 16,57,370,40
+ | How does the journal rotate its files? |  | 16,57,370,40
  | Worked for <t> |  | 16,108,370,44
  | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,160,370,90
  | Run the store's checks. |  | 16,263,370,40
  | Worked for <t> |  | 16,314,370,44
  | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,366,370,43
- | Draft the release notes for 0.11.0. |  | 16,422,370,40
- | Keep each change to one paragraph. |  | 16,473,370,40
+ | Draft the release notes for 0.11. |  | 16,422,370,40
+ | Mention the store reset too. |  | 16,473,370,40
  | Worked for <t> |  | 16,525,370,44
  | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,577,370,43
  | Soak the relay for an hour. |  | 16,632,370,40

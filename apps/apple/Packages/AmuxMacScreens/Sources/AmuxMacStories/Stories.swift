@@ -388,23 +388,29 @@ public enum Stories {
 
     private static var nowMs: Int64 { Int64(Date.now.timeIntervalSince1970 * 1000) }
 
-    /// A row, placed as the feed places it by the chat that holds it.
+    /// A row, placed as the feed places it by the chat that holds it, and
+    /// stamped a second apart by the number in its id, within the last two
+    /// minutes: a turn's rows are stamped by its end and what follows after.
     private static func r(
-        _ id: String, _ kind: RowKind, run: Run? = nil, attention: Bool = false
+        _ id: String, _ kind: RowKind, run: Run? = nil, attention: Bool = false, at: Int64? = nil
     ) -> Row {
-        Row(
-            id: id, order: UInt64(id.drop { !$0.isNumber }) ?? 0, atMs: nowMs, kind: kind, placement: .own,
+        let order = UInt64(id.drop { !$0.isNumber }) ?? 0
+        return Row(
+            id: id, order: order, atMs: at ?? stamp(Int64(order) * 1_000), kind: kind, placement: .own,
             collapsed: false, attention: attention, decision: nil, group: nil, opens: nil, parent: nil, run: run,
             turn: nil)
     }
 
-    /// A finished turn's line.
+    private static func stamp(_ ms: Int64) -> Int64 { nowMs - 120_000 + ms }
+
+    /// A finished turn's line, stamped at its end: after the rows numbered
+    /// for it (a turn's ids run from ten times its id to the nine after).
     private static func line(
         _ turn: UInt64, _ outcome: TurnEnding = .completed, ms: Int64 = 194_000, detail: String = ""
     ) -> Row {
         r("turn-line:\(turn)", .turnLine(TurnLine(
             turn: turn, outcome: outcome, detail: detail, open: false, loading: false, unreachable: false, failed: false,
-            durationMs: ms)), attention: outcome == .failed)
+            durationMs: ms)), attention: outcome == .failed, at: stamp(Int64(turn * 10 + 9) * 1_000 + 500))
     }
 
     private static func command(
@@ -770,21 +776,22 @@ public enum Stories {
 
     /// The tour's turns, each folded to its opener, its line and its answer.
     private static let tourTurns: [[Row]] = [
-        [prompt("t10", "How does the journal rotate?"), line(1, ms: 41_000),
+        [prompt("t10", "How does the journal rotate its files?"), line(1, ms: 41_000),
          prose("t17", "The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation.")],
         [prompt("t20", "Run the store's checks."), line(2, ms: 58_000),
          prose("t25", "The store's 48 tests pass, the lint is clean and the working tree has no changes.")],
-        [prompt("t30", "Draft the release notes for 0.11.0."),
-         prompt("t32", "Keep each change to one paragraph."), line(3, ms: 36_000),
+        [prompt("t30", "Draft the release notes for 0.11."),
+         prompt("t32", "Mention the store reset too."), line(3, ms: 36_000),
          prose("t34", "Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.")],
         [prompt("t40", "Soak the relay for an hour."), line(4, .stopped, ms: 12_000)],
-        [prompt("t50", "Try that again."), line(5, .failed, ms: 1_000, detail: "Invalid API key · Please run /login")],
-        [prompt("t60", "Start the nightly build."), line(6, ms: 3_000),
+        [prompt("t50", "Publish the notes."), line(5, .failed, ms: 1_000, detail: "Invalid API key · Please run /login")],
+        [prompt("t60", "Start the nightly build in the background."), line(6, ms: 3_000),
          prose("t62", "The nightly build is running in the background; I'll say when it finishes.")],
         [r("t70", .task(description: "Run the nightly build", state: .succeeded, result: "", exitCode: 0)),
          line(7, ms: 2_000), prose("t71", "The nightly build finished: all 214 tests passed.")],
-        [prompt("t80", "Find the fixtures nothing reads."),
-         line(8, .exited, ms: 4_000, detail: "Claude exited: exit code 1")],
+        [prompt("t80", "Tidy the stale fixtures."),
+         line(8, .exited, ms: 4_000, detail: "Claude exited: exit code 1"),
+         prose("t81", "Looking for fixtures nothing reads.")],
     ]
 
     /// Each turn's work, drawn under its line when it is opened.
@@ -819,7 +826,6 @@ public enum Stories {
                 r("t61", .background(command: "scripts/nightly", description: "Run the nightly build", running: false, durationMs: nil)),
             ],
             8: [
-                prose("t81", "Looking for fixtures nothing reads.", note: true),
                 r("t82", .explore(verb: .search, subject: "recorded_old_prompt", state: .succeeded, result: "")),
             ],
         ]

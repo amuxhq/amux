@@ -1,28 +1,26 @@
 shell |  | agents | 0,62,402,778
 chat |  | tour | 0,116,402,724
+chat.row.prose | The store's 48 tests pass, the lint is clean and the working tree has no changes. | final | 16,-8,370,43
+chat.prose.render |  | rendered | 16,-8,370,43
+chat.row.prompt | Draft the release notes for 0.11. |  | 16,47,370,40
+chat.prose.render |  | rendered | 151,57,221,20
+chat.row.prompt | Mention the store reset too. |  | 16,99,370,40
+chat.prose.render |  | rendered | 170,109,202,20
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.row.prose | The store's 48 tests pass, the lint is clean and the working tree has no changes. | final | 16,21,370,43
-chat.prose.render |  | rendered | 16,21,370,43
-chat.row.prompt | Draft the release notes for 0.11.0. |  | 16,77,370,40
-chat.prose.render |  | rendered | 138,87,234,20
-chat.row.prompt | Keep each change to one paragraph. |  | 16,128,370,40
-chat.prose.render |  | rendered | 105,138,267,20
+chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,202,370,43
+chat.prose.render |  | rendered | 16,202,370,43
+chat.row.prompt | Soak the relay for an hour. |  | 16,258,370,40
+chat.prose.render |  | rendered | 184,268,188,20
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,232,370,43
-chat.prose.render |  | rendered | 16,232,370,43
-chat.row.prompt | Soak the relay for an hour. |  | 16,287,370,40
-chat.prose.render |  | rendered | 184,297,188,20
+chat.row.prompt | Publish the notes. |  | 16,361,370,40
+chat.prose.render |  | rendered | 242,371,130,20
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
-chat.row.prompt | Try that again. |  | 16,391,370,40
-chat.prose.render |  | rendered | 269,401,103,20
-chat.row.turn-end | <volatile>
-chat.row.meta.volatile | <volatile>
-chat.row.turn-detail | Invalid API key · Please run /login |  | 16,493,222,18
-chat.row.prompt | Start the nightly build. |  | 16,519,370,40
-chat.prose.render |  | rendered | 210,529,162,20
+chat.row.turn-detail | Invalid API key · Please run /login |  | 16,471,222,24
+chat.row.prompt | Start the nightly build in the background. |  | 16,495,370,63
+chat.prose.render |  | rendered | 166,505,206,43
 chat.row.turn-end | <volatile>
 chat.row.meta.volatile | <volatile>
 chat.row.prose | The nightly build is running in the background; I'll say when it finishes. | final | 16,623,370,43
@@ -42,18 +40,17 @@ chat.title | tour | tour | 76,66,165,36
  | claude-fake-1 · medium |  | 71,779,174,44
  | Dictate |  | 287,779,44,44
  | Send |  | 335,779,44,44 (disabled)
- | Worked for <t> |  | 16,-31,370,44
- | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,21,370,43
- | Draft the release notes for 0.11.0. |  | 16,77,370,40
- | Keep each change to one paragraph. |  | 16,128,370,40
- | Worked for <t> |  | 16,180,370,44
- | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,232,370,43
- | Soak the relay for an hour. |  | 16,287,370,40
- | Stopped after <t> |  | 16,339,370,44
- | Try that again. |  | 16,391,370,40
- | Failed after <t> |  | 16,443,370,44
- | Invalid API key · Please run /login |  | 16,493,222,18
- | Start the nightly build. |  | 16,519,370,40
+ | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,-8,370,43
+ | Draft the release notes for 0.11. |  | 16,47,370,40
+ | Mention the store reset too. |  | 16,99,370,40
+ | Worked for <t> |  | 16,150,370,44
+ | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,202,370,43
+ | Soak the relay for an hour. |  | 16,258,370,40
+ | Stopped after <t> |  | 16,309,370,44
+ | Publish the notes. |  | 16,361,370,40
+ | Failed after <t> |  | 16,413,370,44
+ | Invalid API key · Please run /login |  | 16,471,222,18
+ | Start the nightly build in the background. |  | 16,495,370,63
  | Worked for <t> |  | 16,571,370,44
  | The nightly build is running in the background; I'll say when it finishes. |  | 16,623,370,43
 BackButton | Agents |  | 16,62,44,44

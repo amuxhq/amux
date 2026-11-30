@@ -1,5 +1,6 @@
 import AmuxMacScreens
 import AmuxValues
+import AmuxWords
 import Foundation
 import Observation
 
@@ -136,6 +137,12 @@ final class StillChat: ChatSurface {
     }
 
     func row(_ id: String) -> Row? { feed.first { $0.id == id } }
+
+    func closing(under id: String) -> TurnLine? {
+        let drawn = feed
+        guard let at = drawn.firstIndex(where: { $0.id == id }) else { return nil }
+        return TurnClosing.under(place: at, count: drawn.count) { drawn[$0] }
+    }
 
     func row(below id: String) -> Row? {
         let drawn = feed

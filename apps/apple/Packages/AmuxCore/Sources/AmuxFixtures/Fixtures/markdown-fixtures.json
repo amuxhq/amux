@@ -315,13 +315,13 @@
       ]
     },
     {
-      "source": "How does the journal rotate?",
+      "source": "How does the journal rotate its files?",
       "blocks": [
         {
           "Paragraph": {
             "text": [
               {
-                "text": "How does the journal rotate?",
+                "text": "How does the journal rotate its files?",
                 "strong": false,
                 "emphasis": false,
                 "strikethrough": false,
@@ -429,13 +429,13 @@
       ]
     },
     {
-      "source": "Draft the release notes for 0.11.0.",
+      "source": "Draft the release notes for 0.11.",
       "blocks": [
         {
           "Paragraph": {
             "text": [
               {
-                "text": "Draft the release notes for 0.11.0.",
+                "text": "Draft the release notes for 0.11.",
                 "strong": false,
                 "emphasis": false,
                 "strikethrough": false,
@@ -448,13 +448,13 @@
       ]
     },
     {
-      "source": "Keep each change to one paragraph.",
+      "source": "Mention the store reset too.",
       "blocks": [
         {
           "Paragraph": {
             "text": [
               {
-                "text": "Keep each change to one paragraph.",
+                "text": "Mention the store reset too.",
                 "strong": false,
                 "emphasis": false,
                 "strikethrough": false,
@@ -524,13 +524,13 @@
       ]
     },
     {
-      "source": "Try that again.",
+      "source": "Publish the notes.",
       "blocks": [
         {
           "Paragraph": {
             "text": [
               {
-                "text": "Try that again.",
+                "text": "Publish the notes.",
                 "strong": false,
                 "emphasis": false,
                 "strikethrough": false,
@@ -543,13 +543,13 @@
       ]
     },
     {
-      "source": "Start the nightly build.",
+      "source": "Start the nightly build in the background.",
       "blocks": [
         {
           "Paragraph": {
             "text": [
               {
-                "text": "Start the nightly build.",
+                "text": "Start the nightly build in the background.",
                 "strong": false,
                 "emphasis": false,
                 "strikethrough": false,
@@ -600,13 +600,13 @@
       ]
     },
     {
-      "source": "Find the fixtures nothing reads.",
+      "source": "Tidy the stale fixtures.",
       "blocks": [
         {
           "Paragraph": {
             "text": [
               {
-                "text": "Find the fixtures nothing reads.",
+                "text": "Tidy the stale fixtures.",
                 "strong": false,
                 "emphasis": false,
                 "strikethrough": false,

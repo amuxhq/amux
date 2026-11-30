@@ -107,8 +107,8 @@ item msg_0457a67687b0968f016ae5d79b24748191881e5726a550d1ec message final at=179
 ## 88 recorded 87: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447835245 conversation=01a191d2-0f79-7ef1-ac96-0d28e3b52fcd model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=? context=15273/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 92 recorded 91: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447835250 text="" #1 TURN_OUTCOME_COMPLETED started=1793447825339
+item turn:1 turn final at=1793447835250 text="" #1 TURN_OUTCOME_COMPLETED started=1793447825339 turn=1
 snapshot said "HTTP/2 200"
 snapshot IDLE queue=[] working_on=- at=1793447835250 conversation=01a191d2-0f79-7ef1-ac96-0d28e3b52fcd model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=? context=15273/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793447835250 started=1793447825332 opened_by=[] steers=[] answer=[msg_0457a67687b0968f016ae5d79b24748191881e5726a550d1ec]
+turn 1 ended completed at=1793447835250 started=1793447825332 opened_by=[prompt:9c1a6f29f82a4faf87bbbab79fd50c4e] steers=[] answer=[msg_0457a67687b0968f016ae5d79b24748191881e5726a550d1ec]
 turn_end 1 last=msg_0457a67687b0968f016ae5d79b24748191881e5726a550d1ec

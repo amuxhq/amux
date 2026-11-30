@@ -630,7 +630,11 @@ draw both from these facts alone.
   next prompt in plan mode. Whoever decides, the ask closes when the agent
   leaves plan (approved; Codex reports the new mode before the turn it
   starts) or when the next turn starts (sent back if it runs in plan mode,
-  approved otherwise). A prompt typed in amux instead dismisses the plan.
+  approved otherwise). A prompt typed in amux instead dismisses the plan, as
+  a stop or the provider's exit does. The plan's item carries the decision,
+  and an item never changes once its turn ended, so the turn that proposed
+  the plan stays open until it is decided, as a turn waiting on any other
+  ask does, and ends then.
 
 ## Questions
 
@@ -1107,11 +1111,17 @@ answer.
   only for dynamic tools a client declares, and amux declares none.
 - **Turns.** `turn/started` begins one and records its id; `turn/completed`
   ends it with its status (completed, interrupted or failed, with an error
-  item when the turn carries one) and dismisses every ask still open. A
-  command still running when a turn completes or is interrupted carries on
-  as a background terminal (Codex's interrupt ends the turn, not its unified
-  exec commands; one Codex did end reports its own end), so it stays running
-  and the interpreter asks Codex for its background terminals. A
+  item when the turn carries one and the error's words as the turn's
+  failure) and dismisses every ask still open. A `turn/start` Codex refuses
+  ends the turn begun for it as failed, with Codex's words. A command still
+  running when a turn completes or is interrupted carries on as a background
+  terminal (Codex's interrupt ends the turn, not its unified exec commands;
+  one Codex did end reports its own end): its item is final then, still
+  reading running in the background, and the interpreter asks Codex for its
+  background terminals, whose list (the snapshot's jobs) is all that its
+  later output and end change. An agent message Codex takes while idle
+  begins the empty turn that answers it before its item is written, so it
+  opens that turn; one taken mid-turn is a steer of it. A
   prompt starts a turn with `turn/start`, and its item is written then, keyed
   by its input id; Codex's own reflection of it is left out. Send now steers
   the running turn with `turn/steer`. Both carry the input id (in hex) as

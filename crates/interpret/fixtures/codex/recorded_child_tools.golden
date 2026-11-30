@@ -168,7 +168,7 @@ agent sub-06d04fa6 snapshot said "process 66980 heard child"
 agent sub-06d04fa6 snapshot WORKING queue=[] working_on="child-checking" at=1794787605247 conversation=01a1e1ad-5a54-7073-a758-48bae7a27a83 model_name=? sign_in=? background=[-:"subagent"@1794787596898] asks=[] approval=? context=? plan=? usage=? servers=[]
 ## 189 recorded 188: fact Rpc method=turn/completed
 agent sub-06d04fa6 snapshot WORKING queue=[] working_on="child-checking" at=1794787605264 conversation=01a1e1ad-5a54-7073-a758-48bae7a27a83 model_name=? sign_in=? background=[] asks=[] approval=? context=? plan=? usage=? servers=[]
-agent sub-06d04fa6 turn 1 ended completed at=1794787605264 started=1794787601381 opened_by=[] steers=[] answer=[]
+agent sub-06d04fa6 turn 1 ended completed at=1794787605264 started=1794787601381 opened_by=[] steers=[] answer=[msg_0f3c585ed1d4184b016afa491546c487d2ad1e82ef70072151]
 agent sub-06d04fa6 end FINISHED
 ## 192 recorded 191: fact Rpc method=item/completed
 item call_47bf0946f75343a2964fb444bc5ffe45 work final at=1794787599620 text="" collab wait threads=[] prompt="" TOOL_STATE_SUCCEEDED ended=1794787605269 turn=1
@@ -193,8 +193,8 @@ item msg_06c8235076ad9215016afa49179fd487d2a648fa6dd93df926 message final at=179
 ## 212 recorded 211: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on="parent-checking" at=1794787607721 conversation=01a1e1ad-2ebd-7ff2-bab0-3a9c6e81980e model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=16118/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY,meta:TOOL_SERVER_STATUS_READY]
 ## 218 recorded 217: fact Rpc method=turn/completed
-item turn:1 turn final at=1794787607759 text="" #1 TURN_OUTCOME_COMPLETED started=1794787585883
+item turn:1 turn final at=1794787607759 text="" #1 TURN_OUTCOME_COMPLETED started=1794787585883 turn=1
 snapshot said "process 66980 heard child"
 snapshot IDLE queue=[] working_on="parent-checking" at=1794787607759 conversation=01a1e1ad-2ebd-7ff2-bab0-3a9c6e81980e model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=16118/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY,meta:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1794787607759 started=1794787585838 opened_by=[] steers=[] answer=[msg_06c8235076ad9215016afa49179fd487d2a648fa6dd93df926]
+turn 1 ended completed at=1794787607759 started=1794787585838 opened_by=[prompt:9aeb12b3bc8143c3b9843e31c13b9504] steers=[] answer=[msg_06c8235076ad9215016afa49179fd487d2a648fa6dd93df926]
 turn_end 1 last=msg_06c8235076ad9215016afa49179fd487d2a648fa6dd93df926

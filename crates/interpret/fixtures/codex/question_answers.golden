@@ -37,9 +37,9 @@ snapshot WORKING queue=[a2] working_on=- at=1800000000000 conversation=t1 model_
 ## 10 fact {"channel":"rpc","json":{"method":"serverRequest/resolved","params":{"requestId":10,"threadId":"t1"}}}
 ## 11 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-1","status":"interrupted"}}}}
 effect write "{\"id\":\"amux-3\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"6132\",\"input\":[{\"text\":\"Hold the deploy until Monday.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
-item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_INTERRUPTED started=1800000000000
+item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000 turn=1
 item prompt:6132 prompt final input=a2 at=1800000000000 text="Hold the deploy until Monday." turn=2
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn 1 ended interrupted at=1800000000000 started=1800000000000 opened_by=[] steers=[] answer=[]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[] answer=[ask:10]
 turn 2 open at=1800000000000
-turn_end 1 last=-
+turn_end 1 last=ask:10

@@ -246,5 +246,8 @@
         ]
       }
     }
-  ]
+  ],
+  "end": {
+    "turn_may_remain": true
+  }
 }

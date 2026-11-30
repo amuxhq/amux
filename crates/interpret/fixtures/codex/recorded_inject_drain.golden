@@ -63,8 +63,8 @@ item msg_09b0be8d0e9dd1fe016ae5d73d5704819192fe4935f255d5ed message final at=179
 ## 59 recorded 58: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447741912 conversation=01a191d0-958f-7ea2-8d5e-9ce812ccc97b model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15403/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 64 recorded 63: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447741918 text="" #1 TURN_OUTCOME_COMPLETED started=1793447728591
+item turn:1 turn final at=1793447741918 text="" #1 TURN_OUTCOME_COMPLETED started=1793447728591 turn=1
 snapshot said "INJECTED_BUSY"
 snapshot IDLE queue=[] working_on=- at=1793447741918 conversation=01a191d0-958f-7ea2-8d5e-9ce812ccc97b model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15403/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793447741918 started=1793447728583 opened_by=[] steers=[] answer=[msg_09b0be8d0e9dd1fe016ae5d73d5704819192fe4935f255d5ed]
+turn 1 ended completed at=1793447741918 started=1793447728583 opened_by=[prompt:c5edaf6d87a34a2b84a976d2f5e0d195] steers=[agent-message:737464696e2d39] answer=[msg_09b0be8d0e9dd1fe016ae5d73d5704819192fe4935f255d5ed]
 turn_end 1 last=msg_09b0be8d0e9dd1fe016ae5d73d5704819192fe4935f255d5ed

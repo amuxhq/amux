@@ -129,15 +129,14 @@ impl Replication {
     }
 
     /// The larger bounds a nightly run explores: a third key, a cap of two,
-    /// a sixth revision, a third message in flight and a second turn, so a
-    /// turn can draw an item and leave one out.
+    /// a fifth revision and a third message in flight. The fifth revision
+    /// lets a turn hold two items, so its end draws one and leaves one out.
     pub const fn nightly() -> Self {
         Self {
             keys: 3,
             cap: 2,
-            revisions: 6,
+            revisions: 5,
             in_flight: 3,
-            turns: 2,
             ..Self::ci()
         }
     }

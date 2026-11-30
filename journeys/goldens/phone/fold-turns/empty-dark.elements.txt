@@ -1,0 +1,18 @@
+shell |  | agents | 0,62,402,778
+chat |  | quiet | 0,116,402,724
+chat.field | Reply |  | 28,750,346,24
+chat.attach | Attach | closed | 23,779,44,44
+chat.model | claude-fake-1 · medium |  | 71,779,174,44
+chat.dictate | Dictate | idle | 287,779,44,44
+chat.send | Send |  | 335,779,44,44 (disabled)
+chat.more | More |  | 350,66,28,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
+chat.title | quiet | quiet | 76,66,165,36
+ | Attach |  | 23,779,44,44
+ | claude-fake-1 · medium |  | 71,779,174,44
+ | Dictate |  | 287,779,44,44
+ | Send |  | 335,779,44,44 (disabled)
+BackButton | Agents |  | 16,62,44,44
+ | quiet, /p/t/a/n/d/work · desk |  | 76,66,165,36
+ | More |  | 350,66,28,36
+ | Back |  | 16,73,44,23

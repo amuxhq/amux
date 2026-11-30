@@ -1,0 +1,34 @@
+shell |  | agents | 0,62,402,778
+home |  | signed-out | 0,256,402,535
+home.row.<tour> | tour, Working, Lint the store crate, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> | working | 16,256,370,65
+home.row.<tour>.age.volatile | <volatile>
+home.row.<tour>.second |  |  | 40,291,168,18
+home.row.<quiet> | quiet, Idle, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> | idle | 16,322,370,64
+home.row.<quiet>.age.volatile | <volatile>
+home.subtitle |  | Nothing needs you | 16,166,370,22
+home.newAgent | New Agent |  | 350,66,27,36
+home.accounts | Switch account |  | 24,66,28,36
+hosts |  | 1 reachable | 0,174,402,617
+ | tour, Working, Lint the store crate, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> |  | 0,256,402,65
+ | quiet, Idle, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> |  | 0,322,402,64
+ | Agents |  | 16,127,116,42
+ | Nothing needs you |  | 16,170,130,18
+ | Switch account |  | 24,66,29,36
+ | New Agent |  | 350,66,27,36
+ | Search |  | 55,209,53,20
+ | All |  | 16,258,123,32
+ | All |  | 69,265,17,18
+ | Needs you |  | 139,258,123,32
+ | Needs you |  | 164,265,73,18
+ | Working |  | 262,258,124,32
+ | Working |  | 296,265,57,18
+ | Agents |  | 111,795,94,54
+ | Agents |  | 140,830,35,12
+ | Devices |  | 197,795,94,54
+ | Devices |  | 224,830,40,12
+ | Agents |  | 111,795,94,54
+ | Agents |  | 141,830,35,12
+ | Devices |  | 197,795,94,54
+ | Devices |  | 225,830,39,12
+ | Agents | selected | 111,795,94,54
+ | Devices |  | 197,795,94,54

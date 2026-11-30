@@ -1,0 +1,65 @@
+shell |  | agents | 0,62,402,778
+chat |  | tour | 0,116,402,724
+chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,-17,370,43
+chat.prose.render |  | rendered | 16,-17,370,43
+chat.row.prompt | Soak the relay for an hour. |  | 16,38,370,40
+chat.prose.render |  | rendered | 184,48,188,20
+chat.row.turn-end | <volatile>
+chat.row.meta.volatile | <volatile>
+chat.row.prompt | Try that again. |  | 16,142,370,40
+chat.prose.render |  | rendered | 269,152,103,20
+chat.row.turn-end | <volatile>
+chat.row.meta.volatile | <volatile>
+chat.row.turn-detail | Invalid API key · Please run /login |  | 16,244,222,18
+chat.row.prompt | Start the nightly build. |  | 16,270,370,40
+chat.prose.render |  | rendered | 210,280,162,20
+chat.row.turn-end | <volatile>
+chat.row.meta.volatile | <volatile>
+chat.row.prose | The nightly build is running in the background; I'll say when it finishes. | final | 16,374,370,43
+chat.prose.render |  | rendered | 16,374,370,43
+chat.row.task | Background task finished: Run the nightly build | folded | 16,417,370,44
+chat.row.turn-end | <volatile>
+chat.row.meta.volatile | <volatile>
+chat.row.prose | The nightly build finished: all 214 tests passed. | final | 16,515,370,20
+chat.prose.render |  | rendered | 16,515,370,20
+chat.row.prompt | Find the fixtures nothing reads. |  | 16,547,370,40
+chat.prose.render |  | rendered | 145,557,227,20
+chat.row.turn-end | <volatile>
+chat.row.meta.volatile | <volatile>
+chat.row.turn-detail | Claude exited: exit code 1 |  | 16,648,173,18
+chat.row.prose | Looking for fixtures nothing reads. | final | 16,675,370,20
+chat.prose.render |  | rendered | 16,675,370,20
+chat.exited | Stopped · the provider exited: exit code 1 | desk | 28,720,346,20
+chat.field | Reply |  | 28,750,346,24
+chat.attach | Attach | closed | 23,779,44,44
+chat.model | claude-fake-1 · medium |  | 71,779,117,44
+chat.dictate | Dictate | idle | 228,779,44,44
+chat.resume | Resume |  | 276,779,103,44 (disabled)
+chat.more | More |  | 350,66,28,36
+chat.header | Stopped · the provider exited: exit code 1 | live | 76,66,218,36
+chat.title | tour | tour | 76,66,218,36
+ | Stopped · the provider exited: exit code 1, desk |  | 29,720,345,20
+ | Attach |  | 23,779,44,44
+ | claude-fake-1 |  | 71,779,117,44
+ | Dictate |  | 228,779,44,44
+ | Resume |  | 276,779,103,44 (disabled)
+ | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,-17,370,43
+ | Soak the relay for an hour. |  | 16,38,370,40
+ | Stopped after <t> |  | 16,90,370,44
+ | Try that again. |  | 16,142,370,40
+ | Failed after <t> |  | 16,194,370,44
+ | Invalid API key · Please run /login |  | 16,244,222,18
+ | Start the nightly build. |  | 16,270,370,40
+ | Worked for <t> |  | 16,322,370,44
+ | The nightly build is running in the background; I'll say when it finishes. |  | 16,374,370,43
+ | Background task finished: Run the nightly build |  | 16,417,370,44
+ | Worked for <t> |  | 16,463,370,44
+ | The nightly build finished: all 214 tests passed. |  | 16,515,370,20
+ | Find the fixtures nothing reads. |  | 16,547,370,40
+ | Ended after <t> |  | 16,598,370,44
+ | Claude exited: exit code 1 |  | 16,648,173,18
+ | Looking for fixtures nothing reads. |  | 16,675,370,20
+BackButton | Agents |  | 16,62,44,44
+ | tour, Stopped · the provider exited: exit code 1 |  | 76,66,218,36
+ | More |  | 350,66,28,36
+ | Back |  | 16,73,44,23

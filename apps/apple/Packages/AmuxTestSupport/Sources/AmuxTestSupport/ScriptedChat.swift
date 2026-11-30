@@ -6,6 +6,10 @@ import Foundation
 /// from one, and a test drives a model through it. What the script changes
 /// is gathered as the runtime gathers it, and handed to a model as one
 /// delta by `deliver(to:)`.
+///
+/// It hands over a feed, as the runtime does: only the rows that draw,
+/// each placed in its run, the sequence moved by splices between what it
+/// last handed over and what draws now.
 public final class ScriptedChat: ChatSource, @unchecked Sendable {
     private let lock = NSLock()
     private var ordered: [Row]
@@ -37,8 +41,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     /// The jobs asked to stop, by their keys, in order.
     public private(set) var stoppedJobs: [String] = []
     /// The most rows the window holds while the reader follows: past it the
-    /// oldest go as new ones arrive, and the take names the oldest key
-    /// left, which is how the session says the window moved.
+    /// oldest go as new ones arrive.
     public var cap = Int.max
     /// What asking for older rows comes to.
     public var paged: PageOutcome = .arrived(0)
@@ -172,13 +175,28 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
 
     public static func row(
         _ id: String, _ order: UInt64, _ kind: RowKind, attention: Bool = false,
-        decision: Decision? = nil, run: Run? = nil, parent: String? = nil,
-        collapsed: Bool = false, opens: [UInt8]? = nil, group: SubagentGroup? = nil
+        decision: Decision? = nil, run: Run? = nil, collapsed: Bool = false, opens: [UInt8]? = nil,
+        group: SubagentGroup? = nil
     ) -> Row {
         Row(
             id: id, order: order, atMs: 1_790_000_000_000 + Int64(order) * 1_000, kind: kind,
-            placement: .own, collapsed: collapsed || parent != nil, attention: attention, decision: decision,
-            group: group, opens: opens, parent: parent, run: run, turn: nil)
+            placement: .own, collapsed: collapsed, attention: attention, decision: decision,
+            group: group, opens: opens, run: run, turn: nil)
+    }
+
+    /// A finished turn's line, as the feed draws it between what opened the
+    /// turn and its answer.
+    public static func turnLine(
+        _ turn: UInt64, _ order: UInt64, outcome: TurnEnding = .completed, durationMs: Int64? = 91_000,
+        detail: String = "", open: Bool = false, loading: Bool = false, unreachable: Bool = false,
+        failed: Bool = false
+    ) -> Row {
+        row(
+            "turn-line:\(turn)", order,
+            .turnLine(TurnLine(
+                turn: turn, outcome: outcome, detail: detail, open: open, loading: loading,
+                unreachable: unreachable, failed: failed, durationMs: durationMs)),
+            attention: outcome == .failed)
     }
 
     /// Calls of one turn that each opened an agent, folded into one group
@@ -199,33 +217,17 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
 
     // MARK: - Changing it
 
-    /// What moved since the last delta.
+    /// What moved since the last delta, beside the sequence, which is
+    /// compared whole with what was last handed over.
     private struct Pending {
-        var above: [String] = []
-        var below: [String] = []
-        var dropped = 0
         var rows: [String] = []
         var session = false
         /// The review page moved.
         var review = false
-
-        /// Keys arriving at the newest edge, whose rows are read when drawn.
-        mutating func arrived(_ keys: [String]) {
-            above.append(contentsOf: keys)
-        }
-
-        /// The oldest key went as the window trimmed: one the model never
-        /// heard of is simply not handed over.
-        mutating func dropped(_ key: String) {
-            if let at = above.firstIndex(of: key) {
-                above.remove(at: at)
-            } else if let at = below.firstIndex(of: key) {
-                below.remove(at: at)
-            } else {
-                dropped += 1
-            }
-        }
     }
+
+    /// The ids last handed over, which the next delta splices from.
+    private var handed: [String] = []
 
     /// Rows arriving at the newest edge, as the session takes them: while
     /// the reader follows they join the rows and the next delta hands them
@@ -235,7 +237,6 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         lock.withLock {
             if following {
                 ordered.append(contentsOf: rows)
-                pending.arrived(rows.map(\.id))
                 trim()
             } else {
                 held.append(contentsOf: rows)
@@ -246,7 +247,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     }
 
     private func trim() {
-        while ordered.count > cap { pending.dropped(ordered.removeFirst().id) }
+        if ordered.count > cap { ordered.removeFirst(ordered.count - cap) }
     }
 
     /// Puts rows before the oldest, as a page of older history lands, for
@@ -254,7 +255,6 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     public func prepend(_ rows: [Row]) {
         lock.withLock {
             ordered.insert(contentsOf: rows, at: 0)
-            pending.below.insert(contentsOf: rows.map(\.id), at: 0)
         }
     }
 
@@ -273,14 +273,15 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     public func delta() -> ChatDelta? {
         lock.withLock {
             defer { pending = Pending() }
-            let keys: KeysMoved? =
-                pending.above.isEmpty && pending.below.isEmpty && pending.dropped == 0
-                ? nil
-                : .edges(above: pending.above, below: pending.below, dropped: UInt32(pending.dropped))
-            let wanted = Set(pending.rows).subtracting(pending.below).subtracting(pending.above)
-            let rows = ordered.filter { wanted.contains($0.id) }.map {
-                Self.folding($0, open: openRuns, groups: openGroups)
-            }
+            let drawn = feed()
+            let ids = drawn.map(\.id)
+            let splices = Self.splices(from: handed, to: ids)
+            handed = ids
+            let keys: KeysMoved? = splices.isEmpty ? nil : .splices(splices)
+            // The rows inserted and those whose content moved, as the
+            // runtime hands them over.
+            let wanted = Set(pending.rows).union(splices.flatMap(\.inserted))
+            let rows = drawn.filter { wanted.contains($0.id) }
             let review = pending.review ? reviewShown : nil
             guard keys != nil || !rows.isEmpty || pending.session || review != nil else { return nil }
             let session = pending.session
@@ -320,9 +321,10 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     public func opening() -> ChatDelta {
         lock.withLock {
             pending = Pending()
+            handed = feed().map(\.id)
             return ChatDelta(
                 chat: 0, rows: [], agents: agents, ask: AskMoved(card: card), frame: current,
-                keptDraft: nil, keys: .reload(ordered.map(\.id)), overview: facts, review: reviewShown,
+                keptDraft: nil, keys: .reload(handed), overview: facts, review: reviewShown,
                 settings: offered)
         }
     }
@@ -342,7 +344,6 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             self.following = following
             guard following, !held.isEmpty else { return }
             ordered.append(contentsOf: held)
-            pending.arrived(held.map(\.id))
             trim()
             held = []
             current.arrivalsHeld = false
@@ -353,20 +354,30 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     public func rows(for keys: [String]) -> [Row] {
         lock.withLock {
             let wanted = Set(keys)
-            return ordered.filter { wanted.contains($0.id) }.map {
-                Self.folding($0, open: openRuns, groups: openGroups)
+            return feed().filter { wanted.contains($0.id) }
+        }
+    }
+
+    /// The rows that draw, in order, each as the shared fold leaves it.
+    private func feed() -> [Row] {
+        ordered.compactMap { row in
+            let row = folding(row)
+            switch row.kind {
+            case .hidden, .turnEnd, .stopped: return nil
+            default: return row.collapsed ? nil : row
             }
         }
     }
 
     /// A row as the shared fold leaves it: a finished run shows its newest
     /// step and the failures its turn left unfixed, a live run its newest
-    /// step and any still running, and an open run every step. A folded
-    /// group of calls draws at its first call alone.
-    static func folding(_ row: Row, open: Set<String>, groups: Set<String> = []) -> Row {
+    /// step and any still running, and an open run every step, each placed
+    /// as the feed places it. A folded group of calls draws at its first
+    /// call alone.
+    private func folding(_ row: Row) -> Row {
+        var row = row
         if var group = row.group {
-            group.open = groups.contains(group.first)
-            var row = row
+            group.open = openGroups.contains(group.first)
             row.group = group
             row.collapsed = row.collapsed || (!group.open && row.id != group.first)
             return row
@@ -375,11 +386,71 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         let shown = run.live
             ? run.liveShown
             : run.recent == 0 || run.unresolvedFailure
-        run.open = open.contains(run.last)
-        var row = row
+        run.open = openRuns.contains(run.last)
         row.run = run
         row.collapsed = row.collapsed || (!shown && !run.open)
+        row.placement = placement(of: row, in: run)
         return row
+    }
+
+    /// Where a step stands in its run, by the feed's one rule: an opened
+    /// run's oldest step under the line that folds it again, a live run's
+    /// oldest shown step under what the rest did, a finished run's newest
+    /// step as the run's one line, and a failure its turn never fixed kept
+    /// in view.
+    private func placement(of row: Row, in run: Run) -> Placement {
+        if run.open {
+            guard row.id == run.first else { return .own }
+            let counts = ordered.first { $0.id == run.last }?.run?.counts ?? Self.none
+            return .under(counts: counts, open: true)
+        }
+        if run.live {
+            guard let hidden = run.hidden else { return .own }
+            return .under(counts: hidden, open: false)
+        }
+        if run.recent == 0 { return .folded(counts: run.counts ?? Self.none) }
+        return run.unresolvedFailure ? .kept : .own
+    }
+
+    private static let none = RunCounts(
+        commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0)
+
+    /// The splices that take one sequence of ids to another, top first, as
+    /// the shared feed finds them: the ids both hold stand in the same
+    /// order, and the splices fall between them.
+    static func splices(from before: [String], to after: [String]) -> [Splice] {
+        guard before != after else { return [] }
+        let inAfter = Set(after)
+        let inBefore = Set(before)
+        var splices: [Splice] = []
+        var old = before[...]
+        var new = after[...]
+        var anchor: String?
+        while true {
+            var removed: [String] = []
+            var inserted: [String] = []
+            while let id = old.first, !inAfter.contains(id) {
+                removed.append(id)
+                old.removeFirst()
+            }
+            while let id = new.first, !inBefore.contains(id) {
+                inserted.append(id)
+                new.removeFirst()
+            }
+            if !removed.isEmpty || !inserted.isEmpty {
+                splices.append(Splice(removed: removed, inserted: inserted, after: anchor))
+            }
+            guard let was = old.first, let id = new.first else { break }
+            // A script never moves a row past another; were it to, the
+            // change is one splice of everything.
+            guard was == id else {
+                return [Splice(removed: before, inserted: after, after: nil)]
+            }
+            anchor = id
+            old.removeFirst()
+            new.removeFirst()
+        }
+        return splices
     }
 
     /// Rows of one run of tool steps, with the run's fields filled in as
@@ -390,7 +461,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     public static func run(
         _ rows: [Row], live: Bool = false, openBelow: Bool = false, failed: Set<String> = []
     ) -> [Row] {
-        let steps = rows.filter { !$0.kind.passesThroughRuns }
+        let steps = rows.filter { !passesThrough($0.kind) }
         guard let first = steps.first, let last = steps.last else { return rows }
         let total = UInt32(steps.count)
         let hidden = steps.count > 1 ? counted(steps.dropLast()) : nil
@@ -400,11 +471,20 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             let after = index.map { total - 1 - UInt32($0) }
             let newest = row.id == last.id
             row.run = Run(
-                first: first.id, last: last.id, steps: total, live: live, openBelow: openBelow,
+                first: first.id, last: last.id, steps: total, live: live, openBelow: openBelow, gapBelow: false,
                 liveShown: live && newest, unresolvedFailure: failed.contains(row.id), open: false,
                 counts: newest ? counted(steps[...]) : nil, hidden: live && newest ? hidden : nil,
                 recent: after.flatMap { $0 < 2 ? $0 : nil })
             return row
+        }
+    }
+
+    /// Inside a run of tool steps, this neither counts nor ends the run:
+    /// thinking, a retry notice, and what no client draws.
+    private static func passesThrough(_ kind: RowKind) -> Bool {
+        switch kind {
+        case .thinking, .error, .hidden: true
+        default: false
         }
     }
 
@@ -475,9 +555,20 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             pending.rows.append(contentsOf: ordered.filter { $0.group?.first == first }.map(\.id))
         }
     }
-    /// A script draws its turns unfolded, as the phone does.
-    public func foldTurns(_ on: Bool) {}
-    public func toggleTurn(_ end: String) {}
+    /// The turns opened, by id: a script's turn lines are authored as they
+    /// stand, and opening one only marks it so.
+    public private(set) var toggledTurns: [UInt64] = []
+    public func toggleTurn(_ turn: UInt64) {
+        lock.withLock {
+            toggledTurns.append(turn)
+            guard let index = ordered.firstIndex(where: { $0.id == "turn-line:\(turn)" }),
+                  case .turnLine(var line) = ordered[index].kind
+            else { return }
+            line.open.toggle()
+            ordered[index].kind = .turnLine(line)
+            pending.rows.append(ordered[index].id)
+        }
+    }
     public func answerForm(_ ask: String, values: [FormValue]) async -> ActOutcome? { .done }
     public func withdraw(_ input: [UInt8]) async -> ActOutcome? { .done }
     public func sendNow(_ input: [UInt8]) async -> ActOutcome? { .done }
@@ -521,7 +612,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         return .done
     }
     public func resume(with draft: Draft) async -> ActOutcome? { .done }
-    public func pageOlder(_ rows: UInt32) async -> PageOutcome? {
+    public func pageOlder() async -> PageOutcome? {
         await withCheckedContinuation { continuation in
             let holds = lock.withLock {
                 if holdsPage { heldPage = continuation }

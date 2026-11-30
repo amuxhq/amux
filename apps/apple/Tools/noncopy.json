@@ -24,14 +24,11 @@
       {"literal": "\"longest main-thread stretch\"", "context": "\"longest main-thread stretch\": span.longest * 1000,", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 2},
       {"literal": "\"bytes received\"", "context": "\"bytes received\": Double(Bridge.bytesReceived - bytes),", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 2},
       {"literal": "\"no chat on show\"", "context": "guard let (_, model) = shown(stores) else { return .error(\"no chat on show\") }", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 3},
-      {"literal": "\"turn\"", "context": "kind = \"turn\"", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
       {"literal": "\"the folded \\(kind) never opened\"", "context": "return .error(\"the folded \\(kind) never opened\")", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
-      {"literal": "\"turn\"", "context": "if kind == \"turn\", let place = model.ids.lazy.compactMap({ model.cell(for: $0).row?.turn })", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
       {"literal": "\"time to rows drawn\"", "context": "\"time to rows drawn\": BenchMeter.median(times),", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
       {"literal": "\"longest main-thread stretch\"", "context": "\"longest main-thread stretch\": longest * 1000,", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 2},
       {"literal": "\"opened\"", "context": "\"opened\": Double(times.count),", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
       {"literal": "\"folded turns\"", "context": "\"folded turns\": kind == \"turn\" ? 1 : 0,", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
-      {"literal": "\"turn\"", "context": "\"folded turns\": kind == \"turn\" ? 1 : 0,", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
       {"literal": "\"no list on show\"", "context": "else { return .error(\"no list on show\") }", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
       {"literal": "\"time per page\"", "context": "\"time per page\": BenchMeter.median(times),", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
       {"literal": "\"slowest page\"", "context": "\"slowest page\": times.max() ?? 0,", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
@@ -42,7 +39,12 @@
       {"literal": "\"memory growth\"", "context": "\"memory growth\": Footprint.megabytes() - memory,", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
       {"literal": "\"revisions\"", "context": "\"revisions\": Double(model.revision - revision),", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
       {"literal": "\"following\"", "context": "\"following\": model.following ? 1 : 0,", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
-      {"literal": "\"FeedView\"", "context": "if let list = view as? UICollectionView, String(describing: type(of: list)) == \"FeedView\" {", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1}
+      {"literal": "\"FeedView\"", "context": "if let list = view as? UICollectionView, String(describing: type(of: list)) == \"FeedView\" {", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
+      {"literal": "\"turn-line:\\($0.turn)\"", "context": "}.first { !$0.open && !opened.contains(\"turn-line:\\($0.turn)\") }", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"turn-line:\\($0.turn)\"", "context": "let lineId = turn.map { \"turn-line:\\($0.turn)\" }", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"turn\"", "context": "kind = \"turn\"", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
+      {"literal": "\"turn\"", "context": "if kind == \"turn\", let turn, let lineId {", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
+      {"literal": "\"turn\"", "context": "\"folded turns\": kind == \"turn\" ? 1 : 0,", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1}
     ],
     "apps/apple/Amux/Debug/DoorHost.swift": [
       {"literal": "\"nothing scrolls there\"", "context": "guard let list = found else { return .error(\"nothing scrolls there\") }", "reason": "Debug driving/replay protocol or harness diagnostic; not app interface copy.", "count": 1},
@@ -951,6 +953,7 @@
       {"literal": "\"fails\"", "context": "case \"fails\": .fails(reason)", "reason": "Controlled fixture data or provider/user content, preserved verbatim.", "count": 1}
     ],
     "apps/apple/Amux/Debug/ComponentCatalog.swift": [
+      {"literal": "\"wire/src/codes.rs\"", "context": "ScriptedChat.row(\"e2\", 3, .explore(verb: .read, subject: \"wire/src/codes.rs\", state: .succeeded, result: \"\")),", "reason": "Controlled fixture data or provider/user content, preserved verbatim.", "count": 1},
       {"literal": "\"Studio cannot be reached\"", "context": "deleting(\"delete-worktree-unknown\") { .failure(RuntimeFailure(\"Studio cannot be reached\")) },", "reason": "Controlled fixture data or provider/user content, preserved verbatim.", "count": 1},
       {"literal": "\"notifications\"", "context": "sheet(\"notifications\") { StoryApp(settingsOpen: true, notifications: .on).settings },", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"Change `../plan1/README.md` instead.\"", "context": "label: \"Edit the other\", description: \"Change `../plan1/README.md` instead.\",", "reason": "Controlled fixture data or provider/user content, preserved verbatim.", "count": 1},
@@ -966,7 +969,6 @@
       {"literal": "\"crates/wire/src/codes.rs\"", "context": "row(\"explore\", r(\"e1\", 17, .explore(verb: .read, subject: \"crates/wire/src/codes.rs\", state: .succeeded, result: \"\"))),", "reason": "Protocol field, format syntax, file or media type; not interface copy.", "count": 1},
       {"literal": "\"src/lib.rs\"", "context": "row(\"run-open-below\", r(\"e3\", 19, .explore(verb: .read, subject: \"src/lib.rs\", state: .succeeded, result: \"\"),", "reason": "Protocol field, format syntax, file or media type; not interface copy.", "count": 1},
       {"literal": "\"/cost\"", "context": "command: \"/cost\", args: \"\", output: \"Total cost: $0.42\\nTotal duration: 18m 3s\"))),", "reason": "Protocol field, format syntax, file or media type; not interface copy.", "count": 1},
-      {"literal": "\"wire/src/codes.rs\"", "context": "r(\"a5\", 37, .explore(verb: .read, subject: \"wire/src/codes.rs\", state: .succeeded, result: \"\"), parent: \"a3\")),", "reason": "Protocol field, format syntax, file or media type; not interface copy.", "count": 1},
       {"literal": "\"https://linear.app/login\"", "context": "row(\"ask-link\", r(\"g2\", 45, .ask(.link(server: \"linear\", message: \"Sign in to Linear\", url: \"https://linear.app/login\", resolution: .answered)))),", "reason": "Protocol field, format syntax, file or media type; not interface copy.", "count": 1},
       {"literal": "\"~/src/amux/target\"", "context": "write: [\"~/src/amux/target\"], network: false, hosts: [], resolution: .answered,", "reason": "Protocol field, format syntax, file or media type; not interface copy.", "count": 1},
       {"literal": "\"~/src/amux/target\"", "context": "granted: Granted(read: [], write: [\"~/src/amux/target\"], network: false, forSession: false))))),", "reason": "Protocol field, format syntax, file or media type; not interface copy.", "count": 1},
@@ -1043,7 +1045,6 @@
       {"literal": "\"question-terminal\"", "context": "ask(\"question-terminal\", height: 500, F.card(.claudePty, .question([F.redactionQuestion]), [])),", "reason": "Controlled fixture data or provider/user content, preserved verbatim.", "count": 1},
       {"literal": "\"plan-codex\"", "context": "ask(\"plan-codex\", height: 220, F.card(.codex, .plan(body: F.planBody, title: F.planTitle), F.codexPlanChoices)),", "reason": "Controlled fixture data or provider/user content, preserved verbatim.", "count": 1},
       {"literal": "\"Plan how to collapse the pairing errors.\"", "context": "ScriptedChat.row(\"p1\", 1, .prompt(text: [.fixture(\"Plan how to collapse the pairing errors.\")], steered: false)),", "reason": "Controlled fixture data or provider/user content, preserved verbatim.", "count": 1},
-      {"literal": "\"wire/src/codes.rs\"", "context": "ScriptedChat.row(\"e2\", 3, .explore(verb: .read, subject: \"wire/src/codes.rs\", state: .succeeded, result: \"\")),", "reason": "Controlled fixture data or provider/user content, preserved verbatim.", "count": 1},
       {"literal": "\"new-agent.\\(id)\"", "context": "id: \"new-agent.\\(id)\", family: .chat, canvas: CGSize(width: 390, height: height),", "reason": "Controlled fixture data or provider/user content, preserved verbatim.", "count": 1},
       {"literal": "\"approved\"", "context": "status: .approved, statusWord: \"approved\", risk: \"low\", rationale: \"Local only.\",", "reason": "Controlled fixture data or provider/user content, preserved verbatim.", "count": 1},
       {"literal": "\"desk\"", "context": "hostId: desk.bytes, name: \"desk\", local: false, trusted: true, candidate: false,", "reason": "Controlled fixture data or provider/user content, preserved verbatim.", "count": 1},
@@ -1549,7 +1550,7 @@
       {"literal": "\"revoked\"", "context": "case .offline(.revoked): \"revoked\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"signedOut\"", "context": "case .offline(.signedOut): \"signedOut\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"chat.loading\"", "context": "id: \"chat.loading\", text: String(localized: \"Loading this chat from \\(subject.host)…\"),", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
-      {"literal": "\"shown\"", "context": "value: \"shown\"))", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"shown\"", "context": "value: \"shown\"))", "reason": "Stable element identifier or state value, not a displayed label.", "count": 2},
       {"literal": "\"chat.notice\"", "context": ".identified(\"chat.notice\", label: notice)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"arrow.up.left\"", "context": "Image(systemName: \"arrow.up.left\")", "reason": "SF Symbol name, not interface copy.", "count": 1},
       {"literal": "\"needs-you\"", "context": "value: parent.attention == .needsYou ? \"needs-you\" : nil)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
@@ -1580,7 +1581,8 @@
       {"literal": "\"chat.settle.confirm\"", "context": "choiceButton(String(localized: \"Settle\"), kind: .destructive, id: \"chat.settle.confirm\", action: confirm)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"chat.settle.card\"", "context": ".identified(\"chat.settle.card\", label: said)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"sign-in\"", "context": "kind: \"sign-in\", title: ChatWords.needsSignIn(signIn.providerName),", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
-      {"literal": "\"chat.ended\"", "context": ".identified(\"chat.ended\", label: ended)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1}
+      {"literal": "\"chat.ended\"", "context": ".identified(\"chat.ended\", label: ended)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"chat.blank\"", "context": "id: \"chat.blank\", text: String(localized: \"Nothing here yet. Write to the agent below to start.\"),", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1}
     ],
     "apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift": [
       {"literal": "\"\\(verb) \\(count)\\(plus) \\(noun)\"", "context": "return \"\\(verb) \\(count)\\(plus) \\(noun)\"", "reason": "Joins a catalogued verb, a count and a catalogued noun; it has no words of its own.", "count": 1},
@@ -1626,7 +1628,8 @@
       {"literal": "\"/\"", "context": "let runs = offered.map { $0.hasPrefix(\"/\") || $0.hasPrefix(\"$\") ? $0 : \"/\" + $0 }", "reason": "Slash command syntax the agent reads, not interface copy.", "count": 2},
       {"literal": "\"$\"", "context": "let runs = offered.map { $0.hasPrefix(\"/\") || $0.hasPrefix(\"$\") ? $0 : \"/\" + $0 }", "reason": "Skill mention syntax the agent reads, not interface copy.", "count": 1},
       {"literal": "\"%02x\"", "context": "return named.map { $0.map { String(format: \"%02x\", $0) }.joined() }.joined(separator: \"/\")", "reason": "Protocol field, format syntax, file or media type; not interface copy.", "count": 1},
-      {"literal": "\"/\"", "context": "return named.map { $0.map { String(format: \"%02x\", $0) }.joined() }.joined(separator: \"/\")", "reason": "Protocol field, format syntax, file or media type; not interface copy.", "count": 1}
+      {"literal": "\"/\"", "context": "return named.map { $0.map { String(format: \"%02x\", $0) }.joined() }.joined(separator: \"/\")", "reason": "Protocol field, format syntax, file or media type; not interface copy.", "count": 1},
+      {"literal": "\"a feed chat moved at its edges\"", "context": "case .edges?: assertionFailure(\"a feed chat moved at its edges\")", "reason": "Assertion message for a developer; never shown to a person.", "count": 1}
     ],
     "apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatRows.swift": [
       {"literal": "\"plusminus\"", "context": "(\"plusminus\", \"\", file.path, .change(added: file.added, removed: file.removed))", "reason": "SF Symbol name, not interface copy.", "count": 1},
@@ -1648,9 +1651,6 @@
       {"literal": "\"image\"", "context": "kind: \"image\", glyph: \"photo\", rail: rail,", "reason": "SF Symbol name, not interface copy.", "count": 1},
       {"literal": "\"slash\"", "context": "kind: \"slash\", glyph: \"slash.circle\", rail: rail, verb: command, subject: args,", "reason": "SF Symbol name, not interface copy.", "count": 1},
       {"literal": "\"slash.circle\"", "context": "kind: \"slash\", glyph: \"slash.circle\", rail: rail, verb: command, subject: args,", "reason": "SF Symbol name, not interface copy.", "count": 1},
-      {"literal": "\"turn-end\"", "context": "kind: \"turn-end\",", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
-      {"literal": "\"stopped\"", "context": "kind: \"stopped\", glyph: \"stop\", rail: rail,", "reason": "SF Symbol name, not interface copy.", "count": 1},
-      {"literal": "\"stop\"", "context": "kind: \"stopped\", glyph: \"stop\", rail: rail,", "reason": "SF Symbol name, not interface copy.", "count": 1},
       {"literal": "\"compaction\"", "context": "kind: \"compaction\",", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"error\"", "context": "kind: \"error\", glyph: \"exclamationmark.triangle\", failed: true, rail: rail,", "reason": "SF Symbol name, not interface copy.", "count": 1},
       {"literal": "\"exclamationmark.triangle\"", "context": "kind: \"error\", glyph: \"exclamationmark.triangle\", failed: true, rail: rail,", "reason": "SF Symbol name, not interface copy.", "count": 1},
@@ -1710,7 +1710,15 @@
       {"literal": "\"notice\"", "context": "kind: \"notice\", glyph: Self.noticeGlyph(severity), failed: severity == .error, rail: rail,", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"exclamationmark.triangle\"", "context": "case .error: \"exclamationmark.triangle\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"exclamationmark.circle\"", "context": "case .warning: \"exclamationmark.circle\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
-      {"literal": "\"info.circle\"", "context": "case .info: \"info.circle\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1}
+      {"literal": "\"info.circle\"", "context": "case .info: \"info.circle\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"chevron.right\"", "context": "Image(systemName: \"chevron.right\")", "reason": "SF Symbol name, not interface copy.", "count": 1},
+      {"literal": "\"chat.row.turn-detail\"", "context": ".identified(\"chat.row.turn-detail\", label: line.detail)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"task\"", "context": "kind: \"task\", glyph: glyph(state, \"gearshape.2\"), failed: state == .failed, rail: rail,", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"gearshape.2\"", "context": "kind: \"task\", glyph: glyph(state, \"gearshape.2\"), failed: state == .failed, rail: rail,", "reason": "SF Symbol name, not interface copy.", "count": 1},
+      {"literal": "\"chat.row.turn-line:\\(line.turn)\"", "context": "identifier: \"chat.row.turn-line:\\(line.turn)\", wordsIdentifier: \"chat.row.turn-line\",", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"chat.row.turn-line\"", "context": "identifier: \"chat.row.turn-line:\\(line.turn)\", wordsIdentifier: \"chat.row.turn-line\",", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"chat.row.earlier-work\"", "context": "identifier: \"chat.row.earlier-work\", wordsIdentifier: nil,", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"loading\"", "context": "unreachable ? \"unreachable\" : failed ? \"failed\" : loading ? \"loading\" : open ? \"open\" : \"folded\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1}
     ],
     "apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatOverview.swift": [
       {"literal": "\"chat.overview.context\"", "context": ".identified(\"chat.overview.context\", label: left)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
@@ -1920,7 +1928,9 @@
       {"literal": "\"codex\"", "context": "(ProviderLabel(provider: \"codex\", name: \"Codex\"),", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"opencode\"", "context": "(ProviderLabel(provider: \"opencode\", name: \"OpenCode\"),", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"OpenCode\"", "context": "(ProviderLabel(provider: \"opencode\", name: \"OpenCode\"),", "reason": "Controlled fixture data or provider/user content, preserved verbatim.", "count": 1},
-      {"literal": "\"claude\"", "context": "(ProviderLabel(provider: \"claude\", name: \"Claude\"),", "reason": "Stable element identifier or state value, not a displayed label.", "count": 2}
+      {"literal": "\"claude\"", "context": "(ProviderLabel(provider: \"claude\", name: \"Claude\"),", "reason": "Stable element identifier or state value, not a displayed label.", "count": 2},
+      {"literal": "\"turn-line:\\(turn)\"", "context": "\"turn-line:\\(turn)\", order,", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"turn-line:\\(turn)\"", "context": "guard let index = ordered.firstIndex(where: { $0.id == \"turn-line:\\(turn)\" }),", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1}
     ]
   }
 }

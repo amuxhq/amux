@@ -10,13 +10,10 @@ import Foundation
 public protocol ChatSurface: AnyObject {
     // MARK: The rows
 
-    /// Every row key the chat holds, oldest first.
+    /// The id of every row the chat's feed draws, oldest first.
     var ids: [String] { get }
     func row(_ id: String) -> Row?
-    /// Whether a row draws at all: inside a folded run, or a subagent's
-    /// step under a closed subagent, it does not.
-    func shows(_ row: Row) -> Bool
-    /// The nearest row below this one that draws.
+    /// The row below this one.
     func row(below id: String) -> Row?
     /// Moves whenever a row may draw differently. A row read since the
     /// feed last looked has a later revision of its own, and is measured
@@ -38,9 +35,18 @@ public protocol ChatSurface: AnyObject {
     /// the person stand, by the fleet: what the activity line says while
     /// one of them waits on the person.
     var liveSubagents: GroupState { get }
-    /// Opens or closes a finished turn's work.
-    func toggleTurn(_ turn: TurnPlace)
-    func counts(of run: Run) -> RunCounts?
+    /// Opens or closes a finished turn's work under its line.
+    /// Opens or closes a finished turn, or the running turn's earlier work,
+    /// its fold being the row `id`, which the feed then holds where it
+    /// stands until the reader moves the list.
+    func toggleTurn(_ turn: UInt64, at id: String)
+    /// The turn line the reader last opened or closed, held where it is on
+    /// screen while its work goes in and out.
+    var heldRow: String? { get }
+    /// The reader moved the list themselves.
+    func readerMoved()
+    /// The finished turn whose closing words draw under this row.
+    func closing(under id: String) -> TurnLine?
     /// An attachment's bytes, once they have landed.
     func bytes(of blob: BlobRef) -> Data?
 
@@ -49,6 +55,9 @@ public protocol ChatSurface: AnyObject {
     var frame: ChatFrame? { get }
     /// The ask at the head of the queue, while one is open.
     var ask: AskCard? { get }
+    /// How many jobs the agent runs in the background: the agent's, said
+    /// beside what it does now and never on a turn.
+    var backgroundJobs: Int { get }
     /// Whether the chat holds no rows yet.
     var empty: Bool { get }
     /// The chat is still empty a moment after opening.

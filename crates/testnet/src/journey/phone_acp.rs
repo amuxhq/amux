@@ -254,7 +254,7 @@ pub(super) fn interrupt_and_queue(journey: &mut PhoneJourney) -> Proved {
     )?;
     journey.tap("chat.stop")?;
     journey.wait(
-        |drawn| drawn.has("chat.row.stopped") && !drawn.has("chat.activity"),
+        |drawn| labelled(drawn, "Stopped after") && !drawn.has("chat.activity"),
         "the turn stopped",
     )?;
     let stopped = journey.wait_chat("cabin", &id, |chat| phase(chat) == "IDLE", "stopped")?;
@@ -264,7 +264,7 @@ pub(super) fn interrupt_and_queue(journey: &mut PhoneJourney) -> Proved {
     if !methods(journey, "cabin")?.contains(&"session/cancel".to_owned()) {
         return Err("the agent was never sent session/cancel".to_owned());
     }
-    reopen(journey, &id, |drawn| drawn.has("chat.row.stopped"))?;
+    reopen(journey, &id, |drawn| labelled(drawn, "Stopped after"))?;
     journey.screen("interrupted", &[])?;
 
     // Queued while it works: Withdraw, and no Send now, since this agent

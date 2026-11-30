@@ -686,6 +686,7 @@ enum Icons {
         "cloud": "cloud",
         "cloud-off": "icloud.slash",
         "code": "chevron.left.forwardslash.chevron.right",
+        "cogs": "gearshape.2",
         "copy": "doc.on.doc",
         "corner-down-left": "arrow.turn.down.left",
         "corner-down-right": "arrow.turn.down.right",

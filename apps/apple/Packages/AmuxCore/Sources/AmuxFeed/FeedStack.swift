@@ -160,6 +160,14 @@ public struct FeedStack<Item: Hashable> {
         return Place(item: item, below: frame.minY - offset)
     }
 
+    /// A given item's place on screen, to be put back there once the items
+    /// around it move: the row the reader just acted on, held rather than
+    /// whichever row is at the top. Nil when it is not in view.
+    public func hold(_ item: Item, offset: CGFloat, top: CGFloat, bottom: CGFloat) -> Place? {
+        guard let frame = frame(of: item), frame.maxY > top, frame.minY < bottom else { return nil }
+        return Place(item: item, below: frame.minY - offset)
+    }
+
     /// The offset that puts a held item back where it was on screen, or
     /// nil when it stands there still or is gone.
     public func restoring(_ place: Place, at offset: CGFloat) -> CGFloat? {

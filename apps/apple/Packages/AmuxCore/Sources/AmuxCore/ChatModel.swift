@@ -13,9 +13,8 @@ public protocol ChatSource: AnyObject, Sendable {
     func opening() -> ChatDelta
     /// Where the reader is: at the newest row, or in history.
     func follow(_ following: Bool)
-    /// Rows for these keys, each run folded to its newest step unless the
-    /// reader opened it: for a cell drawn for the first time, or after a
-    /// reload.
+    /// Rows for these keys, as the feed draws them: for a cell drawn for
+    /// the first time, or after a reload.
     func rows(for keys: [String]) -> [Row]
     func send(_ draft: Draft) async -> Result<SendOutcome, RuntimeFailure>
     func answer(_ ask: String, choice: Int, note: String?) async -> ActOutcome?
@@ -28,12 +27,9 @@ public protocol ChatSource: AnyObject, Sendable {
     /// belongs to ("4 subagents"); the next delta carries its rows drawn
     /// so. Opening one of those agents is a separate gesture.
     func toggleGroup(_ member: String)
-    /// Folds each finished turn to its prompt, the line over its work and
-    /// its answer, or only its runs; the next delta carries every row so.
-    func foldTurns(_ on: Bool)
-    /// Opens or closes the finished turn whose end is `end`; the next delta
-    /// carries its rows drawn so.
-    func toggleTurn(_ end: String)
+    /// Opens or closes a finished turn by its id; the next delta splices
+    /// its work in under its line, or takes it out, as the work is read.
+    func toggleTurn(_ turn: UInt64)
     func answerForm(_ ask: String, values: [FormValue]) async -> ActOutcome?
     func withdraw(_ input: [UInt8]) async -> ActOutcome?
     /// A queued or sent prompt as the draft it came from, attachments whole.
@@ -46,7 +42,8 @@ public protocol ChatSource: AnyObject, Sendable {
     func stopJob(_ key: String) async -> ActOutcome?
     func change(_ setting: SettingChange) async -> ActOutcome?
     func resume(with draft: Draft) async -> ActOutcome?
-    func pageOlder(_ rows: UInt32) async -> PageOutcome?
+    /// Asks for the page before the oldest row; the runtime picks its size.
+    func pageOlder() async -> PageOutcome?
     /// Why an attachment would be refused before anything of it is stored,
     /// in words naming the file; nil when it may go.
     func attachmentRefusal(name: String, mime: String, size: Int) -> String?
@@ -203,21 +200,24 @@ public enum ChatPaging: Equatable, Sendable {
     case failed(String)
 }
 
-/// One open chat as the phone's list holds it.
+/// One open chat as the phone's and the Mac's lists hold it.
 ///
-/// The chat holds the sequence of row keys as the runtime's deltas move it,
-/// only ever at its two edges until a reload, and each cell holds its row:
-/// read by key when the cell is first drawn, and handed over again by the
-/// delta of every change to it, so only that cell redraws. A Reset's swap,
-/// or the reload of a head that moved on while the reader was in history,
-/// is the one time the whole sequence is handed over again.
+/// The chat is the shared feed: the rows that draw, in order, each already
+/// placed in its run, with each finished turn folded unless the reader
+/// opened it. The model holds the sequence of row ids as the runtime's
+/// splices move it, and each cell holds its row: handed over by the delta
+/// of every change to it, so only that cell redraws. A splice can land
+/// anywhere in the sequence (a turn opening or folding, a page of older
+/// entries, a new row); a list keeps the reader's place by row id through
+/// it. A Reset's swap, or the reload of a head that moved on while the
+/// reader was in history, hands the whole sequence over again.
 ///
 /// The sequence is the session's window. While the reader follows, the
-/// window keeps the newest rows up to its cap and drops the oldest as new
-/// ones arrive; in history it stays put and grows only by pages, and what
-/// arrives meanwhile is held by the session, which the frame reports and
-/// New activity shows. The model tells the session each time the reader
-/// leaves or returns to the newest row.
+/// window keeps the newest entries up to its cap and drops the oldest as
+/// new ones arrive; in history it stays put and grows only by pages, and
+/// what arrives meanwhile is held by the session, which the frame reports
+/// and New activity shows. The model tells the session each time the
+/// reader leaves or returns to the newest row.
 ///
 /// The list lays out only the rows near the screen, so the whole sequence
 /// is its data and nothing here bounds what it draws. It watches
@@ -227,10 +227,6 @@ public enum ChatPaging: Equatable, Sendable {
 @MainActor
 @Observable
 public final class ChatModel {
-    /// A page of older rows, and the rows a chat opens with.
-    public static let pageRows: UInt32 = 40
-    /// The most a page asks for at a run that continues below the window.
-    public static let largestPage: UInt32 = 1000
     /// How long an empty chat waits before saying it is loading, so a chat
     /// that fills at once never flashes the hint.
     public static let loadingHintDelay: Duration = .milliseconds(300)
@@ -245,7 +241,7 @@ public final class ChatModel {
     /// outcome and a later frame both report comes back once.
     @ObservationIgnored private var takenBack: Set<[UInt8]> = []
     @ObservationIgnored public private(set) var ids: [String] = []
-    /// Bumped whenever `ids` changes: at either edge, or swapped whole.
+    /// Bumped whenever `ids` changes: by a splice, or swapped whole.
     public private(set) var sequence = 0
     /// Bumped whenever cells were read again, each stamped with it: a cell
     /// redraws itself on its row, but the list decides its height and
@@ -258,11 +254,8 @@ public final class ChatModel {
     /// Whether the chat holds no rows: what an empty chat's notices read,
     /// without watching the sequence.
     public private(set) var empty = true
-    /// Each held key's place, counted so that a page landing before the
-    /// oldest row renumbers nothing: a key's index in `ids` is its place
-    /// less `firstPlace`.
+    /// Each held key's index in `ids`.
     @ObservationIgnored private var places: [String: Int] = [:]
-    @ObservationIgnored private var firstPlace = 0
     /// How many rows the chat holds. Only a cell with nothing drawn below it
     /// reads this, so a row arriving under the newest drawn row redraws
     /// just that cell's rail.
@@ -300,6 +293,11 @@ public final class ChatModel {
     public private(set) var loadingHint = false
     /// The reader is at the newest row, so new rows are followed.
     public private(set) var following = true
+    /// The line of the turn the reader last opened or closed, by row id:
+    /// the list holds it where it stands on screen while the turn's work
+    /// goes in under it, page by page, and comes out again, until the
+    /// reader moves the list themselves.
+    @ObservationIgnored public private(set) var heldRow: String?
     /// Rows arrived while the reader is in history: the session holds them
     /// apart until the reader returns.
     public var newActivity: Bool { !following && frame?.arrivalsHeld == true }
@@ -449,8 +447,10 @@ public final class ChatModel {
         }
         switch delta.keys {
         case .reload(let keys)?: swap(keys, handed: Set(delta.rows.map(\.id)))
-        case .edges(let above, let below, let dropped)?: move(above: above, below: below, dropped: Int(dropped))
         case .splices(let splices)?: splice(splices)
+        // A feed moves by splices; only a chat of rows, which no Apple
+        // client opens, moves at its edges.
+        case .edges?: assertionFailure("a feed chat moved at its edges")
         case nil: break
         }
         fill(delta.rows)
@@ -479,39 +479,25 @@ public final class ChatModel {
         cells[id]?.revision ?? 0
     }
 
-    /// Whether a row draws: collapsed rows do not, except a subagent's steps
-    /// under a subagent the reader opened. Inside a run only its steps
-    /// draw, as in the terminal: the thinking and retries between them are
-    /// part of the run's work, not things to read.
-    public func shows(_ row: Row) -> Bool {
-        if row.run != nil, row.kind.passesThroughRuns { return false }
-        // A closed turn's work stays folded, a subagent's steps with it,
-        // however its subagent was left.
-        if let turn = row.turn, !turn.open, turn.part == .work { return false }
-        return !row.collapsed || row.parent.map(expanded.contains) == true
-    }
-
-    /// The nearest row below this one that draws: what decides whether its
-    /// rail runs on. Collapsed rows and rows with nothing to draw are
-    /// passed over.
+    /// The row below this one: what decides whether its rail runs on. The
+    /// feed holds only rows that draw, so it is the next one.
     public func row(below id: String) -> Row? {
-        guard let place = places[id] else { return nil }
-        let start = place - firstPlace + 1
-        if start < ids.count {
-            for id in ids[start...] {
-                guard let row = cell(for: id).row else { continue }
-                if case .hidden = row.kind { continue }
-                if shows(row) { return row }
-            }
-        }
+        if let place = places[id], place + 1 < ids.count { return cell(for: ids[place + 1]).row }
         // Nothing below yet: the next row to arrive may be the one.
         _ = heldCount
         return nil
     }
 
-    /// Opens or closes a row's own detail, or a subagent's steps. Every
-    /// drawn row is measured again, since what draws moved without the rows
-    /// themselves changing.
+    /// The finished turn whose closing words (a failure's, a provider's
+    /// exit) draw under this row: its final message, or its line when it
+    /// left none. See `TurnClosing`.
+    public func closing(under id: String) -> TurnLine? {
+        guard let place = places[id] else { return nil }
+        return TurnClosing.under(place: place, count: ids.count) { cell(for: ids[$0]).row }
+    }
+
+    /// Opens or closes a row's own detail. Every drawn row is measured
+    /// again, since what draws moved without the rows themselves changing.
     public func toggle(_ id: String) {
         if expanded.contains(id) {
             expanded.remove(id)
@@ -551,20 +537,22 @@ public final class ChatModel {
         source.toggleGroup(group.first)
     }
 
-    /// Folds each finished turn to its answer, as the Mac reads a chat.
-    public func foldTurns(_ on: Bool) {
-        source.foldTurns(on)
+    /// Opens or closes a finished turn's work under its line, or the
+    /// running turn's earlier work under its row, that row being `id`; the
+    /// row says which, and the next deltas splice the work in as it is
+    /// read. Nothing on screen moves for it: the work pushes what is below
+    /// the line down, so the reader no longer follows the newest row, and
+    /// the list holds the line where it is.
+    public func toggleTurn(_ turn: UInt64, at id: String) {
+        heldRow = id
+        setFollowing(false)
+        source.toggleTurn(turn)
     }
 
-    /// Opens or closes a finished turn's work; its rows say which, as the
-    /// next delta hands them over.
-    public func toggleTurn(_ turn: TurnPlace) {
-        source.toggleTurn(turn.end)
-    }
-
-    /// What a run's steps did: carried on its newest step's row only.
-    public func counts(of run: Run) -> RunCounts? {
-        cell(for: run.last).row?.run?.counts
+    /// The reader moved the list: it holds whatever they read from now on,
+    /// not the turn line they last tapped.
+    public func readerMoved() {
+        heldRow = nil
     }
 
     /// An attachment's bytes where this phone holds them; asking starts the
@@ -616,28 +604,12 @@ public final class ChatModel {
         }
     }
 
-    /// The window moved at its edges: keys new above the newest, a page
-    /// below the oldest, and the oldest the window dropped as it trimmed.
-    private func move(above: [String], below: [String], dropped: Int) {
-        var moved = dropOlder(than: dropped)
-        if !below.isEmpty {
-            ids.insert(contentsOf: below, at: 0)
-            firstPlace -= below.count
-            for (offset, key) in below.enumerated() { places[key] = firstPlace + offset }
-            moved = true
-        }
-        if !above.isEmpty {
-            for (offset, key) in above.enumerated() { places[key] = firstPlace + ids.count + offset }
-            ids.append(contentsOf: above)
-            loadingHint = false
-            moved = true
-        }
-        if moved { sequenceChanged() }
-    }
-
-    /// A feed's rows moved in the middle: each splice, top first, replaces
-    /// the rows it removes after its anchor with the rows it inserts.
+    /// The feed's rows moved: each splice, top first, replaces the rows it
+    /// removes after its anchor with the rows it inserts. Rows both sides
+    /// hold never trade places, so a splice only ever takes out the rows
+    /// straight after its anchor.
     private func splice(_ splices: [Splice]) {
+        guard !splices.isEmpty else { return }
         var keys = ids
         for splice in splices {
             let at = splice.after.flatMap { after in keys.firstIndex(of: after).map { $0 + 1 } } ?? 0
@@ -647,20 +619,8 @@ public final class ChatModel {
             keys.replaceSubrange(at..<end, with: splice.inserted)
         }
         for key in Set(ids).subtracting(keys) { cells[key] = nil }
+        if !keys.isEmpty { loadingHint = false }
         hold(keys: keys)
-    }
-
-    /// The window dropped its oldest rows: the first `count` keys go, and
-    /// their cells with them.
-    private func dropOlder(than count: Int) -> Bool {
-        guard count > 0 else { return false }
-        for key in ids[..<count] {
-            places[key] = nil
-            cells[key] = nil
-        }
-        ids.removeFirst(count)
-        firstPlace += count
-        return true
     }
 
     /// A Reset's transcript was swapped in: every key may be new. Cells the
@@ -685,7 +645,6 @@ public final class ChatModel {
 
     private func hold(keys: [String]) {
         ids = keys
-        firstPlace = 0
         places = Dictionary(uniqueKeysWithValues: keys.enumerated().map { ($1, $0) })
         sequenceChanged()
     }
@@ -915,9 +874,8 @@ public final class ChatModel {
     private func askOlder() -> Task<Void, Never>? {
         guard frame?.hasOlder == true, paging != .fetching else { return nil }
         paging = .fetching
-        let rows = pageSize
         return Task {
-            let outcome = await source.pageOlder(rows)
+            let outcome = await source.pageOlder()
             switch outcome {
             case .arrived?: paging = .idle
             case .originUnreachable?: paging = .unreachable
@@ -925,16 +883,6 @@ public final class ChatModel {
             case nil: paging = .failed("the chat is closed")
             }
         }
-    }
-
-    /// A page, or at a collapsed run that continues below the window, the
-    /// run's own length up to a cap, so a long run arrives in a few pages.
-    public var pageSize: UInt32 {
-        let top = ids.lazy.compactMap { self.cell(for: $0).row }.first { self.shows($0) }
-        guard let top, let run = top.run, run.openBelow, top.id == run.last,
-            !run.open
-        else { return Self.pageRows }
-        return min(max(run.steps, Self.pageRows), Self.largestPage)
     }
 
     // MARK: - Writing
@@ -1684,32 +1632,6 @@ extension Draft {
     }
 }
 
-extension RowKind {
-    /// Inside a run of tool steps, this neither counts nor ends the run:
-    /// thinking, a retry notice, and what no client draws. Every other row
-    /// a run holds is one of its steps.
-    public var passesThroughRuns: Bool {
-        switch self {
-        case .thinking, .error, .hidden: true
-        default: false
-        }
-    }
-
-    /// A step the agent is still at: what a live run draws bright.
-    public var inFlight: Bool {
-        let phase: CallPhase? = switch self {
-        case .command(_, _, let state, _, _, _, _, _, _, _): state
-        case .explore(_, _, let state, _): state
-        case .fileChange(_, let state): state
-        case .toolCall(_, _, _, let state, _): state
-        case .child(_, _, _, _, let state, _): state
-        case .subagent(_, _, _, let state, _, _): state
-        default: nil
-        }
-        return phase == .pending || phase == .running
-    }
-}
-
 /// One edit of the draft: the characters from `start` to `removedEnd` of
 /// the old text became those from `start` to `insertedEnd` of the new.
 struct DraftEdit: Equatable {
@@ -1772,8 +1694,7 @@ private final class Unopened: ChatSource, @unchecked Sendable {
     func replyInstead(_ ask: String, text: String, soFar: [QuestionResponse]) async -> ActOutcome? { nil }
     func toggleRun(_ member: String) {}
     func toggleGroup(_ member: String) {}
-    func foldTurns(_ on: Bool) {}
-    func toggleTurn(_ end: String) {}
+    func toggleTurn(_ turn: UInt64) {}
     func answerForm(_ ask: String, values: [FormValue]) async -> ActOutcome? { nil }
     func withdraw(_ input: [UInt8]) async -> ActOutcome? { nil }
     func draft(of input: [UInt8]) -> Draft? { nil }
@@ -1784,7 +1705,7 @@ private final class Unopened: ChatSource, @unchecked Sendable {
     func stopJob(_ key: String) async -> ActOutcome? { nil }
     func change(_ setting: SettingChange) async -> ActOutcome? { nil }
     func resume(with draft: Draft) async -> ActOutcome? { nil }
-    func pageOlder(_ rows: UInt32) async -> PageOutcome? { nil }
+    func pageOlder() async -> PageOutcome? { nil }
     func attachmentRefusal(name: String, mime: String, size: Int) -> String? { nil }
     func putBlob(_ data: Data, name: String, mime: String) async -> Result<BlobRef, RuntimeFailure> {
         .failure(notOpen)

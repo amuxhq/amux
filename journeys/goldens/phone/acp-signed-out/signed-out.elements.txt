@@ -1,5 +1,6 @@
 shell |  | agents | 0,62,402,778
 chat |  | signer | 0,116,402,724
+chat.blank | Nothing here yet. Write to the agent below to start. | shown | 16,124,370,54
 chat.foot.sign-in | Fake ACP Agent needs you to sign in | Signed out
 Run fake-acp login in the terminal on attic.
 Signed in elsewhere? Send a message to try again. | 12,582,378,146
@@ -18,6 +19,7 @@ Signed in elsewhere? Send a message to try again. |  | 58,620,280,92
  | Attach |  | 23,779,44,44
  | Dictate |  | 287,779,44,44
  | Send |  | 335,779,44,44 (disabled)
+ | Nothing here yet. Write to the agent below to start. |  | 16,124,370,54
 BackButton | Agents |  | 16,62,44,44
  | signer, /p/t/a/n/a/r/work · attic |  | 76,66,172,36
  | More |  | 350,66,28,36

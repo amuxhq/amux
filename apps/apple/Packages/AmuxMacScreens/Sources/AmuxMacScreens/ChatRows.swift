@@ -12,7 +12,8 @@ struct ChatRow: View {
     let row: Row
     let expanded: Bool
     let rail: RailJoin
-    let placement: RunPlacement
+    /// The finished turn whose closing words draw under this row.
+    var closing: TurnLine?
     let bytes: (BlobRef) -> Data?
     /// The agent this row's call opens, as the fleet has it: nil when the
     /// row opens none or the fleet does not hold it yet.
@@ -22,17 +23,21 @@ struct ChatRow: View {
     let toggle: () -> Void
     let toggleRun: () -> Void
     var toggleGroup: () -> Void = {}
+    var toggleTurn: () -> Void = {}
     var openAgent: (AgentKey) -> Void = { _ in }
+    /// The agent's host, which a turn line names when its work cannot be
+    /// read.
+    var host = ""
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if let group = row.group, row.id == group.first {
                 // The calls of a turn that opened several agents: folded,
                 // the first draws the group's one line; open, that line
                 // heads the calls, each drawn as itself.
                 if group.open {
                     VStack(alignment: .leading, spacing: 0) {
-                        groupLine(group, rail: RailJoin(continues: true, nested: rail.nested))
+                        groupLine(group, rail: RailJoin(continues: true))
                         kind
                     }
                 } else {
@@ -41,30 +46,35 @@ struct ChatRow: View {
             } else {
                 placed
             }
+            if let closing { TurnClosingWords(line: closing) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// The row where the feed placed it in its run.
     @ViewBuilder private var placed: some View {
         Group {
-            switch placement {
-            case .own:
+            switch row.placement {
+            case .own, .kept:
                 kind
-            case .step(let header):
+            case .under(let counts, let open):
                 VStack(alignment: .leading, spacing: 0) {
-                    runLine(header.words, open: header.open, rail: RailJoin(continues: true, nested: rail.nested))
+                    runLine(runWords(counts), open: open, rail: RailJoin(continues: true))
                     kind
                 }
-            case .folded(let words):
+            case .folded(let counts):
                 VStack(alignment: .leading, spacing: 0) {
                     let failed = row.run?.unresolvedFailure == true
-                    runLine(words, open: false, rail: failed ? RailJoin(continues: true, nested: rail.nested) : rail)
+                    runLine(runWords(counts), open: false, rail: failed ? RailJoin(continues: true) : rail)
                     if failed { kind }
                 }
-            case .failed:
-                kind
             }
         }
+    }
+
+    /// "Read 4 files, ran 3 commands": what a run's steps did.
+    private func runWords(_ counts: RunCounts) -> String {
+        row.run.map { ChatWords.run($0, counts: counts) } ?? ""
     }
 
     /// "4 subagents  2 running · 1 waiting on you": a group's one line,
@@ -194,9 +204,13 @@ struct ChatRow: View {
             }
         case .fileChange(let files, let state):
             fileChange(files, state)
-        case .command(let command, let description, let state, let head, let more, let trimmed, _, _, let durationMs,
+        case .command(let command, let description, let state, _, _, let trimmed, let tail, let lines, let durationMs,
             let exitCode):
+            // As the terminal draws a step: no output in the list. Opened,
+            // it shows how it ended: the output's last lines, the rest
+            // counted above them.
             let meta = commandMeta(state, exitCode, durationMs)
+            let opened = expanded ? StepTail(lines: tail, total: Int(lines), trimmed: trimmed) : nil
             if let said = ChatWords.described(description) {
                 // The agent said what it is for: its words lead, the command
                 // faint under them, and the meta says where it stands.
@@ -207,7 +221,7 @@ struct ChatRow: View {
                         meta + [ChatWords.describedState(state, decided: row.decision != nil) ?? ""], row,
                         note: false),
                     note: ChatWords.commandLine(command), codeNote: true,
-                    quote: denial, output: head, trimmed: trimmed, more: more)
+                    quote: denial, tail: opened, opens: !tail.isEmpty, open: expanded, toggle: toggle)
             } else {
                 GridLine(
                     glyph: glyph(state, "terminal"), accented: accented(state),
@@ -215,7 +229,7 @@ struct ChatRow: View {
                     verb: ChatWords.verb(state, row, wants: "Wants to run", doing: "Running", done: "Ran"),
                     subject: ChatWords.firstLine(command),
                     meta: ChatWords.meta(meta, row, verbPhase: state, note: false),
-                    quote: denial, output: head, trimmed: trimmed, more: more)
+                    quote: denial, tail: opened, opens: !tail.isEmpty, open: expanded, toggle: toggle)
             }
         case .explore(let verb, let subject, let state, let result):
             GridLine(
@@ -226,8 +240,14 @@ struct ChatRow: View {
                 opens: !result.isEmpty, open: expanded, toggle: toggle)
         case .subagent(let description, let continued, _, let state, let answer, let durationMs):
             subagent(description, continued: continued, state: state, answer: answer, durationMs: durationMs)
-        case .task(let description, let state, let result, _):
-            subagent(description, continued: false, state: state, answer: result, durationMs: nil)
+        case .task(let description, let state, let result, let exitCode):
+            // A background job's end, which opens to its output's last lines.
+            GridLine(
+                glyph: glyph(state, "cogs"), failed: state == .failed, rail: rail,
+                verb: ChatWords.backgroundTask(state, description),
+                meta: state == .failed ? exitCode.map { String(localized: "exit \($0)") } ?? "" : "",
+                detail: expanded && !result.isEmpty ? result : nil,
+                opens: !result.isEmpty, open: expanded, toggle: toggle)
         case .background(let command, let description, let running, _):
             let said = ChatWords.described(description)
             GridLine(
@@ -260,13 +280,12 @@ struct ChatRow: View {
                 open: expanded, toggle: toggle)
         case .ask(let ask):
             askRow(ask)
-        case .turnEnd(let failed, let durationMs):
-            Text(ChatWords.turnEnd(durationMs: durationMs, failed: failed))
-                .font(.ui(.meta))
-                .foregroundStyle(failed ? AnyShapeStyle(Palette.failure) : AnyShapeStyle(Palette.textTertiary))
-                .padding(.bottom, 18)
-        case .stopped:
-            GridLine(glyph: "circle-stop", rail: rail, verb: "You stopped it", quiet: true)
+        case .turnLine(let line):
+            TurnLineRow(line: line, host: host, toggle: toggleTurn)
+        case .earlierWork(_, let open, let loading, let unreachable, let failed):
+            EarlierWorkRow(
+                open: open, loading: loading, unreachable: unreachable, failed: failed, host: host,
+                toggle: toggleTurn)
         case .compaction(let automatic, let idle, let after, let before):
             Rule(
                 label: ChatWords.compaction(
@@ -309,9 +328,9 @@ struct ChatRow: View {
             GridLine(
                 glyph: "file-question", rail: rail, verb: "Can’t show", subject: what,
                 note: summary.isEmpty ? nil : ChatWords.firstLine(summary))
-        // A finished turn's line is drawn only from the feed, which this
-        // list does not read yet.
-        case .hidden, .turnLine:
+        // The feed never hands these over: a kind's own turn end is the turn
+        // line's to say, and a hidden item belongs to the overview.
+        case .hidden, .turnEnd, .stopped:
             EmptyView()
         }
     }
@@ -336,7 +355,7 @@ struct ChatRow: View {
                     let words = Self.words(file)
                     GridLine(
                         glyph: glyph(state, words.glyph), accented: accented(state), failed: state == .failed,
-                        rail: index == files.count - 1 ? rail : RailJoin(continues: true, nested: rail.nested),
+                        rail: index == files.count - 1 ? rail : RailJoin(continues: true),
                         verb: words.verb, subject: file.path, meta: index == 0 ? tail : "",
                         change: words.change, headTruncation: true, quote: index == 0 ? denial : nil)
                 }
@@ -376,7 +395,7 @@ struct ChatRow: View {
                         glyph: resolution == .open ? "shield" : "circle-help",
                         accented: resolution == .open,
                         rail: index == questions.count - 1 && reply == nil
-                            ? rail : RailJoin(continues: true, nested: rail.nested),
+                            ? rail : RailJoin(continues: true),
                         verb: question.header.isEmpty ? "Asked" : question.header, subject: question.question,
                         meta: ChatWords.resolution(resolution, answered: answered), prose: true)
                 }
@@ -485,9 +504,8 @@ struct GridLine: View {
     var detail: String?
     var prose = false
     var detailLines: Int?
-    var output: [String] = []
-    var trimmed = false
-    var more: UInt = 0
+    /// An opened command's output, its last lines.
+    var tail: StepTail?
     var opens = false
     var open = false
     /// A click opens another chat, the agent the row names, rather than the
@@ -505,18 +523,21 @@ struct GridLine: View {
             VStack(alignment: .leading, spacing: 4) {
                 line
                 if let note {
+                    // A command under the words that describe it is one
+                    // faint line, as the terminal draws it.
                     Text(note).font(codeNote ? .mono(.meta) : .ui(.meta))
-                        .foregroundStyle(Palette.textSecondary).lineLimit(3)
+                        .foregroundStyle(codeNote ? Palette.textTertiary : Palette.textSecondary)
+                        .lineLimit(codeNote ? 1 : 3)
+                        .truncationMode(.tail)
                 }
                 if let quote {
                     Text("“\(quote)”").font(.ui(.meta)).italic().foregroundStyle(Palette.textSecondary)
                 }
-                if !output.isEmpty { outputBlock }
+                if let tail { tailBlock(tail) }
                 if let detail { detailBlock(detail) }
             }
             .padding(.bottom, rail.continues ? 8 : 14)
         }
-        .padding(.leading, rail.nested ? 28 : 0)
         .contentShape(Rectangle())
         .onTapGesture { if opens { toggle() } }
         .onHover { hovering = opens && $0 }
@@ -591,20 +612,26 @@ struct GridLine: View {
         .frame(minHeight: 18)
     }
 
-    private var outputBlock: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(output.joined(separator: "\n"))
+    /// How an opened command ended: what came before its last lines
+    /// counted, then those lines.
+    private func tailBlock(_ tail: StepTail) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if tail.trimmed {
+                Text("… earlier output trimmed")
+                    .font(.ui(.caption))
+                    .foregroundStyle(Palette.textTertiary)
+            }
+            if tail.earlier > 0 {
+                Text(ChatWords.earlierLines(tail.earlier))
+                    .font(.ui(.caption))
+                    .foregroundStyle(Palette.textTertiary)
+            }
+            Text(tail.lines.joined(separator: "\n"))
                 .font(.mono(.small))
-                .foregroundStyle(Palette.textSecondary)
+                .foregroundStyle(failed ? AnyShapeStyle(Palette.failure) : AnyShapeStyle(Palette.textSecondary))
                 .textSelection(.enabled)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
-            if more > 0 || trimmed {
-                Text(more > 0 ? "… \(more) more lines" : "…")
-                    .font(.ui(.caption))
-                    .foregroundStyle(Palette.textTertiary)
-                    .padding(.top, 2)
-            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -791,5 +818,115 @@ extension ExploreVerb {
         case .list: "folder"
         case .fetch, .webSearch: "globe"
         }
+    }
+}
+
+/// An opened command's output as the terminal shows a step's end: its last
+/// lines, with how many came before them.
+struct StepTail: Equatable {
+    let lines: [String]
+    /// The output's lines in all, of which `lines` are the last.
+    let total: Int
+    /// The output's start was dropped where it was recorded.
+    let trimmed: Bool
+
+    var earlier: Int { max(0, total - lines.count) }
+}
+
+/// A finished turn's line, between what opened it and its answer: "Worked
+/// for 1m 31s ›" over a rule, as Codex's desktop app folds a turn. A click
+/// opens the turn's work under it and closes it again; while the work
+/// loads, when its device cannot be reached, or when it could not be read,
+/// the line says so. A failed
+/// turn's line takes the failure ink, and the failure's words follow it.
+struct TurnLineRow: View {
+    let line: TurnLine
+    let host: String
+    let toggle: () -> Void
+
+    var body: some View {
+        FoldLineRow(
+            words: ChatWords.turnLine(line), failed: line.outcome == .failed, open: line.open,
+            loading: line.loading && !line.unreachable && !line.failed,
+            state: ChatWords.turnLineState(line, host: host),
+            help: line.open ? "Hide the turn’s work" : "Show the turn’s work", toggle: toggle)
+    }
+}
+
+/// The running turn's earlier work, folded to one line between what opened
+/// the turn and its newest steps ("Earlier work ›"): a click draws the rest
+/// of the turn under it, and folds it again.
+struct EarlierWorkRow: View {
+    let open: Bool
+    let loading: Bool
+    let unreachable: Bool
+    let failed: Bool
+    let host: String
+    let toggle: () -> Void
+
+    var body: some View {
+        FoldLineRow(
+            words: ChatWords.earlierWork, failed: false, open: open,
+            loading: loading && !unreachable && !failed,
+            state: ChatWords.readingState(unreachable: unreachable, failed: failed, loading: loading, host: host),
+            help: open ? "Hide the earlier work" : "Show the earlier work", toggle: toggle)
+    }
+}
+
+/// A line over a rule that folds work away under it, with a chevron that
+/// turns as it opens and what keeps it from opening beside it.
+struct FoldLineRow: View {
+    let words: String
+    /// Drawn in the failure's ink.
+    let failed: Bool
+    let open: Bool
+    let loading: Bool
+    let state: String?
+    let help: String
+    let toggle: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button(action: toggle) {
+                HStack(spacing: 6) {
+                    Text(words)
+                        .foregroundStyle(failed ? AnyShapeStyle(Palette.failure) : AnyShapeStyle(Palette.textSecondary))
+                    Icon("chevron-right", size: 12)
+                        .foregroundStyle(hovering ? Palette.textSecondary : Palette.textTertiary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    if loading {
+                        ProgressView().controlSize(.mini)
+                    }
+                    if let state {
+                        Text(state).font(.ui(.meta)).foregroundStyle(Palette.textTertiary)
+                    }
+                }
+                .font(.ui(.prose))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+            .help(help)
+            Rectangle().fill(Palette.line).frame(height: 1)
+        }
+        .padding(.top, 10)
+        .padding(.bottom, 14)
+    }
+}
+
+/// A finished turn's closing words, a failure's or a provider's exit,
+/// under its final message, or under its line when it left none.
+struct TurnClosingWords: View {
+    let line: TurnLine
+
+    var body: some View {
+        Text(line.detail)
+            .font(.ui(.body))
+            .foregroundStyle(
+                line.outcome == .failed ? AnyShapeStyle(Palette.failure) : AnyShapeStyle(Palette.textSecondary))
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.bottom, 14)
     }
 }

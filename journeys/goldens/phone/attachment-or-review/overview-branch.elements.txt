@@ -5,9 +5,10 @@ chat.prose.render |  | rendered | 216,134,96,20
 chat.attachment | Pasted text · 12 lines |  | 216,160,155,26
 chat.prose.render |  | rendered | 216,192,54,20
 chat.attachment | Review · 1 comment |  | 216,225,156,26
-chat.row.prose | I read the review. | final | 16,281,370,20
-chat.prose.render |  | rendered | 16,281,370,20
-chat.row.turn-end | Worked for <t> |  | 16,309,81,16
+chat.row.turn-line:1 | Worked for <t> | folded | 16,281,370,44
+chat.row.turn-line |  |  | 16,281,370,44
+chat.row.prose | I read the review. | final | 16,340,370,20
+chat.prose.render |  | rendered | 16,340,370,20
 chat.field | Reply |  | 28,750,346,24
 chat.attach | Attach | closed | 23,779,44,44
 chat.model | claude-fake-1 · medium |  | 71,779,174,44
@@ -28,8 +29,8 @@ chat.overview.review | Review changes |  | 31,698,121,44
  | Dictate |  | 287,779,44,44
  | Send |  | 335,779,44,44 (disabled)
  | Please check, Pasted text · 12 lines, against, Review · 1 comment |  | 16,124,370,145
- | I read the review. |  | 16,281,370,20
- | Worked for <t> |  | 16,309,81,16
+ | Worked for <t> |  | 16,281,370,45
+ | I read the review. |  | 16,340,370,20
 BackButton | Agents |  | 16,62,44,44
  | reviewer, /p/t/a/n/d/work · desk |  | 76,66,159,36
  | 1 file, 2 added, 1 removed |  | 277,66,51,36

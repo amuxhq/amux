@@ -1,0 +1,39 @@
+shell |  | agents | 0,62,402,778
+chat |  | quiet | 0,116,402,724
+chat.row.prompt | Read every crate's README and check their links. |  | 16,109,370,63
+chat.prose.render |  | rendered | 88,119,284,43
+chat.row.earlier-work | Earlier work | open | 16,184,370,44
+ |  |  | 16,184,370,44 (disabled)
+chat.row.prose | Starting with the journal and the store. | final | 16,243,370,20
+chat.prose.render |  | rendered | 16,243,370,20
+chat.row.run | Read 5 files | folded | 16,262,370,44
+chat.row.prose | Now the views every client shares. | final | 16,308,370,20
+chat.prose.render |  | rendered | 16,308,370,20
+chat.row.run | Read 5 files | folded | 16,328,370,44
+chat.row.prose | Next, the daemon and what it runs. | final | 16,374,370,20
+chat.prose.render |  | rendered | 16,374,370,20
+chat.row.run | Read 5 files | folded | 16,394,370,44
+chat.row.prose | Then the clients. | final | 16,440,370,20
+chat.prose.render |  | rendered | 16,440,370,20
+chat.row.run | Read 5 files | folded | 16,459,370,44
+chat.row.prose | The test harnesses come last. | final | 16,505,370,20
+chat.prose.render |  | rendered | 16,505,370,20
+chat.row.run | Read 5 files | folded | 16,525,370,44
+chat.row.prose | And the odds and ends. | final | 16,571,370,20
+chat.prose.render |  | rendered | 16,571,370,20
+chat.row.run | Read 5 files | folded | 16,591,370,44
+chat.row.prose | Every README is read; checking their links now. | final | 16,637,370,20
+chat.prose.render |  | rendered | 16,637,370,20
+chat.row.command | <volatile>
+chat.row.meta.volatile | <volatile>
+chat.toNewest | Go to newest | shown | 179,645,44,54
+chat.activity | <volatile>
+chat.field | Queue a message |  | 28,750,346,24
+chat.attach | Attach | closed | 23,779,44,44
+chat.model | claude-fake-1 · medium |  | 71,779,174,44
+chat.dictate | Dictate | idle | 287,779,44,44
+chat.stop | Interrupt |  | 335,779,44,44
+chat.more | More |  | 350,66,28,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
+chat.title | quiet | quiet | 76,66,165,36
+BackButton | Agents |  | 16,62,44,44

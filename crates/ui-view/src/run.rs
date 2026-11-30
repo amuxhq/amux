@@ -156,20 +156,30 @@ pub(crate) fn run_of(
     })
 }
 
-/// Whether the item is a step a run under way folds away, which no row
-/// draws whatever it holds: not its run's newest step, not running, and
-/// its run not opened. Decided before the row is built, since building a
-/// step's row reads its output, and a long turn under way holds hundreds
-/// of steps that draw nothing and are built again on every change.
-pub(crate) fn folded_live(state: &SessionState, held: &Held, open: &HashSet<Key>) -> bool {
+/// Whether the item is in a run of a turn still under way and that run
+/// folds it away, which no row draws whatever it holds: a run under way
+/// shows only its newest step and any still running, a run the agent spoke
+/// after only its newest step (no failure in it is kept before its turn
+/// ends), and an opened run everything. Decided before the row is built,
+/// since building a step's row reads its output, and a long turn under way
+/// holds hundreds of steps that draw nothing and are built again on every
+/// change.
+pub(crate) fn folded_unbuilt(state: &SessionState, held: &Held, open: &HashSet<Key>) -> bool {
     let transcript = state.transcript();
     let order = held.item.order;
+    if transcript.turn_ended(order) {
+        return false;
+    }
     let Some(run) = transcript.run_at(order) else {
         return false;
     };
-    let live = !run.closed && !transcript.turn_ended(order);
-    let shown = held.class.fold() == Fold::Step && shows_live(held, &run);
-    live && !shown && !run_is_open(state, order, open)
+    let step = held.class.fold() == Fold::Step;
+    let shown = if run.closed {
+        step && steps_after(state, &run, order) == Some(0)
+    } else {
+        step && shows_live(held, &run)
+    };
+    !shown && !run_is_open(state, order, open)
 }
 
 /// Where the row for the item `item` stands in its run, `run` being the

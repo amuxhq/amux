@@ -648,7 +648,7 @@ pub(crate) fn row(
     groups: &mut Groups,
 ) -> Option<Row> {
     let item = &held.item;
-    if crate::run::folded_live(state, held, open) {
+    if crate::run::folded_unbuilt(state, held, open) {
         return None;
     }
     let (kind, decision, failed) = kind_of(state, held);

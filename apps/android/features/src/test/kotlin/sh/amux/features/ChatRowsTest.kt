@@ -735,7 +735,7 @@ class ChatRowsTest {
     }
 
     @Test
-    fun expandedLegacySubagentChildStepAndFormFieldNamesRender() {
+    fun aCollapsedStepAndFormFieldNamesRender() {
         val childStep = makeRow(
             id = "legacy-child",
             kind = RowKind.Explore(
@@ -745,7 +745,7 @@ class ChatRowsTest {
                 result = "",
             ),
             collapsed = true,
-        ).copy(parent = "legacy-subagent")
+        )
         val formRow = makeRow(
             id = "form-1",
             kind = RowKind.Ask(

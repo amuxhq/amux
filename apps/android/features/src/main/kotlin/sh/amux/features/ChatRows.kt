@@ -214,7 +214,7 @@ private fun PlacedRow(
                     row = row,
                     group = group,
                     groupState = groupState,
-                    rail = RailJoin(continues = true, nested = rail.nested),
+                    rail = RailJoin(continues = true),
                     onToggleGroup = { callbacks.onToggleGroup(row.id) },
                 )
                 ChatRowKindView(
@@ -256,7 +256,7 @@ private fun PlacedRow(
                     RunHeaderLine(
                         words = ChatWords.run(row.run, counts = placement.counts),
                         open = placement.open,
-                        rail = RailJoin(continues = true, nested = rail.nested),
+                        rail = RailJoin(continues = true),
                         onToggleRun = { callbacks.onToggleRun(row.id) },
                     )
                     ChatRowKindView(
@@ -277,7 +277,7 @@ private fun PlacedRow(
                     RunHeaderLine(
                         words = ChatWords.run(row.run, counts = placement.counts),
                         open = false,
-                        rail = if (unresolved) RailJoin(continues = true, nested = rail.nested) else rail,
+                        rail = if (unresolved) RailJoin(continues = true) else rail,
                         onToggleRun = { callbacks.onToggleRun(row.id) },
                     )
                     if (unresolved) {
@@ -1051,8 +1051,7 @@ internal fun isAccented(row: Row, phase: CallPhase): Boolean =
  * bottom, where the next step's glyph cell begins.
  *
  * Apply it before any start padding: drawn after one, the line would be
- * measured from the indented edge and a nested step's rail would jog
- * sideways onto its own glyph instead of carrying its parent's on.
+ * measured from the indented edge and jog sideways off the glyph column.
  */
 internal fun Modifier.runRail(
     continues: Boolean,
@@ -1087,7 +1086,7 @@ internal fun Modifier.runRail(
 
 /** Where a run's rail runs, measured from a row's outer top-start corner. */
 internal object RunRail {
-    /** The glyph column's centre: the same for every step, nested or not. */
+    /** The glyph column's centre: the same for every step. */
     val x: Dp = RowGridMetrics.GlyphCell / 2
 
     /** Just under the glyph cell, clear of the glyph drawn in it. */
@@ -1148,14 +1147,11 @@ internal fun GridRow(
         .fillMaxWidth()
         .runRail(
             continues = rail.continues,
-            // A step set in under its parent carries the parent's rail past
-            // its own glyph, so the line starts at the row's top.
-            fromGlyph = !rail.nested,
+            fromGlyph = true,
             color = hairlineColor,
             width = hairlinePx,
             glyphAbove = if (atFoot) gapBelow else null,
         )
-        .padding(start = if (rail.nested) RowGridMetrics.NestedIndent else 0.dp)
 
     // TalkBack hears a step as one stop: its own words, read in the order
     // they are drawn (what it did, to what, its facts, note and quote), then

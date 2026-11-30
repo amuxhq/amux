@@ -602,7 +602,6 @@ class ChatModelTest {
         decision = null,
         group = null,
         opens = null,
-        parent = null,
         run = run,
         turn = null,
     )
@@ -630,7 +629,6 @@ class ChatModelTest {
         decision = null,
         group = group,
         opens = listOf(opensAgent),
-        parent = null,
         run = null,
         turn = null,
     )

@@ -93,7 +93,6 @@ class ChatWordsTest {
         id: String = "k",
         attention: Boolean = false,
         decision: Decision? = null,
-        parent: String? = null,
         run: Run? = null,
     ): Row = Row(
         id = id,
@@ -106,7 +105,6 @@ class ChatWordsTest {
         decision = decision,
         group = null,
         opens = null,
-        parent = parent,
         run = run,
         turn = null,
     )
@@ -308,8 +306,6 @@ class ChatWordsTest {
         assertEquals(RailJoin(continues = false), RailJoin.of(tool, next = prose))
         assertEquals(RailJoin(continues = false), RailJoin.of(tool, next = null))
         assertEquals(RailJoin.NONE, RailJoin.of(prose, next = tool))
-        val step = tool.copy(parent = "agent")
-        assertEquals(RailJoin(continues = true, nested = true), RailJoin.of(step, next = tool))
     }
 
     @Test

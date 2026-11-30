@@ -223,7 +223,7 @@ internal fun FileChangeRowView(
                 accented = isAccented(row, state),
                 failed = state == CallPhase.Failed,
                 unresolvedFailure = unresolvedFailure,
-                rail = if (isLast) rail else RailJoin(continues = true, nested = rail.nested),
+                rail = if (isLast) rail else RailJoin(continues = true),
                 verb = verb,
                 subject = subject,
                 subjectEmphasis = verb.isEmpty(),
@@ -450,7 +450,7 @@ private fun SubagentAnswerToggleBlock(
                 width = AmuxTheme.metrics.hairline,
             )
             .padding(
-                start = RowGridMetrics.NestedIndent + if (rail.nested) RowGridMetrics.NestedIndent else 0.dp,
+                start = RowGridMetrics.NestedIndent,
                 bottom = if (rail.continues) RowGridMetrics.InRunBottom else RowGridMetrics.AfterRunBottom,
             )
             .clip(RoundedCornerShape(Space.s))

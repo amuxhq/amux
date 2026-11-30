@@ -722,7 +722,8 @@ pub(crate) fn row(
                 _ => run_folded(),
             },
         };
-    let asked = asked(state, held);
+    // An ask left open in a settled row's turn no longer asks anything.
+    let asked = asked(state, held) && !settled(state, held);
     let parent = parent_of(held);
     let opens = ui_state::opens(&held.body).map(<[u8]>::to_vec);
     let group = opens.as_ref().and_then(|_| groups.of(state, held, tools));
@@ -787,28 +788,14 @@ pub(crate) fn subject_of(held: &Held) -> String {
 }
 
 /// The call's phase from its state, its decision, and whether an open ask
-/// points at it. A refusal decides it whatever state the call reports, and
-/// a call its agent exited in the middle of is cancelled: nothing runs it
-/// on, whatever its last report said.
+/// points at it. A refusal decides it whatever state the call reports.
 fn call_phase(
     session: &SessionState,
     held: &Held,
     state: i32,
     decision: Option<&Decision>,
 ) -> CallPhase {
-    let phase = reported_phase(state, decision, asked(session, held));
-    if exited(session) && phase.in_flight() {
-        CallPhase::Cancelled
-    } else {
-        phase
-    }
-}
-
-fn exited(state: &SessionState) -> bool {
-    matches!(state.phase(), PhaseView::Exited { .. })
-}
-
-fn reported_phase(state: i32, decision: Option<&Decision>, asked: bool) -> CallPhase {
+    let asked = asked(session, held);
     let denied = decision.is_some_and(|decision| decision.outcome == DecisionView::Denied);
     match ToolState::try_from(state).unwrap_or(ToolState::Unspecified) {
         _ if denied => CallPhase::Denied,
@@ -895,8 +882,90 @@ fn claude_started(held: &Held, tool: &ClaudeToolCall) -> i64 {
     tool.started_at_ms.unwrap_or(held.item.at_ms)
 }
 
-/// The row kind, the decision meta, and whether it failed.
+/// The row kind, the decision meta, and whether it failed, settled when
+/// nothing will move it again (see [`settle`]).
 pub(crate) fn kind_of(state: &SessionState, held: &Held) -> (RowKind, Option<Decision>, bool) {
+    let (mut kind, decision, failed) = reported_kind(state, held);
+    if settled(state, held) {
+        settle(&mut kind, held);
+    }
+    (kind, decision, failed)
+}
+
+/// Whether nothing will move the item's row again: its turn has ended, or
+/// its agent has exited. The interpreter leaves every item of a turn final
+/// before ending it, but a turn can end without that: a killed provider's
+/// turn is ended by the daemon as the kill left it, and the store ends a
+/// turn its interpreter left open.
+fn settled(state: &SessionState, held: &Held) -> bool {
+    matches!(state.phase(), PhaseView::Exited { .. })
+        || state.transcript().turn_ended(held.item.order)
+}
+
+/// A settled row reads as what it is now, never as under way: a call that
+/// never got its end was cut off (cancelled), a reply or plan still being
+/// written is as far as it got, thinking is over, a background launch is
+/// done launching, and an ask nobody answered was closed without saying
+/// how (dismissed), so no client offers to answer it.
+fn settle(kind: &mut RowKind, held: &Held) {
+    match kind {
+        RowKind::ToolCall { state, .. }
+        | RowKind::FileChange { state, .. }
+        | RowKind::Child { state, .. }
+        | RowKind::Command { state, .. }
+        | RowKind::Explore { state, .. }
+        | RowKind::Subagent { state, .. }
+        | RowKind::Task { state, .. }
+            if state.in_flight() =>
+        {
+            *state = CallPhase::Cancelled;
+        }
+        RowKind::Background { running, .. } => *running = false,
+        RowKind::Prose {
+            text, streaming, ..
+        } if *streaming => {
+            *text = chat_text(held, false);
+            *streaming = false;
+        }
+        RowKind::Thinking { open, .. } => *open = false,
+        RowKind::Ask(ask) => settle_ask(ask, held),
+        _ => {}
+    }
+}
+
+fn settle_ask(ask: &mut AskRow, held: &Held) {
+    match ask {
+        AskRow::Plan {
+            title,
+            body,
+            verdict,
+            writing,
+            ..
+        } => {
+            if *writing {
+                let (lifted, rest) = plan_parts(&held.item.text, false);
+                *title = lifted;
+                *body = Markdown::parse(&rest, false);
+                *writing = false;
+            }
+            if *verdict == PlanVerdict::Open {
+                *verdict = PlanVerdict::Dismissed;
+            }
+        }
+        AskRow::Questions { resolution, .. }
+        | AskRow::Form { resolution, .. }
+        | AskRow::Link { resolution, .. }
+        | AskRow::Grant { resolution, .. }
+        | AskRow::Unanswerable { resolution, .. } => {
+            if *resolution == Resolution::Open {
+                *resolution = Resolution::Dismissed;
+            }
+        }
+    }
+}
+
+/// The row kind as the item reports it.
+fn reported_kind(state: &SessionState, held: &Held) -> (RowKind, Option<Decision>, bool) {
     use wire::claude_item::Kind as Claude;
     use wire::codex_item::Kind as Codex;
     let item = &held.item;
@@ -921,8 +990,7 @@ pub(crate) fn kind_of(state: &SessionState, held: &Held) -> (RowKind, Option<Dec
             Claude::Task(task) => plain(RowKind::Task {
                 description: task.description.clone(),
                 state: match task.state() {
-                    wire::TaskState::Running if !exited(state) => CallPhase::Running,
-                    wire::TaskState::Running => CallPhase::Cancelled,
+                    wire::TaskState::Running => CallPhase::Running,
                     wire::TaskState::Failed => CallPhase::Failed,
                     wire::TaskState::Stopped => CallPhase::Cancelled,
                     _ => CallPhase::Succeeded,
@@ -1698,7 +1766,7 @@ fn codex_work(
             Some(Of::Command(command)) if command.background => RowKind::Background {
                 command: command.command.clone(),
                 description: String::new(),
-                running: view.in_flight() && !state.transcript().turn_ended(held.item.order),
+                running: view.in_flight(),
                 duration_ms,
             },
             Some(Of::Command(command)) => {

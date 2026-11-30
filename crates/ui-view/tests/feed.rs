@@ -6,7 +6,8 @@
 use prost::Message as _;
 use ui_state::{Msg, SessionState};
 use ui_view::{
-    Feed, FoldState, Placement, Row, RowKind, Splice, TurnEnding, feed, feed_changes, turn_line_id,
+    AskRow, CallPhase, Feed, FoldState, Placement, Resolution, Row, RowKind, Splice, TurnEnding,
+    feed, feed_changes, turn_line_id,
 };
 use wire::{Item, ToolState, TurnOutcome, session_event};
 
@@ -336,6 +337,100 @@ fn a_turn_with_no_answer_shows_the_line_and_the_reason_only() {
         (line.outcome, line.detail.as_str()),
         (TurnEnding::Exited, "exit code 1")
     );
+}
+
+#[test]
+fn rows_in_a_finished_turn_read_settled() {
+    // A killed provider leaves its turn as it was: the daemon ends it
+    // exited with a call still running, an ask open, thinking and a reply
+    // still being written.
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("go"));
+    let mut thinking = item(0, &It::Think);
+    thinking.body = wire::ClaudeItem {
+        kind: Some(wire::claude_item::Kind::Thinking(wire::Thinking {
+            complete: false,
+        })),
+    }
+    .encode_to_vec();
+    chat.put(thinking);
+    chat.add(It::Running("cargo test"));
+    let mut ask = item(0, &It::Say(""));
+    ask.body = wire::ClaudeItem {
+        kind: Some(wire::claude_item::Kind::Ask(wire::AskItem {
+            ask: Some(wire::ask_item::Ask::Question(wire::QuestionAsk {
+                questions: vec![wire::Question {
+                    question: "Which crate?".into(),
+                    ..Default::default()
+                }],
+                provider_dialog: false,
+            })),
+            closed: None,
+        })),
+    }
+    .encode_to_vec();
+    chat.put(ask);
+    let mut reply = item(0, &It::Say("I was saying"));
+    reply.body = wire::ClaudeItem {
+        kind: Some(wire::claude_item::Kind::Message(wire::Text { complete: false })),
+    }
+    .encode_to_vec();
+    chat.put(reply);
+    // Under way, each reads as it stands.
+    let feed = chat.feed(&FoldState::default());
+    assert!(matches!(
+        row(&feed, "k2").kind,
+        RowKind::Thinking { open: true, .. }
+    ));
+    assert_eq!(row(&feed, "k3").call_phase(), Some(CallPhase::Running));
+    assert!(matches!(
+        row(&feed, "k4").kind,
+        RowKind::Ask(AskRow::Questions {
+            resolution: Resolution::Open,
+            ..
+        })
+    ));
+    assert!(matches!(
+        row(&feed, "k5").kind,
+        RowKind::Prose {
+            streaming: true,
+            ..
+        }
+    ));
+
+    chat.end(TurnOutcome::Exited, "", &["k1"], &[], &["k5"]);
+    let feed = chat.feed(&opening(&[1]));
+    assert!(matches!(
+        row(&feed, "k2").kind,
+        RowKind::Thinking { open: false, .. }
+    ));
+    let call = row(&feed, "k3");
+    assert_eq!(call.call_phase(), Some(CallPhase::Cancelled));
+    assert!(!call.attention);
+    assert!(matches!(
+        row(&feed, "k4").kind,
+        RowKind::Ask(AskRow::Questions {
+            resolution: Resolution::Dismissed,
+            ..
+        })
+    ));
+    assert!(matches!(
+        &row(&feed, "k5").kind,
+        RowKind::Prose {
+            streaming: false,
+            ..
+        }
+    ));
+    // Folded, the answer it got as far as reads finished too.
+    let feed = chat.feed(&FoldState::default());
+    assert!(matches!(
+        row(&feed, "k5").kind,
+        RowKind::Prose {
+            streaming: false,
+            ..
+        }
+    ));
 }
 
 #[test]

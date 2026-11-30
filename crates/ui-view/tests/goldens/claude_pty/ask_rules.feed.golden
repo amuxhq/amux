@@ -6,6 +6,6 @@
 == feed, every turn open
      2 u1 Prompt { text: [Text("clean up")], steered: false }
      2 turn-line:1 ── Worked for 10m 0s ⌄
-     5 t3 FileChange { files: [FileRow { path: "a.rs", change: Edited, added: 1, removed: 1, line: None }], state: Running } run[t1..t3 x3 recent=0 RunCounts { commands: 1, edits: 1, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 1 }] decision=Decision { outcome: Dismissed, granted: None, note: None, elsewhere: false } folded[1 commands, 1 edits, 1 denied]
+     5 t3 FileChange { files: [FileRow { path: "a.rs", change: Edited, added: 1, removed: 1, line: None }], state: Cancelled } run[t1..t3 x3 recent=0 RunCounts { commands: 1, edits: 1, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 1 }] decision=Decision { outcome: Dismissed, granted: None, note: None, elsewhere: false } folded[1 commands, 1 edits, 1 denied]
      7 u2 Prompt { text: [Text("never mind")], steered: false }
      6 a4 Prose { text: [Text("Moving on.")], streaming: false, working_note: false }

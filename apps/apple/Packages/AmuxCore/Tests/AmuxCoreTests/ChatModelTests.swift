@@ -751,6 +751,34 @@ final class ChatModelTests: XCTestCase {
         XCTAssertNil(model.row(below: "d"))
     }
 
+    /// A failed turn's words draw under the final message its line names,
+    /// and under the line once a feed update has it name none: where they
+    /// go is read again from the lines after every update.
+    func testClosingWordsFollowTheTurnLineAcrossAFeedUpdate() {
+        func failed(answer: String?) -> Row {
+            var failed = line(1, open: true)
+            guard case .turnLine(var turn) = failed.kind else { return failed }
+            turn.outcome = .failed
+            turn.detail = "Invalid API key"
+            turn.answer = answer
+            failed.kind = .turnLine(turn)
+            return failed
+        }
+        let source = FakeChat(
+            rows: [row("p", 1), failed(answer: "a"), row("w1", 2), row("a", 9), row("p2", 10)], frame: frame())
+        let model = ChatModel(source: source)
+        XCTAssertEqual(model.closing(under: "a")?.turn, 1, "under the final message, after the work")
+        XCTAssertNil(model.closing(under: "w1"))
+        XCTAssertNil(model.closing(under: "turn-line:1"))
+        XCTAssertNil(model.closing(under: "p2"))
+
+        source.ordered = [row("p", 1), failed(answer: nil), row("w1", 2), row("a", 9), row("p2", 10)]
+        source.pending = ChatChanges(keys: ["turn-line:1"], reloaded: false, session: false)
+        source.deliver(to: model)
+        XCTAssertEqual(model.closing(under: "turn-line:1")?.turn, 1, "under the line once it names no message")
+        XCTAssertNil(model.closing(under: "a"))
+    }
+
     /// Opening a turn splices its work in under its line, in the middle of
     /// the sequence, and folding it takes the work out again: the rows
     /// around keep their cells.

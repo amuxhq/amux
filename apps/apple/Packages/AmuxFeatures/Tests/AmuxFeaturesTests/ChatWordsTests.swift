@@ -194,7 +194,8 @@ final class ChatWordsTests: XCTestCase {
             return at("turn-line:1", .turnLine(line))
         }
         func under(_ rows: [Row]) -> [Int] {
-            rows.indices.filter { place in TurnClosing.under(place: place) { rows[$0] } != nil }
+            let targets = TurnClosing.targets(in: rows)
+            return rows.indices.filter { targets[rows[$0].id] != nil }
         }
         XCTAssertEqual(under([prompt("p1"), line(answer: "a1"), said("a1"), prompt("p2")]), [2], "folded: under the answer")
         XCTAssertEqual(under([prompt("p1"), line(answer: nil), prompt("p2")]), [1], "no answer: under the line")

@@ -6,25 +6,34 @@ import AmuxValues
 /// feed draws after the line (after its work too, once opened); under the
 /// line itself when the turn left no message.
 public enum TurnClosing {
-    /// The line whose words draw under the row at `place`, `row(at:)`
-    /// reading the row held at a place; nil when no turn's words go under
-    /// it. A turn's answer follows its line with only the turn's work
-    /// between, so the search goes up to the nearest line; a row the list
-    /// does not hold yet ends it, as does a prompt that opens another turn.
-    public static func under(place: Int, row: (Int) -> Row?) -> TurnLine? {
-        guard let here = row(place) else { return nil }
-        if case .turnLine(let line) = here.kind {
-            return line.answer == nil && !line.detail.isEmpty ? line : nil
-        }
-        var at = place - 1
-        while at >= 0 {
-            guard let above = row(at) else { return nil }
-            if case .turnLine(let line) = above.kind {
-                return line.answer == here.id && !line.detail.isEmpty ? line : nil
+    /// The shared view names each turn's line `turn-line:<turn>`, so a feed
+    /// finds its lines without reading the rows between them.
+    public static let linePrefix = "turn-line:"
+
+    /// The rows closing words draw under, by id, each with the line whose
+    /// words they are: built once per feed from its turn lines, each given
+    /// with its place, and `place`, a row's place in the feed. A line's
+    /// answer takes them where the feed holds it below the line; a turn
+    /// with no words draws none.
+    public static func targets(
+        lines: some Sequence<(place: Int, row: Row)>, place: (String) -> Int?
+    ) -> [String: TurnLine] {
+        var targets: [String: TurnLine] = [:]
+        for (at, row) in lines {
+            guard case .turnLine(let line) = row.kind, !line.detail.isEmpty else { continue }
+            guard let answer = line.answer else {
+                targets[row.id] = line
+                continue
             }
-            if case .prompt(_, let steered) = above.kind, !steered { return nil }
-            at -= 1
+            if let under = place(answer), under > at { targets[answer] = line }
         }
-        return nil
+        return targets
+    }
+
+    /// `targets` of a feed held whole.
+    public static func targets(in rows: [Row]) -> [String: TurnLine] {
+        var places: [String: Int] = [:]
+        for (at, row) in rows.enumerated() where places[row.id] == nil { places[row.id] = at }
+        return targets(lines: rows.enumerated().map { (place: $0.offset, row: $0.element) }) { places[$0] }
     }
 }

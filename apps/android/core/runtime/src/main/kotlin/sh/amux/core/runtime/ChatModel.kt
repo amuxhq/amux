@@ -589,7 +589,7 @@ class ChatModel(
         return cell(below).row
     }
 
-    /** Opens or closes a row's own detail or a legacy subagent's steps. */
+    /** Opens or closes a row's own detail. */
     fun toggle(id: String) {
         if (!expanded.add(id)) {
             expanded.remove(id)

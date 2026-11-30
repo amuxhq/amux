@@ -7,7 +7,7 @@ markdown.root | Read every crate's README and check their links. |  | 74,140,307
 chat.row.earlier-work:1 | Earlier work |  | 16,204,379,48
 chat.row.earlier-work | Earlier work | Collapsed | 16,204,379,48
 chat.row.toolu_fake<run>0000000000000060 |  |  | 16,252,379,48
-chat.row.run | Read 1 file |  | 16,252,379,48
+chat.row.run | Read files |  | 16,252,379,48
 chat.row.msg_fake<run>0000000000000062:0 |  |  | 16,300,379,32
 chat.row.kind.prose |  |  | 16,300,379,20
 markdown.root | The test harnesses come last. |  | 16,300,379,20

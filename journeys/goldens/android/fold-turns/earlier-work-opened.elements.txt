@@ -1,6 +1,6 @@
 shell |  |  | 0,0,411,923
 chat | Go to Newest |  | 0,0,411,923
-chat.feed |  |  | 0,118,411,637
+chat.feed |  |  | 0,118,411,573
 chat.row.<id> |  |  | 16,130,379,74
 chat.row.kind.prompt |  |  | 16,130,379,62
 markdown.root | Read every crate's README and check their links. |  | 74,140,307,42
@@ -34,11 +34,8 @@ chat.row.run | Read 5 files |  | 16,604,379,48
 chat.row.msg_fake<run>0000000000000077:0 |  |  | 16,652,379,32
 chat.row.kind.prose |  |  | 16,652,379,20
 markdown.root | And the odds and ends. |  | 16,652,379,20
-chat.row.toolu_fake<run>0000000000000090 |  |  | 16,684,379,48
-chat.row.run | Read 5 files |  | 16,684,379,48
-chat.row.msg_fake<run>0000000000000092:0 |  |  | 16,732,379,23
-chat.row.kind.prose |  |  | 16,732,379,20
-markdown.root | Every README is read; checking their links now. |  | 16,732,379,20
+chat.row.toolu_fake<run>0000000000000090 |  |  | 16,684,379,7
+chat.row.run | Read 5 files |  | 16,684,379,7
 chat.toNewest | Go to Newest |  | 182,699,48,48
 chat.composer | Running Check every README's links · <t>, Queue a message, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Interrupt |  | 12,760,387,130
 chat.activity | <volatile>

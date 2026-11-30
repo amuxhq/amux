@@ -1,35 +1,35 @@
 shell |  |  | 0,0,411,923
 chat |  |  | 0,0,411,923
-chat.feed |  |  | 0,118,411,510
-chat.row.turn-line:2 | Worked for <t> |  | 16,118,379,8
+chat.feed |  |  | 0,118,411,531
+chat.row.turn-line:2 | Worked for <t> |  | 16,118,379,29
 chat.row.turn-line | <volatile>
-chat.row.msg_fake<run>0000000000000022:0 |  |  | 16,126,379,54
-chat.row.kind.prose |  |  | 16,126,379,42
-markdown.root | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,126,379,42
-chat.row.<id> |  |  | 16,181,379,52
-chat.row.kind.prompt |  |  | 16,181,379,40
-markdown.root | Draft the release notes for 0.11. |  | 160,190,222,20
-chat.row.<id> |  |  | 16,232,379,52
-chat.row.kind.prompt |  |  | 16,232,379,40
-markdown.root | Mention the store reset too. |  | 178,242,203,20
-chat.row.turn-line:3 | Worked for <t> |  | 16,284,379,48
+chat.row.msg_fake<run>0000000000000022:0 |  |  | 16,147,379,54
+chat.row.kind.prose |  |  | 16,147,379,42
+markdown.root | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,147,379,42
+chat.row.<id> |  |  | 16,201,379,52
+chat.row.kind.prompt |  |  | 16,201,379,40
+markdown.root | Draft the release notes for 0.11. |  | 160,211,222,20
+chat.row.<id> |  |  | 16,253,379,52
+chat.row.kind.prompt |  |  | 16,253,379,40
+markdown.root | Mention the store reset too. |  | 178,262,203,20
+chat.row.turn-line:3 | Worked for <t> |  | 16,304,379,48
 chat.row.turn-line | <volatile>
-chat.row.msg_fake<run>0000000000000027:0 |  |  | 16,332,379,54
-chat.row.kind.prose |  |  | 16,332,379,42
-markdown.root | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,332,379,42
-chat.row.<id> |  |  | 16,386,379,52
-chat.row.kind.prompt |  |  | 16,386,379,40
-markdown.root | Soak the relay for an hour. |  | 194,396,188,20
-chat.row.turn-line:4 | Stopped after <t> |  | 16,438,379,48
+chat.row.msg_fake<run>0000000000000027:0 |  |  | 16,352,379,54
+chat.row.kind.prose |  |  | 16,352,379,42
+markdown.root | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,352,379,42
+chat.row.<id> |  |  | 16,406,379,52
+chat.row.kind.prompt |  |  | 16,406,379,40
+markdown.root | Soak the relay for an hour. |  | 194,416,188,20
+chat.row.turn-line:4 | Stopped after <t> |  | 16,458,379,48
 chat.row.turn-line | <volatile>
-chat.row.<id> |  |  | 16,486,379,52
-chat.row.kind.prompt |  |  | 16,486,379,40
-markdown.root | Publish the notes. |  | 251,496,131,20
-chat.row.turn-line:5 | Failed after <t>, Invalid API key · Please run /login |  | 16,538,379,78
+chat.row.<id> |  |  | 16,506,379,52
+chat.row.kind.prompt |  |  | 16,506,379,40
+markdown.root | Publish the notes. |  | 251,516,131,20
+chat.row.turn-line:5 | Failed after <t>, Invalid API key · Please run /login |  | 16,558,379,78
 chat.row.turn-line | <volatile>
-chat.row.turn-detail | Invalid API key · Please run /login |  | 16,586,219,18
-chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,633,387,257
-chat.foot.sign-in | Claude needs you to sign in | Sign-in failed · fake@example.com\nInvalid API key · Please run /login\nRun claude and sign in with /login on desk.\nSigned in elsewhere? Send a message to try again. | 12,633,387,155
+chat.row.turn-detail | Invalid API key · Please run /login |  | 16,606,219,18
+chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,653,387,237
+chat.foot.sign-in | Claude needs you to sign in | Sign-in failed · fake@example.com\nRun claude and sign in with /login on desk.\nSigned in elsewhere? Send a message to try again. | 12,653,387,135
 chat.field | Reply |  | 28,796,355,36
 chat.attach | Attach |  | 21,837,48,48
 chat.model | Chat Settings, claude-fake-1 · medium |  | 70,837,177,48

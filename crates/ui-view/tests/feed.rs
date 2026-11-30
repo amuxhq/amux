@@ -373,7 +373,9 @@ fn rows_in_a_finished_turn_read_settled() {
     chat.put(ask);
     let mut reply = item(0, &It::Say("I was saying"));
     reply.body = wire::ClaudeItem {
-        kind: Some(wire::claude_item::Kind::Message(wire::Text { complete: false })),
+        kind: Some(wire::claude_item::Kind::Message(wire::Text {
+            complete: false,
+        })),
     }
     .encode_to_vec();
     chat.put(reply);

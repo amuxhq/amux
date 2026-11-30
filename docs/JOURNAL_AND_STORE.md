@@ -736,7 +736,10 @@ it is fetched from the origin and extends the block.
 items is one entry, at its first item's order, carrying the items a folded
 turn draws (its openers, steers and answer); every other item, loose or of the
 unfinished turn, is an entry of its own, and the unfinished turn's record sits
-just before its first item. A page is three walks down the indexes (loose and
+just before its first item. With no items yet it is the newest entry, and it
+rides beside the count: it has no order, so a tail of n entries that it took a
+place in would leave a copy no item or turn to say where its block begins. A
+page is three walks down the indexes (loose and
 running items by `items_by_turn`, finished turns by `turns_by_position`),
 each at most the page's length, merged, then cut at its count or before the
 entry that would pass its byte budget (`store::PAGE_BYTES`, 256 KiB), never
@@ -882,7 +885,7 @@ loss and unclean reboots:
 | Machine | Its promises about the journal and the store |
 | --- | --- |
 | single daemon | commit before broadcast; the open is one cut; a segment is reclaimed only below the last checkpoint's cursor; the generation bumps after an unclean reboot, and only then; a checkpoint plus the inputs since reproduces the state |
-| replication | a replica's block is contiguous and agrees with the origin; no row survives from another generation; the cursor is complete |
+| replication | a replica's block is contiguous (a finished turn held as its outline counting as its shown items) and agrees with the origin; no row survives from another generation; the cursor is complete; a turn held whole holds exactly the origin's items of it; at most one turn is unfinished; a turn's items are contiguous; a finished turn never changes |
 
 Each is written in full in the models' `src/single_daemon.rs` and
 `src/replication.rs`. What the models do not reach, the files themselves (a

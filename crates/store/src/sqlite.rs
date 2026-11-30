@@ -474,14 +474,21 @@ fn entries(
             .map(Candidate::Turn),
     );
     candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.place()));
+    // The running turn's record before its first item rides beside the
+    // entries counted: a tail of n entries holds n items or finished turns,
+    // so a copy that opens with it learns where its block begins.
+    let itemless =
+        |candidate: &Candidate| matches!(candidate, Candidate::Turn(turn) if turn.first_order == 0);
     let mut entries = Vec::new();
+    let mut counted = 0;
     let mut bytes = 0;
     let mut end = bottom;
     for candidate in candidates {
-        if entries.len() == limit as usize {
+        if counted == limit as usize {
             end = PageEnd::More;
             break;
         }
+        counted += usize::from(!itemless(&candidate));
         let entry = match candidate {
             Candidate::Item(item) => Entry::Item(item),
             Candidate::Turn(turn) => Entry::Turn(turn_entry(rows, agent, turn)?),
@@ -494,7 +501,7 @@ fn entries(
         bytes += len;
         entries.push(entry);
     }
-    if entries.len() == limit as usize {
+    if counted == limit as usize {
         end = PageEnd::More;
     }
     Ok(EntryPage { entries, end })

@@ -373,7 +373,8 @@ row, or one of the running turn's) an entry of its own. A finished turn
 arrives as one `Turn` event whose `shown` carries in full the items a folded
 turn draws (its openers, steers and answer); its other items are read only
 when the turn is opened (`ListItems` with `turn`). The running turn's record
-comes just before its first item, and is the newest entry while it has none.
+comes just before its first item, and is the newest entry while it has none,
+carried beside the entries the tail counts.
 A finished turn with no items is no entry. An `after` that follows by outline
 replays outline records since the cursor: a turn that ended since arrives as
 its entry, not as its items. A copy follows by items until

@@ -249,6 +249,10 @@ fn a_turn_without_items_is_not_an_entry() {
     assert_eq!(shapes(&page.entries), ["turn 2@0 running", "l2@2", "l1@1"]);
     let page = origin.store.entries(&agent(), Some(3), 10, ALL).unwrap();
     assert_eq!(shapes(&page.entries), ["l2@2", "l1@1"]);
+    // It rides beside the entries a tail counts: a copy that opens with a
+    // tail of one still learns where its block begins.
+    let cut = origin.store.cut_entries(&agent(), 1, ALL).unwrap();
+    assert_eq!(shapes(&cut.held), ["l2@2", "turn 2@0 running"]);
 }
 
 #[test]

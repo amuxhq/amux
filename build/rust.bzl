@@ -118,8 +118,15 @@ _PLATFORMS = "root//build/platforms:"
 # dependencies they had the execution platform's (`exec-macos`), whose
 # constraints are the same but whose output paths are not, so the whole
 # workspace compiled twice for every test run.
+#
+# A release build of them stays release (`macos-testing-release`): the chat
+# benchmarks time the daemon they start, and a development daemon reads its
+# store several times slower than the one people run.
 _TEST_BINARIES_PLATFORM = {
-    _PLATFORMS + "{}-{}-{}".format(target, purpose, mode): _PLATFORMS + "{}-testing-dev".format(target)
+    _PLATFORMS + "{}-{}-{}".format(target, purpose, mode): _PLATFORMS + "{}-testing-{}".format(
+        target,
+        "release" if mode == "release" else "dev",
+    )
     for target in TARGETS
     for purpose in ["shipping", "testing"]
     for mode in MODES
@@ -127,7 +134,11 @@ _TEST_BINARIES_PLATFORM = {
 
 def _test_binaries_platform_impl(platform: PlatformInfo, refs: struct) -> PlatformInfo:
     constraints = dict(platform.configuration.constraints)
-    for value in [refs.testing[ConstraintValueInfo], refs.dev[ConstraintValueInfo]]:
+    mode = refs.dev[ConstraintValueInfo].setting.label
+    release = refs.release[ConstraintValueInfo]
+    current = constraints.get(mode)
+    keep = current != None and current.label == release.label
+    for value in [refs.testing[ConstraintValueInfo]] + ([] if keep else [refs.dev[ConstraintValueInfo]]):
         constraints[value.setting.label] = value
     if constraints == platform.configuration.constraints:
         return platform
@@ -140,6 +151,7 @@ _test_binaries_platform = transition(
     impl = _test_binaries_platform_impl,
     refs = {
         "dev": "root//build/constraints:dev",
+        "release": "root//build/constraints:release",
         "testing": TESTING,
     },
 )

@@ -52,6 +52,7 @@ import sh.amux.values.ModelChoice
 import sh.amux.values.Offline
 import sh.amux.values.Overview
 import sh.amux.values.PhaseView
+import sh.amux.values.Placement
 import sh.amux.values.Reach
 import sh.amux.values.RouteKind
 import sh.amux.values.Row
@@ -115,6 +116,7 @@ class ChatScreenTest {
             order = 1L,
             atMs = 1_000L,
             kind = RowKind.Prompt(text = listOf(ProsePart.Text(plainMarkdown("Fix the retry loop."))), steered = false),
+            placement = Placement.Own,
             collapsed = false,
             attention = false,
         ),
@@ -127,6 +129,7 @@ class ChatScreenTest {
                 streaming = false,
                 workingNote = false,
             ),
+            placement = Placement.Own,
             collapsed = false,
             attention = false,
         ),
@@ -613,6 +616,7 @@ class ChatScreenTest {
                     streaming = false,
                     workingNote = false,
                 ),
+                placement = Placement.Own,
                 collapsed = false,
                 attention = false,
             )

@@ -249,6 +249,7 @@ internal object CatalogFixtures {
         moreLines = more,
         outputTrimmed = false,
         outputTail = emptyList(),
+        outputLines = output.size + more.toInt(),
         durationMs = ms,
         exitCode = exit,
     )
@@ -386,7 +387,7 @@ internal object CatalogFixtures {
     private fun call(id: String, order: Long, description: String, agent: Int, state: CallPhase): Row = ScriptedChat.row(
         id,
         order,
-        RowKind.Subagent(description = description, continued = false, state = state, answer = "", durationMs = null),
+        RowKind.Subagent(description = description, continued = false, background = false, state = state, answer = "", durationMs = null),
         opens = subagent(agent).agent,
     )
 

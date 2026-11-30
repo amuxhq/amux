@@ -1,0 +1,8 @@
+== feed, folded
+     2 5dd083a7-0b05-4e59-b67d-aabdf900b2fd Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
+     2 turn-line:1 ── Worked for 758ms ›
+     3 stream:037be4f2-47b9-4362-b540-15b77a981c96 Prose { text: [Text("pong")], streaming: false, working_note: false }
+== feed, every turn open
+     2 5dd083a7-0b05-4e59-b67d-aabdf900b2fd Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
+     2 turn-line:1 ── Worked for 758ms ⌄
+     3 stream:037be4f2-47b9-4362-b540-15b77a981c96 Prose { text: [Text("pong")], streaming: false, working_note: false }

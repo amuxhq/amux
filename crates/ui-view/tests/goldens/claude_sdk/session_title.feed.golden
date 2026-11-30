@@ -1,0 +1,4 @@
+== feed, folded
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("Please fix the flaky login retry test")], steered: false }
+== feed, every turn open
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("Please fix the flaky login retry test")], steered: false }

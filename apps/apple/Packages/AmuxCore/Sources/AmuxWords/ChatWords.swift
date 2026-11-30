@@ -454,6 +454,10 @@ public enum ChatWords {
             return (count == 1
                 ? String(localized: "1 subagent working")
                 : String(localized: "\(count) subagents working"), nil, nil)
+        case .background(let jobs):
+            return (jobs == 1
+                ? String(localized: "1 background job running")
+                : String(localized: "\(jobs) background jobs running"), nil, nil)
         case .compacting: return (String(localized: "Compacting"), nil, nil)
         case .safetyCheck: return (String(localized: "Running safety checks"), nil, nil)
         case .retrying(let attempt, let most, let retryAt):
@@ -482,13 +486,13 @@ public enum ChatWords {
     /// row leads with it; one it did not is named by the command itself.
     public static func subject(of row: Row) -> Subject? {
         switch row.kind {
-        case .command(let command, let description, _, _, _, _, _, _, _):
+        case .command(let command, let description, _, _, _, _, _, _, _, _):
             described(description).map { Subject($0, code: false) } ?? Subject(firstLine(command), code: true)
         case .explore(_, let subject, _, _): Subject(subject, code: true)
         case .toolCall(let server, let tool, _, _, _): Subject(server.isEmpty ? tool : "\(server) · \(tool)", code: true)
         case .child(_, let name, _, _, _, _): name.isEmpty ? nil : Subject(name, code: false)
         case .fileChange(let files, _): files.first.map { Subject($0.path, code: true) }
-        case .subagent(let description, _, _, _, _): Subject(firstLine(description), code: false)
+        case .subagent(let description, _, _, _, _, _): Subject(firstLine(description), code: false)
         default: nil
         }
     }

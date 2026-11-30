@@ -117,7 +117,7 @@ final class FeedJump: XCTestCase {
         return Row(
             id: "m\(n)", order: UInt64(n), atMs: 0,
             kind: .prose(text: [.text(Markdown(words: text))], streaming: false, workingNote: false),
-            collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
+            placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
     }
 
     private static func arrival(_ rows: [Row]) -> ChatDelta {

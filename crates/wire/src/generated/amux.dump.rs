@@ -76,6 +76,9 @@ pub struct ClientSession {
     pub arrivals_changes: u64,
     #[prost(bool, tag = "22")]
     pub reload_owed: bool,
+    /// Turn records held above the window while the reader is in history.
+    #[prost(message, repeated, tag = "23")]
+    pub arrival_turns: ::prost::alloc::vec::Vec<super::v1::TurnEntry>,
 }
 impl ::prost::Name for ClientSession {
     const NAME: &'static str = "ClientSession";
@@ -93,6 +96,10 @@ pub struct ClientTranscript {
     pub items: ::prost::alloc::vec::Vec<super::v1::Item>,
     #[prost(bool, tag = "2")]
     pub exhausted: bool,
+    /// The turn records the window holds: the running turn's, and each
+    /// finished turn's whose place is in the window.
+    #[prost(message, repeated, tag = "3")]
+    pub turns: ::prost::alloc::vec::Vec<ClientTurn>,
 }
 impl ::prost::Name for ClientTranscript {
     const NAME: &'static str = "ClientTranscript";
@@ -102,6 +109,24 @@ impl ::prost::Name for ClientTranscript {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.dump.ClientTranscript".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ClientTurn {
+    #[prost(message, optional, tag = "1")]
+    pub record: ::core::option::Option<super::v1::Turn>,
+    /// Its work could not be read: the agent's owner was out of reach.
+    #[prost(bool, tag = "2")]
+    pub unreachable: bool,
+}
+impl ::prost::Name for ClientTurn {
+    const NAME: &'static str = "ClientTurn";
+    const PACKAGE: &'static str = "amux.dump";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.dump.ClientTurn".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.dump.ClientTurn".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -225,7 +250,7 @@ impl ::prost::Name for ClientTraced {
 pub struct ClientSessionMsg {
     #[prost(
         oneof = "client_session_msg::Of",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17"
     )]
     pub of: ::core::option::Option<client_session_msg::Of>,
 }
@@ -259,6 +284,15 @@ pub mod client_session_msg {
         Window(u64),
         #[prost(message, tag = "13")]
         Catalogue(super::ClientCatalogue),
+        #[prost(message, tag = "14")]
+        Entries(super::ClientEntries),
+        #[prost(message, tag = "15")]
+        TurnItems(super::ClientTurnItems),
+        #[prost(message, tag = "16")]
+        TurnUnreachable(super::ClientTurnUnreachable),
+        /// The reader closed the turn with this id.
+        #[prost(uint64, tag = "17")]
+        TurnClosed(u64),
     }
 }
 impl ::prost::Name for ClientSessionMsg {
@@ -269,6 +303,66 @@ impl ::prost::Name for ClientSessionMsg {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.dump.ClientSessionMsg".into()
+    }
+}
+/// An older page of the chat's outline, newest first.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClientEntries {
+    #[prost(message, repeated, tag = "1")]
+    pub entries: ::prost::alloc::vec::Vec<super::v1::Entry>,
+    #[prost(bool, tag = "2")]
+    pub exhausted: bool,
+    #[prost(uint64, tag = "3")]
+    pub epoch: u64,
+}
+impl ::prost::Name for ClientEntries {
+    const NAME: &'static str = "ClientEntries";
+    const PACKAGE: &'static str = "amux.dump";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.dump.ClientEntries".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.dump.ClientEntries".into()
+    }
+}
+/// A page of one finished turn's items, oldest first.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClientTurnItems {
+    #[prost(uint64, tag = "1")]
+    pub turn: u64,
+    #[prost(message, repeated, tag = "2")]
+    pub items: ::prost::alloc::vec::Vec<super::v1::Item>,
+    #[prost(bool, tag = "3")]
+    pub done: bool,
+    #[prost(uint64, tag = "4")]
+    pub epoch: u64,
+}
+impl ::prost::Name for ClientTurnItems {
+    const NAME: &'static str = "ClientTurnItems";
+    const PACKAGE: &'static str = "amux.dump";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.dump.ClientTurnItems".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.dump.ClientTurnItems".into()
+    }
+}
+/// The turn's work could not be read: its owner was out of reach.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ClientTurnUnreachable {
+    #[prost(uint64, tag = "1")]
+    pub turn: u64,
+    #[prost(uint64, tag = "2")]
+    pub epoch: u64,
+}
+impl ::prost::Name for ClientTurnUnreachable {
+    const NAME: &'static str = "ClientTurnUnreachable";
+    const PACKAGE: &'static str = "amux.dump";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.dump.ClientTurnUnreachable".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.dump.ClientTurnUnreachable".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]

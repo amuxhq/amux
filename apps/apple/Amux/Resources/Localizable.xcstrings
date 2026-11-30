@@ -709,6 +709,18 @@
         }
       }
     },
+    "%@ background jobs running" : {
+      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ background jobs running"
+          }
+        }
+      }
+    },
     "%@ subagents working" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
       "extractionState" : "manual",
@@ -1209,6 +1221,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 subagent"
+          }
+        }
+      }
+    },
+    "1 background job running" : {
+      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 background job running"
           }
         }
       }

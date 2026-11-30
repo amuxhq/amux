@@ -18,12 +18,12 @@
 
 
 
+
+
     Read the store's migrations and list any that rewrite a table.                                   hh:mm
 
 
-  ▸ Read 2 files, searched once
-  │ Dump the store's schema · <t> · cancelled
-  │   $ sqlite3 store.db .schema
+  ▸ Read 2 files, ran 1 command, searched once
 
   stopped ──────────────────────────────────────────────────────────────────────────────────────────────────
 

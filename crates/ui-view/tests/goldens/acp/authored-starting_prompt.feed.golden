@@ -1,0 +1,8 @@
+== feed, folded
+     2 prompt:696e697469616c Prompt { text: [Text("Review the parser.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ›
+     3 message:1 Prose { text: [Text("The parser looks right.")], streaming: false, working_note: false }
+== feed, every turn open
+     2 prompt:696e697469616c Prompt { text: [Text("Review the parser.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ⌄
+     3 message:1 Prose { text: [Text("The parser looks right.")], streaming: false, working_note: false }

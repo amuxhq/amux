@@ -1,0 +1,10 @@
+== feed, folded
+     2 u1 Prompt { text: [Text("run the tests")], steered: false }
+     2 turn-line:1 ── Worked for 6s ›
+     7 a5 Prose { text: [Text("Done.")], streaming: false, working_note: false }
+== feed, every turn open
+     2 u1 Prompt { text: [Text("run the tests")], steered: false }
+     2 turn-line:1 ── Worked for 6s ⌄
+     3 a1 Prose { text: [Text("Running the tests.")], streaming: false, working_note: false }
+     6 t3 FileChange { files: [FileRow { path: "notes.md", change: Created { lines: 1 }, added: 1, removed: 0, line: None }], state: Succeeded } run[t1..t3 x3 recent=0 RunCounts { commands: 1, edits: 1, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] decision=Decision { outcome: Allowed, granted: None, note: None, elsewhere: true } folded[1 commands, 1 edits, 1 read…
+     7 a5 Prose { text: [Text("Done.")], streaming: false, working_note: false }

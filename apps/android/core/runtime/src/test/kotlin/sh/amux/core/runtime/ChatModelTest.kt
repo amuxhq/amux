@@ -36,6 +36,7 @@ import sh.amux.values.ChatAgents
 import sh.amux.values.ChatDelta
 import sh.amux.values.ChatFrame
 import sh.amux.values.Capabilities
+import sh.amux.values.Placement
 import sh.amux.values.ProviderLabel
 import sh.amux.values.ClientCommand
 import sh.amux.values.CommandOutcome
@@ -520,6 +521,7 @@ class ChatModelTest {
             streaming = false,
             workingNote = false,
         ),
+        placement = Placement.Own,
         collapsed = false,
         attention = false,
         decision = null,
@@ -542,10 +544,12 @@ class ChatModelTest {
         kind = RowKind.Subagent(
             description = "Survey $id",
             continued = false,
+            background = false,
             state = CallPhase.Succeeded,
             answer = "",
             durationMs = null,
         ),
+        placement = Placement.Own,
         collapsed = group?.let { !it.open && it.first != id } ?: false,
         attention = false,
         decision = null,
@@ -1211,6 +1215,7 @@ class ChatModelTest {
                     streaming = false,
                     workingNote = false,
                 ),
+                placement = Placement.Own,
                 collapsed = false,
                 attention = false,
             )

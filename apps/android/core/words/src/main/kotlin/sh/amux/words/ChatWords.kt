@@ -559,6 +559,14 @@ object ChatWords {
                     ActivityParts(label, null, null)
                 }
             }
+            is ActivityKind.Background -> {
+                val label = if (kind.jobs == 1) {
+                    "1 background job running"
+                } else {
+                    "${kind.jobs} background jobs running"
+                }
+                ActivityParts(label, null, null)
+            }
             ActivityKind.Compacting -> ActivityParts("Compacting", null, null)
             ActivityKind.SafetyCheck -> ActivityParts("Running safety checks", null, null)
             is ActivityKind.Retrying -> {

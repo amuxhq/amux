@@ -130,6 +130,7 @@ import sh.amux.values.Overview
 import sh.amux.values.PageOutcome
 import sh.amux.values.PairedPeer
 import sh.amux.values.PhaseView
+import sh.amux.values.Placement
 import sh.amux.values.Platform
 import sh.amux.values.ProfileView
 import sh.amux.values.QuestionResponse
@@ -1430,6 +1431,7 @@ class ShellTest {
                     streaming = false,
                     workingNote = false,
                 ),
+                placement = Placement.Own,
                 collapsed = false,
                 attention = false,
             ),

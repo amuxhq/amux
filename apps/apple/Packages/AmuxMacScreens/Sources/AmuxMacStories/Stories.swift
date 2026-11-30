@@ -395,7 +395,7 @@ public enum Stories {
         turn: TurnPart? = nil, end: String = "r9"
     ) -> Row {
         Row(
-            id: id, order: UInt64(id.dropFirst()) ?? 0, atMs: nowMs, kind: kind, collapsed: collapsed,
+            id: id, order: UInt64(id.dropFirst()) ?? 0, atMs: nowMs, kind: kind, placement: .own, collapsed: collapsed,
             attention: attention, decision: nil, group: nil, opens: nil, parent: nil, run: run,
             turn: turn.map { TurnPlace(end: end, open: false, part: $0) })
     }
@@ -404,7 +404,7 @@ public enum Stories {
         _ text: String, _ state: CallPhase, output: [String] = [], ms: Int64? = 1_200, exit: Int32? = 0
     ) -> RowKind {
         .command(
-            command: text, description: "", state: state, outputHead: output, moreLines: 0, outputTrimmed: false, outputTail: [],
+            command: text, description: "", state: state, outputHead: output, moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0,
             durationMs: state == .running ? nil : ms, exitCode: state == .running ? nil : exit)
     }
 
@@ -568,8 +568,8 @@ public enum Stories {
     private static func call(_ id: String, _ title: String, _ agent: UInt8, group: SubagentGroup?) -> Row {
         Row(
             id: id, order: UInt64(id.dropFirst()) ?? 0, atMs: nowMs,
-            kind: .subagent(description: title, continued: false, state: .running, answer: "", durationMs: nil),
-            collapsed: false, attention: false, decision: nil, group: group,
+            kind: .subagent(description: title, continued: false, background: false, state: .running, answer: "", durationMs: nil),
+            placement: .own, collapsed: false, attention: false, decision: nil, group: group,
             opens: Array(repeating: agent, count: 16), parent: nil, run: nil, turn: nil)
     }
 

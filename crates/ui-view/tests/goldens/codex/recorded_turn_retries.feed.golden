@@ -1,0 +1,7 @@
+== feed, folded
+     2 prompt:6de81ad2ebab47c5a7a00144749caff1 Prompt { text: [Text("Reply with exactly UNREACHABLE.")], steered: false }
+     2 turn-line:1 ── Failed after 3s › [Connection failed: error sending request]
+== feed, every turn open
+     2 prompt:6de81ad2ebab47c5a7a00144749caff1 Prompt { text: [Text("Reply with exactly UNREACHABLE.")], steered: false }
+     2 turn-line:1 ── Failed after 3s ⌄ [Connection failed: error sending request]
+     3 error:01a191cd-818d-7383-bd80-522ef88b0add Error { error_kind: "httpConnectionFailed", message: "Connection failed: error sending request", attempts: 0, gave_up: true } attention

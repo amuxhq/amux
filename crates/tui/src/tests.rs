@@ -2340,6 +2340,7 @@ fn call_row(kind: ui_view::RowKind) -> ui_view::Row {
         at_ms: 0,
         kind,
         run: None,
+        placement: ui_view::Placement::Own,
         collapsed: false,
         decision: None,
         attention: false,
@@ -2365,6 +2366,7 @@ fn a_trimmed_commands_output_says_its_start_was_dropped() {
             more_lines: 0,
             output_trimmed,
             output_tail: vec!["test b ... ok".into()],
+            output_lines: 0,
             duration_ms: None,
         })
     };
@@ -2387,6 +2389,7 @@ fn a_call_row_leads_with_what_happened_to_it() {
             more_lines: 0,
             output_trimmed: false,
             output_tail: vec![],
+            output_lines: 0,
             duration_ms: None,
         })
     };

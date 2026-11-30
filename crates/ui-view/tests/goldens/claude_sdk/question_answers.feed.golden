@@ -1,0 +1,8 @@
+== feed, folded
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("ask me three things")], steered: false }
+     2 turn-line:1 ── Worked for  ›
+== feed, every turn open
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("ask me three things")], steered: false }
+     2 turn-line:1 ── Worked for  ⌄
+     3 t1 [Answered: Color = Blue note="the blue of the logo"; Fruit = (skipped); Tools = Hammer, Saw note="both, for the shelf" skipped=1] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "The color red", pre…
+     4 t2 [Replied: Color = Red; Fruit = (skipped); Tools = (skipped) skipped=2 reply="Pick whatever matches the old page."] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "The color red", preview: "", recom…

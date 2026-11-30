@@ -1,0 +1,13 @@
+== feed, folded
+     2 prompt:806d3aa66cd540099f63c391f52d932d Prompt { text: [Text("Reply with exactly BEFORE_COMPACT and nothing else.")], steered: false }
+     2 turn-line:1 ── Worked for 5s ›
+     3 msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 Prose { text: [Text("BEFORE_COMPACT")], streaming: false, working_note: false }
+     5 prompt:737464696e2d39 Prompt { text: [Text("/compact")], steered: false }
+     5 turn-line:2 ── Worked for 5s ›
+== feed, every turn open
+     2 prompt:806d3aa66cd540099f63c391f52d932d Prompt { text: [Text("Reply with exactly BEFORE_COMPACT and nothing else.")], steered: false }
+     2 turn-line:1 ── Worked for 5s ⌄
+     3 msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 Prose { text: [Text("BEFORE_COMPACT")], streaming: false, working_note: false }
+     5 prompt:737464696e2d39 Prompt { text: [Text("/compact")], steered: false }
+     5 turn-line:2 ── Worked for 5s ⌄
+     6 01a191d1-8a99-7b92-a8bf-a02d53b8003a Compaction { tokens_before: None, tokens_after: None, automatic: false, idle: false }

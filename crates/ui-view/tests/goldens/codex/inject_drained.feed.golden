@@ -1,0 +1,12 @@
+== feed, folded
+     2 prompt:7031 Prompt { text: [Text("Count to ten slowly.")], steered: false }
+     3 agent-message:6531 AgentMessage { from: "reviewer", kind: Message, text: [Text("Also say DONE at the end.")], to: "", sent: Unspecified, rejection: "" }
+     2 turn-line:1 ── Worked for 2s ›
+     4 msg-1 Prose { text: [Text("1 2 3 4 5 6 7 8 9 10")], streaming: false, working_note: false }
+     5 msg-2 Prose { text: [Text("DONE")], streaming: false, working_note: false }
+== feed, every turn open
+     2 prompt:7031 Prompt { text: [Text("Count to ten slowly.")], steered: false }
+     2 turn-line:1 ── Worked for 2s ⌄
+     3 agent-message:6531 AgentMessage { from: "reviewer", kind: Message, text: [Text("Also say DONE at the end.")], to: "", sent: Unspecified, rejection: "" }
+     4 msg-1 Prose { text: [Text("1 2 3 4 5 6 7 8 9 10")], streaming: false, working_note: false }
+     5 msg-2 Prose { text: [Text("DONE")], streaming: false, working_note: false }

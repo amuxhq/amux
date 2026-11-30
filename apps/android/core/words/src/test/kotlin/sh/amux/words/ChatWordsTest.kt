@@ -45,6 +45,7 @@ import sh.amux.values.OpenedAgent
 import sh.amux.values.PermissionChoice
 import sh.amux.values.PermissionGrant
 import sh.amux.values.PhaseView
+import sh.amux.values.Placement
 import sh.amux.values.QueuedRow
 import sh.amux.values.Reach
 import sh.amux.values.Resolution
@@ -97,6 +98,7 @@ class ChatWordsTest {
         order = 1L,
         atMs = 0L,
         kind = kind,
+        placement = Placement.Own,
         collapsed = false,
         attention = attention,
         decision = decision,

@@ -29,7 +29,7 @@
 == chat
      1 boundary:1 Hidden collapsed
      2 prompt:1097dcb0cee54067a3fec0a4f9f3b7cd Prompt { text: [Text("Call your spawn_agent tool directly, without reading any file or using any skill, to start exactly one agent whose task is: run the shell command `sleep 97; echo LATE` once with your shell tool, wait for it to finish, and reply with its output. Then wait for it to finish and reply with what it answered.")], steered: false }
-     3 call_1d1427614e5c42cc9e7348c4bf1f2e1c [opens=sub-f9a283a6] Subagent { description: "", continued: false, state: Succeeded, answer: "", duration_ms: None }
+     3 call_1d1427614e5c42cc9e7348c4bf1f2e1c [opens=sub-f9a283a6] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      4 msg_0511c8b5137d6fa3016afa4ae68a2887d2aff998678e5cdfe6 Prose { text: [Text("I started one agent with that exact task. I’ll wait for its answer.")], streaming: false, working_note: true }
      5 call_86a3ec09b2884a16b0ccea027cb03596 Hidden collapsed
      6 steer:df0d8fd0ed23486fa1bbc8d608ff3a86 Prompt { text: [Text("I stopped the agent you started; it will not answer. Stop waiting for it and reply with exactly STOPPED.")], steered: true }
@@ -84,6 +84,6 @@
   composer Native { stop: Unavailable } phase=Exited { cause: Ended }
 == chat
      1 msg_008eea8cbd430d05016afa4ae99dbc87d29eebb8f3d67db42f Prose { text: [Text("I’ll run the command once and wait for its output.\n")], streaming: false, working_note: true }
-     2 exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 Background { command: "sleep 97; echo LATE", description: "", running: false, duration_ms: None } run[exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237..exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 x1 recent=0 live shown RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
+     2 exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 Background { command: "sleep 97; echo LATE", description: "", running: false, duration_ms: None } run[exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237..exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0

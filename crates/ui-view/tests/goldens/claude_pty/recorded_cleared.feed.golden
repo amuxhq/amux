@@ -1,0 +1,12 @@
+== feed, folded
+     2 485cd404-2f04-4307-a76c-a148bacdb5bb Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
+     2 turn-line:1 ── Worked for 757ms ›
+     3 stream:294e35e1-d5a6-424d-830a-1ef02d07579a Prose { text: [Text("pong")], streaming: false, working_note: false }
+     5 boundary:2 Boundary { kind: Cleared, cause: "" }
+     6 8cf4fd5a-78a9-4db1-abb6-34acd3a3b524 SlashOutput { command: "/clear", args: "", output: "" }
+== feed, every turn open
+     2 485cd404-2f04-4307-a76c-a148bacdb5bb Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
+     2 turn-line:1 ── Worked for 757ms ⌄
+     3 stream:294e35e1-d5a6-424d-830a-1ef02d07579a Prose { text: [Text("pong")], streaming: false, working_note: false }
+     5 boundary:2 Boundary { kind: Cleared, cause: "" }
+     6 8cf4fd5a-78a9-4db1-abb6-34acd3a3b524 SlashOutput { command: "/clear", args: "", output: "" }

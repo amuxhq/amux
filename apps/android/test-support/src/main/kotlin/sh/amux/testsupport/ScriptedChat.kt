@@ -42,6 +42,7 @@ import sh.amux.values.Overview
 import sh.amux.values.PageOutcome
 import sh.amux.values.PermissionChoice
 import sh.amux.values.PhaseView
+import sh.amux.values.Placement
 import sh.amux.values.QuestionResponse
 import sh.amux.values.QueuedRow
 import sh.amux.values.RefusedPrompt
@@ -858,6 +859,7 @@ class ScriptedChat(
             order = order,
             atMs = 1_790_000_000_000L + order * 1_000L,
             kind = kind,
+            placement = Placement.Own,
             collapsed = collapsed || parent != null,
             attention = attention,
             decision = decision,

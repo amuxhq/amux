@@ -8,7 +8,7 @@ import XCTest
 final class ChatWordsTests: XCTestCase {
     private func row(_ kind: RowKind, attention: Bool = false, decision: Decision? = nil) -> Row {
         Row(
-            id: "k", order: 1, atMs: 0, kind: kind, collapsed: false, attention: attention,
+            id: "k", order: 1, atMs: 0, kind: kind, placement: .own, collapsed: false, attention: attention,
             decision: decision, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
     }
 
@@ -50,7 +50,7 @@ final class ChatWordsTests: XCTestCase {
         let command = { (description: String) in
             self.row(.command(
                 command: "sleep 90\nmore", description: description, state: .running, outputHead: [],
-                moreLines: 0, outputTrimmed: false, outputTail: [], durationMs: nil, exitCode: nil))
+                moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: nil, exitCode: nil))
         }
         XCTAssertEqual(
             ChatWords.subject(of: command("Sleep for 90 seconds")), ChatWords.Subject("Sleep for 90 seconds", code: false))

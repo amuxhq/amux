@@ -213,7 +213,7 @@ fn a_subagent_waiting_on_you_reads_so_on_its_parents_row() {
     let family = frame_at(Kind::ClaudeSdk, "recorded_subagent_ask", "recorded 57:");
     let screen = chat_screen(&mut parent_view(&family), &family.state, &family);
     assert!(
-        screen.contains("● Running subagent Create asked.txt file · waiting on you"),
+        screen.contains("● Started in background Create asked.txt file · waiting on you"),
         "{screen}"
     );
     let ask = chat_screen(&mut sub_view(&family, 0), &family.sub(0).state, &family);

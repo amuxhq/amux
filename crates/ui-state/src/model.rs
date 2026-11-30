@@ -178,6 +178,11 @@ pub enum ActivityKind {
     Subagents {
         count: u32,
     },
+    /// Nothing is under way but work the agent started in the background:
+    /// how many jobs its snapshot lists.
+    Background {
+        jobs: u32,
+    },
     Compacting,
     /// The provider holds the answer for a slower safety check.
     SafetyCheck,

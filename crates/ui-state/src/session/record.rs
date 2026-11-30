@@ -94,7 +94,15 @@ fn items(kind: Kind, items: Vec<Item>, hashes: &mut Hashes) -> Vec<Item> {
 fn session(kind: Kind, start: ClientSession, hashes: &mut Hashes) -> ClientSession {
     let mut window = |held: ClientTranscript| ClientTranscript {
         items: items(kind, held.items, hashes),
-        exhausted: held.exhausted,
+        turns: held
+            .turns
+            .into_iter()
+            .map(|held| wire::dump::ClientTurn {
+                record: held.record.map(turn),
+                ..held
+            })
+            .collect(),
+        ..held
     };
     let transcript = start.transcript.map(&mut window);
     let pending = start.pending.map(&mut window);
@@ -120,6 +128,11 @@ fn session(kind: Kind, start: ClientSession, hashes: &mut Hashes) -> ClientSessi
             .map(|held| blob(held, hashes))
             .collect(),
         arrivals: items(kind, start.arrivals, hashes),
+        arrival_turns: start
+            .arrival_turns
+            .into_iter()
+            .map(|entry| turn_entry(kind, entry, hashes))
+            .collect(),
         ..start
     }
 }
@@ -130,6 +143,27 @@ fn message(kind: Kind, msg: ClientSessionMsg, hashes: &mut Hashes) -> ClientSess
         of: msg.of.map(|of| match of {
             Of::Event(held) => Of::Event(event(kind, held, hashes)),
             Of::Page(page) => Of::Page(ClientPage {
+                items: items(kind, page.items, hashes),
+                ..page
+            }),
+            Of::Entries(page) => Of::Entries(wire::dump::ClientEntries {
+                entries: page
+                    .entries
+                    .into_iter()
+                    .map(|entry| wire::Entry {
+                        of: entry.of.map(|of| match of {
+                            wire::entry::Of::Item(held) => {
+                                wire::entry::Of::Item(item(kind, held, hashes))
+                            }
+                            wire::entry::Of::Turn(held) => {
+                                wire::entry::Of::Turn(turn_entry(kind, held, hashes))
+                            }
+                        }),
+                    })
+                    .collect(),
+                ..page
+            }),
+            Of::TurnItems(page) => Of::TurnItems(wire::dump::ClientTurnItems {
                 items: items(kind, page.items, hashes),
                 ..page
             }),
@@ -154,7 +188,9 @@ fn message(kind: Kind, msg: ClientSessionMsg, hashes: &mut Hashes) -> ClientSess
             | Of::DiscardInputId(_)
             | Of::Following(_)
             | Of::Reloading(_)
-            | Of::Window(_)) => other,
+            | Of::Window(_)
+            | Of::TurnUnreachable(_)
+            | Of::TurnClosed(_)) => other,
         }),
     }
 }
@@ -171,20 +207,20 @@ fn event(kind: Kind, event: SessionEvent, hashes: &mut Hashes) -> SessionEvent {
                 revision: append.revision,
                 text: String::new(),
             }),
-            Of::Turn(entry) => Of::Turn(wire::TurnEntry {
-                turn: entry.turn.map(turn),
-                shown: entry
-                    .shown
-                    .into_iter()
-                    .map(|held| item(kind, held, hashes))
-                    .collect(),
-            }),
+            Of::Turn(entry) => Of::Turn(turn_entry(kind, entry, hashes)),
             other @ (Of::CaughtUp(_)
             | Of::Lagged(_)
             | Of::Reset(_)
             | Of::Detached(_)
             | Of::Opening(_)) => other,
         }),
+    }
+}
+
+fn turn_entry(kind: Kind, entry: wire::TurnEntry, hashes: &mut Hashes) -> wire::TurnEntry {
+    wire::TurnEntry {
+        turn: entry.turn.map(turn),
+        shown: items(kind, entry.shown, hashes),
     }
 }
 
@@ -267,8 +303,29 @@ fn snapshot(kind: Kind, snapshot: Snapshot) -> Snapshot {
         model_name: None,
         sign_in: None,
         conversation: None,
-        jobs: None,
+        jobs: snapshot.jobs.map(jobs),
         experimental: Default::default(),
+    }
+}
+
+/// The background jobs by their keys, kinds and times, which the agent's
+/// activity counts; the commands go, being what the agent wrote.
+fn jobs(jobs: wire::BackgroundJobs) -> wire::BackgroundJobs {
+    wire::BackgroundJobs {
+        known: jobs.known,
+        jobs: jobs
+            .jobs
+            .into_iter()
+            .map(|job| wire::BackgroundJob {
+                item_key: job.item_key,
+                command: String::new(),
+                started_at_ms: job.started_at_ms,
+                kind: job.kind,
+                key: job.key,
+                stopping: job.stopping,
+                stop_error: String::new(),
+            })
+            .collect(),
     }
 }
 
@@ -518,6 +575,7 @@ mod tests {
                 transcript: Some(ClientTranscript {
                     items: vec![item],
                     exhausted: true,
+                    ..Default::default()
                 }),
                 ..Default::default()
             }),

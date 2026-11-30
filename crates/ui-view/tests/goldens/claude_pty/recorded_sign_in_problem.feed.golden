@@ -1,0 +1,7 @@
+== feed, folded
+     2 f7b2c700-f151-42f9-83a3-b4956894f91d Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
+     2 turn-line:1 ── Worked for 5s ›
+== feed, every turn open
+     2 f7b2c700-f151-42f9-83a3-b4956894f91d Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
+     2 turn-line:1 ── Worked for 5s ⌄
+     3 0a03504d-2392-4617-b402-3201912adafc Error { error_kind: "authentication_failed", message: "Invalid API key · Fix external API key", attempts: 0, gave_up: true } attention

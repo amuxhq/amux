@@ -417,6 +417,21 @@ fn claude_tool(tool: &wire::ClaudeToolCall) -> ItemClass {
     })
 }
 
+/// Whether an item is the end of a command Codex ran on in the background
+/// after the turn that launched it ended. Codex writes no notification of
+/// its own for that end, so Codex's interpreter files the command's final
+/// state as an item apart from the launch, keyed `ended:` and the
+/// command's id; the body is the command's like any other. Drawn and read
+/// like Claude's notification of a finished background task, it is not a
+/// step of the turn it lands in.
+pub fn background_end(item: &wire::Item, body: &ItemBody) -> bool {
+    matches!(body, ItemBody::Codex(wire::codex_item::Kind::Work(wire::Work {
+        of: Some(wire::work::Of::Command(command)),
+        ..
+    })) if command.background)
+        && item.key.starts_with("ended:")
+}
+
 fn codex_work(work: &wire::Work) -> ItemClass {
     use wire::work::Of;
     ItemClass::Tool(ToolFacts {

@@ -1682,12 +1682,12 @@ extension RowKind {
     /// A step the agent is still at: what a live run draws bright.
     public var inFlight: Bool {
         let phase: CallPhase? = switch self {
-        case .command(_, _, let state, _, _, _, _, _, _): state
+        case .command(_, _, let state, _, _, _, _, _, _, _): state
         case .explore(_, _, let state, _): state
         case .fileChange(_, let state): state
         case .toolCall(_, _, _, let state, _): state
         case .child(_, _, _, _, let state, _): state
-        case .subagent(_, _, let state, _, _): state
+        case .subagent(_, _, _, let state, _, _): state
         default: nil
         }
         return phase == .pending || phase == .running

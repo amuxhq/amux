@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
-use wire::{Append, Item, Kind};
+use wire::{Append, Item, Kind, TurnEntry};
 
 use crate::Key;
 use crate::body::{Fold, ItemBody, ItemClass, named_kind};
@@ -20,23 +20,42 @@ impl Held {
     pub(crate) fn new(kind: Kind, item: Item) -> Held {
         let kind = named_kind(item.kind).unwrap_or(kind);
         let body = ItemBody::decode(kind, &item.body);
-        let class = body.class();
+        let class = if crate::body::background_end(&item, &body) {
+            ItemClass::Other
+        } else {
+            body.class()
+        };
         Held { item, body, class }
     }
 }
 
-/// A contiguous window of items by order: every item the client holds with
-/// order in `[oldest_held, head]`. A row above the head appends; inside the
-/// window it upserts by key if newer, else is ignored, which absorbs the
-/// overlap between a store read and the broadcast; below `oldest_held` it is
-/// dropped, since a page brings the current version if it is ever scrolled
-/// to. Pages only extend the low edge. The session trims the oldest rows
-/// while the reader follows the newest, so the window never grows past its
-/// cap then; the rows trimmed stay in the store, a page away.
+/// A contiguous window of a chat's outline by order: every entry the client
+/// holds with order in `[oldest_held, head]`. An entry is an item, or a
+/// finished turn the window holds the record of, which stands for every
+/// order from its first item's to its last's whether or not the window
+/// holds those items: a folded turn holds only what it draws (its opener,
+/// its steers, its answer), a turn the reader opened or watched happen
+/// holds all of them. Items file under their turn by `Item.turn`; the
+/// running turn's items are entries of their own, and its record sits
+/// apart until it ends. With no records, as on a stream paged by item, the
+/// window is the items alone.
+///
+/// A row above the head appends; inside the window it upserts by key if
+/// newer, else is ignored, which absorbs the overlap between a store read
+/// and the broadcast; below `oldest_held` it is dropped, since a page brings
+/// the current version if it is ever scrolled to. Pages only extend the low
+/// edge. The session trims the oldest entries while the reader follows the
+/// newest, so the window never grows past its cap then; what it trims stays
+/// in the store, a page away.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Transcript {
     kind: Kind,
     items: BTreeMap<u64, Held>,
+    /// Every turn record held, by id: each finished turn whose place is in
+    /// the window, and the running turn.
+    turns: BTreeMap<u64, HeldTurn>,
+    /// The finished turns by their first item's order.
+    placed: BTreeMap<u64, u64>,
     /// Ordered, like every map a session holds, so two equal sessions
     /// print alike: the client model tells states apart by their print.
     by_key: BTreeMap<Key, u64>,
@@ -73,6 +92,81 @@ impl std::fmt::Debug for Revision {
     }
 }
 
+/// A turn record the window holds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeldTurn {
+    /// Its newest revision.
+    pub record: wire::Turn,
+    /// Reading its work failed because the agent's owner was out of reach;
+    /// cleared when its work is whole or the reader closes it.
+    pub unreachable: bool,
+}
+
+impl HeldTurn {
+    pub fn id(&self) -> u64 {
+        self.record.id
+    }
+
+    pub fn finished(&self) -> bool {
+        self.record.ended_at_ms.is_some()
+    }
+
+    /// The orders its items take, once it has any.
+    pub fn span(&self) -> Option<RangeInclusive<u64>> {
+        (self.record.first_order > 0).then_some(self.record.first_order..=self.record.last_order)
+    }
+
+    /// The keys of what a folded turn draws: its openers, its steers, its
+    /// answer, in that order.
+    pub fn shown(&self) -> impl Iterator<Item = &Key> {
+        self.record
+            .opened_by
+            .iter()
+            .chain(&self.record.steers)
+            .chain(&self.record.answer)
+    }
+
+    /// The failure's or the exit's words, from the record's body.
+    pub fn detail(&self) -> String {
+        use prost::Message as _;
+        wire::TurnBody::decode(self.record.body.as_slice())
+            .map(|body| body.detail)
+            .unwrap_or_default()
+    }
+}
+
+/// How much of a finished turn's work the window holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Work {
+    /// Some of it: its items are held from its top through `through` (zero
+    /// when not its first), which is where a read of the rest starts.
+    /// Others may be held beyond it: what it draws folded, and what
+    /// arrived live after the reader joined it.
+    Folded { through: u64 },
+    /// Every item of it.
+    Whole,
+}
+
+/// One entry of the window's outline.
+#[derive(Clone, Copy, Debug)]
+pub enum Entry<'a> {
+    /// A loose item, one of the running turn's, or one whose turn the
+    /// window holds no record of.
+    Item(&'a Held),
+    /// A finished turn, at its first item's order.
+    Turn(&'a HeldTurn),
+}
+
+impl Entry<'_> {
+    /// The orders it covers.
+    pub fn span(&self) -> RangeInclusive<u64> {
+        match self {
+            Entry::Item(held) => held.item.order..=held.item.order,
+            Entry::Turn(turn) => turn.record.first_order..=turn.record.last_order,
+        }
+    }
+}
+
 /// What an append did.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Appended {
@@ -92,6 +186,8 @@ impl Transcript {
         Transcript {
             kind,
             items: BTreeMap::new(),
+            turns: BTreeMap::new(),
+            placed: BTreeMap::new(),
             by_key: BTreeMap::new(),
             by_input: BTreeMap::new(),
             exhausted: false,
@@ -110,9 +206,22 @@ impl Transcript {
     /// A transcript holding `items` as they are, with its indexes rebuilt
     /// from them: how a dump's rows become a window again. Nothing is
     /// checked or repaired, so a window a dump caught broken stays broken.
-    pub(crate) fn restore(kind: Kind, items: Vec<Item>, exhausted: bool) -> Transcript {
+    pub(crate) fn restore(
+        kind: Kind,
+        items: Vec<Item>,
+        turns: Vec<HeldTurn>,
+        exhausted: bool,
+    ) -> Transcript {
         let mut transcript = Transcript::new(kind);
         transcript.exhausted = exhausted;
+        for turn in turns {
+            if turn.finished()
+                && let Some(span) = turn.span()
+            {
+                transcript.placed.insert(*span.start(), turn.id());
+            }
+            transcript.turns.insert(turn.id(), turn);
+        }
         for item in items {
             let held = Held::new(kind, item);
             transcript
@@ -136,20 +245,111 @@ impl Transcript {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
+        self.items.is_empty() && self.placed.is_empty()
     }
 
+    /// How many items it holds, whatever their part in the outline.
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
-    /// The oldest held order: the page-older cursor.
-    pub fn oldest_held(&self) -> Option<u64> {
-        self.items.keys().next().copied()
+    /// How many entries its outline has: what the window's cap counts.
+    pub fn entries_len(&self) -> usize {
+        self.entries().count()
     }
 
+    /// The oldest order the outline covers: the page-older cursor.
+    pub fn oldest_held(&self) -> Option<u64> {
+        let item = self.items.keys().next().copied();
+        let turn = self.placed.keys().next().copied();
+        item.into_iter().chain(turn).min()
+    }
+
+    /// The newest order the outline covers.
     pub fn head(&self) -> Option<u64> {
-        self.items.keys().next_back().copied()
+        let item = self.items.keys().next_back().copied();
+        let turn = self
+            .placed
+            .values()
+            .next_back()
+            .map(|id| self.turns[id].record.last_order);
+        item.into_iter().chain(turn).max()
+    }
+
+    /// The outline, oldest first: each finished turn whose record is held
+    /// once, at its first order, and every other held item as itself.
+    pub fn entries(&self) -> impl Iterator<Item = Entry<'_>> {
+        let mut items = self.items.values().peekable();
+        let mut turns = self.placed.values().map(|id| &self.turns[id]).peekable();
+        std::iter::from_fn(move || match (items.peek(), turns.peek()) {
+            (held, Some(turn))
+                if held.is_none_or(|held| turn.record.first_order <= held.item.order) =>
+            {
+                let turn = turns.next()?;
+                while items
+                    .peek()
+                    .is_some_and(|held| held.item.order <= turn.record.last_order)
+                {
+                    items.next();
+                }
+                Some(Entry::Turn(turn))
+            }
+            (Some(_), _) => items.next().map(Entry::Item),
+            (None, _) => None,
+        })
+    }
+
+    /// A turn's record, when the window holds it.
+    pub fn turn(&self, id: u64) -> Option<&HeldTurn> {
+        self.turns.get(&id)
+    }
+
+    /// Every turn record held, oldest first.
+    pub fn turns(&self) -> impl DoubleEndedIterator<Item = &HeldTurn> {
+        self.turns.values()
+    }
+
+    /// The running turn: the newest record held, when it has not ended.
+    pub fn running_turn(&self) -> Option<&HeldTurn> {
+        self.turns
+            .values()
+            .next_back()
+            .filter(|turn| !turn.finished())
+    }
+
+    /// The finished turn whose orders hold `order`, when its record is held.
+    pub fn finished_at(&self, order: u64) -> Option<&HeldTurn> {
+        let (_, id) = self.placed.range(..=order).next_back()?;
+        let turn = &self.turns[id];
+        (turn.record.last_order >= order).then_some(turn)
+    }
+
+    /// How much of a finished turn's work is held; None for a turn the
+    /// window holds no finished record of.
+    pub fn work(&self, id: u64) -> Option<Work> {
+        let turn = self.turns.get(&id).filter(|turn| turn.finished())?;
+        let span = turn.span()?;
+        let mut through = 0;
+        for order in span.clone() {
+            if !self.items.contains_key(&order) {
+                return Some(Work::Folded { through });
+            }
+            through = order;
+        }
+        Some(Work::Whole)
+    }
+
+    /// Whether the turn the item at `order` belongs to has ended: its
+    /// record says so, or, for a step, the item that ends its turn is held
+    /// after it.
+    pub fn turn_ended(&self, order: u64) -> bool {
+        let Some(held) = self.items.get(&order) else {
+            return false;
+        };
+        self.turns
+            .get(&held.item.turn)
+            .is_some_and(HeldTurn::finished)
+            || self.turn_ended_after(order)
     }
 
     /// Whether history older than the window exists. Orders start at one and
@@ -298,17 +498,176 @@ impl Transcript {
         Appended::Applied
     }
 
-    /// Drops the oldest rows until at most `cap` remain. Older history then
-    /// exists again, and the run at the new low edge reads open below; its
-    /// indexes forget the dropped rows, so a later revision of one is
-    /// ignored like any row below the window.
-    pub(crate) fn trim(&mut self, cap: usize, changed: &mut Changed) {
-        if self.items.len() <= cap {
+    /// Applies a turn record and the items it carries in full under the
+    /// window rules: a record newer than the one held replaces it, and a
+    /// finished one takes its place in the outline, covering every order of
+    /// its items, which may reach below the window's low edge (a turn whose
+    /// first items the window trimmed while it ran). Every held item of the
+    /// turn may read differently once its record arrives or ends.
+    pub(crate) fn apply_turn(&mut self, entry: TurnEntry, changed: &mut Changed) {
+        let Some(record) = entry.turn else { return };
+        let id = record.id;
+        if id == 0
+            || self
+                .turns
+                .get(&id)
+                .is_some_and(|held| held.record.revision >= record.revision)
+        {
             return;
         }
         self.revision = Revision::next();
+        let before = self.turns.get(&id).map(HeldTurn::finished);
+        if let Some(held) = self.turns.get(&id)
+            && held.finished()
+            && let Some(span) = held.span()
+        {
+            self.placed.remove(span.start());
+        }
+        let turn = HeldTurn {
+            record,
+            unreachable: false,
+        };
+        let finished = turn.finished();
+        match turn.span() {
+            // A finished turn with no items has no place in the outline.
+            None if finished => {
+                self.turns.remove(&id);
+            }
+            Some(span) if finished => {
+                self.placed.insert(*span.start(), id);
+                self.turns.insert(id, turn);
+            }
+            _ => {
+                self.turns.insert(id, turn);
+            }
+        }
+        changed.turn(id);
+        if before != self.turns.get(&id).map(HeldTurn::finished) {
+            for held in self.items.values().filter(|held| held.item.turn == id) {
+                changed.key(&held.item.key);
+            }
+        }
+        for item in entry.shown {
+            self.upsert(item, changed);
+        }
+        if self.work(id) == Some(Work::Whole)
+            && let Some(turn) = self.turns.get_mut(&id)
+        {
+            turn.unreachable = false;
+        }
+    }
+
+    /// A page of one finished turn's items, read from its top: each lands
+    /// inside the turn's orders, where it upserts by key if newer.
+    pub(crate) fn turn_items(&mut self, id: u64, items: Vec<Item>, changed: &mut Changed) {
+        let Some(span) = self
+            .turns
+            .get(&id)
+            .filter(|turn| turn.finished())
+            .and_then(HeldTurn::span)
+        else {
+            return;
+        };
+        for item in items {
+            if !span.contains(&item.order) {
+                continue;
+            }
+            match self.by_key.get(&item.key) {
+                Some(&held_order) => {
+                    if self.items[&held_order].item.revision < item.revision {
+                        let mut item = item;
+                        item.order = held_order;
+                        self.replace(held_order, item, changed);
+                    }
+                }
+                None if !self.items.contains_key(&item.order) => self.insert(item, changed),
+                None => {}
+            }
+        }
+        changed.turn(id);
+        if self.work(id) == Some(Work::Whole)
+            && let Some(turn) = self.turns.get_mut(&id)
+        {
+            turn.unreachable = false;
+        }
+    }
+
+    /// Whether the turn's work could be read: false when its owner was out
+    /// of reach; true again when the reader closes it, so opening it later
+    /// tries again.
+    pub(crate) fn reachable(&mut self, id: u64, reachable: bool, changed: &mut Changed) {
+        let whole = self.work(id) == Some(Work::Whole);
+        if let Some(turn) = self.turns.get_mut(&id)
+            && turn.unreachable != (!reachable && !whole)
+        {
+            self.revision = Revision::next();
+            turn.unreachable = !reachable && !whole;
+            changed.turn(id);
+        }
+    }
+
+    /// Extends the low edge with an older page of the outline, newest
+    /// first: an item lands as a page's item does, and a turn as its record
+    /// does, both only below the head.
+    pub(crate) fn entries_page(
+        &mut self,
+        entries: Vec<wire::Entry>,
+        exhausted: bool,
+        changed: &mut Changed,
+    ) {
+        let head = self.head();
+        let mut items = Vec::new();
+        for entry in entries {
+            match entry.of {
+                Some(wire::entry::Of::Item(item)) => items.push(item),
+                Some(wire::entry::Of::Turn(turn)) => {
+                    let first = turn.turn.as_ref().map_or(0, |turn| turn.first_order);
+                    if head.is_none_or(|head| first <= head) {
+                        self.apply_turn(turn, changed);
+                    }
+                }
+                None => {}
+            }
+        }
+        self.page(items, exhausted, changed);
+    }
+
+    /// Drops the oldest entries until at most `cap` remain: an item, or a
+    /// finished turn with its record and every item of it held. Older
+    /// history then exists again, and the run at the new low edge reads
+    /// open below; its indexes forget the dropped rows, so a later revision
+    /// of one is ignored like any row below the window.
+    pub(crate) fn trim(&mut self, cap: usize, changed: &mut Changed) {
+        let count = self.entries_len();
+        if count <= cap {
+            return;
+        }
+        let Some(cut) = self
+            .entries()
+            .nth(count - cap)
+            .map(|entry| *entry.span().start())
+        else {
+            return;
+        };
+        self.revision = Revision::next();
         let first_before = self.runs.first(self);
-        while self.items.len() > cap {
+        while let Some((_, id)) = self
+            .placed
+            .first_key_value()
+            .map(|(&first, &id)| (first, id))
+        {
+            if self.turns[&id].record.last_order >= cut {
+                break;
+            }
+            self.placed.pop_first();
+            self.turns.remove(&id);
+            changed.turn(id);
+        }
+        while self
+            .items
+            .first_key_value()
+            .is_some_and(|(&order, _)| order < cut)
+        {
             let Some((_, held)) = self.items.pop_first() else {
                 break;
             };
@@ -351,16 +710,41 @@ impl Transcript {
         }
     }
 
-    /// Checks the block invariant: orders contiguous, and every index names
-    /// only held rows.
+    /// Checks the block invariant: the outline's orders contiguous, every
+    /// item inside a finished turn's orders that turn's, and every index
+    /// naming only held rows.
     pub fn check(&self) -> Result<(), String> {
-        if let (Some(oldest), Some(head)) = (self.oldest_held(), self.head())
-            && head - oldest + 1 != self.items.len() as u64
-        {
-            return Err(format!(
-                "{} rows held between {oldest} and {head}",
-                self.items.len()
-            ));
+        let mut next = self.oldest_held();
+        for entry in self.entries() {
+            let span = entry.span();
+            if let Some(expected) = next
+                && *span.start() != expected
+            {
+                return Err(format!(
+                    "nothing held between {} and {}",
+                    expected.saturating_sub(1),
+                    span.start()
+                ));
+            }
+            next = Some(span.end() + 1);
+        }
+        for (&first, id) in &self.placed {
+            let turn = &self.turns[id];
+            if turn.record.first_order != first || !turn.finished() {
+                return Err(format!(
+                    "turn {id} is placed at {first} but its record says otherwise"
+                ));
+            }
+            if let Some(stray) = self
+                .items
+                .range(first..=turn.record.last_order)
+                .find(|(_, held)| held.item.turn != *id && held.item.turn != 0)
+            {
+                return Err(format!(
+                    "turn {id} holds {}, an item of turn {}",
+                    stray.1.item.key, stray.1.item.turn
+                ));
+            }
         }
         for (key, order) in &self.by_key {
             if self.items.get(order).map(|held| &held.item.key) != Some(key) {
@@ -476,11 +860,13 @@ fn bounds_turn(class: &ItemClass) -> bool {
     )
 }
 
-/// Keys whose rows may differ, in first-touched order, without repeats.
+/// Keys whose rows may differ, in first-touched order, without repeats;
+/// and the turns whose record or held work moved.
 #[derive(Debug, Default)]
 pub(crate) struct Changed {
     keys: Vec<Key>,
     seen: BTreeSet<Key>,
+    turns: BTreeSet<u64>,
 }
 
 impl Changed {
@@ -490,8 +876,12 @@ impl Changed {
         }
     }
 
-    pub(crate) fn into_keys(self) -> Vec<Key> {
-        self.keys
+    pub(crate) fn turn(&mut self, id: u64) {
+        self.turns.insert(id);
+    }
+
+    pub(crate) fn into_parts(self) -> (Vec<Key>, Vec<u64>) {
+        (self.keys, self.turns.into_iter().collect())
     }
 }
 

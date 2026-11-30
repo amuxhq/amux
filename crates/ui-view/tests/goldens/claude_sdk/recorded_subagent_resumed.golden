@@ -48,11 +48,11 @@
      1 boundary:1 Hidden collapsed
      2 47b2cdc4-eb9b-46f8-81f6-20d4f1cfe956 Prompt { text: [Text("Use the Agent tool once, with run_in_background set to true, to start one general-purpose subagent whose task is exactly: run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground and report what it printed. Then reply with the single word STARTED.")], steered: false }
      3 d93ec922-df06-4295-b2fe-a8384abb9066 Hidden collapsed
-     4 toolu_01FFZk6JxqFayjKY3WESx4HR [opens=sub-b7ece70b] Subagent { description: "Run delayed echo command", continued: false, state: Succeeded, answer: "", duration_ms: Some(585) }
+     4 toolu_01FFZk6JxqFayjKY3WESx4HR [opens=sub-b7ece70b] Subagent { description: "Run delayed echo command", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(585) }
      5 d355be7f-194a-404c-8323-0ef4ed002c46 Hidden collapsed
      6 msg_011Ch6cUEbDutTEniiFWm2ZD:0 Prose { text: [Text("STARTED")], streaming: false, working_note: false }
      7 turn:1 TurnEnd { duration_ms: Some(4351), failed: false }
-     8 notification:eb9bea59-6b52-4ac3-86c3-be615b61814c Subagent { description: "Run delayed echo command", continued: false, state: Cancelled, answer: "Background agent \"Run delayed echo command\" didn't finish before the previous session ended", duration_ms: None }
+     8 notification:eb9bea59-6b52-4ac3-86c3-be615b61814c Task { description: "Run delayed echo command", state: Cancelled, result: "Background agent \"Run delayed echo command\" didn't finish before the previous session ended", exit_code: None }
      9 turn:2 TurnEnd { duration_ms: Some(51), failed: false }
     10 3187c8aa-6de6-4115-81db-066a6195f393 Prompt { text: [Text("Is the subagent you started still running? Answer from what you know. Then use the SendMessage tool to send it, by its agent id, this message: reply with the single word BACK. When it has answered, or if it cannot be reached, reply with the single word DONE.")], steered: false }
     11 1766db2c-bfb5-4d6e-9c61-24de64c9bd14 Hidden collapsed
@@ -60,7 +60,7 @@
     13 msg_011Ch6cUgSUoLzHXMFqADsjR:1 Prose { text: [Text("The notification says the agent was stopped before it finished, so I don't believe it's still running. I'll try to reach it anyway, since you asked me to. First I need to load the SendMessage schema.")], streaming: false, working_note: false }
     14 toolu_01CBKBX2CAKnaxSKPgMDsQkX Explore { verb: Search, subject: "select:SendMessage", state: Succeeded, result: "" } run[toolu_01CBKBX2CAKnaxSKPgMDsQkX..toolu_01CBKBX2CAKnaxSKPgMDsQkX x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
     15 422e2b74-87b6-4a1c-9b8f-46de28eb7565 Hidden collapsed
-    16 toolu_01KJ1SozFVSeMr46dJHvHAa1 [opens=sub-b7ece70b] Subagent { description: "BACK", continued: true, state: Succeeded, answer: "", duration_ms: Some(0) }
+    16 toolu_01KJ1SozFVSeMr46dJHvHAa1 [opens=sub-b7ece70b] Subagent { description: "BACK", continued: true, background: true, state: Succeeded, answer: "", duration_ms: Some(0) }
     17 e307a1f1-fba0-4ff1-9ea7-5e66d4f483c2 Hidden collapsed
     18 msg_011Ch6cV27v9yApcQiLGZ57y:0 Thinking { text: "", open: false, duration_ms: Some(1222) }
     19 msg_011Ch6cV27v9yApcQiLGZ57y:1 Prose { text: [Text("The agent was stopped before it finished, so it wasn't running when I checked. The BACK message reached it and resumed it, but its reply hasn't arrived yet.\n\nDONE")], streaming: false, working_note: false }
@@ -147,10 +147,10 @@
 == chat
      1 prompt:toolu_01FFZk6JxqFayjKY3WESx4HR Prompt { text: [Text("Run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground and report what it printed. Do not run any other commands.")], steered: false }
      2 msg_011Ch6cUETJ45jDiP28Xhw1f:0 Thinking { text: "", open: false, duration_ms: Some(1848) }
-     3 toolu_01Tdy1MaTiYsNJHgDLtSoPSp Command { command: "python3 -c 'import time; time.sleep(90)'; echo LATE", description: "Sleep 90 seconds then print LATE", state: Cancelled, exit_code: None, output_head: [], more_lines: 0, output_trimmed: false, output_tail: [], duration_ms: Some(3) } run[toolu_01Tdy1MaTiYsNJHgDLtSoPSp..toolu_01Tdy1MaTiYsNJHgDLtSoPSp x1 recent=0 RunCounts { commands: 1, edits: …
+     3 toolu_01Tdy1MaTiYsNJHgDLtSoPSp Command { command: "python3 -c 'import time; time.sleep(90)'; echo LATE", description: "Sleep 90 seconds then print LATE", state: Cancelled, exit_code: None, output_head: [], more_lines: 0, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(3) } run[toolu_01Tdy1MaTiYsNJHgDLtSoPSp..toolu_01Tdy1MaTiYsNJHgDLtSoPSp x1 recent=0 RunCounts { com…
      4 prompt:toolu_01KJ1SozFVSeMr46dJHvHAa1 Prompt { text: [Text("BACK")], steered: false }
      5 msg_011Ch6cV1yytYNt37LFMNRnC:0 Thinking { text: "", open: false, duration_ms: Some(2035) }
      6 msg_011Ch6cV1yytYNt37LFMNRnC:1 Prose { text: [Text("The coordinator's \"BACK\" message arrived while I was working. I'm acknowledging it and continuing with the sleep command in the foreground.")], streaming: false, working_note: false }
-     7 toolu_01B4wqKYvqGELbkPhw7TkYTi Command { command: "python3 -c 'import time; time.sleep(90)'; echo LATE", description: "Sleep 90 seconds then print LATE", state: Running, exit_code: None, output_head: [], more_lines: 0, output_trimmed: false, output_tail: [], duration_ms: None } run[toolu_01B4wqKYvqGELbkPhw7TkYTi..toolu_01B4wqKYvqGELbkPhw7TkYTi x1 recent=0 live shown RunCounts { commands: 1, e…
+     7 toolu_01B4wqKYvqGELbkPhw7TkYTi Command { command: "python3 -c 'import time; time.sleep(90)'; echo LATE", description: "Sleep 90 seconds then print LATE", state: Running, exit_code: None, output_head: [], more_lines: 0, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: None } run[toolu_01B4wqKYvqGELbkPhw7TkYTi..toolu_01B4wqKYvqGELbkPhw7TkYTi x1 recent=0 live shown RunCounts…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0

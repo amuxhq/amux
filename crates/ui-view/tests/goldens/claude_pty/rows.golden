@@ -8,6 +8,10 @@
   composer Send activity=Some(Running { key: "t4" }) queue=[] underway=[] refused=[]
 ## 13 fact {"channel":"transcript","json":{"message":{"content":[{"content":[{"text":"Created issue #42","type":"text"}],"is_error":false,"tool_use_id":"t4","type":"tool_result"}],"role":"user"},"sessionId":"s1","timestamp":"2027-01-15T08:00:16.300Z","toolUseResult":[{"text":"Created issue #42","type":"text"}],"type":"user","uuid":"r4"}}
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 14 fact {"channel":"transcript","json":{"message":{"content":[{"content":"Command running in background with ID: b1.","is_error":false,"tool_use_id":"t3","type":"tool_result"}],"role":"user"},"sessionId":"s1","timestamp":"2027-01-15T08:00:16.250Z","toolUseResult":{"backgroundTaskId":"b1","interrupted":false,"isImage":false,"stderr":"","stdout":""},"type":"user","uuid":"r3"}}
+  composer Send activity=Some(Background { jobs: 1 }) queue=[] underway=[] refused=[]
+## 15 fact {"channel":"hook","json":{"background_tasks":[{"description":"npm run dev","id":"b1","status":"running","type":"shell"},{"description":"cargo watch","id":"b3","status":"running","type":"shell"},{"description":"Survey the parsers","id":"b2","status":"running","type":"subagent"}],"hook_event_name":"Stop"}}
+  composer Send activity=Some(Background { jobs: 2 }) queue=[] underway=[] refused=[]
 ## 16 fact {"channel":"transcript","json":{"durationMs":17000,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:17.000Z","type":"system","uuid":"d1"}}
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat

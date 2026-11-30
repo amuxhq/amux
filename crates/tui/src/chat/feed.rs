@@ -469,6 +469,7 @@ pub fn is_step(row: &Row) -> bool {
             | RowKind::FileChange { .. }
             | RowKind::Background { .. }
             | RowKind::Subagent { .. }
+            | RowKind::Task { .. }
             | RowKind::Image { .. }
     )
 }
@@ -1548,6 +1549,7 @@ fn step_words(row: &Row, opened: Option<&OpenedAgent>) -> (String, String, Strin
         RowKind::Subagent {
             description,
             continued,
+            background,
             state,
             duration_ms,
             ..
@@ -1559,6 +1561,18 @@ fn step_words(row: &Row, opened: Option<&OpenedAgent>) -> (String, String, Strin
             } else {
                 "a subagent".to_owned()
             };
+            let fleet_word = opened
+                .and_then(|opened| phase_word(&opened.phase))
+                .filter(|word| *word != "running" && *word != "done")
+                .map(str::to_owned);
+            // Started in the background, the call is over once the subagent
+            // is under way, and says so; its notification says how the
+            // subagent's work ended. Only an ask it waits on is added, which
+            // the call itself knows nothing of.
+            if *background && !state.in_flight() {
+                let meta = fleet_word.unwrap_or_default();
+                return ("Started in background".to_owned(), subject, meta);
+            }
             let running = match opened {
                 Some(opened) => !matches!(opened.phase, PhaseView::Exited { .. } | PhaseView::Idle),
                 None => state.in_flight(),
@@ -1569,40 +1583,64 @@ fn step_words(row: &Row, opened: Option<&OpenedAgent>) -> (String, String, Strin
                 (false, false) => "Ran subagent",
                 (false, true) => "Continued subagent",
             };
-            let mut meta: Vec<String> = opened
-                .and_then(|opened| phase_word(&opened.phase))
-                .filter(|word| *word != "running" && *word != "done")
-                .map(str::to_owned)
-                .into_iter()
-                .collect();
+            let mut meta: Vec<String> = fleet_word.into_iter().collect();
             if !running && let Some(ms) = duration_ms {
                 meta.push(text::duration(*ms));
             }
             (verb.to_owned(), subject, meta.join(" · "))
         }
         // A command like any other, where it runs said after it.
+        // Once the starting call is over the command is under way, never
+        // finished: how it ends is its task row's to say, and while it runs
+        // the agent's activity counts it.
         RowKind::Background {
             command,
             description,
             running,
-            duration_ms,
+            ..
         } => {
-            let mut meta = vec!["in background".to_owned()];
-            if !*running && let Some(ms) = duration_ms {
-                meta.push(text::duration(*ms));
-            }
+            let (verb, meta) = if *running {
+                ("Running", "in background")
+            } else {
+                ("Started in background", "")
+            };
             if described_command(row).is_some() {
+                let meta = if *running {
+                    meta
+                } else {
+                    "started in background"
+                };
                 return (
                     String::new(),
                     first_line(description).to_owned(),
-                    meta.join(" · "),
+                    meta.to_owned(),
                 );
             }
             (
-                if *running { "Running" } else { "Ran" }.to_owned(),
+                verb.to_owned(),
                 first_line(command).to_owned(),
-                meta.join(" · "),
+                meta.to_owned(),
             )
+        }
+        RowKind::Task {
+            description,
+            state,
+            exit_code,
+            ..
+        } => {
+            let verb = match state {
+                CallPhase::Failed => "Background task failed",
+                CallPhase::Cancelled | CallPhase::Denied => "Background task stopped",
+                CallPhase::Asking | CallPhase::Pending | CallPhase::Running => {
+                    "Background task running"
+                }
+                CallPhase::Succeeded => "Background task finished",
+            };
+            let meta = match exit_code {
+                Some(code) if *state == CallPhase::Failed => format!("exit {code}"),
+                _ => String::new(),
+            };
+            (verb.to_owned(), first_line(description).to_owned(), meta)
         }
         RowKind::Image {
             image,
@@ -1966,6 +2004,9 @@ fn step_detail(row: &Row, facts: &RowFacts, width: usize, theme: Theme) -> Vec<L
         }
         RowKind::Subagent { answer, .. } if !answer.is_empty() => {
             detail(answer, width, theme.muted(), DETAIL_LINES, theme)
+        }
+        RowKind::Task { result, .. } if !result.is_empty() => {
+            detail(result, width, theme.muted(), DETAIL_LINES, theme)
         }
         _ => Vec::new(),
     }

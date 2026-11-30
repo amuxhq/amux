@@ -4,7 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::text::{Line, Span};
 use ui_state::{ActivityKind, Composer, JobStop, PhaseView, Refusal, SessionState, Waiting};
-use ui_view::{Changeable, ExitCause, Offline, Reach, RowKind, ToolRows, chat_rows_for};
+use ui_view::{Changeable, ExitCause, Offline, Reach, RowKind};
 
 use super::{ChatEffect, ROUNDED, feed, framed};
 #[cfg(feature = "fixtures")]
@@ -140,19 +140,9 @@ pub(super) fn settled(state: &SessionState) -> bool {
     state.agent().filing() == wire::Filing::Closed
 }
 
-/// Whether the agent's newest row is its own exit boundary.
-pub(super) fn ends_with_exit(state: &SessionState) -> bool {
-    let transcript = state.transcript();
-    let Some(held) = transcript.head().and_then(|head| transcript.at(head)) else {
-        return false;
-    };
-    chat_rows_for(
-        state,
-        std::slice::from_ref(&held.item.key),
-        ToolRows::ShowAll,
-    )
-    .last()
-    .is_some_and(|row| {
+/// Whether the feed's newest row is the agent's own exit boundary.
+pub(super) fn ends_with_exit(rows: &[ui_view::Row]) -> bool {
+    rows.last().is_some_and(|row| {
         matches!(
             row.kind,
             RowKind::Boundary {

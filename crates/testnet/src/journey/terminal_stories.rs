@@ -57,6 +57,7 @@ const STORIES: &[(&str, Tell)] = &[
     ("report-a-problem", report_a_problem),
     ("first-run", first_run),
     ("provider-subagents", provider_subagents),
+    ("fold-turns", super::terminal_turns::fold_turns),
     (
         "acp-create-from-config",
         super::terminal_acp::create_from_config,

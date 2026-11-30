@@ -2,67 +2,24 @@
 //! known width until the feed is full, so heights are exact before
 //! anything is painted and the cost is the rows on screen, not the window.
 //!
-//! Rows come from ui-view one item at a time, each carrying its place in
-//! its run of tool steps and, from the chat's tool-step choice, whether it
-//! shows at all. Of the steps that show, layout picks the drawing: open,
-//! every step under a header; under way, its newest step and any still
-//! running, under a line of what the rest did; folded, one line
-//! on its newest step and any failure its turn left unresolved.
+//! The rows are the shared feed's (`ui_view::feed`): only rows that draw,
+//! in order, each placed in its run. A finished turn is folded there to
+//! what opened it, its line and its answer unless the reader opened it;
+//! a run to its one line unless opened; a live run to its newest step and
+//! any still running, under a line of what the rest did. Layout picks the
+//! terminal's drawing for each placement and draws a turn's words under
+//! its final message.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ratatui::text::Line;
 use ui_state::{Fold, ItemClass, Key, SessionState};
-use ui_view::{Row, RunCounts, ToolRows, chat_rows_for};
+use ui_view::{Feed, Row, RowKind, TurnLine};
 
 use super::feed::{self, Header, LineHits, Placement};
 use super::rows::{GroupLine, RowFacts, RowState, row_lines};
 use super::selection::{FeedSelection, LineText, Piece, joined};
 use crate::theme::Theme;
-
-/// How a chat draws its runs of tool steps: the person's choice, kept for
-/// each chat.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ToolSteps {
-    /// Each run folds to one line on its newest step; under way, its
-    /// newest step and any still running show.
-    #[default]
-    Collapse,
-    /// Every step on its own line.
-    ShowAll,
-    /// No steps but a failure its turn left unresolved.
-    Hide,
-}
-
-impl ToolSteps {
-    /// The choice as the shared view takes it, with the runs the reader
-    /// opened.
-    pub fn rows(self, open: &HashSet<Key>) -> ToolRows<'_> {
-        match self {
-            ToolSteps::Collapse => ToolRows::Collapse { open },
-            ToolSteps::ShowAll => ToolRows::ShowAll,
-            ToolSteps::Hide => ToolRows::Hide,
-        }
-    }
-
-    /// The next choice, round from collapse through show all and hide.
-    pub fn next(self) -> ToolSteps {
-        match self {
-            ToolSteps::Collapse => ToolSteps::ShowAll,
-            ToolSteps::ShowAll => ToolSteps::Hide,
-            ToolSteps::Hide => ToolSteps::Collapse,
-        }
-    }
-
-    pub fn words(self) -> &'static str {
-        match self {
-            ToolSteps::Collapse => "collapse",
-            ToolSteps::ShowAll => "show all",
-            ToolSteps::Hide => "hide",
-        }
-    }
-}
 
 /// What a block's toggle key opens or closes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,21 +32,88 @@ pub enum Toggle {
     Step(Key),
     /// A group of subagents, by one of its calls.
     Group(Key),
+    /// A finished turn, by its id.
+    Turn(u64),
 }
 
-/// Rows fetched per page, and the tail a chat opens with.
-pub const PAGE: u32 = 40;
-/// The most rows a chat's window keeps while the reader follows the newest.
-/// While following, the layout pages only to keep a page of rows above the
-/// screen, and the window must still hold a full screen and that page after
-/// trimming, or each live row would trim what the next page fetches again:
-/// rows draw at least one line, and 160 lines is taller than a terminal in
-/// use, so a screen and the 40-row lookahead fit in 200.
+/// The most entries a chat's window keeps while the reader follows the
+/// newest. While following, the layout pages only to keep rows above the
+/// screen, and the window must still hold a full screen and that lookahead
+/// after trimming, or each live entry would trim what the next page
+/// fetches again: 200 entries draw far more than a terminal's height.
 pub const CAP: u32 = 200;
-/// Fewer held rows than this above the screen asks for an older page.
-pub const LOOKAHEAD: u64 = PAGE as u64;
-/// The largest page asked for at an open collapsed run.
-pub const RUN_PAGE_CAP: u32 = 1_000;
+/// Fewer drawn rows than this above the screen asks for an older page.
+pub const LOOKAHEAD: usize = 40;
+
+/// The feed as the layout reads it: its rows, where each id sits, and the
+/// words a turn's line carries for the row that ends the turn.
+#[derive(Clone, Debug, Default)]
+pub struct Rows {
+    pub rows: Vec<Row>,
+    at: HashMap<Key, usize>,
+    /// For the last row of a finished turn with words to say under its
+    /// final message (a failure's, a provider's exit), that turn's line.
+    under: HashMap<usize, TurnLine>,
+}
+
+impl Rows {
+    pub fn new(state: &SessionState, feed: Feed) -> Rows {
+        let rows = feed.rows;
+        let at = rows
+            .iter()
+            .enumerate()
+            .map(|(at, row)| (row.id.clone(), at))
+            .collect();
+        // A turn's rows after its line are its work and its answer, items
+        // of that turn; the last of them carries the line's words, so they
+        // sit under the final message, or under the line itself when the
+        // turn has none.
+        let transcript = state.transcript();
+        let of_turn = |row: &Row, turn: u64| {
+            transcript
+                .get(&row.id)
+                .is_some_and(|held| held.item.turn == turn)
+        };
+        let mut under = HashMap::new();
+        let mut open: Option<&TurnLine> = None;
+        for (at, row) in rows.iter().enumerate() {
+            if let RowKind::TurnLine(line) = &row.kind {
+                open = (!line.detail.trim().is_empty()).then_some(line);
+            }
+            let Some(line) = open else {
+                continue;
+            };
+            if !rows.get(at + 1).is_some_and(|next| of_turn(next, line.turn)) {
+                under.insert(at, line.clone());
+                open = None;
+            }
+        }
+        Rows { rows, at, under }
+    }
+
+    pub fn index(&self, key: &str) -> Option<usize> {
+        self.at.get(key).copied()
+    }
+
+    /// Where the row at `at` sits, for a selection: see [`Place`].
+    pub fn place(&self, at: usize) -> Place {
+        let row = &self.rows[at];
+        match row.kind {
+            RowKind::TurnLine(_) => (
+                at.checked_sub(1)
+                    .map_or(row.order, |before| self.rows[before].order),
+                1,
+            ),
+            _ => (row.order, 0),
+        }
+    }
+}
+
+/// Where a block sits in the feed, for a selection held across frames: its
+/// row's order, and for a turn's line, which shares its order with what
+/// opened the turn, the order of the row drawn before it and a half step
+/// after, so the line sorts between the rows it is drawn between.
+pub type Place = (u64, u8);
 
 /// Where the reader is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -106,7 +130,9 @@ pub enum Anchor {
 #[derive(Clone, Debug)]
 pub struct Block {
     pub key: Key,
-    pub order: u64,
+    /// Its row's index in the feed it was drawn from.
+    pub at: usize,
+    pub place: Place,
     pub row: Row,
     pub lines: Vec<Line<'static>>,
     /// What clicking along each line does, one entry per line.
@@ -133,9 +159,10 @@ pub struct Laid {
     pub pad: usize,
     /// The feed shows the newest row at its bottom.
     pub at_bottom: bool,
-    /// An older page to ask for, and its size, when the reader is within a
-    /// page of the oldest held row and older history exists.
-    pub page: Option<u32>,
+    /// The reader is within [`LOOKAHEAD`] rows of the oldest held and
+    /// older history exists: an older page is wanted. The session picks
+    /// its size.
+    pub page: bool,
 }
 
 /// The view state layout reads.
@@ -147,10 +174,8 @@ pub struct Frame<'a> {
     pub height: usize,
     pub theme: Theme,
     pub leader: char,
-    /// Runs the reader opened, each held by one of its steps (see
-    /// `ui_view::run_is_open`): folding, they show every step.
-    pub open_runs: &'a HashSet<Key>,
-    pub tools: ToolSteps,
+    /// The feed's rows, as last read from the session.
+    pub rows: &'a Rows,
     /// The step an ask in the composer's box points at: the box shows it,
     /// so the feed does not draw it twice.
     pub asking: Option<&'a Key>,
@@ -163,6 +188,8 @@ pub struct Frame<'a> {
     /// How the agents the held rows open stand, from the fleet: the rows
     /// carry only which agent, so they change only with their items.
     pub agents: &'a ui_view::ChatAgents,
+    /// The agent's device by name, where a turn's line says it is away.
+    pub host: Option<&'a str>,
 }
 
 impl Frame<'_> {
@@ -190,63 +217,25 @@ impl Frame<'_> {
             })
     }
 
-    /// Whether the next row drawn after `order` is a call of the same open
-    /// group, so the two sit together as a run's steps do.
-    fn group_continues(&self, state: &SessionState, order: u64, first: &Key) -> bool {
-        after(state, order)
-            .find_map(|held| self.shown(state, held.item.order))
-            .and_then(|(row, _)| row.group)
-            .is_some_and(|group| &group.first == first)
-    }
-
-    fn options(&self) -> ToolRows<'_> {
-        self.tools.rows(self.open_runs)
-    }
-
-    /// The row drawn at one held order, as shown, with whether its subagent
-    /// parent is open; None when it draws nothing here.
-    fn shown(&self, state: &SessionState, order: u64) -> Option<(Row, bool)> {
-        let held = state.transcript().at(order)?;
-        let row =
-            chat_rows_for(state, std::slice::from_ref(&held.item.key), self.options()).pop()?;
-        let child_open = row
-            .parent
-            .as_ref()
-            .is_some_and(|parent| self.expanded.contains(parent));
-        let mut shown = row;
-        if child_open {
-            shown.collapsed = false;
-        }
-        if shown.collapsed || matches!(shown.kind, ui_view::RowKind::Hidden) {
-            return None;
-        }
-        Some((shown, child_open))
-    }
-
     /// A row drawn on its own, outside the feed's turns: asks closed long
     /// ago, errors, boundaries and the other kinds the feed leaves as rows.
-    fn row_block(&self, state: &SessionState, order: u64) -> Option<Block> {
-        let (shown, child_open) = self.shown(state, order)?;
-        let expanded = self.expanded.contains(&shown.id);
+    fn row_block(&self, at: usize) -> Option<Block> {
+        let row = &self.rows.rows[at];
         let row_state = RowState {
-            focused: self.focus == Some(&shown.id),
-            expanded,
+            focused: self.focus == Some(&row.id),
+            expanded: self.expanded.contains(&row.id),
         };
-        let mut lines = row_lines(&shown, row_state, self.width, self.theme);
-        if child_open {
-            for line in &mut lines {
-                line.spans.insert(0, "  ".into());
-            }
-        }
+        let lines = row_lines(row, row_state, self.width, self.theme);
         if lines.is_empty() {
             return None;
         }
         let hits = vec![Vec::new(); lines.len()];
         let text = lines.iter().map(LineText::of).collect();
         Some(Block {
-            key: shown.id.clone(),
-            order,
-            row: shown,
+            key: row.id.clone(),
+            at,
+            place: self.rows.place(at),
+            row: row.clone(),
             lines,
             hits,
             text,
@@ -255,113 +244,96 @@ impl Frame<'_> {
         })
     }
 
-    /// The row for one held order, or None when it draws nothing here.
-    /// Inside a run, what draws depends on whether the run is open, under
-    /// way or folded; outside one, text and turn ends draw from [`feed`],
-    /// and the rest keeps its own drawing.
-    fn block(&self, state: &SessionState, order: u64) -> Option<Block> {
-        let transcript = state.transcript();
-        let held = transcript.at(order)?;
-        if self.asking == Some(&held.item.key) {
-            return self.asked_step(state, order);
+    /// The block for the feed's row at `at`, or None when the terminal
+    /// draws nothing for it. Inside a run its placement picks the drawing:
+    /// a step on its own line, under its run's line, the folded run's one
+    /// line, or a failure a folded run keeps; outside one, text, asks and
+    /// turn lines draw from [`feed`], and the rest keeps its own drawing.
+    fn block(&self, state: &SessionState, at: usize) -> Option<Block> {
+        let row = self.rows.rows.get(at)?;
+        if self.asking == Some(&row.id) {
+            return self.asked_step(at);
         }
-        let in_run = chat_rows_for(state, std::slice::from_ref(&held.item.key), self.options())
-            .pop()
-            .filter(|row| row.run.is_some());
-        let (placement, row, toggle) = match in_run {
-            Some(row) => {
-                // Inside a run only its steps draw, and of them only those
-                // the view shows.
-                if held.class.fold() != Fold::Step
-                    || row.collapsed
-                    || matches!(row.kind, ui_view::RowKind::Hidden)
-                {
+        let transcript = state.transcript();
+        let held = transcript.get(&row.id);
+        let (placement, toggle) = match &row.run {
+            Some(run) => {
+                // Inside a run only its steps draw.
+                if held.is_some_and(|held| held.class.fold() != Fold::Step) {
                     return None;
                 }
-                let run = row.run.clone()?;
                 // The run's last step drawn: its newest, unless that is the
                 // one the composer's box is asking about.
                 let last =
                     run.is_last() || (run.recent == Some(1) && self.asking == Some(&run.last));
-                let running = matches!(&held.class, ItemClass::Tool(tool) if tool.in_flight);
-                let opened = self.tools == ToolSteps::Collapse
-                    && ui_view::run_is_open(state, order, self.open_runs);
-                if opened || self.tools == ToolSteps::ShowAll {
-                    // Opened, a run lists every step on its own line, under
-                    // the line that folds it again.
-                    let header = (opened && row.id == run.first).then(|| Header {
-                        counts: self.counts(state, &run.last),
-                        run: run.clone(),
-                        open: true,
-                    });
-                    let placement = Placement::Step {
-                        header,
-                        joined: !last,
-                        // Opened while under way, the step running now is
-                        // still the bright one, as it is folded.
-                        current: run.live && running,
-                    };
-                    let toggle = Toggle::Step(row.id.clone());
-                    (placement, row, toggle)
-                } else if self.tools == ToolSteps::Hide {
-                    let toggle = Toggle::Step(row.id.clone());
-                    (Placement::Failed { blank: true }, row, toggle)
-                } else if run.live {
-                    // Under way: the newest step and any still running,
-                    // bright while they run, under what the rest did.
-                    let placement = Placement::Step {
-                        header: run.hidden.clone().map(|counts| Header {
-                            run: run.clone(),
-                            counts,
-                            open: false,
-                        }),
-                        joined: !last,
-                        current: running,
-                    };
-                    let toggle = Toggle::Step(row.id.clone());
-                    (placement, row, toggle)
-                } else if run.is_last() {
-                    let toggle = Toggle::Run(run.last.clone());
-                    (Placement::Folded { run }, row, toggle)
-                } else {
-                    // Folded, the other steps that show are failures their
-                    // turn left unresolved.
-                    let toggle = Toggle::Step(row.id.clone());
-                    (Placement::Failed { blank: false }, row, toggle)
+                // The step under way right now is the bright one, opened
+                // or not.
+                let current = run.live
+                    && held.is_some_and(
+                        |held| matches!(&held.class, ItemClass::Tool(tool) if tool.in_flight),
+                    );
+                let step = Toggle::Step(row.id.clone());
+                match &row.placement {
+                    ui_view::Placement::Folded { .. } => (
+                        Placement::Folded { run: run.clone() },
+                        Toggle::Run(run.last.clone()),
+                    ),
+                    ui_view::Placement::Kept => (Placement::Failed { blank: false }, step),
+                    ui_view::Placement::Under { counts, open } => (
+                        Placement::Step {
+                            header: Some(Header {
+                                run: run.clone(),
+                                counts: counts.clone(),
+                                open: *open,
+                            }),
+                            joined: !last,
+                            current,
+                        },
+                        step,
+                    ),
+                    ui_view::Placement::Own => (
+                        Placement::Step {
+                            header: None,
+                            joined: !last,
+                            current,
+                        },
+                        step,
+                    ),
                 }
             }
             None => {
-                let (row, _) = self.shown(state, order)?;
-                if !matches!(
+                if let RowKind::TurnLine(line) = &row.kind {
+                    (Placement::Plain, Toggle::Turn(line.turn))
+                } else if !matches!(
                     row.kind,
-                    ui_view::RowKind::Prompt { .. }
-                        | ui_view::RowKind::Prose { .. }
-                        | ui_view::RowKind::Thinking { .. }
-                        | ui_view::RowKind::TurnEnd { .. }
-                        | ui_view::RowKind::Stopped
-                        | ui_view::RowKind::Ask(_)
-                ) && !feed::is_step(&row)
+                    RowKind::Prompt { .. }
+                        | RowKind::Prose { .. }
+                        | RowKind::Thinking { .. }
+                        | RowKind::Ask(_)
+                ) && !feed::is_step(row)
                 {
                     // Errors, boundaries and the rest draw as rows.
-                    return self.row_block(state, order);
-                }
-                if row.opens.is_some() || row.group.is_some() {
+                    return self.under(at, self.row_block(at)?);
+                } else if row.opens.is_some() || row.group.is_some() {
                     // A call that started an agent: drawn on its own, or
                     // as its group, which draws at its first call.
-                    let heads = row.group.as_ref().filter(|group| {
-                        group.first == row.id && (!group.open || self.tools == ToolSteps::Collapse)
-                    });
+                    let heads = row.group.as_ref().filter(|group| group.first == row.id);
+                    // An open group's calls sit together, as a run's steps.
                     let joined = row.group.as_ref().is_some_and(|group| {
-                        group.open && self.group_continues(state, order, &group.first)
+                        group.open
+                            && self.rows.rows.get(at + 1).is_some_and(|next| {
+                                next.group
+                                    .as_ref()
+                                    .is_some_and(|next| next.first == group.first)
+                            })
                     });
                     let toggle = match heads {
                         Some(_) => Toggle::Group(row.id.clone()),
                         None => Toggle::Step(row.id.clone()),
                     };
-                    (Placement::Call { joined }, row, toggle)
+                    (Placement::Call { joined }, toggle)
                 } else {
-                    let toggle = Toggle::Step(row.id.clone());
-                    (Placement::Plain, row, toggle)
+                    (Placement::Plain, Toggle::Step(row.id.clone()))
                 }
             }
         };
@@ -369,9 +341,10 @@ impl Frame<'_> {
         let mut facts = RowFacts {
             leader: self.leader,
             thumbnails: self.thumbnails,
+            host: self.host.map(str::to_owned),
             ..RowFacts::default()
         };
-        if expanded && matches!(row.kind, ui_view::RowKind::FileChange { .. }) {
+        if expanded && matches!(row.kind, RowKind::FileChange { .. }) {
             // Opened, an edit shows its whole patch.
             facts.patch = ui_view::patch_head(state, &row.id, usize::MAX);
         }
@@ -392,7 +365,7 @@ impl Frame<'_> {
             .as_ref()
             .filter(|_| facts.group.as_ref().is_none_or(|group| group.open))
             .map(|opened| opened.agent.clone());
-        let drawn = feed::row_lines(&row, &placement, expanded, &facts, self.width, self.theme)?;
+        let drawn = feed::row_lines(row, &placement, expanded, &facts, self.width, self.theme)?;
         let text = drawn.line_text();
         let mut lines = drawn.lines;
         if self.focus == Some(&row.id) {
@@ -406,38 +379,69 @@ impl Frame<'_> {
                 }
             }
         }
-        Some(Block {
-            key: row.id.clone(),
-            order,
-            row,
-            lines,
-            hits: drawn.hits,
-            text,
-            toggle,
-            opens,
-        })
+        self.under(
+            at,
+            Block {
+                key: row.id.clone(),
+                at,
+                place: self.rows.place(at),
+                row: row.clone(),
+                lines,
+                hits: drawn.hits,
+                text,
+                toggle,
+                opens,
+            },
+        )
+    }
+
+    /// The block with, when it ends a finished turn, the words the turn's
+    /// line carries under it: before the blank that sets the block apart.
+    fn under(&self, at: usize, mut block: Block) -> Option<Block> {
+        let Some(line) = self.rows.under.get(&at) else {
+            return Some(block);
+        };
+        let words = feed::turn_detail(line, self.width, self.theme);
+        let blank = block
+            .lines
+            .last()
+            .is_some_and(|last| crate::text::line_width(last) == 0);
+        let from = if blank {
+            block.lines.len() - 1
+        } else {
+            block.lines.len()
+        };
+        for (offset, line) in words.into_iter().enumerate() {
+            block.text.insert(from + offset, LineText::of(&line));
+            block.hits.insert(from + offset, Vec::new());
+            block.lines.insert(from + offset, line);
+        }
+        if !blank {
+            block.lines.push(Line::default());
+            block.hits.push(Vec::new());
+            block.text.push(LineText::default());
+        }
+        Some(block)
     }
 
     /// The step the composer's box asks about, which the feed leaves to
     /// the box. Under way and folded, it may be the only step its run
     /// shows, carrying what the steps before it did: that line stays, so
     /// the work before the ask is not lost from view while the box asks.
-    fn asked_step(&self, state: &SessionState, order: u64) -> Option<Block> {
-        if self.tools != ToolSteps::Collapse {
-            return None;
-        }
-        let held = state.transcript().at(order)?;
-        let row =
-            chat_rows_for(state, std::slice::from_ref(&held.item.key), self.options()).pop()?;
+    fn asked_step(&self, at: usize) -> Option<Block> {
+        let row = &self.rows.rows[at];
         let run = row.run.clone().filter(|run| run.live)?;
-        let counts = run.hidden.clone()?;
-        if ui_view::run_is_open(state, order, self.open_runs) {
+        let ui_view::Placement::Under {
+            counts,
+            open: false,
+        } = &row.placement
+        else {
             return None;
-        }
+        };
         let drawn = feed::header_only(
             &Header {
                 run: run.clone(),
-                counts,
+                counts: counts.clone(),
                 open: false,
             },
             self.width,
@@ -446,8 +450,9 @@ impl Frame<'_> {
         let text = drawn.line_text();
         Some(Block {
             key: row.id.clone(),
-            order,
-            row,
+            at,
+            place: self.rows.place(at),
+            row: row.clone(),
             lines: drawn.lines,
             hits: drawn.hits,
             text,
@@ -456,94 +461,51 @@ impl Frame<'_> {
         })
     }
 
-    /// Held rows that would draw below `top`: every held order above the
-    /// oldest, less the members of folded runs that do not draw.
-    fn held_above(&self, state: &SessionState, top: u64) -> u64 {
-        let transcript = state.transcript();
-        let Some(oldest) = transcript.oldest_held() else {
-            return 0;
-        };
-        let mut count = top.saturating_sub(oldest);
-        for span in transcript.runs().spans() {
-            if *span.start() >= top {
-                break;
-            }
-            if self.tools == ToolSteps::ShowAll
-                || (self.tools == ToolSteps::Collapse
-                    && ui_view::run_is_open(state, *span.start(), self.open_runs))
-            {
-                continue;
-            }
-            let end = (*span.end()).min(top.saturating_sub(1));
-            // A run's members above its newest step do not draw; hidden,
-            // its newest does not either.
-            let hidden = if *span.end() < top && self.tools == ToolSteps::Collapse {
-                span.end() - span.start()
-            } else {
-                end + 1 - span.start()
-            };
-            count = count.saturating_sub(hidden);
-        }
-        count
-    }
-
-    /// What the run whose newest step is `last` did.
-    fn counts(&self, state: &SessionState, last: &Key) -> RunCounts {
-        chat_rows_for(state, std::slice::from_ref(last), ToolRows::ShowAll)
-            .pop()
-            .and_then(|row| row.run)
-            .and_then(|run| run.counts)
-            .unwrap_or_default()
-    }
-
     pub fn layout(&self, state: &SessionState) -> Laid {
         let transcript = state.transcript();
-        let (Some(oldest), Some(head)) = (transcript.oldest_held(), transcript.head()) else {
+        let Some(head) = self.rows.rows.len().checked_sub(1) else {
             return Laid {
                 lines: vec![Line::default(); self.height],
                 hits: vec![Vec::new(); self.height],
                 at_bottom: true,
-                page: transcript.has_older().then_some(PAGE),
+                page: transcript.has_older_entries(),
                 ..Laid::default()
             };
         };
-        let anchored = match self.anchor {
-            Anchor::Bottom => None,
-            Anchor::Top { key, offset } => {
-                transcript.get(key).map(|held| (held.item.order, *offset))
-            }
-        };
-        let mut laid = match anchored {
-            Some((order, offset)) => self
-                .downward(state, order, offset)
+        let mut laid = match self.anchored(state) {
+            Some((at, offset)) => self
+                .downward(state, at, offset)
                 .unwrap_or_else(|| self.upward(state, head)),
             None => self.upward(state, head),
         };
-        let top = laid.blocks.first().map_or(oldest, |block| block.order);
-        if self.held_above(state, top) < LOOKAHEAD && transcript.has_older() {
-            let run_page = laid
-                .blocks
-                .first()
-                .and_then(|block| block.row.run.as_ref())
-                .filter(|run| run.open_below)
-                .map(|run| run.steps.clamp(PAGE, RUN_PAGE_CAP));
-            // Following, a page brings only what fits under the cap, so the
-            // next live row never trims what it fetched.
-            let room = state
-                .page_room()
-                .map_or(u32::MAX, |room| u32::try_from(room).unwrap_or(u32::MAX));
-            let size = run_page.unwrap_or(PAGE).min(room);
-            laid.page = (size > 0).then_some(size);
-        }
+        // Following, a page brings only what fits under the cap, so at the
+        // cap there is nothing to ask for.
+        let top = laid.blocks.first().map_or(0, |block| block.at);
+        laid.page =
+            top < LOOKAHEAD && transcript.has_older_entries() && state.page_room() != Some(0);
         laid
     }
 
+    /// The feed index and line offset the anchor holds, when it is in
+    /// history. A row that left the feed (its turn folded, say) holds its
+    /// place by the first row drawn at or after its order.
+    fn anchored(&self, state: &SessionState) -> Option<(usize, usize)> {
+        let Anchor::Top { key, offset } = self.anchor else {
+            return None;
+        };
+        if let Some(at) = self.rows.index(key) {
+            return Some((at, *offset));
+        }
+        let order = state.transcript().get(key)?.item.order;
+        let at = self.rows.rows.iter().position(|row| row.order >= order)?;
+        Some((at, 0))
+    }
+
     /// Fills the feed upward from `from`, newest at the bottom.
-    fn upward(&self, state: &SessionState, from: u64) -> Laid {
+    fn upward(&self, state: &SessionState, from: usize) -> Laid {
         let mut blocks = Vec::new();
         let mut total = self.tail.len();
-        let mut order = Some(from);
-        while let Some(at) = order {
+        for at in (0..=from).rev() {
             if total >= self.height {
                 break;
             }
@@ -551,7 +513,6 @@ impl Frame<'_> {
                 total += block.lines.len();
                 blocks.push(block);
             }
-            order = before(state, at).next_back().map(|held| held.item.order);
         }
         blocks.reverse();
         let top_offset = total.saturating_sub(self.height);
@@ -589,19 +550,18 @@ impl Frame<'_> {
 
     /// Fills the feed downward from the anchor row; None when what lies
     /// below it does not fill the feed, so the reader is at the bottom.
-    fn downward(&self, state: &SessionState, from: u64, offset: usize) -> Option<Laid> {
-        let transcript = state.transcript();
-        let head = transcript.head()?;
+    fn downward(&self, state: &SessionState, from: usize, offset: usize) -> Option<Laid> {
+        let head = self.rows.rows.len().checked_sub(1)?;
         let mut blocks = Vec::new();
         let mut total = 0usize;
         let mut reached_head = true;
-        for held in transcript.range(from..=head) {
-            if let Some(block) = self.block(state, held.item.order) {
+        for at in from..=head {
+            if let Some(block) = self.block(state, at) {
                 total += block.lines.len();
                 blocks.push(block);
             }
             if total >= offset + self.height {
-                reached_head = held.item.order == head;
+                reached_head = at == head;
                 break;
             }
         }
@@ -646,18 +606,21 @@ impl Frame<'_> {
     pub fn selected_text(&self, state: &SessionState, selection: &FeedSelection) -> String {
         let (start, end) = selection.bounds();
         let mut pieces = Vec::new();
-        for held in state.transcript().range(start.order..=end.order) {
-            let order = held.item.order;
-            let Some(block) = self.block(state, order) else {
+        for at in 0..self.rows.rows.len() {
+            let place = self.rows.place(at);
+            if place < start.place || place > end.place {
+                continue;
+            }
+            let Some(block) = self.block(state, at) else {
                 continue;
             };
-            for (at, line) in block.lines.iter().enumerate() {
-                if !selection.covers(order, at) {
+            for (line_at, line) in block.lines.iter().enumerate() {
+                if !selection.covers(place, line_at) {
                     continue;
                 }
-                let text = block.text[at];
+                let text = block.text[line_at];
                 let piece = selection
-                    .columns(order, at, text)
+                    .columns(place, line_at, text)
                     .map_or_else(String::new, |(from, to)| {
                         crate::text::columns(line, from, to)
                     });
@@ -674,76 +637,40 @@ impl Frame<'_> {
     /// The anchor `lines` above (negative) or below the top of `laid`;
     /// Bottom once it would pass the newest row.
     pub fn scrolled(&self, state: &SessionState, laid: &Laid, delta: isize) -> Anchor {
-        let transcript = state.transcript();
         let Some(first) = laid.blocks.first() else {
             return Anchor::Bottom;
         };
-        let mut order = first.order;
+        let mut at = first.at;
         let mut offset = laid.top_offset as isize + delta;
         let mut height = first.lines.len() as isize;
         while offset < 0 {
-            let above = before(state, order)
-                .rev()
-                .find_map(|held| self.block(state, held.item.order));
+            let above = (0..at).rev().find_map(|above| self.block(state, above));
             let Some(block) = above else {
                 offset = 0;
                 break;
             };
-            order = block.order;
+            at = block.at;
             height = block.lines.len() as isize;
             offset += height;
         }
         while offset >= height {
-            let below = after(state, order).find_map(|held| self.block(state, held.item.order));
+            let below = (at + 1..self.rows.rows.len()).find_map(|below| self.block(state, below));
             let Some(block) = below else {
                 return Anchor::Bottom;
             };
             offset -= height;
-            order = block.order;
+            at = block.at;
             height = block.lines.len() as isize;
         }
-        let key = transcript
-            .at(order)
-            .map(|held| held.item.key.clone())
-            .unwrap_or_default();
         let anchor = Anchor::Top {
-            key,
+            key: self.rows.rows[at].id.clone(),
             offset: offset as usize,
         };
         // Scrolling down to where the rest no longer fills the feed is
         // following again.
-        let probe = Frame {
-            anchor: &anchor,
-            ..*self
-        };
-        if probe.downward(state, order, offset as usize).is_none() {
+        if self.downward(state, at, offset as usize).is_none() {
             return Anchor::Bottom;
         }
         anchor
     }
-}
-
-/// Held items strictly older than `order`, oldest first.
-fn before(state: &SessionState, order: u64) -> impl DoubleEndedIterator<Item = &ui_state::Held> {
-    let transcript = state.transcript();
-    let oldest = transcript.oldest_held().unwrap_or(order);
-    let end = order.saturating_sub(1);
-    let empty = order <= oldest;
-    transcript
-        .range(if empty { order..=order } else { oldest..=end })
-        .filter(move |_| !empty)
-}
-
-/// Held items strictly newer than `order`, oldest first.
-fn after(state: &SessionState, order: u64) -> impl DoubleEndedIterator<Item = &ui_state::Held> {
-    let transcript = state.transcript();
-    let head = transcript.head().unwrap_or(order);
-    let empty = order >= head;
-    transcript
-        .range(if empty {
-            order..=order
-        } else {
-            order + 1..=head
-        })
-        .filter(move |_| !empty)
 }

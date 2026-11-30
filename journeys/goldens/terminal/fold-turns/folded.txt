@@ -1,0 +1,34 @@
+
+  tour │ /tmp/journey/aj-xxxxxxxx/net/des…  stopped · the provider exited: exit code 1 │ 1 │ [Diff] │ [Home]
+
+
+
+    Start the nightly build in the background.                                                       hh:mm
+
+
+    Worked for 1s ›
+
+    The nightly build is running in the background; I'll say when it finishes.
+
+  │ Background task finished: Run the nightly build
+
+    Worked for 1s ›
+
+    The nightly build finished: all 214 tests passed.
+
+
+    Tidy the stale fixtures.                                                                         hh:mm
+
+
+    Ended after 1s ›
+
+    Looking for fixtures nothing reads.
+    Claude exited: exit code 1
+
+  stopped · the provider exited: exit code 1 ───────────────────────────────────────────────────────────────
+
+  ╭─ Enter resumes ────────────────────────────────────────────────────────────────────────────────────────╮
+  │ › Message tour                                                                                         │
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
+
+  enter resume   ctrl+a more

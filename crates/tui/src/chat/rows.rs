@@ -44,6 +44,9 @@ pub struct RowFacts {
     /// The folded group of subagents this row draws for, with where its
     /// agents stand; or, on an open group's first call, the line above it.
     pub group: Option<GroupLine>,
+    /// The agent's device by name, for a turn's line to say which is away;
+    /// None where the chat does not name it.
+    pub host: Option<String>,
 }
 
 /// The line a group of subagents draws at its first call.
@@ -61,6 +64,7 @@ impl Default for RowFacts {
             thumbnails: false,
             opened: None,
             group: None,
+            host: None,
         }
     }
 }

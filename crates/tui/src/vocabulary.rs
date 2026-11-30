@@ -19,7 +19,7 @@ use ui_view::{
     ChoiceOutcome, Decision, DecisionView, ExploreVerb, FileChangeView, FilePatch, FileRow,
     Granted, HunkStart, LineKind, Offline, OptionView, PatchHead, PatchHunk, PatchLine,
     PermissionGrant, PlanVerdict, ProsePart, QuestionView, QueuedRow, Reach, Refusal, Resolution,
-    Row, RowKind, Scope, Segment,
+    Row, RowKind, Scope, Segment, TurnEnding,
 };
 use wire::{BlobRef, BoundaryKind, EnvelopeKind, SendState};
 
@@ -800,8 +800,7 @@ fn feed_lines(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Lin
         RowKind::Prompt { .. }
             | RowKind::Prose { .. }
             | RowKind::Thinking { .. }
-            | RowKind::TurnEnd { .. }
-            | RowKind::Stopped
+            | RowKind::TurnLine(_)
             | RowKind::Ask(_)
     ) || feed::is_step(row);
     if !feeds {
@@ -824,6 +823,16 @@ fn feed_lines(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Lin
         return Vec::new();
     };
     let mut lines = drawn.lines;
+    // A turn's words sit under its final message; here, with none, under
+    // its line.
+    if let RowKind::TurnLine(turn) = &row.kind {
+        let words = feed::turn_detail(turn, width, theme);
+        if !words.is_empty() {
+            lines.pop();
+            lines.extend(words);
+            lines.push(Line::default());
+        }
+    }
     if state.focused {
         for line in &mut lines {
             line.spans.insert(0, Span::styled("▌", theme.focus_bar()));
@@ -1256,6 +1265,23 @@ pub fn authored_home() -> HomeScene {
 
 // --- rows ------------------------------------------------------------------
 
+/// A finished turn's line, as the feed carries it.
+fn line_of(outcome: TurnEnding, duration_ms: Option<i64>, detail: &str) -> ui_view::TurnLine {
+    ui_view::TurnLine {
+        turn: 1,
+        duration_ms,
+        outcome,
+        detail: detail.into(),
+        open: false,
+        loading: false,
+        unreachable: false,
+    }
+}
+
+fn turn_line(outcome: TurnEnding, duration_ms: Option<i64>, detail: &str) -> Row {
+    row(RowKind::TurnLine(line_of(outcome, duration_ms, detail)))
+}
+
 fn row(kind: RowKind) -> Row {
     Row {
         id: "k".into(),
@@ -1460,7 +1486,7 @@ fn row_sets() -> Vec<RowSet> {
             more_lines: more,
             output_trimmed: false,
             output_tail: output.iter().map(|s| (*s).into()).collect(),
-            output_lines: 0,
+            output_lines: (output.len() + more) as u32,
             duration_ms: Some(12_400),
         })
     };
@@ -2131,26 +2157,61 @@ fn row_sets() -> Vec<RowSet> {
             ],
         ),
         (
-            "row_turn_end",
-            "The quiet line under a finished turn, and a failed turn.",
+            "row_turn_line",
+            "A finished turn's line, each way a turn ends: worked, stopped, failed with its words, ended under the provider's exit, ended by the store; opened, being read, and its device away.",
             vec![
+                (turn_line(TurnEnding::Completed, Some(91_000), ""), CLOSED),
+                (turn_line(TurnEnding::Stopped, Some(40_000), ""), CLOSED),
                 (
-                    row(RowKind::TurnEnd {
-                        duration_ms: Some(102_000),
-                        failed: false,
-                    }),
+                    turn_line(
+                        TurnEnding::Failed,
+                        Some(3_000),
+                        "Invalid API key · Please run /login",
+                    ),
                     CLOSED,
                 ),
                 (
-                    row(RowKind::TurnEnd {
-                        duration_ms: Some(3_000),
-                        failed: true,
-                    }),
+                    turn_line(
+                        TurnEnding::Exited,
+                        Some(180_000),
+                        "Claude exited: exit code 1",
+                    ),
+                    CLOSED,
+                ),
+                (turn_line(TurnEnding::Ended, None, ""), CLOSED),
+                (
+                    Row {
+                        kind: RowKind::TurnLine(ui_view::TurnLine {
+                            open: true,
+                            ..line_of(TurnEnding::Completed, Some(91_000), "")
+                        }),
+                        ..row(RowKind::Hidden)
+                    },
+                    CLOSED,
+                ),
+                (
+                    Row {
+                        kind: RowKind::TurnLine(ui_view::TurnLine {
+                            open: true,
+                            loading: true,
+                            ..line_of(TurnEnding::Completed, Some(91_000), "")
+                        }),
+                        ..row(RowKind::Hidden)
+                    },
+                    CLOSED,
+                ),
+                (
+                    Row {
+                        kind: RowKind::TurnLine(ui_view::TurnLine {
+                            unreachable: true,
+                            ..line_of(TurnEnding::Completed, Some(91_000), "")
+                        }),
+                        ..row(RowKind::Hidden)
+                    },
                     CLOSED,
                 ),
             ],
         ),
-        ("row_stopped", "You stopped it.", vec![(row(RowKind::Stopped), CLOSED)]),
         (
             "row_compaction",
             "Compaction with its counts, an automatic one without, and one amux ran while the agent sat idle.",
@@ -3513,6 +3574,7 @@ fn group(files: &[File]) -> Vec<Folder> {
         }
         .encode_to_vec(),
         at_ms: now,
+        turn: 1,
         ..Default::default()
     };
     state.update(Msg::Event(wire::SessionEvent {
@@ -3646,6 +3708,8 @@ fn control_chats() -> Vec<(
             kind: kind as i32,
             body,
             at_ms: now - 60_000 + order as i64 * 1_000,
+            // One turn, as the interpreters file a prompt and its reply.
+            turn: 1,
             ..Default::default()
         }
     };

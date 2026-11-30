@@ -23,7 +23,7 @@ use wire::{Agent, AgentRef, Attachment};
 mod desk;
 pub use desk::DeskConfig;
 
-use crate::chat::layout::{CAP, PAGE};
+use crate::chat::layout::CAP;
 use crate::chat::{ChatEffect, ChatView};
 use crate::clipboard::read_clipboard;
 use crate::home::{FleetEffect, Home, Place};
@@ -94,12 +94,11 @@ pub const CHATS_KEPT: usize = 200;
 /// One chat's layout.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ChatLayout {
-    /// Its folded overview sections.
+    /// Its folded overview sections. A file written before the chat drew
+    /// one view of its steps may also name how it drew them (`tools`),
+    /// which is ignored.
     #[serde(default)]
     pub folds: Vec<String>,
-    /// How it draws its tool steps.
-    #[serde(default)]
-    pub tools: crate::chat::ToolSteps,
     /// When it last changed, in Unix milliseconds.
     pub changed_ms: i64,
 }
@@ -109,18 +108,12 @@ impl Layout {
         self.chats.get(&hex(agent_id))
     }
 
-    fn folds_of(&self, agent_id: &[u8]) -> HashSet<crate::chat::pane::Section> {
+    pub(crate) fn folds_of(&self, agent_id: &[u8]) -> HashSet<crate::chat::pane::Section> {
         self.chat(agent_id)
             .into_iter()
             .flat_map(|chat| &chat.folds)
             .filter_map(|key| crate::chat::pane::Section::from_key(key))
             .collect()
-    }
-
-    pub(crate) fn tools_of(&self, agent_id: &[u8]) -> crate::chat::ToolSteps {
-        self.chat(agent_id)
-            .map(|chat| chat.tools)
-            .unwrap_or_default()
     }
 
     /// Changes one chat's layout; returns whether it changed. A chat back
@@ -130,10 +123,10 @@ impl Layout {
         let before = self.chats.get(&id).cloned().unwrap_or_default();
         let mut after = before.clone();
         change(&mut after);
-        if after.folds == before.folds && after.tools == before.tools {
+        if after.folds == before.folds {
             return false;
         }
-        if after.folds.is_empty() && after.tools == crate::chat::ToolSteps::default() {
+        if after.folds.is_empty() {
             self.chats.remove(&id);
         } else {
             after.changed_ms = now_ms();
@@ -143,16 +136,10 @@ impl Layout {
     }
 
     /// Records a chat's folds; returns whether they changed.
-    fn set_folds(&mut self, agent_id: &[u8], folds: &HashSet<crate::chat::pane::Section>) -> bool {
+    pub(crate) fn set_folds(&mut self, agent_id: &[u8], folds: &HashSet<crate::chat::pane::Section>) -> bool {
         let mut keys: Vec<String> = folds.iter().map(|s| s.key().to_owned()).collect();
         keys.sort();
         self.change(agent_id, |chat| chat.folds = keys)
-    }
-
-    /// Records how a chat draws its tool steps; returns whether that
-    /// changed.
-    pub(crate) fn set_tools(&mut self, agent_id: &[u8], tools: crate::chat::ToolSteps) -> bool {
-        self.change(agent_id, |chat| chat.tools = tools)
     }
 
     pub(crate) fn load(path: Option<&std::path::Path>) -> Layout {
@@ -896,7 +883,6 @@ impl App {
                         view.pane_open = self.layout.overview;
                         view.pane_folds = self.layout.folds_of(&agent.agent);
                         view.comparison = self.layout.comparison;
-                        view.tools = self.layout.tools_of(&agent.agent);
                         view.copy_on_select = !self.layout.no_copy_on_select;
                         self.home.select(agent.clone());
                         self.chat = Some(OpenChat {
@@ -1147,8 +1133,8 @@ impl App {
         let fleet = self.fleet.clone();
         self.spawn(async move {
             let window = Window {
-                paging: ui_runtime::Paging::Items,
-                tail: PAGE,
+                paging: ui_runtime::Paging::Entries,
+                tail: ui_runtime::OPEN_TAIL_ENTRIES,
                 cap: CAP,
             };
             let result = fleet
@@ -1401,7 +1387,13 @@ impl App {
                     drop(state);
                     self.chat_effect(effect);
                 }
-                None => chat.view.toggle_expanded(&state),
+                None => {
+                    let effects = chat.view.toggle_expanded(&state);
+                    drop(state);
+                    for effect in effects {
+                        self.chat_effect(effect);
+                    }
+                }
             },
             KeyCode::Char(PANE_CHORD) => chat.view.pane_toggle_key(),
             // Enter opens a chat on home; under the leader it opens the
@@ -1442,11 +1434,6 @@ impl App {
                     drop(state);
                     self.notice("no base branch to compare with", Tone::Info);
                 }
-            }
-            KeyCode::Char('t') => {
-                let tools = chat.view.switch_tools();
-                drop(state);
-                self.notice(format!("tool steps: {}", tools.words()), Tone::Info);
             }
             KeyCode::Char('a') => {
                 let agent = chat.agent.clone();
@@ -2008,19 +1995,32 @@ impl App {
                         })
                 })
             }
-            ChatEffect::Page(n) => {
+            ChatEffect::Page => {
                 {
                     let state = session.state();
                     chat.view.page_sent(&state);
                 }
                 self.spawn(async move {
+                    // Paging by entries, the session picks the page's size.
                     session
-                        .page_older(n)
+                        .page_older(ui_runtime::PAGE_ENTRIES)
                         .await
                         .err()
                         .map(|error| AppEvent::Notice(error.to_string(), Tone::Warn))
                 });
             }
+            // Its device out of reach, the turn's line says so; anything
+            // else is worth a word.
+            ChatEffect::OpenTurn(turn) => self.spawn(async move {
+                match session.open_turn(turn).await {
+                    Ok(()) | Err(ui_runtime::PageError::OriginUnreachable) => None,
+                    Err(error) => Some(AppEvent::Notice(
+                        format!("could not open the turn: {error}"),
+                        Tone::Warn,
+                    )),
+                }
+            }),
+            ChatEffect::CloseTurn(turn) => session.close_turn(turn),
             ChatEffect::Paste => match chat.view.paste(&session.state(), read_clipboard()) {
                 Ok(Some(effect)) => return self.chat_effect(effect),
                 Ok(None) => {}
@@ -2486,7 +2486,7 @@ impl App {
                 let fleet = self.fleet.state();
                 self.home
                     .draw(paint, area, &fleet, &lines, footer, now, theme);
-                None
+                false
             }
         };
         if std::mem::take(&mut self.report_asked) {
@@ -2501,8 +2501,16 @@ impl App {
             let area = paint.area();
             report.draw(paint, area, theme);
         }
-        if let Some(n) = page {
-            self.chat_effect(ChatEffect::Page(n));
+        if page {
+            self.chat_effect(ChatEffect::Page);
+        }
+        let owed = self
+            .chat
+            .as_mut()
+            .map(|chat| chat.view.owed_reads())
+            .unwrap_or_default();
+        for turn in owed {
+            self.chat_effect(ChatEffect::OpenTurn(turn));
         }
     }
 
@@ -2634,7 +2642,6 @@ impl App {
         changed |= self
             .layout
             .set_folds(&chat.view.agent_id, &chat.view.pane_folds);
-        changed |= self.layout.set_tools(&chat.view.agent_id, chat.view.tools);
         if changed {
             self.layout.save(self.config.layout.as_deref());
         }
@@ -2668,12 +2675,6 @@ pub(crate) fn panel_entries(attach: bool) -> Vec<crate::chat::PanelEntry> {
             "c",
             "count changes: uncommitted or on this branch",
             'c',
-        ),
-        entry(
-            "this chat",
-            "t",
-            "tool steps: collapse, show all or hide",
-            't',
         ),
         entry("this chat", "a", "attach to its own terminal", 'a'),
         entry("this chat", "x", "settle: done with this agent", 'x'),
@@ -2762,7 +2763,7 @@ pub(crate) fn help_lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'
         ("Leader", String::new()),
     ]);
     // The leader's chords, by their whole keys.
-    let chords: [(&str, &str); 16] = [
+    let chords: [(&str, &str); 15] = [
         ("s", "home"),
         ("n", "new agent, starting from this chat's settings"),
         ("h", "devices"),
@@ -2771,14 +2772,13 @@ pub(crate) fn help_lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'
         ("b", "report a problem: mark the screen, write a note"),
         ("r", "review changes; comments go in the draft"),
         ("c", "count changes: uncommitted or on this branch"),
-        ("t", "tool steps: collapse, show all or hide"),
         ("a", "attach to the agent's own terminal (this device)"),
         (
             "x",
             "settle the agent; asks before cutting work short or ending it for good",
         ),
         ("k / j", "focus an older or newer row"),
-        ("o", "open the focused row, run or group of subagents"),
+        ("o", "open the focused row, turn, run or group of subagents"),
         (
             "enter",
             "open the chat of the agent the focused row started",

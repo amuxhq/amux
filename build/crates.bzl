@@ -344,6 +344,7 @@ CRATES = {
             "//third-party/rust:hyper-util",
             "//third-party/rust:prost",
             "//third-party/rust:thiserror",
+            "//third-party/rust:tokio",
             "//third-party/rust:tonic",
             "//third-party/rust:tower",
             "//third-party/rust:uuid"
@@ -354,8 +355,7 @@ CRATES = {
             "//crates/net-harness:net-harness",
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
-            "//third-party/rust:tempfile",
-            "//third-party/rust:tokio"
+            "//third-party/rust:tempfile"
         ]
     },
     "codex-protocol": {

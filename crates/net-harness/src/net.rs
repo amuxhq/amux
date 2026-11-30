@@ -30,8 +30,8 @@ use uuid::Uuid;
 use wire::installation_service_client::InstallationServiceClient;
 use wire::profile_admin_service_client::ProfileAdminServiceClient;
 use wire::{
-    AgentRef, ClaudePtyInput, ClaudeSdkInput, CodexInput, CreateAgentRequest, Input, PromptInput,
-    WithdrawQueued, claude_pty_input, claude_sdk_input, codex_input,
+    AgentRef, ClaudePtyInput, ClaudeSdkInput, CodexInput, CreateAgentRequest, Input, Interrupt,
+    PromptInput, SendQueuedNow, WithdrawQueued, claude_pty_input, claude_sdk_input, codex_input,
 };
 
 use crate::binaries::Binaries;
@@ -4126,6 +4126,47 @@ pub fn prompt(kind: FakeKind, id: &[u8], text: &str) -> Input {
             }),
             FakeKind::Codex => wire::KindInput::Codex(CodexInput {
                 of: Some(codex_input::Of::Prompt(prompt)),
+            }),
+        },
+    )
+}
+
+/// Interrupts the running turn, in the kind's own input arm: what a
+/// person's stop does, ending only the turn.
+pub fn interrupt(kind: FakeKind, id: &[u8]) -> Input {
+    Input::new(
+        id.to_vec(),
+        match kind {
+            FakeKind::ClaudePty => wire::KindInput::ClaudePty(ClaudePtyInput {
+                of: Some(claude_pty_input::Of::Interrupt(Interrupt {})),
+            }),
+            FakeKind::ClaudeSdk => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
+                of: Some(claude_sdk_input::Of::Interrupt(Interrupt {})),
+            }),
+            FakeKind::Codex => wire::KindInput::Codex(CodexInput {
+                of: Some(codex_input::Of::Interrupt(Interrupt {})),
+            }),
+        },
+    )
+}
+
+/// Delivers a queued prompt into the running turn, in the kind's own input
+/// arm: a person's "send now", which makes the prompt a steer.
+pub fn send_now(kind: FakeKind, id: &[u8], queued: &[u8]) -> Input {
+    let now = SendQueuedNow {
+        queued_input_id: queued.to_vec(),
+    };
+    Input::new(
+        id.to_vec(),
+        match kind {
+            FakeKind::ClaudePty => wire::KindInput::ClaudePty(ClaudePtyInput {
+                of: Some(claude_pty_input::Of::SendNow(now)),
+            }),
+            FakeKind::ClaudeSdk => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
+                of: Some(claude_sdk_input::Of::SendNow(now)),
+            }),
+            FakeKind::Codex => wire::KindInput::Codex(CodexInput {
+                of: Some(codex_input::Of::SendNow(now)),
             }),
         },
     )

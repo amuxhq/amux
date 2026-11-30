@@ -693,6 +693,16 @@ impl LinkSocket {
     }
 }
 
+/// Every datagram any link socket in this process has handed QUIC, in
+/// bytes: what a client measuring what a chat costs to open reads, and
+/// nothing else depends on.
+static RECEIVED: AtomicU64 = AtomicU64::new(0);
+
+/// The bytes this process's links have received so far.
+pub fn received_bytes() -> u64 {
+    RECEIVED.load(Ordering::Relaxed)
+}
+
 impl AsyncUdpSocket for LinkSocket {
     fn create_io_poller(self: Arc<Self>) -> Pin<Box<dyn UdpPoller>> {
         Box::pin(Writable(self))
@@ -811,6 +821,7 @@ impl AsyncUdpSocket for LinkSocket {
                 continue;
             };
             buf.copy_within(start..len, 0);
+            RECEIVED.fetch_add((len - start) as u64, Ordering::Relaxed);
             meta[0] = RecvMeta {
                 addr: stand_in,
                 len: len - start,

@@ -482,7 +482,7 @@ final class MainThreadMeter {
         lastWork = Self.now
     }
 
-    private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     private func observe(_ activity: CFRunLoopActivity) {
         let now = Self.now
@@ -513,7 +513,8 @@ final class MainThreadMeter {
             settled: settled, longest: stretches.map(\.seconds).max() ?? 0,
             busy: stretches.reduce(0) { $0 + $1.seconds },
             missed: stretches.reduce(0) { $0 + max(0, $1.seconds - 1.0 / 60) },
-            hitches: stretches.filter { $0.seconds > 0.05 }.count)
+            hitches: stretches.filter { $0.seconds > 0.05 }.count,
+            over: stretches.filter { $0.seconds > 1.0 / 60 }.count)
     }
 
     struct Span {
@@ -527,6 +528,9 @@ final class MainThreadMeter {
         var missed: TimeInterval
         /// Stretches longer than 50 ms.
         var hitches: Int
+        /// Stretches longer than one 60 Hz frame: each held back at least
+        /// one frame.
+        var over: Int
     }
 }
 

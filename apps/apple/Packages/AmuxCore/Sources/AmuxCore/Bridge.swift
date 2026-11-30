@@ -12,6 +12,12 @@ extension Bridge {
         return String(cString: version)
     }
 
+    /// Every byte this process has received from the hosts it reaches: what
+    /// a desktop read from its daemon's socket and what the phone's links
+    /// took off the network. Read before and after something to say what it
+    /// cost on the wire.
+    public static var bytesReceived: UInt64 { amux_bytes_received() }
+
     /// Why `name` cannot name an agent, or nil when it can: the rule every
     /// host holds a create or a rename to.
     public static func agentNameProblem(_ name: String) -> AgentNameProblem? {

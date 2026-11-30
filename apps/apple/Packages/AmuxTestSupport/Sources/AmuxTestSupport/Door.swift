@@ -204,6 +204,14 @@ public enum DoorRequest: Sendable, Equatable {
     /// as iOS would to an app woken in the background, and answer once the
     /// handler has finished. Refused unless the app is in the background.
     case push(path: String)
+    /// One step of the chat benchmarks (docs/PERFORMANCE.md, "The chat
+    /// benchmarks"), timed inside the app and answered as named numbers:
+    /// `open` the agent's chat (from home, or in place of the chat on
+    /// screen) to its first frame drawn with rows; `home`; `expand` the
+    /// newest folded parts of the chat on screen, `count` of them; `scroll`
+    /// it back `count` pages; `watch` the main thread, the display and the
+    /// footprint for `seconds` while the driver streams into it.
+    case bench(action: String, agent: String?, count: Int?, seconds: Double?)
     case shutdown
 }
 
@@ -213,6 +221,8 @@ public enum DoorReply: Sendable, Equatable {
     case conversation(ConversationReading)
     case signposts([SignpostMark])
     case measurement(Measurement)
+    /// What a step of the chat benchmarks measured, by name.
+    case benchmark([String: Double])
     case condition(DeviceCondition)
     case captured(path: String, width: Int, height: Int, scale: Int)
     /// This phone now trusts the machine of this name.
@@ -365,7 +375,7 @@ extension DoorRequest: Codable {
         case attachment, name, mime, base64, host, pin
         case motion, transparency, on
         case permission, tier
-        case label, action, direction
+        case label, action, direction, count
     }
 
     public init(from decoder: any Decoder) throws {
@@ -467,6 +477,12 @@ extension DoorRequest: Codable {
         case "push":
             self = .push(path: try fields.decode(String.self, forKey: .path))
         case "shutdown": self = .shutdown
+        case "bench":
+            self = .bench(
+                action: try fields.decode(String.self, forKey: .action),
+                agent: try fields.decodeIfPresent(String.self, forKey: .agent),
+                count: try fields.decodeIfPresent(Int.self, forKey: .count),
+                seconds: try fields.decodeIfPresent(Double.self, forKey: .seconds))
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: .kind, in: fields, debugDescription: "no door request named \(kind)")
@@ -597,6 +613,12 @@ extension DoorRequest: Codable {
             try fields.encode(path, forKey: .path)
         case .shutdown:
             try fields.encode("shutdown", forKey: .kind)
+        case .bench(let action, let agent, let count, let seconds):
+            try fields.encode("bench", forKey: .kind)
+            try fields.encode(action, forKey: .action)
+            try fields.encodeIfPresent(agent, forKey: .agent)
+            try fields.encodeIfPresent(count, forKey: .count)
+            try fields.encodeIfPresent(seconds, forKey: .seconds)
         }
     }
 }
@@ -604,7 +626,7 @@ extension DoorRequest: Codable {
 extension DoorReply: Codable {
     private enum Key: String, CodingKey {
         case kind, state, path, width, height, scale, message, marks, measurement
-        case host, cloud, store, known, conversation, condition
+        case host, cloud, store, known, conversation, condition, values
     }
 
     public init(from decoder: any Decoder) throws {
@@ -620,6 +642,8 @@ extension DoorReply: Codable {
             self = .signposts(try fields.decode([SignpostMark].self, forKey: .marks))
         case "measurement":
             self = .measurement(try fields.decode(Measurement.self, forKey: .measurement))
+        case "benchmark":
+            self = .benchmark(try fields.decode([String: Double].self, forKey: .values))
         case "condition":
             self = .condition(try fields.decode(DeviceCondition.self, forKey: .condition))
         case "captured":
@@ -661,6 +685,9 @@ extension DoorReply: Codable {
         case .measurement(let measurement):
             try fields.encode("measurement", forKey: .kind)
             try fields.encode(measurement, forKey: .measurement)
+        case .benchmark(let values):
+            try fields.encode("benchmark", forKey: .kind)
+            try fields.encode(values, forKey: .values)
         case .condition(let condition):
             try fields.encode("condition", forKey: .kind)
             try fields.encode(condition, forKey: .condition)

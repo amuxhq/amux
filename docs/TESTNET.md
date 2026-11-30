@@ -555,6 +555,8 @@ verb without fields is a bare string (`"Shutdown"`).
 | `{"Spawn": {"agent": {…}}}` | Start an agent declared as in a topology: `{"id": "…"}`. |
 | `{"Resume": {"agent", "text"}}` | Start an exited agent again, optionally with a prompt: `{"incarnation": n}`. |
 | `{"Send": {"agent", "text"}}` | Send a prompt through the agent's host: `{"verdict": "…", "input_id": "<hex>"}`. |
+| `{"Steer": {"agent", "text"}}` | Send a prompt while a turn runs and deliver it into that turn at once, as a person's "send now" on the queued prompt does: `{"verdict": "…", "input_id": "<hex>"}` of the prompt. |
+| `{"Interrupt": {"agent"}}` | Interrupt the agent's running turn through its host, as a person's stop does: `{"verdict": "…", "input_id": "<hex>"}`. |
 | `{"Settle": {"agent", "input", "timeout_ms"}}` | Wait until the agent rests, after the input named by its hex id when `input` is given; `timeout_ms` defaults to the agent's usual patience. |
 | `{"Stop": {"agent"}}` | Stop the agent on its host, as a person does; it can be resumed. |
 | `{"Freeze": {"agent"}}`, `{"Thaw": {"agent"}}` | Stop the agent's process where it stands, answering nothing, and let it run again. |

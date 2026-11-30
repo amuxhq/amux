@@ -1,16 +1,20 @@
 shell |  | agents | 0,62,402,778
 home |  | signed-out | 0,256,402,535
+home.row.<long> | long, Idle, Every crate's entry point is read, and the workspace builds., desk, /private/tmp/amux-phone-journey/net/desk/work, <age> | idle | 16,322,370,65
+home.row.<long>.age.volatile | <volatile>
+home.row.<long>.second |  |  | 40,357,340,18
 home.row.<tour> | tour, Working, Lint the store crate, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> | working | 16,256,370,65
 home.row.<tour>.age.volatile | <volatile>
 home.row.<tour>.second |  |  | 40,291,168,18
-home.row.<quiet> | quiet, Idle, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> | idle | 16,322,370,64
+home.row.<quiet> | quiet, Idle, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> | idle | 16,387,370,64
 home.row.<quiet>.age.volatile | <volatile>
 home.subtitle |  | Nothing needs you | 16,166,370,22
 home.newAgent | New Agent |  | 350,66,27,36
 home.accounts | Switch account |  | 24,66,28,36
 hosts |  | 1 reachable | 0,174,402,617
  | tour, Working, Lint the store crate, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> |  | 0,256,402,65
- | quiet, Idle, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> |  | 0,322,402,64
+ | long, Idle, Every crate's entry point is read, and the workspace builds., desk, /private/tmp/amux-phone-journey/net/desk/work, <age> |  | 0,322,402,65
+ | quiet, Idle, desk, /private/tmp/amux-phone-journey/net/desk/work, <age> |  | 0,387,402,64
  | Agents |  | 16,127,116,42
  | Nothing needs you |  | 16,170,130,18
  | Switch account |  | 24,66,29,36

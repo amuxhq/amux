@@ -1,0 +1,31 @@
+shell |  | agents | 0,62,402,778
+chat |  | long | 0,116,402,724
+chat.row.prompt | Read every crate's entry point, then build. |  | 16,124,370,63
+chat.prose.render |  | rendered | 151,134,221,43
+chat.row.earlier-work | Earlier work | open | 16,199,370,44
+chat.row.meta.volatile | <volatile>
+chat.row.run | Read 30 files | folded | 16,239,370,44
+chat.row.command | <volatile>
+chat.row.meta.volatile | <volatile>
+chat.activity | <volatile>
+chat.field | Queue a message |  | 28,750,346,24
+chat.attach | Attach | closed | 23,779,44,44
+chat.model | claude-fake-1 · medium |  | 71,779,174,44
+chat.dictate | Dictate | idle | 287,779,44,44
+chat.stop | Interrupt |  | 335,779,44,44
+chat.more | More |  | 350,66,28,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
+chat.title | long | long | 76,66,165,36
+ | Running Build the workspace · <t> |  | 28,713,346,27
+ | Attach |  | 23,779,44,44
+ | claude-fake-1 · medium |  | 71,779,174,44
+ | Dictate |  | 287,779,44,44
+ | Interrupt |  | 335,779,44,44
+ | Read every crate's entry point, then build. |  | 16,124,370,63
+ | Earlier work |  | 16,199,370,44
+ | Read 30 files |  | 16,239,370,44
+ | Build the workspace, running, $ cargo build --workspace |  | 16,281,370,40
+BackButton | Agents |  | 16,62,44,44
+ | long, /p/t/a/n/d/work · desk |  | 76,66,165,36
+ | More |  | 350,66,28,36
+ | Back |  | 16,73,44,23

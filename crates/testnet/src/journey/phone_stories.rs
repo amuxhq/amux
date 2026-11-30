@@ -3321,6 +3321,9 @@ fn restart_daemon(host: &str) -> Control {
 
 // --- fold-turns -------------------------------------------------------------
 
+const LONG_PROMPT: &str = "Read every crate's entry point, then build.";
+const LONG_BUILD: &str = "Build the workspace";
+const LONG_DONE: &str = "the workspace builds";
 const TOUR_READ: &str = "How does the journal rotate its files?";
 const TOUR_READ_DONE: &str = "Readers follow the sequence";
 const TOUR_CHECK: &str = "Run the store's checks.";
@@ -3372,6 +3375,39 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
         "an empty chat",
     )?;
     shoot(journey, "empty")?;
+    back_to_fleet(journey)?;
+
+    // A chat opened half way through a long turn: the turn's prompt, its
+    // earlier work folded to one row, then its newest steps as they run.
+    // The prompt goes from the desk, so the phone has never opened the
+    // chat and opens it on the running turn.
+    journey.request(
+        Control::Send {
+            agent: "long".to_owned(),
+            text: LONG_PROMPT.to_owned(),
+        },
+        None,
+    )?;
+    let long = journey.agent_id("long");
+    let long_row = format!("home.row.{long}");
+    journey.wait(
+        |drawn| drawn.label(&long_row).contains(LONG_BUILD),
+        "the long turn at its build",
+    )?;
+    open_agent(journey, "long")?;
+    let earlier = |drawn: &Drawn| {
+        drawn.value("chat.row.earlier-work") == "folded" && labelled(drawn, LONG_PROMPT)
+    };
+    journey.wait(earlier, "the earlier work folded under the prompt")?;
+    shoot(journey, "live-mid-way")?;
+    journey.tap("chat.row.earlier-work")?;
+    journey.wait(
+        |drawn| drawn.value("chat.row.earlier-work") == "open",
+        "the earlier work opened and read whole under its row",
+    )?;
+    shoot(journey, "earlier-opened")?;
+    journey.request(open_gate("long-done"), None)?;
+    journey.wait(|drawn| labelled(drawn, LONG_DONE), "the long turn done")?;
     back_to_fleet(journey)?;
 
     let tour = open_agent(journey, "tour")?;
@@ -3515,6 +3551,8 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     }
     Ok(vec![
         "the unprompted agent opened on an empty chat".to_owned(),
+        "opened half way through a long turn, the chat folded its earlier work to one row, which opened under itself"
+            .to_owned(),
         "while the commands ran the chat showed the newest step by its description, and the fleet row named it so".to_owned(),
         "each finished turn folded to its prompt, its line and its answer: Worked for, Stopped after, Failed after with the failure's words, Ended after with Claude exited".to_owned(),
         format!("the steer {} drew as a plain bubble in its folded turn", quoted(TOUR_STEER)),

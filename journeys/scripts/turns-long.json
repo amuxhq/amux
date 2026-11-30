@@ -1,0 +1,386 @@
+{
+  "steps": [
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/acp-protocol/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The acp-protocol crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/agent/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The agent crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/agent-core/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The agent-core crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/agent-dir/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The agent-dir crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/amux/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The amux crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/analytics/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The analytics crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/app-bridge/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The app-bridge crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/app-embedded/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The app-embedded crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/app-ffi/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The app-ffi crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/app-jni/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The app-jni crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/app-runtime/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The app-runtime crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/attachments/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The attachments crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/browser-core/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The browser-core crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/chat-bench/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The chat-bench crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/claude-protocol/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The claude-protocol crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/client/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The client crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/codex-protocol/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The codex-protocol crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/core-ring/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The core-ring crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/daemon-core/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The daemon-core crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/exe-resource/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The exe-resource crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/fake-amux/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The fake-amux crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/git-facts/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The git-facts crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/highlight/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The highlight crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/installer/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The installer crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/interpret/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The interpret crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/ios-tools/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The ios-tools crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/journal/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The journal crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/launch/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The launch crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/link-layer/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The link-layer crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/log-file/src/lib.rs"
+        },
+        "outcome": {
+          "output": "//! The log-file crate."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Bash",
+        "class": "consequential",
+        "input": {
+          "command": "cargo build --workspace",
+          "description": "Build the workspace"
+        },
+        "outcome": {
+          "output": "    Finished `dev` profile in 41.0s"
+        },
+        "wait_for": "long-done"
+      }
+    },
+    {
+      "text": {
+        "chunks": [
+          "Every crate's entry point is read, and the workspace builds."
+        ]
+      }
+    },
+    "turn_end"
+  ]
+}

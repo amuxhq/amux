@@ -4,7 +4,7 @@
 //! draw, each placed.
 
 use prost::Message as _;
-use ui_state::{Msg, SessionState};
+use ui_state::{Msg, SessionState, Unread};
 use ui_view::{
     AskRow, CallPhase, Feed, FoldState, Placement, Resolution, Row, RowKind, Splice, TurnEnding,
     feed, feed_changes, turn_line_id,
@@ -272,7 +272,7 @@ fn a_finished_turn_folds_to_opener_steers_line_and_answer() {
     let line = line(&feed, 1);
     assert_eq!(line.outcome, TurnEnding::Completed);
     assert_eq!(line.duration_ms, Some(37_000));
-    assert!(!line.open && !line.loading && !line.unreachable);
+    assert!(!line.open && !line.loading && !line.unreachable && !line.failed);
 }
 
 #[test]
@@ -849,10 +849,27 @@ fn an_unreachable_turn_stays_folded_and_says_so() {
     assert_eq!(ids(&feed), ["k1", "turn-line:1", "k4"]);
     assert!(line(&feed, 1).loading, "opened, its work not held yet");
     let epoch = chat.state.epoch();
-    chat.state.update(Msg::TurnUnreachable { turn: 1, epoch });
+    chat.state.update(Msg::TurnUnread {
+        turn: 1,
+        epoch,
+        why: Unread::Unreachable,
+    });
     let feed = chat.feed(&opening(&[1]));
-    let line = line(&feed, 1);
-    assert!(line.unreachable && !line.open && !line.loading);
+    let unreachable = line(&feed, 1);
+    assert!(unreachable.unreachable && !unreachable.open && !unreachable.loading);
+    assert!(!unreachable.failed);
+
+    // Any other failure (the owner no longer keeps the turn) stops its
+    // loading as well, the line saying it could not be loaded.
+    chat.state.update(Msg::TurnClosed { turn: 1 });
+    assert!(line(&chat.feed(&opening(&[1])), 1).loading);
+    chat.state.update(Msg::TurnUnread {
+        turn: 1,
+        epoch,
+        why: Unread::Failed,
+    });
+    let failed = line(&chat.feed(&opening(&[1])), 1);
+    assert!(failed.failed && !failed.open && !failed.loading && !failed.unreachable);
 }
 
 #[test]

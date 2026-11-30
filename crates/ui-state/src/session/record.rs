@@ -189,7 +189,7 @@ fn message(kind: Kind, msg: ClientSessionMsg, hashes: &mut Hashes) -> ClientSess
             | Of::Following(_)
             | Of::Reloading(_)
             | Of::Window(_)
-            | Of::TurnUnreachable(_)
+            | Of::TurnUnread(_)
             | Of::TurnClosed(_)) => other,
         }),
     }

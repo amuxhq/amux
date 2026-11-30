@@ -1269,7 +1269,7 @@ async fn a_turn_on_a_copy_with_the_owner_away_reads_unreachable() {
             .state()
             .transcript()
             .turn(1)
-            .is_some_and(|turn| turn.unreachable)
+            .is_some_and(|turn| turn.unread == Some(ui_state::Unread::Unreachable))
     };
     assert!(unreachable(&session), "the line says the owner is away");
     // Opened again while it reads unreachable, nothing is asked; closed and
@@ -1296,4 +1296,87 @@ async fn a_turn_on_a_copy_with_the_owner_away_reads_unreachable() {
         session.state().transcript().work(1),
         Some(ui_state::Work::Whole)
     );
+}
+
+/// A read of a turn the reader closed while its page was out answers into
+/// nothing: its owner being away then does not mark the turn, so opening
+/// it again reads it.
+#[tokio::test]
+async fn an_unreachable_answer_to_a_closed_turns_read_marks_nothing() {
+    let (session, mut calls, _feed) = open_by_entries(vec![ev_turn(finished_turn(1, 1, 5))]).await;
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (_, reply) = calls.list_items().await;
+    session.close_turn(1);
+    reply.send(Err(host_unreachable())).ok();
+    let _ = reading.await.unwrap();
+    assert!(
+        session
+            .state()
+            .transcript()
+            .turn(1)
+            .unwrap()
+            .unread
+            .is_none(),
+        "a closed turn's late failure says nothing"
+    );
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (request, reply) = calls.list_items().await;
+    assert_eq!(request.turn, 1);
+    reply
+        .send(Ok(ListItemsResponse {
+            items: (2..=5).map(|order| said(order, 1)).collect(),
+            done: true,
+            ..ListItemsResponse::default()
+        }))
+        .ok();
+    assert_eq!(reading.await.unwrap(), Ok(()));
+}
+
+/// A turn the owner no longer keeps (its retention took it) fails to read
+/// with no turn: the read stops and the turn reads failed, so its line
+/// stops saying it loads. Opened again it reads nothing until the reader
+/// closes it; closed and opened, it is tried again.
+#[tokio::test]
+async fn a_turn_that_fails_to_read_for_another_reason_stops_loading() {
+    let (session, mut calls, _feed) = open_by_entries(vec![ev_turn(finished_turn(1, 1, 5))]).await;
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (_, reply) = calls.list_items().await;
+    let no_turn = RpcError::Refused(wire::Error::new(wire::ErrorCode::NotFound, "no turn 1"));
+    reply.send(Err(no_turn)).ok();
+    assert!(matches!(
+        reading.await.unwrap(),
+        Err(PageError::Rpc(RpcError::Refused(_)))
+    ));
+    let unread = |session: &Session| session.state().transcript().turn(1).unwrap().unread;
+    assert_eq!(unread(&session), Some(ui_state::Unread::Failed));
+    assert_eq!(session.open_turn(1).await, Ok(()));
+    calls.none().await;
+    session.close_turn(1);
+    assert_eq!(unread(&session), None);
+
+    // A read the owner calls done that still leaves the turn short ends
+    // the same way: nothing more would come of reading it.
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (_, reply) = calls.list_items().await;
+    reply
+        .send(Ok(ListItemsResponse {
+            items: vec![said(2, 1)],
+            done: true,
+            ..ListItemsResponse::default()
+        }))
+        .ok();
+    assert_eq!(reading.await.unwrap(), Ok(()));
+    assert_eq!(unread(&session), Some(ui_state::Unread::Failed));
 }

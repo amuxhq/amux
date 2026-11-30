@@ -562,7 +562,7 @@ impl Fleet {
         let (session, wanted) = self.widen(agent, window).await?;
         if let Some(wanted) = wanted {
             // A failed page leaves the chat's own paging to say why.
-            let _ = session.page_older(wanted).await;
+            let _ = session.fill_tail(wanted).await;
         }
         Ok(session)
     }
@@ -581,7 +581,7 @@ impl Fleet {
             let paging = Arc::downgrade(&session);
             tokio::spawn(async move {
                 if let Some(session) = paging.upgrade() {
-                    let _ = session.page_older(wanted).await;
+                    let _ = session.fill_tail(wanted).await;
                 }
             });
         }

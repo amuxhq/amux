@@ -185,7 +185,7 @@ final class FeedJump: XCTestCase {
             id: id, order: 41, atMs: 0,
             kind: .turnLine(TurnLine(
                 turn: 1, outcome: .completed, detail: "", open: open, loading: loading, unreachable: false,
-                failed: false, durationMs: 91_000)),
+                failed: false, answer: nil, durationMs: 91_000)),
             placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil,
             run: nil, turn: nil)
     }

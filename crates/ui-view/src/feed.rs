@@ -7,7 +7,8 @@
 //! Codex's desktop app folds one, to what opened it, any steers it took (as
 //! plain bubbles), its line ("Worked for 1m 31s ›") and its final message;
 //! nothing else of it draws, however the turn went: its line says how it
-//! ended, and a failure's words sit under the final message. The reader
+//! ended and names the row of its final message, under which a failure's
+//! words sit (under the line itself when the turn left no message). The reader
 //! opens a turn by its id, and then its work draws between the line and the
 //! answer, each run folded to its line as a live turn's are, steers at
 //! their place with their mark. The running turn's items draw as they
@@ -146,6 +147,7 @@ impl Out<'_> {
                 self.key(key, Some(false));
             }
         }
+        let line = self.rows.len();
         self.line(turn, open, open && !whole);
         if open {
             let shown: HashSet<&Key> = record.opened_by.iter().chain(&record.answer).collect();
@@ -157,8 +159,16 @@ impl Out<'_> {
                 }
             }
         }
+        let answered = self.rows.len();
         for key in &record.answer {
             self.key(key, None);
+        }
+        // The line names the row its closing words go under: a client
+        // never guesses it from what follows the line, which for a turn
+        // that left no message is its last step.
+        let answer = self.rows[answered..].last().map(|row| row.id.clone());
+        if let RowKind::TurnLine(line) = &mut self.rows[line].kind {
+            line.answer = answer;
         }
     }
 
@@ -247,6 +257,7 @@ impl Out<'_> {
                     .then(|| (ended - record.started_at_ms).max(0)),
                 outcome,
                 detail: detail(self.state, turn, outcome),
+                answer: None,
                 open,
                 loading,
                 unreachable: turn.unread == Some(Unread::Unreachable),

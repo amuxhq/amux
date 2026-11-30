@@ -4575,6 +4575,29 @@ fn the_turn_line_says_how_each_turn_ended() {
     );
 }
 
+/// A failed turn that ran steps and never answered keeps its words under
+/// its line when opened, rather than under its last step, which then
+/// follows the line.
+#[test]
+fn a_failed_turn_with_no_answer_keeps_its_words_under_its_line_when_opened() {
+    let mut items = vec![prompt_item(1, "go")];
+    items.push(item(2, Some("src/a.rs")));
+    items.push(item(3, Some("src/b.rs")));
+    let mut turned = Turned::new(1, items, wire::TurnOutcome::Failed);
+    turned.detail = "Invalid API key";
+    turned.answer.clear();
+    let state = turned_chat(vec![turned]);
+    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    view.fold.turns.insert(1);
+    let screen = text(&draw(&mut view, &state, 0, W, 40, theme()).0);
+    assert!(screen.contains("Read 2 files"), "{screen}");
+    assert!(
+        row_of(&screen, "Failed after") < row_of(&screen, "Invalid API key")
+            && row_of(&screen, "Invalid API key") < row_of(&screen, "Read 2 files"),
+        "{screen}"
+    );
+}
+
 /// A command Claude described reads as its description, the command faint
 /// under it; under way, its run shows only it below what the rest did, and
 /// a failure the turn left keeps both lines when the run folds.

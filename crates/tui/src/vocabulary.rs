@@ -1273,6 +1273,7 @@ fn line_of(outcome: TurnEnding, duration_ms: Option<i64>, detail: &str) -> ui_vi
         duration_ms,
         outcome,
         detail: detail.into(),
+        answer: None,
         open: false,
         loading: false,
         unreachable: false,

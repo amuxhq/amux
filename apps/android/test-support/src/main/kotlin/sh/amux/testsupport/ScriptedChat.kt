@@ -961,8 +961,8 @@ class ScriptedChat(
 
         /**
          * A finished turn's line, between what opened the turn and its final
-         * message; [endedOrder] is the order of the turn's last item, whose
-         * time the line carries as the turn's end.
+         * message, the row [answer] names; [endedOrder] is the order of the
+         * turn's last item, whose time the line carries as the turn's end.
          */
         fun turnLine(
             turn: Long,
@@ -971,6 +971,7 @@ class ScriptedChat(
             outcome: TurnEnding = TurnEnding.Completed,
             durationMs: Long? = 91_000L,
             detail: String = "",
+            answer: String? = null,
         ): Row = row(
             id = turnLineId(turn),
             order = order,
@@ -979,6 +980,7 @@ class ScriptedChat(
                     turn = turn,
                     outcome = outcome,
                     detail = detail,
+                    answer = answer,
                     open = false,
                     loading = false,
                     unreachable = false,

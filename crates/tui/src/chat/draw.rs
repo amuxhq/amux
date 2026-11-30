@@ -1045,7 +1045,7 @@ impl ChatView {
                 .filter(|turn| self.whole.contains(turn) && !whole.contains(turn)),
         );
         self.whole = whole;
-        self.rows = layout::Rows::new(state, ui_view::feed(state, &self.fold));
+        self.rows = layout::Rows::new(ui_view::feed(state, &self.fold));
     }
 
     /// The pane beside the chat: a hairline rule down its left edge, then

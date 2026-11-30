@@ -413,7 +413,7 @@ private func line(_ turn: UInt64, open: Bool) -> Row {
         id: "turn-line:\(turn)", order: 1, atMs: 0,
         kind: .turnLine(TurnLine(
             turn: turn, outcome: .completed, detail: "", open: open, loading: false, unreachable: false,
-            failed: false, durationMs: 91_000)),
+            failed: false, answer: nil, durationMs: 91_000)),
         placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil,
         run: nil, turn: nil)
 }

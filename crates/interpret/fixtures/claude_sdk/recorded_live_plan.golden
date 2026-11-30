@@ -12,12 +12,12 @@ snapshot IDLE queue=[] working_on=- at=1793424945524 conversation=? model_name="
 ## 6 recorded 5: input 0xa36c0888d548402599fd8fe49922087f
 effect reply 0xa36c0888d548402599fd8fe49922087f accepted
 effect user a36c0888-d548-4025-99fd-8fe49922087f "Plan changing README.md's only line from CURRENT to UPDATED. It is a one-step plan: do not ask me anything, and put the plan to me for approval with the ExitPlanMode tool."
-item boundary:1 boundary final at=1793424945535 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793424945535 text="" BOUNDARY_KIND_STARTED
 item a36c0888-d548-4025-99fd-8fe49922087f prompt final input=0xa36c0888d548402599fd8fe49922087f at=1793424945535 text="Plan changing README.md's only line from CURRENT to UPDATED. It is a one-step plan: do not ask me anything, and put the plan to me for approval with the ExitPlanMode tool." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424945535 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1793424945535
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=48d0c0a8-fdf9-4b46-a98b-5afeacb8c4c9
-item boundary:1 boundary final at=1793424945583 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793424945583 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793424945583 conversation=0b12576d-e7f1-410a-a23f-5c89dcc3aa66 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=02de5f7e-aaaa-456f-a258-89bcbddac724
@@ -200,8 +200,8 @@ append msg_011CgZmmUXmqqmx2HT3mqX8H:0 "md`."
 ## 325 recorded 324: fact Stream type=assistant uuid=5a52d6ce-7cac-4997-bc08-ae2cd69a3bec
 item msg_011CgZmmUXmqqmx2HT3mqX8H:0 message final at=1793424957008 text="`README.md` now contains `UPDATED` instead of `CURRENT`. I read the file back and it shows `UPDATED` on line 1, with the trailing newline unchanged.\n\nThe plan you approved is saved at `<MACHINE_PATH>" turn=1
 ## 332 recorded 331: fact Stream type=result subtype=success uuid=f9018cd5-6eea-47c2-98bf-3fcbe6b65b1e
-item turn:1 turn final at=1793424957358 text="" #1 TURN_OUTCOME_COMPLETED started=1793424945569
+item turn:1 turn final at=1793424957358 text="" #1 TURN_OUTCOME_COMPLETED started=1793424945569 turn=1
 snapshot said "README.md now contains UPDATED instead of CURRENT. I read the file back and it shows UPDATED on line 1, with the trailing newline unchanged."
 snapshot IDLE queue=[] working_on=- at=1793424957358 conversation=0b12576d-e7f1-410a-a23f-5c89dcc3aa66 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=27440/1000000 tasks=? active=[] usage=ok 5h:22%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793424957358 started=1793424945535 opened_by=[] steers=[] answer=[msg_011CgZmmUXmqqmx2HT3mqX8H:0]
+turn 1 ended completed at=1793424957358 started=1793424945535 opened_by=[a36c0888-d548-4025-99fd-8fe49922087f] steers=[] answer=[msg_011CgZmmUXmqqmx2HT3mqX8H:0]
 turn_end 1 last=msg_011CgZmmUXmqqmx2HT3mqX8H:0

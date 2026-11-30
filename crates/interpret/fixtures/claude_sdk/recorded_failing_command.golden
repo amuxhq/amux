@@ -9,7 +9,7 @@ snapshot IDLE queue=[] working_on=- at=1793423904268 conversation=? model_name=?
 ## 4 recorded 3: input 0x198c87a8997e4b96b648292fa6fb670d
 effect reply 0x198c87a8997e4b96b648292fa6fb670d accepted
 effect user 198c87a8-997e-4b96-b648-292fa6fb670d "Run exactly this Bash command once: ls does-not-exist. Then tell me whether it failed."
-item boundary:1 boundary final at=1793423904382 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793423904382 text="" BOUNDARY_KIND_STARTED
 item 198c87a8-997e-4b96-b648-292fa6fb670d prompt final input=0x198c87a8997e4b96b648292fa6fb670d at=1793423904382 text="Run exactly this Bash command once: ls does-not-exist. Then tell me whether it failed." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423904382 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1793423904382
@@ -17,7 +17,7 @@ turn 1 open at=1793423904382
 snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
 snapshot WORKING queue=[] working_on=- at=1793423904764 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=f308078b-5373-49f6-9198-095c1c6f8fce
-item boundary:1 boundary final at=1793423906490 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793423906490 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423906490 conversation=22056a81-197b-4af7-a541-c766980f0268 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=eae87e28-bb11-4262-9f37-da4523dc22f8
@@ -53,8 +53,8 @@ append msg_011CgZkSP8gzB2mYPrFBDnMr:0 " directory`."
 ## 67 recorded 66: fact Stream type=assistant uuid=b5cb58b4-e156-486d-82a6-ffaf5c752326
 item msg_011CgZkSP8gzB2mYPrFBDnMr:0 message final at=1793423911032 text="Yes, it failed. `ls does-not-exist` exited with code 1 and printed `ls: does-not-exist: No such file or directory`." turn=1
 ## 74 recorded 73: fact Stream type=result subtype=success uuid=e6f5b9a6-1eb3-4350-b217-4d8364bbe2bd
-item turn:1 turn final at=1793423911186 text="" #1 TURN_OUTCOME_COMPLETED started=1793423906467
+item turn:1 turn final at=1793423911186 text="" #1 TURN_OUTCOME_COMPLETED started=1793423906467 turn=1
 snapshot said "Yes, it failed. ls does-not-exist exited with code 1 and printed ls: does-not-exist: No such file or directory."
 snapshot IDLE queue=[] working_on=- at=1793423911186 conversation=22056a81-197b-4af7-a541-c766980f0268 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20525/1000000 tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793423911186 started=1793423904382 opened_by=[] steers=[] answer=[msg_011CgZkSP8gzB2mYPrFBDnMr:0]
+turn 1 ended completed at=1793423911186 started=1793423904382 opened_by=[198c87a8-997e-4b96-b648-292fa6fb670d] steers=[] answer=[msg_011CgZkSP8gzB2mYPrFBDnMr:0]
 turn_end 1 last=msg_011CgZkSP8gzB2mYPrFBDnMr:0

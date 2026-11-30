@@ -280,6 +280,12 @@ impl OpenTurn {
             keys: BTreeSet::new(),
         }
     }
+
+    /// The key of its first item: an input a kind just wrote opened the
+    /// turn when it is this.
+    pub fn first(&self) -> Option<&str> {
+        self.first.as_deref()
+    }
 }
 
 /// How an item stands toward its turn's answer, read from its body.

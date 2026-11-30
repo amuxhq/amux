@@ -808,7 +808,8 @@ pub(crate) fn kind_of(state: &SessionState, held: &Held) -> (RowKind, Option<Dec
             Claude::Message(m) => plain(prose(held, m.complete, false)),
             Claude::Thinking(t) => plain(thinking(state, held, t.complete)),
             Claude::Tool(tool) => claude_tool(state, held, tool),
-            // History: a task headless Claude reported without its call.
+            // A background job's notification: its launching call finished
+            // as launched, so what the job said is the notification's text.
             Claude::Task(task) => plain(RowKind::Subagent {
                 description: task.description.clone(),
                 continued: false,
@@ -819,7 +820,7 @@ pub(crate) fn kind_of(state: &SessionState, held: &Held) -> (RowKind, Option<Dec
                     wire::TaskState::Stopped => CallPhase::Cancelled,
                     _ => CallPhase::Succeeded,
                 },
-                answer: String::new(),
+                answer: held.item.text.clone(),
                 duration_ms: None,
             }),
             Claude::Turn(turn) => plain(turn_row(state, held, turn)),

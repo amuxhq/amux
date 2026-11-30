@@ -7,6 +7,8 @@
 ## 53 recorded 52: fact Stream type=system subtype=task_started uuid=64c516b2-0a8b-4de2-a356-523b8f72a03b tool_use_id=toolu_01G62xuDxvuo9LRNu7oF319q
   agents [sub-8486cc2a "Run foreground sleep command" Working] groups []
   [sub-8486cc2a] composer Native { stop: Offered { key: "aa4a50a2edefbaa42" } } activity=Some(Working) phase=Working
+## 55 recorded 54: fact Stream type=user uuid=2fa11851-b7d9-4db1-aeb5-e56cda2ac723
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 91 recorded 90: fact Stream type=result subtype=success uuid=2d4fea58-ab4a-417b-990e-4943719b3422
   composer Send activity=None queue=[] underway=[] refused=[]
 ## 95 recorded 94: fact Stream type=assistant uuid=e15751a0-c2ce-402a-bc2c-a67fc7550011
@@ -25,14 +27,15 @@
      1 boundary:1 Hidden collapsed
      2 dca0d910-e2c0-4175-ad4f-c3643339ada1 Prompt { text: [Text("Use the Agent tool once, with run_in_background set to true, to start one general-purpose subagent whose task is exactly: run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground and report what it printed. When the subagent has reported or ended, reply with one line saying how it ended.")], steered…
      3 4c870dfc-9139-408d-88af-1147b858c0d1 Hidden collapsed
-     4 toolu_01G62xuDxvuo9LRNu7oF319q [opens=sub-8486cc2a] Subagent { description: "Run foreground sleep command", continued: false, state: Cancelled, answer: "Run foreground sleep command", duration_ms: Some(5457) }
+     4 toolu_01G62xuDxvuo9LRNu7oF319q [opens=sub-8486cc2a] Subagent { description: "Run foreground sleep command", continued: false, state: Succeeded, answer: "", duration_ms: Some(590) }
      5 05254c42-8d43-497f-80a1-e499506ff8c7 Hidden collapsed
      6 msg_011Ch5eCGJSzQe9fmvHewMja:0 Prose { text: [Text("The subagent is running in the background. I'll reply once it reports back.")], streaming: false, working_note: false }
      7 turn:1 TurnEnd { duration_ms: Some(4733), failed: false }
-     8 9fb9d4eb-3f1b-44f5-a467-eea27c01be0c Hidden collapsed
-     9 msg_011Ch5eCcvRgsFg27KBbckhR:0 Thinking { text: "", open: false, duration_ms: Some(4535) }
-    10 msg_011Ch5eCcvRgsFg27KBbckhR:1 Prose { text: [Text("The subagent was stopped by the user before it reported any output.")], streaming: false, working_note: false }
-    11 turn:2 TurnEnd { duration_ms: Some(2000), failed: false }
+     8 notification:41fe9c2a-fba2-4f96-9d01-377127ef91a3 Subagent { description: "Run foreground sleep command", continued: false, state: Cancelled, answer: "Run foreground sleep command", duration_ms: None }
+     9 9fb9d4eb-3f1b-44f5-a467-eea27c01be0c Hidden collapsed
+    10 msg_011Ch5eCcvRgsFg27KBbckhR:0 Thinking { text: "", open: false, duration_ms: Some(1329) }
+    11 msg_011Ch5eCcvRgsFg27KBbckhR:1 Prose { text: [Text("The subagent was stopped by the user before it reported any output.")], streaming: false, working_note: false }
+    12 turn:2 TurnEnd { duration_ms: Some(2000), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 21792, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

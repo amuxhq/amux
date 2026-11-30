@@ -128,5 +128,8 @@
       },
       "note": "a prompt typed in the terminal means the call is over"
     }
-  ]
+  ],
+  "end": {
+    "turn_may_remain": true
+  }
 }

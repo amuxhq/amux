@@ -31,7 +31,7 @@ notice ask ask:1 question "Which color do you prefer?" why="" more=0
 item toolu_01KrbfYZ1FTbcUg4s3H4R1T2 ask final at=1793452912329 text="" question×1 ASK_OUTCOME_DISMISSED turn=1
 snapshot WORKING queue=[] working_on=- at=1793452912428 conversation=9ddcc8f2-bc27-4df4-8371-c917f5a21012 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=35622/? tasks=? active=[] usage=? servers=[]
 ## 50 recorded 48: fact Transcript type=user uuid=40b6f012-2ff6-4452-8d9b-025a3df5febc
-item turn:1 turn final at=1793452912516 text="" #1 TURN_OUTCOME_INTERRUPTED started=1793452911228
+item turn:1 turn final at=1793452912516 text="" #1 TURN_OUTCOME_INTERRUPTED started=1793452911228 turn=1
 snapshot IDLE queue=[] working_on=- at=1793452912444 conversation=9ddcc8f2-bc27-4df4-8371-c917f5a21012 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=35622/? tasks=? active=[] usage=? servers=[]
-turn 1 ended interrupted at=1793452912444 started=1793452911228 opened_by=[] steers=[] answer=[]
+turn 1 ended interrupted at=1793452912444 started=1793452911228 opened_by=[4b153d8e-69fd-465b-a740-dd43a61cd57e] steers=[] answer=[]
 turn_end 1 last=-

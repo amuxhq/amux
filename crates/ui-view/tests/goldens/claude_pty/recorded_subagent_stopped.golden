@@ -6,6 +6,8 @@
   composer Send activity=Some(Subagents { count: 1 }) queue=[] underway=[] refused=[]
   agents [sub-c8ed6646 "Launch sleeper subagent" Working] groups []
   [sub-c8ed6646] composer Native { stop: Unavailable } activity=Some(Working) phase=Working
+## 49 recorded 47: fact Transcript type=user uuid=134fffa7-e892-483e-94d5-5a8fb924e2a0
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 68 recorded 66: fact Transcript type=system subtype=turn_duration uuid=a70c0866-ac37-401a-8207-f38d90021ec6
   composer Send activity=None queue=[] underway=[] refused=[]
 ## 77 recorded 75: fact Transcript type=user uuid=11b8d12c-8f47-4a1c-ad23-4d535492c85b
@@ -47,7 +49,7 @@
      1 boundary:1 Hidden collapsed
      2 bb73d140-8392-4409-9e57-ad2d64a8c20f Prompt { text: [Text("Launch the `sleeper` subagent in the background, then reply with exactly LAUNCHED and do nothing else.")], steered: false }
      3 1100f81a-be2f-403f-a0e1-298d4043ef6a Thinking { text: "", open: false, duration_ms: Some(1817) }
-     4 toolu_01RgtxpCXZsRTUUBSsXUeK3N [opens=sub-c8ed6646] Subagent { description: "Launch sleeper subagent", continued: false, state: Cancelled, answer: "Agent \"Launch sleeper subagent\" was stopped by Claude", duration_ms: Some(11691) }
+     4 toolu_01RgtxpCXZsRTUUBSsXUeK3N [opens=sub-c8ed6646] Subagent { description: "Launch sleeper subagent", continued: false, state: Succeeded, answer: "", duration_ms: Some(40) }
      5 stream:8300966b-e5d1-41ef-bb99-45a6aa883d87 Prose { text: [Text("LAUNCHED")], streaming: false, working_note: false }
      6 turn:1 TurnEnd { duration_ms: Some(3317), failed: false }
      7 11b8d12c-8f47-4a1c-ad23-4d535492c85b Prompt { text: [Text("Use Bash to run exactly: python3 -c 'import select; select.select([], [], [], 30)'; echo SECOND. Do nothing else.")], steered: false }
@@ -57,9 +59,10 @@
     11 42e4ead4-1631-4a37-963b-e89f7b714f9e Thinking { text: "", open: false, duration_ms: Some(1519) }
     12 toolu_01M5jjKhNPN2ERzSYKEd4pqy Explore { verb: Search, subject: "select:TaskStop", state: Succeeded, result: "" } run[toolu_01M5jjKhNPN2ERzSYKEd4pqy..toolu_01QE4P7o4R99GDdCYde3gFZS x2 recent=1] collapsed
     13 toolu_01QE4P7o4R99GDdCYde3gFZS ToolCall { server: "", tool: "TaskStop", fact: "abdeaa3cc37c1b730", state: Succeeded, result: "{\"message\":\"Successfully stopped task: abdeaa3cc37c1b730 (Launch sleeper subagent)\",\"task_id\":\"abdeaa3cc37c1b730\",\"task_type\":\"local_agent\",\"command\":\"Launch sleeper subagent\"}" } run[toolu_01M5jjKhNPN2ERzSYKEd4pqy..toolu_01QE4P7o4R99GDdCYde3gFZS x2 rec…
-    14 stream:d2752819-6aa4-4bc3-a0da-83f898c48928 Prose { text: [Text("STOPPED")], streaming: false, working_note: false }
-    15 1d9e8672-abca-46f4-b8f4-6ae90ee9df11 Thinking { text: "", open: false, duration_ms: None }
-    16 turn:3 TurnEnd { duration_ms: Some(15383), failed: false }
+    14 notification:dc689b27-474e-4a65-b3ea-6878dfe0454c Subagent { description: "Launch sleeper subagent", continued: false, state: Cancelled, answer: "Agent \"Launch sleeper subagent\" was stopped by Claude", duration_ms: None }
+    15 stream:d2752819-6aa4-4bc3-a0da-83f898c48928 Prose { text: [Text("STOPPED")], streaming: false, working_note: false }
+    16 1d9e8672-abca-46f4-b8f4-6ae90ee9df11 Thinking { text: "", open: false, duration_ms: None }
+    17 turn:3 TurnEnd { duration_ms: Some(15383), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 38169, window_tokens: None, percent: None, near_full: false }) sign-in None
 == settings

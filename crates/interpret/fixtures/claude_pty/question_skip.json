@@ -431,5 +431,8 @@
       },
       "note": "a lone question cannot be skipped: Claude submits it as soon as it is answered, with no review screen"
     }
-  ]
+  ],
+  "end": {
+    "turn_may_remain": true
+  }
 }

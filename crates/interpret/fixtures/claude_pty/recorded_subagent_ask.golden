@@ -28,7 +28,7 @@ agent sub-c7bc14b0 snapshot capabilities model=- effort=- permission=- mode=-
 agent sub-c7bc14b0 snapshot WORKING queue=[] working_on=- at=1794787838847 conversation=? model_name=? sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-c7bc14b0 turn 1 open at=1794787838847
 ## 48 recorded 46: fact Transcript type=user uuid=9951828f-756a-4dbf-8ba1-f583b1820e13
-item toolu_01U1ghx1wqq2KycPjx9ZhiAa tool final at=1794787838921 text="" Agent TOOL_STATE_RUNNING background opens=sub-c7bc14b0 started=1794787838921 input=subagent:"Run toucher subagent" turn=1
+item toolu_01U1ghx1wqq2KycPjx9ZhiAa tool final at=1794787838921 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-c7bc14b0 started=1794787838921 ended=1794787838968 input=subagent:"Run toucher subagent" turn=1
 ## 52 recorded 50: fact SubagentTranscript type=user uuid=00f1373e-6f3e-45d1-aaa0-3531934951dd
 agent sub-c7bc14b0 item 00f1373e-6f3e-45d1-aaa0-3531934951dd prompt final at=1794787838947 text="Run your single command and report its result." turn=1
 ## 63 recorded 61: fact Hook hook_event_name=PermissionRequest
@@ -50,18 +50,19 @@ agent sub-c7bc14b0 snapshot WORKING queue=[] working_on=- at=1794787840926 conve
 item stream:a445b10a-72e8-484d-8717-f05d0421825f message final at=1794787841043 text="The `toucher` subagent is running in the background. I'll reply with its exact report once it finishes." turn=1
 snapshot WORKING queue=[] working_on=- at=1794787840936 conversation=5b75ebef-f349-424a-84c4-a069db75643c model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36515/? tasks=? active=[] usage=? servers=[]
 ## 77 recorded 75: fact Transcript type=system subtype=turn_duration uuid=4284be8a-07f4-4f9e-b75d-e2316a374847
-item turn:1 turn final at=1794787841083 text="" #1 TURN_OUTCOME_COMPLETED started=1794787836883
+item turn:1 turn final at=1794787841083 text="" #1 TURN_OUTCOME_COMPLETED started=1794787836883 turn=1
 snapshot said "The toucher subagent is running in the background. I'll reply with its exact report once it finishes."
 snapshot IDLE queue=[] working_on=- at=1794787840936 conversation=5b75ebef-f349-424a-84c4-a069db75643c model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36515/? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1794787840936 started=1794787836899 opened_by=[] steers=[] answer=[stream:a445b10a-72e8-484d-8717-f05d0421825f]
+turn 1 ended completed at=1794787840936 started=1794787836899 opened_by=[226f8ce8-6c73-4d3a-9edc-e968e85d438f] steers=[] answer=[stream:a445b10a-72e8-484d-8717-f05d0421825f]
 turn_end 1 last=stream:a445b10a-72e8-484d-8717-f05d0421825f
 ## 79 recorded 77: fact SubagentTranscript type=user uuid=8e6bec41-195a-4122-8756-1c4cadf436b0
 agent sub-c7bc14b0 item toolu_01DUTwXcG93nCqtpjah9JknP tool final at=1794787840842 text="" Bash TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED elsewhere ended=1794787841151 input=shell:"touch sub-asked.txt" out="(Bash completed with no output)" turn=1
 ## 89 recorded 87: fact Transcript type=queue-operation
 effect drain subagent aec59f8070eabeb38 until "DONE"
-item toolu_01U1ghx1wqq2KycPjx9ZhiAa tool final at=1794787838921 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-c7bc14b0 started=1794787838921 ended=1794787843106 input=subagent:"Run toucher subagent" out="DONE"
 snapshot WORKING queue=[] working_on=- at=1794787843106 conversation=5b75ebef-f349-424a-84c4-a069db75643c model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36515/? tasks=? active=[] usage=? servers=[]
 turn 2 open at=1794787843106
+## 92 recorded 90: fact Transcript type=user uuid=586fab8a-ec55-4666-a8c3-056d1e502f3e
+item notification:586fab8a-ec55-4666-a8c3-056d1e502f3e task final at=1794787843264 text="DONE" aec59f8070eabeb38 TASK_STATE_COMPLETED "Run toucher subagent" tools=0 last=- tokens=0 turn=2
 ## 94 recorded 92: fact SubagentTranscript type=assistant uuid=d847e09a-4fcd-4b27-837d-cf6861532d6b
 agent sub-c7bc14b0 item msg_011Ch5duXdxNeywf1cTjEP2t:0 thinking final at=1794787843194 text="" turn=1
 ## 95 recorded 93: fact SubagentTranscript type=assistant uuid=ef9a3d8f-4d7a-4c08-8d9d-6b12c004fc3a
@@ -74,8 +75,8 @@ item stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556 message open at=1794787844683 t
 item stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556 message final at=1794787844881 text="DONE" turn=2
 snapshot WORKING queue=[] working_on=- at=1794787844784 conversation=5b75ebef-f349-424a-84c4-a069db75643c model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=37085/? tasks=? active=[] usage=? servers=[]
 ## 104 recorded 102: fact Transcript type=system subtype=turn_duration uuid=257f7be4-5784-418d-bb54-38701bb67291
-item turn:2 turn final at=1794787844909 text="" #2 TURN_OUTCOME_COMPLETED started=1794787836883
+item turn:2 turn final at=1794787844909 text="" #2 TURN_OUTCOME_COMPLETED started=1794787836883 turn=2
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1794787844785 conversation=5b75ebef-f349-424a-84c4-a069db75643c model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=37085/? tasks=? active=[] usage=? servers=[]
-turn 2 ended completed at=1794787844785 started=1794787843106 opened_by=[] steers=[] answer=[stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556]
+turn 2 ended completed at=1794787844785 started=1794787843106 opened_by=[notification:586fab8a-ec55-4666-a8c3-056d1e502f3e] steers=[] answer=[stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556]
 turn_end 2 last=stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556

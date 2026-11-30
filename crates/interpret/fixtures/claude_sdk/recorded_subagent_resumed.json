@@ -6,5 +6,8 @@
   "recording": {
     "path": "live/subagent_resumed/io.jsonl",
     "format": "claude_sdk_io"
+  },
+  "end": {
+    "turn_may_remain": true
   }
 }

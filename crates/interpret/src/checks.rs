@@ -65,6 +65,8 @@ pub const CHECKS: &[Check] = &[
 /// every kind is judged.
 pub const KEEPS_TURNS: &[wire::Kind] = &[
     wire::Kind::Acp,
+    wire::Kind::ClaudePty,
+    wire::Kind::ClaudeSdk,
     // The test kind, which the daemon's and the agent process's own tests
     // run on.
     wire::Kind::Unspecified,

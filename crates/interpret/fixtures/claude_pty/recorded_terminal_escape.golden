@@ -31,7 +31,7 @@ notice ask ask:1 run "printf escaped > escaped.txt" why="Write the word escaped 
 item toolu_01Deb4FKBuR8mXnD7YHFojnR tool final at=1793453304016 text="" Bash TOOL_STATE_DENIED decision=DECISION_OUTCOME_DENIED elsewhere ended=1793453305299 input=shell:"printf escaped > escaped.txt" out="The user doesn't want to proceed with this tool use. The too…" turn=1
 snapshot WORKING queue=[] working_on=- at=1793453305248 conversation=cb141eb8-4965-44f8-aa06-0b818733d445 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=35611/? tasks=? active=[] usage=? servers=[]
 ## 54 recorded 52: fact Transcript type=user uuid=548df660-149d-4387-9f45-5f07e31de412
-item turn:1 turn final at=1793453305301 text="" #1 TURN_OUTCOME_INTERRUPTED started=1793453303048
+item turn:1 turn final at=1793453305301 text="" #1 TURN_OUTCOME_INTERRUPTED started=1793453303048 turn=1
 snapshot IDLE queue=[] working_on=- at=1793453305255 conversation=cb141eb8-4965-44f8-aa06-0b818733d445 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=35611/? tasks=? active=[] usage=? servers=[]
-turn 1 ended interrupted at=1793453305255 started=1793453303048 opened_by=[] steers=[] answer=[]
+turn 1 ended interrupted at=1793453305255 started=1793453303048 opened_by=[340c9d8d-c711-4a18-a07f-d97ee9a26441] steers=[] answer=[]
 turn_end 1 last=-

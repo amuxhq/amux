@@ -261,5 +261,8 @@
         "text": "please look at the diff"
       }
     }
-  ]
+  ],
+  "end": {
+    "turn_may_remain": true
+  }
 }

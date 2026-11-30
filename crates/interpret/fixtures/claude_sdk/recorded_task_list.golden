@@ -12,12 +12,12 @@ snapshot IDLE queue=[] working_on=- at=1793424957799 conversation=? model_name="
 ## 6 recorded 5: input 0x3ddeaf36359b49ca9f0dec2c4b827104
 effect reply 0x3ddeaf36359b49ca9f0dec2c4b827104 accepted
 effect user 3ddeaf36-359b-49ca-9f0d-ec2c4b827104 "Track this work with your task or todo tool: create three tasks named Draft, Review and Publish. Then mark Draft in progress, then mark Draft completed. Do nothing else, then stop."
-item boundary:1 boundary final at=1793424957841 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793424957841 text="" BOUNDARY_KIND_STARTED
 item 3ddeaf36-359b-49ca-9f0d-ec2c4b827104 prompt final input=0x3ddeaf36359b49ca9f0dec2c4b827104 at=1793424957841 text="Track this work with your task or todo tool: create three tasks named Draft, Review and Publish. Then mark Draft in progress, then mark Draft completed. Do nothing else, then stop." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424957841 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1793424957841
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=5a0981dc-40a2-4943-8fe0-50a1e4891911
-item boundary:1 boundary final at=1793424957956 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793424957956 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793424957956 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=69b67ce0-4390-4b3c-af85-c14159f043a4
@@ -81,8 +81,8 @@ append msg_011CgZmmsLxyaGsPZJnsPRnC:0 "ked."
 ## 136 recorded 135: fact Stream type=assistant uuid=508ecec3-a68d-40d3-9260-97fc1ce415fe
 item msg_011CgZmmsLxyaGsPZJnsPRnC:0 message final at=1793424962400 text="Created three tasks (Draft, Review, Publish). Marked Draft in progress, then completed. Review and Publish are still pending, and I've stopped here as asked." turn=1
 ## 143 recorded 142: fact Stream type=result subtype=success uuid=e20a5ada-67cc-4b8f-b3c5-56a944431a02
-item turn:1 turn final at=1793424962666 text="" #1 TURN_OUTCOME_COMPLETED started=1793424957943
+item turn:1 turn final at=1793424962666 text="" #1 TURN_OUTCOME_COMPLETED started=1793424957943 turn=1
 snapshot said "Created three tasks (Draft, Review, Publish). Marked Draft in progress, then completed. Review and Publish are still pending, and I've stopped here as asked."
 snapshot IDLE queue=[] working_on=- at=1793424962666 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=9187/1000000 tasks=[1:TASK_LIST_STATUS_COMPLETED:"Draft",2:TASK_LIST_STATUS_PENDING:"Review",3:TASK_LIST_STATUS_PENDING:"Publish"] active=[] usage=ok 5h:22%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793424962666 started=1793424957841 opened_by=[] steers=[] answer=[msg_011CgZmmsLxyaGsPZJnsPRnC:0]
+turn 1 ended completed at=1793424962666 started=1793424957841 opened_by=[3ddeaf36-359b-49ca-9f0d-ec2c4b827104] steers=[] answer=[msg_011CgZmmsLxyaGsPZJnsPRnC:0]
 turn_end 1 last=msg_011CgZmmsLxyaGsPZJnsPRnC:0

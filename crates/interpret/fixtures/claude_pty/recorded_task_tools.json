@@ -18,6 +18,7 @@
     "format": "transcript_rows"
   },
   "end": {
-    "queue_may_remain": false
+    "queue_may_remain": false,
+    "turn_may_remain": true
   }
 }

@@ -12,12 +12,12 @@ snapshot IDLE queue=[] working_on=- at=1793423900196 conversation=? model_name="
 ## 6 recorded 5: input 0xee1b6fb80cd34623bc5ea7c65d611880
 effect reply 0xee1b6fb80cd34623bc5ea7c65d611880 accepted
 effect user ee1b6fb8-0cd3-4623-bc5e-a7c65d611880 "Reply with the single word pong and nothing else."
-item boundary:1 boundary final at=1793423900215 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793423900215 text="" BOUNDARY_KIND_STARTED
 item ee1b6fb8-0cd3-4623-bc5e-a7c65d611880 prompt final input=0xee1b6fb80cd34623bc5ea7c65d611880 at=1793423900215 text="Reply with the single word pong and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793423900215 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1793423900215
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=e0ea57f2-1cb8-424f-bdbc-a1beeaaa5682
-item boundary:1 boundary final at=1793423901766 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1793423901766 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423901766 conversation=9d056977-f3a1-4b93-9c5e-3233855d44ae model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[broken:TOOL_SERVER_STATUS_FAILED,amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=34e76463-2c1a-4e3d-ac04-c52bffcc14b5
@@ -33,8 +33,8 @@ item msg_011CgZkRmeFVtjpk1vres7Nr:0 message final at=1793423902827 text="pong" t
 ## 29 recorded 28: fact Stream type=rate_limit_event uuid=190c862d-791d-4992-9638-589b062d6549
 snapshot WORKING queue=[] working_on=- at=1793423902839 conversation=9d056977-f3a1-4b93-9c5e-3233855d44ae model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20555/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[broken:TOOL_SERVER_STATUS_FAILED,amux:TOOL_SERVER_STATUS_READY]
 ## 31 recorded 30: fact Stream type=result subtype=success uuid=f9545910-5b6c-4feb-9de0-c1100a8a67c5
-item turn:1 turn final at=1793423902858 text="" #1 TURN_OUTCOME_COMPLETED started=1793423901713
+item turn:1 turn final at=1793423902858 text="" #1 TURN_OUTCOME_COMPLETED started=1793423901713 turn=1
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793423902858 conversation=9d056977-f3a1-4b93-9c5e-3233855d44ae model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20555/1000000 tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[broken:TOOL_SERVER_STATUS_FAILED,amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1793423902858 started=1793423900215 opened_by=[] steers=[] answer=[msg_011CgZkRmeFVtjpk1vres7Nr:0]
+turn 1 ended completed at=1793423902858 started=1793423900215 opened_by=[ee1b6fb8-0cd3-4623-bc5e-a7c65d611880] steers=[] answer=[msg_011CgZkRmeFVtjpk1vres7Nr:0]
 turn_end 1 last=msg_011CgZkRmeFVtjpk1vres7Nr:0

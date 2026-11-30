@@ -12,12 +12,12 @@ snapshot IDLE queue=[] working_on=- at=1794787493106 conversation=? model_name="
 ## 6 recorded 5: input 0xa513d113b62e414a8eb40dd417b39e26
 effect reply 0xa513d113b62e414a8eb40dd417b39e26 accepted
 effect user a513d113-b62e-414a-8eb4-0dd417b39e26 "In one message, call the Agent tool three times (subagent_type general-purpose), so that three subagents run at the same time. The first subagent's task: use Bash to run exactly `sleep 4; echo RED` and report what it printed. The second's: use Bash to run exactly `sleep 4; echo GREEN` and report what it printed. The third's: use Bash to run exactly `sleep 4; echo BLUE` and report what it printed. When all three have reported back, reply with one line listing the three words."
-item boundary:1 boundary final at=1794787493162 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1794787493162 text="" BOUNDARY_KIND_STARTED
 item a513d113-b62e-414a-8eb4-0dd417b39e26 prompt final input=0xa513d113b62e414a8eb40dd417b39e26 at=1794787493162 text="In one message, call the Agent tool three times (subagent_type general-purpose), so that three subagents run at the same time. The first subagent's task: use Bash to run exactly `sleep 4; echo RED` and report what it printed. The second's: use Bash to run exactly `sleep 4; echo GREEN` and report what it printed. The third's: use Bash to run exactly `sleep 4; echo BLUE` and report what it printed. When all three have reported back, reply with one line listing the three words." turn=1
 snapshot WORKING queue=[] working_on=- at=1794787493162 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1794787493162
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=7aa31351-248e-4418-912b-93be71e6122b
-item boundary:1 boundary final at=1794787493194 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1794787493194 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1794787493194 conversation=78a136bc-7130-4e82-a3d7-5b5baf68c8b1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=738ca777-7bb3-42af-9993-5a4dbba0cd36
@@ -120,8 +120,8 @@ append msg_011Ch5dUrhz4Z49tuK3yNtZk:0 "REEN BLUE"
 ## 196 recorded 195: fact Stream type=assistant uuid=9f2f5824-8c7d-4f34-adb8-bdfb013bce9a
 item msg_011Ch5dUrhz4Z49tuK3yNtZk:0 message final at=1794787505995 text="RED GREEN BLUE" turn=1
 ## 203 recorded 202: fact Stream type=result subtype=success uuid=f5c5403f-18e8-48c7-98ab-d831838125b4
-item turn:1 turn final at=1794787506013 text="" #1 TURN_OUTCOME_COMPLETED started=1794787493177
+item turn:1 turn final at=1794787506013 text="" #1 TURN_OUTCOME_COMPLETED started=1794787493177 turn=1
 snapshot said "RED GREEN BLUE"
 snapshot IDLE queue=[] working_on=- at=1794787506013 conversation=78a136bc-7130-4e82-a3d7-5b5baf68c8b1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=22162/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1794787506013 started=1794787493162 opened_by=[] steers=[] answer=[msg_011Ch5dUrhz4Z49tuK3yNtZk:0]
+turn 1 ended completed at=1794787506013 started=1794787493162 opened_by=[a513d113-b62e-414a-8eb4-0dd417b39e26] steers=[] answer=[msg_011Ch5dUrhz4Z49tuK3yNtZk:0]
 turn_end 1 last=msg_011Ch5dUrhz4Z49tuK3yNtZk:0

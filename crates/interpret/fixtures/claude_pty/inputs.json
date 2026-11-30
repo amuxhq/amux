@@ -280,11 +280,10 @@
         }
       },
       "expect": {
-        "silent": false,
-        "phase": "WORKING",
+        "silent": true,
         "items": []
       },
-      "note": "Claude shows the message to the model: it is consumed, and answering it is a turn"
+      "note": "Claude shows the message to the model: it is consumed; the turn answering it began when it was handed to an idle Claude"
     },
     {
       "fact": {

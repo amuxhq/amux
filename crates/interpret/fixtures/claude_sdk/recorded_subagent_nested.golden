@@ -12,12 +12,12 @@ snapshot IDLE queue=[] working_on=- at=1794787547184 conversation=? model_name="
 ## 6 recorded 5: input 0x0c94ce6a653342d79a94248fbf2ae26e
 effect reply 0x0c94ce6a653342d79a94248fbf2ae26e accepted
 effect user 0c94ce6a-6533-42d7-9a94-248fbf2ae26e "Use the Agent tool (subagent_type general-purpose) to start one subagent whose task is: run `ls` with the Bash tool, then itself use the Agent tool to start one nested subagent (subagent_type general-purpose) that reads b.txt with the Read tool and reports its contents. When the first subagent has reported back, reply with a line starting 'Done:' and its answer."
-item boundary:1 boundary final at=1794787547215 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1794787547215 text="" BOUNDARY_KIND_STARTED
 item 0c94ce6a-6533-42d7-9a94-248fbf2ae26e prompt final input=0x0c94ce6a653342d79a94248fbf2ae26e at=1794787547215 text="Use the Agent tool (subagent_type general-purpose) to start one subagent whose task is: run `ls` with the Bash tool, then itself use the Agent tool to start one nested subagent (subagent_type general-purpose) that reads b.txt with the Read tool and reports its contents. When the first subagent has reported back, reply with a line starting 'Done:' and its answer." turn=1
 snapshot WORKING queue=[] working_on=- at=1794787547215 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1794787547215
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=be148df5-f4ee-4a11-82bb-43dec97d2fca
-item boundary:1 boundary final at=1794787547237 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1794787547237 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1794787547237 conversation=edabaab2-c97c-4908-8146-59b495c8500d model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=1eecdc21-c042-40fd-ba69-7ea505f71fc7
@@ -115,8 +115,8 @@ append msg_011Ch5dZ1erxb2W6iyCntXum:0 " followed by a newline."
 ## 220 recorded 219: fact Stream type=assistant uuid=f33902e9-cd4c-47e6-b8a9-d2df364a2f9c
 item msg_011Ch5dZ1erxb2W6iyCntXum:0 message final at=1794787562373 text="Done: The `ls` output was `b.txt`. The nested subagent read b.txt and reported its contents as `beta`, followed by a newline." turn=1
 ## 226 recorded 225: fact Stream type=result subtype=success uuid=9a1703bb-0c3f-4325-a4a7-68d45669c0e4
-item turn:1 turn final at=1794787562551 text="" #1 TURN_OUTCOME_COMPLETED started=1794787547225
+item turn:1 turn final at=1794787562551 text="" #1 TURN_OUTCOME_COMPLETED started=1794787547225 turn=1
 snapshot said "Done: The ls output was b.txt. The nested subagent read b.txt and reported its contents as beta, followed by a newline."
 snapshot IDLE queue=[] working_on=- at=1794787562551 conversation=edabaab2-c97c-4908-8146-59b495c8500d model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21580/1000000 tasks=? active=[] usage=ok 7d:17%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1794787562551 started=1794787547215 opened_by=[] steers=[] answer=[msg_011Ch5dZ1erxb2W6iyCntXum:0]
+turn 1 ended completed at=1794787562551 started=1794787547215 opened_by=[0c94ce6a-6533-42d7-9a94-248fbf2ae26e] steers=[] answer=[msg_011Ch5dZ1erxb2W6iyCntXum:0]
 turn_end 1 last=msg_011Ch5dZ1erxb2W6iyCntXum:0

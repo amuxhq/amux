@@ -20,7 +20,7 @@ use wire::{
     ToolState, TurnItem, TurnOutcome, UsageMeter, UsageState,
 };
 
-use super::{AskMeta, Call, Request, State, StreamingCall, TaskState, Tool, streamed};
+use super::{AskMeta, Request, State, StreamingCall, TaskState, Tool, streamed};
 use crate::claude_answers::{AnswerShape, Decided, ToolDecisionState};
 use crate::claude_common::{
     AnsweredResult, JobInput, PLAN_TOOL, QUESTION_TOOL, SHELL_TOOL, auto_models, blocks_text,
@@ -28,7 +28,7 @@ use crate::claude_common::{
     permission_scopes, plan_ask, question_ask, question_ask_text, split_tool_name, tool_input,
     tool_result_text,
 };
-use crate::claude_subagent::{runs_subagent, subagent_answer};
+use crate::claude_subagent::{launched_in_background, runs_subagent, subagent_answer};
 use crate::shared::{json_as_written, without_terminal_codes};
 use crate::{
     Channel, Effect, Emit, Fact, ItemDraft, Wakeup, ask_item, is_status_tool, status_working_on,
@@ -83,6 +83,15 @@ fn written(text: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
+/// Whether a task in `state` (a `TaskState`) ran to its end, completed or
+/// failed, rather than being stopped.
+fn ran_out(state: i32) -> bool {
+    matches!(
+        WireTaskState::try_from(state),
+        Ok(WireTaskState::Completed | WireTaskState::Failed)
+    )
+}
+
 fn written_opt(text: Option<&str>) -> Option<String> {
     text.and_then(written)
 }
@@ -106,6 +115,8 @@ struct TaskReport<'a> {
     summary: Option<&'a str>,
     task_type: Option<&'a str>,
     backgrounded: bool,
+    /// Claude's id for the notification this report is: the task ended.
+    notification: Option<&'a str>,
 }
 
 /// A shell call's input as far as it has been read while streaming.
@@ -447,6 +458,7 @@ impl State {
                     usage: task.usage.as_ref(),
                     status: Some(&task.status),
                     summary: Some(&task.summary),
+                    notification: Some(&task.uuid),
                     ..Default::default()
                 },
             ),
@@ -705,9 +717,7 @@ impl State {
         };
         // A prompt that went in first already drew this boundary above it.
         match self.early_boundary.take() {
-            Some(key) if kind != BoundaryKind::Forked => {
-                self.boundary_at(emit, key, kind, wire::IncarnationEnd::default())
-            }
+            Some(key) if kind != BoundaryKind::Forked => self.early_boundary_at(emit, key, kind),
             _ => {
                 self.boundary(emit, kind, wire::IncarnationEnd::default());
             }
@@ -758,6 +768,12 @@ impl State {
         }
     }
 
+    /// What Claude reports of a task that is not a subagent: progress goes
+    /// to the active tasks and the background list only. A call the task
+    /// went on from in the background finished with its own result, final
+    /// with its turn; the task's notification at its end is an item of its
+    /// own, the first of the turn Claude runs to report it when nothing
+    /// else runs.
     fn task_event(&mut self, emit: &mut Emit, report: TaskReport) {
         let id = report.task_id.to_owned();
         if id.is_empty() || self.ambient.contains(&id) {
@@ -773,6 +789,7 @@ impl State {
             tool_key: String::new(),
             tokens: 0,
             shell: false,
+            background: false,
         });
         if report.task_type == Some("local_bash") {
             task.shell = true;
@@ -798,35 +815,14 @@ impl State {
                 _ => WireTaskState::Running,
             } as i32;
         }
-        let wire = task.to_wire(&id);
-        let at_ms = task.at_ms;
-        let shell = task.shell;
-        let summary = written_opt(report.summary);
-        let key = task.tool_key.clone();
-        // A job that ended leaves the list, whether or not its call was
-        // shown.
-        if wire.state != WireTaskState::Running as i32
-            && let Some(jobs) = self.jobs.ended(&id)
+        let (key, state, shell) = (task.tool_key.clone(), task.state, task.shell);
+        let running = state == WireTaskState::Running as i32;
+        // A call sent to the background is a job of the agent's while its
+        // task runs, and its row says so.
+        if let Some(tool) = self.tools.get_mut(&key)
+            && (tool.background || report.backgrounded)
         {
-            let jobs = self.host_jobs(jobs);
-            self.shared.set_jobs(jobs);
-            // A job that ran to its end between turns is reported in a turn
-            // Claude starts itself. One stopped is not, as far as the
-            // recordings show.
-            let ran_out = wire.state == WireTaskState::Completed as i32
-                || wire.state == WireTaskState::Failed as i32;
-            if ran_out {
-                self.shared.turn_owed();
-            }
-        }
-        // A task of a call this interpreter showed is progress on that call,
-        // which stays open until the task ends: its own result only said the
-        // task was launched. The notification carries the task's answer.
-        if let Some(tool) = self.tools.get_mut(&key) {
-            let finished = wire.state != WireTaskState::Running as i32;
-            tool.of.task = Some(super::TaskProgress { finished });
-            if report.backgrounded && !finished {
-                tool.background = true;
+            if running && report.backgrounded {
                 let kind = if shell {
                     wire::BackgroundKind::Shell
                 } else {
@@ -834,43 +830,53 @@ impl State {
                 };
                 let (command, at_ms) = (JobInput::command(&tool.input), tool.at_ms);
                 self.jobs.launched(&id, &key, command, at_ms, kind);
-            }
-            let Some(tool) = self.tools.get_mut(&key) else {
-                return;
-            };
-            if !finished {
-                tool.state = ToolState::Running as i32;
-                tool.ended_at_ms = None;
-            } else if tool.background {
-                tool.state = match WireTaskState::try_from(wire.state) {
-                    Ok(WireTaskState::Completed) => ToolState::Succeeded,
-                    Ok(WireTaskState::Failed) => ToolState::Failed,
-                    _ => ToolState::Cancelled,
-                } as i32;
-                tool.ended_at_ms.get_or_insert(now);
-                if let Some(summary) = summary {
-                    tool.outcome_text = summary;
+                if !tool.background {
+                    tool.background = true;
+                    self.emit_tool(emit, &key);
                 }
             }
-            if let Some(jobs) = self.jobs.current() {
-                let jobs = self.host_jobs(jobs);
-                self.shared.set_jobs(jobs);
+            if let Some(task) = self.active_tasks.get_mut(&id) {
+                task.background = true;
             }
-            return self.emit_tool(emit, &key);
         }
-        self.shared.item(
+        // A job that ended leaves the list, whether or not its call was
+        // shown.
+        if !running && let Some(jobs) = self.jobs.ended(&id) {
+            let jobs = self.host_jobs(jobs);
+            self.shared.set_jobs(jobs);
+            // A job that ran to its end between turns is reported in a turn
+            // Claude starts itself. One stopped is not, as far as the
+            // recordings show.
+            if ran_out(state) {
+                self.shared.turn_owed();
+            }
+        } else if let Some(jobs) = self.jobs.current() {
+            let jobs = self.host_jobs(jobs);
+            self.shared.set_jobs(jobs);
+        }
+        let Some(uuid) = report.notification else {
+            return;
+        };
+        let Some(task) = self.active_tasks.remove(&id) else {
+            return;
+        };
+        // A task of a call in the foreground ends with that call's own
+        // result.
+        if !task.background && self.tools.contains_key(&key) {
+            return;
+        }
+        if ran_out(task.state) && !self.shared.is_busy() {
+            self.shared.turn_started();
+        }
+        let said = written_opt(report.summary).unwrap_or_default();
+        crate::claude_common::write_notification(
+            &mut self.shared,
             emit,
-            ItemDraft {
-                key: format!("task:{id}"),
-                text: summary.unwrap_or_default(),
-                body: item_body(Kind::Task(wire)),
-                at_ms: Some(at_ms),
-                complete: true,
-                ..Default::default()
-            },
+            uuid,
+            task.to_wire(&id),
+            &said,
+            Some(now),
         );
-        // A finished task's summary stays on its item; only running ones
-        // are drawn in the strip.
     }
 
     // --- streams ---------------------------------------------------------
@@ -1220,7 +1226,7 @@ impl State {
         let tool = self
             .tools
             .entry(id.to_owned())
-            .or_insert_with(|| Tool::running(name, now, planning, Call::default()));
+            .or_insert_with(|| Tool::running(name, now, planning, ()));
         if let Some(input) = input {
             tool.set_input(input);
         }
@@ -1268,7 +1274,8 @@ impl State {
             return;
         };
         self.clients.remove(uuid);
-        let body = if self.shared.is_busy() {
+        let steered = self.shared.is_busy();
+        let body = if steered {
             Kind::Steer(wire::Steer {})
         } else {
             self.shared.turn_started();
@@ -1286,6 +1293,11 @@ impl State {
                 ..Default::default()
             },
         );
+        if steered {
+            self.shared.steered(uuid);
+        } else {
+            crate::claude_common::input_written(&mut self.shared, uuid);
+        }
     }
 
     fn tool_result(
@@ -1319,11 +1331,11 @@ impl State {
             .decision
             .as_ref()
             .is_some_and(|decision| decision.outcome == DecisionOutcome::Denied as i32);
-        if tool.background && tool.of.task.as_ref().is_some_and(|task| !task.finished) {
-            // The result only tells the model the task was launched, and
-            // the call stays open until the task's notification: nothing a
-            // reader sees changes, so the item is not sent again for it.
-            return;
+        // A subagent launched, or continued, in the background: the call
+        // finishes as launched, and what its result says is for the model.
+        if !is_error && runs_subagent(tool) && launched_in_background(result, &output) {
+            tool.finish_as_launched(now);
+            return self.emit_tool(emit, id);
         }
         tool.state = if denied {
             ToolState::Denied
@@ -1460,7 +1472,13 @@ impl State {
                 },
             );
         }
-        let Some(turn) = self.shared.turn_ended(emit, outcome, None) else {
+        // A failure's words: Claude's errors, or for an API failure the
+        // result's text, which its error row already showed.
+        let detail = (outcome == TurnOutcome::Failed).then(|| match result {
+            ResultMessage::Success(success) => success.result.clone(),
+            _ => errors.join("; "),
+        });
+        let Some(turn) = self.shared.turn_ended(emit, outcome, detail) else {
             return;
         };
         let at_ms = self.shared.now_ms();
@@ -1473,18 +1491,18 @@ impl State {
                 key: format!("turn:{}", turn.id),
                 body: item_body(Kind::Turn(TurnItem {
                     turn_id: turn.id,
-                    outcome: outcome as i32,
+                    outcome: turn.outcome,
                     started_at_ms,
                 })),
                 at_ms: Some(at_ms),
                 complete: true,
+                turn: Some(turn.id),
                 ..Default::default()
             },
         );
-        // A call whose task outlives the turn is still open: its task's
-        // end finishes it.
-        self.tools
-            .retain(|_, tool| tool.of.task.as_ref().is_some_and(|task| !task.finished));
+        // A finished turn's calls never change: work they left running in
+        // the background reports in a notification of its own.
+        self.tools.clear();
         self.blocks.clear();
     }
 

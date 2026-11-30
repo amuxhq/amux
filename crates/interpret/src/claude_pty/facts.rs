@@ -469,6 +469,10 @@ impl State {
         };
         if matches!(kind, BoundaryKind::Cleared | BoundaryKind::Compacted) {
             self.context_tokens = None;
+        }
+        // A compaction typed through amux ends at its output row, which
+        // writes the command's row: its turn takes the row.
+        if kind == BoundaryKind::Cleared {
             self.end_local_turn();
         }
         if kind == BoundaryKind::Cleared {
@@ -512,56 +516,46 @@ impl State {
         }
     }
 
-    /// The Agent call returned before its subagent finished: the row stays
-    /// running until the subagent's end.
-    fn agent_launched(&mut self, id: &str, result: Option<&Value>) -> bool {
+    /// Whether the call `id` is an Agent call that returned before its
+    /// subagent finished, which runs on in the background: the call
+    /// finishes as launched, and the subagent's own chat and Claude's
+    /// notification at its end say how it went.
+    fn agent_launched(&mut self, id: &str, result: Option<&Value>, at_ms: Option<i64>) -> bool {
         if !result.is_some_and(launched_in_background) {
             return false;
         }
+        let now = self.shared.now_ms();
         let Some(tool) = self.tools.get_mut(id).filter(|tool| tool.of.agent_call) else {
             return false;
         };
-        tool.of.awaiting_notification = true;
-        tool.background = true;
+        tool.finish_as_launched(at_ms.unwrap_or(now));
+        tool.of.finished = true;
         true
     }
 
     /// Whether the call `id` is a SendMessage whose result says only that it
-    /// resumed the subagent it opens in the background. Then the call stays
-    /// running, as a background Agent call does, until the subagent's end
-    /// finishes it with what the subagent said; one whose run's end was read
-    /// first (the notice can come before Claude's result) finishes now, as
-    /// that run ended.
-    fn continuation_launched(&mut self, id: &str, result: Option<&Value>, output: &str) -> bool {
+    /// resumed the subagent it opens in the background. It finishes as
+    /// launched, as a background Agent call does.
+    fn continuation_launched(
+        &mut self,
+        id: &str,
+        result: Option<&Value>,
+        output: &str,
+        at_ms: Option<i64>,
+    ) -> bool {
         if !resumed_in_background(result, output) {
             return false;
         }
-        let Some(child) = self
+        let now = self.shared.now_ms();
+        let Some(tool) = self
             .tools
-            .get(id)
+            .get_mut(id)
             .filter(|tool| tool.name == SEND_MESSAGE_TOOL && !tool.child_agent_id.is_empty())
-            .and_then(|tool| self.subagent_opened(&tool.child_agent_id))
         else {
             return false;
         };
-        let ended = self.run_outcome(&child);
-        let now = self.shared.now_ms();
-        let Some(tool) = self.tools.get_mut(id) else {
-            return false;
-        };
-        tool.background = true;
-        match ended {
-            Some(outcome) => {
-                tool.of.finished = true;
-                tool.state = outcome.state;
-                tool.outcome_text = outcome.text;
-                tool.ended_at_ms.get_or_insert(now);
-            }
-            None => {
-                tool.of.awaiting_notification = true;
-                tool.state = ToolState::Running as i32;
-            }
-        }
+        tool.finish_as_launched(at_ms.unwrap_or(now));
+        tool.of.finished = true;
         true
     }
 
@@ -817,11 +811,15 @@ impl State {
         let landed = self
             .tools
             .iter()
-            .filter(|(_, tool)| !tool.of.finished && !tool.of.awaiting_notification)
+            .filter(|(_, tool)| !tool.of.finished)
             .max_by_key(|(_, tool)| (!tool.server.is_empty(), tool.of.seq))
             .map(|(id, _)| id.clone());
         let announced = self.running.last().map(|running| running.id.clone());
-        let awaits_row = landed.is_none() && announced.is_some();
+        // With no call known, the prompt that began the turn has its row on
+        // the way when amux typed it: the item waits for that row too, as
+        // the turn's first.
+        let awaits_row = landed.is_none()
+            && (announced.is_some() || !self.shared.awaiting_reflection().is_empty());
         let call = landed.or(announced);
         let key = self.new_ask(AskMeta {
             tool_name: String::new(),
@@ -866,6 +864,7 @@ impl State {
         for call in std::mem::take(&mut self.hook_rows) {
             self.tool_seen(emit, &call.id, &call.name, &call.input, None, "");
         }
+        self.emit_dialog_items_for(emit, None);
     }
 
     /// A call its PreToolUse hook announced: an ask Claude raises next is
@@ -1084,7 +1083,7 @@ impl State {
         }
         self.emit_tool(emit, id);
         self.bind_asks_for(emit, id);
-        self.emit_dialog_items_for(emit, id);
+        self.emit_dialog_items_for(emit, Some(id));
         // A subagent waiting on this call starts with it.
         self.start_waiting(emit);
     }
@@ -1106,7 +1105,7 @@ impl State {
         self.call_ended(&id);
         self.close_dialogs_for_tool(emit, &id);
         // The launch metadata of a background subagent is for the model.
-        if self.agent_launched(&id, result) {
+        if self.agent_launched(&id, result, at_ms) {
             self.close_for_tool(emit, &id, DecisionOutcome::Allowed);
             return self.emit_tool(emit, &id);
         }
@@ -1114,8 +1113,8 @@ impl State {
         // it; a SendMessage names the subagent it continued.
         self.call_returned(emit, None, &id, is_error, &output, result);
         // A SendMessage that resumed a subagent in the background: its
-        // result is for the model, and the call waits for the subagent's end.
-        if !is_error && self.continuation_launched(&id, result, &output) {
+        // result is for the model.
+        if !is_error && self.continuation_launched(&id, result, &output, at_ms) {
             self.close_for_tool(emit, &id, DecisionOutcome::Allowed);
             return self.emit_tool(emit, &id);
         }
@@ -1221,6 +1220,19 @@ impl State {
     // --- rows ------------------------------------------------------------
 
     fn row(&mut self, emit: &mut Emit, row: &Row) {
+        // A row is read once. Resumed, Claude can write the conversation's
+        // rows into its transcript again, and read again they would reopen
+        // turns that ended, which never change.
+        if let Some(uuid) = row
+            .envelope()
+            .map(|envelope| envelope.uuid.as_str())
+            .filter(|uuid| !uuid.is_empty())
+        {
+            if self.rows_read.contains(uuid) {
+                return;
+            }
+            self.rows_read.remember(uuid);
+        }
         if self.provider.session.is_none()
             && let Some(session) = row.session_id().filter(|session| !session.is_empty())
         {
@@ -1246,11 +1258,20 @@ impl State {
                 }
             }
             Row::Attachment(row) => {
-                if let Attachment::QueuedCommand(queued) = &row.attachment
-                    && matches!(queued.command_mode.as_deref(), None | Some("" | "prompt"))
-                {
-                    let prompt = unwrap_pasted(&message_text(&queued.prompt));
-                    self.joined_prompt(emit, row.envelope.uuid.clone(), prompt, at_ms);
+                if let Attachment::QueuedCommand(queued) = &row.attachment {
+                    match queued.command_mode.as_deref() {
+                        None | Some("" | "prompt") => {
+                            let prompt = unwrap_pasted(&message_text(&queued.prompt));
+                            self.joined_prompt(emit, row.envelope.uuid.clone(), prompt, at_ms);
+                        }
+                        // A background task's notification Claude folded
+                        // into the turn running.
+                        Some("task-notification") => {
+                            let text = message_text(&queued.prompt);
+                            self.task_notification(emit, &row.envelope.uuid, &text, at_ms, false);
+                        }
+                        _ => {}
+                    }
                 }
             }
             // Claude queues a background task's notification for the model
@@ -1287,7 +1308,7 @@ impl State {
             .is_some_and(|origin| origin.kind == "task-notification")
             || row.prompt_source.as_deref() == Some("system")
         {
-            return self.task_notification(emit, &whole, at_ms);
+            return self.task_notification(emit, &uuid, &whole, at_ms, true);
         }
         if let MessageContent::Blocks(blocks) = &row.message.content {
             let mut results = false;
@@ -1408,7 +1429,7 @@ impl State {
             self.shared.reflect_prompt().unwrap_or_default()
         };
         self.slash = Some(Slash {
-            key,
+            key: key.clone(),
             command,
             args,
             input_id,
@@ -1416,6 +1437,9 @@ impl State {
             output: None,
         });
         self.emit_slash(emit);
+        if self.local_turn {
+            crate::claude_common::opened_by(&mut self.shared, &key);
+        }
     }
 
     /// A `!command` typed in Claude's own view (or through amux): Claude
@@ -1505,7 +1529,7 @@ impl State {
         self.shared.item(
             emit,
             ItemDraft {
-                key,
+                key: key.clone(),
                 text,
                 attachments,
                 body: item_body(Kind::Prompt(self.shared.prompt(&input_id))),
@@ -1515,6 +1539,7 @@ impl State {
                 ..Default::default()
             },
         );
+        crate::claude_common::input_written(&mut self.shared, &key);
     }
 
     /// The row of the prompt `prompt_id` landed: a reply drawn before it
@@ -1563,7 +1588,7 @@ impl State {
         self.shared.item(
             emit,
             ItemDraft {
-                key,
+                key: key.clone(),
                 text,
                 attachments,
                 input_id,
@@ -1573,6 +1598,7 @@ impl State {
                 ..Default::default()
             },
         );
+        self.shared.steered(&key);
     }
 
     /// A prompt amux typed while Claude's own turn ran, as when a
@@ -1628,49 +1654,57 @@ impl State {
         }
     }
 
-    /// A background task reported to the model. For a subagent it names the
-    /// Agent call that launched it and carries its answer; the model answers
-    /// the notification in a turn of its own.
-    fn task_notification(&mut self, emit: &mut Emit, text: &str, at_ms: Option<i64>) {
-        // For a subagent, its end, unless its queued copy said so first.
+    /// A background task's notification as Claude hands it to its model:
+    /// as a turn of its own (`opens`), or folded into the turn running. For
+    /// a subagent it is its end, unless its queued copy said so first. The
+    /// notification is an item of its own, with what the task reported: the
+    /// call that launched the task finished with its own turn.
+    fn task_notification(
+        &mut self,
+        emit: &mut Emit,
+        uuid: &str,
+        text: &str,
+        at_ms: Option<i64>,
+        opens: bool,
+    ) {
+        let Some(notified) = super::subagents::notified(text) else {
+            return;
+        };
+        let title = self
+            .subagents
+            .get(notified.task)
+            .map(|sub| sub.title.clone())
+            .filter(|title| !title.is_empty());
         self.notification_seen(emit, text);
-        // The task it reports on is over: it leaves the background list,
-        // and the dialogs the agent's own turn left with it.
-        if let Some(task) = between(text, "task-id")
-            && let Some(jobs) = self.jobs.ended(task)
-        {
+        // The task it reports on is over: it leaves the background list.
+        if let Some(jobs) = self.jobs.ended(notified.task) {
             let jobs = self.host_jobs(jobs);
             self.shared.set_jobs(jobs);
         }
-        self.close_own_asks(emit);
-        self.local_turn = false;
-        self.shared.turn_started();
-        let Some(id) = between(text, "tool-use-id") else {
-            return;
-        };
-        let Some(tool) = self.tools.get_mut(id) else {
-            return;
-        };
-        if !tool.of.awaiting_notification || tool.of.finished {
-            return;
+        if opens {
+            // The dialogs the agent's own turn left go with it.
+            self.close_own_asks(emit);
+            self.local_turn = false;
         }
-        let result = text
-            .find("<result>")
-            .and_then(|start| {
-                let body = &text[start + "<result>".len()..];
-                body.rfind("</result>").map(|end| body[..end].trim())
-            })
-            .unwrap_or_default();
-        tool.of.finished = true;
-        tool.state = match between(text, "status") {
-            Some("completed") => ToolState::Succeeded,
-            Some("failed") => ToolState::Failed,
-            _ => ToolState::Cancelled,
-        } as i32;
-        tool.outcome_text = result.to_owned();
-        tool.ended_at_ms = at_ms.or(Some(self.shared.now_ms()));
-        let id = id.to_owned();
-        self.emit_tool(emit, &id);
+        self.shared.turn_started();
+        // Claude's summary quotes the task's description: `Agent "…"
+        // finished`, `Background command "…" completed (exit code 0)`.
+        let quoted = notified
+            .summary
+            .split_once('"')
+            .and_then(|(_, rest)| rest.rsplit_once('"'))
+            .map(|(description, _)| description)
+            .filter(|description| !description.is_empty());
+        let task = wire::ClaudeTask {
+            task_id: notified.task.to_owned(),
+            description: title
+                .or_else(|| quoted.map(str::to_owned))
+                .unwrap_or_else(|| notified.summary.to_owned()),
+            state: crate::claude_common::notified_state(notified.status) as i32,
+            ..Default::default()
+        };
+        let said = notified.result.unwrap_or(notified.summary);
+        crate::claude_common::write_notification(&mut self.shared, emit, uuid, task, said, at_ms);
     }
 
     fn interrupted(&mut self, emit: &mut Emit, key: String, at_ms: Option<i64>) {
@@ -1678,11 +1712,10 @@ impl State {
         self.close_own_asks(emit);
         // Claude hands prompts still in its own queue back to its composer.
         self.shared.steers_lost();
-        // A subagent in the background outlives the interrupted turn.
         let running = self
             .tools
             .iter()
-            .filter(|(_, tool)| !tool.of.finished && !tool.of.awaiting_notification)
+            .filter(|(_, tool)| !tool.of.finished)
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
         for id in running {
@@ -1691,6 +1724,9 @@ impl State {
                 tool.state = ToolState::Cancelled as i32;
             }
             self.emit_tool(emit, &id);
+        }
+        if let Some(question) = self.replied.take() {
+            self.shared.replied_instead(&question);
         }
         self.end_turn(emit, TurnOutcome::Interrupted, at_ms, None);
         self.interruption = Some(key);
@@ -1704,6 +1740,7 @@ impl State {
         duration_ms: Option<i64>,
     ) {
         self.local_turn = false;
+        self.replied = None;
         self.running.clear();
         self.prompt_unseen = None;
         self.calls_unseen.clear();
@@ -1726,18 +1763,19 @@ impl State {
                 key: format!("turn:{}", turn.id),
                 body: item_body(Kind::Turn(TurnItem {
                     turn_id: turn.id,
-                    outcome: outcome as i32,
+                    outcome: turn.outcome,
                     started_at_ms,
                 })),
                 at_ms: Some(at_ms),
                 complete: true,
+                turn: Some(turn.id),
                 ..Default::default()
             },
         );
-        // A finished turn's calls and asks cannot change any more, but for
-        // subagents still running in the background.
-        self.tools
-            .retain(|_, tool| tool.of.awaiting_notification && !tool.of.finished);
+        // A finished turn's calls and asks cannot change any more: work they
+        // left running in the background reports in a notification of its
+        // own.
+        self.tools.clear();
         let open = self.open_ask_keys();
         self.asks.retain(|key, _| open.contains(key));
     }

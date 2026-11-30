@@ -12,12 +12,12 @@ snapshot IDLE queue=[] working_on=- at=1794832341529 conversation=? model_name="
 ## 6 recorded 5: input 0x47b2cdc4eb9b46f881f620d4f1cfe956
 effect reply 0x47b2cdc4eb9b46f881f620d4f1cfe956 accepted
 effect user 47b2cdc4-eb9b-46f8-81f6-20d4f1cfe956 "Use the Agent tool once, with run_in_background set to true, to start one general-purpose subagent whose task is exactly: run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground and report what it printed. Then reply with the single word STARTED."
-item boundary:1 boundary final at=1794832341589 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1794832341589 text="" BOUNDARY_KIND_STARTED
 item 47b2cdc4-eb9b-46f8-81f6-20d4f1cfe956 prompt final input=0x47b2cdc4eb9b46f881f620d4f1cfe956 at=1794832341589 text="Use the Agent tool once, with run_in_background set to true, to start one general-purpose subagent whose task is exactly: run the Bash command `python3 -c 'import time; time.sleep(90)'; echo LATE` in the foreground and report what it printed. Then reply with the single word STARTED." turn=1
 snapshot WORKING queue=[] working_on=- at=1794832341589 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1794832341589
 ## 12 recorded 11: fact Stream type=system subtype=init uuid=de50ef51-af4b-4d6e-aab8-59094740d7a7
-item boundary:1 boundary final at=1794832341612 text="" BOUNDARY_KIND_STARTED turn=1
+item boundary:1 boundary final at=1794832341612 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=medium permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1794832341612 conversation=0dd2c472-dd57-411e-94f3-fcb6a410741c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=d93ec922-df06-4295-b2fe-a8384abb9066
@@ -37,6 +37,8 @@ agent sub-b7ece70b item prompt:toolu_01FFZk6JxqFayjKY3WESx4HR prompt final at=17
 agent sub-b7ece70b snapshot capabilities stops_job model=- effort=- permission=- mode=-
 agent sub-b7ece70b snapshot WORKING queue=[] working_on=- at=1794832344485 conversation=? model_name=? sign_in=? background=[-:"Run delayed echo command"@1794832344485] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-b7ece70b turn 1 open at=1794832344485
+## 55 recorded 54: fact Stream type=user uuid=f0197f11-1e3b-4833-9e88-aa9440af1732
+item toolu_01FFZk6JxqFayjKY3WESx4HR tool final at=1794832343904 text="" Agent TOOL_STATE_SUCCEEDED background opens=sub-b7ece70b ended=1794832344489 input=subagent:"Run delayed echo command" turn=1
 ## 60 recorded 59: fact Stream type=rate_limit_event uuid=7480b5ba-f654-48fc-8449-3d278cf85615
 snapshot WORKING queue=[] working_on=- at=1794832344494 conversation=0dd2c472-dd57-411e-94f3-fcb6a410741c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20630/? tasks=? active=[] usage=ok 7d:27%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 62 recorded 61: fact Stream type=system subtype=status uuid=d355be7f-194a-404c-8323-0ef4ed002c46
@@ -50,10 +52,10 @@ append msg_011Ch6cUEbDutTEniiFWm2ZD:0 "STARTED"
 ## 68 recorded 67: fact Stream type=assistant uuid=1b868315-faef-40ac-9822-027c59723447
 item msg_011Ch6cUEbDutTEniiFWm2ZD:0 message final at=1794832345934 text="STARTED" turn=1
 ## 76 recorded 75: fact Stream type=result subtype=success uuid=981f63a9-41c5-46b3-a8d4-75686a30a957
-item turn:1 turn final at=1794832345949 text="" #1 TURN_OUTCOME_COMPLETED started=1794832341598
+item turn:1 turn final at=1794832345949 text="" #1 TURN_OUTCOME_COMPLETED started=1794832341598 turn=1
 snapshot said "STARTED"
 snapshot IDLE queue=[] working_on=- at=1794832345949 conversation=0dd2c472-dd57-411e-94f3-fcb6a410741c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21227/1000000 tasks=? active=[] usage=ok 7d:27%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 1 ended completed at=1794832345949 started=1794832341589 opened_by=[] steers=[] answer=[msg_011Ch6cUEbDutTEniiFWm2ZD:0]
+turn 1 ended completed at=1794832345949 started=1794832341589 opened_by=[47b2cdc4-eb9b-46f8-81f6-20d4f1cfe956] steers=[] answer=[msg_011Ch6cUEbDutTEniiFWm2ZD:0]
 turn_end 1 last=msg_011Ch6cUEbDutTEniiFWm2ZD:0
 ## 80 recorded 79: fact Stream type=assistant uuid=b4ebdd84-1b86-4657-9959-2b375996e2ec
 agent sub-b7ece70b item msg_011Ch6cUETJ45jDiP28Xhw1f:0 thinking final at=1794832346333 text="" turn=1
@@ -62,7 +64,7 @@ agent sub-b7ece70b snapshot WORKING queue=[] working_on=- at=1794832346333 conve
 ## 82 recorded 81: fact Stream type=assistant uuid=57a64a09-5c74-447b-968d-fba6d23b89b6
 agent sub-b7ece70b item toolu_01Tdy1MaTiYsNJHgDLtSoPSp tool final at=1794832346638 text="" Bash TOOL_STATE_RUNNING input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE" turn=1
 ## 85 recorded 84: fact Stream type=system subtype=task_notification uuid=eb9bea59-6b52-4ac3-86c3-be615b61814c
-item toolu_01FFZk6JxqFayjKY3WESx4HR tool final at=1794832343904 text="" Agent TOOL_STATE_CANCELLED background opens=sub-b7ece70b ended=1794832346641 input=subagent:"Run delayed echo command" out="Background agent \"Run delayed echo command\" didn't finish be…"
+item notification:eb9bea59-6b52-4ac3-86c3-be615b61814c task final at=1794832346641 text="Background agent \"Run delayed echo command\" didn't finish before the previous session ended" af2e79073c2b02ec2 TASK_STATE_STOPPED "Run delayed echo command" tools=0 last=- tokens=0 turn=2
 snapshot WORKING queue=[] working_on=- at=1794832346641 conversation=0dd2c472-dd57-411e-94f3-fcb6a410741c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21227/1000000 tasks=? active=[] usage=ok 7d:27%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
 turn 2 open at=1794832346641
 agent sub-b7ece70b item toolu_01Tdy1MaTiYsNJHgDLtSoPSp tool final at=1794832346638 text="" Bash TOOL_STATE_CANCELLED ended=1794832346641 input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE" turn=1
@@ -72,9 +74,9 @@ agent sub-b7ece70b end STOPPED
 ## 86 recorded 85: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-2\",\"type\":\"control_request\"}"
 ## 89 recorded 88: fact Stream type=result subtype=success uuid=60741c29-7b6d-49e2-841f-71fcdc2b0df5
-item turn:2 turn final at=1794832346641 text="" #2 TURN_OUTCOME_COMPLETED started=1794832346590
+item turn:2 turn final at=1794832346641 text="" #2 TURN_OUTCOME_COMPLETED started=1794832346590 turn=2
 snapshot IDLE queue=[] working_on=- at=1794832346641 conversation=0dd2c472-dd57-411e-94f3-fcb6a410741c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21227/1000000 tasks=? active=[] usage=ok 7d:27%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 2 ended completed at=1794832346641 started=1794832346641 opened_by=[] steers=[] answer=[]
+turn 2 ended completed at=1794832346641 started=1794832346641 opened_by=[notification:eb9bea59-6b52-4ac3-86c3-be615b61814c] steers=[] answer=[]
 turn_end 2 last=-
 ## 90 recorded 89: input 0x3187c8aa6de6411581db066a6195f393
 effect reply 0x3187c8aa6de6411581db066a6195f393 accepted
@@ -147,6 +149,8 @@ agent sub-b7ece70b item prompt:toolu_01KJ1SozFVSeMr46dJHvHAa1 prompt final at=17
 agent sub-b7ece70b snapshot settings none
 agent sub-b7ece70b snapshot WORKING queue=[] working_on=- at=1794832346641 conversation=? model_name=? sign_in=? background=[-:"Run delayed echo command"@1794832346641] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-b7ece70b turn 2 open at=1794832346641
+## 149 recorded 148: fact Stream type=user uuid=83640eb9-6266-4867-a631-7e577dbd3eda
+item toolu_01KJ1SozFVSeMr46dJHvHAa1 tool final at=1794832346641 text="" SendMessage TOOL_STATE_SUCCEEDED background opens=sub-b7ece70b ended=1794832346641 input="{\"content\":\"BACK\",\"message\":\"BACK\",\"recipient\":\"af2e79073c2b…" turn=3
 ## 152 recorded 151: fact Stream type=system subtype=status uuid=e307a1f1-fba0-4ff1-9ea7-5e66d4f483c2
 item e307a1f1-fba0-4ff1-9ea7-5e66d4f483c2 status final at=1794832346641 text="" SDK_STATUS_UNSPECIFIED requesting turn=3
 ## 154 recorded 153: fact Stream type=stream_event uuid=ee2c16c1-4a7d-4f5c-84de-8d3f62daf07a
@@ -198,10 +202,10 @@ append msg_011Ch6cV27v9yApcQiLGZ57y:1 "ONE"
 ## 200 recorded 199: fact Stream type=assistant uuid=07fa770a-0437-4f15-855f-c3c3b8a308ae
 item msg_011Ch6cV27v9yApcQiLGZ57y:1 message final at=1794832349057 text="The agent was stopped before it finished, so it wasn't running when I checked. The BACK message reached it and resumed it, but its reply hasn't arrived yet.\n\nDONE" turn=3
 ## 206 recorded 205: fact Stream type=result subtype=success uuid=0362fcde-1bf7-4b1d-a20d-75eaf1417c80
-item turn:3 turn final at=1794832349339 text="" #3 TURN_OUTCOME_COMPLETED started=1794832341864
+item turn:3 turn final at=1794832349339 text="" #3 TURN_OUTCOME_COMPLETED started=1794832341864 turn=3
 snapshot said "The agent was stopped before it finished, so it wasn't running when I checked. The BACK message reached it and resumed it, but its reply hasn't arrived yet."
 snapshot IDLE queue=[] working_on=- at=1794832349339 conversation=0dd2c472-dd57-411e-94f3-fcb6a410741c model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=24340/1000000 tasks=? active=[] usage=ok 7d:27%(ok) servers=[amux:TOOL_SERVER_STATUS_READY]
-turn 3 ended completed at=1794832349339 started=1794832346641 opened_by=[] steers=[] answer=[msg_011Ch6cV27v9yApcQiLGZ57y:1]
+turn 3 ended completed at=1794832349339 started=1794832346641 opened_by=[3187c8aa-6de6-4115-81db-066a6195f393] steers=[] answer=[msg_011Ch6cV27v9yApcQiLGZ57y:1]
 turn_end 3 last=msg_011Ch6cV27v9yApcQiLGZ57y:1
 ## 210 recorded 209: fact Stream type=assistant uuid=44bea2f5-96d4-476d-a080-9ab0be489c07
 agent sub-b7ece70b item toolu_01B4wqKYvqGELbkPhw7TkYTi tool final at=1794832349408 text="" Bash TOOL_STATE_RUNNING input=shell:"python3 -c 'import time; time.sleep(90)'; echo LATE" turn=2

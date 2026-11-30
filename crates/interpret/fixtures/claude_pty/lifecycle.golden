@@ -37,5 +37,5 @@ effect terminal interrupt
 effect hook 1 released
 item boundary:3 boundary final at=1800000000000 text="" BOUNDARY_KIND_EXITED cause=STOPPED
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended exited at=1800000000000 started=1800000000000 opened_by=[] steers=[] answer=[] detail="stopped"
+turn 1 ended exited at=1800000000000 started=1800000000000 opened_by=[u1] steers=[] answer=[] detail="stopped"
 incarnation_end STOPPED

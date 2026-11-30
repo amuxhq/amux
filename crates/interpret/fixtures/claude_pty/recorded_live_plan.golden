@@ -93,8 +93,8 @@ snapshot WORKING queue=[] working_on=- at=1793452847183 conversation=e83fefc5-bf
 item stream:2653de76-94b4-43ce-86ea-a8ff63e318f2 message final at=1793452847421 text="I changed the only line of `README.md` from `CURRENT` to `UPDATED`. A re-read confirms the file now contains `UPDATED`.\n\nI didn't commit anything, since you didn't ask for one." turn=1
 snapshot WORKING queue=[] working_on=- at=1793452847303 conversation=e83fefc5-bfdd-4af6-9496-2ca10a6d66e7 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=39248/? tasks=? active=[] usage=? servers=[]
 ## 139 recorded 137: fact Transcript type=system subtype=turn_duration uuid=fc9f1fc9-68e3-40f1-a032-875bbfb7e5d1
-item turn:1 turn final at=1793452847460 text="" #1 TURN_OUTCOME_COMPLETED started=1793452839628
+item turn:1 turn final at=1793452847460 text="" #1 TURN_OUTCOME_COMPLETED started=1793452839628 turn=1
 snapshot said "I changed the only line of README.md from CURRENT to UPDATED. A re-read confirms the file now contains UPDATED."
 snapshot IDLE queue=[] working_on=- at=1793452847304 conversation=e83fefc5-bfdd-4af6-9496-2ca10a6d66e7 model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=39248/? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1793452847304 started=1793452839452 opened_by=[] steers=[] answer=[stream:2653de76-94b4-43ce-86ea-a8ff63e318f2]
+turn 1 ended completed at=1793452847304 started=1793452839452 opened_by=[cdf94c4a-3c59-4bb3-a9ae-8d412e5a9fb1] steers=[] answer=[stream:2653de76-94b4-43ce-86ea-a8ff63e318f2]
 turn_end 1 last=stream:2653de76-94b4-43ce-86ea-a8ff63e318f2

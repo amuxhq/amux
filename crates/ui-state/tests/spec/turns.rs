@@ -475,7 +475,10 @@ fn a_turn_that_ended_during_a_disconnect_keeps_the_readers_work_until_they_retur
             );
         }
         assert_eq!(outline(&state), ["turn 1", "turn 2", "running 3"]);
-        assert!(state.arrivals_held(), "the affordance says the chat moved on");
+        assert!(
+            state.arrivals_held(),
+            "the affordance says the chat moved on"
+        );
 
         let outcome = apply_block(&mut state, Msg::Following(true));
         assert!(outcome.reload, "the return reloads the chat");
@@ -498,16 +501,10 @@ fn a_warm_chat_counts_the_running_turn_once_against_its_tail() {
         record.opened_by = vec!["k40"];
         apply_block(
             &mut state,
-            ev_turn(
-                &record,
-                vec![of_turn(prompt(kind, 40, 1, "go", b"p5"), 5)],
-            ),
+            ev_turn(&record, vec![of_turn(prompt(kind, 40, 1, "go", b"p5"), 5)]),
         );
         for order in 41..=48 {
-            apply_block(
-                &mut state,
-                ev_item(of_turn(read(kind, order, order), 5)),
-            );
+            apply_block(&mut state, ev_item(of_turn(read(kind, order, order), 5)));
         }
         apply_block(&mut state, caught_up(100));
         let transcript = state.transcript();

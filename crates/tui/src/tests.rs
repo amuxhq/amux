@@ -4398,9 +4398,8 @@ fn an_open_earlier_work_dropped_by_a_reconnect_is_read_again() {
     newest(&mut state, 8);
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     // Tall enough for the row to show above a tail of newest items.
-    let feed = |view: &mut ChatView, state: &SessionState| {
-        text(&draw(view, state, 0, W, 64, theme()).0)
-    };
+    let feed =
+        |view: &mut ChatView, state: &SessionState| text(&draw(view, state, 0, W, 64, theme()).0);
     let screen = feed(&mut view, &state);
     let effects = click(&mut view, &state, &screen, "Earlier work");
     assert_eq!(effects, vec![ChatEffect::OpenTurn(running)]);

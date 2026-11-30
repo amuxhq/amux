@@ -345,7 +345,13 @@ fn a_turn_with_no_answer_names_no_answer_row_even_opened() {
     chat.add(It::Prompt("go"));
     chat.add(It::Read("a.rs"));
     chat.add(It::Say("the key was refused"));
-    chat.end(TurnOutcome::Failed, "Invalid API key", &["k1"], &[], &["k3"]);
+    chat.end(
+        TurnOutcome::Failed,
+        "Invalid API key",
+        &["k1"],
+        &[],
+        &["k3"],
+    );
     let opened = chat.feed(&opening(&[1]));
     assert_eq!(ids(&opened).last().map(String::as_str), Some("k3"));
     assert_eq!(line(&opened, 1).answer.as_deref(), Some("k3"));

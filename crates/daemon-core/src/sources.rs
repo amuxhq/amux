@@ -2711,9 +2711,10 @@ mod tests {
                 daemon,
                 Input::PeerAnswer {
                     call: page,
-                    answer: Answer::Reply(Box::new(PeerReply::Fetched(
-                        wire::ListItemsResponse { items, done: false },
-                    ))),
+                    answer: Answer::Reply(Box::new(PeerReply::Fetched(wire::ListItemsResponse {
+                        items,
+                        done: false,
+                    }))),
                 },
             )
         };

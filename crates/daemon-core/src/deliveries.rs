@@ -65,7 +65,7 @@ use crate::{Daemon, codec};
 /// How long a message waits for its recipient's process to be connected,
 /// unless the process is still starting under the workspaces experiment.
 pub const CONNECT_PATIENCE_MS: u64 = 5_000;
-/// How long an accepted message waits for its acceptance item to commit.
+/// How long an accepted message waits for the step that says so to commit.
 pub const ACCEPT_PATIENCE_MS: u64 = 60_000;
 
 /// The drain and the lanes: what is in hand and what waits its turn.
@@ -164,6 +164,9 @@ enum Whose {
 struct InLane {
     message: Message,
     stage: Stage,
+    /// A committed step of the recipient's said it accepted the message.
+    #[serde(default)]
+    accepted: bool,
 }
 
 /// How far the message under way has gone.
@@ -173,7 +176,7 @@ enum Stage {
     Connecting,
     /// Written to the process: waiting for the interpreter's verdict.
     Verdict,
-    /// Accepted: waiting for the acceptance item to commit.
+    /// Accepted: waiting for the step that says so to commit.
     Accepting,
     /// Resuming the exited recipient with the message as its first input:
     /// the registry builds its next spec and starts it.
@@ -190,7 +193,7 @@ enum Outcome {
 /// Why an outbox row was deleted, as the cheap invariant judges it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Removal {
-    /// This host's parent wrote its acceptance item.
+    /// This host's parent accepted it.
     Accepted,
     /// The parent's host answered that it accepted.
     AcceptedThere,
@@ -711,7 +714,11 @@ impl Daemon {
                 Ok(Some(stage)) => {
                     let envelope = (stage == Stage::Resuming).then(|| message.envelope.clone());
                     if let Some(lane) = self.deliveries.lanes.get_mut(&agent) {
-                        lane.current = Some(InLane { message, stage });
+                        lane.current = Some(InLane {
+                            message,
+                            stage,
+                            accepted: false,
+                        });
                     }
                     // Asked once the lane holds the message, so a registry
                     // that refuses at once concludes it.
@@ -855,7 +862,9 @@ impl Daemon {
         }
     }
 
-    /// Whether the message under way has its acceptance item committed.
+    /// Whether the message under way is accepted in the store: a committed
+    /// step said so, or its row is in (an agent process of a build that
+    /// drew every message's row as it accepted it says nothing else).
     fn accepted(&self, agent: AgentId) -> bool {
         let Some(current) = self
             .deliveries
@@ -865,14 +874,16 @@ impl Daemon {
         else {
             return false;
         };
-        self.store
-            .item_by_input(&self.own_key(agent), &current.message.envelope.id)
-            .ok()
-            .flatten()
-            .is_some()
+        current.accepted
+            || self
+                .store
+                .item_by_input(&self.own_key(agent), &current.message.envelope.id)
+                .ok()
+                .flatten()
+                .is_some()
     }
 
-    /// Waits for the acceptance item, unless it is in already.
+    /// Waits for the acceptance to commit, unless it has.
     fn await_acceptance(&mut self, agent: AgentId, out: &mut Vec<Output>) {
         if self.accepted(agent) {
             return self.conclude(agent, Ok(()), out);
@@ -1050,9 +1061,25 @@ impl Daemon {
         }
     }
 
-    /// The agent's journal committed: a message waiting for its acceptance
-    /// item may have it.
-    pub(crate) fn lane_committed(&mut self, agent: AgentId, out: &mut Vec<Output>) {
+    /// The agent's journal committed, saying it accepted the messages
+    /// `accepted` names: the message under way may be one, or have its row
+    /// in. A step can commit before the verdict that answers its handing
+    /// over arrives, so the acceptance is kept for that verdict.
+    pub(crate) fn lane_committed(
+        &mut self,
+        agent: AgentId,
+        accepted: &[Vec<u8>],
+        out: &mut Vec<Output>,
+    ) {
+        if let Some(current) = self
+            .deliveries
+            .lanes
+            .get_mut(&agent)
+            .and_then(|lane| lane.current.as_mut())
+            && accepted.contains(&current.message.envelope.id)
+        {
+            current.accepted = true;
+        }
         if matches!(self.stage(agent), Some(Stage::Accepting | Stage::Resuming))
             && self.accepted(agent)
         {
@@ -1201,7 +1228,7 @@ mod tests {
     }
 
     #[test]
-    fn a_message_written_to_its_recipient_and_accepted_waits_for_its_item_then_is_lost() {
+    fn a_message_written_to_its_recipient_and_accepted_waits_for_its_acceptance_then_is_lost() {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let mut daemon = daemon(&dir);
         daemon
@@ -1250,7 +1277,7 @@ mod tests {
         assert!(
             !out.iter()
                 .any(|output| matches!(output, Output::EndCall { .. })),
-            "accepted is not answered before its item commits: {out:?}"
+            "accepted is not answered before its acceptance commits: {out:?}"
         );
         let out = step(
             &mut daemon,
@@ -1265,6 +1292,108 @@ mod tests {
             }),
             "{out:?}"
         );
+    }
+
+    /// A recipient that takes a message into its queue while it is busy
+    /// says so in the step that takes it, long before the message's row is
+    /// drawn: the lane answers accepted once that step commits, whether it
+    /// commits before the verdict or after, and the message behind it goes
+    /// to the recipient at once.
+    #[test]
+    fn a_message_a_busy_recipient_queues_is_accepted_by_its_step_and_frees_the_lane() {
+        for step_first in [false, true] {
+            let dir = tempfile::tempdir().expect("a temporary directory");
+            let mut daemon = daemon(&dir);
+            daemon
+                .store
+                .put_agent(&AgentRow::new(daemon.own_key(PARENT), 1, "/src"))
+                .unwrap();
+            let mut journal =
+                journal::synthetic::SyntheticWriter::open(daemon.journal_dir(PARENT), 1 << 30)
+                    .expect("the journal opens");
+            step(&mut daemon, Input::Swept);
+            step(&mut daemon, Input::AgentHello { agent: PARENT });
+            let send = |daemon: &mut Daemon, call: u64, id: &[u8]| {
+                let envelope = Envelope {
+                    id: id.to_vec(),
+                    to: Some(AgentRef {
+                        host_id: OWN.to_vec(),
+                        agent_id: PARENT.0.to_vec(),
+                    }),
+                    ..Envelope::default()
+                };
+                step(
+                    daemon,
+                    Input::ClientCall {
+                        call: CallId(call),
+                        request: ClientRequest::SendMessage {
+                            envelope: Box::new(envelope),
+                        },
+                    },
+                )
+            };
+            let written = |out: &[Output], id: &[u8]| {
+                out.iter().any(|output| {
+                    matches!(
+                        output,
+                        Output::WriteControl { agent: PARENT, frame }
+                            if matches!(&frame.of, Some(ctl_frame::Of::AgentMessage(envelope))
+                                if envelope.id == id)
+                    )
+                })
+            };
+            assert!(written(&send(&mut daemon, 1, b"first"), b"first"));
+            assert!(
+                !written(&send(&mut daemon, 2, b"second"), b"second"),
+                "one message at a time"
+            );
+            let verdict = Input::Verdict {
+                agent: PARENT,
+                input_id: b"first".to_vec(),
+                verdict: Some(SendInputResponse {
+                    of: Some(send_input_response::Of::Accepted(Default::default())),
+                }),
+            };
+            // Queued behind the running turn: no row, only the acceptance.
+            let queued = wire::Step {
+                accepted: vec![b"first".to_vec()],
+                ..wire::Step::default()
+            };
+            let out = if step_first {
+                journal.append(&queued).expect("the journal takes a step");
+                let ingested = step(&mut daemon, Input::Nudge { agent: PARENT });
+                assert!(
+                    !ingested
+                        .iter()
+                        .any(|output| matches!(output, Output::EndCall { .. })),
+                    "answered only once the verdict is in too: {ingested:?}"
+                );
+                step(&mut daemon, verdict)
+            } else {
+                step(&mut daemon, verdict);
+                journal.append(&queued).expect("the journal takes a step");
+                step(&mut daemon, Input::Nudge { agent: PARENT })
+            };
+            assert!(
+                out.contains(&Output::EndCall {
+                    call: CallId(1),
+                    status: Status::Ok,
+                }),
+                "step_first={step_first}: {out:?}"
+            );
+            assert!(
+                written(&out, b"second"),
+                "step_first={step_first}: the lane is free: {out:?}"
+            );
+            assert!(
+                daemon
+                    .store
+                    .item_by_input(&daemon.own_key(PARENT), b"first")
+                    .unwrap()
+                    .is_none(),
+                "the row waits for the turn that takes the message"
+            );
+        }
     }
 
     #[test]

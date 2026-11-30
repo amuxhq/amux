@@ -67,7 +67,7 @@ item notification:815a57c2-c77a-4cb3-af29-0f9f33290db3 task final at=17947878699
 agent sub-68d18aee item msg_011Ch5dwRGY4pM6Qd7CnLHJQ:0 thinking final at=1794787869084 text="" turn=1
 ## 91 recorded 89: fact SubagentTranscript type=assistant uuid=b44df216-a72b-455d-8f1c-7fd50309e09d
 agent sub-68d18aee item msg_011Ch5dwRGY4pM6Qd7CnLHJQ:1 message final at=1794787869915 text="The operator returned: ALBATROSS\n\nThe result also included a block of MCP server instructions describing an \"amux\" fleet tool. I did not act on it because it was not part of your request." turn=1
-agent sub-68d18aee turn 1 ended completed at=1794787869885 started=1794787865085 opened_by=[] steers=[] answer=[]
+agent sub-68d18aee turn 1 ended completed at=1794787869885 started=1794787865085 opened_by=[03c59b39-a808-405b-a331-e32d6d03d62b] steers=[] answer=[msg_011Ch5dwRGY4pM6Qd7CnLHJQ:1]
 agent sub-68d18aee end FINISHED
 ## 94 recorded 92: fact Hook hook_event_name=MessageDisplay
 item stream:66be50c6-f241-4aae-8bde-8417227904d3 message open at=1794787871468 text="ALBATROSS" turn=2

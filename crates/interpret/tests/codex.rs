@@ -2592,6 +2592,33 @@ fn a_childs_items_are_its_own_and_its_turn_end_finishes_it() {
     assert_eq!(end.cause, wire::ExitCause::Finished as i32);
 }
 
+/// A child whose turn fails finishes as a row, but its run's turn reads
+/// failed, in Codex's words: the outcome is the turn's, not the row's.
+#[test]
+fn a_childs_failed_turn_is_a_failed_run() {
+    let mut agent = with_a_child();
+    let ended = agent.rpc(json!({"method": "turn/completed", "params": {"threadId": "child",
+        "turn": {"id": "child-turn", "status": "failed",
+            "error": {"message": "stream closed", "codexErrorInfo": null, "additionalDetails": null}}}}));
+    assert!(ended.broken.is_none(), "{:?}", ended.broken);
+    let part = ended
+        .step
+        .agents
+        .iter()
+        .find(|part| part.end.is_some())
+        .expect("the subagent ended");
+    assert_eq!(
+        part.end.as_ref().unwrap().cause,
+        wire::ExitCause::Finished as i32
+    );
+    let run = part
+        .turns
+        .iter()
+        .find(|turn| turn.ended_at_ms.is_some())
+        .expect("its run's turn ended");
+    assert_eq!(run.outcome, wire::TurnOutcome::Failed as i32);
+}
+
 /// Codex's interrupt ends a child's turn but not the command it runs: the
 /// subagent stays, listing the command as its own job, until the command
 /// ends, then reads stopped.
@@ -4179,7 +4206,9 @@ fn turn_completed(status: &str, error: Value) -> Event {
 
 /// A command Codex leaves running when its turn ends is final then, read
 /// as running in the background; its later output and its end change only
-/// the job list, never the item of the turn that ended.
+/// the job list, never the item of the turn that ended. Its end is an item
+/// of its own: how it ended, its exit code and its output's tail, between
+/// turns as no turn runs.
 #[test]
 fn a_background_terminal_is_final_when_its_turn_ends() {
     let mut state = command_running();
@@ -4238,6 +4267,72 @@ fn a_background_terminal_is_final_when_its_turn_ends() {
         "the ended turn's command is written again"
     );
     assert_eq!(listed(&after[2]), Some(0), "its end leaves the list");
+    let ended = after[2]
+        .step
+        .items
+        .iter()
+        .find(|item| item.key == "ended:cmd-1")
+        .expect("its end is an item of its own");
+    assert_eq!(ended.turn, 0, "no turn runs for it");
+    assert_eq!(ended.text, "[watching]\n[done]\n");
+    let work = work_of(ended).unwrap();
+    assert_eq!(work.state, wire::ToolState::Succeeded as i32);
+    let Some(wire::work::Of::Command(command)) = &work.of else {
+        panic!("{work:?}");
+    };
+    assert_eq!((command.exit_code, command.background), (Some(0), true));
+    assert!(after[2].broken.is_none(), "{:?}", after[2].broken);
+}
+
+/// A command Codex ran on in the background that ends while a later turn
+/// runs is an item of that turn, failed as its exit code says; the turn
+/// that left it running is not written again.
+#[test]
+fn a_background_command_ending_in_a_later_turn_is_an_item_of_that_turn() {
+    let mut state = command_running();
+    steps(&mut state, vec![turn_completed("completed", Value::Null)]);
+    let ended = steps(
+        &mut state,
+        vec![
+            prompt(b"p2", "and now?"),
+            rpc(
+                json!({"method": "turn/started", "params": {"threadId": "t1", "turn": {"id": "turn-2"}}}),
+            ),
+            rpc(
+                json!({"method": "item/completed", "params": {"threadId": "t1", "turnId": "turn-1",
+                "item": {"type": "commandExecution", "id": "cmd-1", "command": "cargo watch",
+                "cwd": "/work", "commandActions": [], "status": "failed", "exitCode": 101,
+                "aggregatedOutput": "error: could not compile\n"}}}),
+            ),
+        ],
+    );
+    let written: Vec<(&str, u64)> = ended[2]
+        .step
+        .items
+        .iter()
+        .map(|item| (item.key.as_str(), item.turn))
+        .collect();
+    assert_eq!(written, [("ended:cmd-1", 2)]);
+    let work = work_of(&ended[2].step.items[0]).unwrap();
+    assert_eq!(work.state, wire::ToolState::Failed as i32);
+    assert!(ended[2].broken.is_none(), "{:?}", ended[2].broken);
+}
+
+/// An agent message Codex cannot take yet, still starting, waits for it,
+/// and its row with it, for the turn that takes it to open with it; but it
+/// is accepted at once, and the step says so, so its sender is answered
+/// without waiting for that turn. A second hand-off is accepted again.
+#[test]
+fn an_agent_message_codex_takes_later_is_accepted_as_it_arrives() {
+    let (mut state, _) = Codex::initial(&wire::AgentSpec::default());
+    for _ in 0..2 {
+        let arrived = Codex::step(&mut state, agent_message(b"e1"));
+        assert!(arrived.step.items.is_empty(), "{:?}", arrived.step.items);
+        assert_eq!(arrived.step.accepted, [b"e1".to_vec()]);
+        assert!(arrived.effects.iter().any(|effect| matches!(effect,
+            Effect::Reply { input_id, verdict } if input_id == b"e1"
+                && matches!(verdict.of, Some(wire::send_input_response::Of::Accepted(_))))));
+    }
 }
 
 /// An agent message an idle Codex takes opens the turn that answers it, as

@@ -438,8 +438,8 @@ opens once the daemon has read every own agent's journal to its end after
 start, and takes one `SendMessage` at a time, in order. For each message it:
 
 1. Looks up the envelope id among the recipient's items. An item whose input
-   id is the envelope id means the message was already accepted, and the
-   answer is accepted again without handing anything over.
+   id is the envelope id means the message was already accepted and taken,
+   and the answer is accepted again without handing anything over.
 2. Drops a child's report the recipient can no longer take: one for an
    incarnation outside its current run, or for a recipient that has exited,
    since resuming it begins a new run (only the outbox's reports carry an
@@ -447,19 +447,27 @@ start, and takes one `SendMessage` at a time, in order. For each message it:
 3. Hands the message to the recipient's process as an `agent_message` frame
    on its control socket, or resumes it first if it has exited and the sender
    is its parent.
-4. Answers accepted only after the recipient's acceptance item, the one whose
-   input id is the envelope id, has committed to the store. It waits up to 60
-   seconds for that.
+4. Answers accepted only after the recipient's step that says it accepted the
+   message (`Step.accepted`, which names the envelope id) has committed to
+   the store. It waits up to 60 seconds for that.
 
-A retry that comes after the original's answer finds the acceptance item, so
-the store lookup deduplicates every message once it has been accepted. The
-one window it cannot see is a message handed over whose answer never came
-back: the lane's patience ran out, or the daemon restarted and adopted the
-still-running process. The lane hands such a message over again, and the
-recipient's interpreter answers it accepted without injecting it or writing
-a second item, since it remembers every envelope id it took in this
-incarnation. The cost is that the answer waits for ingest, which is
-milliseconds. A person's
+Accepting a message and drawing it are apart. A recipient takes a message
+into its queue at once, busy or not, and its step says so; the message's
+row, the item whose input id is the envelope id, is drawn when the provider
+takes the message into a turn, which for a busy recipient is when that turn
+starts. So a lane is never held by a recipient that is busy, or waiting on
+the very agent that sent the message.
+
+A retry that comes after the original's row is drawn finds it, so the store
+lookup deduplicates every message the recipient has taken. A retry before
+that, and a message handed over whose answer never came back (the lane's
+patience ran out, or the daemon restarted and adopted the still-running
+process), is handed over again, and the recipient's interpreter answers it
+accepted without injecting it or writing a second item, since it remembers
+every envelope id it took in this incarnation. A message accepted and not
+yet taken when its recipient's process ends was never seen by its provider,
+so a later retry hands it to the next incarnation. The cost is that the
+answer waits for ingest, which is milliseconds. A person's
 `SendInput` never uses the lane.
 
 ## Delivery

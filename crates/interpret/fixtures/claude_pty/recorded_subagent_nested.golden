@@ -75,7 +75,7 @@ agent sub-ff9065c1 item toolu_01EQrtY2sxm9tUwe937bLkw4 tool final at=17947882509
 agent sub-c4fe8dc9 item msg_011Ch5eRrR9pTmjuViLvmQLH:0 thinking final at=1794788254347 text="" turn=1
 ## 106 recorded 104: fact SubagentTranscript type=assistant uuid=82365d5f-8a14-40c8-b486-9176ae902493
 agent sub-c4fe8dc9 item msg_011Ch5eRrR9pTmjuViLvmQLH:1 message final at=1794788254362 text="ALPHA" turn=1
-agent sub-c4fe8dc9 turn 1 ended completed at=1794788254241 started=1794788250861 opened_by=[] steers=[] answer=[]
+agent sub-c4fe8dc9 turn 1 ended completed at=1794788254241 started=1794788250861 opened_by=[f1a39b99-20c2-480f-b413-c4002b04f63c] steers=[] answer=[msg_011Ch5eRrR9pTmjuViLvmQLH:1]
 agent sub-c4fe8dc9 end FINISHED
 ## 110 recorded 108: fact Hook hook_event_name=SubagentStart
 effect follow subagent a470553e252570bb0
@@ -87,7 +87,7 @@ turn 2 open at=1794788255770
 item notification:5e935b1f-1f8d-43ee-88ed-b0fb0207fd32 task final at=1794788255842 text="OUTER ALPHA" a470553e252570bb0 TASK_STATE_COMPLETED "Run outer subagent" tools=0 last=- tokens=0 turn=2
 ## 129 recorded 127: fact SubagentTranscript type=assistant uuid=adef3340-16af-4d52-923e-a190eaedf1f8
 agent sub-ff9065c1 item msg_011Ch5eRzWKMjQzYhnby7nU7:0 message final at=1794788255799 text="OUTER ALPHA" turn=1
-agent sub-ff9065c1 turn 1 ended completed at=1794788255771 started=1794788248522 opened_by=[] steers=[] answer=[]
+agent sub-ff9065c1 turn 1 ended completed at=1794788255771 started=1794788248522 opened_by=[617b4f8f-b873-468d-8a3e-bd507f29aa10] steers=[] answer=[msg_011Ch5eRkHJTCNWnG8Qs6fNg:1,msg_011Ch5eRzWKMjQzYhnby7nU7:0]
 agent sub-ff9065c1 end FINISHED
 ## 133 recorded 131: fact Hook hook_event_name=MessageDisplay
 item stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7 message open at=1794788257094 text="OUTER ALPHA" turn=2

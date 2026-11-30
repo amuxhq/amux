@@ -51,7 +51,7 @@ pub use shared::{
     is_attach_tool, is_send_tool, is_status_tool, output_cut, person, sent_message,
     status_working_on, without_terminal_codes,
 };
-pub use subagent::{Subagent, subagent_id};
+pub use subagent::{RunEnd, Subagent, subagent_id};
 use wire::{AgentSpec, Envelope, Input, SendInputResponse, Step};
 
 /// One interpreter per agent kind.

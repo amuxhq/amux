@@ -60,9 +60,9 @@ use wire::{BackgroundJob, DecisionOutcome, KindInput, NativeStart, Refusal, Tool
 use super::{Decision, State};
 use crate::claude_common::{JobInput, item_body, timestamp_ms, tool_result_text};
 use crate::claude_subagent::{
-    AGENT_TOOL, Conversation, SEND_MESSAGE_TOOL, call_state, end_cause, returned_status,
+    AGENT_TOOL, Conversation, SEND_MESSAGE_TOOL, call_state, returned_status, run_end,
 };
-use crate::{Effect, Emit, ItemDraft};
+use crate::{Effect, Emit, ItemDraft, RunEnd};
 
 /// How long a subagent's end waits for its file to be read to its end
 /// before it ends anyway: Claude writes a completed subagent's last reply
@@ -153,6 +153,9 @@ pub(super) struct Ending {
     /// Why it ends, as an `IncarnationEnd`'s cause and detail.
     pub(super) cause: i32,
     pub(super) detail: Option<String>,
+    /// How its run went, as a `TurnOutcome`.
+    #[serde(default)]
+    pub(super) outcome: i32,
     /// The last reply a completed subagent's file still owes.
     pub(super) last_reply: Option<String>,
     /// When it ends whatever has been read.
@@ -160,10 +163,13 @@ pub(super) struct Ending {
 }
 
 impl Ending {
-    fn end(&self) -> wire::IncarnationEnd {
-        wire::IncarnationEnd {
-            cause: self.cause,
-            detail: self.detail.clone(),
+    fn end(&self) -> RunEnd {
+        RunEnd {
+            end: wire::IncarnationEnd {
+                cause: self.cause,
+                detail: self.detail.clone(),
+            },
+            outcome: wire::TurnOutcome::try_from(self.outcome).unwrap_or_default(),
         }
     }
 }
@@ -600,7 +606,7 @@ impl State {
                 .map(|(child, _)| child.clone());
             if let Some(child) = ran {
                 let status = returned_status(is_error, output);
-                self.begin_end(emit, &child, end_cause(status, output), None);
+                self.begin_end(emit, &child, run_end(status, output), None);
             }
         }
         if let (Some(holder), Some(task)) = (holder, background_shell(result)) {
@@ -656,7 +662,7 @@ impl State {
         let reply = (notified.status == "completed")
             .then(|| notified.result.map(str::to_owned))
             .flatten();
-        let end = end_cause(notified.status, notified.summary);
+        let end = run_end(notified.status, notified.summary);
         let state = call_state(notified.status);
         let detail = notified.result.unwrap_or(notified.summary).to_owned();
         self.finish_calls(emit, &task, notified.call, state, &detail);
@@ -727,7 +733,7 @@ impl State {
         &mut self,
         emit: &mut Emit,
         child: &str,
-        end: wire::IncarnationEnd,
+        end: RunEnd,
         reply: Option<String>,
     ) {
         let now = self.shared.now_ms();
@@ -744,8 +750,9 @@ impl State {
             return self.end_subagent(emit, child, end);
         }
         sub.ending = Some(Ending {
-            cause: end.cause,
-            detail: end.detail,
+            cause: end.end.cause,
+            detail: end.end.detail,
+            outcome: end.outcome as i32,
             last_reply: reply.clone(),
             by_ms: now + DRAIN_WAIT_MS,
         });
@@ -785,7 +792,7 @@ impl State {
     /// Ends the subagents whose wait for their last rows is over.
     pub(super) fn endings_due(&mut self, emit: &mut Emit) {
         let now = self.shared.now_ms();
-        let due: Vec<(String, wire::IncarnationEnd)> = self
+        let due: Vec<(String, RunEnd)> = self
             .subagents
             .iter()
             .filter_map(|(child, sub)| {
@@ -1013,7 +1020,7 @@ impl State {
     /// lists nothing, and its part ends. Its record goes with it; its id
     /// stays only while a SendMessage that continued it waits for Claude's
     /// result.
-    pub(super) fn end_subagent(&mut self, emit: &mut Emit, child: &str, end: wire::IncarnationEnd) {
+    pub(super) fn end_subagent(&mut self, emit: &mut Emit, child: &str, end: RunEnd) {
         let running = self.shared.subagent_running(child);
         let keys: Vec<String> = self
             .asks
@@ -1061,7 +1068,7 @@ impl State {
     pub(super) fn end_all_subagents(&mut self, emit: &mut Emit, end: &wire::IncarnationEnd) {
         let named: Vec<String> = self.subagents.keys().cloned().collect();
         for child in named {
-            self.end_subagent(emit, &child, end.clone());
+            self.end_subagent(emit, &child, RunEnd::with_host(end.clone()));
         }
         self.ended_continued.clear();
         self.owned_tasks.clear();

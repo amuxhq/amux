@@ -28,7 +28,7 @@ use crate::claude_common::{
     AnsweredResult, Task, Tool, item_body, message_text, question_ask_text, split_tool_name,
     tool_result_text,
 };
-use crate::{ItemDraft, Subagent, ask_item, is_status_tool, status_working_on, unknown};
+use crate::{ItemDraft, RunEnd, Subagent, ask_item, is_status_tool, status_working_on, unknown};
 
 /// The text Claude writes when a person stops a call or a subagent.
 const INTERRUPTED: &str = "[Request interrupted by user";
@@ -267,6 +267,7 @@ impl Conversation {
                             &said,
                         )
                     });
+                    sub.note_message(&key);
                 }
                 ContentBlock::Thinking { thinking, .. } => sub.item(text(
                     claude_item::Kind::Thinking(wire::Thinking { complete: true }),
@@ -372,6 +373,7 @@ impl Conversation {
             complete: true,
             ..Default::default()
         });
+        sub.input_written(key);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -620,23 +622,29 @@ pub(crate) fn ask_draft(ask: &ClaudeAsk, closed: Option<AskClosed>) -> Option<It
     })
 }
 
-/// The cause a Claude task's final status names for a subagent's end.
-pub(crate) fn end_cause(status: &str, summary: &str) -> wire::IncarnationEnd {
-    let (cause, detail) = match status {
-        "completed" => (wire::ExitCause::Finished, None),
+/// How a Claude task's final status ends a subagent's run: the cause its
+/// row takes, and its turn's outcome.
+pub(crate) fn run_end(status: &str, summary: &str) -> RunEnd {
+    use wire::{ExitCause, TurnOutcome};
+    let (cause, outcome, detail) = match status {
+        "completed" => (ExitCause::Finished, TurnOutcome::Completed, None),
         "failed" => (
-            wire::ExitCause::ProviderExited,
+            ExitCause::ProviderExited,
+            TurnOutcome::Failed,
             Some(if summary.is_empty() {
                 "failed".to_owned()
             } else {
                 format!("failed: {summary}")
             }),
         ),
-        _ => (wire::ExitCause::Stopped, None),
+        _ => (ExitCause::Stopped, TurnOutcome::Stopped, None),
     };
-    wire::IncarnationEnd {
-        cause: cause as i32,
-        detail,
+    RunEnd {
+        end: wire::IncarnationEnd {
+            cause: cause as i32,
+            detail,
+        },
+        outcome,
     }
 }
 

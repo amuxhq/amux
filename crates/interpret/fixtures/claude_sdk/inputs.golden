@@ -70,4 +70,5 @@ effect reply env-1 queued
 item agent-message:656e762d31 agent_message final input=env-1 at=1800000000000 text="please look at the diff" turn=3
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=? model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 pending [env-1]
+accepted [env-1]
 turn 3 open at=1800000000000

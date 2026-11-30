@@ -45,6 +45,7 @@ effect write "{\"id\":\"amux-3\",\"method\":\"thread/inject_items\",\"params\":{
 effect reply e1 accepted
 item agent-message:6531 agent_message final input=e1 at=1800000000000 text="Status?" turn=1
 pending [e1]
+accepted [e1]
 ## 17 input {"id":"n4","send_now":{"target":"e1"}}
 effect reply n4 rejected:NOT_QUEUED
 ## 18 fact {"channel":"rpc","json":{"id":"amux-3","result":{}}}

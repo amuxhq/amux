@@ -120,6 +120,7 @@ agent sub-f9a283a6 item exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 work open at=1
 effect write "{\"id\":\"amux-child-jobs-2-1\",\"method\":\"thread/backgroundTerminals/list\",\"params\":{\"threadId\":\"01a1e1b4-8e16-7160-a720-5f9be7e827cc\"}}"
 agent sub-f9a283a6 item exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 work final at=1794788074679 text="" command "sleep 97; echo LATE" cwd=<MACHINE_PATH> background TOOL_STATE_RUNNING turn=1
 ## 117 recorded 116: fact Rpc method=item/completed
+agent sub-f9a283a6 item ended:exec-2500a1dd-e5ae-4a4f-8875-f65b1a6b3237 task final at=1794788083195 text="" command "sleep 97; echo LATE" cwd=<MACHINE_PATH> exit=-1 background TOOL_STATE_FAILED started=1794788074681 ended=1794788083195 turn=1
 agent sub-f9a283a6 snapshot WORKING queue=[] working_on=- at=1794788083257 conversation=01a1e1b4-8e16-7160-a720-5f9be7e827cc model_name=? sign_in=? background=[] asks=[] approval=? context=? plan=? usage=? servers=[]
 agent sub-f9a283a6 turn 1 ended stopped at=1794788083257 started=1794788073553 opened_by=[] steers=[] answer=[]
 agent sub-f9a283a6 end STOPPED

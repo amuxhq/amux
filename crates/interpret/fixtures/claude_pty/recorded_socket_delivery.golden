@@ -9,10 +9,12 @@ snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in
 effect inject env-idle via MessagingSocket
 effect reply env-idle queued
 pending [env-idle]
+accepted [env-idle]
 ## 3 agent_message {"envelope":"env-busy","from":"probe","text":"A2A_SOCKET_BUSY_21240"}
 effect inject env-busy via MessagingSocket
 effect reply env-busy queued
 pending [env-busy,env-idle]
+accepted [env-busy]
 ## 4 recorded 0: fact Transcript type=custom-title
 snapshot title "recipient"
 snapshot STARTING queue=[] working_on=- at=0 conversation=7567be7d-3119-43d1-9c1d-5b7f20e48820 model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]

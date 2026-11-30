@@ -67,7 +67,7 @@ item notification:586fab8a-ec55-4666-a8c3-056d1e502f3e task final at=17947878432
 agent sub-c7bc14b0 item msg_011Ch5duXdxNeywf1cTjEP2t:0 thinking final at=1794787843194 text="" turn=1
 ## 95 recorded 93: fact SubagentTranscript type=assistant uuid=ef9a3d8f-4d7a-4c08-8d9d-6b12c004fc3a
 agent sub-c7bc14b0 item msg_011Ch5duXdxNeywf1cTjEP2t:1 message final at=1794787843209 text="DONE" turn=1
-agent sub-c7bc14b0 turn 1 ended completed at=1794787843107 started=1794787838847 opened_by=[] steers=[] answer=[]
+agent sub-c7bc14b0 turn 1 ended completed at=1794787843107 started=1794787838847 opened_by=[00f1373e-6f3e-45d1-aaa0-3531934951dd] steers=[] answer=[msg_011Ch5duXdxNeywf1cTjEP2t:1]
 agent sub-c7bc14b0 end FINISHED
 ## 99 recorded 97: fact Hook hook_event_name=MessageDisplay
 item stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556 message open at=1794787844683 text="DONE" turn=2

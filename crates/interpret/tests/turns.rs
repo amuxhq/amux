@@ -1,8 +1,10 @@
 //! Every recorded session keeps the provider's turns: replayed through its
 //! interpreter, each session's turns open and end as the provider's did,
 //! every item belongs to the turn it was written in, nothing is written
-//! into a turn after it ended, and a background job's result belongs to a
-//! turn. The checks are the ones every golden run makes
+//! into a turn after it ended, and a background job's result is an item of
+//! its own, belonging to a turn wherever its provider answers it with one
+//! (Claude; Codex writes it between turns when none runs). The checks are
+//! the ones every golden run makes
 //! (`interpret::check_invariants`); this reads every recording at once and
 //! prints, per kind, what its turns are made of.
 //!

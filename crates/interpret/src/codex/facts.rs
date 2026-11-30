@@ -35,8 +35,8 @@ use wire::{
 
 use super::{
     AskMeta, DROPPED_NOTIFICATIONS, FRESH_THREAD_REQUEST, IdleCompaction, ListedSkill, Proposed,
-    RESUME_REQUEST, Request, State, Streamed, WorkState, ask_key, backgrounded, client_message_id,
-    elicitation_response, item_body, work_ask, work_complete,
+    RESUME_REQUEST, Request, State, Streamed, WorkState, ask_key, background_ended_key,
+    backgrounded, client_message_id, elicitation_response, item_body, work_ask, work_complete,
 };
 use crate::describe::compact_json;
 use crate::shared::{Output, json_as_written, patch_first_change};
@@ -2715,14 +2715,42 @@ impl State {
             self.job_ended(id);
         }
         // The command was final when the turn that left it running ended:
-        // what it does since is the job list's.
+        // what it does since is the job list's, and how it ended is an item
+        // of its own.
         if background {
-            if completed {
-                self.works.remove(id);
+            if completed && let Some(ended) = self.works.remove(id) {
+                self.background_ended(emit, id, ended);
             }
             return;
         }
         self.emit_work(emit, id);
+    }
+
+    /// A command Codex ran on in the background after its turn ended has
+    /// ended: its outcome, exit code and output's tail are an item of their
+    /// own, under a key of its own, in the turn running now, or between
+    /// turns when none is (Codex runs no turn to answer it). The item its
+    /// turn wrote when it left the command running stays as it was, since a
+    /// finished turn never changes.
+    fn background_ended(&mut self, emit: &mut Emit, id: &str, ended: WorkState) {
+        let Some(mut work) = ended.work else {
+            return;
+        };
+        // Its time runs from the launch to the end, where the item is
+        // placed.
+        work.started_at_ms = Some(work.started_at_ms.unwrap_or(ended.at_ms));
+        let at_ms = work.ended_at_ms.unwrap_or(self.shared.now_ms());
+        self.emit_item(
+            emit,
+            ItemDraft {
+                key: background_ended_key(id),
+                text: ended.text,
+                body: item_body(codex_item::Kind::Work(work)),
+                at_ms: Some(at_ms),
+                complete: true,
+                ..Default::default()
+            },
+        );
     }
 
     /// A running command's new output: an append, or, past twice the cap,

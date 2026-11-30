@@ -266,6 +266,7 @@ fn a_message_handed_over_twice_is_taken_once() {
     let mut injects = 0;
     let mut items = 0;
     let mut accepted = 0;
+    let mut stated = 0;
     let mut hand_over = |state: &mut State| {
         let stepped = ClaudeSdk::step(state, agent_message(b"env-1", "hello"));
         injects += stepped
@@ -283,6 +284,12 @@ fn a_message_handed_over_twice_is_taken_once() {
                         && matches!(verdict.of, Some(wire::send_input_response::Of::Accepted(_))))
             })
             .count();
+        stated += stepped
+            .step
+            .accepted
+            .iter()
+            .filter(|id| id.as_slice() == b"env-1")
+            .count();
     };
     hand_over(&mut state);
     // Again while it is pending, then again once Claude took it.
@@ -295,7 +302,7 @@ fn a_message_handed_over_twice_is_taken_once() {
     );
     assert!(state.shared().pending_messages().is_empty());
     hand_over(&mut state);
-    assert_eq!((injects, items, accepted), (1, 1, 3));
+    assert_eq!((injects, items, accepted, stated), (1, 1, 3, 3));
     assert!(state.shared().pending_messages().is_empty());
 }
 
@@ -1934,6 +1941,56 @@ fn a_subagent_starts_and_ends_from_its_task_alone() {
         .clone()
         .expect("the subagent ends");
     assert_eq!(end.cause(), wire::ExitCause::Finished);
+}
+
+/// A subagent's run's turn reads as Claude's task ended: completed,
+/// failed or stopped. A failed one's row ends as its provider exiting, yet
+/// its run failed: the outcome is the task's, not the row's.
+#[test]
+fn a_subagents_run_ends_as_its_task_did() {
+    for (status, cause, outcome) in [
+        (
+            "completed",
+            wire::ExitCause::Finished,
+            wire::TurnOutcome::Completed,
+        ),
+        (
+            "failed",
+            wire::ExitCause::ProviderExited,
+            wire::TurnOutcome::Failed,
+        ),
+        (
+            "stopped",
+            wire::ExitCause::Stopped,
+            wire::TurnOutcome::Stopped,
+        ),
+    ] {
+        let mut state = idle_on_root();
+        ClaudeSdk::step(
+            &mut state,
+            stream(json!({
+                "type": "system", "subtype": "task_started", "uuid": "t1", "session_id": "s",
+                "task_id": "a1", "task_type": "local_agent", "tool_use_id": "toolu_agent",
+                "description": "count", "is_backgrounded": true,
+            })),
+        );
+        let notified = ClaudeSdk::step(
+            &mut state,
+            stream(json!({
+                "type": "system", "subtype": "task_notification", "uuid": "n1", "session_id": "s",
+                "task_id": "a1", "tool_use_id": "toolu_agent", "status": status,
+                "summary": "counted", "output_file": "",
+            })),
+        );
+        let part = &notified.step.agents[0];
+        assert_eq!(part.end.as_ref().unwrap().cause(), cause, "{status}");
+        let run = part
+            .turns
+            .iter()
+            .find(|turn| turn.ended_at_ms.is_some())
+            .expect("its run's turn ended");
+        assert_eq!(run.outcome, outcome as i32, "{status}");
+    }
 }
 
 fn part_snapshot(stepped: &interpret::Stepped) -> Option<(wire::Phase, wire::ClaudeSnapshot)> {

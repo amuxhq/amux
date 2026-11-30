@@ -2062,9 +2062,16 @@ fn prompt_key(input_id: &[u8]) -> String {
     format!("prompt:{}", serde_pb::to_hex(input_id))
 }
 
+/// The key of the item that says how a command that ran on in the
+/// background ended: one per command, apart from the command's own.
+fn background_ended_key(id: &str) -> String {
+    format!("ended:{id}")
+}
+
 /// A command left running in the background when its turn ended: final
 /// then, since a finished turn never changes. What it does after is the
-/// job list's (`Snapshot.jobs`), never its item's.
+/// job list's (`Snapshot.jobs`), never its item's; how it ended is an item
+/// of its own ([`background_ended_key`]).
 fn backgrounded(work: &Work) -> bool {
     matches!(&work.of, Some(work::Of::Command(command)) if command.background)
 }
@@ -2522,6 +2529,11 @@ fn describe_item(body: &[u8]) -> ItemView {
                     .join(",")
             ),
         ),
+        // A command that ran on in the background and ended is a
+        // background job's result, as Claude's notification of one is.
+        Some(Kind::Work(work)) if backgrounded(&work) && work_complete(&work) => {
+            ("task", true, describe_work(&work))
+        }
         Some(Kind::Work(work)) => (
             "work",
             work_complete(&work) || backgrounded(&work),

@@ -442,6 +442,13 @@ impl Transcript {
     /// turn's gap and is not what opened or steered it: the only items the
     /// gap holds are its steers.
     fn in_running_gap(&self, item: &Item) -> bool {
+        // The gap lies below the head, which is held: an item arriving at
+        // the head, as nearly every one does, is decided without walking
+        // the turn, which a reader who keeps its earlier work open lets
+        // grow past the window's cap.
+        if self.head().is_none_or(|head| item.order >= head) {
+            return false;
+        }
         let Some(gap) = self.running_gap() else {
             return false;
         };

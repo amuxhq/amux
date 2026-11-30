@@ -533,13 +533,13 @@
     },
     {
       "name": "chat.turns-live-mid-way",
-      "shows": "A chat opened half way through a long turn: its prompt, its earlier work folded to one row, then its newest steps, the build running under the reads before it.",
+      "shows": "A chat opened half way through a long turn: its prompt, its earlier work folded to one row, then its newest words and reads, the links being checked.",
       "clients": ["mac"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
       "name": "chat.turns-earlier-opened",
-      "shows": "The long turn's earlier work opened under its row, the newest steps below it as they were.",
+      "shows": "The long turn's earlier work opened under its row, the newest work below it as it was.",
       "clients": ["mac"],
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },

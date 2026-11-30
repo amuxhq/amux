@@ -638,13 +638,146 @@
       ]
     },
     {
-      "source": "Read every crate's entry point, then build.",
+      "source": "Read every crate's README and check their links.",
       "blocks": [
         {
           "Paragraph": {
             "text": [
               {
-                "text": "Read every crate's entry point, then build.",
+                "text": "Read every crate's README and check their links.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Starting with the journal and the store.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Starting with the journal and the store.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Now the views every client shares.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Now the views every client shares.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Next, the daemon and what it runs.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Next, the daemon and what it runs.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Then the clients.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Then the clients.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "The test harnesses come last.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "The test harnesses come last.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "And the odds and ends.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "And the odds and ends.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Every README is read; checking their links now.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Every README is read; checking their links now.",
                 "strong": false,
                 "emphasis": false,
                 "strikethrough": false,

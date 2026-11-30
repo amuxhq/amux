@@ -296,7 +296,7 @@ full-debug:
 
 # Render or inspect deterministic TUI evidence.
 shot *ARGS:
-    if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 600 {{buck2}} run --quiet //crates/shot:amux-shot -- "$@"
+    if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 600 {{buck2}} run //crates/shot:amux-shot -- "$@"
 
 # Replay a report (its id, its prefix in the reports bucket, its file or its
 # folder), an installation folder, or a relay's or the supervisor's report

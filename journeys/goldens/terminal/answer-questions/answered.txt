@@ -12,21 +12,21 @@
 
 
 
+
+
+
+
+
+
+
+
     Add a settings screen.                                                                           hh:mm
 
 
+    Worked for <t> ⌄
+
   │ Answered 2 of 3 questions
-  │ How should the settings screen be laid out?
-  │   → Stacked
-  │ Where should the screen open from?
-  │   → From the help panel
-  │ Which section should come first?
-  │   → skipped
-
-    Thanks, I'll build it that way.
-
-    Worked <t>
-
+                                          ↓ Jump to Bottom  ctrl+end
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message asker                                                                                        │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯

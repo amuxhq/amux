@@ -20,7 +20,7 @@ use ui_state::{AgentKey, Key, PhaseView};
 use ui_view::{
     AnswerView, AskRow, AttachmentView, CallPhase, ChildAction, DecisionView, ExitCause,
     FileChangeView, GroupState, Markdown, OpenedAgent, PlanVerdict, ProsePart, QuestionView,
-    Resolution, Row, RowKind, Run, RunCounts, Segment,
+    Resolution, Row, RowKind, Run, RunCounts, Segment, TurnEnding, TurnLine,
 };
 use wire::BlobRef;
 
@@ -64,6 +64,8 @@ pub enum FeedHit {
     Agent(AgentKey),
     /// Fold or unfold the group of subagents this call belongs to.
     Group(Key),
+    /// Open or fold a finished turn, by its id.
+    Turn(u64),
 }
 
 /// Clickable places on one feed line: column ranges, `None` for the whole
@@ -423,29 +425,7 @@ pub fn row_lines(
                 ask_step(&mut drawn, &[words.to_owned()], width, theme);
             }
             RowKind::Thinking { .. } | RowKind::Hidden => return None,
-            RowKind::TurnEnd {
-                duration_ms,
-                failed,
-                ..
-            } => {
-                let mut line = Line::from(Span::raw(" ".repeat(WORDS)));
-                let words = match duration_ms {
-                    Some(ms) => format!("Worked {}", text::ran_for(*ms)),
-                    None => "Turn ended".to_owned(),
-                };
-                push(&mut line, words, theme.faint(), width);
-                if *failed {
-                    push(&mut line, " · failed", theme.error(), width);
-                }
-                drawn.line(line);
-                drawn.blank();
-            }
-            RowKind::Stopped => {
-                let mut line = Line::from(Span::raw(" ".repeat(WORDS)));
-                push(&mut line, "You stopped it", theme.faint(), width);
-                drawn.line(line);
-                drawn.blank();
-            }
+            RowKind::TurnLine(turn) => turn_line(&mut drawn, turn, facts, width, theme),
             // A step outside any run, as one whose run cannot be
             // read: drawn as a step on its own.
             _ if is_step(row) => {
@@ -456,6 +436,88 @@ pub fn row_lines(
         },
     }
     Some(drawn)
+}
+
+/// A finished turn's line, one row between what opened the turn and its
+/// answer: how it ended and how long it ran ("Worked for 1m 31s ›"), the
+/// failure's in the failure ink; "⌄" once opened, with its work under it.
+/// Opened while its work is read, it says so; its device out of reach, it
+/// stays folded and says that instead.
+fn turn_line(drawn: &mut Drawn, turn: &TurnLine, facts: &RowFacts, width: usize, theme: Theme) {
+    let ink = if turn.outcome == TurnEnding::Failed {
+        theme.error()
+    } else {
+        theme.faint()
+    };
+    let mut line = Line::default();
+    pad_to(&mut line, WORDS);
+    push(&mut line, turn_words(turn), ink, width);
+    push(
+        &mut line,
+        if turn.open && !turn.unreachable && !turn.failed {
+            " ⌄"
+        } else {
+            " ›"
+        },
+        ink,
+        width,
+    );
+    if turn.unreachable {
+        let away = match &facts.host {
+            Some(host) => format!(" · can't open it while {host} is away"),
+            None => " · can't open it while its device is away".to_owned(),
+        };
+        push(&mut line, away, theme.faint(), width);
+    } else if turn.failed {
+        push(
+            &mut line,
+            " · couldn't load this turn",
+            theme.faint(),
+            width,
+        );
+    } else if turn.loading {
+        push(&mut line, " · loading…", theme.faint(), width);
+    }
+    drawn.copy.insert(
+        drawn.lines.len(),
+        LineText {
+            from: WORDS,
+            to: LineText::of(&line).to,
+            ..LineText::default()
+        },
+    );
+    drawn.hit_line(line, FeedHit::Turn(turn.turn));
+    drawn.blank();
+}
+
+/// "Worked for 1m 31s", "Stopped after 40s", "Failed after 3s", "Ended
+/// after 3m": how a turn ended, and after how long when its start is known.
+pub(crate) fn turn_words(turn: &TurnLine) -> String {
+    let (alone, after) = match turn.outcome {
+        TurnEnding::Completed => ("Worked", "Worked for"),
+        TurnEnding::Stopped => ("Stopped", "Stopped after"),
+        TurnEnding::Failed => ("Failed", "Failed after"),
+        TurnEnding::Exited | TurnEnding::Ended => ("Ended", "Ended after"),
+    };
+    match turn.duration_ms {
+        Some(ms) => format!("{after} {}", text::took(ms)),
+        None => alone.to_owned(),
+    }
+}
+
+/// The words a turn's line carries under the turn's final message: why it
+/// failed, in the failure ink, or that its provider exited. None when it
+/// has none.
+pub(crate) fn turn_detail(turn: &TurnLine, width: usize, theme: Theme) -> Vec<Line<'static>> {
+    if turn.detail.trim().is_empty() {
+        return Vec::new();
+    }
+    let ink = if turn.outcome == TurnEnding::Failed {
+        theme.error()
+    } else {
+        theme.muted()
+    };
+    detail(&turn.detail, width, ink, DETAIL_LINES, theme)
 }
 
 /// Whether a row draws as a step.
@@ -1640,7 +1702,14 @@ fn step_words(row: &Row, opened: Option<&OpenedAgent>) -> (String, String, Strin
                 Some(code) if *state == CallPhase::Failed => format!("exit {code}"),
                 _ => String::new(),
             };
-            (verb.to_owned(), first_line(description).to_owned(), meta)
+            // "Background task finished: Run the nightly build".
+            let subject = first_line(description).to_owned();
+            let verb = if subject.is_empty() {
+                verb.to_owned()
+            } else {
+                format!("{verb}:")
+            };
+            (verb, subject, meta)
         }
         RowKind::Image {
             image,
@@ -1937,10 +2006,9 @@ fn step_detail(row: &Row, facts: &RowFacts, width: usize, theme: Theme) -> Vec<L
     let width = width.saturating_sub(DETAIL - 4);
     match &row.kind {
         RowKind::Command {
-            output_head,
-            more_lines,
             output_trimmed,
             output_tail,
+            output_lines,
             state,
             ..
         } => {
@@ -1951,7 +2019,7 @@ fn step_detail(row: &Row, facts: &RowFacts, width: usize, theme: Theme) -> Vec<L
             } else {
                 theme.muted()
             };
-            let earlier = (output_head.len() + more_lines).saturating_sub(output_tail.len());
+            let earlier = (*output_lines as usize).saturating_sub(output_tail.len());
             let mut lines = Vec::new();
             if *output_trimmed {
                 lines.push(Line::from(vec![

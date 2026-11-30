@@ -308,7 +308,7 @@ impl ChatView {
             .copied()
             .flatten()?;
         Some(Point {
-            order: self.laid.blocks.get(block)?.order,
+            place: self.laid.blocks.get(block)?.place,
             line,
             col,
         })
@@ -325,7 +325,7 @@ impl ChatView {
         if let Some(place) = at.and_then(|row| places[row]) {
             let block = self.laid.blocks.get(place.0)?;
             return Some(Point {
-                order: block.order,
+                place: block.place,
                 line: place.1,
                 col: usize::from(x.saturating_sub(origin_x)),
             });
@@ -338,7 +338,7 @@ impl ChatView {
             (places[last]?, usize::MAX)
         };
         Some(Point {
-            order: self.laid.blocks.get(place.0)?.order,
+            place: self.laid.blocks.get(place.0)?.place,
             line: place.1,
             col,
         })
@@ -486,15 +486,16 @@ impl ChatView {
         // Scrolled up, opening or folding something keeps what is on screen
         // where it is: the feed holds its top line, so an opened fold grows
         // downward from the line that was clicked. Following the newest row,
-        // it keeps following.
-        if matches!(hit, FeedHit::Run(_) | FeedHit::Step(_) | FeedHit::Group(_))
-            && self.anchor != Anchor::Bottom
-            && let Some(top) = self.laid.blocks.first()
-        {
-            self.anchor = Anchor::Top {
-                key: top.key.clone(),
-                offset: self.laid.top_offset,
-            };
+        // it keeps following, except for a turn: its work goes between its
+        // line and its answer, and as its pages land, so the line holds its
+        // place on screen until the reader moves it, even at the bottom.
+        let holds = match hit {
+            FeedHit::Turn(_) => true,
+            FeedHit::Run(_) | FeedHit::Step(_) | FeedHit::Group(_) => self.anchor != Anchor::Bottom,
+            _ => false,
+        };
+        if holds && let Some(held) = self.laid.held() {
+            self.anchor = held;
         }
         match hit {
             FeedHit::Link(url) => return vec![ChatEffect::OpenUrl(url)],
@@ -509,9 +510,9 @@ impl ChatView {
                 }];
             }
             FeedHit::Agent(agent) => return vec![ChatEffect::OpenAgent(agent)],
-            // A group is held open in the set that holds open runs.
-            FeedHit::Group(member) => ui_view::toggle_group(state, &member, &mut self.open_runs),
-            FeedHit::Run(member) => ui_view::toggle_run(state, &member, &mut self.open_runs),
+            FeedHit::Group(member) => ui_view::toggle_group(state, &member, &mut self.fold.groups),
+            FeedHit::Run(member) => ui_view::toggle_run(state, &member, &mut self.fold.runs),
+            FeedHit::Turn(turn) => return self.toggle_turn(turn),
             FeedHit::Step(key) => {
                 // A run opens from any member and closes as a whole.
                 let transcript = state.transcript();
@@ -525,12 +526,15 @@ impl ChatView {
                         .collect(),
                     None => vec![key.clone()],
                 };
-                if members.iter().any(|member| self.expanded.contains(member)) {
+                if members
+                    .iter()
+                    .any(|member| self.fold.expanded.contains(member))
+                {
                     for member in &members {
-                        self.expanded.remove(member);
+                        self.fold.expanded.remove(member);
                     }
                 } else {
-                    self.expanded.insert(key);
+                    self.fold.expanded.insert(key);
                 }
             }
         }

@@ -23,9 +23,9 @@
     Remember this recovery turn.                                                                     hh:mm
 
 
-    The recovery state is safely stored.
+    Worked for <t> ›
 
-    Worked <t>
+    The recovery state is safely stored.
 
   ╭─ desk is away ─────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Keep this draft through the outage.                                                                  │

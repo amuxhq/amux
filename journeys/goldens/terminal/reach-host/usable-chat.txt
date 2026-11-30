@@ -23,9 +23,9 @@
     Hello from the laptop.                                                                           hh:mm
 
 
-    The desk is reachable.
+    Worked for <t> ›
 
-    Worked <t>
+    The desk is reachable.
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message desk-work                                                                                    │

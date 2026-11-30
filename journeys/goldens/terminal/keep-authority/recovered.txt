@@ -15,17 +15,17 @@
     Are you there?                                                                                   hh:mm
 
 
-    Only this account reaches me.
+    Worked for <t> ›
 
-    Worked <t>
+    Only this account reaches me.
 
 
     Still there?                                                                                     hh:mm
 
 
-    The relay carries us again.
+    Worked for <t> ›
 
-    Worked <t>
+    The relay carries us again.
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message guarded                                                                                      │

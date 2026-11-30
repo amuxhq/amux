@@ -8,7 +8,8 @@ use ui_view::{AskBody, AskCard, Changeable, ClientCommand, Slash};
 
 use super::ask::AskAction;
 use super::composer::QueueEntry;
-use super::layout::Anchor;
+use super::feed::FeedHit;
+use super::layout::{Anchor, Toggle};
 use super::{
     ASK_ARMS_MS, ChatEffect, ChatView, Hint, Selection, StopAsk, commands, composer, has_draft,
     keys, pane, refused_command_words, review, review_counter, unchangeable_words, withdraw_effect,
@@ -160,9 +161,9 @@ impl ChatView {
                 return vec![];
             }
             KeyCode::Home if ctrl => {
-                if let Some(oldest) = state.transcript().iter().next() {
+                if let Some(oldest) = self.rows.rows.first() {
                     self.anchor = Anchor::Top {
-                        key: oldest.item.key.clone(),
+                        key: oldest.id.clone(),
                         offset: 0,
                     };
                 }
@@ -298,7 +299,7 @@ impl ChatView {
                 // feed follows the work it sets going.
                 if matches!(card.body, AskBody::Plan { .. }) {
                     self.follow();
-                    self.expanded.remove(&card.item_key);
+                    self.fold.expanded.remove(&card.item_key);
                 }
                 vec![ChatEffect::Answer(*input)]
             }
@@ -328,6 +329,15 @@ impl ChatView {
             KeyCode::Esc => {
                 self.escape();
                 vec![]
+            }
+            // Enter on a focused turn's line, with nothing to send, opens
+            // or folds the turn.
+            KeyCode::Enter
+                if !key.modifiers.contains(KeyModifiers::SHIFT)
+                    && self.editor.is_empty()
+                    && let Some(turn) = self.focused_turn() =>
+            {
+                self.feed_hit(state, FeedHit::Turn(turn))
             }
             KeyCode::Enter if !key.modifiers.contains(KeyModifiers::SHIFT) => self.submit(state),
             KeyCode::Char('v') if ctrl => vec![ChatEffect::Paste],
@@ -837,12 +847,10 @@ impl ChatView {
                 self.pane_follow = true;
                 vec![]
             }
-            pane::PaneItem::Job(job) => {
-                if let Some(key) = &job.step {
-                    self.reveal_step(state, key);
-                }
-                vec![]
-            }
+            pane::PaneItem::Job(job) => match &job.step {
+                Some(key) => self.reveal_step(state, key),
+                None => vec![],
+            },
             pane::PaneItem::File(path) => vec![ChatEffect::ReviewAt(path)],
         }
     }
@@ -852,21 +860,46 @@ impl ChatView {
             .is_some_and(|rect| rect.contains(Position::new(event.column, event.row)))
     }
 
-    /// Scrolls the chat to a step and opens it, and the run it sits in.
-    fn reveal_step(&mut self, state: &SessionState, key: &Key) {
+    /// The finished turn whose line has the focus.
+    fn focused_turn(&self) -> Option<u64> {
+        let focus = self.focus.as_ref()?;
+        self.laid
+            .blocks
+            .iter()
+            .find(|block| &block.key == focus)
+            .and_then(|block| match block.toggle {
+                Toggle::Turn(turn) => Some(turn),
+                _ => None,
+            })
+    }
+
+    /// Scrolls the chat to a step and opens it, the run it sits in, and
+    /// the finished turn it belongs to.
+    fn reveal_step(&mut self, state: &SessionState, key: &Key) -> Vec<ChatEffect> {
         let transcript = state.transcript();
-        let Some(order) = transcript.get(key).map(|held| held.item.order) else {
-            return;
+        let Some(held) = transcript.get(key) else {
+            return vec![];
         };
-        if !ui_view::run_is_open(state, order, &self.open_runs) {
-            ui_view::toggle_run(state, key, &mut self.open_runs);
+        let order = held.item.order;
+        let mut effects = Vec::new();
+        let turn = held.item.turn;
+        if transcript
+            .turn(turn)
+            .is_some_and(ui_state::HeldTurn::finished)
+            && !self.fold.turns.contains(&turn)
+        {
+            effects = self.toggle_turn(turn);
         }
-        self.expanded.insert(key.clone());
+        if !ui_view::run_is_open(state, order, &self.fold.runs) {
+            ui_view::toggle_run(state, key, &mut self.fold.runs);
+        }
+        self.fold.expanded.insert(key.clone());
         self.anchor = Anchor::Top {
             key: key.clone(),
             offset: 0,
         };
         self.revealed = true;
+        effects
     }
 
     /// Whether the reader follows the newest row, when that changed since

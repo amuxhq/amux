@@ -542,10 +542,16 @@ async fn stop_and_send_are_lineage_checked_across_hosts() {
         .expect("the parent's send resumes its child");
     let resumed = row(&net, "server", "helper").await.unwrap();
     assert_eq!(resumed.incarnation, 2);
-    assert_eq!(
-        with_input(&net, "helper", &message_id("from-lead")).await,
-        1
-    );
+    // The send is answered once the child's process accepts the message;
+    // its row is drawn when the provider takes it, a moment later.
+    until("the resumed child to draw the parent's message", || async {
+        match with_input(&net, "helper", &message_id("from-lead")).await {
+            1 => Ok(()),
+            n => Err(n),
+        }
+    })
+    .await
+    .unwrap();
     assert_eq!(
         with_input(&net, "helper", &message_id("from-other")).await,
         0

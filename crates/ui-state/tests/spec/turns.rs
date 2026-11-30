@@ -803,3 +803,61 @@ fn a_turn_that_ended_across_a_reconnect_lets_go_of_the_work_it_held() {
         assert_eq!(state.transcript().work(3), Some(Work::Whole));
     }
 }
+
+/// A long turn streaming in under the cap gives up its older work before
+/// the last turns above it: those stay on screen, as a chat opens with
+/// them, rather than going for steps a run under way never draws and
+/// coming back with every page a client asks for to fill the screen.
+#[test]
+fn a_long_running_turn_gives_up_its_older_work_before_the_turns_above_it() {
+    let kind = KINDS[0];
+    let mut state = SessionState::new(agent(kind), 60);
+    apply_block(
+        &mut state,
+        ev_snapshot(snapshot(kind, 1, Phase::Working, &[], &[])),
+    );
+    let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+    for turn in 1..=26u64 {
+        let first = 4 * turn - 3;
+        apply_block(
+            &mut state,
+            ev_turn(
+                &Record::done(
+                    turn,
+                    turn,
+                    (first, first + 3),
+                    leak(format!("k{first}")),
+                    leak(format!("k{}", first + 2)),
+                ),
+                vec![
+                    of_turn(
+                        prompt(kind, first, turn, "ask", format!("p{turn}").as_bytes()),
+                        turn,
+                    ),
+                    of_turn(text(kind, first + 2, turn, "answer"), turn),
+                ],
+            ),
+        );
+    }
+    apply_block(&mut state, ev_turn(&Record::open(27, 27, 200_000), vec![]));
+    apply_block(
+        &mut state,
+        ev_item(of_turn(prompt(kind, 105, 27, "go", b"p27"), 27)),
+    );
+    for order in 106..=145 {
+        apply_block(&mut state, ev_item(of_turn(read(kind, order, 27), 27)));
+    }
+    let turns = outline(&state)
+        .iter()
+        .filter(|entry| entry.starts_with("turn "))
+        .count();
+    assert_eq!(turns, 24, "the turns a chat opens with stay");
+    assert_eq!(state.transcript().entries_len(), 60);
+    let running: Vec<String> = held_keys(&state)
+        .into_iter()
+        .filter(|key| key[1..].parse::<u64>().is_ok_and(|order| order >= 105))
+        .collect();
+    assert_eq!(running.len(), 36, "the prompt and the newest 35 steps");
+    assert_eq!(running[0], "k105");
+    assert_eq!(state.transcript().running_gap(), Some(106..=110));
+}

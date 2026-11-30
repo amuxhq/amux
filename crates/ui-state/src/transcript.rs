@@ -8,6 +8,11 @@ use wire::{Append, Item, Kind, TurnEntry};
 use crate::Key;
 use crate::body::{Fold, ItemBody, ItemClass, named_kind};
 
+/// The entries below the running turn a following window keeps before it
+/// trims the running turn's older work (see `Transcript::trim`): as many as
+/// a chat opens with, so the turns above the newest stay on screen.
+pub(crate) const KEPT_BELOW_RUNNING: usize = 24;
+
 /// One held item, decoded once per revision.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Held {
@@ -808,30 +813,15 @@ impl Transcript {
     /// newest [`wire::RUNNING_TURN_TAIL`] items, as a chat opens on it.
     pub(crate) fn close(&mut self, id: u64, changed: &mut Changed) {
         self.unread(id, None, changed);
-        let Some((turn, span)) = self.running().filter(|(turn, _)| turn.id() == id) else {
+        if self.running().is_none_or(|(turn, _)| turn.id() != id) {
             return;
-        };
-        let inputs = Self::inputs(turn);
-        let first = *span.start();
-        // Holding no more than a tail past the first item (the window's cap
-        // or a page's byte budget kept fewer), there is nothing to let go.
-        let newest = self
-            .items
-            .range(span.clone())
-            .rev()
-            .nth(wire::RUNNING_TURN_TAIL as usize - 1)
-            .map_or(first, |(&order, _)| order)
-            .max(first + 1);
-        let work: Vec<u64> = self
-            .items
-            .range(first + 1..newest)
-            .filter(|(_, held)| !inputs.contains(&held.item.key))
-            .map(|(&order, _)| order)
-            .collect();
+        }
         if let Some(turn) = self.turns.get_mut(&id) {
             turn.kept = false;
         }
-        self.let_go(work, changed);
+        // Holding no more than a tail past the first item (the window's cap
+        // or a page's byte budget kept fewer), there is nothing to let go.
+        self.let_go_running_work(usize::MAX, wire::RUNNING_TURN_TAIL as usize, changed);
         changed.turn(id);
     }
 
@@ -877,45 +867,81 @@ impl Transcript {
     /// finished turn with its record and every item of it held. Older
     /// history then exists again, and the run at the new low edge reads
     /// open below; its indexes forget the dropped rows, so a later revision
-    /// of one is ignored like any row below the window. Past the entries
-    /// below the running turn it drops that turn's oldest work into its
-    /// gap, keeping its first item, what opened and steered it and its
-    /// newest item; the reader's earlier work, once read, is not trimmed.
+    /// of one is ignored like any row below the window. The running turn's
+    /// oldest work goes into its gap, keeping its first item, what opened
+    /// and steered it and its newest item; the reader's earlier work, once
+    /// read, is not trimmed.
+    ///
+    /// The running turn's older work goes before the last
+    /// [`KEPT_BELOW_RUNNING`] entries below it, and its newest
+    /// [`wire::RUNNING_TURN_TAIL`] items go only after them: the shape a
+    /// chat opens with. Dropping the entries first, a long turn streaming in
+    /// trimmed every finished turn away for work that draws nothing (a run
+    /// under way shows its newest step), and a client paging for rows above
+    /// the screen fetched them again for the next item to trim, page after
+    /// page.
     pub(crate) fn trim(&mut self, cap: usize, changed: &mut Changed) {
         let count = self.entries_len();
         if count <= cap {
             return;
         }
         let mut excess = count - cap;
+        excess -= self.drop_oldest_entries(excess, KEPT_BELOW_RUNNING, changed);
+        excess -= self.let_go_running_work(excess, wire::RUNNING_TURN_TAIL as usize, changed);
+        excess -= self.drop_oldest_entries(excess, 0, changed);
+        self.let_go_running_work(excess, 1, changed);
+    }
+
+    /// Drops up to `excess` of the oldest entries below the running turn,
+    /// keeping the newest `keep` of them; answers how many went.
+    fn drop_oldest_entries(&mut self, excess: usize, keep: usize, changed: &mut Changed) -> usize {
         let starts: Vec<u64> = self
             .entries()
             .filter(|entry| !matches!(entry, Entry::Running { .. }))
             .map(|entry| *entry.span().start())
             .collect();
-        let whole = excess.min(starts.len());
-        if whole > 0 {
-            let cut = match starts.get(whole) {
-                Some(&start) => start,
-                None => self.running().map_or(u64::MAX, |(_, span)| *span.start()),
-            };
-            self.cut_below(cut, changed);
-            excess -= whole;
+        let whole = excess.min(starts.len().saturating_sub(keep));
+        if whole == 0 {
+            return 0;
+        }
+        let cut = match starts.get(whole) {
+            Some(&start) => start,
+            None => self.running().map_or(u64::MAX, |(_, span)| *span.start()),
+        };
+        self.cut_below(cut, changed);
+        whole
+    }
+
+    /// Lets up to `excess` of the running turn's oldest work go into its
+    /// gap, keeping its first item, what opened and steered it, and its
+    /// newest `keep` items; answers how many went. Earlier work the reader
+    /// opened stays until they close it.
+    fn let_go_running_work(&mut self, excess: usize, keep: usize, changed: &mut Changed) -> usize {
+        if excess == 0 {
+            return 0;
         }
         let Some((turn, span)) = self.running().filter(|(turn, _)| !turn.kept) else {
-            return;
+            return 0;
         };
-        if excess == 0 {
-            return;
-        }
+        let first = *span.start();
+        let newest = self
+            .items
+            .range(span.clone())
+            .rev()
+            .nth(keep.saturating_sub(1))
+            .map_or(first, |(&order, _)| order)
+            .max(first + 1);
         let inputs = Self::inputs(turn);
         let work: Vec<u64> = self
             .items
-            .range(*span.start() + 1..*span.end())
+            .range(first + 1..newest)
             .filter(|(_, held)| !inputs.contains(&held.item.key))
             .map(|(&order, _)| order)
             .take(excess)
             .collect();
+        let went = work.len();
         self.let_go(work, changed);
+        went
     }
 
     /// Drops every entry below `cut`.

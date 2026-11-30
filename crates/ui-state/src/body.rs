@@ -276,7 +276,12 @@ fn work_structure(work: wire::Work) -> wire::Work {
     use wire::work::Of;
     wire::Work {
         of: work.of.map(|of| match of {
-            Of::Command(_) => Of::Command(Default::default()),
+            // Whether it ran on in the background decides how the model
+            // files its end (see [`background_end`]); a flag nobody wrote.
+            Of::Command(command) => Of::Command(wire::CommandWork {
+                background: command.background,
+                ..Default::default()
+            }),
             Of::FileChange(_) => Of::FileChange(Default::default()),
             // Agent ids are made by amux, and a collab tool's name is
             // Codex's own vocabulary: neither is anybody's writing.

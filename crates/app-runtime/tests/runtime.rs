@@ -1524,6 +1524,7 @@ async fn a_feed_chat_sends_a_splice_when_the_running_turn_folds() {
     host.settle(&chat);
     held = chat.keys();
 
+    let before = held.clone();
     chat.send(&Draft::words("again")).await;
     let deltas = feed_until(
         &mut host,
@@ -1534,18 +1535,31 @@ async fn a_feed_chat_sends_a_splice_when_the_running_turn_folds() {
     )
     .await;
     let second = ui_view::turn_line_id(turn_lines(&chat)[1].turn);
-    // The turn's end took its step out and put its line in, in the middle
-    // of the feed: between its prompt and its answer.
-    let folding = deltas
+    // Deltas coalesce: the host may have taken the running turn's work and
+    // then its end, or the whole turn at once, when its turn came late.
+    // Either way the feed moved only by splices, one put the line in, and
+    // that splice took out whatever of the running turn the host still held
+    // (its step), in the middle of the feed: between prompt and answer.
+    let splices: Vec<_> = deltas
         .iter()
-        .filter_map(|delta| match &delta.keys {
-            Some(KeysMoved::Splices(splices)) => Some(splices),
-            _ => None,
+        .flat_map(|delta| match &delta.keys {
+            Some(KeysMoved::Splices(splices)) => splices.clone(),
+            Some(moved) => panic!("a feed moves by splices: {moved:?}"),
+            None => Vec::new(),
         })
-        .flatten()
-        .find(|splice| splice.inserted.contains(&second))
-        .expect("a splice puts the line in");
-    assert!(!folding.removed.is_empty(), "{folding:?}");
+        .collect();
+    let mut replayed = before;
+    let mut folding = None;
+    for splice in splices {
+        if splice.inserted.contains(&second) {
+            folding = Some((replayed.clone(), splice.clone()));
+        }
+        moved_keys(&mut replayed, KeysMoved::Splices(vec![splice]));
+    }
+    let (running, folding) = folding.expect("a splice puts the line in");
+    for key in running.iter().filter(|key| !held.contains(key)) {
+        assert!(folding.removed.contains(key), "{key} stayed: {folding:?}");
+    }
     let at = held.iter().position(|key| *key == second).unwrap();
     assert!(
         says_row(&chat, &held[at + 1], "turn two answer"),

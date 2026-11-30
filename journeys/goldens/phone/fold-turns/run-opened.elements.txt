@@ -2,32 +2,32 @@ shell |  | agents | 0,62,402,778
 chat |  | tour | 0,116,402,724
 chat.row.prompt | How does the journal rotate its files? |  | 16,124,370,40
 chat.prose.render |  | rendered | 109,134,263,20
-chat.row.turn-end | <volatile>
-chat.row.meta.volatile | <volatile>
-chat.row.prose | I'll start at the journal crate's entry point. | final | 16,228,370,20
-chat.prose.render |  | rendered | 16,228,370,20
-chat.row.run | Read 1 file, searched once | open | 16,247,370,44
-chat.row.explore | Read, crates/journal/src/lib.rs |  | 16,289,370,20
-chat.row.explore | Searched, ROTATE_AT | folded | 16,307,370,44
-chat.row.prose | Rotation lives in the writer; reading that next. | final | 16,353,370,20
-chat.prose.render |  | rendered | 16,353,370,20
-chat.row.run | Read 1 file | folded | 16,373,370,44
-chat.row.prose | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. | final | 16,419,370,90
-chat.prose.render |  | rendered | 16,419,370,90
-chat.row.prompt | Run the store's checks. |  | 16,521,370,40
-chat.prose.render |  | rendered | 207,531,165,20
-chat.row.turn-end | <volatile>
-chat.row.meta.volatile | <volatile>
-chat.row.prose | The store's 48 tests pass, the lint is clean and the working tree has no changes. | final | 16,625,370,43
-chat.prose.render |  | rendered | 16,625,370,43
-chat.row.prompt | Draft the release notes for 0.11. |  | 16,680,370,40
-chat.prose.render |  | rendered | 151,690,221,20
-chat.row.prompt | Mention the store reset too. |  | 16,732,370,40
-chat.prose.render |  | rendered | 170,742,202,20
-chat.row.turn-end | <volatile>
-chat.row.meta.volatile | <volatile>
-chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,836,370,43
-chat.prose.render |  | rendered | 16,836,370,43
+chat.row.turn-line:1 | Worked for <t> | open | 16,176,370,44
+chat.row.turn-line | <volatile>
+chat.row.prose | I'll start at the journal crate's entry point. | final | 16,234,370,20
+chat.prose.render |  | rendered | 16,234,370,20
+chat.row.run | Read 1 file, searched once | open | 16,254,370,44
+chat.row.explore | Read, crates/journal/src/lib.rs |  | 16,296,370,20
+chat.row.explore | Searched, ROTATE_AT | folded | 16,314,370,44
+chat.row.prose | Rotation lives in the writer; reading that next. | final | 16,360,370,20
+chat.prose.render |  | rendered | 16,360,370,20
+chat.row.run | Read 1 file | folded | 16,380,370,44
+chat.row.prose | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. | final | 16,426,370,90
+chat.prose.render |  | rendered | 16,426,370,90
+chat.row.prompt | Run the store's checks. |  | 16,528,370,40
+chat.prose.render |  | rendered | 207,538,165,20
+chat.row.turn-line:2 | Worked for <t> | folded | 16,580,370,44
+chat.row.turn-line | <volatile>
+chat.row.prose | The store's 48 tests pass, the lint is clean and the working tree has no changes. | final | 16,638,370,43
+chat.prose.render |  | rendered | 16,638,370,43
+chat.row.prompt | Draft the release notes for 0.11. |  | 16,694,370,40
+chat.prose.render |  | rendered | 151,704,221,20
+chat.row.prompt | Mention the store reset too. |  | 16,745,370,40
+chat.prose.render |  | rendered | 170,755,202,20
+chat.row.turn-line:3 | Worked for <t> | folded | 16,797,370,44
+chat.row.turn-line | <volatile>
+chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,856,370,43
+chat.prose.render |  | rendered | 16,856,370,43
 chat.toNewest | Go to newest | shown | 179,652,44,54
 chat.exited | Stopped · the provider exited: exit code 1 | desk | 28,720,346,20
 chat.field | Reply |  | 28,750,346,24
@@ -45,21 +45,21 @@ chat.title | tour | tour | 76,66,218,36
  | Dictate |  | 228,779,44,44
  | Resume |  | 276,779,103,44 (disabled)
  | How does the journal rotate its files? |  | 16,124,370,40
- | Worked for <t> |  | 16,176,370,44
- | I'll start at the journal crate's entry point. |  | 16,228,370,20
- | Read 1 file, searched once |  | 16,247,370,44
- | Read, crates/journal/src/lib.rs |  | 16,289,370,20
- | Searched, ROTATE_AT |  | 16,307,370,44
- | Rotation lives in the writer; reading that next. |  | 16,353,370,20
- | Read 1 file |  | 16,373,370,44
- | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,419,370,90
- | Run the store's checks. |  | 16,521,370,40
- | Worked for <t> |  | 16,573,370,44
- | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,625,370,43
- | Draft the release notes for 0.11. |  | 16,680,370,40
- | Mention the store reset too. |  | 16,732,370,40
- | Worked for <t> |  | 16,784,370,44
- | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,836,370,43
+ | Worked for <t> |  | 16,176,370,45
+ | I'll start at the journal crate's entry point. |  | 16,234,370,20
+ | Read 1 file, searched once |  | 16,254,370,44
+ | Read, crates/journal/src/lib.rs |  | 16,296,370,20
+ | Searched, ROTATE_AT |  | 16,314,370,44
+ | Rotation lives in the writer; reading that next. |  | 16,360,370,20
+ | Read 1 file |  | 16,380,370,44
+ | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,426,370,90
+ | Run the store's checks. |  | 16,528,370,40
+ | Worked for <t> |  | 16,580,370,45
+ | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,638,370,43
+ | Draft the release notes for 0.11. |  | 16,694,370,40
+ | Mention the store reset too. |  | 16,745,370,40
+ | Worked for <t> |  | 16,797,370,45
+ | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,856,370,43
 BackButton | Agents |  | 16,62,44,44
  | tour, Stopped · the provider exited: exit code 1 |  | 76,66,218,36
  | More |  | 350,66,28,36

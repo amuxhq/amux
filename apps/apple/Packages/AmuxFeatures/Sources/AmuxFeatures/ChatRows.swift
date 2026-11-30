@@ -1394,9 +1394,10 @@ struct TurnLineRow: View {
             state: ChatWords.turnLineState(line, host: host),
             value: FoldLineRow.value(
                 open: line.open, loading: line.loading, unreachable: line.unreachable, failed: line.failed),
-            // Named as the row that says a turn ended, which it is: the
-            // running turn has no line.
-            identifier: "chat.row.turn-end", volatile: true,
+            // Named by its turn, so a reader can open one turn among
+            // several; its words, which carry a measured duration, under one
+            // name for every line, which a compared screenshot masks.
+            identifier: "chat.row.turn-line:\(line.turn)", wordsIdentifier: "chat.row.turn-line",
             hint: line.open ? String(localized: "Hides the turn’s work") : String(localized: "Shows the turn’s work"),
             toggle: toggle)
     }
@@ -1418,7 +1419,7 @@ struct EarlierWorkRow: View {
             words: ChatWords.earlierWork, failed: false, open: open,
             state: ChatWords.readingState(unreachable: unreachable, failed: failed, loading: loading, host: host),
             value: FoldLineRow.value(open: open, loading: loading, unreachable: unreachable, failed: failed),
-            identifier: "chat.row.earlier-work", volatile: false,
+            identifier: "chat.row.earlier-work", wordsIdentifier: nil,
             hint: open ? String(localized: "Hides the earlier work") : String(localized: "Shows the earlier work"),
             toggle: toggle)
     }
@@ -1435,9 +1436,8 @@ struct FoldLineRow: View {
     let state: String?
     let value: String
     let identifier: String
-    /// The words carry a measured duration, which a compared screenshot
-    /// masks.
-    let volatile: Bool
+    /// The name the words are reported under on their own, when they are.
+    let wordsIdentifier: String?
     let hint: String
     let toggle: () -> Void
 
@@ -1446,36 +1446,42 @@ struct FoldLineRow: View {
     }
 
     var body: some View {
-        Button(action: toggle) {
-            HStack(spacing: 6) {
-                Text(words)
-                    .designFont(.detail, design)
-                    .foregroundStyle(failed ? design.removed.color : design.inkMuted.color)
-                    .lineLimit(1)
-                    .reported("chat.row.meta.volatile", enabled: volatile)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(design.inkFaint.color)
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                if let state {
-                    Text(state)
-                        .designFont(.caption, design)
-                        .foregroundStyle(design.inkFaint.color)
+        // The rule runs under the line, as the Mac draws it, closing what
+        // the turn's opener began before its answer.
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: toggle) {
+                HStack(spacing: 6) {
+                    Text(words)
+                        .designFont(.detail, design)
+                        .foregroundStyle(failed ? design.removed.color : design.inkMuted.color)
                         .lineLimit(1)
+                        .reported(wordsIdentifier ?? "", enabled: wordsIdentifier != nil)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(design.inkFaint.color)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    if let state {
+                        Text(state)
+                            .designFont(.caption, design)
+                            .foregroundStyle(design.inkFaint.color)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Rectangle().fill(design.hairline.color)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: design.metrics.hairline)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .buttonStyle(.amuxRow)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(hint)
+            .identified(
+                identifier, label: [words, state ?? ""].filter { !$0.isEmpty }.joined(separator: ", "), value: value)
+            Rectangle().fill(design.hairline.color)
+                .frame(maxWidth: .infinity)
+                .frame(height: design.metrics.hairline)
+                .accessibilityHidden(true)
         }
-        .buttonStyle(.amuxRow)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(hint)
-        .identified(
-            identifier, label: [words, state ?? ""].filter { !$0.isEmpty }.joined(separator: ", "), value: value)
-        .padding(.bottom, RowGrid.afterRun - 6)
+        .padding(.bottom, RowGrid.afterRun)
     }
 }
 

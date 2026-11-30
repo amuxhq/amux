@@ -3328,9 +3328,13 @@ fn restart_daemon(host: &str) -> Control {
 
 // --- fold-turns -------------------------------------------------------------
 
-const LONG_PROMPT: &str = "Read every crate's entry point, then build.";
-const LONG_BUILD: &str = "Build the workspace";
-const LONG_DONE: &str = "the workspace builds";
+const SURVEY: &str = "Read every crate's README and check their links.";
+const SURVEY_FIRST: &str = "Starting with the journal and the store.";
+const SURVEY_NEWEST: &str = "Every README is read; checking their links now.";
+const SURVEYED: &str =
+    "Thirty READMEs, every link sound; three say too little about what their crate is for.";
+/// The running turn's earlier-work row, by its own tag.
+const EARLIER: &str = "chat.row.earlier-work";
 const TOUR_READ: &str = "How does the journal rotate its files?";
 const TOUR_READ_DONE: &str = "Readers follow the sequence";
 const TOUR_CHECK: &str = "Run the store's checks.";
@@ -3349,7 +3353,7 @@ const TOUR_FIXTURES: &str = "Tidy the stale fixtures.";
 /// A turn's line on screen saying how it ended, its words starting so.
 fn line_says(drawn: &Drawn, words: &str) -> bool {
     drawn.iter().any(|(name, element)| {
-        name.starts_with("chat.row.turn-end")
+        name.starts_with("chat.row.turn-line")
             && element["label"]
                 .as_str()
                 .is_some_and(|label| label.starts_with(words))
@@ -3360,7 +3364,7 @@ fn line_says(drawn: &Drawn, words: &str) -> bool {
 /// the app goes back to light after. Durations and the activity's clock are
 /// masked, as every chat capture masks them.
 fn shoot<D: Driver>(journey: &mut D, label: &str) -> Result<(), String> {
-    let volatile = ["chat.row.turn-end", "chat.activity", "chat.row.command"];
+    let volatile = ["chat.row.turn-line", "chat.activity", "chat.row.command"];
     journey.reduce_motion(true)?;
     journey.screen(label, &volatile)?;
     journey.app(json!({"kind": "appearance", "appearance": "dark"}))?;
@@ -3384,37 +3388,56 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     shoot(journey, "empty")?;
     back_to_fleet(journey)?;
 
-    // A chat opened half way through a long turn: the turn's prompt, its
-    // earlier work folded to one row, then its newest steps as they run.
-    // The prompt goes from the desk, so the phone has never opened the
-    // chat and opens it on the running turn.
+    // A long turn, read from a chat opened while it runs: its prompt, one
+    // row for the work the opening left out, and its newest work. Opened,
+    // that work is read in under the row, which stays put. The fleet
+    // streams every live agent while the app is open, so the prompt is sent
+    // on the desk with the app closed: opened again, it reads the turn
+    // mid-way rather than having watched it.
+    let quiet = journey.agent_id("quiet");
+    journey.quit()?;
     journey.request(
         Control::Send {
-            agent: "long".to_owned(),
-            text: LONG_PROMPT.to_owned(),
+            agent: "quiet".to_owned(),
+            text: SURVEY.to_owned(),
         },
         None,
     )?;
-    let long = journey.agent_id("long");
-    let long_row = format!("home.row.{long}");
-    journey.wait(
-        |drawn| drawn.label(&long_row).contains(LONG_BUILD),
-        "the long turn at its build",
+    journey.wait_chat(
+        "desk",
+        "quiet",
+        |chat| super::holds(chat, SURVEY_NEWEST),
+        "the links being checked",
     )?;
-    open_agent(journey, "long")?;
-    let earlier = |drawn: &Drawn| {
-        drawn.value("chat.row.earlier-work") == "folded" && labelled(drawn, LONG_PROMPT)
-    };
-    journey.wait(earlier, "the earlier work folded under the prompt")?;
-    shoot(journey, "live-mid-way")?;
-    journey.tap("chat.row.earlier-work")?;
+    journey.relaunch(Launch::plain())?;
+    journey.tab(Tab::Agents)?;
+    let row = format!("home.row.{quiet}");
+    journey.wait_for(&[&row])?;
+    journey.tap(&row)?;
     journey.wait(
-        |drawn| drawn.value("chat.row.earlier-work") == "open",
-        "the earlier work opened and read whole under its row",
+        |drawn| {
+            drawn.value(EARLIER) == "folded"
+                && labelled(drawn, SURVEY)
+                && labelled(drawn, SURVEY_NEWEST)
+                && !labelled(drawn, SURVEY_FIRST)
+        },
+        "the long turn opened mid-way, its earlier work as one row",
+    )?;
+    shoot(journey, "live-mid-way")?;
+    journey.tap(EARLIER)?;
+    journey.wait(
+        |drawn| drawn.value(EARLIER) == "open" && labelled(drawn, SURVEY_FIRST),
+        "the earlier work read in under its row",
     )?;
     shoot(journey, "earlier-opened")?;
-    journey.request(open_gate("long-done"), None)?;
-    journey.wait(|drawn| labelled(drawn, LONG_DONE), "the long turn done")?;
+    journey.request(open_gate("survey-done"), None)?;
+    journey.wait_chat(
+        "desk",
+        "quiet",
+        |chat| phase(chat) == "IDLE" && super::holds(chat, SURVEYED),
+        "the long turn's answer",
+    )?;
+    journey.wait(|drawn| !drawn.has("chat.activity"), "the long turn ended")?;
     back_to_fleet(journey)?;
 
     let tour = open_agent(journey, "tour")?;
@@ -3532,7 +3555,7 @@ fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
         |drawn| labelled(drawn, TOUR_READ),
         "the first turn at the top",
     )?;
-    journey.tap("chat.row.turn-end")?;
+    journey.tap("chat.row.turn-line:1")?;
     journey.wait(
         |drawn| labelled(drawn, "Rotation lives in the writer") && drawn.has("chat.row.run"),
         "the first turn opened",

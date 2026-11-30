@@ -1715,10 +1715,10 @@
       {"literal": "\"chat.row.turn-detail\"", "context": ".identified(\"chat.row.turn-detail\", label: line.detail)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"task\"", "context": "kind: \"task\", glyph: glyph(state, \"gearshape.2\"), failed: state == .failed, rail: rail,", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"gearshape.2\"", "context": "kind: \"task\", glyph: glyph(state, \"gearshape.2\"), failed: state == .failed, rail: rail,", "reason": "SF Symbol name, not interface copy.", "count": 1},
-      {"literal": "\"chat.row.turn-end\"", "context": "identifier: \"chat.row.turn-end\", volatile: true,", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
-      {"literal": "\"chat.row.earlier-work\"", "context": "identifier: \"chat.row.earlier-work\", volatile: false,", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
-      {"literal": "\"loading\"", "context": "unreachable ? \"unreachable\" : failed ? \"failed\" : loading ? \"loading\" : open ? \"open\" : \"folded\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
-      {"literal": "\"chat.row.meta.volatile\"", "context": ".reported(\"chat.row.meta.volatile\", enabled: volatile)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1}
+      {"literal": "\"chat.row.turn-line:\\(line.turn)\"", "context": "identifier: \"chat.row.turn-line:\\(line.turn)\", wordsIdentifier: \"chat.row.turn-line\",", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"chat.row.turn-line\"", "context": "identifier: \"chat.row.turn-line:\\(line.turn)\", wordsIdentifier: \"chat.row.turn-line\",", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"chat.row.earlier-work\"", "context": "identifier: \"chat.row.earlier-work\", wordsIdentifier: nil,", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"loading\"", "context": "unreachable ? \"unreachable\" : failed ? \"failed\" : loading ? \"loading\" : open ? \"open\" : \"folded\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1}
     ],
     "apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatOverview.swift": [
       {"literal": "\"chat.overview.context\"", "context": ".identified(\"chat.overview.context\", label: left)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},

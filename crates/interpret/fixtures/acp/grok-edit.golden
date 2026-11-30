@@ -122,10 +122,10 @@ append message:3 "`."
 snapshot WORKING queue=[] working_on=- at=7767 conversation=01a1fa61-ad73-72d2-9bfe-35beb62c6069 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21260/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 153 recorded 152: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
 item message:3 message final at=7687 text="Replaced `hello` with `goodbye` in `greeting.txt`. The file now reads `goodbye world`." turn=1
-item turn:1 turn final at=7836 text="" #1 TURN_OUTCOME_COMPLETED started=354
+item turn:1 turn final at=7836 text="" #1 TURN_OUTCOME_COMPLETED started=354 turn=1
 snapshot said "Replaced hello with goodbye in greeting.txt. The file now reads goodbye world."
 snapshot IDLE queue=[] working_on=- at=7836 conversation=01a1fa61-ad73-72d2-9bfe-35beb62c6069 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=21260/256000 plan=? usage=in:21219/out:32/thought:10/total:21260 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
-turn 1 ended completed at=7836 started=354 opened_by=[] steers=[] answer=[message:3]
+turn 1 ended completed at=7836 started=354 opened_by=[prompt:70312d33] steers=[] answer=[message:3]
 turn_end 1 last=message:3
 ## 160 recorded 159: provider_exit Some(0)
 item boundary:2 boundary final at=11520 text="" BOUNDARY_KIND_EXITED cause=QUIT

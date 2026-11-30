@@ -1401,7 +1401,9 @@ one that is, the queued prompt is sent at once, and the earlier prompt's
 answer, coming first, draws the steer while the turn goes on under the
 later one. A send-now the agent refuses goes back to waiting, with an error
 row giving the agent's words. Agent messages are queued and sent as prompts the same way,
-labelled with their sender, and consumed at their prompt's answer, or
+labelled with their sender, their row drawn as their prompt is sent (so a
+message that waited behind a running turn opens the next one, as a
+person's prompt does), and consumed at their prompt's answer, or
 when the process ends before it. An accepted agent message cannot be
 withdrawn; only a person's queued prompt can.
 
@@ -1409,7 +1411,10 @@ withdrawn; only a person's queued prompt can.
 completes it, `cancelled` interrupts it (stopped, after a stop), `refusal`
 completes it with a refusal notice, `max_tokens` and `max_turn_requests`
 complete it with a notice saying which limit stopped it (a stop at a limit
-is not a failure), an error fails it with an error row. Usage comes
+is not a failure), an error fails it with an error row and the error's
+words on the turn's record. The prompt or agent message sent is the
+turn's opener, each steer the agent took into it is named on its record,
+and the kind's own turn-end row is stamped with the turn it ends. Usage comes
 from the answer (`usage`, or Grok's `_meta`); an answer with neither
 clears the turn's token counts and keeps the session's cost. The context
 meter comes from `usage_update`. Calls still running at the turn's end are cancelled and
@@ -1454,7 +1459,8 @@ is never sent.) A form, link or question names the call it comes from
 item (`AcpTool.ask_item_key`), from the ask on, and clients draw the ask's
 row alone for both (`agy-question`, `grok-question`). The call's item stays
 a tool item, since an item's key never changes arm. Replying instead
-withdraws the ask, cancels the turn and queues the words.
+withdraws the ask, cancels the turn and queues the words; the turn ends
+completed, the ask's item its answer.
 
 **What is not read.** A vendor method (`_` prefix) that is any other
 request is answered "method not found" at once, Grok's tool-server forms

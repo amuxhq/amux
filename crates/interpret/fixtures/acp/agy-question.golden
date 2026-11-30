@@ -63,10 +63,10 @@ snapshot WORKING queue=[] working_on=- at=5402 conversation=9f3b65d6-2129-49d6-a
 item message:1 message open at=5403 text="kiwi" turn=1
 ## 42 recorded 41: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=5403 text="kiwi" turn=1
-item turn:1 turn final at=5404 text="" #1 TURN_OUTCOME_COMPLETED started=1424
+item turn:1 turn final at=5404 text="" #1 TURN_OUTCOME_COMPLETED started=1424 turn=1
 snapshot said "kiwi"
 snapshot IDLE queue=[] working_on=- at=5404 conversation=9f3b65d6-2129-49d6-a8ab-7c0fcf5f11ff model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9091/1048576 plan=? usage=in:11130/out:45/thought:0/total:18103 cost=?
-turn 1 ended completed at=5404 started=1424 opened_by=[] steers=[] answer=[message:1]
+turn 1 ended completed at=5404 started=1424 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 turn_end 1 last=message:1
 ## 45 recorded 44: provider_exit Some(0)
 item boundary:2 boundary final at=7408 text="" BOUNDARY_KIND_EXITED cause=QUIT

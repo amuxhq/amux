@@ -52,10 +52,10 @@ append message:1 " climbed the spiral cast-iron staircase, one deliberate boot a
 snapshot WORKING queue=[] working_on=- at=3884 conversation=f4bea624-bd4c-4c75-bc9f-bf7806c006b1 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9011/1048576 plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 33 recorded 32: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:1 message final at=3882 text="The wind on Oakhaven Shoal never truly stopped; it only changed octaves. By dusk, it had risen to a keening shriek that shook the iron-framed glass of the lantern room. Thomas climbed the spiral cast-iron staircase, one deliberate boot at a time, his sixty-year-old knees marking the ascent" turn=1
-item turn:1 turn final at=3886 text="" #1 TURN_OUTCOME_INTERRUPTED started=1435
+item turn:1 turn final at=3886 text="" #1 TURN_OUTCOME_INTERRUPTED started=1435 turn=1
 snapshot said "The wind on Oakhaven Shoal never truly stopped; it only changed octaves. By dusk, it had risen to a keening shriek that shook the iron-framed glass of the lantern room. Thomas climbed the spiral cast-iron staircase, one deliberate boot at a time, his sixty-year-old knees marking the ascent"
 snapshot IDLE queue=[] working_on=- at=3886 conversation=f4bea624-bd4c-4c75-bc9f-bf7806c006b1 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9011/1048576 plan=? usage=in:8943/out:68/thought:0/total:9011 cost=?
-turn 1 ended interrupted at=3886 started=1435 opened_by=[] steers=[] answer=[message:1]
+turn 1 ended interrupted at=3886 started=1435 opened_by=[prompt:70312d33] steers=[] answer=[message:1]
 turn_end 1 last=message:1
 ## 35 recorded 34: input p1-5
 effect reply p1-5 accepted
@@ -69,10 +69,10 @@ item message:2 message open at=7788 text="after" turn=2
 snapshot WORKING queue=[] working_on=- at=7813 conversation=f4bea624-bd4c-4c75-bc9f-bf7806c006b1 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9102/1048576 plan=? usage=in:8943/out:68/thought:0/total:9011 cost=?
 ## 41 recorded 40: fact Rpc "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"result\":{\"stopReason\"…
 item message:2 message final at=7788 text="after" turn=2
-item turn:2 turn final at=7815 text="" #2 TURN_OUTCOME_COMPLETED started=5889
+item turn:2 turn final at=7815 text="" #2 TURN_OUTCOME_COMPLETED started=5889 turn=2
 snapshot said "after"
 snapshot IDLE queue=[] working_on=- at=7815 conversation=f4bea624-bd4c-4c75-bc9f-bf7806c006b1 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9102/1048576 plan=? usage=in:9101/out:1/thought:0/total:9102 cost=?
-turn 2 ended completed at=7815 started=5889 opened_by=[] steers=[] answer=[message:2]
+turn 2 ended completed at=7815 started=5889 opened_by=[prompt:70312d35] steers=[] answer=[message:2]
 turn_end 2 last=message:2
 ## 44 recorded 43: provider_exit Some(0)
 item boundary:2 boundary final at=9818 text="" BOUNDARY_KIND_EXITED cause=QUIT

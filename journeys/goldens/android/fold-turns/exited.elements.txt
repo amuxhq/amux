@@ -1,0 +1,50 @@
+shell |  |  | 0,0,411,923
+chat |  |  | 0,0,411,923
+chat.feed |  |  | 0,118,411,644
+chat.row.<id> |  |  | 16,118,379,9
+chat.row.kind.prompt |  |  | 0,0,0,0
+markdown.root | Soak the relay for an hour. |  | 0,0,0,0
+chat.row.turn-line:4 | Stopped after <t> |  | 16,127,379,48
+chat.row.turn-line | <volatile>
+chat.row.<id> |  |  | 16,175,379,52
+chat.row.kind.prompt |  |  | 16,175,379,40
+markdown.root | Publish the notes. |  | 251,185,131,20
+chat.row.turn-line:5 | Failed after <t>, Invalid API key · Please run /login |  | 16,227,379,78
+chat.row.turn-line | <volatile>
+chat.row.turn-detail | Invalid API key · Please run /login |  | 16,275,219,18
+chat.row.<id> |  |  | 16,306,379,52
+chat.row.kind.prompt |  |  | 16,306,379,40
+markdown.root | Start the nightly build in the background. |  | 84,315,297,20
+chat.row.turn-line:6 | Worked for <t> |  | 16,357,379,48
+chat.row.turn-line | <volatile>
+chat.row.msg_fake<run>0000000000000042:0 |  |  | 16,405,379,54
+chat.row.kind.prose |  |  | 16,405,379,42
+markdown.root | The nightly build is running in the background; I'll say when it finishes. |  | 16,405,379,42
+chat.row.notification:<id> |  |  | 16,459,379,48
+chat.row.kind.task | Background task finished: Run the nightly build |  | 16,459,379,48
+chat.row.turn-line:7 | Worked for <t> |  | 16,507,379,48
+chat.row.turn-line | <volatile>
+chat.row.msg_fake<run>0000000000000044:0 |  |  | 16,555,379,32
+chat.row.kind.prose |  |  | 16,555,379,20
+markdown.root | The nightly build finished: all 214 tests passed. |  | 16,555,379,20
+chat.row.<id> |  |  | 16,587,379,52
+chat.row.kind.prompt |  |  | 16,587,379,40
+markdown.root | Tidy the stale fixtures. |  | 221,597,161,20
+chat.row.turn-line:8 | Ended after <t> |  | 16,639,379,48
+chat.row.turn-line | <volatile>
+chat.row.msg_fake<run>0000000000000046:0 | Claude exited: exit code 1 |  | 16,687,379,62
+chat.row.kind.prose |  |  | 16,687,379,20
+markdown.root | Looking for fixtures nothing reads. |  | 16,687,379,20
+chat.row.turn-detail | Claude exited: exit code 1 |  | 16,719,172,18
+chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Resume |  | 12,766,387,123
+chat.exited | Stopped · the provider exited: exit code 1 | desk | 28,780,355,20
+chat.field | Reply |  | 28,784,355,48
+chat.attach | Attach |  | 21,837,48,48
+chat.model | Chat Settings, claude-fake-1 · medium |  | 70,837,165,48
+chat.dictate | Dictate |  | 227,837,48,48
+chat.resume | Resume |  | 290,837,94,48 (disabled)
+chat.topBar | Back, tour, Stopped · the provider exited: exit code 1, Open Overview, More |  | 0,0,411,118
+nav.back | Back |  | 8,66,40,40
+chat.title | tour | tour | 56,62,299,48
+chat.header | Stopped · the provider exited: exit code 1 | live | 56,88,239,16
+chat.more | More |  | 363,66,40,40

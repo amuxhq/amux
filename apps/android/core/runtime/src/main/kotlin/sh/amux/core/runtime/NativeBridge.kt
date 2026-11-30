@@ -216,7 +216,7 @@ object NativeBridge {
 
     // --- sessions / chats --------------------------------------------------
 
-    @JvmStatic external fun sessionOpen(profileHandle: Long, agentJson: String, tail: Int, feed: Boolean): Long
+    @JvmStatic external fun sessionOpen(profileHandle: Long, agentJson: String): Long
 
     @JvmStatic external fun sessionId(handle: Long): Long
 
@@ -236,11 +236,7 @@ object NativeBridge {
 
     @JvmStatic external fun sessionToggleGroup(handle: Long, member: String)
 
-    @JvmStatic external fun sessionFoldTurns(handle: Long, on: Boolean)
-
-    @JvmStatic external fun sessionToggleTurn(handle: Long, end: String)
-
-    @JvmStatic external fun sessionToggleTurnById(handle: Long, turn: Long)
+    @JvmStatic external fun sessionToggleTurn(handle: Long, turn: Long)
 
     @JvmStatic external fun sessionAct(handle: Long, actJson: String): Long
 

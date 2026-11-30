@@ -1,0 +1,245 @@
+//! The Android app's fold of finished turns: one chat that ends a turn every
+//! way a turn ends (`journeys/scripts/turns-tour.json`), drawn folded, with
+//! one turn and one run opened, and the scenes on the way.
+//!
+//! The app names each row by its feed id, so a turn's line is
+//! `chat.row.turn-line:<turn>`; the line itself is `chat.row.turn-line`.
+
+use serde_json::json;
+
+use super::android::AndroidJourney;
+use super::common::*;
+use super::driver::Driver;
+use super::phone::{Drawn, labelled};
+use super::phone_stories::{back_to_row, photograph_running, queued, reopen, send};
+use super::{Proved, negative_control, phase, quoted, reflected_once};
+
+const ROTATE: &str = "How does the journal rotate its files?";
+const ROTATED: &str = "Readers follow the sequence";
+const FIRST_SAID: &str = "I'll start at the journal crate's entry point.";
+const CHECKS: &str = "Run the store's checks.";
+const LINTING: &str = "Lint the store crate";
+const CHECKED: &str = "the working tree has no changes";
+const NOTES: &str = "Draft the release notes for 0.11.";
+const LOGGING: &str = "List the changes since 0.10.2";
+const STEER: &str = "Mention the store reset too.";
+const DRAFTED: &str = "the store reset each get a paragraph";
+const SOAK: &str = "Soak the relay for an hour.";
+const PUBLISH: &str = "Publish the notes.";
+const REFUSED: &str = "Invalid API key";
+const NIGHTLY: &str = "Start the nightly build in the background.";
+const STARTED: &str = "running in the background";
+const NIGHTLY_DONE: &str = "all 214 tests passed";
+const TIDY: &str = "Tidy the stale fixtures.";
+const TIDYING: &str = "Looking for fixtures nothing reads.";
+
+/// The chat at rest, showing every one of `words`.
+fn at_rest(drawn: &Drawn, words: &[&str]) -> bool {
+    !drawn.has("chat.activity") && words.iter().all(|said| labelled(drawn, said))
+}
+
+/// The row of turn `turn`'s line.
+fn line(turn: u64) -> String {
+    format!("chat.row.turn-line:{turn}")
+}
+
+/// Scrolls the feed from its top until the row `name` is drawn.
+fn scroll_to(journey: &mut AndroidJourney, name: &str) -> Result<(), String> {
+    journey.app(json!({"kind": "scroll", "identifier": "chat.feed", "direction": "top"}))?;
+    for _ in 0..12 {
+        if journey.elements()?.has(name) {
+            return Ok(());
+        }
+        journey.app(json!({"kind": "scroll", "identifier": "chat.feed", "direction": "down"}))?;
+    }
+    Err(format!("{name} never came into view"))
+}
+
+pub(crate) fn fold_turns(journey: &mut AndroidJourney) -> Proved {
+    journey.launch(super::phone::Launch::plain())?;
+    super::phone_stories::pair_by_code(journey, "desk")?;
+    let tour = super::phone_stories::open_agent(journey, "tour")?;
+
+    // A turn of reads between messages.
+    send(journey, ROTATE)?;
+    journey.wait(
+        |drawn| at_rest(drawn, &[ROTATED]) && drawn.has(&line(1)),
+        "the first turn folded",
+    )?;
+
+    // A run of described commands, live: its newest step by its
+    // description, the command faint under it; the fleet row names it.
+    send(journey, CHECKS)?;
+    journey.wait(
+        |drawn| {
+            drawn.has("chat.activity")
+                && labelled(drawn, LINTING)
+                && labelled(drawn, "$ cargo clippy -p store -- -D warnings")
+        },
+        "the lint running",
+    )?;
+    reopen(journey, &tour, |drawn| {
+        drawn.has("chat.activity") && labelled(drawn, LINTING)
+    })?;
+    photograph_running(journey, "live-run")?;
+    journey.back()?;
+    back_to_row(journey, &tour, |drawn| {
+        !drawn.has("chat.field") && labelled(drawn, LINTING)
+    })?;
+    journey.reduce_motion(true)?;
+    journey.screen("fleet-row-command", &[])?;
+    journey.reduce_motion(false)?;
+    journey.tap(&format!("home.row.{tour}"))?;
+    journey.wait_for(&["chat.field"])?;
+    journey.request(open_gate("lint-done"), None)?;
+    journey.wait(
+        |drawn| at_rest(drawn, &[CHECKED]) && drawn.has(&line(2)),
+        "the checks turn folded",
+    )?;
+
+    // A steer: written while the turn works, sent into it.
+    send(journey, NOTES)?;
+    journey.wait(
+        |drawn| drawn.has("chat.activity") && labelled(drawn, LOGGING),
+        "the log running",
+    )?;
+    send(journey, STEER)?;
+    journey.wait(
+        |drawn| queued(drawn) == [(STEER.to_owned(), "queued".to_owned())],
+        "the steer queued",
+    )?;
+    journey.tap("chat.queued.0.sendNow")?;
+    journey.wait(
+        |drawn| queued(drawn) == [(STEER.to_owned(), "steered".to_owned())],
+        "the steer sent into the turn",
+    )?;
+    journey.request(open_gate("notes-steer"), None)?;
+    reopen(journey, &tour, |drawn| {
+        at_rest(drawn, &[DRAFTED, STEER]) && drawn.has(&line(3))
+    })?;
+    journey.screen("steer", &["chat.row.turn-line"])?;
+
+    // Stopped by the person.
+    send(journey, SOAK)?;
+    journey.wait(
+        |drawn| drawn.has("chat.activity") && labelled(drawn, "Soak the relay"),
+        "the soak running",
+    )?;
+    journey.tap("chat.stop")?;
+    reopen(journey, &tour, |drawn| at_rest(drawn, &["Stopped after"]))?;
+    journey.screen("stopped", &["chat.row.turn-line"])?;
+
+    // Failed, with Claude's words for why under it.
+    send(journey, PUBLISH)?;
+    reopen(journey, &tour, |drawn| {
+        at_rest(drawn, &["Failed after", REFUSED]) && drawn.has("chat.row.turn-detail")
+    })?;
+    journey.screen("failed", &["chat.row.turn-line"])?;
+
+    // A background shell outlives its turn; the count over the composer
+    // says so, and its end opens the next turn.
+    send(journey, NIGHTLY)?;
+    journey.wait(
+        |drawn| labelled(drawn, STARTED) && drawn.label("chat.background") == "1 in background",
+        "the shell running past its turn",
+    )?;
+    reopen(journey, &tour, |drawn| drawn.has("chat.background"))?;
+    journey.screen("background-running", &["chat.row.turn-line"])?;
+    journey.request(open_gate("nightly-done"), None)?;
+    reopen(journey, &tour, |drawn| {
+        at_rest(drawn, &[NIGHTLY_DONE]) && !drawn.has("chat.background")
+    })?;
+    journey.screen("background-turn", &["chat.row.turn-line"])?;
+
+    // Claude exits under a turn.
+    send(journey, TIDY)?;
+    reopen(journey, &tour, |drawn| {
+        at_rest(drawn, &["Ended after", "Claude exited"])
+    })?;
+    journey.screen("exited", &["chat.row.turn-line"])?;
+
+    // The first turn opened: its messages and its reads' run between its
+    // line and its answer.
+    scroll_to(journey, &line(1))?;
+    journey.tap(&line(1))?;
+    journey.wait(
+        |drawn| labelled(drawn, FIRST_SAID) && labelled(drawn, "Rotation lives in the writer"),
+        "the first turn opened",
+    )?;
+    journey.screen("turn-opened", &["chat.row.turn-line"])?;
+    journey.tap(&line(1))?;
+    journey.wait(
+        |drawn| !labelled(drawn, "Rotation lives in the writer"),
+        "the first turn folded again",
+    )?;
+
+    // The run of commands opened: each step its description over its
+    // command, no output.
+    scroll_to(journey, &line(2))?;
+    journey.tap(&line(2))?;
+    journey.wait(
+        |drawn| labelled(drawn, "Ran 3 commands"),
+        "the checks turn opened",
+    )?;
+    journey.tap("chat.row.run")?;
+    let opened = journey.wait(
+        |drawn| {
+            labelled(drawn, "Run the store's tests")
+                && labelled(drawn, "$ cargo test -p store")
+                && labelled(drawn, "Check the working tree")
+        },
+        "the run opened",
+    )?;
+    if labelled(&opened, "test result: ok") {
+        return Err("an opened run showed a step's output".to_owned());
+    }
+    journey.screen("run-opened", &["chat.row.turn-line"])?;
+    journey.tap(&line(2))?;
+    journey.wait(
+        |drawn| !labelled(drawn, "Run the store's tests"),
+        "the checks turn folded again",
+    )?;
+
+    // Everything folded, the newest on screen.
+    journey.app(json!({"kind": "scroll", "identifier": "chat.feed", "direction": "bottom"}))?;
+    journey.wait(
+        |drawn| at_rest(drawn, &["Claude exited"]),
+        "every turn folded at the newest",
+    )?;
+    journey.screen("folded", &["chat.row.turn-line"])?;
+
+    // A second agent, never prompted, opens on an empty chat.
+    let quiet = journey.agent_id("quiet");
+    journey.back()?;
+    back_to_row(journey, &quiet, |drawn| !drawn.has("chat.field"))?;
+    journey.tap(&format!("home.row.{quiet}"))?;
+    journey.wait(
+        |drawn| drawn.has("chat.field") && !drawn.names().any(|name| name.starts_with("chat.row.")),
+        "the empty chat",
+    )?;
+    journey.screen("empty", &[])?;
+
+    let chat = journey.wait_chat(
+        "desk",
+        "tour",
+        |chat| phase(chat) != "WORKING" && super::holds(chat, TIDYING),
+        "the tour at its end",
+    )?;
+    for prompt in [ROTATE, CHECKS, NOTES, STEER, SOAK, PUBLISH, NIGHTLY, TIDY] {
+        reflected_once(&chat, prompt)?;
+    }
+    let control = negative_control(reflected_once(&chat, "Never sent."))?;
+    Ok(vec![
+        "the turn of reads, the run of described commands and the steered turn each folded to their prompt, line and answer".to_owned(),
+        "while the commands ran the chat showed the lint by its description over its command, and the fleet row named it".to_owned(),
+        "the stopped, failed and exited turns read Stopped after, Failed after with Claude's words under it, and Ended after with Claude exited".to_owned(),
+        "the background shell was counted over the composer while it ran, and its end opened a turn of its own".to_owned(),
+        "opened, the first turn showed its messages and its run of reads; the commands' run opened to its steps with no output".to_owned(),
+        "the agent never prompted opened on an empty chat".to_owned(),
+        format!(
+            "the desk holds each prompt once, the steer {} among them",
+            quoted(STEER)
+        ),
+        control,
+    ])
+}

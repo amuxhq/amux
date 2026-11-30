@@ -84,6 +84,9 @@ import sh.amux.values.Segment
 import sh.amux.values.SendOutcome
 import sh.amux.values.SentPrompt
 import sh.amux.values.SettingChange
+import sh.amux.values.Splice
+import sh.amux.values.TurnEnding
+import sh.amux.values.TurnLine
 import sh.amux.values.SettingsView
 import sh.amux.values.SubagentGroup
 import sh.amux.values.Underway
@@ -104,6 +107,9 @@ import sh.amux.values.ReviewPage
 import sh.amux.values.ReviewChip
 
 @OptIn(ExperimentalCoroutinesApi::class)
+/** The rows the fake hands over for each page older. */
+private const val PAGE = 24
+
 class ChatModelTest {
     // Runs what a model launches at once, for tests that never wait on it.
     private val idle = CoroutineScope(Dispatchers.Unconfined)
@@ -204,16 +210,14 @@ class ChatModelTest {
             pending = ChatChanges()
             val now = ordered.map { it.id }
             var keysMoved: KeysMoved? = null
-            var wanted = emptySet<String>()
-            val edgeResult = if (!taken.reloaded) edges(sentKeys, now) else null
-            if (edgeResult != null) {
-                val (above, below, dropped) = edgeResult
-                if (above.isNotEmpty() || below.isNotEmpty() || dropped > 0) {
-                    keysMoved = KeysMoved.Edges(above = above, below = below, dropped = dropped)
-                }
-                wanted = taken.keys.toSet().intersect(now.toSet()) - below.toSet() - above.toSet()
-            } else if (taken.reloaded || sentKeys.isNotEmpty() || now.isNotEmpty()) {
+            var wanted: Set<String>
+            val splices = if (!taken.reloaded) splices(sentKeys, now) else null
+            if (splices != null) {
+                if (splices.isNotEmpty()) keysMoved = KeysMoved.Splices(splices)
+                wanted = taken.keys.toSet().intersect(now.toSet()) + splices.flatMap { it.inserted }
+            } else {
                 keysMoved = KeysMoved.Reload(now)
+                wanted = now.toSet()
             }
             sentKeys = now
             val rows = ordered.filter { it.id in wanted }
@@ -351,8 +355,10 @@ class ChatModelTest {
             }
         }
 
-        override fun foldTurns(on: Boolean) {}
-        override fun toggleTurn(end: String) {}
+        val turnsToggled = mutableListOf<Long>()
+        override fun toggleTurn(turn: Long) {
+            turnsToggled.add(turn)
+        }
 
         override suspend fun withdraw(inputId: List<Int>): ActOutcome {
             withdrawn.add(inputId)
@@ -408,10 +414,10 @@ class ChatModelTest {
             return ActOutcome.Done
         }
 
-        override suspend fun pageOlder(rows: Int): PageOutcome {
-            paged.add(rows)
+        override suspend fun pageOlder(): PageOutcome {
+            paged.add(PAGE)
             pageOutcomeOverride?.let { return it }
-            val count = rows.coerceAtMost(earlier.size)
+            val count = PAGE.coerceAtMost(earlier.size)
             val page = earlier.subList(earlier.size - count, earlier.size).toList()
             earlier.subList(earlier.size - count, earlier.size).clear()
             ordered.addAll(0, page)
@@ -490,26 +496,95 @@ class ChatModelTest {
             }
         }
 
-        private fun edges(sent: List<String>, now: List<String>): Triple<List<String>, List<String>, Int>? {
-            val newest = sent.lastOrNull() ?: return null
-            val at = now.indexOf(newest)
-            if (at < 0 || now.isEmpty()) return null
-            val above = now.subList(at + 1, now.size).toList()
-            val below: List<String>
-            val dropped: Int
-            val oldest = now.indexOf(sent[0])
-            if (oldest >= 0) {
-                below = now.subList(0, oldest).toList()
-                dropped = 0
-            } else {
-                val kept = sent.indexOf(now[0])
-                if (kept < 0) return null
-                below = emptyList()
-                dropped = kept
+        /** How a feed moved from [before] to [now], as the runtime splices it. */
+        private fun splices(before: List<String>, now: List<String>): List<Splice> {
+            val inNow = now.toSet()
+            val inBefore = before.toSet()
+            val out = mutableListOf<Splice>()
+            var anchor: String? = null
+            var i = 0
+            var j = 0
+            while (i < before.size || j < now.size) {
+                val removed = mutableListOf<String>()
+                while (i < before.size && before[i] !in inNow) removed += before[i++]
+                val inserted = mutableListOf<String>()
+                while (j < now.size && now[j] !in inBefore) inserted += now[j++]
+                if (removed.isNotEmpty() || inserted.isNotEmpty()) {
+                    out += Splice(removed = removed, inserted = inserted, after = anchor)
+                }
+                if (i < before.size && j < now.size) {
+                    anchor = now[j]
+                    i += 1
+                    j += 1
+                }
             }
-            if (sent.size - dropped + above.size + below.size != now.size) return null
-            return Triple(above, below, dropped)
+            return out
         }
+    }
+
+    private fun lineRow(turn: Long, atMs: Long, detail: String = "", outcome: TurnEnding = TurnEnding.Completed): Row =
+        proseRow("turn-line:$turn", 0).copy(
+            atMs = atMs,
+            kind = RowKind.TurnLine(
+                TurnLine(
+                    turn = turn,
+                    outcome = outcome,
+                    detail = detail,
+                    open = false,
+                    loading = false,
+                    unreachable = false,
+                    failed = false,
+                    durationMs = 40_000L,
+                ),
+            ),
+        )
+
+    @Test
+    fun aTurnOpensAndFoldsBySplicesKeepingTheRowsAroundIt() {
+        val prompt = proseRow("p", 1)
+        val answer = proseRow("a", 9)
+        val source = FakeChat(listOf(prompt, lineRow(1, 0), answer), chatFrame())
+        val model = ChatModel(source = source, scope = idle, loadingHintAfterMs = -1L)
+        val promptCell = model.cell("p")
+        val answerCell = model.cell("a")
+
+        model.toggleTurn(1L)
+        assertEquals(listOf(1L), source.turnsToggled)
+        assertFalse("the reader reads the turn they opened", model.isFollowing)
+        assertEquals(listOf(false), source.follows)
+        source.ordered.addAll(2, listOf(proseRow("w1", 3), proseRow("w2", 4)))
+        source.deliver(model)
+        assertEquals(listOf("p", "turn-line:1", "w1", "w2", "a"), model.keys)
+        assertSame("rows around the turn keep their cells", promptCell, model.cell("p"))
+        assertSame(answerCell, model.cell("a"))
+        assertEquals("w1", model.cell("w1").row?.id)
+
+        source.ordered.removeAll { it.id == "w1" || it.id == "w2" }
+        source.deliver(model)
+        assertEquals(listOf("p", "turn-line:1", "a"), model.keys)
+        assertEquals("a", model.rowBelow("turn-line:1")?.id)
+    }
+
+    @Test
+    fun aFinishedTurnsClosingWordsGoUnderItsFinalMessage() {
+        val failed = lineRow(1, atMs = 50, detail = "Invalid API key", outcome = TurnEnding.Failed)
+        val answered = listOf(
+            proseRow("p1", 1).copy(atMs = 10),
+            failed,
+            proseRow("a1", 5).copy(atMs = 50),
+            proseRow("p2", 6).copy(atMs = 60),
+        )
+        assertEquals(setOf("a1"), turnNotes(answered).keys)
+        assertEquals("Invalid API key", turnNotes(answered)["a1"]?.detail)
+
+        // Opened, the work comes first and the words still close the turn.
+        val opened = listOf(answered[0], failed, proseRow("w", 3).copy(atMs = 30)) + answered.drop(2)
+        assertEquals(setOf("a1"), turnNotes(opened).keys)
+
+        // With no final message they sit under the line; a turn that ended
+        // well says nothing more.
+        val bare = listOf(answered[0], failed, answered[3], lineRow(2, atMs = 70), proseRow("a2", 8).copy(atMs = 70))
+        assertEquals(setOf("turn-line:1"), turnNotes(bare).keys)
     }
 
     private fun proseRow(id: String, order: Long, text: String = "", run: Run? = null): Row = Row(
@@ -662,7 +737,9 @@ class ChatModelTest {
         assertEquals(proseRow("c", 3, "c, longer").kind, cellC.row?.kind)
         assertTrue(cellC.revision > beforeRev)
         assertEquals(beforeRev, cellB.revision)
-        assertEquals(0, model.revisionOf("d"))
+        // A row new to the feed comes with its delta and is held from there.
+        assertEquals("d", model.cell("d").row?.id)
+        assertTrue("new row arrived in delta without a fetch", source.fetched.isEmpty())
 
         // Unchanged re-delivery of b keeps its revision unchanged.
         val revAfterC = model.snapshot.revision
@@ -755,54 +832,25 @@ class ChatModelTest {
     }
 
     @Test
-    fun reachedTopPagesOnceChecksVisibilityHandlesUnreachableAndCollapsedRunSize() = runTest {
+    fun reachedTopPagesOnceAndHandlesUnreachable() = runTest {
         val source = FakeChat(numbered(1001..1020), chatFrame(hasOlder = true))
         source.earlier.addAll(numbered(1..1000))
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
 
-        // When a full page of held rows still sits above the visible run, skip fetch.
-        assertNull(model.reachedTop(visibleFirstIndex = ChatModel.PAGE_ROWS))
-        assertTrue(source.paged.isEmpty())
-
-        val pageJob = model.reachedTop(visibleFirstIndex = 5)
+        val pageJob = model.reachedTop()
         assertNotNull(pageJob)
         assertEquals(ChatPaging.Fetching, model.snapshot.paging)
         assertNull("in-flight page is not requested twice", model.reachedTop())
         pageJob!!.join()
         assertEquals(ChatPaging.Idle, model.snapshot.paging)
-        assertEquals(listOf(ChatModel.PAGE_ROWS), source.paged)
+        assertEquals(listOf(PAGE), source.paged)
         source.deliver(model)
-        assertEquals("m961", model.keys.first())
+        assertEquals("m${1001 - PAGE}", model.keys.first())
 
         // Origin unreachable sets ChatPaging.Unreachable with clear message.
         source.pageOutcomeOverride = PageOutcome.OriginUnreachable
         model.reachedTop()!!.join()
         assertEquals(ChatPaging.Unreachable, model.snapshot.paging)
-
-        // Collapsed open-below run asks for its step count clamped to LARGEST_PAGE.
-        val bigRun = Run(
-            first = "q",
-            last = "r",
-            steps = 300,
-            live = false,
-            openBelow = true,
-            liveShown = false,
-            unresolvedFailure = false,
-            open = false,
-            counts = RunCounts(0, 0, 300, 0, 0, 0, 0, 0, 0),
-        )
-        val runSource = FakeChat(listOf(proseRow("r", 5, run = bigRun), proseRow("s", 6)), chatFrame(hasOlder = true))
-        val runModel = ChatModel(source = runSource, scope = this, loadingHintAfterMs = -1L)
-        runModel.cell("r")
-        runModel.reachedTop()!!.join()
-        assertEquals(listOf(300), runSource.paged)
-
-        val hugeRun = bigRun.copy(steps = 5_000)
-        runSource.ordered[0] = proseRow("r", 5, run = hugeRun)
-        runSource.pending.keys.add("r")
-        runSource.deliver(runModel)
-        runModel.reachedTop()!!.join()
-        assertEquals(ChatModel.LARGEST_PAGE, runSource.paged.last())
     }
 
     @Test
@@ -1094,7 +1142,7 @@ class ChatModelTest {
         val beforeProseRev = proseCell.revision
         val beforeCallRev = callCell.revision
         assertEquals(AgentStanding.Running, AgentStanding.of(callCell.openedAgent, CallPhase.Succeeded))
-        assertEquals(listOf("p1", "c1"), listOf("p1", "c1", "c2").filter { model.shows(model.cell(it).row!!) })
+        assertEquals(listOf("p1", "c1"), listOf("p1", "c1", "c2").filter { !model.cell(it).row!!.collapsed })
 
         // Fleet reports sub-9 now needs you -> only call/group cells restamp, prose cell untouched.
         val nextStanding = GroupState(agents = 2, running = 1, needsYou = 1, idle = 0, finished = 0, ended = 0, failed = 0, unknown = 0)
@@ -1118,7 +1166,7 @@ class ChatModelTest {
         // Toggling group expands all group calls.
         model.toggleGroup(callCell.row!!.group!!)
         source.deliver(model)
-        assertEquals(listOf("p1", "c1", "c2"), listOf("p1", "c1", "c2").filter { model.shows(model.cell(it).row!!) })
+        assertEquals(listOf("p1", "c1", "c2"), listOf("p1", "c1", "c2").filter { !model.cell(it).row!!.collapsed })
     }
 
     @Test

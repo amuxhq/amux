@@ -64,9 +64,12 @@ static FAKE_ROW_RUN: LazyLock<Regex> = LazyLock::new(|| {
 static MASKED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"<(?:age|key|device|t|time|id)>").expect("valid masked pattern"));
 
-/// The stories the Android app tells: every shared phone story.
+/// The stories the Android app tells: every shared phone story, then its
+/// own.
 fn stories() -> Vec<(&'static str, Tell<AndroidJourney>)> {
-    shared::<AndroidJourney>()
+    let mut stories = shared::<AndroidJourney>();
+    stories.push(("fold-turns", super::phone_turns::fold_turns));
+    stories
 }
 
 /// Runs the named Android journey stories, or every shared one.

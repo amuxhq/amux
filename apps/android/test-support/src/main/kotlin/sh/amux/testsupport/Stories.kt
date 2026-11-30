@@ -1,5 +1,6 @@
 package sh.amux.testsupport
 
+import sh.amux.core.runtime.turnNotes
 import sh.amux.design.Backdrop
 import sh.amux.design.ProvideAmuxBackdrop
 import android.graphics.Bitmap
@@ -365,6 +366,32 @@ object Stories {
             description = "A finished turn: prompt, one run of steps (a failed check fixed, a lint left failing, a refused command) and the answer.",
         ) {
             StoryChatScreen(conversationChat())
+        },
+        Story(
+            id = "chat.turn-endings",
+            area = "Chat",
+            title = "How turns ended",
+            description = "Finished turns folded to their lines: worked, stopped, failed with the provider's words under it, and ended when Claude exited.",
+        ) {
+            StoryChatScreen(
+                chat(rows = F.endings, frame = ScriptedChat.frame(phase = PhaseView.Idle), strip = opus),
+            )
+        },
+        Story(
+            id = "chat.turn-open",
+            area = "Chat",
+            title = "Turn opened",
+            description = "The finished turn opened: its work between its line and its answer, the run of steps opened to every step.",
+        ) {
+            StoryChatScreen(
+                chat(
+                    rows = F.conversation,
+                    frame = ScriptedChat.frame(phase = PhaseView.Idle),
+                    strip = opus,
+                    openTurns = setOf(1L),
+                    openRuns = setOf("c14"),
+                ),
+            )
         },
         Story(
             id = "chat.working",
@@ -1404,6 +1431,8 @@ object Stories {
         family: FamilyHeader? = null,
         settings: SettingsView? = null,
         openGroups: Set<String> = emptySet(),
+        openRuns: Set<String> = emptySet(),
+        openTurns: Set<Long> = emptySet(),
         groupStates: Map<String, GroupState> = emptyMap(),
         openedAgents: Map<List<Int>, OpenedAgent> = emptyMap(),
         liveSubagents: GroupState = EMPTY_GROUP_STATE,
@@ -1413,7 +1442,7 @@ object Stories {
         canSend: Boolean = false,
         loadingHint: Boolean = false,
     ): StoryChat {
-        val folded = rows.map { ScriptedChat.folding(it, open = emptySet(), groups = openGroups) }
+        val folded = ScriptedChat.feed(rows, runs = openRuns, groups = openGroups, turns = openTurns)
         val shown = strip.appliedTo(frame)
         val git = shown.git
         val running = (shown.composer.activity?.kind as? ActivityKind.Running)?.key
@@ -1428,6 +1457,7 @@ object Stories {
             openedAgents = openedAgents,
             liveSubagents = liveSubagents,
             groupStates = groupStates,
+            turnNotes = turnNotes(folded),
             loadingHint = loadingHint,
             draft = draft,
             canResume = canResume,
@@ -1438,7 +1468,7 @@ object Stories {
                 listOf(Comparison.Uncommitted, Comparison.OnBranch)
             },
             changes = git?.uncommitted?.takeIf { it.files > 0 || it.added + it.removed > 0 },
-            activitySubject = running?.let { key -> folded.firstOrNull { it.id == key } }?.let(ChatWords::subject),
+            activitySubject = running?.let { key -> rows.firstOrNull { it.id == key } }?.let(ChatWords::subject),
             keptQuestionDraft = questionDraft,
             dictationEnabled = true,
             reviewChip = shown.reviewChip,

@@ -51,13 +51,9 @@ import sh.amux.values.Offline
 import sh.amux.values.OpenedAgent
 import sh.amux.values.Reach
 import sh.amux.values.Row
-import sh.amux.values.RowKind
-import sh.amux.values.Run
-import sh.amux.values.RunCounts
-import sh.amux.values.TurnPart
+import sh.amux.values.TurnLine
 import sh.amux.words.ChatWords
 import sh.amux.words.RailJoin
-import sh.amux.words.RunPlacement
 
 /** Per-key cell snapshot observed by a single item in the chat transcript. */
 @Immutable
@@ -81,9 +77,8 @@ interface ChatRowSource {
     @Composable
     fun observeCell(id: String): ChatRowCellUi
 
-    fun shows(row: Row): Boolean
+    /** The row drawn below [id], for whether the rail runs on. */
     fun rowBelow(id: String): Row?
-    fun countsOf(run: Run): RunCounts?
     fun imageBytes(blob: BlobRef): ByteArray?
 
     /**
@@ -95,12 +90,12 @@ interface ChatRowSource {
 }
 
 /**
- * In-memory [ChatRowSource] over a static row list, convenient for Robolectric
- * UI tests and headless storybook fixtures.
+ * In-memory [ChatRowSource] over a static list of feed rows (each drawn, in
+ * order, placed as the shared feed places it), convenient for Robolectric UI
+ * tests and headless storybook fixtures.
  */
 class StaticChatRowSource(
     rows: List<Row>,
-    private val expanded: Set<String> = emptySet(),
     private val openedAgents: Map<List<Int>, OpenedAgent> = emptyMap(),
     private val groupStates: Map<String, GroupState> = emptyMap(),
     private val images: Map<List<Int>, ByteArray> = emptyMap(),
@@ -120,36 +115,11 @@ class StaticChatRowSource(
         )
     }
 
-    override fun shows(row: Row): Boolean {
-        if (row.run != null && isPassThroughRunKind(row.kind)) return false
-        val turn = row.turn
-        if (turn != null && !turn.open && turn.part == TurnPart.Work) return false
-        return !row.collapsed || (row.parent != null && row.parent in expanded)
-    }
-
-    override fun rowBelow(id: String): Row? {
-        val start = (indexById[id] ?: return null) + 1
-        for (i in start until ordered.size) {
-            val candidate = ordered[i]
-            if (candidate.kind is RowKind.Hidden) continue
-            if (shows(candidate)) return candidate
-        }
-        return null
-    }
-
-    override fun countsOf(run: Run): RunCounts? = byId[run.last]?.run?.counts
+    override fun rowBelow(id: String): Row? = indexById[id]?.let { ordered.getOrNull(it + 1) }
 
     override fun imageBytes(blob: BlobRef): ByteArray? = images[blob.hash]
 
     override fun revisions(id: String): Flow<Int> = flowOf(0)
-
-    private fun isPassThroughRunKind(kind: RowKind): Boolean = when (kind) {
-        is RowKind.Thinking,
-        is RowKind.Error,
-        RowKind.Hidden,
-        -> true
-        else -> false
-    }
 }
 
 @Composable
@@ -227,6 +197,8 @@ internal fun ChatTranscriptList(
                 rowId = rowId,
                 nextKey = state.keys.getOrNull(index + 1),
                 expanded = rowId in state.expanded,
+                note = state.turnNotes[rowId],
+                host = state.subject.host,
                 openedAgents = state.openedAgents,
                 groupStates = state.groupStates,
                 rowSource = rowSource,
@@ -275,6 +247,8 @@ private fun ChatTranscriptRowItem(
     rowId: String,
     nextKey: String?,
     expanded: Boolean,
+    note: TurnLine?,
+    host: String,
     openedAgents: Map<List<Int>, OpenedAgent>,
     groupStates: Map<String, GroupState>,
     rowSource: ChatRowSource,
@@ -282,18 +256,10 @@ private fun ChatTranscriptRowItem(
 ) {
     val cell = rowSource.observeCell(rowId)
     val row = cell.row ?: return
-    if (!rowSource.shows(row)) return
 
     val rowBelow = rowSource.rowBelow(row.id)
     val rail = remember(row, cell.revision, nextKey, rowBelow?.id, rowBelow?.kind, rowBelow?.run) {
         RailJoin.of(row, next = rowBelow)
-    }
-    val placement = remember(row, cell.revision) {
-        RunPlacement.of(
-            row = row,
-            open = row.run?.open == true,
-            counts = { row.run?.let(rowSource::countsOf) },
-        )
     }
     val opened = cell.openedAgent ?: row.opens?.let { openedAgents[it] }
     val groupState = cell.groupState ?: row.group?.let { groupStates[it.first] }
@@ -301,9 +267,9 @@ private fun ChatTranscriptRowItem(
     ChatRowView(
         row = row,
         expanded = expanded,
-        shown = true,
         rail = rail,
-        placement = placement,
+        note = note,
+        host = host,
         openedAgents = openedAgents,
         opened = opened,
         groupState = groupState,

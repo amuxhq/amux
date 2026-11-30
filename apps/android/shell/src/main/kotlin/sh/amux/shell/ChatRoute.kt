@@ -61,8 +61,6 @@ import sh.amux.features.validateFormFields
 import sh.amux.values.AgentKey
 import sh.amux.values.BlobRef
 import sh.amux.values.Row
-import sh.amux.values.Run
-import sh.amux.values.RunCounts
 import sh.amux.words.OpenableLink
 import sh.amux.words.name
 
@@ -88,11 +86,7 @@ internal class ModelChatRowSource(
         )
     }
 
-    override fun shows(row: Row): Boolean = model.shows(row)
-
     override fun rowBelow(id: String): Row? = model.rowBelow(id)
-
-    override fun countsOf(run: Run): RunCounts? = model.countsOf(run)
 
     override fun imageBytes(blob: BlobRef): ByteArray? = model.bytesOf(blob)
 
@@ -352,11 +346,12 @@ internal fun ChatRoute(
         ChatScreenCallbacks(
             onBack = { router.pop() },
             onReadingChange = { atNewest -> model.reading(atNewest) },
-            onReachedTop = { firstVisible -> model.reachedTop(firstVisible) },
+            onReachedTop = { model.reachedTop() },
             onJumpToNewest = { model.jumpToNewest() },
             onToggleExpand = { rowId -> model.toggle(rowId) },
             onToggleRun = { rowId -> model.toggleRun(rowId) },
             onToggleGroup = { rowId -> model.toggleGroup(rowId) },
+            onToggleTurn = { turn -> model.toggleTurn(turn) },
             onOpenAgent = { target -> router.push(Route.Conversation(target)) },
             onOpenReview = { router.push(Route.Review(agent)) },
             onDiscardReviewDrafts = { model.discardReviewDrafts() },

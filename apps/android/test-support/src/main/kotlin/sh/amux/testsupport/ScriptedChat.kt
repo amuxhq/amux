@@ -56,6 +56,11 @@ import sh.amux.values.SendOutcome
 import sh.amux.values.SentPrompt
 import sh.amux.values.ServerView
 import sh.amux.values.SettingChange
+import sh.amux.values.TurnPlace
+import sh.amux.values.TurnPart
+import sh.amux.values.TurnLine
+import sh.amux.values.TurnEnding
+import sh.amux.values.Splice
 import sh.amux.values.SettingsView
 import sh.amux.values.SignInView
 import sh.amux.values.SubagentGroup
@@ -74,6 +79,11 @@ import sh.amux.values.ReviewAnchor
 /**
  * A chat with no native runtime behind it: scripted rows, frame, ask card,
  * overview, settings, review diff, blobs, and recorded acts.
+ *
+ * It hands its rows over as the runtime hands over a feed: only the rows
+ * that draw, each placed in its run, moved by splices. The script holds
+ * every row, folded steps and a finished turn's work ([finished]) among
+ * them, and the fold the reader made decides which draw.
  *
  * Storybook stories and Robolectric Compose tests construct realistic chats
  * through this without loading JNI.
@@ -123,33 +133,13 @@ class ScriptedChat(
     }
 
     private data class Pending(
-        val above: MutableList<String> = mutableListOf(),
-        val below: MutableList<String> = mutableListOf(),
-        var dropped: Int = 0,
+        /** Rows whose content moved. */
         val rows: MutableList<String> = mutableListOf(),
         var reloaded: Boolean = false,
         var session: Boolean = false,
         /** The review page moved. */
         var review: Boolean = false,
-    ) {
-        fun arrived(keys: List<String>) {
-            above.addAll(keys)
-        }
-
-        fun droppedKey(key: String) {
-            val aboveIndex = above.indexOf(key)
-            if (aboveIndex >= 0) {
-                above.removeAt(aboveIndex)
-                return
-            }
-            val belowIndex = below.indexOf(key)
-            if (belowIndex >= 0) {
-                below.removeAt(belowIndex)
-                return
-            }
-            dropped += 1
-        }
-    }
+    )
 
     private val lock = ReentrantLock()
     private val ordered = rows.toMutableList()
@@ -167,13 +157,16 @@ class ScriptedChat(
     private val held = mutableListOf<Row>()
     private val openRuns = mutableSetOf<String>()
     private val openGroups = mutableSetOf<String>()
+    private val openTurns = mutableSetOf<Long>()
+
+    /** The ids of the feed as last handed over. */
+    private var handed: List<String> = emptyList()
 
     private val _sent = mutableListOf<Draft>()
     private val _resumed = mutableListOf<Draft>()
     private val _changed = mutableListOf<SettingChange>()
     private val _stoppedJobs = mutableListOf<String>()
     private val _follows = mutableListOf<Boolean>()
-    private val _paged = mutableListOf<Int>()
     private val _answers = mutableListOf<RecordedAnswer>()
     private val _withdrawn = mutableListOf<List<Int>>()
     private val _sentNow = mutableListOf<List<Int>>()
@@ -183,6 +176,7 @@ class ScriptedChat(
     private val _keptDrafts = mutableListOf<Draft>()
     private val _toggledRuns = mutableListOf<String>()
     private val _toggledGroups = mutableListOf<String>()
+    private val _toggledTurns = mutableListOf<Long>()
     private val _storedBlobs = mutableListOf<String>()
 
     var closed: Boolean = false
@@ -193,7 +187,9 @@ class ScriptedChat(
     val changed: List<SettingChange> get() = lock.withLock { _changed.toList() }
     val stoppedJobs: List<String> get() = lock.withLock { _stoppedJobs.toList() }
     val follows: List<Boolean> get() = lock.withLock { _follows.toList() }
-    val paged: List<Int> get() = lock.withLock { _paged.toList() }
+    /** How many pages older the model asked for. */
+    var pagesAsked: Int = 0
+        private set
     val answers: List<RecordedAnswer> get() = lock.withLock { _answers.toList() }
     val withdrawn: List<List<Int>> get() = lock.withLock { _withdrawn.toList() }
     val sentNow: List<List<Int>> get() = lock.withLock { _sentNow.toList() }
@@ -203,6 +199,7 @@ class ScriptedChat(
     val keptDrafts: List<Draft> get() = lock.withLock { _keptDrafts.toList() }
     val toggledRuns: List<String> get() = lock.withLock { _toggledRuns.toList() }
     val toggledGroups: List<String> get() = lock.withLock { _toggledGroups.toList() }
+    val toggledTurns: List<Long> get() = lock.withLock { _toggledTurns.toList() }
     val storedBlobs: List<String> get() = lock.withLock { _storedBlobs.toList() }
 
     var interrupts: Int = 0
@@ -250,7 +247,6 @@ class ScriptedChat(
         lock.withLock {
             if (following) {
                 ordered.addAll(rows)
-                pending.arrived(rows.map { it.id })
                 trim()
             } else {
                 held.addAll(rows)
@@ -262,14 +258,13 @@ class ScriptedChat(
 
     private fun trim() {
         while (ordered.size > cap) {
-            pending.droppedKey(ordered.removeAt(0).id)
+            ordered.removeAt(0)
         }
     }
 
     fun prepend(rows: List<Row>) {
         lock.withLock {
             ordered.addAll(0, rows)
-            pending.below.addAll(0, rows.map { it.id })
         }
     }
 
@@ -321,22 +316,20 @@ class ScriptedChat(
     fun delta(): ChatDelta? = lock.withLock {
         val taken = pending
         pending = Pending()
-        val keys: KeysMoved? = when {
-            taken.reloaded -> KeysMoved.Reload(ordered.map { it.id })
-            taken.above.isNotEmpty() || taken.below.isNotEmpty() || taken.dropped > 0 ->
-                KeysMoved.Edges(
-                    above = taken.above.toList(),
-                    below = taken.below.toList(),
-                    dropped = taken.dropped,
-                )
-            else -> null
-        }
-        val wanted = if (taken.reloaded) {
-            emptySet()
+        val feed = feed()
+        val ids = feed.map { it.id }
+        val keys: KeysMoved?
+        val wanted: Set<String>
+        if (taken.reloaded) {
+            keys = KeysMoved.Reload(ids)
+            wanted = ids.toSet()
         } else {
-            taken.rows.toSet() - taken.below.toSet() - taken.above.toSet()
+            val splices = splices(handed, ids)
+            keys = splices.takeIf { it.isNotEmpty() }?.let { KeysMoved.Splices(it) }
+            wanted = splices.flatMap { it.inserted }.toSet() + taken.rows
         }
-        val rows = ordered.filter { it.id in wanted }.map { folding(it, openRuns, openGroups) }
+        handed = ids
+        val rows = feed.filter { it.id in wanted }
         val review = if (taken.review) reviewShown else null
         if (keys == null && rows.isEmpty() && !taken.session && review == null) return null
         val session = taken.session
@@ -352,6 +345,10 @@ class ScriptedChat(
             settings = if (session) offered else null,
         )
     }
+
+    /** The rows that draw, in order, as the reader has the chat folded. */
+    private fun feed(): List<Row> =
+        feed(ordered, runs = openRuns, groups = openGroups, turns = openTurns)
 
     fun deliver(to: ChatModel) {
         delta()?.let { to.apply(it) }
@@ -369,13 +366,15 @@ class ScriptedChat(
 
     override fun opening(): ChatDelta = lock.withLock {
         pending = Pending()
+        val feed = feed()
+        handed = feed.map { it.id }
         ChatDelta(
             chat = id,
-            rows = emptyList(),
+            rows = feed,
             agents = agents,
             ask = AskMoved(card = card),
             frame = current,
-            keys = KeysMoved.Reload(ordered.map { it.id }),
+            keys = KeysMoved.Reload(handed),
             overview = facts,
             review = reviewShown,
             settings = offered,
@@ -394,7 +393,6 @@ class ScriptedChat(
                 pending.reloaded = true
             } else {
                 ordered.addAll(held)
-                pending.arrived(held.map { it.id })
                 trim()
             }
             held.clear()
@@ -405,7 +403,7 @@ class ScriptedChat(
 
     override fun rowsFor(keys: List<String>): List<Row> = lock.withLock {
         val wanted = keys.toSet()
-        ordered.filter { it.id in wanted }.map { folding(it, openRuns, openGroups) }
+        feed().filter { it.id in wanted }
     }
 
     override suspend fun send(draft: Draft): Result<SendOutcome> = lock.withLock {
@@ -459,9 +457,13 @@ class ScriptedChat(
         }
     }
 
-    override fun foldTurns(on: Boolean) {}
-
-    override fun toggleTurn(end: String) {}
+    override fun toggleTurn(turn: Long) {
+        lock.withLock {
+            _toggledTurns.add(turn)
+            if (!openTurns.remove(turn)) openTurns.add(turn)
+            pending.rows.add(turnLineId(turn))
+        }
+    }
 
     override suspend fun withdraw(inputId: List<Int>): ActOutcome? = lock.withLock {
         _withdrawn.add(inputId)
@@ -523,9 +525,9 @@ class ScriptedChat(
         actOutcome
     }
 
-    override suspend fun pageOlder(rows: Int): PageOutcome? {
+    override suspend fun pageOlder(): PageOutcome? {
         val gate = lock.withLock {
-            _paged.add(rows)
+            pagesAsked += 1
             if (holdsPage) {
                 CompletableDeferred<Unit>().also { heldPage = it }
             } else {
@@ -535,11 +537,10 @@ class ScriptedChat(
         gate?.await()
         return lock.withLock {
             if (earlier.isNotEmpty() && pagedOutcome is PageOutcome.Arrived) {
-                val count = rows.coerceAtMost(earlier.size)
+                val count = PAGE.coerceAtMost(earlier.size)
                 val page = earlier.subList(earlier.size - count, earlier.size).toList()
                 earlier.subList(earlier.size - count, earlier.size).clear()
                 ordered.addAll(0, page)
-                pending.below.addAll(0, page.map { it.id })
                 PageOutcome.Arrived(page.size)
             } else {
                 pagedOutcome
@@ -857,7 +858,7 @@ class ScriptedChat(
         ): Row = Row(
             id = id,
             order = order,
-            atMs = 1_790_000_000_000L + order * 1_000L,
+            atMs = atMsOf(order),
             kind = kind,
             placement = Placement.Own,
             collapsed = collapsed || parent != null,
@@ -869,6 +870,40 @@ class ScriptedChat(
             run = run,
             turn = null,
         )
+
+        private fun atMsOf(order: Long): Long = 1_790_000_000_000L + order * 1_000L
+
+        /**
+         * The splices that take the feed [before] to [after]: rows both hold
+         * never trade places, so each splice takes out the rows straight
+         * after its anchor and puts the new ones in their place.
+         */
+        fun splices(before: List<String>, after: List<String>): List<Splice> {
+            val inAfter = after.toSet()
+            val inBefore = before.toSet()
+            val out = mutableListOf<Splice>()
+            var anchor: String? = null
+            var i = 0
+            var j = 0
+            while (i < before.size || j < after.size) {
+                val removed = mutableListOf<String>()
+                while (i < before.size && before[i] !in inAfter) removed += before[i++]
+                val inserted = mutableListOf<String>()
+                while (j < after.size && after[j] !in inBefore) inserted += after[j++]
+                if (removed.isNotEmpty() || inserted.isNotEmpty()) {
+                    out += Splice(removed = removed, inserted = inserted, after = anchor)
+                }
+                if (i < before.size && j < after.size) {
+                    check(before[i] == after[j]) { "rows traded places: ${before[i]} and ${after[j]}" }
+                    anchor = after[j]
+                    i += 1
+                    j += 1
+                } else {
+                    check(i == before.size && j == after.size) { "rows traded places" }
+                }
+            }
+            return out
+        }
 
         /** Folds calls of one turn that opened agents into one [SubagentGroup]. */
         fun group(rows: List<Row>): List<Row> {
@@ -919,29 +954,106 @@ class ScriptedChat(
             }
         }
 
-        internal fun folding(
-            row: Row,
-            open: Set<String>,
+        /** How many rows a page older brings: about the runtime's first page of entries. */
+        const val PAGE: Int = 24
+
+        /** The id the feed gives a finished turn's line. */
+        fun turnLineId(turn: Long): String = "turn-line:$turn"
+
+        /**
+         * A finished turn's line, between what opened the turn and its final
+         * message; [endedOrder] is the order of the turn's last item, whose
+         * time the line carries as the turn's end.
+         */
+        fun turnLine(
+            turn: Long,
+            order: Long,
+            endedOrder: Long = order,
+            outcome: TurnEnding = TurnEnding.Completed,
+            durationMs: Long? = 91_000L,
+            detail: String = "",
+        ): Row = row(
+            id = turnLineId(turn),
+            order = order,
+            kind = RowKind.TurnLine(
+                TurnLine(
+                    turn = turn,
+                    outcome = outcome,
+                    detail = detail,
+                    open = false,
+                    loading = false,
+                    unreachable = false,
+                    failed = false,
+                    durationMs = durationMs,
+                ),
+            ),
+            attention = outcome == TurnEnding.Failed,
+        ).copy(atMs = atMsOf(endedOrder))
+
+        /**
+         * Marks [work] as finished turn [turn]'s work: folded away under its
+         * line until the reader opens it.
+         */
+        fun finished(turn: Long, work: List<Row>): List<Row> = work.map { row ->
+            row.copy(turn = TurnPlace(end = turnLineId(turn), open = false, part = TurnPart.Work))
+        }
+
+        /**
+         * The rows of [rows] that draw, each placed in its run, as the shared
+         * feed hands them over with [runs] (by their newest step), [groups]
+         * (by their first call) and [turns] opened.
+         */
+        fun feed(
+            rows: List<Row>,
+            runs: Set<String> = emptySet(),
             groups: Set<String> = emptySet(),
-        ): Row {
+            turns: Set<Long> = emptySet(),
+        ): List<Row> {
+            val counts = rows.mapNotNull { row -> row.run?.counts?.let { row.id to it } }.toMap()
+            return rows.mapNotNull { placed(it, runs, groups, turns, counts) }
+        }
+
+        private fun placed(
+            row: Row,
+            runs: Set<String>,
+            groups: Set<String>,
+            turns: Set<Long>,
+            counts: Map<String, RunCounts>,
+        ): Row? {
+            when (row.kind) {
+                RowKind.Hidden, RowKind.Stopped, is RowKind.TurnEnd -> return null
+                else -> Unit
+            }
+            if (row.collapsed) return null
+            val kind = row.kind
+            if (kind is RowKind.TurnLine) {
+                return row.copy(kind = RowKind.TurnLine(kind.value.copy(open = kind.value.turn in turns)))
+            }
+            val work = row.turn
+            if (work != null && work.part == TurnPart.Work) {
+                val turn = work.end.removePrefix("turn-line:").toLongOrNull()
+                if (turn == null || turn !in turns) return null
+            }
             row.group?.let { grp ->
-                val updatedGroup = grp.copy(open = grp.first in groups)
-                return row.copy(
-                    group = updatedGroup,
-                    collapsed = row.collapsed || (!updatedGroup.open && row.id != updatedGroup.first),
-                )
+                val open = grp.first in groups
+                if (!open && row.id != grp.first) return null
+                return row.copy(group = grp.copy(open = open), turn = null)
             }
-            val run = row.run ?: return row
-            val shown = if (run.live) {
-                run.liveShown
-            } else {
-                run.recent == 0 || run.unresolvedFailure
+            val run = row.run ?: return row.copy(placement = Placement.Own, turn = null)
+            if (row.kind.passesThroughRuns) return null
+            val open = run.last in runs
+            val all = counts[run.last]
+            val placement: Placement = when {
+                open -> if (row.id == run.first && all != null) Placement.Under(all, open = true) else Placement.Own
+                run.live -> {
+                    if (!run.liveShown) return null
+                    run.hidden?.let { Placement.Under(it, open = false) } ?: Placement.Own
+                }
+                run.recent == 0 && all != null -> Placement.Folded(all)
+                run.unresolvedFailure -> Placement.Kept
+                else -> return null
             }
-            val updatedRun = run.copy(open = run.last in open)
-            return row.copy(
-                run = updatedRun,
-                collapsed = row.collapsed || (!shown && !updatedRun.open),
-            )
+            return row.copy(run = run.copy(open = open), placement = placement, turn = null)
         }
 
         private fun deniedStep(kind: RowKind): Boolean = when (kind) {

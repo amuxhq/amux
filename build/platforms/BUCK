@@ -33,7 +33,8 @@ target_platform(
 )
 
 # The iPhone app as the performance suite measures it, for the simulator
-# and for a phone: the development bridge under an optimised Swift build
+# and for a phone, and the Mac app as its chat benchmarks measure it: the
+# development bridge under an optimised Swift build
 # (build/constraints:measured).
 [
     target_platform(
@@ -45,7 +46,7 @@ target_platform(
         ],
         visibility = ["PUBLIC"],
     )
-    for target in ["ios", "ios-sim"]
+    for target in ["ios", "ios-sim", "macos"]
 ]
 
 # Build scripts, proc macros and code generators run on an execution

@@ -467,6 +467,14 @@ pub fn version() -> String {
     version
 }
 
+/// Every byte this process has received from the hosts it reaches: what
+/// its clients read from a node's socket (a desktop attached to its daemon)
+/// and what its links took off the network (the phone's own node). Read
+/// before and after something to say what it cost on the wire.
+pub fn bytes_received() -> u64 {
+    client::received_bytes() + node::socket::received_bytes()
+}
+
 /// Why `name` cannot name an agent, as a JSON `AgentNameProblem`, or JSON
 /// `null` when it can.
 pub fn agent_name_problem(name: &str) -> Option<String> {

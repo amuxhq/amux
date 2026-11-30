@@ -13,6 +13,7 @@ futures-util = { workspace = true }
 hyper-util = { workspace = true }
 prost = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true }
 tonic = { workspace = true }
 tower = { workspace = true }
 uuid = { workspace = true }
@@ -23,7 +24,6 @@ patience = { workspace = true }
 provider-fakes = { workspace = true }
 tempfile = { workspace = true }
 net-harness = { workspace = true }
-tokio = { workspace = true }
 
 [[test]]
 name = "integration"

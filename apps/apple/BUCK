@@ -369,6 +369,52 @@ apple_bundle(
     visibility = ["PUBLIC"],
 )
 
+# The Mac's chat benchmarks (docs/PERFORMANCE.md, "The chat benchmarks"):
+# the app's sources and the benchmark compiled optimised, as the app ships,
+# into a test bundle `testnet journey bench-mac` runs once per run against a
+# served host. Built by `just bench-mac` only; no test runs it.
+_MAC_MEASURED = "root//build/platforms:macos-shipping-measured"
+
+swift_library(
+    name = "AmuxMacBench-module",
+    module_name = "AmuxMacBench",
+    srcs = glob(["Mac/Sources/*.swift"], exclude = ["Mac/Sources/AmuxMacApp.swift"]) + [
+        "Mac/Tests/ChatBench.swift",
+        "Mac/Tests/ChatPerf.swift",
+        "Mac/Tests/ReaderWheel.swift",
+        "Mac/Tests/SetupWalk.swift",
+    ],
+    deps = _MAC_PACKAGES,
+    xctest = True,
+    default_target_platform = _MAC_MEASURED,
+)
+
+apple_binary(
+    name = "AmuxMacBench-binary",
+    product_name = "AmuxMacBench",
+    kind = "bundle",
+    deps = [":AmuxMacBench-module"],
+    xctest = True,
+    default_target_platform = _MAC_MEASURED,
+)
+
+apple_bundle(
+    name = "AmuxMacBench",
+    product_name = "AmuxMacBench",
+    extension = "xctest",
+    identifier = "sh.amux.desktop.bench",
+    binary = ":AmuxMacBench-binary",
+    info = {
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleExecutable": "AmuxMacBench",
+        "CFBundleIdentifier": "sh.amux.desktop.bench",
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundleName": "AmuxMacBench",
+        "CFBundlePackageType": "BNDL",
+    },
+    default_target_platform = _MAC_MEASURED,
+)
+
 # The app's screens and model, compiled without its entry point into a test
 # bundle that runs in the test runner rather than in the app: the screens are
 # drawn into windows that are never put on screen, so a run shows nothing on

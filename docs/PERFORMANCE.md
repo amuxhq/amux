@@ -10,7 +10,9 @@ here. How this lane sits beside the others is on [Testing](TESTING.md).
 
 The desktop harness is the `qualification` crate (`crates/qualification/src/perf`); the phone has a suite of
 its own, `just ios perf`, which drives the optimised app on the enrolled Mac's simulator (see
-[The phone](#the-phone)).
+[The phone](#the-phone)). How a chat feels to read, opened, switched to, streamed into and paged back through, is
+compared before and after a change by the chat benchmarks ([The chat benchmarks](#the-chat-benchmarks)), which
+have no budgets.
 
 ## Working a budget
 
@@ -518,3 +520,71 @@ a note.
 
 **The Mac and the iPhone** have recipes of their own (`bench-mac`, `bench-phone`) where they exist. They play the same
 chats from `just bench-chats` and write the same JSON.
+The chat benchmarks say how a chat feels to read: opening one, switching between two, following one that streams,
+paging back through its history and opening a folded part of it. They are comparisons, not gates: no budget, no
+baseline in the tree, never in premerge or CI. A change to how chats are stored, sent or drawn is run before and
+after on the same machine, and the two tables are read side by side. Each client has its own recipe; this section
+covers the Apple clients.
+
+```sh
+just bench-mac                  # the Mac app, one run
+just bench-mac --runs 3         # each metric's median over three runs, and their spread
+just bench-phone --runs 3       # the iPhone app on the leased golden simulator
+just bench-mac --fixtures DIR   # play the chats in DIR (short.json, long.json, stream.json) instead
+```
+
+Each writes `target/bench/<client>.json` (every metric's `case`, `variant`, `client`, `metric`, `value` (the median
+over the runs), `unit`, the `runs` themselves, `min`, `max`, `spread_percent`, `git_sha` and `date`; the document
+also names the machine, says whether the tree was dirty and carries the run's notes), the same table as
+`target/bench/<client>.md`, and prints it.
+
+### The chats
+
+Every client's benchmark plays the same three chats, dealt from a fixed seed by
+`crates/testnet/src/journey/apple_bench/fixture.rs` and written to `target/bench/<client>-work/fixtures/` as JSON,
+so another generator can stand in for it (`--fixtures`):
+
+- **short**: 5 turns of 4 to 12 tool calls each.
+- **long**: 80 turns of 30 to 80 tool calls each, about 4,500 calls and 5,500 items in all. Tool output is the bulk,
+  as it is in a real store: a few hundred bytes to 20 KB a call, spread on a log scale (mean about 3 KB, 14 MB in
+  all), from reads, searches, commands with test logs, edits and the odd fetch. Each turn has two to five messages
+  between its calls, some thinking, and an answer of half a kilobyte to four of markdown with lists, code and
+  tables. Six turns are steered part way, turn 37 fails on an API error and turn 58 is stopped by the person.
+- **stream**: 8 finished turns of the long chat's shape, then a turn still running: 120 calls in, it waits. Each
+  run lets it go for 30 s: nine calls a second with output and a message whose words arrive in pieces, and a burst
+  of 50 calls every sixth second.
+
+The chats live on one host of a served test network ([TestNet](TESTNET.md)), with headless Claude's fake playing
+them. They are built once per invocation as a person builds a chat: each turn sent once the last one has ended,
+the steers sent while their turn runs (the net's `Steer` verb, a queued prompt sent now) and the stopped turn
+interrupted (`Interrupt`). Then each run measures in a fresh client: on the Mac the bench bundle in a test runner
+of its own, attached to the host as the Mac app attaches to its daemon; on the phone the `Measured` app installed
+afresh and paired with the host over its LAN listener. So every run's first opens are cold.
+
+### The cases
+
+| Case | What is done | Metrics |
+| --- | --- | --- |
+| `open` | Each chat opened cold (first time in the process), long then short; then each opened warm five times, from a third chat on the Mac and from home on the phone | `first frame`, `longest stretch`, `settled` (ms), `bytes received` (KB) |
+| `switch` | Five switches each way between the long and the short chat, as each client switches: the sidebar's move on the Mac; on the phone back to home and the other chat's row, its longest stretch covering both and its first frame the opening's | `first frame`, `longest stretch`, `settled` (ms) |
+| `stream` | The streaming chat open at its bottom while its 30 s stretch arrives | `busy` (ms of main-thread work per second), `frames over budget` (stretches longer than 16.7 ms), `longest stretch` (ms), `memory growth` (MB), `bytes received` (KB), `revisions` (the chat's changes taken); the phone adds `hitch time` (ms/s, its display link's missed frames) and `following` (1 if the reader was still at the bottom) |
+| `scroll` | The long chat paged back from its newest row, up to 20 pages: the list taken to its top as a reader's wheel or swipe does, and each page timed from there to the frame that drew it | `pages`, `per page` (median ms), `slowest page`, `longest stretch` (ms) |
+| `expand` | Up to five of the long chat's newest folded parts opened one at a time and folded again: a finished turn on the Mac, which folds turns (only those among the rows the chat opened with, two today); a run of steps on the phone, which folds runs but not turns today | `rows drawn` (median ms), `longest stretch` (ms), `opened` (how many parts were opened) |
+
+What each number is, on both clients: the main thread is watched from its run loop. A **stretch** is one pass from
+waking to waiting again, the main thread's work without coming back to draw; under 4 ms it is the loop's own
+housekeeping and not counted. The **first frame** is the time from the act to the end of the run loop pass whose
+Core Animation commit first carried the change: an observer runs after the commit in the same pass and asks
+whether the chat's list holds rows (opening, switching), the page's rows have landed (scrolling) or the opened
+part's rows are in the chat (expanding). **Settled** is the end of the last stretch before the main thread went a
+third of a second without one. **Bytes received** is what the app's process read from the hosts it reaches over
+the same time (`amux_bytes_received` in the bridge): the Mac's from its daemon's socket, the phone's off its links.
+
+Read a difference against the spread: the table gives each metric's runs and how far apart they were. Opening and
+switching are medians of five within a run before the median over runs; cold opens and the stream are one sample
+a run, so take three runs for those. The served host's daemon is the checkout's debug build, so a cold open's
+first frame includes a debug daemon reading the chat; compare runs of one build against another, not against a
+release. On the phone, hitch time is the simulator's display-link accounting, a proxy (see [The phone](#the-phone)).
+The steps the phone plays are the driving door's `bench` verb (`apps/apple/Amux/Debug/DoorBench.swift`); the Mac's
+are `apps/apple/Mac/Tests/ChatBench.swift`, built optimised into its own bundle (`//apps/apple:AmuxMacBench`) with
+its window drawn past the edge of every display, so nothing reaches the desktop.

@@ -9,6 +9,7 @@
 mod accessibility;
 mod android;
 mod android_bench;
+mod apple_bench;
 mod common;
 mod device;
 mod driver;
@@ -69,6 +70,25 @@ enum Suite {
     /// Every control on the app's live pages audited by a UI test for a
     /// name VoiceOver can read and at least 44 pt to hit.
     Accessibility,
+    /// The Mac app's chat benchmarks (docs/PERFORMANCE.md, "The chat
+    /// benchmarks"): the bench bundle, run once per run against a served
+    /// host holding the test chats.
+    BenchMac {
+        /// Runs to take each metric's median over.
+        #[arg(long, default_value_t = 1)]
+        runs: usize,
+        /// Read the chats from DIR (short.json, long.json, stream.json)
+        /// instead of dealing them here.
+        #[arg(long, value_name = "DIR")]
+        fixtures: Option<PathBuf>,
+    },
+    /// The iPhone app's chat benchmarks on the leased golden simulator.
+    BenchPhone {
+        #[arg(long, default_value_t = 1)]
+        runs: usize,
+        #[arg(long, value_name = "DIR")]
+        fixtures: Option<PathBuf>,
+    },
     /// The optimised app measured on the enrolled Mac's simulator against
     /// the served performance network; budgets and drift per
     /// docs/PERFORMANCE.md.
@@ -136,6 +156,12 @@ pub fn main(arguments: Vec<String>) -> ExitCode {
         Suite::Android { stories } => android::run(stories),
         Suite::AndroidBench { runs, out } => android_bench::run(runs, out),
         Suite::Accessibility => accessibility::run(),
+        Suite::BenchMac { runs, fixtures } => {
+            apple_bench::mac::run(apple_bench::mac::Asked { runs, fixtures })
+        }
+        Suite::BenchPhone { runs, fixtures } => {
+            apple_bench::phone::run(apple_bench::phone::Asked { runs, fixtures })
+        }
         Suite::Perf {
             describe,
             only,

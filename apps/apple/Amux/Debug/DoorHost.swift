@@ -44,7 +44,7 @@ final class DoorHost {
     let store = ScriptedStoreFront()
     let cloud = DoorCloud()
     let webAuth = ScriptedWebAuth()
-    @ObservationIgnored private weak var composition: Composition?
+    @ObservationIgnored private(set) weak var composition: Composition?
     /// Where a push handed over through the door goes: the app's own handler.
     @ObservationIgnored private weak var delegate: AppDelegate?
     /// The background time asked for, while the driver hands over a push.
@@ -55,7 +55,7 @@ final class DoorHost {
         composition = delegate.composition
     }
 
-    private var stores: StoreBundle? { composition?.stores }
+    var stores: StoreBundle? { composition?.stores }
 
     /// What the app wears: the driver's appearance once it has asked for
     /// one, else the app's own choice. One preference for both, because the
@@ -170,6 +170,8 @@ final class DoorHost {
                     && self.composition?.runtime.active == false
             }
         case .push(let path): return await push(from: path)
+        case .bench(let action, let agent, let count, let seconds):
+            return await bench(action, agent: agent, count: count, seconds: seconds)
         }
     }
 

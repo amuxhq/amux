@@ -122,6 +122,16 @@ pub enum Control {
         agent: String,
         text: String,
     },
+    /// Sends a prompt while a turn runs and delivers it into that turn at
+    /// once, as a person's "send now" on the queued prompt does: a steer.
+    Steer {
+        agent: String,
+        text: String,
+    },
+    /// Interrupts the agent's running turn, as a person's stop does.
+    Interrupt {
+        agent: String,
+    },
     SettleAgent {
         agent: String,
     },
@@ -773,6 +783,27 @@ pub async fn dispatch(net: &mut Net, control: Control) -> Result<Value, NetError
             let id = Uuid::new_v4();
             let verdict = net
                 .input(&agent, crate::net::prompt(kind, id.as_bytes(), &text))
+                .await?;
+            json!({ "verdict": format!("{:?}", verdict.of), "input_id": hex(id.as_bytes()) })
+        }
+        Control::Steer { agent, text } => {
+            let kind = net.agent(&agent)?.kind;
+            let id = Uuid::new_v4();
+            net.input(&agent, crate::net::prompt(kind, id.as_bytes(), &text))
+                .await?;
+            let verdict = net
+                .input(
+                    &agent,
+                    crate::net::send_now(kind, Uuid::new_v4().as_bytes(), id.as_bytes()),
+                )
+                .await?;
+            json!({ "verdict": format!("{:?}", verdict.of), "input_id": hex(id.as_bytes()) })
+        }
+        Control::Interrupt { agent } => {
+            let kind = net.agent(&agent)?.kind;
+            let id = Uuid::new_v4();
+            let verdict = net
+                .input(&agent, crate::net::interrupt(kind, id.as_bytes()))
                 .await?;
             json!({ "verdict": format!("{:?}", verdict.of), "input_id": hex(id.as_bytes()) })
         }

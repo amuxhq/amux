@@ -581,6 +581,22 @@ perf *ARGS:
 perf-profile TEMPLATE LIMIT="300s":
     set -e; {{bounded}} 2400 cargo build --locked --release -p qualification --bin perf --features perf; {{bounded}} 2400 cargo build --locked --release -p amux -p provider-fakes --bins; mkdir -p target/perf-profile; out="target/perf-profile/$(date +%Y%m%d-%H%M%S)"; window=; case "{{TEMPLATE}}" in "System Trace") window="--window 300s" ;; esac; {{bounded}} 1800 xcrun xctrace record --template "{{TEMPLATE}}" $window --no-prompt --time-limit "{{LIMIT}}" --env TESTNET_BINARIES="$PWD/target/release" --target-stdout "$out.log" --output "$out.trace" --launch -- "$PWD/target/release/perf" --only flood || echo "xctrace exited $? (a time limit ends the run this way)"; pkill -9 -f "$PWD/target/release/amux agent" || true; pkill -9 -f "$PWD/target/release/fake-" || true; pkill -9 -f "$PWD/target/release/perf --cluster-warmer" || true; test -d "$out.trace"; echo "$out.trace"
 
+# The Mac app's chat benchmarks (docs/PERFORMANCE.md, "The chat benchmarks"):
+# opening, switching, streaming into, paging back through and opening a
+# folded turn of a served chat, measured in the app's own model with its
+# window drawn off every display. By hand only, never in premerge or CI.
+# `--runs 3` takes each metric's median over three runs; writes
+# target/bench/mac.json and prints a table.
+# Measure how chats feel in the Mac app.
+bench-mac *ARGS:
+    set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 1800 cargo build --locked -p testnet -p amux -p provider-fakes --bins; {{bounded}} 3600 {{buck2}} build //apps/apple:AmuxMacBench --out target/mac/AmuxMacBench.xctest; {{bounded}} 7200 target/debug/testnet journey bench-mac "$@"
+
+# The same benchmarks on the iPhone app, the optimised Measured build on the
+# leased golden simulator; writes target/bench/phone.json.
+# Measure how chats feel in the iPhone app.
+bench-phone *ARGS:
+    set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 1800 cargo build --locked -p ios-tools -p testnet -p amux -p provider-fakes --bins; {{bounded}} 3600 scripts/py -B apps/apple/Tools/ios-build.py --configuration measured; scripts/with iphone -- {{bounded}} 7200 target/debug/testnet journey bench-phone "$@"
+
 # Records the loopback scaling curve of the production relay at 10, 100 and
 # 1,000 connections (aggregate throughput, stream-open latency p50 and p99);
 # --baseline records, --compare judges within noise (docs/PERFORMANCE.md).

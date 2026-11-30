@@ -147,6 +147,13 @@ pub extern "C" fn amux_version() -> *const c_char {
         .as_ptr()
 }
 
+/// Every byte this process has received from the hosts it reaches so far
+/// (`app_bridge::bytes_received`).
+#[unsafe(no_mangle)]
+pub extern "C" fn amux_bytes_received() -> u64 {
+    app_bridge::bytes_received()
+}
+
 /// Why `name` cannot name an agent, as a JSON `AgentNameProblem`, or JSON
 /// null when it can: the rule every host holds a create or a rename to, so a field can
 /// say so while it is typed. The caller frees the answer.

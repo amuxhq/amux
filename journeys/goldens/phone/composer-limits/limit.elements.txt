@@ -3,7 +3,7 @@ chat |  | limited | 0,116,402,724
 chat.row.prompt | Rewrite the pricing page's FAQ. |  | 16,124,370,40
 chat.prose.render |  | rendered | 146,134,226,20
 chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
-chat.row.turn-line |  |  | 16,188,93,18
+chat.row.turn-line |  |  | 16,176,370,44
 chat.row.prose | The FAQ is rewritten. | final | 16,234,370,20
 chat.prose.render |  | rendered | 16,234,370,20
 chat.field | <volatile>

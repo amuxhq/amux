@@ -1455,7 +1455,6 @@ struct FoldLineRow: View {
                         .designFont(.detail, design)
                         .foregroundStyle(failed ? design.removed.color : design.inkMuted.color)
                         .lineLimit(1)
-                        .reported(wordsIdentifier ?? "", enabled: wordsIdentifier != nil)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(design.inkFaint.color)
@@ -1470,6 +1469,9 @@ struct FoldLineRow: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                // Across the row, so where it is reported doesn't move with
+                // how wide the duration in the words is.
+                .reported(wordsIdentifier ?? "", enabled: wordsIdentifier != nil)
             }
             .buttonStyle(.amuxRow)
             .accessibilityElement(children: .combine)

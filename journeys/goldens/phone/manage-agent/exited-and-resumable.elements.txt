@@ -4,7 +4,7 @@ chat |  | helper | 0,116,402,724
 chat.row.prompt | Say hello. |  | 16,124,370,40
 chat.prose.render |  | rendered | 303,134,69,20
 chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
-chat.row.turn-line |  |  | 16,188,93,18
+chat.row.turn-line |  |  | 16,176,370,44
 chat.row.prose | Ready when you are. | final | 16,234,370,20
 chat.prose.render |  | rendered | 16,234,370,20
 chat.exited | Settled | desk | 28,720,346,20

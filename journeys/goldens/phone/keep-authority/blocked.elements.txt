@@ -3,13 +3,13 @@ chat |  | guarded | 0,116,402,724
 chat.row.prompt | hello |  | 16,124,370,40
 chat.prose.render |  | rendered | 336,134,36,20
 chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
-chat.row.turn-line |  |  | 16,188,93,18
+chat.row.turn-line |  |  | 16,176,370,44
 chat.row.prose | Ready. | final | 16,234,370,20
 chat.prose.render |  | rendered | 16,234,370,20
 chat.row.prompt | Are you there? |  | 16,266,370,40
 chat.prose.render |  | rendered | 265,276,107,20
 chat.row.turn-line:2 | Worked for <t> | folded | 16,318,370,44
-chat.row.turn-line |  |  | 16,330,93,18
+chat.row.turn-line |  |  | 16,318,370,44
 chat.row.prose | Only this account reaches me. | final | 16,376,370,20
 chat.prose.render |  | rendered | 16,376,370,20
 chat.field | This phone is signed out · your draft is kept | Still there? | 28,750,346,24

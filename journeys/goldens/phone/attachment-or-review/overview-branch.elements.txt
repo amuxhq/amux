@@ -6,7 +6,7 @@ chat.attachment | Pasted text · 12 lines |  | 216,160,155,26
 chat.prose.render |  | rendered | 216,192,54,20
 chat.attachment | Review · 1 comment |  | 216,225,156,26
 chat.row.turn-line:1 | Worked for <t> | folded | 16,281,370,44
-chat.row.turn-line |  |  | 16,294,93,18
+chat.row.turn-line |  |  | 16,281,370,44
 chat.row.prose | I read the review. | final | 16,340,370,20
 chat.prose.render |  | rendered | 16,340,370,20
 chat.field | Reply |  | 28,750,346,24

@@ -29,17 +29,17 @@ chat.prose.render |  | rendered | 16,796,370,43
 chat.row.prompt | Soak the relay for an hour. |  | 16,851,370,40
 chat.prose.render |  | rendered | 184,861,188,20
 chat.toNewest | Go to newest | shown | 179,652,44,54
-chat.exited | Stopped · the provider exited: exit code 1 | desk | 28,720,346,20
+chat.exited | Claude exited: exit code 1 | desk | 28,720,346,20
 chat.field | Reply |  | 28,750,346,24
 chat.attach | Attach | closed | 23,779,44,44
 chat.model | claude-fake-1 · medium |  | 71,779,117,44
 chat.dictate | Dictate | idle | 228,779,44,44
 chat.resume | Resume |  | 276,779,103,44 (disabled)
 chat.more | More |  | 350,66,28,36
-chat.header | Stopped · the provider exited: exit code 1 | live | 76,66,218,36
-chat.title | tour | tour | 76,66,218,36
+chat.header | Claude exited: exit code 1 | live | 76,66,186,36
+chat.title | tour | tour | 76,66,186,36
  | Go to newest |  | 179,652,44,44
- | Stopped · the provider exited: exit code 1, desk |  | 29,720,345,20
+ | Claude exited: exit code 1, desk |  | 29,720,345,20
  | Attach |  | 23,779,44,44
  | claude-fake-1 |  | 71,779,117,44
  | Dictate |  | 228,779,44,44
@@ -60,6 +60,6 @@ chat.title | tour | tour | 76,66,218,36
  | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,796,370,43
  | Soak the relay for an hour. |  | 16,851,370,40
 BackButton | Agents |  | 16,62,44,44
- | tour, Stopped · the provider exited: exit code 1 |  | 76,66,218,36
+ | tour, Claude exited: exit code 1 |  | 76,66,186,36
  | More |  | 350,66,28,36
  | Back |  | 16,73,44,23

@@ -4,7 +4,7 @@ chat |  | oneshot | 0,116,402,724
 chat.row.prompt | Do one thing. |  | 16,124,370,40
 chat.prose.render |  | rendered | 273,134,99,20
 chat.row.turn-line:1 | Worked for <t> | folded | 16,176,370,44
-chat.row.turn-line |  |  | 16,188,93,18
+chat.row.turn-line |  |  | 16,176,370,44
 chat.row.prose | Done here. | final | 16,234,370,20
 chat.prose.render |  | rendered | 16,234,370,20
 chat.ended | Ended · Fake ACP Agent can’t reopen this conversation |  | 12,765,378,65

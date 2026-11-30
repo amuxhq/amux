@@ -3,8 +3,8 @@ chat |  | quiet | 0,116,402,724
 chat.row.prompt | Read every crate's README and check their links. |  | 16,124,370,63
 chat.prose.render |  | rendered | 88,134,284,43
 chat.row.earlier-work | Earlier work | folded | 16,199,370,44
- |  |  | 16,212,81,18 (disabled)
-chat.row.run | Read 1 file | folded | 16,246,370,44
+ |  |  | 16,199,370,44 (disabled)
+chat.row.run | Read files | folded | 16,246,370,44
 chat.row.prose | The test harnesses come last. | final | 16,292,370,20
 chat.prose.render |  | rendered | 16,292,370,20
 chat.row.run | Read 5 files | folded | 16,312,370,44

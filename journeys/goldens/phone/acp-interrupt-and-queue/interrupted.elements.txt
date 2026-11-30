@@ -3,7 +3,7 @@ chat |  | soaker | 0,116,402,724
 chat.row.prompt | Start the long job. |  | 16,124,370,40
 chat.prose.render |  | rendered | 242,134,130,20
 chat.row.turn-line:1 | Stopped after <t> | folded | 16,176,370,44
-chat.row.turn-line |  |  | 16,188,114,18
+chat.row.turn-line |  |  | 16,176,370,44
 chat.row.prose | Starting the long job. | final | 16,234,370,20
 chat.prose.render |  | rendered | 16,234,370,20
 chat.field | Reply |  | 28,750,346,24

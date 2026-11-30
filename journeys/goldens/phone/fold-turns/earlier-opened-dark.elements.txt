@@ -3,7 +3,7 @@ chat |  | quiet | 0,116,402,724
 chat.row.prompt | Read every crate's README and check their links. |  | 16,109,370,63
 chat.prose.render |  | rendered | 88,119,284,43
 chat.row.earlier-work | Earlier work | open | 16,184,370,44
- |  |  | 16,197,81,18 (disabled)
+ |  |  | 16,184,370,44 (disabled)
 chat.row.prose | Starting with the journal and the store. | final | 16,243,370,20
 chat.prose.render |  | rendered | 16,243,370,20
 chat.row.run | Read 5 files | folded | 16,262,370,44

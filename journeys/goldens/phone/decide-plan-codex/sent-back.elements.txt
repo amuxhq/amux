@@ -3,18 +3,18 @@ chat |  | planner-codex | 0,116,402,724
 chat.row.prompt | Move the journal. |  | 16,25,370,40
 chat.prose.render |  | rendered | 245,35,127,20
 chat.row.turn-line:1 | Worked for <t> | folded | 16,76,370,44
-chat.row.turn-line |  |  | 16,89,97,18
+chat.row.turn-line |  |  | 16,76,370,44
 chat.row.plan | Plan approved, Move the journal | folded | 16,123,370,44
 chat.row.prompt | Implement the plan. |  | 16,169,370,40
 chat.prose.render |  | rendered | 225,179,147,20
 chat.row.turn-line:2 | Worked for <t> | folded | 16,221,370,44
-chat.row.turn-line |  |  | 16,233,93,18
+chat.row.turn-line |  |  | 16,221,370,44
 chat.row.prose | Moving the journal as planned. | final | 16,279,370,20
 chat.prose.render |  | rendered | 16,279,370,20
 chat.row.prompt | Rotate the logs. |  | 16,311,370,40
 chat.prose.render |  | rendered | 258,321,114,20
 chat.row.turn-line:3 | Worked for <t> | folded | 16,363,370,44
-chat.row.turn-line |  |  | 16,376,97,18
+chat.row.turn-line |  |  | 16,363,370,44
 chat.row.plan | Plan sent back, Keep a month of logs, compressed. | folded | 16,409,370,65
 chat.row.prompt | Keep a month of logs, compressed. |  | 16,477,370,40
 chat.prose.render |  | rendered | 116,487,256,20

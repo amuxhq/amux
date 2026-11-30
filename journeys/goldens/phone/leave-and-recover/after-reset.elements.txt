@@ -18,16 +18,16 @@ chat.row.turn-line:3 | Worked for <t> | folded | 16,460,370,44
 chat.row.turn-line | <volatile>
 chat.row.prose | Back after the restart. | final | 16,518,370,20
 chat.prose.render |  | rendered | 16,518,370,20
-chat.exited | Stopped · while amux was stopped | desk | 28,720,346,20
+chat.exited | Ended while amux was stopped | desk | 28,720,346,20
 chat.field | Reply |  | 28,750,346,24
 chat.attach | Attach | closed | 23,779,44,44
 chat.model | claude-fake-1 · medium |  | 71,779,117,44
 chat.dictate | Dictate | idle | 228,779,44,44
 chat.resume | Resume |  | 276,779,103,44 (disabled)
 chat.more | More |  | 350,66,28,36
-chat.header | Stopped · while amux was stopped | live | 76,66,224,36
-chat.title | keeper | keeper | 76,66,224,36
- | Stopped · while amux was stopped, desk |  | 29,720,345,20
+chat.header | Ended while amux was stopped | live | 76,66,223,36
+chat.title | keeper | keeper | 76,66,223,36
+ | Ended while amux was stopped, desk |  | 29,720,345,20
  | Attach |  | 23,779,44,44
  | claude-fake-1 |  | 71,779,117,44
  | Dictate |  | 228,779,44,44
@@ -42,6 +42,6 @@ chat.title | keeper | keeper | 76,66,224,36
  | Worked for <t> |  | 16,460,370,45
  | Back after the restart. |  | 16,518,370,20
 BackButton | Agents |  | 16,62,44,44
- | keeper, Stopped · while amux was stopped |  | 76,66,224,36
+ | keeper, Ended while amux was stopped |  | 76,66,223,36
  | More |  | 350,66,28,36
  | Back |  | 16,73,44,23

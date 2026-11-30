@@ -18,7 +18,7 @@
 
     Earlier work ›
 
-  ▸ Read 5 files
+  ▸ Read files
 
     Every README is read; checking their links now.
 

@@ -175,10 +175,13 @@ object ChatWords {
     /**
      * `"Read 3 files, edited 2 files, ran 4 commands"`: what a run's steps
      * did, in the terminal's words and order, with `"+"` on each count when
-     * the run continues below what this phone holds.
+     * the run continues below what this phone holds, and with no numbers
+     * (`"Read files, ran commands"`) when the running turn's unread earlier
+     * work cuts it.
      */
     fun run(run: Run?, counts: RunCounts?): String {
         val openBelow = run?.openBelow == true
+        val gapBelow = run?.gapBelow == true
         val plus = if (openBelow) "+" else ""
         val c = counts ?: RunCounts(
             commands = 0,
@@ -194,13 +197,14 @@ object ChatWords {
         // "1+ files": a count that is a floor may be more than one.
         fun part(count: Int, verb: String, one: String, many: String): String? {
             if (count <= 0) return null
+            if (gapBelow) return "$verb $many"
             val noun = if (count == 1 && !openBelow) one else many
             return "$verb $count$plus $noun"
         }
-        val searches = if (c.searches == 1 && !openBelow) {
-            "searched once"
-        } else {
-            part(c.searches, "searched", "time", "times")
+        val searches = when {
+            gapBelow -> if (c.searches > 0) "searched" else null
+            c.searches == 1 && !openBelow -> "searched once"
+            else -> part(c.searches, "searched", "time", "times")
         }
         val parts = listOfNotNull(
             part(c.reads, "read", "file", "files"),
@@ -1007,7 +1011,7 @@ object ChatWords {
             Attention.Exited -> when (val cause = card.exitCause ?: ExitCause.Ended) {
                 ExitCause.Finished -> "finished"
                 ExitCause.Ended -> "stopped"
-                is ExitCause.Failed -> "stopped · ${cause.value}"
+                is ExitCause.Failed -> cause.value
             }
         }
     }
@@ -1059,10 +1063,11 @@ object ChatWords {
 
     /**
      * The exited agent's head in the composer. An agent the person settled is
-     * said to be settled; why it failed outranks both.
+     * said to be settled; why it failed outranks both, in words that name
+     * what ended it ("Claude exited: exit code 1"), since nobody stopped it.
      */
     fun exited(cause: ExitCause, settled: Boolean = false): String = when (cause) {
-        is ExitCause.Failed -> "Stopped · ${cause.value}"
+        is ExitCause.Failed -> cause.value.replaceFirstChar { it.titlecase(Locale.ROOT) }
         else -> when {
             settled -> "Settled"
             cause == ExitCause.Finished -> "Finished"

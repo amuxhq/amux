@@ -183,6 +183,7 @@ class ChatRowsTest {
             steps = 4,
             live = false,
             openBelow = false,
+            gapBelow = false,
             liveShown = false,
             unresolvedFailure = true,
             open = false,

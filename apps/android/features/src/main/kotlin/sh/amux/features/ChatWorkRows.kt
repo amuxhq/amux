@@ -76,6 +76,10 @@ internal fun RunHeaderLine(
         opens = true,
         open = open,
         trailingChevron = false,
+        // Over the steps it lists, the line sits at the foot of its 48 dp
+        // target, so the first step follows it as one step follows
+        // another, rather than under the target's empty lower half.
+        atFoot = rail.continues,
         onClick = onToggleRun,
         modifier = Modifier.testTag(ChatRowTags.RUN_HEADER),
     )

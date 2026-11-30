@@ -536,7 +536,7 @@ impl SessionState {
     pub fn phase(&self) -> PhaseView {
         if self.exited() {
             return PhaseView::Exited {
-                cause: crate::exit_cause(&self.agent),
+                cause: crate::exit_cause(self.host.as_ref(), &self.agent),
             };
         }
         // Suspended: live with no process, idle whatever snapshot an exit

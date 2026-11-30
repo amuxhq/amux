@@ -4,6 +4,7 @@
     Draft the release notes for 0.11.                                                                hh:mm
 
 
+
     Worked for <t> ›
 
     Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.
@@ -23,7 +24,6 @@
 
   ● Claude needs you to sign in
     Sign-in failed · fake@example.com
-    Invalid API key · Please run /login
     Run claude and sign in with /login on desk.
     Signed in elsewhere? Send a message to try again.
 

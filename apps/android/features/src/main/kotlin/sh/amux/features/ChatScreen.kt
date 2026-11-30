@@ -117,6 +117,7 @@ object ChatScreenTags {
     const val PAGING: String = "chat.paging"
     const val PAGING_RETRY: String = "chat.paging.retry"
     const val LOADING: String = "chat.loading"
+    const val EMPTY: String = "chat.empty"
     const val AWAY: String = "chat.away"
     const val NEW_ACTIVITY: String = "chat.newActivity"
     const val TO_NEWEST: String = "chat.toNewest"
@@ -756,12 +757,14 @@ private fun ChatScreenContent(
                                 .fillMaxSize()
                                 .imeNestedScroll(),
                         ) {
+                            val jumps = !state.following && state.keys.isNotEmpty()
                             ChatTranscriptList(
                                 state = state,
                                 rowSource = rowSource,
                                 listState = listState,
                                 callbacks = rowCallbacks,
                                 onRetryPaging = { callbacks.onReachedTop() },
+                                clearance = if (state.newActivity || jumps) FloatingClearance else 0.dp,
                             )
 
                             if (state.newActivity) {
@@ -771,7 +774,7 @@ private fun ChatScreenContent(
                                         .align(Alignment.BottomCenter)
                                         .padding(bottom = Space.s),
                                 )
-                            } else if (!state.following && state.keys.isNotEmpty()) {
+                            } else if (jumps) {
                                 JumpToNewestButton(
                                     onClick = callbacks.onJumpToNewest,
                                     modifier = Modifier

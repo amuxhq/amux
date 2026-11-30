@@ -202,20 +202,25 @@ pub(crate) fn lines_words(lines: u32) -> String {
 
 /// "Read 3 files, edited 2 files, ran 4 commands": what a run's steps did,
 /// always in this order, with "+" on each count when the run continues
-/// below what the window holds.
-pub fn counts_words(counts: &RunCounts, steps: u32, open_below: bool) -> String {
+/// below what the window holds, and with no numbers at all ("Read files,
+/// ran commands") when the running turn's unread earlier work cuts it.
+pub fn counts_words(counts: &RunCounts, run: &Run) -> String {
+    let (steps, open_below) = (run.steps, run.open_below);
     let plus = if open_below { "+" } else { "" };
     let part = |n: u32, verb: &str, one: &str, many: &str| {
         // "1+ files": a count that is a floor may be more than one.
         (n > 0).then(|| {
+            if run.gap_below {
+                return format!("{verb} {many}");
+            }
             let noun = if n == 1 && !open_below { one } else { many };
             format!("{verb} {n}{plus} {noun}")
         })
     };
-    let searches = if counts.searches == 1 && !open_below {
-        Some("searched once".to_owned())
-    } else {
-        part(counts.searches, "searched", "time", "times")
+    let searches = match counts.searches {
+        _ if run.gap_below => (counts.searches > 0).then(|| "searched".to_owned()),
+        1 if !open_below => Some("searched once".to_owned()),
+        n => part(n, "searched", "time", "times"),
     };
     let mut parts: Vec<String> = [
         part(counts.reads, "read", "file", "files"),
@@ -232,10 +237,14 @@ pub fn counts_words(counts: &RunCounts, steps: u32, open_below: bool) -> String 
     .flatten()
     .collect();
     if parts.is_empty() {
-        parts.push(format!(
-            "took {steps}{plus} {}",
-            if steps == 1 { "step" } else { "steps" }
-        ));
+        parts.push(if run.gap_below {
+            "took steps".to_owned()
+        } else {
+            format!(
+                "took {steps}{plus} {}",
+                if steps == 1 { "step" } else { "steps" }
+            )
+        });
     }
     let words = parts.join(", ");
     let mut chars = words.chars();
@@ -1315,12 +1324,7 @@ fn folded(drawn: &mut Drawn, run: &Run, width: usize, theme: Theme) {
     push(&mut line, "▸", theme.faint(), width);
     pad_to(&mut line, WORDS);
     let counts = run.counts.clone().unwrap_or_default();
-    push(
-        &mut line,
-        counts_words(&counts, run.steps, run.open_below),
-        theme.faint(),
-        width,
-    );
+    push(&mut line, counts_words(&counts, run), theme.faint(), width);
     drawn.hit_line(line, FeedHit::Run(run.last.clone()));
 }
 
@@ -1437,7 +1441,7 @@ fn header_line(drawn: &mut Drawn, header: &Header, width: usize, theme: Theme) {
     pad_to(&mut line, WORDS);
     push(
         &mut line,
-        counts_words(&header.counts, header.run.steps, header.run.open_below),
+        counts_words(&header.counts, &header.run),
         theme.faint(),
         width,
     );

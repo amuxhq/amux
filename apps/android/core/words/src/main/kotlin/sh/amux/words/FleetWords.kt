@@ -84,7 +84,7 @@ object FleetWords {
             is SecondLine.Step -> Line(step(line.value), Ink.Quiet)
             is SecondLine.LastSaid -> if (line.value.isEmpty()) null else Line(line.value, Ink.Quiet)
             is SecondLine.Exited -> when (val cause = line.value) {
-                is ExitCause.Failed -> Line("Stopped · ${cause.value}", Ink.Error)
+                is ExitCause.Failed -> Line(ChatWords.exited(cause), Ink.Error)
                 ExitCause.Finished, ExitCause.Ended -> null
             }
             SecondLine.HostRevoked -> Line("Unpaired by its device · pair again to reach it", Ink.Warning)

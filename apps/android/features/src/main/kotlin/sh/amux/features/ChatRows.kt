@@ -1046,8 +1046,9 @@ internal fun isAccented(row: Row, phase: CallPhase): Boolean =
 
 /**
  * Draws a run's rail: a hairline down the glyph column at the row's outer
- * start edge, from under the row's glyph ([fromGlyph]) or its top, to its bottom,
- * where the next step's glyph cell begins.
+ * start edge, from under the row's glyph ([fromGlyph]; [glyphAbove] its bottom
+ * edge's height above the row's, for a row drawn at its foot) or its top, to its
+ * bottom, where the next step's glyph cell begins.
  *
  * Apply it before any start padding: drawn after one, the line would be
  * measured from the indented edge and a nested step's rail would jog
@@ -1058,6 +1059,7 @@ internal fun Modifier.runRail(
     fromGlyph: Boolean,
     color: Color,
     width: Dp,
+    glyphAbove: Dp? = null,
 ): Modifier = if (!continues) {
     this
 } else {
@@ -1066,7 +1068,13 @@ internal fun Modifier.runRail(
         // the layout runs right to left.
         val fromStart = RunRail.x.toPx()
         val x = if (layoutDirection == LayoutDirection.Rtl) size.width - fromStart else fromStart
-        val top = if (fromGlyph) RunRail.top.toPx() else 0f
+        val top = when {
+            // A row drawn at the foot of its target has its glyph that far
+            // above its bottom edge.
+            glyphAbove != null -> size.height - glyphAbove.toPx() + RowGridMetrics.RailGap.toPx()
+            fromGlyph -> RunRail.top.toPx()
+            else -> 0f
+        }
         val bottom = size.height - if (fromGlyph) RowGridMetrics.RailGap.toPx() else 0f
         drawLine(
             color = color,
@@ -1112,6 +1120,7 @@ internal fun GridRow(
     opens: Boolean = false,
     open: Boolean = false,
     trailingChevron: Boolean = true,
+    atFoot: Boolean = false,
     pushes: Boolean = false,
     actionDescription: String? = null,
     onClick: () -> Unit = {},
@@ -1134,6 +1143,7 @@ internal fun GridRow(
     val hairlineColor = colors.hairline
     val hairlinePx = metrics.hairline
 
+    val gapBelow = if (rail.continues) RowGridMetrics.InRunBottom else RowGridMetrics.AfterRunBottom
     val railModifier = Modifier
         .fillMaxWidth()
         .runRail(
@@ -1143,9 +1153,9 @@ internal fun GridRow(
             fromGlyph = !rail.nested,
             color = hairlineColor,
             width = hairlinePx,
+            glyphAbove = if (atFoot) gapBelow else null,
         )
         .padding(start = if (rail.nested) RowGridMetrics.NestedIndent else 0.dp)
-    val gapBelow = if (rail.continues) RowGridMetrics.InRunBottom else RowGridMetrics.AfterRunBottom
 
     // TalkBack hears a step as one stop: its own words, read in the order
     // they are drawn (what it did, to what, its facts, note and quote), then
@@ -1186,7 +1196,7 @@ internal fun GridRow(
         Row(
             modifier = interactiveModifier,
             horizontalArrangement = Arrangement.spacedBy(RowGridMetrics.GlyphGap),
-            verticalAlignment = Alignment.Top,
+            verticalAlignment = if (atFoot) Alignment.Bottom else Alignment.Top,
         ) {
             Box(
                 modifier = Modifier.size(RowGridMetrics.GlyphCell),

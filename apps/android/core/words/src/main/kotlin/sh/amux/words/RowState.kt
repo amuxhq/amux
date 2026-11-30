@@ -48,7 +48,13 @@ sealed interface RowState {
             is HostOffline -> "$machine offline"
             is HostAway -> "$machine away"
             Unsupported -> "Unknown agent"
-            is Exited -> if (cause == ExitCause.Finished) "Finished" else "Stopped"
+            // Nobody stopped one that failed: it ended, and the second line
+            // says why.
+            is Exited -> when (cause) {
+                ExitCause.Finished -> "Finished"
+                ExitCause.Ended -> "Stopped"
+                is ExitCause.Failed -> "Ended"
+            }
             Settled -> "Settled"
             Idle -> "Idle"
         }

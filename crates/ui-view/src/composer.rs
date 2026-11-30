@@ -46,6 +46,9 @@ pub fn context(state: &SessionState) -> Option<ContextView> {
 pub struct SignInView {
     pub state: SignInState,
     pub account: String,
+    /// The provider's words for what went wrong; empty when the chat's
+    /// newest finished turn failed with them, since its line already says
+    /// them there and the notice says only what to do.
     pub message: String,
     /// Who needs signing in to: the provider's name, as its host gives it.
     pub provider_name: String,
@@ -65,7 +68,11 @@ pub fn sign_in(state: &SessionState) -> Option<SignInView> {
         SignInState::SignedOut | SignInState::Failed => Some(SignInView {
             state: agent.sign_in.state(),
             account: agent.sign_in.account.clone(),
-            message: agent.sign_in.message.clone(),
+            message: if said_by_failed_turn(state, &agent.sign_in.message) {
+                String::new()
+            } else {
+                agent.sign_in.message.clone()
+            },
             provider_name: state.provider_name(),
             hint: state
                 .host()
@@ -76,6 +83,22 @@ pub fn sign_in(state: &SessionState) -> Option<SignInView> {
         }),
         SignInState::Unspecified | SignInState::SignedIn => None,
     }
+}
+
+/// Whether the chat's newest finished turn failed with `words`: a failed
+/// sign-in fails the turn it cut short with the provider's own words.
+fn said_by_failed_turn(state: &SessionState, words: &str) -> bool {
+    let words = words.trim();
+    !words.is_empty()
+        && state
+            .transcript()
+            .turns()
+            .rev()
+            .find(|turn| turn.finished())
+            .is_some_and(|turn| {
+                turn.record.outcome == wire::TurnOutcome::Failed as i32
+                    && turn.detail().trim() == words
+            })
 }
 
 /// The composer as the chat draws it: Send, Resume for an exited agent,

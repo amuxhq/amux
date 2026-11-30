@@ -37,14 +37,14 @@ chat.row.kind.prose |  |  | 16,687,379,20
 markdown.root | Looking for fixtures nothing reads. |  | 16,687,379,20
 chat.row.turn-detail | Claude exited: exit code 1 |  | 16,719,172,18
 chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Resume |  | 12,766,387,123
-chat.exited | Stopped · the provider exited: exit code 1 | desk | 28,780,355,20
+chat.exited | Claude exited: exit code 1 | desk | 28,780,355,20
 chat.field | Reply |  | 28,784,355,48
 chat.attach | Attach |  | 21,837,48,48
 chat.model | Chat Settings, claude-fake-1 · medium |  | 70,837,165,48
 chat.dictate | Dictate |  | 227,837,48,48
 chat.resume | Resume |  | 290,837,94,48 (disabled)
-chat.topBar | Back, tour, Stopped · the provider exited: exit code 1, Open Overview, More |  | 0,0,411,118
+chat.topBar | Back, tour, Claude exited: exit code 1, Open Overview, More |  | 0,0,411,118
 nav.back | Back |  | 8,66,40,40
 chat.title | tour | tour | 56,62,299,48
-chat.header | Stopped · the provider exited: exit code 1 | live | 56,88,239,16
+chat.header | Claude exited: exit code 1 | live | 56,88,150,16
 chat.more | More |  | 363,66,40,40

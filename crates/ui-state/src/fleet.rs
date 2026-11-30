@@ -108,11 +108,16 @@ pub fn attention(agent: &Agent) -> Attention {
 /// How an agent ended, from the cause its host recorded: finished for a
 /// one-shot agent that ended after its turn; ended for a stop, and for a
 /// cause unknown or not given, since unknown is not failure; anything else
-/// failed, in the cause's words followed by its own.
-pub fn exit_cause(agent: &Agent) -> ExitCause {
+/// failed, in words that stand alone ("Claude exited: exit code 1"), since
+/// nobody asked for it to end and "stopped" would say they had.
+pub fn exit_cause(host: Option<&HostEntry>, agent: &Agent) -> ExitCause {
     let cause = agent.exit_cause() as i32;
     if wire::ExitCause::failed(cause) {
-        ExitCause::Failed(exit_words(cause, agent.exit_detail()))
+        ExitCause::Failed(exit_words(
+            &provider_name(host, agent),
+            cause,
+            agent.exit_detail(),
+        ))
     } else if cause == wire::ExitCause::Finished as i32 {
         ExitCause::Finished
     } else {
@@ -120,22 +125,27 @@ pub fn exit_cause(agent: &Agent) -> ExitCause {
     }
 }
 
-/// A cause as a person reads it after the word "exited", then its own
-/// words when it has any ("the provider exited: exit code 1"). A cause this
-/// build does not know shows only its own words: unknown is not failure.
-pub fn exit_words(cause: i32, detail: Option<&str>) -> String {
+/// A cause as a phrase that stands alone, then its own words when it has
+/// any: a provider that exited is named as a finished turn names it
+/// ("Claude exited: exit code 1"). A cause this build does not know shows
+/// only its own words: unknown is not failure.
+pub fn exit_words(provider: &str, cause: i32, detail: Option<&str>) -> String {
     use wire::ExitCause;
+    let exited;
     let words = match ExitCause::try_from(cause) {
         Ok(ExitCause::Unspecified) | Err(_) => "",
         Ok(ExitCause::Finished) => "finished",
         Ok(ExitCause::Stopped) => "stopped",
         Ok(ExitCause::Killed) => "killed",
         Ok(ExitCause::Quit) => "quit",
-        Ok(ExitCause::ProviderExited) => "the provider exited",
+        Ok(ExitCause::ProviderExited) => {
+            exited = format!("{provider} exited");
+            &exited
+        }
         // Both read as the person sees them: the agent ended while no
         // daemon was there, whether it drained or was found dead.
-        Ok(ExitCause::DaemonLost | ExitCause::EndedWhileAway) => "while amux was stopped",
-        Ok(ExitCause::Orphaned) => "orphaned while waiting for you",
+        Ok(ExitCause::DaemonLost | ExitCause::EndedWhileAway) => "ended while amux was stopped",
+        Ok(ExitCause::Orphaned) => "ended while waiting for you",
         Ok(ExitCause::CouldNotStart) => "could not start",
         Ok(ExitCause::DirectoryFailed) => "its directory failed",
         Ok(ExitCause::EndedUnexpectedly) => "ended unexpectedly",

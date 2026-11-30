@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -129,6 +130,7 @@ internal fun ChatTranscriptList(
     listState: LazyListState,
     callbacks: ChatRowCallbacks,
     onRetryPaging: () -> Unit,
+    clearance: Dp = 0.dp,
 ) {
     val colors = AmuxTheme.colors
     val pagingMessage: String? = when (val paging = state.paging) {
@@ -156,6 +158,9 @@ internal fun ChatTranscriptList(
         } else {
             null
         }
+    } else if (state.empty) {
+        // Read from its host and still empty: nothing has been said yet.
+        ChatScreenTags.EMPTY to stringResource(R.string.chat_empty)
     } else {
         null
     }
@@ -164,6 +169,10 @@ internal fun ChatTranscriptList(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
+            // The list ends above a control floating over its foot, so no
+            // row is read through it: it keeps the rows on screen where
+            // they are, since the list holds its place by its top.
+            .padding(bottom = clearance)
             .testTag(ChatScreenTags.FEED),
         contentPadding = PaddingValues(
             horizontal = Space.margin,
@@ -354,6 +363,11 @@ internal fun NewActivityPill(
     }
 }
 
+private val JumpSize: Dp = 48.dp
+
+/** The room under the list a control floating over its foot takes: the jump to the newest row, with a gap either side. */
+internal val FloatingClearance: Dp = JumpSize + Space.s * 2
+
 @Composable
 internal fun JumpToNewestButton(
     onClick: () -> Unit,
@@ -363,7 +377,7 @@ internal fun JumpToNewestButton(
     val label = stringResource(R.string.chat_go_to_newest)
     AmuxChrome(
         modifier = modifier
-            .size(48.dp)
+            .size(JumpSize)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }

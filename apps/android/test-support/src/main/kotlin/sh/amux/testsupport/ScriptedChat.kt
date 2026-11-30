@@ -943,6 +943,7 @@ class ScriptedChat(
                         steps = total,
                         live = live,
                         openBelow = openBelow,
+                        gapBelow = false,
                         liveShown = live && newest,
                         unresolvedFailure = row.id in failed,
                         open = false,

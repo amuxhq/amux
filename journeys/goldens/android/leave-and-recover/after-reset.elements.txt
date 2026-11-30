@@ -26,14 +26,14 @@ chat.row.msg_fake<run>0000000000000006:0 |  |  | 16,494,379,32
 chat.row.kind.prose |  |  | 16,494,379,20
 markdown.root | Back after the restart. |  | 16,494,379,20
 chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Resume |  | 12,766,387,123
-chat.exited | Stopped · while amux was stopped | desk | 28,780,355,20
+chat.exited | Ended while amux was stopped | desk | 28,780,355,20
 chat.field | Reply |  | 28,784,355,48
 chat.attach | Attach |  | 21,837,48,48
 chat.model | Chat Settings, claude-fake-1 · medium |  | 70,837,165,48
 chat.dictate | Dictate |  | 227,837,48,48
 chat.resume | Resume |  | 290,837,94,48 (disabled)
-chat.topBar | Back, keeper, Stopped · while amux was stopped, Open Overview, More |  | 0,0,411,118
+chat.topBar | Back, keeper, Ended while amux was stopped, Open Overview, More |  | 0,0,411,118
 nav.back | Back |  | 8,66,40,40
 chat.title | keeper | keeper | 56,62,299,48
-chat.header | Stopped · while amux was stopped | live | 56,88,203,16
+chat.header | Ended while amux was stopped | live | 56,88,187,16
 chat.more | More |  | 363,66,40,40

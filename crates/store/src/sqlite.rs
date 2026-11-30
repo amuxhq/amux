@@ -2,7 +2,7 @@
 //! commit costs no fsync and power loss can lose the newest transactions
 //! but never corrupt the file.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use prost::Message as _;
@@ -14,7 +14,7 @@ use crate::schema::MIGRATIONS;
 use crate::{
     Absorb, Absorbed, AgentKey, AgentRow, Append, CommitClock, Committed, Cut, Delivery, Item,
     Marker, Notification, Page, PageEnd, Record, Snapshot, Step, StoreError, SubagentChange,
-    TrustedHost,
+    TrustedHost, Turn, TurnBreak, TurnViolation,
 };
 
 /// Marks a file as an amux profile store ("amux").
@@ -531,6 +531,12 @@ impl Sqlite {
         self.read(|rows| rows.item(agent, key))
     }
 
+    /// One turn of the agent's as the store holds it, its orders those of
+    /// its first and newest item.
+    pub fn turn(&self, agent: &AgentKey, turn: u64) -> Result<Option<Turn>, StoreError> {
+        self.read(|rows| rows.turn(agent, turn))
+    }
+
     /// The item that carries `input_id`: for an agent message, the proof
     /// that its recipient accepted it.
     pub fn item_by_input(
@@ -612,21 +618,35 @@ impl Sqlite {
 
     /// Writes several rows as [`Sqlite::put_agent`] does, in one
     /// transaction: an agent's process ending and the provider subagents it
-    /// ran ending with it land together, or not at all.
-    pub fn put_agents(&mut self, agents: &[AgentRow]) -> Result<(), StoreError> {
+    /// ran ending with it land together, or not at all. Each own row it
+    /// writes exited has its unfinished turn ended in the same transaction:
+    /// outcome exited, with the row's exit words. The interpreter ends a
+    /// turn the provider exits under; this ends the one it never could, its
+    /// process killed or gone, so the agent's last turn folds like any other
+    /// rather than staying open for ever. Returns each turn it ended, by its
+    /// agent, to be told to its readers.
+    pub fn put_agents(&mut self, agents: &[AgentRow]) -> Result<Vec<(AgentKey, Turn)>, StoreError> {
         let own = rows::registry_update(true);
         let replica = rows::registry_update(false);
         let own_host = self.own_host.clone();
         self.write(|rows| {
+            let mut ended = Vec::new();
             for row in agents {
-                let update = if row.agent.host == own_host {
-                    &own
-                } else {
-                    &replica
-                };
-                rows.upsert_agent(row, update)?;
+                let is_own = row.agent.host == own_host;
+                rows.upsert_agent(row, if is_own { &own } else { &replica })?;
+                if is_own
+                    && row.lifecycle == wire::Lifecycle::Exited as i32
+                    && let Some(turn) = end_open_turn(
+                        rows,
+                        &row.agent,
+                        wire::TurnOutcome::Exited,
+                        row.exit_detail.as_deref().unwrap_or_default(),
+                    )?
+                {
+                    ended.push((row.agent.clone(), turn));
+                }
             }
-            Ok(())
+            Ok(ended)
         })
     }
 
@@ -945,6 +965,10 @@ struct Writing {
     row: AgentRow,
     next_position: u64,
     records: Vec<Record>,
+    /// The turns this commit has read or written, as their rows now hold
+    /// them; None for a turn with no row yet.
+    turns: HashMap<u64, Option<Turn>>,
+    violations: Vec<TurnViolation>,
 }
 
 impl Writing {
@@ -960,42 +984,180 @@ impl Writing {
             row,
             next_position,
             records: Vec::new(),
+            turns: HashMap::new(),
+            violations: Vec::new(),
         })
+    }
+
+    /// The turn's row as it stands, read once per commit.
+    fn turn(&mut self, rows: &Rows<'_>, id: u64) -> Result<Option<&Turn>, StoreError> {
+        if !self.turns.contains_key(&id) {
+            let held = rows.turn(&self.row.agent, id)?;
+            self.turns.insert(id, held);
+        }
+        Ok(self.turns[&id].as_ref())
+    }
+
+    /// Whether the turn has a row that says it ended.
+    fn ended(&mut self, rows: &Rows<'_>, id: u64) -> Result<bool, StoreError> {
+        Ok(id != 0
+            && self
+                .turn(rows, id)?
+                .is_some_and(|turn| turn.ended_at_ms.is_some()))
+    }
+
+    fn broke(&mut self, turn: u64, broke: TurnBreak) {
+        self.violations.push(TurnViolation {
+            agent: self.row.agent.clone(),
+            turn,
+            broke,
+        });
+    }
+
+    /// Writes the turn with the agent's next revision and the orders of the
+    /// items stamped with it, and records it.
+    fn put_turn(&mut self, rows: &Rows<'_>, mut turn: Turn) -> Result<(), StoreError> {
+        let agent = &self.row.agent;
+        (turn.first_order, turn.last_order) = rows.turn_span(agent, turn.id)?.unwrap_or((0, 0));
+        turn.revision = self.row.next_revision;
+        self.row.next_revision += 1;
+        rows.put_turn(agent, &turn)?;
+        self.turns.insert(turn.id, Some(turn.clone()));
+        self.records.push(Record::Turn(turn));
+        Ok(())
+    }
+
+    /// Moves the held rows of the turns items were just filed under to
+    /// take them in. Not a write of the turn's record, so no revision: a
+    /// turn's orders follow its items, and its record's revision its own
+    /// writes. A turn with no row yet takes its orders when its record
+    /// comes.
+    fn follow_items(&mut self, rows: &Rows<'_>, filed: BTreeSet<u64>) -> Result<(), StoreError> {
+        for id in filed {
+            let Some(Some(held)) = self.turns.get(&id) else {
+                continue;
+            };
+            let span = rows.turn_span(&self.row.agent, id)?.unwrap_or((0, 0));
+            if (held.first_order, held.last_order) == span {
+                continue;
+            }
+            let mut held = held.clone();
+            (held.first_order, held.last_order) = span;
+            rows.put_turn(&self.row.agent, &held)?;
+            self.turns.insert(id, Some(held));
+        }
+        Ok(())
+    }
+
+    /// Files the turn records a step carries, in their order: each upserted
+    /// by its id with the agent's next revision. One for a turn that has
+    /// ended is not applied: a finished turn never changes, and the record
+    /// is the provider's end said a second time, as a new incarnation says
+    /// it of a turn its killed predecessor left open, which the daemon
+    /// already ended for it. One with a higher id than the newest turn
+    /// while that is unfinished ends it first.
+    fn file_turns(&mut self, rows: &Rows<'_>, turns: &[Turn]) -> Result<(), StoreError> {
+        for turn in turns {
+            if self.ended(rows, turn.id)? {
+                continue;
+            }
+            let newest = rows.newest_turn(&self.row.agent)?;
+            if let Some(older) =
+                newest.filter(|older| older.id < turn.id && older.ended_at_ms.is_none())
+            {
+                let older_id = older.id;
+                let ended = end_turn(
+                    rows,
+                    &self.row.agent,
+                    older,
+                    wire::TurnOutcome::Unspecified,
+                    "",
+                )?;
+                self.put_turn(rows, ended)?;
+                self.broke(older_id, TurnBreak::EndedByNewer { newer: turn.id });
+            }
+            self.put_turn(rows, turn.clone())?;
+        }
+        Ok(())
     }
 
     fn live(&self) -> bool {
         self.row.lifecycle == wire::Lifecycle::Live as i32
     }
 
-    /// Files one agent's items, appends and snapshot: each takes the
-    /// agent's next revision, and each new key its next order.
+    /// Files one agent's part of a step: its items, appends, snapshot and
+    /// turn records, in that order. Each takes the agent's next revision,
+    /// and each new key its next order and the turn it is stamped with.
+    /// Items are judged against the turns as they stood before the step,
+    /// so a step that ends a turn may still carry that turn's last items.
     fn file(
         &mut self,
         rows: &Rows<'_>,
-        items: &[Item],
-        appends: &[wire::Append],
-        snapshot: Option<&Snapshot>,
+        part: Part<'_>,
         clock: CommitClock,
     ) -> Result<(), StoreError> {
+        let Part {
+            items,
+            appends,
+            snapshot,
+            turns,
+        } = part;
         let agent = self.row.agent.clone();
+        let mut filed = BTreeSet::new();
         for item in items {
             let mut item = item.clone();
             item.revision = self.row.next_revision;
             self.row.next_revision += 1;
-            item.order = rows.commit_item(&agent, &item, self.next_position)?;
-            if item.order == self.next_position {
+            // A new key stamped with a turn that has ended would sit
+            // outside that turn's span, or move it: it is filed loose.
+            let stamped = item.turn;
+            let late = self.ended(rows, stamped)?;
+            if late {
+                item.turn = 0;
+            }
+            let (order, turn) = rows.commit_item(&agent, &item, self.next_position)?;
+            let new = order == self.next_position;
+            if new {
                 self.next_position += 1;
+                if late {
+                    self.broke(
+                        stamped,
+                        TurnBreak::NewKeyAfterEnd {
+                            key: item.key.clone(),
+                        },
+                    );
+                }
+            } else if self.ended(rows, turn)? {
+                self.broke(
+                    turn,
+                    TurnBreak::ChangedAfterEnd {
+                        key: item.key.clone(),
+                    },
+                );
+            }
+            (item.order, item.turn) = (order, turn);
+            if turn != 0 {
+                filed.insert(turn);
             }
             self.records.push(Record::Item(item));
         }
+        self.follow_items(rows, filed)?;
         for append in appends {
             let revision = self.row.next_revision;
-            let Some(base_revision) =
+            let Some((base_revision, turn)) =
                 rows.extend(&agent, &append.key, &append.text, revision, None)?
             else {
                 // The item it extends was never committed: nothing to extend.
                 continue;
             };
+            if self.ended(rows, turn)? {
+                self.broke(
+                    turn,
+                    TurnBreak::ChangedAfterEnd {
+                        key: append.key.clone(),
+                    },
+                );
+            }
             self.row.next_revision += 1;
             self.records.push(Record::Append(Append {
                 key: append.key.clone(),
@@ -1036,8 +1198,95 @@ impl Writing {
             }
             self.records.push(Record::Snapshot(snapshot));
         }
-        Ok(())
+        self.file_turns(rows, turns)
     }
+
+    /// The text a parent's report of the turn carries, and how the turn
+    /// ended: from its record once that says it ended, its answer's items'
+    /// text in order; otherwise, from an interpreter that writes no records,
+    /// the turn end's own last message and outcome.
+    fn report_of(
+        &mut self,
+        rows: &Rows<'_>,
+        turn_end: &wire::TurnEnd,
+    ) -> Result<(String, i32), StoreError> {
+        let agent = self.row.agent.clone();
+        if let Some(turn) = self
+            .turn(rows, turn_end.turn_id)?
+            .filter(|turn| turn.ended_at_ms.is_some())
+            .cloned()
+        {
+            let mut texts = Vec::new();
+            for key in &turn.answer {
+                texts.push(rows.item_text(&agent, key)?);
+            }
+            return Ok((texts.join("\n\n"), turn.outcome));
+        }
+        let text = if turn_end.last_message_key.is_empty() {
+            String::new()
+        } else {
+            rows.item_text(&agent, &turn_end.last_message_key)?
+        };
+        Ok((text, turn_end.outcome))
+    }
+}
+
+/// What one agent's part of a step files: the host's own fields of the
+/// step, or a provider subagent's part.
+struct Part<'a> {
+    items: &'a [Item],
+    appends: &'a [wire::Append],
+    snapshot: Option<&'a Snapshot>,
+    turns: &'a [Turn],
+}
+
+/// The turn ended as the store ends one its interpreter never did: with
+/// `outcome` and `detail`, at its newest item's time, or its start when it
+/// has none, so its length is the work it saw and not however long the
+/// store took to learn it would not go on.
+fn end_turn(
+    rows: &Rows<'_>,
+    agent: &AgentKey,
+    mut turn: Turn,
+    outcome: wire::TurnOutcome,
+    detail: &str,
+) -> Result<Turn, StoreError> {
+    let newest = match rows.turn_span(agent, turn.id)? {
+        Some((_, last)) => rows.item_at_ms(agent, last)?,
+        None => None,
+    };
+    turn.ended_at_ms = Some(newest.unwrap_or(turn.started_at_ms).max(turn.started_at_ms));
+    turn.outcome = outcome as i32;
+    if !detail.is_empty() {
+        turn.body = wire::TurnBody {
+            detail: detail.to_owned(),
+        }
+        .encode_to_vec();
+    }
+    Ok(turn)
+}
+
+/// Ends the agent's unfinished turn, its newest, if it has one: with the
+/// agent's next revision, as a commit would write it. Returns it ended.
+fn end_open_turn(
+    rows: &Rows<'_>,
+    agent: &AgentKey,
+    outcome: wire::TurnOutcome,
+    detail: &str,
+) -> Result<Option<Turn>, StoreError> {
+    let Some(open) = rows
+        .newest_turn(agent)?
+        .filter(|turn| turn.ended_at_ms.is_none())
+    else {
+        return Ok(None);
+    };
+    let mut row = rows.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
+    let mut turn = end_turn(rows, agent, open, outcome, detail)?;
+    turn.revision = row.next_revision;
+    row.next_revision += 1;
+    rows.put_turn(agent, &turn)?;
+    rows.upsert_agent(&row, &rows::update_of(&["next_revision"]))?;
+    Ok(Some(turn))
 }
 
 /// The row a subagent's part names, when it is one of `host`'s own
@@ -1069,18 +1318,17 @@ fn commit(
     for (offset, step) in frames {
         host.file(
             rows,
-            &step.items,
-            &step.appends,
-            step.snapshot.as_ref(),
+            Part {
+                items: &step.items,
+                appends: &step.appends,
+                snapshot: step.snapshot.as_ref(),
+                turns: &step.turns,
+            },
             clock,
         )?;
-        let row = &mut host.row;
-        if let (Some(turn_end), Some(parent)) = (&step.turn_end, &row.parent) {
-            let text = if turn_end.last_message_key.is_empty() {
-                String::new()
-            } else {
-                rows.item_text(agent, &turn_end.last_message_key)?
-            };
+        if let (Some(turn_end), Some(parent)) = (&step.turn_end, host.row.parent.clone()) {
+            let (text, outcome) = host.report_of(rows, turn_end)?;
+            let row = &host.row;
             // For the parent incarnation the child last heard from, as its
             // row says in this transaction.
             let parent_incarnation = row.parent_incarnation;
@@ -1088,15 +1336,16 @@ fn commit(
                 child_id: agent.agent.clone(),
                 incarnation: row.incarnation,
                 turn_id: turn_end.turn_id,
-                parent: parent.clone(),
+                parent,
                 parent_incarnation,
                 end: wire::child_report::End::TurnEnded(wire::TurnEnded {
                     text,
-                    outcome: turn_end.outcome,
+                    outcome,
                     last: turn_end.last,
                 }),
             })?;
         }
+        let row = &mut host.row;
         // The last turn's report is the incarnation's last. A step that ends
         // one turn may start the next; the snapshot says where the step
         // leaves the agent.
@@ -1168,9 +1417,12 @@ fn commit(
             }
             sub.file(
                 rows,
-                &part.items,
-                &part.appends,
-                part.snapshot.as_ref(),
+                Part {
+                    items: &part.items,
+                    appends: &part.appends,
+                    snapshot: part.snapshot.as_ref(),
+                    turns: &part.turns,
+                },
                 clock,
             )?;
             // A subagent's answer goes back through its parent's provider,
@@ -1199,8 +1451,10 @@ fn commit(
     committed.cursor = host.row.ingest_cursor;
     rows.upsert_agent(&host.row, &rows::update_of(COMMITTED))?;
     committed.records = host.records;
+    committed.turn_violations = host.violations;
     for sub in subagents {
         rows.upsert_agent(&sub.row, &rows::update_of(SUBAGENT_COMMITTED))?;
+        committed.turn_violations.extend(sub.violations);
         committed.subagents.push((sub.row.agent, sub.records));
     }
     Ok(committed)

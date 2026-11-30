@@ -329,7 +329,8 @@ impl Daemon {
         if ended.is_empty() {
             return Ok(());
         }
-        self.store.put_agents(&ended)?;
+        let turns = self.store.put_agents(&ended)?;
+        self.publish_turns(turns, out)?;
         self.subagents_ended_with_host(&host.agent, &ended, out)
     }
 

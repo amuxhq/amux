@@ -70,12 +70,13 @@ produced:
 
 | `Step` field | Meaning |
 | --- | --- |
-| `items` | Full items, keyed by the interpreter. The durable payload. |
+| `items` | Full items, keyed by the interpreter. The durable payload. Each carries the turn open when it was first emitted (`Item.turn`), or 0 between turns |
 | `appends` | Text appended to an item already held |
 | `snapshot` | The agent's snapshot, when this step changed it |
 | `turn_end` | Set when the step ended a turn: the turn id, the key of the turn's last message, and how the turn ended (a `TurnOutcome`) |
 | `incarnation_end` | Set on the last step of an incarnation: why it ended (an `ExitCause`) and the cause's own words. The daemon copies it onto the row when it commits the step |
-| `agents` | The parts of the step that belong to provider subagents, the agents Claude's Agent tool or Codex's child threads start inside this agent's provider process: one `AgentStep` per subagent the step touched, each naming the subagent's agent id and carrying its own items, appends, snapshot and end, and a `NativeStart` where the subagent starts or is continued. An `AgentStep` has no turn end, since a subagent owes nobody a report |
+| `turns` | The turns the step opened or ended, each a `Turn` record in full, in the order they happened: a step may end one turn and open the next |
+| `agents` | The parts of the step that belong to provider subagents, the agents Claude's Agent tool or Codex's child threads start inside this agent's provider process: one `AgentStep` per subagent the step touched, each naming the subagent's agent id and carrying its own items, appends, snapshot, turns and end, and a `NativeStart` where the subagent starts or is continued. An `AgentStep` has no turn end, since a subagent owes nobody a report |
 
 A subagent's parts share its host's frame rather than taking frames of their
 own, because one step often touches two agents (a subagent's start and the
@@ -188,11 +189,12 @@ processes the frames in journal order, inside one transaction:
 
 | Record | What commit does |
 | --- | --- |
-| Item | Assigns the agent's next revision. A key the agent already holds keeps its order; a key not held yet takes the next order above the highest committed. Upserts by key. |
+| Item | Assigns the agent's next revision. A key the agent already holds keeps its order and its turn; a key not held yet takes the next order above the highest committed and the turn it is stamped with. Upserts by key. |
 | Append | Appends the text to the held item and assigns it the next revision. The broadcast `Append` carries the item's previous revision as `base_revision`. An append naming a key the store does not hold is skipped and counted. |
 | Snapshot | Assigns the next revision, stores the snapshot on the agent row and copies its envelope's `status` (an `AgentStatus`) onto the row whole, its title into the row's own `title` column. |
 | Snapshot changing what its `notice` owes the person | Deletes the agent's pending `notifications` rows and, for a notice a top-level agent raised or any agent's ask, inserts one due after the push delay. Another ask is a change; another ask behind the same one is not. |
-| `turn_end` on an agent with a parent | Inserts a `deliveries` row carrying a copy of the turn's last message, the turn's outcome and whether it is the incarnation's `last`, for the parent incarnation the agent's row holds (`parent_incarnation`); a turn end marked last clears `owes_report`. |
+| Turn record | After the step's items, appends and snapshot, in the step's order: upserted by its id with the next revision and the orders of the first and newest item stamped with it (see [turns](#turns)). |
+| `turn_end` on an agent with a parent | Inserts a `deliveries` row carrying a copy of the turn's answer (its record's `answer` items' text in order, or the turn end's last message for a turn with no ended record), the turn's outcome (the record's, else the turn end's) and whether it is the incarnation's `last`, for the parent incarnation the agent's row holds (`parent_incarnation`); a turn end marked last clears `owes_report`. |
 | `incarnation_end` | Copies the cause and its words onto the row as `exit_cause` and `exit_detail`. The row stays live until the daemon marks the agent exited, which keeps this cause, so a daemon that stops in between leaves it for the next one. |
 | A subagent's part (`agents`) | Files its items, appends and snapshot under the subagent's own row, with the subagent's own orders and revisions, as the host's are filed under the host. Its starts and ends are its lifecycle, written in the same transaction as the host's cursor, since there is no process whose exit the registry could see later: a start on a row that has ended makes it live and open again and clears its exit cause, and an end on a live one marks it exited with its cause, filing a finished one closed. The commit returns these in journal order for the registry. It never makes a delivery or sets `owes_report`. A snapshot leaves the row's title alone: a subagent's title is the registry's. A part naming no row, or a row that is not one of this agent's own subagents, is skipped and returned. |
 
@@ -212,6 +214,40 @@ Three consequences follow:
 The unique index `items_by_position` holds one key per order (the store keeps
 the wire `order` in its `position` column), so a bug that would place two keys
 at one order fails the transaction instead of corrupting the transcript.
+
+### Turns
+
+A turn is one stretch of the provider's work, as the interpreter states it:
+a `Turn` record when it opens and again, whole, when it ends, and a stamp on
+every item it emits while the turn is open. Orders are assigned in journal
+order and items are stamped while their turn is open, so a turn's items are
+contiguous: exactly the orders from its row's `first_position` to its
+`last_position`. Items stamped 0 are loose, between turns. At commit:
+
+- An item is judged against the turns as they stood before its step, so a
+  step that ends a turn can still carry its last items. Each item filed under
+  a turn moves that turn's held orders, with no new revision: a turn's orders
+  follow its items, its revision its own records. A turn whose record has not
+  come yet takes its orders when it does.
+- A finished turn never changes. A new key stamped with a turn that has ended
+  is filed loose; a revision or append to an ended turn's item is committed.
+  An end record for a turn that has already ended is not applied: the first
+  end stands, as when a new incarnation ends a turn its killed predecessor
+  left open and the daemon already ended.
+- Only an agent's newest turn is unfinished. A record with a higher id while
+  the newest is unfinished ends that one first, outcome unspecified, at its
+  newest item's time.
+- When the daemon marks an agent exited (`Sqlite::put_agents`), its
+  unfinished turn ends in the same write, outcome exited, with the row's exit
+  words in its body and at its newest item's time: its process was killed or
+  gone before its interpreter could end it. So does each provider subagent's
+  that ends with it.
+
+Each of the three breaks, a new key or a change in an ended turn and an
+older turn left unfinished, is an interpreter's bug: the check at the end of
+the step names it, with a dump, and nothing is dropped. Ingest tells the
+agent's streams of each turn record in commit order, an ended turn with the
+items a folded turn draws (its openers, steers and answer).
 
 ### Provider subagents
 
@@ -404,12 +440,13 @@ The runtime's interface is `store::Sqlite`, in
 | `commit` | Journal frames into an own row |
 | `absorb` | Records from a peer into a replica row |
 | `item_by_input`, `last_n`, `cursor`, `live_descendants` | The item carrying an input (for an agent message, proof its recipient took it), the newest rows of the block, a row's cursor (ingest for an own row, source for a replica), and the live agents below a parent across hosts |
-| `put_agent`, `set_descendants`, `delete_agent`, `set_marker` | A row whole, or the columns its role owns; an own row's count of live descendants; an agent removed whole, with its items, deliveries and notifications; the in-memory CaughtUp and Detached markers |
+| `put_agent`, `put_agents`, `set_descendants`, `delete_agent`, `set_marker` | A row whole, or the columns its role owns (several rows in one write, each own row written exited with its unfinished turn ended); an own row's count of live descendants; an agent removed whole, with its items, turns, deliveries and notifications; the in-memory CaughtUp and Detached markers |
 | `rewind_cursor`, `record_host_generation`, `host_generation` | Power-loss recovery on this host; the generation a peer last reported |
 | `trusted_hosts`, `put_trusted_host`, `remove_trusted_host` | Paired hosts; a removal forgets the host's generation too |
 | `draft`, `put_draft`, `delete_draft` | The unsent draft for an agent, as the client encoded it |
 | `record_recent_directory`, `recent_directories` | The folders agents were started in, newest first, the 200 most recent kept |
 | `put_delivery`, `deliveries`, `remove_delivery` | Completion reports a child owes its parent on another host |
+| `turn` | One turn's row |
 | `notifications`, `remove_notifications`, `remove_notification` | Pushes owed for an agent's attention |
 | `pool_bytes`, `sweep_own`, `sweep_replicas` | Retention |
 | `flush_to_drive`, `checkpoint_wal` | Clean shutdown's synced checkpoint; the passive checkpoint on a connection of its own |
@@ -480,15 +517,33 @@ a newer peer is stored and served rather than refused.
 | `kind` | The envelope's `Kind`, as its wire integer: which per-kind body this is |
 | `attachments` | The envelope's attachment list, encoded |
 | `body` | The per-kind body, never decoded or re-encoded by the store |
+| `turn` | The turn it was first committed in, kept on every revision; 0 between turns |
 
 Three indexes sit on `agents` beside its key, because provider subagents
 multiply its rows: `agents_by_parent` (a family, by `parent_host` and
 `parent_id`), `agents_by_id` (an agent by its id alone, which is unique
 across hosts) and `agents_by_name` (a name on its host).
 
-Three indexes sit on `items`: `items_by_position` (unique: one key per order),
-`items_by_revision` (what `after` reads) and `items_by_input` (partial, where
-`input_id` is set: the agent-message dedupe).
+Four indexes sit on `items`: `items_by_position` (unique: one key per order),
+`items_by_revision` (what `after` reads), `items_by_input` (partial, where
+`input_id` is set: the agent-message dedupe) and `items_by_turn` (a turn's
+items by order).
+
+`turns`: one row per turn of an agent the store holds, keyed by
+`(origin_host, agent_id, turn)`, the interpreter's id from 1.
+
+| Column | Meaning |
+| --- | --- |
+| `revision` | The revision of its newest record |
+| `first_position`, `last_position` | The orders of its first and newest item; NULL until it has one |
+| `started_at_ms`, `ended_at_ms` | When it opened and ended; `ended_at_ms` NULL while unfinished |
+| `outcome` | How it ended, a `TurnOutcome` as its wire integer |
+| `opened_by`, `steers`, `answer` | Item keys, each list length-delimited, oldest first: the inputs that opened it, those delivered into it, and its last stretch of the agent's reply |
+| `body` | An encoded `amux.v1.TurnBody` (the failure's or exit's words), never decoded by the store; a dump redacts it |
+| `whole` | Replica rows: every item of the turn is held (1) or only the ones a folded turn draws (0). Own rows 1 |
+
+Two indexes sit on `turns`: `turns_by_position` (turns by their first order)
+and `turns_by_revision`.
 
 The rest:
 

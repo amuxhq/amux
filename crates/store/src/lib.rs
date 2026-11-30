@@ -266,6 +266,36 @@ pub struct Committed {
     /// provider said is lost; the daemon judges the interpreter that wrote
     /// them.
     pub after_end: Vec<AgentKey>,
+    /// What the frames did against the rules a turn keeps, the committing
+    /// agent's and its subagents', in journal order. Each is filed as the
+    /// rule says rather than refused, so nothing the provider said is lost;
+    /// the daemon judges the interpreter that wrote it.
+    pub turn_violations: Vec<TurnViolation>,
+}
+
+/// A record that broke a rule a turn keeps: a finished turn never changes,
+/// and only an agent's newest turn is unfinished. Every one is an
+/// interpreter's bug.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnViolation {
+    /// The agent whose row the record was filed under.
+    pub agent: AgentKey,
+    /// The turn whose rule it broke.
+    pub turn: u64,
+    pub broke: TurnBreak,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TurnBreak {
+    /// A new key stamped with a turn that had already ended. It is filed
+    /// loose, between turns, so the ended turn's span stays its own.
+    NewKeyAfterEnd { key: String },
+    /// A held item of a turn that had already ended was revised or appended
+    /// to. The change is committed.
+    ChangedAfterEnd { key: String },
+    /// A newer turn's record came while this one was unfinished: the store
+    /// ended it, outcome unspecified, at its newest item's time.
+    EndedByNewer { newer: u64 },
 }
 
 /// A change a commit found in a provider subagent's life. A start on a row
@@ -426,6 +456,36 @@ pub(crate) fn encode_attachments(attachments: &[Attachment]) -> Vec<u8> {
             .expect("a Vec grows to fit");
     }
     bytes
+}
+
+/// Encodes a list of item keys for a turn's column: each length-delimited,
+/// as attachments are. An empty list is NULL.
+pub(crate) fn encode_keys(keys: &[String]) -> Option<Vec<u8>> {
+    if keys.is_empty() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    for key in keys {
+        prost::encoding::encode_varint(key.len() as u64, &mut bytes);
+        bytes.extend_from_slice(key.as_bytes());
+    }
+    Some(bytes)
+}
+
+pub(crate) fn decode_keys(mut bytes: &[u8]) -> Result<Vec<String>, StoreError> {
+    let corrupt = |error: String| StoreError::Corrupt(error);
+    let mut keys = Vec::new();
+    while !bytes.is_empty() {
+        let len = prost::encoding::decode_varint(&mut bytes)
+            .map_err(|error| corrupt(error.to_string()))? as usize;
+        if len > bytes.len() {
+            return Err(corrupt("a turn's key list ends inside a key".into()));
+        }
+        let (key, rest) = bytes.split_at(len);
+        keys.push(String::from_utf8(key.to_vec()).map_err(|error| corrupt(error.to_string()))?);
+        bytes = rest;
+    }
+    Ok(keys)
 }
 
 pub(crate) fn decode_attachments(mut bytes: &[u8]) -> Result<Vec<Attachment>, StoreError> {

@@ -41,7 +41,7 @@ fn redacted<M: prost::Message + prost::Name + Default>(redactor: &dyn Redactor, 
 
 /// Redacts the store file at `path`, which nothing else has open: the
 /// rows' names, directories, texts, details, snapshots, git states, item
-/// bodies and attachments, the owed reports' and notifications' texts, the
+/// bodies and attachments, turn bodies, the owed reports' and notifications' texts, the
 /// paired hosts' names and SSH destinations, the drafts and the recent
 /// directories. Experiments' tables are dropped and the rows' experimental
 /// entries cleared.
@@ -58,6 +58,7 @@ pub fn redact_file(
     let tx = conn.transaction()?;
     agents(&tx, redactor)?;
     items(&tx, redactor)?;
+    turns(&tx, redactor)?;
     let text =
         |field: &str, value: Option<String>| value.map(|value| redactor.text("", field, &value));
     {
@@ -237,6 +238,22 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
         &format!("UPDATE agents SET provider = 'custom' WHERE provider NOT IN ({listed})"),
         [],
     )?;
+    Ok(())
+}
+
+/// A turn's body holds the failure's or the exit's words. Its key lists name
+/// items by key, which an item's own redaction keeps, so they stay.
+fn turns(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(), StoreError> {
+    let mut read = tx.prepare("SELECT rowid, body FROM turns WHERE body IS NOT NULL")?;
+    let rows = read
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<(i64, Vec<u8>)>, _>>()?;
+    for (rowid, body) in rows {
+        tx.execute(
+            "UPDATE turns SET body = ?2 WHERE rowid = ?1",
+            params![rowid, redactor.message("amux.v1.TurnBody", &body)],
+        )?;
+    }
     Ok(())
 }
 

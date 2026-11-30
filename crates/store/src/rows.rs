@@ -15,8 +15,8 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::experiments::SUSPENSION_1_RUNS;
 use crate::{
-    AgentKey, AgentRow, Delivery, Item, Notification, Snapshot, StoreError, TrustedHost,
-    decode_attachments, encode_attachments,
+    AgentKey, AgentRow, Delivery, Item, Notification, Snapshot, StoreError, TrustedHost, Turn,
+    decode_attachments, decode_keys, encode_attachments, encode_keys,
 };
 
 const AGENT_COLUMNS: &str = "origin_host, agent_id, kind, provider, name, cwd, parent_host, \
@@ -26,7 +26,10 @@ const AGENT_COLUMNS: &str = "origin_host, agent_id, kind, provider, name, cwd, p
     parent_incarnation";
 
 const ITEM_COLUMNS: &str =
-    "key, position, revision, at_ms, input_id, text, kind, attachments, body";
+    "key, position, revision, at_ms, input_id, text, kind, attachments, body, turn";
+
+const TURN_COLUMNS: &str = "turn, revision, first_position, last_position, started_at_ms, \
+    ended_at_ms, outcome, opened_by, steers, answer, body";
 
 /// What one held row costs against a retention budget: the byte lengths
 /// (not character counts) of its variable fields, 4 bytes for its kind and
@@ -358,10 +361,43 @@ fn item_row(row: &Row<'_>) -> rusqlite::Result<(Item, Option<Vec<u8>>)> {
             kind: row.get(6)?,
             attachments: Vec::new(),
             body: row.get(8)?,
-            turn: 0,
+            turn: row.get::<_, i64>(9)? as u64,
         },
         row.get(7)?,
     ))
+}
+
+/// A turns row with its three key lists still encoded.
+type RawTurn = (Turn, [Option<Vec<u8>>; 3]);
+
+fn turn_row(row: &Row<'_>) -> rusqlite::Result<RawTurn> {
+    let order = |at: usize| -> rusqlite::Result<u64> {
+        Ok(row.get::<_, Option<i64>>(at)?.unwrap_or_default() as u64)
+    };
+    Ok((
+        Turn {
+            id: row.get::<_, i64>(0)? as u64,
+            revision: row.get::<_, i64>(1)? as u64,
+            first_order: order(2)?,
+            last_order: order(3)?,
+            started_at_ms: row.get(4)?,
+            ended_at_ms: row.get(5)?,
+            outcome: row.get(6)?,
+            opened_by: Vec::new(),
+            steers: Vec::new(),
+            answer: Vec::new(),
+            body: row.get::<_, Option<Vec<u8>>>(10)?.unwrap_or_default(),
+        },
+        [row.get(7)?, row.get(8)?, row.get(9)?],
+    ))
+}
+
+fn finish_turn((mut turn, [opened_by, steers, answer]): RawTurn) -> Result<Turn, StoreError> {
+    let keys = |column: Option<Vec<u8>>| decode_keys(column.as_deref().unwrap_or_default());
+    turn.opened_by = keys(opened_by)?;
+    turn.steers = keys(steers)?;
+    turn.answer = keys(answer)?;
+    Ok(turn)
 }
 
 fn finish_item((mut item, attachments): (Item, Option<Vec<u8>>)) -> Result<Item, StoreError> {
@@ -583,10 +619,15 @@ impl Rows<'_> {
         Ok(changed > 0)
     }
 
-    /// Removes the row, its items, its deliveries and its notifications.
+    /// Removes the row, its items and turns, its deliveries and its
+    /// notifications.
     pub(crate) fn remove_agent(&self, agent: &AgentKey) -> Result<(), StoreError> {
         self.conn.execute(
             "DELETE FROM items WHERE origin_host = ?1 AND agent_id = ?2",
+            params![agent.host, agent.agent],
+        )?;
+        self.conn.execute(
+            "DELETE FROM turns WHERE origin_host = ?1 AND agent_id = ?2",
             params![agent.host, agent.agent],
         )?;
         self.conn.execute(
@@ -686,30 +727,31 @@ impl Rows<'_> {
             .unwrap_or_default())
     }
 
-    /// Writes an own item: a new key takes `next_position`, a held key keeps
-    /// its own. Returns the position the item has.
+    /// Writes an own item: a new key takes `next_position` and the item's
+    /// turn, a held key keeps the position and turn it was first committed
+    /// with. Returns the position and turn the item has.
     pub(crate) fn commit_item(
         &self,
         agent: &AgentKey,
         item: &Item,
         next_position: u64,
-    ) -> Result<u64, StoreError> {
-        let position: i64 = self
+    ) -> Result<(u64, u64), StoreError> {
+        let (position, turn): (i64, i64) = self
             .conn
             .prepare_cached(&format!(
                 "INSERT INTO items (origin_host, agent_id, {ITEM_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
                  ON CONFLICT (origin_host, agent_id, key) DO UPDATE SET \
                  revision = excluded.revision, at_ms = excluded.at_ms, \
                  input_id = excluded.input_id, text = excluded.text, kind = excluded.kind, \
                  attachments = excluded.attachments, body = excluded.body \
-                 RETURNING position"
+                 RETURNING position, turn"
             ))?
             .query_row(
                 rusqlite::params_from_iter(item_params(agent, item, next_position)),
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
-        Ok(position as u64)
+        Ok((position as u64, turn as u64))
     }
 
     /// Writes a replica item unless a revision at least as new is held.
@@ -719,9 +761,9 @@ impl Rows<'_> {
             .conn
             .prepare_cached(&format!(
                 "INSERT INTO items (origin_host, agent_id, {ITEM_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
                  ON CONFLICT (origin_host, agent_id, key) DO UPDATE SET \
-                 position = excluded.position, revision = excluded.revision, \
+                 position = excluded.position, turn = excluded.turn, revision = excluded.revision, \
                  at_ms = excluded.at_ms, input_id = excluded.input_id, \
                  text = excluded.text, kind = excluded.kind, \
                  attachments = excluded.attachments, body = excluded.body \
@@ -735,7 +777,7 @@ impl Rows<'_> {
 
     /// Appends `text` to a held item and gives it `revision`, when the item
     /// is held and, if `base` names one, at that revision. Returns the
-    /// revision it had.
+    /// revision it had and the turn it is stamped with.
     pub(crate) fn extend(
         &self,
         agent: &AgentKey,
@@ -743,18 +785,18 @@ impl Rows<'_> {
         text: &str,
         revision: u64,
         base: Option<u64>,
-    ) -> Result<Option<u64>, StoreError> {
-        let held: Option<(i64, i64)> = self
+    ) -> Result<Option<(u64, u64)>, StoreError> {
+        let held: Option<(i64, i64, i64)> = self
             .conn
             .prepare_cached(
-                "SELECT position, revision FROM items \
+                "SELECT position, revision, turn FROM items \
                  WHERE origin_host = ?1 AND agent_id = ?2 AND key = ?3",
             )?
             .query_row(params![agent.host, agent.agent, key], |row| {
-                Ok((row.get(0)?, row.get(1)?))
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })
             .optional()?;
-        let Some((position, held)) = held else {
+        let Some((position, held, turn)) = held else {
             return Ok(None);
         };
         let held = held as u64;
@@ -780,7 +822,105 @@ impl Rows<'_> {
                 signed(revision),
                 text
             ])?;
-        Ok(Some(held))
+        Ok(Some((held, turn as u64)))
+    }
+
+    /// One turn of the agent's, as its row holds it.
+    pub(crate) fn turn(&self, agent: &AgentKey, turn: u64) -> Result<Option<Turn>, StoreError> {
+        self.conn
+            .prepare_cached(&format!(
+                "SELECT {TURN_COLUMNS} FROM turns \
+                 WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3"
+            ))?
+            .query_row(params![agent.host, agent.agent, signed(turn)], turn_row)
+            .optional()?
+            .map(finish_turn)
+            .transpose()
+    }
+
+    /// The agent's turn with the highest id, if it has any.
+    pub(crate) fn newest_turn(&self, agent: &AgentKey) -> Result<Option<Turn>, StoreError> {
+        self.conn
+            .prepare_cached(&format!(
+                "SELECT {TURN_COLUMNS} FROM turns WHERE origin_host = ?1 AND agent_id = ?2 \
+                 ORDER BY turn DESC LIMIT 1"
+            ))?
+            .query_row(params![agent.host, agent.agent], turn_row)
+            .optional()?
+            .map(finish_turn)
+            .transpose()
+    }
+
+    /// Writes a turn's row whole, its revision and orders as `turn` has
+    /// them; zero orders are none.
+    pub(crate) fn put_turn(&self, agent: &AgentKey, turn: &Turn) -> Result<(), StoreError> {
+        let order = |order: u64| (order != 0).then(|| signed(order));
+        self.conn
+            .prepare_cached(&format!(
+                "INSERT INTO turns (origin_host, agent_id, {TURN_COLUMNS}) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
+                 ON CONFLICT (origin_host, agent_id, turn) DO UPDATE SET \
+                 revision = excluded.revision, first_position = excluded.first_position, \
+                 last_position = excluded.last_position, started_at_ms = excluded.started_at_ms, \
+                 ended_at_ms = excluded.ended_at_ms, outcome = excluded.outcome, \
+                 opened_by = excluded.opened_by, steers = excluded.steers, \
+                 answer = excluded.answer, body = excluded.body"
+            ))?
+            .execute(params![
+                agent.host,
+                agent.agent,
+                signed(turn.id),
+                signed(turn.revision),
+                order(turn.first_order),
+                order(turn.last_order),
+                turn.started_at_ms,
+                turn.ended_at_ms,
+                turn.outcome,
+                encode_keys(&turn.opened_by),
+                encode_keys(&turn.steers),
+                encode_keys(&turn.answer),
+                (!turn.body.is_empty()).then_some(&turn.body),
+            ])?;
+        Ok(())
+    }
+
+    /// The lowest and highest order of the items stamped with `turn`.
+    pub(crate) fn turn_span(
+        &self,
+        agent: &AgentKey,
+        turn: u64,
+    ) -> Result<Option<(u64, u64)>, StoreError> {
+        let span: (Option<i64>, Option<i64>) = self
+            .conn
+            .prepare_cached(
+                "SELECT MIN(position), MAX(position) FROM items \
+                 WHERE origin_host = ?1 AND agent_id = ?2 AND turn = ?3",
+            )?
+            .query_row(params![agent.host, agent.agent, signed(turn)], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+        Ok(match span {
+            (Some(first), Some(last)) => Some((first as u64, last as u64)),
+            _ => None,
+        })
+    }
+
+    /// When the item at `position` happened, if one is held there.
+    pub(crate) fn item_at_ms(
+        &self,
+        agent: &AgentKey,
+        position: u64,
+    ) -> Result<Option<i64>, StoreError> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT at_ms FROM items WHERE origin_host = ?1 AND agent_id = ?2 \
+                 AND position = ?3",
+            )?
+            .query_row(params![agent.host, agent.agent, signed(position)], |row| {
+                row.get(0)
+            })
+            .optional()?)
     }
 
     pub(crate) fn max_position(&self, agent: &AgentKey) -> Result<Option<u64>, StoreError> {
@@ -1152,7 +1292,7 @@ impl Rows<'_> {
     }
 }
 
-/// An item's eleven column values, in `ITEM_COLUMNS` order after its agent.
+/// An item's twelve column values: its agent, then `ITEM_COLUMNS` in order.
 fn item_params<'a>(
     agent: &'a AgentKey,
     item: &'a Item,
@@ -1170,5 +1310,6 @@ fn item_params<'a>(
         Box::new(item.kind),
         Box::new((!item.attachments.is_empty()).then(|| encode_attachments(&item.attachments))),
         Box::new(&item.body),
+        Box::new(signed(item.turn)),
     ]
 }

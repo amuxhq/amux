@@ -515,6 +515,33 @@ impl Daemon {
                 ),
             });
         }
+        if let Some(violation) = self.touched.turn_violations.first() {
+            let agent = hex(&violation.agent.agent);
+            let turn = violation.turn;
+            let (invariant, detail) = match &violation.broke {
+                store::TurnBreak::NewKeyAfterEnd { key } => (
+                    NEW_ITEM_IN_ENDED_TURN,
+                    format!(
+                        "agent {agent}'s new item {key} was stamped with turn {turn}, which had \
+                         ended; it was filed between turns"
+                    ),
+                ),
+                store::TurnBreak::ChangedAfterEnd { key } => (
+                    ENDED_TURN_CHANGED,
+                    format!(
+                        "agent {agent}'s item {key} of turn {turn} changed after the turn ended"
+                    ),
+                ),
+                store::TurnBreak::EndedByNewer { newer } => (
+                    TURN_OPENED_OVER_UNFINISHED,
+                    format!(
+                        "agent {agent}'s turn {newer} came while turn {turn} was unfinished; the \
+                         store ended {turn}"
+                    ),
+                ),
+            };
+            return Err(Violation { invariant, detail });
+        }
         if let Some((host, named)) = self.touched.foreign_parts.first() {
             return Err(Violation {
                 invariant: PART_OF_ANOTHER_AGENT,
@@ -691,6 +718,21 @@ pub const PART_OF_ANOTHER_AGENT: Check = Check {
                of its own provider subagents",
 };
 
+/// The turns' cheap invariants, judged at commit: a finished turn never
+/// changes, and only an agent's newest turn is unfinished.
+pub const NEW_ITEM_IN_ENDED_TURN: Check = Check {
+    id: "daemon.new_item_in_ended_turn",
+    sentence: "no new item is stamped with a turn that has ended",
+};
+pub const ENDED_TURN_CHANGED: Check = Check {
+    id: "daemon.ended_turn_changed",
+    sentence: "no item of a turn that has ended is revised or appended to",
+};
+pub const TURN_OPENED_OVER_UNFINISHED: Check = Check {
+    id: "daemon.turn_opened_over_unfinished",
+    sentence: "a turn opens only once the agent's turn before it has ended",
+};
+
 /// Every check the daemon core makes at the end of a step.
 pub const CHECKS: &[Check] = &[
     ANSWERED_UNCOMMITTED,
@@ -703,6 +745,9 @@ pub const CHECKS: &[Check] = &[
     REPORT_HANDED_TWICE,
     SUBAGENT_AFTER_ITS_END,
     PART_OF_ANOTHER_AGENT,
+    NEW_ITEM_IN_ENDED_TURN,
+    ENDED_TURN_CHANGED,
+    TURN_OPENED_OVER_UNFINISHED,
 ];
 
 /// An id as a violation names it.
@@ -762,6 +807,8 @@ struct Touched {
     committed_while_held: bool,
     /// Each provider subagent a commit gave items after its end.
     after_end: Vec<store::AgentKey>,
+    /// What a commit's records did against the rules a turn keeps.
+    turn_violations: Vec<store::TurnViolation>,
     /// Each agent whose journal held a part naming an agent with a row that
     /// is not one of its provider subagents, and that agent's id. A part
     /// naming no row at all is not one: a subagent retention reclaimed may

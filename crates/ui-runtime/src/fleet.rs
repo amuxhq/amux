@@ -584,16 +584,14 @@ impl Fleet {
             }
         };
         session.set_window(window.tail, window.cap, true);
-        let (held, older) = {
-            let state = session.state();
-            let transcript = state.transcript();
-            (transcript.entries_len(), transcript.has_older_entries())
-        };
-        let wanted = (window.tail as usize).saturating_sub(held);
+        let wanted = session
+            .state()
+            .transcript()
+            .tail_wanted(window.tail as usize);
         if !self.inner.foreground.load(Ordering::Acquire) {
             session.set_foreground(true);
         }
-        let wanted = (older && wanted > 0).then(|| u32::try_from(wanted).unwrap_or(u32::MAX));
+        let wanted = (wanted > 0).then(|| u32::try_from(wanted).unwrap_or(u32::MAX));
         Ok((session, wanted))
     }
 

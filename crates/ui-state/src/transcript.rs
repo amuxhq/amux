@@ -299,6 +299,17 @@ impl Transcript {
             .sum()
     }
 
+    /// How many older outline entries an opening of `tail` entries would
+    /// still hold beyond this window: none when nothing older exists. The
+    /// running turn counts once here, as an opening counts it, however
+    /// many of its items are held.
+    pub fn tail_wanted(&self, tail: usize) -> usize {
+        if !self.has_older_entries() {
+            return 0;
+        }
+        tail.saturating_sub(self.entries().count())
+    }
+
     /// The oldest order the outline covers: the page-older cursor.
     pub fn oldest_held(&self) -> Option<u64> {
         let item = self.items.keys().next().copied();
@@ -407,6 +418,19 @@ impl Transcript {
             expected = order + 1;
         }
         gap
+    }
+
+    /// Whether an item the window does not hold falls in the running
+    /// turn's gap and is not what opened or steered it: the only items the
+    /// gap holds are its steers.
+    fn in_running_gap(&self, item: &Item) -> bool {
+        let Some(gap) = self.running_gap() else {
+            return false;
+        };
+        gap.contains(&item.order)
+            && self
+                .running_turn()
+                .is_some_and(|turn| !Self::inputs(turn).contains(&item.key))
     }
 
     /// The keys of what draws of a turn above its work: its openers and
@@ -570,6 +594,12 @@ impl Transcript {
                 if self.items.contains_key(&order) {
                     // One key per order; a second key at a held order is not
                     // this agent's history.
+                    return;
+                }
+                if self.in_running_gap(&item) {
+                    // A revision of earlier work the window lacks (a step
+                    // that began before the tail and ends now): it comes
+                    // with the rest when the reader asks for that work.
                     return;
                 }
                 self.insert(item, changed);

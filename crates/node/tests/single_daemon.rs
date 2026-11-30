@@ -968,7 +968,9 @@ async fn the_sweep_ingests_a_finished_childs_journal_before_marking_it_exited() 
             "opening g1",
             "snapshot r3 Idle queue=[]",
             "item last o1 r2 \"the tests pass\"",
-            "caught_up r3",
+            // The turn's end record, committed with the turn end, is the
+            // newest revision; an item-mode opening carries no records.
+            "caught_up r4",
         ],
         "CaughtUp carries the last committed revision"
     );

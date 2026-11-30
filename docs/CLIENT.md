@@ -195,7 +195,10 @@ order in `[oldest_held, head]`. Each item is decoded once per revision into a `H
   keeps all of the turn (`HeldTurn::kept`) until the reader closes it, which lets the earlier work go again,
   keeping the turn's newest 24 items (`wire::RUNNING_TURN_TAIL`). While the reader follows, the cap counts each
   held item of the running turn and trims its oldest work into the gap, never its first item or what opened and
-  steered it; a turn the reader expanded is not trimmed. When the turn ends it folds as any turn. No run spans
+  steered it; a turn the reader expanded is not trimmed. The trim gives up that work before the last 24 entries
+  below the running turn and keeps the turn's newest 24 items before any of those, the shape a chat opens with,
+  so a long turn streaming in never trims away the turns above it for steps a run under way does not draw (a
+  client paging for rows above the screen would fetch them again for the next item to trim). When the turn ends it folds as any turn. No run spans
   a gap. A re-tail lets go of the running turn's work below its newest items, which may have been revised while
   the stream was down.
 

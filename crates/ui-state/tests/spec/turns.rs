@@ -76,7 +76,10 @@ fn an_outline_opening_holds_folded_turns_and_the_running_turns_items() {
             (transcript.oldest_held(), transcript.head()),
             (Some(1), Some(10))
         );
-        assert!(!transcript.has_older(), "the outline reaches order one");
+        assert!(
+            !transcript.has_older_entries(),
+            "the outline reaches order one"
+        );
         // A folded turn holds what it draws, read from its top through its
         // opener.
         assert_eq!(transcript.work(1), Some(Work::Folded { through: 1 }));
@@ -203,8 +206,8 @@ fn a_page_older_extends_the_outline_at_its_low_edge() {
         );
         apply_block(&mut state, ev_item(text(kind, 9, 5, "a loose note")));
         apply_block(&mut state, caught_up(5));
-        assert!(state.transcript().has_older());
-        assert_eq!(state.oldest_order(), Some(5));
+        assert!(state.transcript().has_older_entries());
+        assert_eq!(state.oldest_entry(), Some(5));
 
         // Newest first, wholly below the oldest entry held, and nothing
         // above the head lands from a page.
@@ -226,7 +229,7 @@ fn a_page_older_extends_the_outline_at_its_low_edge() {
         assert_eq!(outline(&state), ["k1", "turn 1", "turn 2", "k9"]);
         assert_eq!(outcome.turns, [1]);
         assert_eq!(outcome.changed, ["k2", "k3", "k1"]);
-        assert!(!state.transcript().has_older());
+        assert!(!state.transcript().has_older_entries());
     }
 }
 
@@ -239,7 +242,7 @@ fn the_window_cap_trims_whole_entries() {
         assert_eq!(outline(&state), ["turn 2", "k9", "k10"]);
         assert_eq!(held_keys(&state), ["k5", "k7", "k9", "k10"]);
         assert!(state.transcript().turn(1).is_none());
-        assert!(state.transcript().has_older());
+        assert!(state.transcript().has_older_entries());
         assert_eq!(state.page_room(), Some(0));
 
         // A running turn longer than the cap loses its oldest items while
@@ -364,5 +367,90 @@ fn a_failed_turn_keeps_its_words() {
         let turn = state.transcript().turn(1).unwrap();
         assert_eq!(turn.detail(), "the model is overloaded");
         assert_eq!(turn.shown().cloned().collect::<Vec<_>>(), ["k1", "k2"]);
+    }
+}
+
+/// A reader paging by items holds the newest items and the records of the
+/// turns they touch, a cut turn's opener among what its record carries.
+/// Its page cursor is the low edge of the items it holds without a gap:
+/// the turn's record reaching order one says nothing of the items between.
+#[test]
+fn an_item_reader_pages_below_its_items_whatever_a_turn_record_covers() {
+    for kind in KINDS {
+        let mut state = SessionState::new(agent(kind), CAP);
+        apply_block(
+            &mut state,
+            ev_snapshot(snapshot(kind, 1, Phase::Idle, &[], &[])),
+        );
+        // The turn took orders 1–6; the item tail holds 4–6.
+        apply_block(
+            &mut state,
+            ev_turn(
+                &Record::done(1, 7, (1, 6), "k1", "k6"),
+                vec![
+                    of_turn(prompt(kind, 1, 1, "first", b"p1"), 1),
+                    of_turn(text(kind, 6, 6, "the answer"), 1),
+                ],
+            ),
+        );
+        for order in 4..=5 {
+            apply_block(
+                &mut state,
+                ev_item(of_turn(text(kind, order, order, "work"), 1)),
+            );
+        }
+        apply_block(&mut state, caught_up(7));
+        assert_eq!(state.oldest_order(), Some(4), "the item cursor");
+        assert!(
+            state.transcript().has_older(),
+            "orders 2 and 3 are not held"
+        );
+        assert_eq!(state.oldest_entry(), Some(1), "the outline cursor");
+        assert!(!state.transcript().has_older_entries());
+
+        apply_page(
+            &mut state,
+            vec![
+                of_turn(text(kind, 3, 3, "work"), 1),
+                of_turn(text(kind, 2, 2, "work"), 1),
+            ],
+            false,
+        );
+        assert_eq!(state.oldest_order(), Some(1));
+        assert!(!state.transcript().has_older());
+    }
+}
+
+/// A prompt this client sent that arrives only among a finished turn's
+/// shown items, as an outline catch-up carries it, settles as its own
+/// item would.
+#[test]
+fn a_prompt_reflected_only_in_a_turn_record_settles() {
+    for kind in KINDS {
+        let mut state = SessionState::new(agent(kind), CAP);
+        apply_block(
+            &mut state,
+            ev_snapshot(snapshot(kind, 1, Phase::Idle, &[], &[])),
+        );
+        apply_block(&mut state, caught_up(1));
+        apply_checked(&mut state, Msg::Send(prompt_input(kind, b"p1", "go")));
+        apply_checked(&mut state, Msg::Sent(b"p1".to_vec(), accepted(false)));
+        assert_eq!(state.input_state(b"p1"), Some(ui_state::InputState::Sent));
+        let outcome = apply_block(
+            &mut state,
+            ev_turn(
+                &Record::done(1, 4, (2, 3), "k2", "k3"),
+                vec![
+                    of_turn(prompt(kind, 2, 2, "go", b"p1"), 1),
+                    of_turn(text(kind, 3, 3, "done"), 1),
+                ],
+            ),
+        );
+        assert!(outcome.session, "the input's state moved");
+        assert_eq!(
+            state.input_state(b"p1"),
+            Some(ui_state::InputState::Settled)
+        );
+        assert_eq!(state.sending().count(), 0);
     }
 }

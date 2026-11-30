@@ -589,7 +589,7 @@ impl Machine for ClientModel {
             && s.used.pages < self.pages
             && s.client
                 .transcript()
-                .oldest_held()
+                .item_floor()
                 .is_some_and(|oldest| oldest > 1)
         {
             out.push(Action::AskPage);
@@ -741,7 +741,7 @@ impl Machine for ClientModel {
             }
             Action::AskPage => {
                 next.used.pages += 1;
-                let oldest = next.client.transcript().oldest_held()?;
+                let oldest = next.client.transcript().item_floor()?;
                 let below: Vec<Item> = next
                     .daemon
                     .items
@@ -758,9 +758,9 @@ impl Machine for ClientModel {
             }
             Action::Page => {
                 let page = next.page.take()?;
-                let before = next.client.transcript().oldest_held();
+                let before = next.client.transcript().item_floor();
                 next.feed(page);
-                if next.client.transcript().oldest_held() < before {
+                if next.client.transcript().item_floor() < before {
                     next.seen.paged = true;
                 }
             }

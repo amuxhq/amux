@@ -355,7 +355,33 @@ impl Transcript {
     /// Whether history older than the window exists. Orders start at one and
     /// are assigned densely, so a window reaching order one has everything; a
     /// page that came back exhausted says the rest is gone.
+    ///
+    /// This is the reader paging by items: its cursor is
+    /// [`Transcript::item_floor`], since a turn record placed in the outline
+    /// covers orders whose items it never brought.
     pub fn has_older(&self) -> bool {
+        !self.exhausted && self.item_floor().is_some_and(|oldest| oldest > 1)
+    }
+
+    /// The low edge of the items held without a gap up to the newest: the
+    /// cursor of a page of older items. Below it the window may hold what a
+    /// finished turn's record brought (its opener), which says nothing of
+    /// the items between. Kept while readers still page by items; the
+    /// outline's cursor is [`Transcript::oldest_held`].
+    pub fn item_floor(&self) -> Option<u64> {
+        let mut floor: Option<u64> = None;
+        for &order in self.items.keys().rev() {
+            if floor.is_some_and(|floor| order + 1 != floor) {
+                break;
+            }
+            floor = Some(order);
+        }
+        floor
+    }
+
+    /// Whether outline entries older than the window's exist: what a reader
+    /// paging by entries asks for below [`Transcript::oldest_held`].
+    pub fn has_older_entries(&self) -> bool {
         !self.exhausted && self.oldest_held().is_some_and(|oldest| oldest > 1)
     }
 

@@ -445,8 +445,14 @@ impl SessionState {
         self.epoch
     }
 
-    /// The page-older cursor.
+    /// The cursor of a page of older items (see
+    /// [`Transcript::item_floor`]).
     pub fn oldest_order(&self) -> Option<u64> {
+        self.transcript.item_floor()
+    }
+
+    /// The cursor of a page of older outline entries.
+    pub fn oldest_entry(&self) -> Option<u64> {
         self.transcript.oldest_held()
     }
 
@@ -893,6 +899,23 @@ impl SessionState {
                     outcome.session = true;
                 }
             }
+            // A finished turn's shown items reflect inputs as items do: an
+            // outline catch-up may bring a prompt only inside its turn.
+            Of::Turn(entry) => {
+                let inputs: Vec<(Key, Vec<u8>)> = entry
+                    .shown
+                    .iter()
+                    .filter(|item| !item.input_id.is_empty())
+                    .map(|item| (item.key.clone(), item.input_id.clone()))
+                    .collect();
+                self.turn_entry(entry, changed);
+                for (key, input_id) in inputs {
+                    let visible = self.pending.is_none() && self.transcript.get(&key).is_some();
+                    if self.reflected(&input_id, visible) {
+                        outcome.session = true;
+                    }
+                }
+            }
             Of::Append(append) => {
                 let kind = self.kind();
                 let target = if let Some(pending) = &mut self.pending {
@@ -954,7 +977,6 @@ impl SessionState {
                     outcome.session = true;
                 }
             }
-            Of::Turn(entry) => self.turn_entry(entry, changed),
         }
     }
 

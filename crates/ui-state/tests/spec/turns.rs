@@ -482,6 +482,56 @@ fn a_turn_that_ended_during_a_disconnect_keeps_the_readers_work_until_they_retur
     }
 }
 
+/// A copy that lost the turn's owner mid-command catches up with the turn
+/// ended: the stream to the copy stayed up, but the copy heard neither the
+/// command finish nor the turn end, so its catch-up brings the turn as its
+/// entry alone. The command held running goes, and opening the turn reads
+/// it finished.
+#[test]
+fn a_turn_that_ended_while_the_stream_was_detached_is_read_again_when_opened() {
+    for kind in KINDS {
+        let mut state = opened(kind, CAP);
+        apply_block(&mut state, detached());
+        let end = Record::done(3, 20, (9, 11), "k9", "k11");
+        apply_block(
+            &mut state,
+            ev_turn(
+                &end,
+                vec![
+                    of_turn(prompt(kind, 9, 6, "third", b"p3"), 3),
+                    of_turn(text(kind, 11, 9, "third answer"), 3),
+                ],
+            ),
+        );
+        apply_block(&mut state, caught_up(20));
+        assert_eq!(outline(&state), ["turn 1", "turn 2", "turn 3"]);
+        assert!(
+            state.transcript().get("k10").is_none(),
+            "the command held running stays: {:?}",
+            held_keys(&state)
+        );
+        assert_eq!(
+            state.transcript().work(3),
+            Some(Work::Folded { through: 9 }),
+            "opening the turn reads its work"
+        );
+
+        let finished = of_turn(command(kind, 10, 8, ToolState::Succeeded), 3);
+        apply_turn_items(
+            &mut state,
+            3,
+            vec![
+                of_turn(prompt(kind, 9, 6, "third", b"p3"), 3),
+                finished.clone(),
+                of_turn(text(kind, 11, 9, "third answer"), 3),
+            ],
+            true,
+        );
+        assert_eq!(state.transcript().work(3), Some(Work::Whole));
+        assert_eq!(state.transcript().get("k10").unwrap().item, finished);
+    }
+}
+
 /// Widening a chat held off screen during a long turn asks for as many
 /// older entries as a cold opening holds: the running turn is one entry
 /// of the tail, whatever number of its items the window holds.

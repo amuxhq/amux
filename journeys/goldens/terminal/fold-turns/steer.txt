@@ -11,7 +11,7 @@
     Run the store's checks.                                                                          hh:mm
 
 
-    Worked for 2s ›
+    Worked for <t> ›
 
     The store's 48 tests pass, the lint is clean and the working tree has no changes.
 
@@ -23,7 +23,7 @@
     Mention the store reset too.                                                                     hh:mm
 
 
-    Worked for 1s ›
+    Worked for <t> ›
 
     Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.
 

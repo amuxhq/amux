@@ -23,9 +23,9 @@
     Check last night's backup.                                                                       hh:mm
 
 
-    Last night's backup finished with no errors.
+    Worked for <t> ›
 
-    Worked <t>
+    Last night's backup finished with no errors.
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message backups                                                                                      │

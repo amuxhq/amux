@@ -9,20 +9,20 @@
     Soak the relay for an hour.                                                                      hh:mm
 
 
-    Stopped after 1s ›
+    Stopped after <t> ›
 
 
     Publish the notes.                                                                               hh:mm
 
 
-    Failed after 1s ›
+    Failed after <t> ›
     Invalid API key · Please run /login
 
 
     Start the nightly build in the background.                                                       hh:mm
 
 
-    Worked for 1s ›
+    Worked for <t> ›
 
     The nightly build is running in the background; I'll say when it finishes.
 

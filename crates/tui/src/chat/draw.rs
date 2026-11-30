@@ -690,8 +690,10 @@ impl ChatView {
             }
             // Held at a line from which the rest no longer fills the feed
             // (a fold just closed, say), the feed shows the newest row: it
-            // follows again.
-            if laid.at_bottom {
+            // follows again. Not while an opened turn's pages are still to
+            // land under its line: following would move the line up as
+            // they did.
+            if laid.at_bottom && !self.rows.loading() {
                 self.anchor = Anchor::Bottom;
             }
             // The pinned prompt would cover the plan's first lines, or the
@@ -699,7 +701,8 @@ impl ChatView {
             // it instead.
             if (plan_arrived || std::mem::take(&mut self.paged))
                 && !laid.at_bottom
-                && let Some((pinned, _)) = pinned(state, &self.rows, &laid, feed_height, feed_width, theme)
+                && let Some((pinned, _)) =
+                    pinned(state, &self.rows, &laid, feed_height, feed_width, theme)
             {
                 self.anchor = self
                     .frame(theme)
@@ -720,7 +723,9 @@ impl ChatView {
                     }
                 }
             }
-            if let Some((pinned, key)) = pinned(state, &self.rows, &laid, feed_height, feed_width, theme) {
+            if let Some((pinned, key)) =
+                pinned(state, &self.rows, &laid, feed_height, feed_width, theme)
+            {
                 let rows = pinned.len();
                 thumb_lines.start = rows;
                 // The blank line under the block is not the pin's to click.
@@ -1012,7 +1017,7 @@ impl ChatView {
             && transcript
                 .turn(ended)
                 .is_some_and(ui_state::HeldTurn::finished)
-            && let Anchor::Top { key, .. } = &self.anchor
+            && let Anchor::Top { key, .. } | Anchor::Lead { key, .. } = &self.anchor
             && transcript
                 .get(key)
                 .is_some_and(|held| held.item.turn == ended)

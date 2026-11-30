@@ -20,7 +20,7 @@
     Find every path that redraws the terminal client's screen, and say which events trigger each.    hh:mm
 
 
-  ▸ Searched once
+    Worked for <t> ›
 
     Two paths redraw the screen: the 30 ms tick while anything animates, and every inventory event from the
     daemon.

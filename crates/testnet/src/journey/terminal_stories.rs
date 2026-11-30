@@ -1091,8 +1091,8 @@ fn decide_plan(journey: &mut TerminalJourney, agent: &str, headless: bool) -> Pr
     journey.keys(&pane, &["1"])?;
     journey.wait(
         &pane,
-        |frame| at_rest(frame, &["approved", PLAN_DONE]),
-        "the approved plan's work",
+        |frame| at_rest(frame, &["Worked for", PLAN_DONE]),
+        "the approved plan's work, its turn folded",
     )?;
     let settled = journey.wait_chat(
         "desk",
@@ -1273,17 +1273,12 @@ fn answer_questions(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Enter"])?;
     journey.wait(
         &pane,
-        |frame| {
-            at_rest(
-                frame,
-                &[
-                    "Answered 2 of 3 questions",
-                    "Thanks, I'll build it that way.",
-                ],
-            )
-        },
-        "the reply",
+        |frame| at_rest(frame, &["Worked for", "Thanks, I'll build it that way."]),
+        "the reply, its turn folded",
     )?;
+    // Opened, the turn shows the answers among its work.
+    journey.keys(&pane, &["C-a", "o"])?;
+    journey.wait_terms(&pane, &["Answered 2 of 3 questions"])?;
     journey.frame(&pane, "answered")?;
     // A second ask, replied to instead: Esc points at Reply instead.
     journey.type_text(&pane, PALETTE)?;
@@ -1304,11 +1299,17 @@ fn answer_questions(journey: &mut TerminalJourney) -> Proved {
         |frame| {
             at_rest(
                 frame,
-                &[QUESTION_REPLY, "I'll leave the palette for later."],
+                &[PALETTE, "Worked for", "I'll leave the palette for later."],
             )
         },
-        "the reply to the reply",
+        "the reply to the reply, its turn folded",
     )?;
+    // Opened, its line holds its place and its work runs below the
+    // screen, where the reader goes to read it.
+    journey.keys(&pane, &["C-a", "o"])?;
+    journey.wait_terms(&pane, &["Replied instead of a question"])?;
+    journey.keys(&pane, &["C-End"])?;
+    journey.wait_terms(&pane, &[QUESTION_REPLY])?;
     journey.frame(&pane, "replied")?;
     let decisions = control_responses(&journey.provider_input("asker", "answers")?)?;
     answered(&decisions, &answers())?;
@@ -1354,8 +1355,8 @@ fn tool_server_asks(journey: &mut TerminalJourney) -> Proved {
     journey.keys(&pane, &["Enter"])?;
     journey.wait(
         &pane,
-        |frame| at_rest(frame, &["Sent the form to linear", "Filed it in Linear."]),
-        "the filed reply",
+        |frame| at_rest(frame, &["Worked for", "Filed it in Linear."]),
+        "the filed reply, its turn folded",
     )?;
     let decisions = control_responses(&journey.provider_input("filer", "form-answer")?)?;
     form_sent(&decisions, &form())?;
@@ -1386,13 +1387,10 @@ fn tool_server_asks(journey: &mut TerminalJourney) -> Proved {
         |frame| {
             at_rest(
                 frame,
-                &[
-                    "Opened grafana's link",
-                    "I'll read the dashboards another way.",
-                ],
+                &["Worked for", "I'll read the dashboards another way."],
             )
         },
-        "the reply",
+        "the reply, its turn folded",
     )?;
     let results = codex_results(&journey.provider_input("linker", "link-answers")?)?;
     let actions: Vec<&Value> = results.iter().map(|result| &result["action"]).collect();
@@ -1458,8 +1456,8 @@ fn queue_and_steer(journey: &mut TerminalJourney) -> Proved {
     journey.request(open_gate("run-done"), None)?;
     journey.wait(
         &pane,
-        |frame| at_rest(frame, &["steered", "The run finished."]),
-        "the turn's end",
+        |frame| at_rest(frame, &[STEER, "Worked for", "The run finished."]),
+        "the turn's end, folded with the steer in it",
     )?;
     let settled = journey.wait_chat("desk", "worker", |chat| phase(chat) == "IDLE", "settled")?;
     reflected_once(&settled, RUN)?;
@@ -2675,17 +2673,12 @@ fn provider_subagents(journey: &mut TerminalJourney) -> Proved {
     journey.open_chat(&pane, "lead")?;
     journey.wait(
         &pane,
-        |frame| {
-            at_rest(
-                frame,
-                &[
-                    "▸ 4 subagents · 3 done · 1 stopped",
-                    "The migrations survey was stopped.",
-                ],
-            )
-        },
-        "the lead's reply",
+        |frame| at_rest(frame, &["Worked for", "The migrations survey was stopped."]),
+        "the lead's reply, its turn folded",
     )?;
+    // Opened, the turn shows the group saying how its subagents ended.
+    journey.keys(&pane, &["C-a", "o"])?;
+    journey.wait_terms(&pane, &["▸ 4 subagents · 3 done · 1 stopped"])?;
     journey.frame(&pane, "lead-done")?;
 
     let agents = journey.inventory("desk", Some("subagents"))?;

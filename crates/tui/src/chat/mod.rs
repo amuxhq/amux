@@ -936,14 +936,12 @@ impl ChatView {
             Toggle::Step(step) => {
                 // A step under its run's line folds the run; any other
                 // opens its detail.
-                let header = block
-                    .hits
-                    .first()
-                    .and_then(|hits| hits.first())
-                    .and_then(|(_, hit)| match hit {
+                let header = block.hits.first().and_then(|hits| hits.first()).and_then(
+                    |(_, hit)| match hit {
                         FeedHit::Run(id) => Some(id.clone()),
                         _ => None,
-                    });
+                    },
+                );
                 match header {
                     Some(id) => self.feed_hit(state, FeedHit::Run(id)),
                     None => self.feed_hit(state, FeedHit::Step(step)),

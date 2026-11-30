@@ -174,9 +174,10 @@ one you stopped, `Failed after 3s ›` in red for one that failed, with why unde
 the reply, and `Ended after 3m ›` for one cut short when the agent's program
 exited. Click the line, or focus it with the leader and `k` or `j` and press
 Enter, to open the turn: what the agent said along the way and the steps it
-took appear between the line and the reply. Click it again to fold it. A turn
-from another device that's away can't be opened until the device is back, and
-its line says so.
+took appear between the line and the reply, which moves down to make room
+while the line stays where it is. Click it again to fold it. A turn from
+another device that's away can't be opened until the device is back, and its
+line says so.
 
 The agent's tool steps fold into one line between its replies, such as
 `▸ Read 4 files, edited 2 files, ran 3 commands`. Click it to see each step,

@@ -12,7 +12,7 @@
     How does the journal rotate its files?                                                           hh:mm
 
 
-    Worked for 1s ›
+    Worked for <t> ›
 
     The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number
     and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation.

@@ -136,7 +136,11 @@ impl Layout {
     }
 
     /// Records a chat's folds; returns whether they changed.
-    pub(crate) fn set_folds(&mut self, agent_id: &[u8], folds: &HashSet<crate::chat::pane::Section>) -> bool {
+    pub(crate) fn set_folds(
+        &mut self,
+        agent_id: &[u8],
+        folds: &HashSet<crate::chat::pane::Section>,
+    ) -> bool {
         let mut keys: Vec<String> = folds.iter().map(|s| s.key().to_owned()).collect();
         keys.sort();
         self.change(agent_id, |chat| chat.folds = keys)
@@ -2011,14 +2015,11 @@ impl App {
             }
             // Its device out of reach, the turn's line says so; anything
             // else is worth a word.
+            // A read that fails is told on the turn's own line, which the
+            // session marks unreachable or failed, so nothing else says it.
             ChatEffect::OpenTurn(turn) => self.spawn(async move {
-                match session.open_turn(turn).await {
-                    Ok(()) | Err(ui_runtime::PageError::OriginUnreachable) => None,
-                    Err(error) => Some(AppEvent::Notice(
-                        format!("could not open the turn: {error}"),
-                        Tone::Warn,
-                    )),
-                }
+                let _ = session.open_turn(turn).await;
+                None
             }),
             ChatEffect::CloseTurn(turn) => session.close_turn(turn),
             ChatEffect::Paste => match chat.view.paste(&session.state(), read_clipboard()) {

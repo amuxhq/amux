@@ -5,7 +5,7 @@
     How does the journal rotate its files?                                                           hh:mm
 
 
-▌   Worked for 1s ⌄
+▌   Worked for <t> ⌄
 ▌
     I'll start at the journal crate's entry point.
 
@@ -22,7 +22,7 @@
     Run the store's checks.                                                                          hh:mm
 
 
-    Worked for 2s ›
+    Worked for <t> ›
 
     The store's 48 tests pass, the lint is clean and the working tree has no changes.
 

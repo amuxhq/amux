@@ -21,9 +21,9 @@
     Say hello.                                                                                       hh:mm
 
 
-    Ready when you are.
+    Worked for <t> ›
 
-    Worked <t>
+    Ready when you are.
 
   settled ──────────────────────────────────────────────────────────────────────────────────────────────────
 

@@ -454,7 +454,7 @@ fn turn_line(drawn: &mut Drawn, turn: &TurnLine, facts: &RowFacts, width: usize,
     push(&mut line, turn_words(turn), ink, width);
     push(
         &mut line,
-        if turn.open && !turn.unreachable {
+        if turn.open && !turn.unreachable && !turn.failed {
             " ⌄"
         } else {
             " ›"
@@ -468,6 +468,13 @@ fn turn_line(drawn: &mut Drawn, turn: &TurnLine, facts: &RowFacts, width: usize,
             None => " · can't open it while its device is away".to_owned(),
         };
         push(&mut line, away, theme.faint(), width);
+    } else if turn.failed {
+        push(
+            &mut line,
+            " · couldn't load this turn",
+            theme.faint(),
+            width,
+        );
     } else if turn.loading {
         push(&mut line, " · loading…", theme.faint(), width);
     }

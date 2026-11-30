@@ -15,17 +15,17 @@
     Say hello.                                                                                       hh:mm
 
 
-    Ready when you are.
+    Worked for <t> ›
 
-    Worked <t>
+    Ready when you are.
 
 
     Welcome back.                                                                                    hh:mm
 
 
-    Ready when you are.
+    Worked for <t> ›
 
-    Worked <t>
+    Ready when you are.
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message helper                                                                                       │

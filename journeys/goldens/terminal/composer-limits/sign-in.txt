@@ -3,22 +3,22 @@
 
 
 
+
+
     Tidy the pairing section.                                                                        hh:mm
 
 
-    Tidied.
+    Worked for <t> ›
 
-    Worked <t>
+    Tidied.
 
 
     Check the links.                                                                                 hh:mm
 
 
-▌ ✗ authentication_failed
-▌   Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your
-▌   existing token.
-
-    Worked <t> · failed
+    Failed after <t> ›
+    Failed to authenticate. API Error: 401 OAuth token has expired. Please obtain a new token or refresh your
+    existing token.
 
   ● Claude needs you to sign in
     Sign-in failed · fake@example.com

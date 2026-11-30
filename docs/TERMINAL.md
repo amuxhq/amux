@@ -231,8 +231,11 @@ Enter on a row opens its chat. From top to bottom:
     failure ink, `Ended after 3m ›`); a failure's words, or `Claude exited: exit code 1`, sit under the final
     message. Clicking the line, or Enter on it focused (the leader then `o` too), opens the turn in place: its
     intermediate messages and its runs, each folded to its line, between the line and the answer, the steers at
-    their place with their mark. Work the device does not hold is read as the turn opens (`· loading…` on the
-    line); with the agent's device away the turn stays folded and its line says so. A Reset keeps the open turns
+    their place with their mark. The line keeps its row on screen through the opening, each page of work landing
+    and the close: the feed holds its top (or a short chat's blank lead) rather than following, so the work
+    pushes the answer down past the bottom and nothing already on screen moves. Work the device does not hold is
+    read as the turn opens (`· loading…` on the line); with the agent's device away the turn stays folded and its
+    line says so, and a read that fails otherwise says `couldn't load this turn`. A Reset keeps the open turns
     open and reads their work again. The running turn's end folds it, unless the reader is scrolled into it;
   - your message is a tinted block with the time at its right; pasted text shows in place, cut after eight lines
     with `… N more lines [Show All]`;

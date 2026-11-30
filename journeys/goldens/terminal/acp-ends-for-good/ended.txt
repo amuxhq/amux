@@ -11,19 +11,19 @@
 
 
 
-
-
-
     Do one thing.                                                                                    hh:mm
 
 
-    Done, once.
+    Worked for <t> ›
 
-    Worked <t>
+    Done, once.
 
 
     One more thing.                                                                                  hh:mm
 
+
+    Ended after <t> ›
+    One Shot exited
 
   stopped ──────────────────────────────────────────────────────────────────────────────────────────────────
 

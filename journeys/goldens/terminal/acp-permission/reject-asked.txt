@@ -6,14 +6,14 @@
 
 
 
+
+
     Apply the migrations.                                                                            hh:mm
 
 
-  ▸ Ran 1 command
+    Worked for <t> ›
 
     The migration ran.
-
-    Worked <t>
 
 
     Clean the build folder.                                                                          hh:mm

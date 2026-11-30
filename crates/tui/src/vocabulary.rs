@@ -1275,6 +1275,7 @@ fn line_of(outcome: TurnEnding, duration_ms: Option<i64>, detail: &str) -> ui_vi
         open: false,
         loading: false,
         unreachable: false,
+        failed: false,
     }
 }
 
@@ -2158,7 +2159,7 @@ fn row_sets() -> Vec<RowSet> {
         ),
         (
             "row_turn_line",
-            "A finished turn's line, each way a turn ends: worked, stopped, failed with its words, ended under the provider's exit, ended by the store; opened, being read, and its device away.",
+            "A finished turn's line, each way a turn ends: worked, stopped, failed with its words, ended under the provider's exit, ended by the store; opened, being read, its device away, and its read failed.",
             vec![
                 (turn_line(TurnEnding::Completed, Some(91_000), ""), CLOSED),
                 (turn_line(TurnEnding::Stopped, Some(40_000), ""), CLOSED),
@@ -2204,6 +2205,16 @@ fn row_sets() -> Vec<RowSet> {
                     Row {
                         kind: RowKind::TurnLine(ui_view::TurnLine {
                             unreachable: true,
+                            ..line_of(TurnEnding::Completed, Some(91_000), "")
+                        }),
+                        ..row(RowKind::Hidden)
+                    },
+                    CLOSED,
+                ),
+                (
+                    Row {
+                        kind: RowKind::TurnLine(ui_view::TurnLine {
+                            failed: true,
                             ..line_of(TurnEnding::Completed, Some(91_000), "")
                         }),
                         ..row(RowKind::Hidden)

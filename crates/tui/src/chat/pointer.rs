@@ -486,18 +486,16 @@ impl ChatView {
         // Scrolled up, opening or folding something keeps what is on screen
         // where it is: the feed holds its top line, so an opened fold grows
         // downward from the line that was clicked. Following the newest row,
-        // it keeps following.
-        if matches!(
-            hit,
-            FeedHit::Run(_) | FeedHit::Step(_) | FeedHit::Group(_) | FeedHit::Turn(_)
-        )
-            && self.anchor != Anchor::Bottom
-            && let Some(top) = self.laid.blocks.first()
-        {
-            self.anchor = Anchor::Top {
-                key: top.key.clone(),
-                offset: self.laid.top_offset,
-            };
+        // it keeps following, except for a turn: its work goes between its
+        // line and its answer, and as its pages land, so the line holds its
+        // place on screen until the reader moves it, even at the bottom.
+        let holds = match hit {
+            FeedHit::Turn(_) => true,
+            FeedHit::Run(_) | FeedHit::Step(_) | FeedHit::Group(_) => self.anchor != Anchor::Bottom,
+            _ => false,
+        };
+        if holds && let Some(held) = self.laid.held() {
+            self.anchor = held;
         }
         match hit {
             FeedHit::Link(url) => return vec![ChatEffect::OpenUrl(url)],
@@ -528,7 +526,10 @@ impl ChatView {
                         .collect(),
                     None => vec![key.clone()],
                 };
-                if members.iter().any(|member| self.fold.expanded.contains(member)) {
+                if members
+                    .iter()
+                    .any(|member| self.fold.expanded.contains(member))
+                {
                     for member in &members {
                         self.fold.expanded.remove(member);
                     }

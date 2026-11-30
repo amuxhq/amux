@@ -883,7 +883,9 @@ impl ChatView {
         let order = held.item.order;
         let mut effects = Vec::new();
         let turn = held.item.turn;
-        if transcript.turn(turn).is_some_and(ui_state::HeldTurn::finished)
+        if transcript
+            .turn(turn)
+            .is_some_and(ui_state::HeldTurn::finished)
             && !self.fold.turns.contains(&turn)
         {
             effects = self.toggle_turn(turn);

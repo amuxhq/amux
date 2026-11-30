@@ -83,12 +83,22 @@ impl Rows {
             let Some(line) = open else {
                 continue;
             };
-            if !rows.get(at + 1).is_some_and(|next| of_turn(next, line.turn)) {
+            if !rows
+                .get(at + 1)
+                .is_some_and(|next| of_turn(next, line.turn))
+            {
                 under.insert(at, line.clone());
                 open = None;
             }
         }
         Rows { rows, at, under }
+    }
+
+    /// An opened turn's work is still being read.
+    pub fn loading(&self) -> bool {
+        self.rows
+            .iter()
+            .any(|row| matches!(&row.kind, RowKind::TurnLine(line) if line.open && line.loading))
     }
 
     pub fn index(&self, key: &str) -> Option<usize> {
@@ -124,6 +134,9 @@ pub enum Anchor {
     /// This row at the top of the feed, with `offset` of its lines above
     /// the screen.
     Top { key: Key, offset: usize },
+    /// This row, the oldest drawn, `lead` blank lines below the top of the
+    /// feed: a short chat held where it stood while what it shows grows.
+    Lead { key: Key, lead: usize },
 }
 
 /// One drawn row: its key and its lines.
@@ -163,6 +176,25 @@ pub struct Laid {
     /// older history exists: an older page is wanted. The session picks
     /// its size.
     pub page: bool,
+}
+
+impl Laid {
+    /// The anchor that draws the feed exactly as it stands, whatever
+    /// lands or leaves below its top row.
+    pub fn held(&self) -> Option<Anchor> {
+        let key = self.blocks.first()?.key.clone();
+        Some(if self.pad > 0 {
+            Anchor::Lead {
+                key,
+                lead: self.pad,
+            }
+        } else {
+            Anchor::Top {
+                key,
+                offset: self.top_offset,
+            }
+        })
+    }
 }
 
 /// The view state layout reads.
@@ -473,8 +505,8 @@ impl Frame<'_> {
             };
         };
         let mut laid = match self.anchored(state) {
-            Some((at, offset)) => self
-                .downward(state, at, offset)
+            Some((at, offset, lead)) => self
+                .downward(state, at, offset, lead)
                 .unwrap_or_else(|| self.upward(state, head)),
             None => self.upward(state, head),
         };
@@ -486,19 +518,21 @@ impl Frame<'_> {
         laid
     }
 
-    /// The feed index and line offset the anchor holds, when it is in
-    /// history. A row that left the feed (its turn folded, say) holds its
-    /// place by the first row drawn at or after its order.
-    fn anchored(&self, state: &SessionState) -> Option<(usize, usize)> {
-        let Anchor::Top { key, offset } = self.anchor else {
-            return None;
+    /// The feed index, line offset and blank lead the anchor holds, when
+    /// it is in history. A row that left the feed (its turn folded, say)
+    /// holds its place by the first row drawn at or after its order.
+    fn anchored(&self, state: &SessionState) -> Option<(usize, usize, usize)> {
+        let (key, offset, lead) = match self.anchor {
+            Anchor::Bottom => return None,
+            Anchor::Top { key, offset } => (key, *offset, 0),
+            Anchor::Lead { key, lead } => (key, 0, *lead),
         };
         if let Some(at) = self.rows.index(key) {
-            return Some((at, *offset));
+            return Some((at, offset, lead));
         }
         let order = state.transcript().get(key)?.item.order;
         let at = self.rows.rows.iter().position(|row| row.order >= order)?;
-        Some((at, 0))
+        Some((at, 0, lead))
     }
 
     /// Fills the feed upward from `from`, newest at the bottom.
@@ -548,9 +582,16 @@ impl Frame<'_> {
         }
     }
 
-    /// Fills the feed downward from the anchor row; None when what lies
-    /// below it does not fill the feed, so the reader is at the bottom.
-    fn downward(&self, state: &SessionState, from: usize, offset: usize) -> Option<Laid> {
+    /// Fills the feed downward from the anchor row, `lead` blank lines
+    /// above it; None when what lies below it does not fill the feed, so
+    /// the reader is at the bottom.
+    fn downward(
+        &self,
+        state: &SessionState,
+        from: usize,
+        offset: usize,
+        lead: usize,
+    ) -> Option<Laid> {
         let head = self.rows.rows.len().checked_sub(1)?;
         let mut blocks = Vec::new();
         let mut total = 0usize;
@@ -560,7 +601,7 @@ impl Frame<'_> {
                 total += block.lines.len();
                 blocks.push(block);
             }
-            if total >= offset + self.height {
+            if lead + total >= offset + self.height {
                 reached_head = at == head;
                 break;
             }
@@ -572,21 +613,19 @@ impl Frame<'_> {
         );
         // The live end follows the newest row.
         let tail = if reached_head { self.tail } else { &[] };
-        let total = total + tail.len();
+        let total = lead + total + tail.len();
         // What lies below fits exactly: that is the bottom too.
         if total < offset + self.height || (reached_head && total == offset + self.height) {
             return None;
         }
-        let lines = blocks
-            .iter()
-            .flat_map(|block| block.lines.iter().cloned())
+        let lines = std::iter::repeat_n(Line::default(), lead)
+            .chain(blocks.iter().flat_map(|block| block.lines.iter().cloned()))
             .chain(tail.iter().cloned())
             .skip(offset)
             .take(self.height)
             .collect();
-        let hits = blocks
-            .iter()
-            .flat_map(|block| block.hits.iter().cloned())
+        let hits = std::iter::repeat_n(Vec::new(), lead)
+            .chain(blocks.iter().flat_map(|block| block.hits.iter().cloned()))
             .chain(tail.iter().map(|_| Vec::new()))
             .skip(offset)
             .take(self.height)
@@ -596,6 +635,7 @@ impl Frame<'_> {
             hits,
             blocks,
             top_offset: offset,
+            pad: lead,
             at_bottom: false,
             ..Laid::default()
         })
@@ -668,7 +708,7 @@ impl Frame<'_> {
         };
         // Scrolling down to where the rest no longer fills the feed is
         // following again.
-        if self.downward(state, at, offset as usize).is_none() {
+        if self.downward(state, at, offset as usize, 0).is_none() {
             return Anchor::Bottom;
         }
         anchor

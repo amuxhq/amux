@@ -4,7 +4,7 @@
     Draft the release notes for 0.11.                                                                hh:mm
 
 
-    Worked for 1s ›
+    Worked for <t> ›
 
     Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.
 
@@ -12,13 +12,13 @@
     Soak the relay for an hour.                                                                      hh:mm
 
 
-    Stopped after 1s ›
+    Stopped after <t> ›
 
 
     Publish the notes.                                                                               hh:mm
 
 
-    Failed after 1s ›
+    Failed after <t> ›
     Invalid API key · Please run /login
 
   ● Claude needs you to sign in

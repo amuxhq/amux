@@ -4058,6 +4058,9 @@ struct Turned {
     opened_by: Vec<u64>,
     steers: Vec<u64>,
     answer: Vec<u64>,
+    /// Its work came live and is held; otherwise only what its fold
+    /// shows is, as when the chat opened after it ended.
+    held: bool,
 }
 
 impl Turned {
@@ -4073,6 +4076,7 @@ impl Turned {
             opened_by: vec![first],
             steers: Vec::new(),
             answer: vec![last],
+            held: true,
         }
     }
 }
@@ -4085,18 +4089,20 @@ fn turned_chat(turns: Vec<Turned>) -> SessionState {
         let first = turned.items.first().map_or(0, |item| item.order);
         let last = turned.items.last().map_or(0, |item| item.order);
         let started = first as i64 * 1_000;
-        state.update(event(session_event::Of::Turn(wire::TurnEntry {
-            turn: Some(wire::Turn {
-                id: turned.turn,
-                revision: 1,
-                started_at_ms: started,
-                ..wire::Turn::default()
-            }),
-            shown: Vec::new(),
-        })));
-        for mut item in turned.items.clone() {
-            item.turn = turned.turn;
-            state.update(event(session_event::Of::Item(item)));
+        if turned.held {
+            state.update(event(session_event::Of::Turn(wire::TurnEntry {
+                turn: Some(wire::Turn {
+                    id: turned.turn,
+                    revision: 1,
+                    started_at_ms: started,
+                    ..wire::Turn::default()
+                }),
+                shown: Vec::new(),
+            })));
+            for mut item in turned.items.clone() {
+                item.turn = turned.turn;
+                state.update(event(session_event::Of::Item(item)));
+            }
         }
         let keys = |orders: &[u64]| orders.iter().map(|order| format!("k{order}")).collect();
         let record = wire::Turn {
@@ -4141,6 +4147,88 @@ fn turned_chat(turns: Vec<Turned>) -> SessionState {
     state
 }
 
+/// The opened line stays on its screen row: its work goes in between it
+/// and its answer as each page lands, and closing collapses the work into
+/// it. Following the newest row with the screen full, and in a chat too
+/// short to fill it.
+#[test]
+fn an_opened_turns_line_holds_its_row_through_every_page_and_the_close() {
+    for earlier in [5, 0] {
+        let mut turns: Vec<Turned> = (0..earlier)
+            .map(|at| {
+                let from = at * 4 + 1;
+                let mut items = vec![prompt_item(from, &format!("prompt {at}"))];
+                items.extend(replies(from + 1, from + 3));
+                Turned::new(at + 1, items, wire::TurnOutcome::Completed)
+            })
+            .collect();
+        let from = earlier * 4 + 1;
+        let mut work = vec![prompt_item(from, "the last prompt")];
+        work.extend(replies(from + 1, from + 2));
+        work.push(item(from + 3, Some("src/journal.rs")));
+        work.push(item(from + 4, Some("src/writer.rs")));
+        work.extend(replies(from + 5, from + 8));
+        let opened = earlier + 1;
+        turns.push(Turned {
+            ran_ms: 5_000,
+            held: false,
+            ..Turned::new(opened, work.clone(), wire::TurnOutcome::Completed)
+        });
+        let mut state = turned_chat(turns);
+        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let (screen, _) = feed(&mut view, &state);
+        let first_work = format!("reply number {}", from + 1);
+        assert!(!screen.contains(&first_work), "{screen}");
+        let row = row_of(&screen, "Worked for 5s ›");
+        let held = |screen: &str, what: &str| {
+            assert_eq!(
+                row_of(screen, "Worked for 5s ⌄"),
+                row,
+                "{what}, with {earlier} turns before:\n{screen}"
+            );
+        };
+
+        let effects = click(&mut view, &state, &screen, "Worked for 5s");
+        assert_eq!(effects, vec![ChatEffect::OpenTurn(opened)]);
+        let (screen, _) = feed(&mut view, &state);
+        held(&screen, "opened");
+        assert!(screen.contains("loading"), "{screen}");
+
+        let page = |state: &mut SessionState, items: &[Item], done: bool| {
+            let epoch = state.epoch();
+            state.update(Msg::TurnItems {
+                turn: opened,
+                items: items
+                    .iter()
+                    .map(|item| Item {
+                        turn: opened,
+                        ..item.clone()
+                    })
+                    .collect(),
+                done,
+                epoch,
+            });
+        };
+        page(&mut state, &work[..3], false);
+        let (screen, _) = feed(&mut view, &state);
+        held(&screen, "its first page landed");
+        assert!(row < row_of(&screen, &first_work), "{screen}");
+        page(&mut state, &work[3..], true);
+        let (screen, _) = feed(&mut view, &state);
+        held(&screen, "its last page landed");
+        assert!(!screen.contains("loading"), "{screen}");
+
+        let effects = click(&mut view, &state, &screen, "Worked for 5s");
+        assert_eq!(effects, vec![ChatEffect::CloseTurn(opened)]);
+        let (screen, _) = feed(&mut view, &state);
+        assert_eq!(
+            row_of(&screen, "Worked for 5s ›"),
+            row,
+            "closed, with {earlier} turns before:\n{screen}"
+        );
+    }
+}
+
 /// A finished turn folds to its prompt, its line and its answer; Enter on
 /// its focused line opens it, its work drawn between the line and the
 /// answer with its reads folded to a run's line, and closes it again; a
@@ -4169,6 +4257,15 @@ fn a_finished_turn_folds_and_opens_on_enter() {
     view.focus = Some("turn-line:1".into());
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     assert_eq!(effects, vec![ChatEffect::OpenTurn(1)]);
+    // The line holds its place, the answer pushed below the screen; at the
+    // bottom the whole turn shows.
+    let (screen, _) = feed(&mut view, &state);
+    assert!(!screen.contains("reply number 5"), "{screen}");
+    view.key(
+        &state,
+        KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL),
+        theme(),
+    );
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("Worked for 1m 31s ⌄"), "{screen}");
     assert!(screen.contains("▸ Read 2 files"), "{screen}");

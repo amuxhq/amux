@@ -23,9 +23,9 @@
     Redesign the landing page.                                                                       hh:mm
 
 
-    Working in the new worktree.
+    Worked for <t> ›
 
-    Worked <t>
+    Working in the new worktree.
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message site-redesign                                                                                │

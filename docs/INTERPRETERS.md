@@ -201,7 +201,7 @@ journal as one frame; a step with nothing in it writes nothing.
   in its part of the step. Whatever opened a turn is its first item, and
   nothing is written into a turn after its end: the `agent.turn_opener_first`
   and `agent.turn_item_after_end` checks, and the goldens' invariants, judge
-  the kinds listed in `checks::KEEPS_TURNS`.
+  every kind.
 - **The snapshot rides along when it changed.** `Shared::finish` builds the
   snapshot from the kind-neutral state and the kind's body and includes it
   only when something other than its timestamp differs from the last one

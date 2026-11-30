@@ -181,7 +181,7 @@ impl<A: OpenAsk> Subagent<'_, A> {
     /// The item written under `key` opened the subagent's run: its task
     /// prompt. Write it after the start, so it is the run's first item.
     pub fn opened_by(&mut self, key: &str) {
-        if !self.turns.opened_by(key) && checks::keeps_turns(self.kind) {
+        if !self.turns.opened_by(key) {
             let detail = format!("{key} was named an opener of a subagent not running");
             self.watch.broke(checks::TURN_OPENER_FIRST, detail);
         }
@@ -210,17 +210,15 @@ impl<A: OpenAsk> Subagent<'_, A> {
     /// Extends the text of one of its open items. False, and nothing
     /// emitted, when the key is not open: emit a full item instead.
     pub fn append(&mut self, key: &str, text: &str) -> bool {
-        let kind = self.kind;
         self.lane_for_open(key)
-            .is_some_and(|mut lane| lane.append(kind, key, text))
+            .is_some_and(|mut lane| lane.append(key, text))
     }
 
     /// Extends the output of one of its running commands, cut as
     /// [`crate::Shared::append_output`] cuts the agent's own.
     pub fn append_output(&mut self, key: &str, text: &str) -> Output {
-        let kind = self.kind;
         match self.lane_for_open(key) {
-            Some(mut lane) => lane.append_output(kind, key, text),
+            Some(mut lane) => lane.append_output(key, text),
             None => Output::NotOpen,
         }
     }
@@ -382,9 +380,7 @@ impl<A: OpenAsk> Subagent<'_, A> {
         let ended = self
             .turns
             .end(self.now_ms, run_outcome(&end), end.detail.clone());
-        if let Some((turn, _)) = &ended
-            && checks::keeps_turns(self.kind)
-        {
+        if let Some((turn, _)) = &ended {
             opener_first(self.watch, turn);
         }
         let (records, _) = self.turns.take_records();

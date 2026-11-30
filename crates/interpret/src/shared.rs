@@ -715,7 +715,7 @@ impl Lane<'_> {
         let at_ms = draft
             .at_ms
             .unwrap_or_else(|| self.open.get(&draft.key).map_or(now_ms, |open| open.at_ms));
-        self.turn_written(kind, &draft.key);
+        self.turn_written(&draft.key);
         // An item keeps the turn it was first written in, as the store
         // keeps it: one the step already holds, or one still streaming, is
         // stamped as it was.
@@ -767,9 +767,9 @@ impl Lane<'_> {
     }
 
     /// Notes a write to `key` when it is an item of a turn that already
-    /// ended, for a kind judged by the turn checks.
-    fn turn_written(&mut self, kind: i32, key: &str) {
-        if checks::keeps_turns(kind) && self.turns.was_ended(key) {
+    /// ended.
+    fn turn_written(&mut self, key: &str) {
+        if self.turns.was_ended(key) {
             self.watch.broke(
                 checks::TURN_ITEM_AFTER_END,
                 format!("{key} was written after its turn ended"),
@@ -777,11 +777,11 @@ impl Lane<'_> {
         }
     }
 
-    pub(crate) fn append(&mut self, kind: i32, key: &str, text: &str) -> bool {
+    pub(crate) fn append(&mut self, key: &str, text: &str) -> bool {
         if !self.open.contains_key(key) {
             return false;
         }
-        self.turn_written(kind, key);
+        self.turn_written(key);
         let Some(item) = self.open.get_mut(key) else {
             return false;
         };
@@ -799,12 +799,12 @@ impl Lane<'_> {
         true
     }
 
-    pub(crate) fn append_output(&mut self, kind: i32, key: &str, text: &str) -> Output {
+    pub(crate) fn append_output(&mut self, key: &str, text: &str) -> Output {
         let Some(item) = self.open.get_mut(key) else {
             return Output::NotOpen;
         };
         if item.text.len() + text.len() <= 2 * OUTPUT_CAP {
-            self.append(kind, key, text);
+            self.append(key, text);
             return Output::Appended;
         }
         item.text.push_str(text);
@@ -1188,9 +1188,7 @@ impl<A: OpenAsk> Shared<A> {
     fn flush_turns(&mut self, emit: &mut Emit) {
         let (records, ending) = self.turn.take_records();
         emit.step.turns.extend(records);
-        if checks::keeps_turns(self.kind)
-            && let Some(key) = ending.iter().find(|key| self.open_items.contains_key(*key))
-        {
+        if let Some(key) = ending.iter().find(|key| self.open_items.contains_key(*key)) {
             self.watch.broke(
                 checks::TURN_ITEM_AFTER_END,
                 format!("{key} is still streaming when its turn ended"),
@@ -1666,8 +1664,7 @@ impl<A: OpenAsk> Shared<A> {
     /// Extends the text of an open item. False, and nothing emitted, when
     /// the key is not open: the caller emits a full item instead.
     pub fn append(&mut self, emit: &mut Emit, key: &str, text: &str) -> bool {
-        let kind = self.kind;
-        self.lane(emit).append(kind, key, text)
+        self.lane(emit).append(key, text)
     }
 
     /// Extends a running command's output. Past twice [`OUTPUT_CAP`] the
@@ -1675,8 +1672,7 @@ impl<A: OpenAsk> Shared<A> {
     /// nothing is emitted: the caller sends the item again whole, with the
     /// bytes dropped in its body, and appends continue from there.
     pub fn append_output(&mut self, emit: &mut Emit, key: &str, text: &str) -> Output {
-        let kind = self.kind;
-        self.lane(emit).append_output(kind, key, text)
+        self.lane(emit).append_output(key, text)
     }
 
     /// The agent's own part of the step, for its items and appends.
@@ -2161,7 +2157,7 @@ impl<A: OpenAsk> Shared<A> {
     /// first item. Naming one with no turn running breaks the opener's
     /// check.
     pub fn opened_by(&mut self, key: &str) {
-        if !self.turn.opened_by(key) && checks::keeps_turns(self.kind) {
+        if !self.turn.opened_by(key) {
             self.watch.broke(
                 checks::TURN_OPENER_FIRST,
                 format!("{key} was named an opener with no turn running"),
@@ -2240,9 +2236,7 @@ impl<A: OpenAsk> Shared<A> {
         detail: Option<String>,
     ) -> Option<wire::Turn> {
         let (turn, record) = self.turn.end(self.now_ms, outcome, detail)?;
-        if checks::keeps_turns(self.kind) {
-            opener_first(&mut self.watch, &turn);
-        }
+        opener_first(&mut self.watch, &turn);
         Some(record)
     }
 
@@ -3499,7 +3493,6 @@ mod tests {
 
     #[test]
     fn an_item_emitted_again_after_its_turn_ended_breaks_its_check() {
-        crate::checks::judge_every_kind();
         let mut shared = shared();
         shared.provider_started();
         shared.turn_started();
@@ -3521,7 +3514,6 @@ mod tests {
 
     #[test]
     fn an_opener_that_is_not_its_turns_first_item_breaks_its_check() {
-        crate::checks::judge_every_kind();
         let mut shared = shared();
         shared.provider_started();
         let mut emit = Emit::default();

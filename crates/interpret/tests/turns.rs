@@ -6,11 +6,8 @@
 //! (`interpret::check_invariants`); this reads every recording at once and
 //! prints, per kind, what its turns are made of.
 //!
-//! A kind fails here only once it is judged by the turn checks
-//! (`interpret::checks::KEEPS_TURNS`); until then its table is printed with
-//! its violations, for the work that brings it to the contract. Set
-//! `TURNS_COVERAGE_OUT` to a directory to write each kind's table there as
-//! `coverage-<kind>.txt`.
+//! Any violation, of any kind, fails it. Set `TURNS_COVERAGE_OUT` to a
+//! directory to write each kind's table there as `coverage-<kind>.txt`.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -20,7 +17,7 @@ use interpret::acp::Acp;
 use interpret::claude_pty::ClaudePty;
 use interpret::claude_sdk::ClaudeSdk;
 use interpret::codex::Codex;
-use interpret::{Interpreter, TurnCoverage, checks, turn_coverage};
+use interpret::{Interpreter, TurnCoverage, turn_coverage};
 
 /// Captures that no interpreter fixture replays, by kind, with why: the
 /// provider fakes' conformance reads them for what amux sends, and the
@@ -116,17 +113,7 @@ fn name(path: &Path) -> String {
 fn table<I: Interpreter>(kind: &str) -> (String, usize) {
     let (fixtures, captures) = recorded(kind);
     let mut out = String::new();
-    let judged = checks::keeps_turns(I::KIND as i32);
-    let _ = writeln!(
-        out,
-        "{kind}: {} recorded sessions; {}",
-        fixtures.len(),
-        if judged {
-            "judged by the turn checks"
-        } else {
-            "not yet judged by the turn checks"
-        }
-    );
+    let _ = writeln!(out, "{kind}: {} recorded sessions", fixtures.len());
     let header = format!(
         "{:<44} {:>5} {:>4} {:>5} {:>5} {:>6} {:>7} {:>6} {:>8} {:>5} {:>6} {:>5} {:>10}",
         "session",
@@ -218,7 +205,7 @@ fn table<I: Interpreter>(kind: &str) -> (String, usize) {
             let _ = writeln!(out, "  {violation}");
         }
     }
-    let failing = missing.len() + if judged { violations.len() } else { 0 };
+    let failing = missing.len() + violations.len();
     (out, failing)
 }
 
@@ -242,16 +229,14 @@ fn every_recorded_session_keeps_the_providers_turns() {
     }
     assert_eq!(
         failing, 0,
-        "a kind judged by the turn checks broke them, or a capture is neither replayed nor explained: see the tables above"
+        "a recorded session broke the turn checks, or a capture is neither replayed nor explained: see the tables above"
     );
 }
 
 /// A first prompt drawn while the provider is still starting opens its
 /// turn in every kind: it is the turn's first item and its opener, and
-/// nothing the start writes around it breaks that turn's rules. Each
-/// fixture gives its prompt before the provider takes input; whether or not
-/// the kind is judged by the turn checks yet, these hold. What a fixture
-/// does in later turns is the kind's own to bring to the contract.
+/// nothing the start writes around it breaks the turn checks. Each fixture
+/// gives its prompt before the provider takes input.
 #[test]
 fn a_first_prompt_drawn_while_the_provider_starts_opens_its_turn_in_every_kind() {
     let fixture = |kind: &str, name: &str| kind_dir(kind).join(format!("{name}.json"));
@@ -276,15 +261,6 @@ fn a_first_prompt_drawn_while_the_provider_starts_opens_its_turn_in_every_kind()
             coverage.by_prompt >= 1 && coverage.named >= 1,
             "{kind}: the drawn prompt opens and is named by its turn"
         );
-        let first: Vec<&String> = coverage
-            .violations
-            .iter()
-            .filter(|violation| {
-                violation.match_indices("turn 1").any(|(at, found)| {
-                    !violation[at + found.len()..].starts_with(|c: char| c.is_ascii_digit())
-                })
-            })
-            .collect();
-        assert_eq!(first, Vec::<&String>::new(), "{kind}");
+        assert_eq!(coverage.violations, Vec::<String>::new(), "{kind}");
     }
 }

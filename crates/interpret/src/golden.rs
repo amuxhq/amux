@@ -72,8 +72,7 @@ use wire::{
 pub use self::turns::TurnCoverage;
 use crate::serde_pb::{from_hex, to_hex};
 use crate::{
-    Channel, Checkpoint, Effect, Event, Fact, Interpreter, checks, decode_checkpoint,
-    encode_checkpoint,
+    Channel, Checkpoint, Effect, Event, Fact, Interpreter, decode_checkpoint, encode_checkpoint,
 };
 
 /// The label prefix of an event read from a recording.
@@ -517,8 +516,7 @@ pub fn run_until<I: Interpreter>(
 }
 
 /// Runs one fixture through interpreter `I` and reads its turns: what they
-/// are made of, and every turn invariant the run broke, whether or not the
-/// kind is judged by them yet ([`checks::keeps_turns`]).
+/// are made of, and every turn invariant the run broke.
 pub fn turn_coverage<I: Interpreter>(fixture: &Path) -> Result<TurnCoverage, String> {
     let text =
         std::fs::read_to_string(fixture).map_err(|error| format!("read fixture: {error}"))?;
@@ -1596,12 +1594,9 @@ pub fn check_invariants<I: Interpreter>(steps: &[Step], end: &EndRules) -> Vec<S
             }
         }
     }
-    if checks::keeps_turns(I::KIND as i32) {
-        let steps: Vec<&Step> = steps.iter().collect();
-        violations.extend(
-            turns::check_turns::<I>(&steps, |index| format!("frame {index}"), end).violations,
-        );
-    }
+    let steps: Vec<&Step> = steps.iter().collect();
+    violations
+        .extend(turns::check_turns::<I>(&steps, |index| format!("frame {index}"), end).violations);
     violations
 }
 

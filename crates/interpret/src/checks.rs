@@ -55,48 +55,6 @@ pub const CHECKS: &[Check] = &[
     TURN_OPENER_FIRST,
 ];
 
-/// The kinds whose interpreters keep the turn contract: each turn's opener
-/// is its first item and is named on its record, as its steers and its
-/// answer are; nothing is written into a turn after it ended; background
-/// work is final when its turn ends and its result opens a turn of its own.
-/// Only these kinds are judged by the turn checks, here and in every golden
-/// run. A kind joins this list in the change that brings its interpreter to
-/// the contract; once every kind has, the list and [`keeps_turns`] go and
-/// every kind is judged.
-pub const KEEPS_TURNS: &[wire::Kind] = &[
-    wire::Kind::Acp,
-    wire::Kind::ClaudePty,
-    wire::Kind::ClaudeSdk,
-    wire::Kind::Codex,
-    // The test kind, which the daemon's and the agent process's own tests
-    // run on.
-    wire::Kind::Unspecified,
-];
-
-/// Whether the kind numbered `kind` is judged by the turn checks.
-pub fn keeps_turns(kind: i32) -> bool {
-    KEEPS_TURNS.iter().any(|keeps| *keeps as i32 == kind) || judging_every_kind()
-}
-
-#[cfg(test)]
-thread_local! {
-    static EVERY_KIND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Judges every kind by the turn checks on this thread, so the checks' own
-/// tests see them fire whichever kinds keep the contract.
-#[cfg(test)]
-pub(crate) fn judge_every_kind() {
-    EVERY_KIND.with(|every| every.set(true));
-}
-
-fn judging_every_kind() -> bool {
-    #[cfg(test)]
-    return EVERY_KIND.with(std::cell::Cell::get);
-    #[cfg(not(test))]
-    false
-}
-
 /// How many keys the checks remember: closed items, so a key opened again
 /// after its final item is seen, and items of ended turns, so one written
 /// again after its turn ended is seen. Either is almost always the next

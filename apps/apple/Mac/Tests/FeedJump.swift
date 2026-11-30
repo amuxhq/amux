@@ -176,7 +176,7 @@ final class FeedJump: XCTestCase {
         return Row(
             id: "m\(n)", order: UInt64(n), atMs: 0,
             kind: .prose(text: [.text(Markdown(words: text))], streaming: false, workingNote: false),
-            placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: nil, turn: nil)
+            placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: nil)
     }
 
     /// A finished turn's line.
@@ -187,7 +187,7 @@ final class FeedJump: XCTestCase {
                 turn: 1, outcome: .completed, detail: "", open: open, loading: loading, unreachable: false,
                 failed: false, durationMs: 91_000)),
             placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil,
-            run: nil, turn: nil)
+            run: nil)
     }
 
     /// A running turn's earlier work, folded to its row.
@@ -196,7 +196,7 @@ final class FeedJump: XCTestCase {
             id: id, order: 41, atMs: 0,
             kind: .earlierWork(turn: 1, open: open, loading: loading, unreachable: false, failed: false),
             placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil,
-            run: nil, turn: nil)
+            run: nil)
     }
 
     /// The feed's rows changing in the middle: `rows` handed over, and

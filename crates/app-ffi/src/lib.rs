@@ -1585,15 +1585,13 @@ pub unsafe extern "C" fn amux_fleet_settle_warning(
 
 // --- a chat ----------------------------------------------------------------
 
-/// Opens a chat on a fleet agent, named by its `AgentKey` as JSON, with
-/// `tail` rows (the configured tail when zero), each finished turn folded
-/// to its answer when `folds_turns`. With `feed` the chat's deltas hand
-/// over the shared feed instead (only rows that draw, turns folded, each
-/// row placed), the chat opening by outline entries; `tail` and
-/// `folds_turns` are not read then. Blocks until the session is widened
-/// with the rows this device holds, never on the agent's host: the rest of
-/// the tail arrives as a page, and the kept draft in a delta. Null on
-/// failure, with the reason in `error` when it is not null.
+/// Opens a chat on a fleet agent, named by its `AgentKey` as JSON: its
+/// deltas hand over the shared feed (only rows that draw, turns folded,
+/// each row placed), the chat opening by outline entries. Blocks until the
+/// session is widened with the rows this device holds, never on the
+/// agent's host: the rest of the tail arrives as a page, and the kept
+/// draft in a delta. Null on failure, with the reason in `error` when it
+/// is not null.
 ///
 /// # Safety
 /// `profile` is from `amux_profile_open`; `agent` is a NUL-terminated
@@ -1602,9 +1600,6 @@ pub unsafe extern "C" fn amux_fleet_settle_warning(
 pub unsafe extern "C" fn amux_session_open(
     profile: *const AmuxProfile,
     agent: *const c_char,
-    tail: u32,
-    folds_turns: bool,
-    feed: bool,
     error: *mut *mut c_char,
 ) -> *mut AmuxChat {
     let opened = guard(Err("opening the chat panicked".to_owned()), || {
@@ -1613,7 +1608,7 @@ pub unsafe extern "C" fn amux_session_open(
         // SAFETY: the caller's contract.
         profile
             .0
-            .open_chat(unsafe { text(agent) }, tail, folds_turns, feed)
+            .open_chat(unsafe { text(agent) })
             .map(|chat| Box::new(AmuxChat(chat)))
     });
     match opened {
@@ -1773,43 +1768,9 @@ pub unsafe extern "C" fn amux_session_toggle_group(chat: *const AmuxChat, member
     });
 }
 
-/// Folds each finished turn to its prompt, the line over its work and its
-/// answer (true), or only its runs (false, as a chat opens); the next step
-/// hands over every row drawn so.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_fold_turns(chat: *const AmuxChat, on: bool) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(open) = unsafe { held_chat(chat) } {
-            open.0.fold_turns(on);
-        }
-    });
-}
-
-/// Opens or closes the finished turn whose end is the row `end`; the next
-/// step hands over its rows drawn so.
-///
-/// # Safety
-/// `chat` is from `amux_session_open`; `end` is NUL-terminated or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn amux_session_toggle_turn(chat: *const AmuxChat, end: *const c_char) {
-    guard((), || {
-        // SAFETY: the caller's contract.
-        if let Some(open) = unsafe { held_chat(chat) } {
-            // SAFETY: the caller's contract.
-            let end = unsafe { text(end) }.unwrap_or_default();
-            open.0.toggle_turn(end);
-        }
-    });
-}
-
-/// Opens or closes a feed chat's finished turn by its id, as its
-/// `TurnLine` row names it: the line reads open at once, and a turn whose
-/// work is not held is read in behind, its rows spliced in under the line
-/// in later steps. A chat of rows ignores it.
+/// Opens or closes a finished turn by its id, as its `TurnLine` row names
+/// it: the line reads open at once, and a turn whose work is not held is
+/// read in behind, its rows spliced in under the line in later steps.
 ///
 /// # Safety
 /// `chat` is from `amux_session_open`.

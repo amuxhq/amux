@@ -9,11 +9,10 @@
 ## 9 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-2","status":"completed"}}}}
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 prompt:7031 Prompt { text: [Text("Deploy it.")], steered: false }
-     3 boundary:2 Hidden collapsed
-     4 boundary:3 Hidden collapsed
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Exited, detail: "Codex exited: exit code 1", open: true, loading: false, unreachable: false, failed: false })
      5 prompt:7032 Prompt { text: [Text("Summarise the plan.")], steered: false }
+     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context None sign-in None
 == settings

@@ -603,7 +603,6 @@ class ChatModelTest {
         group = null,
         opens = null,
         run = run,
-        turn = null,
     )
 
     private fun subagentCallRow(
@@ -630,7 +629,6 @@ class ChatModelTest {
         group = group,
         opens = listOf(opensAgent),
         run = null,
-        turn = null,
     )
 
     private fun chatAgents(vararg standing: Pair<Int, PhaseView>): ChatAgents = ChatAgents(

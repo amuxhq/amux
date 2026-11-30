@@ -9,10 +9,11 @@
 ## 70 recorded 69: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 prompt:806d3aa66cd540099f63c391f52d932d Prompt { text: [Text("Reply with exactly BEFORE_COMPACT and nothing else.")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(5056), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      3 msg_097a236f309f4f96016ae5d76f0b8c8191882580a718cded14 Prose { text: [Text("BEFORE_COMPACT")], streaming: false, working_note: false }
      4 prompt:737464696e2d39 Prompt { text: [Text("/compact")], steered: false }
+     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(5498), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      5 01a191d1-8a99-7b92-a8bf-a02d53b8003a Compaction { tokens_before: None, tokens_after: None, automatic: false, idle: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20080, window_tokens: Some(475000), percent: Some(4), near_full: false }) sign-in None

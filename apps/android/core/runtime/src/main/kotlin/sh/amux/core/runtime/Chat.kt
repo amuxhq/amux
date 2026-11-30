@@ -255,7 +255,7 @@ class Chat internal constructor(
 
     override suspend fun resume(draft: Draft): ActOutcome? = valueAct(ChatAct.Resume(draft))
 
-    override suspend fun pageOlder(): PageOutcome? = valueAct(ChatAct.PageOlder(0))
+    override suspend fun pageOlder(): PageOutcome? = valueAct(ChatAct.PageOlder)
 
     override suspend fun openOverview(comparison: Comparison): Result<Overview> {
         val compJson = AmuxJson.json.encodeToString(comparison)

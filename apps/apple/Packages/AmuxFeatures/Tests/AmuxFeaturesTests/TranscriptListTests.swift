@@ -314,14 +314,14 @@ private func row(_ id: String, _ order: UInt64) -> Row {
     Row(
         id: id, order: order, atMs: 0,
         kind: .prose(text: [.text(Markdown(words: id))], streaming: false, workingNote: false),
-        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: nil, turn: nil)
+        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: nil)
 }
 
 private func prose(_ id: String, _ order: UInt64, _ text: String) -> Row {
     Row(
         id: id, order: order, atMs: 0,
         kind: .prose(text: [.text(Markdown(words: text))], streaming: false, workingNote: false),
-        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: nil, turn: nil)
+        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: nil)
 }
 
 /// A finished turn's line.
@@ -331,7 +331,7 @@ private func turnLine(_ id: String, open: Bool = false, loading: Bool = false) -
         kind: .turnLine(TurnLine(
             turn: 1, outcome: .completed, detail: "", open: open, loading: loading, unreachable: false,
             failed: false, durationMs: 91_000)),
-        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: nil, turn: nil)
+        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: nil)
 }
 
 /// A running turn's earlier work, folded to its row.
@@ -339,14 +339,14 @@ private func earlierWork(_ id: String, open: Bool = false, loading: Bool = false
     Row(
         id: id, order: 30, atMs: 0,
         kind: .earlierWork(turn: 1, open: open, loading: loading, unreachable: false, failed: false),
-        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: nil, turn: nil)
+        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: nil)
 }
 
 /// A step on the rail: a finished background command.
 private func step(_ id: String, _ order: UInt64) -> Row {
     Row(
         id: id, order: order, atMs: 0, kind: .background(command: id, description: "", running: false, durationMs: nil),
-        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: nil, turn: nil)
+        placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, run: nil)
 }
 
 /// A chat that holds its rows and answers nothing else.

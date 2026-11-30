@@ -40,15 +40,19 @@
   ask none
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 prompt:7031 Prompt { text: [Text("Plan the colour change.")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      3 turn-1-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: Approved, mode: "", mode_name: "", note: None, writing: false })
      4 prompt:6131 Prompt { text: [Text("Implement the plan.")], steered: false }
+     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      5 prompt:7032 Prompt { text: [Text("Plan the README too.")], steered: false }
+     5 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      6 turn-3-plan Ask(Plan { title: Some("Write the colour and the README"), body: "\n- Write `Blue` to `color.txt`.\n- Say so in `README.md`.\n", verdict: SentBack, mode: "", mode_name: "", note: Some("Leave the README alone."), writing: false })
      7 prompt:6132 Prompt { text: [Text("Leave the README alone.")], steered: false }
+     7 turn-line:4 TurnLine(TurnLine { turn: 4, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      8 turn-4-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: SentBack, mode: "", mode_name: "", note: None, writing: false })
      9 prompt:7033 Prompt { text: [Text("One more pass on the plan.")], steered: false }
+     9 turn-line:5 TurnLine(TurnLine { turn: 5, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
     10 turn-5-plan Ask(Plan { title: Some("Write the colour"), body: "\n- Write `Blue` to `color.txt`.\n- Check it holds exactly `Blue`.\n", verdict: Dismissed, mode: "", mode_name: "", note: None, writing: false })
     11 prompt:7034 Prompt { text: [Text("Forget the plan; just write Blue.")], steered: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

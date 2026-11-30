@@ -56,8 +56,6 @@ import sh.amux.values.SendOutcome
 import sh.amux.values.SentPrompt
 import sh.amux.values.ServerView
 import sh.amux.values.SettingChange
-import sh.amux.values.TurnPlace
-import sh.amux.values.TurnPart
 import sh.amux.values.TurnLine
 import sh.amux.values.TurnEnding
 import sh.amux.values.Splice
@@ -866,7 +864,6 @@ class ScriptedChat(
             group = group,
             opens = opens,
             run = run,
-            turn = null,
         )
 
         private fun atMsOf(order: Long): Long = 1_790_000_000_000L + order * 1_000L
@@ -989,12 +986,16 @@ class ScriptedChat(
             attention = outcome == TurnEnding.Failed,
         ).copy(atMs = atMsOf(endedOrder))
 
+        /** The rows each finished turn's work holds, by id and order. */
+        private val finishedWork = java.util.concurrent.ConcurrentHashMap<Pair<String, Long>, Long>()
+
         /**
          * Marks [work] as finished turn [turn]'s work: folded away under its
          * line until the reader opens it.
          */
-        fun finished(turn: Long, work: List<Row>): List<Row> = work.map { row ->
-            row.copy(turn = TurnPlace(end = turnLineId(turn), open = false, part = TurnPart.Work))
+        fun finished(turn: Long, work: List<Row>): List<Row> {
+            for (row in work) finishedWork[row.id to row.order] = turn
+            return work
         }
 
         /**
@@ -1020,7 +1021,7 @@ class ScriptedChat(
             counts: Map<String, RunCounts>,
         ): Row? {
             when (row.kind) {
-                RowKind.Hidden, RowKind.Stopped, is RowKind.TurnEnd -> return null
+                RowKind.Hidden -> return null
                 else -> Unit
             }
             if (row.collapsed) return null
@@ -1028,17 +1029,14 @@ class ScriptedChat(
             if (kind is RowKind.TurnLine) {
                 return row.copy(kind = RowKind.TurnLine(kind.value.copy(open = kind.value.turn in turns)))
             }
-            val work = row.turn
-            if (work != null && work.part == TurnPart.Work) {
-                val turn = work.end.removePrefix("turn-line:").toLongOrNull()
-                if (turn == null || turn !in turns) return null
-            }
+            val turn = finishedWork[row.id to row.order]
+            if (turn != null && turn !in turns) return null
             row.group?.let { grp ->
                 val open = grp.first in groups
                 if (!open && row.id != grp.first) return null
-                return row.copy(group = grp.copy(open = open), turn = null)
+                return row.copy(group = grp.copy(open = open))
             }
-            val run = row.run ?: return row.copy(placement = Placement.Own, turn = null)
+            val run = row.run ?: return row.copy(placement = Placement.Own)
             if (row.kind.passesThroughRuns) return null
             val open = run.last in runs
             val all = counts[run.last]
@@ -1052,7 +1050,7 @@ class ScriptedChat(
                 run.unresolvedFailure -> Placement.Kept
                 else -> return null
             }
-            return row.copy(run = run.copy(open = open), placement = placement, turn = null)
+            return row.copy(run = run.copy(open = open), placement = placement)
         }
 
         private fun deniedStep(kind: RowKind): Boolean = when (kind) {

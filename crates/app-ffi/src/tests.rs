@@ -41,8 +41,8 @@ fn start(config: &StartConfig, overrides: EdgeOverrides) -> Result<Box<AmuxRunti
 
 /// Attaches as `amux_runtime_attach` does, to the daemon answering on a
 /// front door the test chooses.
-fn attach(front_door: &std::path::Path, tail: u32) -> Result<Box<AmuxRuntime>, String> {
-    app_bridge::attach(front_door, tail).map(|runtime| Box::new(AmuxRuntime(runtime)))
+fn attach(front_door: &std::path::Path) -> Result<Box<AmuxRuntime>, String> {
+    app_bridge::attach(front_door).map(|runtime| Box::new(AmuxRuntime(runtime)))
 }
 
 fn text_step(text: &str) -> Step {
@@ -143,11 +143,6 @@ impl Mirror {
         let moved = &delta["keys"];
         if moved["Reload"].is_array() {
             self.keys = keys(&moved["Reload"]);
-        } else if let Some(edges) = moved.get("Edges") {
-            let dropped = edges["dropped"].as_u64().unwrap() as usize;
-            self.keys.drain(..dropped);
-            self.keys.splice(0..0, keys(&edges["below"]));
-            self.keys.extend(keys(&edges["above"]));
         } else if let Some(splices) = moved["Splices"].as_array() {
             for splice in splices {
                 let at = splice["after"].as_str().map_or(0, |after| {
@@ -281,7 +276,6 @@ impl Phone {
             relay_tcp: None,
             relay_quic: None,
             relay_root: None,
-            tail: 50,
             telemetry: true,
             auto_reports: false,
         };
@@ -336,26 +330,10 @@ impl Phone {
     }
 
     /// Opens a chat as the app's model does; null when it does not open.
-    fn open_chat(&self, profile: *const AmuxProfile, agent: &CStr, tail: u32) -> *mut AmuxChat {
-        self.open(profile, agent, tail, false)
-    }
-
-    /// Opens a feed chat as the app's model does.
-    fn open_feed(&self, profile: *const AmuxProfile, agent: &CStr) -> *mut AmuxChat {
-        self.open(profile, agent, 0, true)
-    }
-
-    fn open(
-        &self,
-        profile: *const AmuxProfile,
-        agent: &CStr,
-        tail: u32,
-        feed: bool,
-    ) -> *mut AmuxChat {
+    fn open_chat(&self, profile: *const AmuxProfile, agent: &CStr) -> *mut AmuxChat {
         let mut error = std::ptr::null_mut();
         // SAFETY: the profile is open; the strings live for the call.
-        let chat =
-            unsafe { amux_session_open(profile, agent.as_ptr(), tail, false, feed, &mut error) };
+        let chat = unsafe { amux_session_open(profile, agent.as_ptr(), &mut error) };
         if chat.is_null() {
             return chat;
         }
@@ -729,7 +707,7 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
     assert_eq!(embedded.source_policy(id).unwrap(), SourcePolicy::Listed);
 
     // A chat: rows by key, a prompt, a permission answered by position.
-    let chat = phone.open_chat(phone.profile, &agent_c, 0);
+    let chat = phone.open_chat(phone.profile, &agent_c);
     assert!(!chat.is_null());
     // The rows can be on screen before the chat is caught up: the switch to
     // on-demand above may have closed the replica's source, and the one
@@ -809,7 +787,7 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
 
     // The same chat as a feed: finished turns folded to their lines, and a
     // turn opened by its id splices its work in under its line.
-    let feed = phone.open_feed(phone.profile, &agent_c);
+    let feed = phone.open_chat(phone.profile, &agent_c);
     assert!(!feed.is_null());
     let line = "turn-line:2";
     phone.until("the second turn's line", || {
@@ -833,8 +811,8 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
     unsafe { amux_session_close(feed) };
 
     // A live agent's session stays with the fleet once its chat closes; an
-    // exited one's goes, and a one-row chat on it pages its history in
-    // below the oldest it holds.
+    // exited one's goes, and a chat opened on it again holds its history
+    // whole: nothing older is left to page in.
     let stop = c(&json!("Close").to_string());
     // SAFETY: the runtime is live; the strings live for the call.
     phone
@@ -845,23 +823,19 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
         let card = take(unsafe { amux_fleet_card(phone.profile, agent_c.as_ptr()) });
         card.to_string().contains("Exited")
     });
-    let chat = phone.open_chat(phone.profile, &agent_c, 1);
+    let chat = phone.open_chat(phone.profile, &agent_c);
     assert!(!chat.is_null());
-    // The opening holds only what was buffered when it was taken: the row
-    // can still be on its way, in a delta after it.
-    phone.until("the one row", || {
-        phone.chat(chat, |held| held.keys.len()) == 1
+    // The opening holds only what was buffered when it was taken: the rows
+    // can still be on their way, in a delta after it.
+    phone.until("the history, caught up", || {
+        says(&phone, chat, "turn one") && phone.chat(chat, |held| held.frame["caught_up"] == true)
     });
-    let held = phone.chat(chat, |held| held.keys.clone());
-    // The page is a page of entries whatever the count says.
-    phone.started(chat_act(chat, json!({"PageOlder": 2})));
-    let PageOutcome::Arrived(entries) = outcome::<PageOutcome>(phone.result()) else {
-        panic!("older entries arrive");
-    };
-    // The page arrived below, handed over before the act's answer.
-    let paged = phone.chat(chat, |held| held.keys.clone());
-    assert!(entries > 0 && paged.len() > 1, "{paged:?}");
-    assert_eq!(paged.last(), held.first(), "{paged:?}");
+    assert_eq!(phone.chat(chat, |held| held.frame["has_older"].clone()), false);
+    phone.started(chat_act(chat, json!("PageOlder")));
+    assert_eq!(
+        outcome::<PageOutcome>(phone.result()),
+        PageOutcome::Arrived(0)
+    );
 
     // A dump carries the fleet and the open chat.
     let reason = c("asked for in a test");
@@ -905,9 +879,9 @@ fn nothing_closed_is_handed_over_while_its_acts_are_in_flight() {
     // a number of its own; the phone's first handle watches the same moves.
     let (closing, closing_fleet) = phone.open_profile(&phone.id);
     assert_ne!(closing_fleet, phone.fleet);
-    let chat = phone.open_chat(closing, &agent, 0);
+    let chat = phone.open_chat(closing, &agent);
     assert!(!chat.is_null());
-    let watching = phone.open_chat(phone.profile, &agent, 0);
+    let watching = phone.open_chat(phone.profile, &agent);
     assert!(!watching.is_null());
 
     // With the agent frozen, a send waits on it for seconds, holding the
@@ -1217,14 +1191,7 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     let not_json = c("not json");
     // SAFETY: the runtime is live; the string lives for the call.
     let chat = unsafe {
-        amux_session_open(
-            phone.profile,
-            not_json.as_ptr(),
-            0,
-            false,
-            false,
-            &mut error,
-        )
+        amux_session_open(phone.profile, not_json.as_ptr(), &mut error)
     };
     assert!(chat.is_null());
     assert!(!error.is_null());
@@ -1234,7 +1201,7 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     let mut error = std::ptr::null_mut();
     // SAFETY: the runtime is live; the string lives for the call.
     let chat =
-        unsafe { amux_session_open(phone.profile, nobody.as_ptr(), 0, false, false, &mut error) };
+        unsafe { amux_session_open(phone.profile, nobody.as_ptr(), &mut error) };
     assert!(chat.is_null());
     // SAFETY: returned by the library.
     let reason = unsafe { CStr::from_ptr(error) }
@@ -1463,7 +1430,7 @@ fn the_review_page_moves_with_the_chats_deltas_through_the_c_abi() {
             .as_array()
             .is_some_and(|rows| rows.len() == 1)
     });
-    let chat = phone.open_chat(phone.profile, &agent, 0);
+    let chat = phone.open_chat(phone.profile, &agent);
     assert!(!chat.is_null());
     phone.until("the chat's frame", || {
         phone.chat(chat, |mirror| !mirror.frame.is_null())
@@ -1561,10 +1528,6 @@ fn null_handles_read_as_nothing_and_null_results_free_as_nothing() {
     assert!(unsafe { amux_fleet_opening(std::ptr::null()) }.is_null());
     // SAFETY: a null chat or fleet ignores what it is told.
     unsafe { amux_session_toggle_run(std::ptr::null(), c"k".as_ptr()) };
-    // SAFETY: as above.
-    unsafe { amux_session_toggle_turn(std::ptr::null(), c"k".as_ptr()) };
-    // SAFETY: as above.
-    unsafe { amux_session_fold_turns(std::ptr::null(), true) };
     // SAFETY: as above.
     unsafe { amux_session_toggle_turn_id(std::ptr::null(), 1) };
     // SAFETY: as above.
@@ -1836,7 +1799,7 @@ fn an_attached_app_hears_the_profile_list_again_after_the_daemon_restarts() {
         ))
         .unwrap();
     let door = net.host("desk").unwrap().front_door.clone();
-    let runtime = Box::into_raw(attach(&door, 50).unwrap());
+    let runtime = Box::into_raw(attach(&door).unwrap());
     let queue = Queue::start(runtime);
     let listed = |queue: &Queue, count: usize| {
         let deadline = Instant::now() + PATIENCE;
@@ -1902,7 +1865,7 @@ fn an_attached_app_follows_its_pairing_window_after_the_daemon_restarts() {
         ))
         .unwrap();
     let door = net.host("desk").unwrap().front_door.clone();
-    let runtime = Box::into_raw(attach(&door, 50).unwrap());
+    let runtime = Box::into_raw(attach(&door).unwrap());
     let queue = Queue::start(runtime);
     let id = c(&net.host("desk").unwrap().profile.to_string());
     let mut error = std::ptr::null_mut();
@@ -1967,7 +1930,7 @@ fn an_attached_app_lists_the_daemons_profiles_and_the_agents_of_one() {
     let tokio = tokio::runtime::Runtime::new().unwrap();
     let net = tokio.block_on(Net::start(topology())).unwrap();
     let door = net.host("desk").unwrap().front_door.clone();
-    let runtime = Box::into_raw(attach(&door, 50).unwrap());
+    let runtime = Box::into_raw(attach(&door).unwrap());
     let queue = Queue::start(runtime);
     let profiles = loop {
         let stepped = queue
@@ -2111,7 +2074,7 @@ fn an_attached_mac_app_sets_up_through_the_c_abi() {
         ))
         .unwrap();
     let door = net.host("desk").unwrap().front_door.clone();
-    let runtime = Box::into_raw(attach(&door, 50).unwrap());
+    let runtime = Box::into_raw(attach(&door).unwrap());
     let queue = Queue::start(runtime);
     let id = c(&net.host("desk").unwrap().profile.to_string());
     let mut error = std::ptr::null_mut();

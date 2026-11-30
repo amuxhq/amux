@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use app_runtime::values::{
     ActOutcome, AgentAct, ChatDelta, Draft, DraftAttachment, DraftPart, KeysMoved, NewAgent,
-    PageOutcome, ReviewChange, ReviewOutcome,
+    ReviewChange, ReviewOutcome,
 };
 use app_runtime::{AppRuntime, Chat, Wake};
 use client::SystemClock;
@@ -168,8 +168,8 @@ async fn draft_read(chat: &Chat) {
 }
 
 /// Opens a chat as the host's model does: the opening hands it over whole.
-async fn opened(runtime: &AppRuntime, agent: &AgentKey, tail: u32) -> Arc<Chat> {
-    let chat = runtime.open_chat(agent, tail, false, false).await.unwrap();
+async fn opened(runtime: &AppRuntime, agent: &AgentKey) -> Arc<Chat> {
+    let chat = runtime.open_chat(agent).await.unwrap();
     chat.opening();
     chat
 }
@@ -237,7 +237,7 @@ async fn changes_wait_for_the_hosts_turn_and_rows_are_read_by_key() {
         "{hosts:?}"
     );
 
-    let chat = opened(&runtime, &worker(&net), 50).await;
+    let chat = opened(&runtime, &worker(&net)).await;
     // The whole first turn, its end and the idle that follows it: a prompt
     // sent before the turn ends queues behind it instead of being sent.
     until(&mut host, &chat, "the first turn to end", |chat| {
@@ -256,34 +256,28 @@ async fn changes_wait_for_the_hosts_turn_and_rows_are_read_by_key() {
     );
     // Many updates land between the host's turns; each turn is one wake,
     // and no wake is owed until the host takes what the last one brought.
-    // The ids only grow above the newest the host holds, and a delta's rows
-    // are of keys the host holds once it takes the delta: a new key comes
-    // with its row, so the host reads none as it draws.
+    // A delta's rows are of ids the host holds once it applies the delta's
+    // splices: a new id comes with its row, so the host reads none as it
+    // draws.
     // The ask is waited for as a delta brings it, not in the live state: an
     // ask landing just after a turn's take is live before any delta says so.
-    let mut above: Vec<String> = Vec::new();
+    let mut held = before.clone();
     let card = tokio::time::timeout(PATIENCE, async {
         loop {
             if let Some(delta) = host.turn(&chat).await {
-                let new = match delta.keys {
-                    Some(KeysMoved::Edges {
-                        above: new,
-                        below,
-                        dropped: 0,
-                    }) if below.is_empty() => new,
-                    None => Vec::new(),
-                    other => panic!("the window moved other than above: {other:?}"),
-                };
-                for key in &new {
+                let was = held.clone();
+                if let Some(moved) = delta.keys {
+                    moved_keys(&mut held, moved);
+                }
+                for key in held.iter().filter(|key| !was.contains(key)) {
                     assert!(
                         delta.rows.iter().any(|row| &row.id == key),
-                        "no row came with the new key {key}"
+                        "no row came with the new id {key}"
                     );
                 }
-                above.extend(new);
                 for row in &delta.rows {
                     assert!(
-                        before.contains(&row.id) || above.contains(&row.id),
+                        held.contains(&row.id),
                         "a row for {} the host does not hold",
                         row.id
                     );
@@ -296,8 +290,10 @@ async fn changes_wait_for_the_hosts_turn_and_rows_are_read_by_key() {
     })
     .await
     .expect("the permission ask");
+    assert_eq!(chat.keys(), held);
+    assert!(held.starts_with(&before), "{before:?} then {held:?}");
+    let above: Vec<String> = held[before.len()..].to_vec();
     assert!(!above.is_empty());
-    assert_eq!(chat.keys(), [before.clone(), above.clone()].concat());
     let rows = chat.rows_for(&above);
     assert_eq!(
         rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>(),
@@ -373,11 +369,14 @@ async fn changes_wait_for_the_hosts_turn_and_rows_are_read_by_key() {
     net.shutdown().await.unwrap();
 }
 
+/// A chat opened again holds what the last held: a live agent's from the
+/// session the fleet keeps, an exited one's from a fresh session whose
+/// opening tail holds its short history whole.
 #[tokio::test(flavor = "multi_thread")]
-async fn older_rows_arrive_below_the_oldest_the_host_holds() {
+async fn a_chat_opened_again_holds_what_the_last_held() {
     let net = Net::start(topology()).await.unwrap();
     let (runtime, mut host) = open(&net).await;
-    let chat = opened(&runtime, &worker(&net), 50).await;
+    let chat = opened(&runtime, &worker(&net)).await;
     // The whole first turn, its end included: a row landing after the list
     // is taken would be paged in below but missing from it.
     until(&mut host, &chat, "the first turn to end", |chat| {
@@ -390,7 +389,7 @@ async fn older_rows_arrive_below_the_oldest_the_host_holds() {
 
     // A live agent's session stays with the fleet, holding its newest
     // rows: a chat opened again starts from them.
-    let chat = opened(&runtime, &worker(&net), 1).await;
+    let chat = opened(&runtime, &worker(&net)).await;
     assert_eq!(chat.keys(), everything);
     drop(chat);
 
@@ -420,44 +419,14 @@ async fn older_rows_arrive_below_the_oldest_the_host_holds() {
     })
     .await
     .expect("the worker exits and its session goes with it");
-    let chat = opened(&runtime, &worker(&net), 50).await;
-    until(&mut host, &chat, "the exit", |chat| chat.frame().caught_up).await;
-    let everything = chat.keys();
-    drop(chat);
-
-    let chat = runtime
-        .open_chat(&worker(&net), 1, false, false)
-        .await
-        .unwrap();
+    let chat = runtime.open_chat(&worker(&net)).await.unwrap();
     let Some(KeysMoved::Reload(held)) = chat.opening().keys else {
         panic!("an opening hands the window over whole");
     };
     assert_eq!(held, chat.keys());
-    assert_eq!(held.len(), 1);
-    assert!(chat.frame().has_older);
-    let mut pages = 0;
-    while chat.frame().has_older {
-        assert!(matches!(chat.page_older().await, PageOutcome::Arrived(_)));
-        pages += 1;
-        assert!(pages < 20, "paging never reached the first row");
-    }
-    // Older rows arrive below the oldest the host holds, with their rows.
-    let delta = chat.delta().expect("the pages moved the window");
-    let Some(KeysMoved::Edges {
-        above,
-        below,
-        dropped: 0,
-    }) = delta.keys
-    else {
-        panic!("{:?}", delta.keys);
-    };
-    assert!(above.is_empty());
-    assert!(
-        below
-            .iter()
-            .all(|key| delta.rows.iter().any(|row| &row.id == key))
-    );
-    assert_eq!([below, held].concat(), everything);
+    until(&mut host, &chat, "the exit", |chat| chat.frame().caught_up).await;
+    assert_eq!(chat.keys(), everything);
+    assert!(!chat.frame().has_older);
     net.shutdown().await.unwrap();
 }
 
@@ -490,7 +459,7 @@ async fn a_reopened_chat_of_an_exited_agent_holds_its_rows_at_once() {
     );
     let net = Net::start(topology).await.unwrap();
     let (runtime, mut host) = open(&net).await;
-    let chat = opened(&runtime, &worker(&net), 200).await;
+    let chat = opened(&runtime, &worker(&net)).await;
     until(&mut host, &chat, "the turn to end", |chat| {
         ended(chat) && says(chat, "row 59")
     })
@@ -516,7 +485,7 @@ async fn a_reopened_chat_of_an_exited_agent_holds_its_rows_at_once() {
     })
     .await
     .expect("the worker exits");
-    let chat = opened(&runtime, &worker(&net), 200).await;
+    let chat = opened(&runtime, &worker(&net)).await;
     until(&mut host, &chat, "the exit", |chat| chat.frame().caught_up).await;
     let everything = chat.keys();
     assert!(
@@ -527,7 +496,7 @@ async fn a_reopened_chat_of_an_exited_agent_holds_its_rows_at_once() {
 
     for opening in 0..100 {
         assert!(runtime.fleet().session(&worker(&net)).is_none());
-        let chat = opened(&runtime, &worker(&net), 200).await;
+        let chat = opened(&runtime, &worker(&net)).await;
         until(
             &mut host,
             &chat,
@@ -545,7 +514,7 @@ async fn a_draft_outlives_its_chat_with_this_devices_daemon() {
     let net = Net::start(topology()).await.unwrap();
     let (runtime, _host) = open(&net).await;
     let agent = worker(&net);
-    let chat = opened(&runtime, &agent, 50).await;
+    let chat = opened(&runtime, &agent).await;
     draft_read(&chat).await;
     assert_eq!(chat.kept_draft(), None, "nothing was kept yet");
     chat.keep_draft(&Draft::words("first"));
@@ -554,7 +523,7 @@ async fn a_draft_outlives_its_chat_with_this_devices_daemon() {
 
     // Reopened at once, the chat reads its draft after the saves before it,
     // and hands it to the host in a delta.
-    let chat = opened(&runtime, &agent, 50).await;
+    let chat = opened(&runtime, &agent).await;
     draft_read(&chat).await;
     assert_eq!(chat.kept_draft(), Some(Draft::words("half typed")));
     let delta = chat.delta().expect("the draft is handed over");
@@ -566,7 +535,7 @@ async fn a_draft_outlives_its_chat_with_this_devices_daemon() {
     );
     chat.keep_draft(&Draft::default());
     drop(chat);
-    let chat = opened(&runtime, &agent, 50).await;
+    let chat = opened(&runtime, &agent).await;
     draft_read(&chat).await;
     assert_eq!(chat.kept_draft(), None, "an emptied draft is forgotten");
     net.shutdown().await.unwrap();
@@ -614,7 +583,7 @@ async fn the_phones_dump_carries_the_records_and_no_word_of_the_chat_on_screen()
         host: agent.host_id.as_bytes().to_vec(),
         agent: agent.id.as_bytes().to_vec(),
     };
-    let chat = opened(&runtime, &key, 50).await;
+    let chat = opened(&runtime, &key).await;
     until(&mut host, &chat, "the first turn", |chat| {
         says(chat, "turn one")
     })
@@ -671,7 +640,7 @@ async fn a_fleet_wake_answered_before_home_opens_leaves_later_ones_coming() {
     let (runtime, mut host) = connect(&net).await;
     host.next(Wake::Fleet).await;
     assert!(runtime.fleet_delta().is_none(), "home has not opened");
-    let chat = opened(&runtime, &worker(&net), 50).await;
+    let chat = opened(&runtime, &worker(&net)).await;
     chat.send(&Draft::words("please run it")).await;
     host.next(Wake::Fleet).await;
     assert!(runtime.fleet_delta().is_none(), "home has still not opened");
@@ -683,7 +652,7 @@ async fn a_fleet_wake_answered_before_home_opens_leaves_later_ones_coming() {
 async fn the_fleet_wakes_the_host_when_an_agent_moves() {
     let net = Net::start(topology()).await.unwrap();
     let (runtime, mut host) = open(&net).await;
-    let chat = opened(&runtime, &worker(&net), 50).await;
+    let chat = opened(&runtime, &worker(&net)).await;
     chat.send(&Draft::words("please run it")).await;
     tokio::time::timeout(PATIENCE, async {
         loop {
@@ -712,7 +681,7 @@ async fn the_fleet_wakes_the_host_when_an_agent_moves() {
 async fn a_settings_pick_reaches_the_agent_and_the_frame_shows_it() {
     let net = Net::start(topology()).await.unwrap();
     let (runtime, mut host) = open(&net).await;
-    let chat = opened(&runtime, &worker(&net), 50).await;
+    let chat = opened(&runtime, &worker(&net)).await;
     // The host's catalogue is fetched once the snapshot names it, and can
     // land after the first turn does.
     until(
@@ -791,7 +760,7 @@ async fn opening_the_overview_lists_the_changed_files_by_folder() {
     std::fs::write(folder.join("notes/plan.md"), "one\ntwo\n").unwrap();
     std::fs::write(folder.join("README.md"), "hello\n").unwrap();
     let (runtime, mut host) = open(&net).await;
-    let chat = opened(&runtime, &worker(&net), 50).await;
+    let chat = opened(&runtime, &worker(&net)).await;
     until(&mut host, &chat, "the first turn", |chat| {
         chat.frame().caught_up && says(chat, "turn one")
     })
@@ -884,7 +853,7 @@ async fn the_overview_lists_what_is_not_pushed_on_a_branch_with_an_upstream() {
     main_ahead_of_its_upstream(&net);
 
     let (runtime, mut host) = open(&net).await;
-    let chat = opened(&runtime, &worker(&net), 50).await;
+    let chat = opened(&runtime, &worker(&net)).await;
     until(&mut host, &chat, "the first turn", |chat| {
         chat.frame().caught_up && says(chat, "turn one")
     })
@@ -933,7 +902,7 @@ async fn a_delete_warning_is_the_hosts_preview() {
 async fn a_chat_catches_up_after_the_app_returns_to_the_foreground() {
     let net = Net::start(topology()).await.unwrap();
     let (runtime, mut host) = open(&net).await;
-    let chat = opened(&runtime, &worker(&net), 50).await;
+    let chat = opened(&runtime, &worker(&net)).await;
     until(&mut host, &chat, "the first turn", |chat| {
         chat.frame().caught_up && says(chat, "turn one")
     })
@@ -1110,7 +1079,7 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
     .await
     .expect("the new agent reaches the fleet");
     assert_eq!(card.kind, wire::Kind::Acp);
-    let chat = opened(&runtime, &created, 50).await;
+    let chat = opened(&runtime, &created).await;
     until(&mut host, &chat, "the agent named and ready", |chat| {
         let frame = chat.frame();
         frame.caught_up && matches!(frame.phase, PhaseView::Idle)
@@ -1214,6 +1183,11 @@ async fn a_chat_hands_over_how_the_subagents_its_rows_open_stand() {
                     Step::Subagents {
                         agents: vec![subagent("red"), subagent("blue")],
                     },
+                    // The turn stays open: a finished turn folds its calls
+                    // away under its line.
+                    Step::WaitFor {
+                        path: "wrap up".into(),
+                    },
                     text("both reported"),
                     Step::TurnEnd,
                 ]),
@@ -1222,7 +1196,7 @@ async fn a_chat_hands_over_how_the_subagents_its_rows_open_stand() {
     .await
     .unwrap();
     let (runtime, mut host) = open(&net).await;
-    let chat = opened(&runtime, &worker(&net), 50).await;
+    let chat = opened(&runtime, &worker(&net)).await;
     net.send("worker", "delegate").await.unwrap();
     let wake = Wake::Chat(chat.id());
     // The group's state from each delta that carries one, until `done`.
@@ -1253,11 +1227,8 @@ async fn a_chat_hands_over_how_the_subagents_its_rows_open_stand() {
         .into_iter()
         .filter(|row| row.opens.is_some())
         .collect();
-    assert_eq!(calls.len(), 2);
-    assert_eq!(
-        calls.iter().map(|row| row.collapsed).collect::<Vec<_>>(),
-        vec![false, true]
-    );
+    // A folded group draws its first call only.
+    assert_eq!(calls.len(), 1);
     // Each call's agent is a fleet row under the worker, which a tap opens.
     for call in &calls {
         let card = runtime
@@ -1269,12 +1240,20 @@ async fn a_chat_hands_over_how_the_subagents_its_rows_open_stand() {
     chat.toggle_group(&calls[0].id);
     host.next(wake).await;
     let delta = chat.delta().expect("opening the group moves its rows");
+    assert_eq!(
+        chat.rows_for(&chat.keys())
+            .iter()
+            .filter(|row| row.opens.is_some())
+            .count(),
+        2,
+        "an open group draws every call"
+    );
     assert!(
         delta
             .rows
             .iter()
             .filter(|row| row.opens.is_some())
-            .all(|row| !row.collapsed && row.group.as_ref().is_some_and(|group| group.open)),
+            .all(|row| row.group.as_ref().is_some_and(|group| group.open)),
         "{:?}",
         delta.rows
     );
@@ -1288,7 +1267,7 @@ async fn a_chat_hands_over_how_the_subagents_its_rows_open_stand() {
 async fn a_review_page_on_a_host_without_reviews_says_so_and_sends_nothing() {
     let net = Net::start(topology()).await.unwrap();
     let (runtime, mut host) = open(&net).await;
-    let chat = opened(&runtime, &worker(&net), 50).await;
+    let chat = opened(&runtime, &worker(&net)).await;
     until(&mut host, &chat, "the first turn to end", |chat| {
         ended(chat)
     })
@@ -1335,7 +1314,7 @@ async fn a_review_page_on_a_host_without_reviews_says_so_and_sends_nothing() {
     net.shutdown().await.unwrap();
 }
 
-// --- feed chats ------------------------------------------------------------
+// --- the feed --------------------------------------------------------------
 
 fn explore() -> Step {
     Step::Tool(Tool {
@@ -1371,7 +1350,6 @@ fn working() -> Topology {
 fn moved_keys(held: &mut Vec<String>, moved: KeysMoved) {
     match moved {
         KeysMoved::Reload(keys) => *held = keys,
-        KeysMoved::Edges { .. } => panic!("a feed moves by splices"),
         KeysMoved::Splices(splices) => {
             for splice in splices {
                 let at = splice.after.map_or(0, |after| {
@@ -1388,9 +1366,9 @@ fn moved_keys(held: &mut Vec<String>, moved: KeysMoved) {
     }
 }
 
-/// A feed chat the host opened, with the keys it holds.
+/// A chat the host opened, with the row ids it holds.
 async fn opened_feed(runtime: &AppRuntime, agent: &AgentKey) -> (Arc<Chat>, Vec<String>) {
-    let chat = runtime.open_chat(agent, 0, false, true).await.unwrap();
+    let chat = runtime.open_chat(agent).await.unwrap();
     let mut held = Vec::new();
     moved_keys(
         &mut held,
@@ -1432,7 +1410,6 @@ async fn feed_until(
 
 fn turn_lines(chat: &Chat) -> Vec<ui_view::TurnLine> {
     chat.feed()
-        .unwrap()
         .rows
         .into_iter()
         .filter_map(|row| match row.kind {
@@ -1605,7 +1582,7 @@ async fn a_feed_chat_holds_its_open_turns_across_a_reconnect() {
         |chat, held| chat.frame().caught_up && held == chat.keys().as_slice(),
     )
     .await;
-    assert!(chat.fold_state().unwrap().turns.contains(&turn));
+    assert!(chat.fold_state().turns.contains(&turn));
     assert!(turn_lines(&chat)[0].open);
     assert!(says(&chat, "looking around"), "{held:?}");
     net.shutdown().await.unwrap();

@@ -112,7 +112,7 @@ final class AppModel {
                 Self.log.notice("amux: \(String(describing: installed), privacy: .public)")
             }
             phase = .attaching
-            let config = AttachConfig(config: Self.config, tail: nil)
+            let config = AttachConfig(config: Self.config)
             let attached = try await Task.detached { () throws(RuntimeFailure) -> Runtime in
                 try Runtime.attach(config) { [weak self] listed in self?.show(listed) }
             }.value

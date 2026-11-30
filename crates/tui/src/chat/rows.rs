@@ -460,8 +460,6 @@ fn body(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Line<'sta
         | RowKind::Task { .. }
         | RowKind::Image { .. }
         | RowKind::Ask(_)
-        | RowKind::TurnEnd { .. }
-        | RowKind::Stopped
         | RowKind::TurnLine(_)
         | RowKind::EarlierWork { .. } => Vec::new(),
         RowKind::SlashOutput {

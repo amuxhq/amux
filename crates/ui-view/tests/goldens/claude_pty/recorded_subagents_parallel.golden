@@ -72,17 +72,19 @@
 ## 191 recorded 189: fact Transcript type=system subtype=turn_duration uuid=84826fcb-64dc-4734-b706-b51513f3d431
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 207081b2-0585-4f7b-9ef9-723f46cab13c Prompt { text: [Text("In a single message, launch three `reader` subagents in parallel: one for a.txt, one for b.txt and one for c.txt. When all three have reported, reply with their three words in file order, separated by spaces.")], steered: false }
-     3 toolu_01N5zxGrayAzJdzy32WzUuDu [opens=sub-8f4c80a2 group[toolu_01N5zxGrayAzJdzy32WzUuDu x3]] Subagent { description: "Read a.txt", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(70) }
-     4 toolu_01QNT26Q23MNQzLMPbTipd8r [opens=sub-b9d113db group[toolu_01N5zxGrayAzJdzy32WzUuDu x3] collapsed] Subagent { description: "Read b.txt", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(53) } collapsed
-     5 toolu_01KMvHG2KaWFq7rQME3vCaz3 [opens=sub-724016b2 group[toolu_01N5zxGrayAzJdzy32WzUuDu x3] collapsed] Subagent { description: "Read c.txt", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(50) } collapsed
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4298), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     3 toolu_01N5zxGrayAzJdzy32WzUuDu [opens=sub-8f4c80a2 group[toolu_01N5zxGrayAzJdzy32WzUuDu x3 open]] Subagent { description: "Read a.txt", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(70) }
+     4 toolu_01QNT26Q23MNQzLMPbTipd8r [opens=sub-b9d113db group[toolu_01N5zxGrayAzJdzy32WzUuDu x3 open]] Subagent { description: "Read b.txt", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(53) }
+     5 toolu_01KMvHG2KaWFq7rQME3vCaz3 [opens=sub-724016b2 group[toolu_01N5zxGrayAzJdzy32WzUuDu x3 open]] Subagent { description: "Read c.txt", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(50) }
      6 stream:805dc4bf-8dee-4732-9be3-302cb5b1395b Prose { text: [Text("I've launched the three reader agents (a.txt, b.txt, c.txt) in parallel. I'll reply with their words in file order once all three have reported back.")], streaming: false, working_note: false }
      7 notification:6c17a295-d495-4540-b767-fef0c994d9ef Task { description: "Read a.txt", state: Succeeded, result: "ALPHA", exit_code: None }
+     7 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1975), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      8 notification:cfc63cdf-8d85-429a-bf52-cdfa7e472834 Task { description: "Read b.txt", state: Succeeded, result: "BRAVO", exit_code: None }
-     9 stream:2652c8a1-0c86-4efc-89c3-3b5b08bbcf89 Prose { text: [Text("Two of the three readers have reported: a.txt contains **ALPHA** and b.txt contains **BRAVO**. The c.txt reader is still running. I'll reply with all three words in file order once it finishes.")], streaming: false, working_note: false }
     10 344a7610-8100-4783-b365-5fb451b724d5 Thinking { text: "", open: false, duration_ms: None }
+     9 stream:2652c8a1-0c86-4efc-89c3-3b5b08bbcf89 Prose { text: [Text("Two of the three readers have reported: a.txt contains **ALPHA** and b.txt contains **BRAVO**. The c.txt reader is still running. I'll reply with all three words in file order once it finishes.")], streaming: false, working_note: false }
     11 notification:cb28d472-a945-4ad9-8934-277cbedca0a6 Task { description: "Read c.txt", state: Succeeded, result: "CHARLIE", exit_code: None }
+    11 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(1552), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
     12 stream:ded85e6a-02b3-48cc-b466-036b442c7a90 Prose { text: [Text("ALPHA BRAVO CHARLIE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 39621, window_tokens: None, percent: None, near_full: false }) sign-in None
@@ -101,6 +103,7 @@
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 cb0105d7-9cab-4830-9d22-9b412dc8f825 Prompt { text: [Text("Read the file a.txt in the working directory <MACHINE_PATH> (use the absolute path <MACHINE_PATH>) and report the word in it.")], steered: false }
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3589), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      2 toolu_01JVyPfBbkZ4k8qXiKzQ8cLV Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_01JVyPfBbkZ4k8qXiKzQ8cLV..toolu_01JVyPfBbkZ4k8qXiKzQ8cLV x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
      3 msg_011Ch6c1TYbGEUq7ShFrdFRd:0 Thinking { text: "", open: false, duration_ms: Some(1898) }
      4 msg_011Ch6c1TYbGEUq7ShFrdFRd:1 Prose { text: [Text("ALPHA")], streaming: false, working_note: false }
@@ -110,6 +113,7 @@
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 5c5627b3-e793-43d4-bb6d-68044977a274 Prompt { text: [Text("Read the file b.txt in the working directory <MACHINE_PATH> (use the absolute path <MACHINE_PATH>) and report the word in it.")], steered: false }
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3220), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      2 toolu_01X8mpULPA5r9NxrhXnQeWZ4 Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_01X8mpULPA5r9NxrhXnQeWZ4..toolu_01X8mpULPA5r9NxrhXnQeWZ4 x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
      3 msg_011Ch6c1UjX8VqzS2sqSPMsV:0 Thinking { text: "", open: false, duration_ms: Some(1639) }
      4 msg_011Ch6c1UjX8VqzS2sqSPMsV:1 Prose { text: [Text("BRAVO")], streaming: false, working_note: false }
@@ -119,9 +123,10 @@
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 da9abe68-ec2d-4e90-98a0-2a1a04e85830 Prompt { text: [Text("Read the file c.txt in the working directory <MACHINE_PATH> (use the absolute path <MACHINE_PATH>) and report the word in it.")], steered: false }
-     2 toolu_019Pj9TVAQbJHvYGZPuUQBYo Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_019Pj9TVAQbJHvYGZPuUQBYo..toolu_01TGnuCGHJg4CGJULoencBWo x3] collapsed
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(9915), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
+     2 toolu_019Pj9TVAQbJHvYGZPuUQBYo Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_019Pj9TVAQbJHvYGZPuUQBYo..toolu_01TGnuCGHJg4CGJULoencBWo x3]
      3 toolu_01PL2bLMCo8YBi29mfAwEi29 Command { command: "ls <MACHINE_PATH>", description: "List .txt files in the working directory", state: Succeeded, exit_code: None, output_head: ["<MACHINE_PATH>", "<MACHINE_PATH>", "<MACHINE_PATH>"], more_lines: 0, output_trimmed: false, output_tail: ["<MACHINE_PATH>", "<MACHINE_PATH>", "<MACHINE_PATH>"], output_lines: 3, duration_ms: Some(187) } run[toolu_019P…
-     4 msg_011Ch6c1r6APdepnMqGKiEgF:0 Thinking { text: "", open: false, duration_ms: Some(2207) } run[toolu_019Pj9TVAQbJHvYGZPuUQBYo..toolu_01TGnuCGHJg4CGJULoencBWo x3] collapsed
+     4 msg_011Ch6c1r6APdepnMqGKiEgF:0 Thinking { text: "", open: false, duration_ms: Some(2207) } run[toolu_019Pj9TVAQbJHvYGZPuUQBYo..toolu_01TGnuCGHJg4CGJULoencBWo x3]
      5 toolu_01TGnuCGHJg4CGJULoencBWo Command { command: "touch c-read.txt", description: "Create c-read.txt in the working directory", state: Succeeded, exit_code: None, output_head: ["(Bash completed with no output)"], more_lines: 0, output_trimmed: false, output_tail: ["(Bash completed with no output)"], output_lines: 1, duration_ms: Some(158) } run[toolu_019Pj9TVAQbJHvYGZPuUQBYo..toolu_01TGnuCGH…
      6 msg_011Ch6c22Q2DQqqANETHW7Rc:0 Prose { text: [Text("CHARLIE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

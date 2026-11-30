@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ui_state::{Fold, Held, ItemBody, Key, PhaseView, SessionState};
+use ui_state::{Held, ItemBody, Key, PhaseView, SessionState};
 use wire::{
     Attachment, BlobRef, BoundaryKind, ClaudeToolCall, DecisionOutcome, EnvelopeKind,
     FileChangeKind, SendState, ToolState, claude_tool_input,
@@ -22,7 +22,6 @@ use crate::run::{Run, RunCounts};
 use crate::segments::{ProsePart, prose_parts, segments};
 use crate::subagents::{Groups, SubagentGroup};
 use crate::text::{terminal_text, within, without_direction_controls};
-use crate::turn::{TurnCache, TurnPart, TurnPlace};
 
 /// How many lines of a command's output a row carries.
 pub const OUTPUT_HEAD_LINES: usize = 3;
@@ -42,8 +41,9 @@ pub struct Row {
     /// by a folded run. Placed for a view that folds runs; on its own in
     /// one that shows or hides every step.
     pub placement: Placement,
-    /// The client skips a collapsed row: inside a folded run, or a tool row
-    /// when tool rows are hidden, or a row that carries nothing to draw.
+    /// The feed leaves a collapsed row out: inside a folded run or a
+    /// folded group of subagent calls, or a row that carries nothing to
+    /// draw.
     pub collapsed: bool,
     /// A permission decision, meta on the tool call's own row.
     pub decision: Option<Decision>,
@@ -58,33 +58,6 @@ pub struct Row {
     /// The calls that opened agents in this row's turn, when they opened
     /// more than one: they fold into one row (see [`SubagentGroup`]).
     pub group: Option<SubagentGroup>,
-    /// Where it stands in its finished turn, when the client folds turns
-    /// ([`ToolRows::Turns`]); None in the turn under way and for every
-    /// other fold.
-    pub turn: Option<TurnPlace>,
-}
-
-/// Whether tool steps show, hide, or fold into their runs.
-#[derive(Clone, Copy, Debug)]
-pub enum ToolRows<'a> {
-    ShowAll,
-    /// Every step hidden but a failure its turn left unresolved.
-    Hide,
-    /// Each run folds to its newest step, where its one line goes, keeping
-    /// a failure its turn left unresolved; under way it shows its newest
-    /// step and any still running. A run `open` holds a step of shows every
-    /// step (see [`crate::run_is_open`]).
-    Collapse {
-        open: &'a HashSet<Key>,
-    },
-    /// Each finished turn folds to its prompt, the line over its work, and
-    /// its answer, keeping in view what the reader must see; one `turns`
-    /// holds the end of shows its work, each run folded as `Collapse`
-    /// folds it. The turn under way folds as `Collapse` does.
-    Turns {
-        runs: &'a HashSet<Key>,
-        turns: &'a HashSet<Key>,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -249,11 +222,6 @@ pub enum RowKind {
         /// it is read again.
         failed: bool,
     },
-    TurnEnd {
-        duration_ms: Option<i64>,
-        failed: bool,
-    },
-    Stopped,
     Compaction {
         tokens_before: Option<u64>,
         tokens_after: Option<u64>,
@@ -667,45 +635,23 @@ pub enum DecisionView {
     Dismissed,
 }
 
-/// Rows for these keys, in order, skipping keys not held.
-pub fn chat_rows_for(state: &SessionState, keys: &[Key], tools: ToolRows) -> Vec<Row> {
-    chat_rows_cached(state, keys, tools, &mut TurnCache::default())
-}
-
-/// [`chat_rows_for`], placing rows in their turns from `turns`, which keeps
-/// what it read for the next read while the transcript stays as it is.
-pub fn chat_rows_cached(
-    state: &SessionState,
-    keys: &[Key],
-    tools: ToolRows,
-    turns: &mut TurnCache,
-) -> Vec<Row> {
-    let transcript = state.transcript();
-    let mut held: Vec<&Held> = keys.iter().filter_map(|key| transcript.get(key)).collect();
-    held.sort_by_key(|held| held.item.order);
-    held.dedup_by_key(|held| held.item.order);
-    let mut groups = Groups::default();
-    held.into_iter()
-        .map(|held| row(state, held, tools, turns, &mut groups))
-        .collect()
-}
-
+/// The item's row. Each run folds to its newest step, where its one line
+/// goes, keeping a failure its turn left unresolved; under way it shows its
+/// newest step and any still running. A run `open` holds a step of shows
+/// every step (see [`crate::run_is_open`]), and so does a group of
+/// subagent calls `open` holds a call of.
 pub(crate) fn row(
     state: &SessionState,
     held: &Held,
-    tools: ToolRows,
-    turns: &mut TurnCache,
+    open: &HashSet<Key>,
     groups: &mut Groups,
 ) -> Row {
     let item = &held.item;
     let (kind, decision, failed) = kind_of(state, held);
     let mut run = crate::run::run_of(state, held, &kind, failed);
-    if let (ToolRows::Collapse { open } | ToolRows::Turns { runs: open, .. }, Some(run)) =
-        (tools, run.as_mut())
-    {
+    if let Some(run) = run.as_mut() {
         run.open = crate::run::run_is_open(state, item.order, open);
     }
-    let step = held.class.fold() == Fold::Step;
     let kept = run.as_ref().is_some_and(|run| run.unresolved_failure);
     let run_folded = || {
         run.as_ref().is_some_and(|run| {
@@ -717,46 +663,17 @@ pub(crate) fn row(
             !shown && !run.open
         })
     };
-    let turn = match tools {
-        ToolRows::Turns { turns: open, .. } => turns.place(state, held, &kind, kept, open),
-        _ => None,
-    };
-    let collapsed = matches!(kind, RowKind::Hidden)
-        || match tools {
-            ToolRows::ShowAll => false,
-            ToolRows::Hide => step && !kept,
-            ToolRows::Collapse { .. } => run_folded(),
-            ToolRows::Turns { .. } => match &turn {
-                Some(TurnPlace {
-                    open: false,
-                    part: TurnPart::Work,
-                    ..
-                }) => true,
-                // Closed, a turn keeps its failure in view without the
-                // run that held it.
-                Some(TurnPlace {
-                    open: false,
-                    part: TurnPart::Kept,
-                    ..
-                }) => false,
-                _ => run_folded(),
-            },
-        };
+    let collapsed = matches!(kind, RowKind::Hidden) || run_folded();
     // An ask left open in a settled row's turn no longer asks anything.
     let asked = asked(state, held) && !settled(state, held);
     let opens = ui_state::opens(&held.body).map(<[u8]>::to_vec);
-    let group = opens.as_ref().and_then(|_| groups.of(state, held, tools));
+    let group = opens.as_ref().and_then(|_| groups.of(state, held, open));
     // A folded group draws as its first call; the rest wait for it to open.
     let grouped_away = group
         .as_ref()
         .is_some_and(|group| !group.open && group.first != item.key);
     let collapsed = collapsed || grouped_away;
-    let placement = match tools {
-        ToolRows::ShowAll | ToolRows::Hide => Placement::Own,
-        ToolRows::Collapse { .. } | ToolRows::Turns { .. } => {
-            crate::run::placement(state, item, run.as_ref())
-        }
-    };
+    let placement = crate::run::placement(state, item, run.as_ref());
     Row {
         id: item.key.clone(),
         order: item.order,
@@ -769,7 +686,6 @@ pub(crate) fn row(
         attention: asked || failed,
         opens,
         group,
-        turn,
     }
 }
 

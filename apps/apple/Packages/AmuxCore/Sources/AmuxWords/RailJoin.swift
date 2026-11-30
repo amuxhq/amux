@@ -22,7 +22,7 @@ public struct RailJoin: Equatable, Sendable {
     /// close a turn break it.
     public static func onRail(_ row: Row) -> Bool {
         switch row.kind {
-        case .prompt, .prose, .turnLine, .earlierWork, .turnEnd, .compaction, .boundary, .hidden: false
+        case .prompt, .prose, .turnLine, .earlierWork, .compaction, .boundary, .hidden: false
         default: true
         }
     }

@@ -15,8 +15,7 @@
 //! running holds what opened and steered it and its newest items: between
 //! them its earlier work draws as one row ("Earlier work ›"), which the
 //! reader opens as a turn's line, its rows arriving under it. A loose item
-//! draws as itself. Each kind's own turn-end item never draws: the line
-//! stands for it.
+//! draws as itself.
 //!
 //! Opening or closing a turn, the running turn ending and a page landing
 //! change the middle of the sequence, so a client follows the feed by the
@@ -31,10 +30,8 @@ use serde::Serialize;
 use ui_state::{Entry, Held, HeldTurn, Key, SessionState, Unread, Work};
 use wire::TurnOutcome;
 
-use crate::ToolRows;
 use crate::rows::{Placement, Row, RowKind, TurnEnding, TurnLine, row};
 use crate::subagents::Groups;
-use crate::turn::TurnCache;
 
 /// What the reader opened, one value every client holds for a chat: the
 /// turns opened by id, the runs and groups of subagent calls by any of
@@ -71,9 +68,8 @@ pub fn feed(state: &SessionState, fold: &FoldState) -> Feed {
     open.extend(fold.groups.iter().cloned());
     let mut out = Out {
         state,
-        tools: ToolRows::Collapse { open: &open },
+        open: &open,
         groups: Groups::default(),
-        turns: TurnCache::default(),
         seen: HashSet::new(),
         rows: Vec::new(),
     };
@@ -92,9 +88,9 @@ pub fn feed(state: &SessionState, fold: &FoldState) -> Feed {
 /// The feed being built.
 struct Out<'a> {
     state: &'a SessionState,
-    tools: ToolRows<'a>,
+    /// The runs and groups the reader opened.
+    open: &'a HashSet<Key>,
     groups: Groups,
-    turns: TurnCache,
     /// Each row id once, whatever names an item twice.
     seen: HashSet<Key>,
     rows: Vec<Row>,
@@ -107,13 +103,7 @@ impl Out<'_> {
         if self.seen.contains(&held.item.key) {
             return;
         }
-        let mut row = row(
-            self.state,
-            held,
-            self.tools,
-            &mut self.turns,
-            &mut self.groups,
-        );
+        let mut row = row(self.state, held, self.open, &mut self.groups);
         if !draws(&row) {
             return;
         }
@@ -221,7 +211,6 @@ impl Out<'_> {
             attention: false,
             opens: None,
             group: None,
-            turn: None,
         });
     }
 
@@ -259,7 +248,6 @@ impl Out<'_> {
             attention: outcome == TurnEnding::Failed,
             opens: None,
             group: None,
-            turn: None,
         });
     }
 }
@@ -277,13 +265,9 @@ fn detail(state: &SessionState, turn: &HeldTurn, outcome: TurnEnding) -> String 
 }
 
 /// Whether a row draws in the feed: not folded away, and something a
-/// client draws. A kind's own turn-end item is the turn line's to say.
+/// client draws.
 fn draws(row: &Row) -> bool {
-    !row.collapsed
-        && !matches!(
-            row.kind,
-            RowKind::Hidden | RowKind::TurnEnd { .. } | RowKind::Stopped
-        )
+    !row.collapsed && !matches!(row.kind, RowKind::Hidden)
 }
 
 /// One change to a feed's sequence: after the row `after` (None: at the

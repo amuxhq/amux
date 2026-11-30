@@ -24,14 +24,12 @@ use std::ops::RangeInclusive;
 use schemars::JsonSchema;
 use serde::Serialize;
 use ui_state::{
-    AgentKey, Attention, FleetState, Held, Key, PhaseView, SessionState, Transcript, agent_key,
-    attention, exit_cause, shown_name,
+    AgentKey, Attention, FleetState, Held, ItemClass, Key, PhaseView, SessionState, Transcript,
+    agent_key, attention, exit_cause, shown_name,
 };
 use wire::{Agent, Kind};
 
-use crate::ToolRows;
 use crate::fleet::ExitCause;
-use crate::turn::bounds_turn;
 
 /// The calls in one turn that opened more than one agent, stated on each
 /// of them.
@@ -297,7 +295,7 @@ impl Groups {
         &mut self,
         state: &SessionState,
         held: &Held,
-        tools: ToolRows,
+        open: &HashSet<Key>,
     ) -> Option<SubagentGroup> {
         let order = held.item.order;
         let index = match self.met.iter().position(|(span, _)| span.contains(&order)) {
@@ -314,12 +312,7 @@ impl Groups {
         if agents.len() < 2 {
             return None;
         }
-        let open = match tools {
-            ToolRows::ShowAll | ToolRows::Hide => true,
-            ToolRows::Collapse { open } | ToolRows::Turns { runs: open, .. } => {
-                calls.iter().any(|(_, key, _)| open.contains(key))
-            }
-        };
+        let open = calls.iter().any(|(_, key, _)| open.contains(key));
         Some(SubagentGroup {
             first: calls[0].1.clone(),
             agents,
@@ -378,54 +371,7 @@ pub(crate) fn keep_open_groups(state: &SessionState, open: &mut HashSet<Key>) {
     }
 }
 
-/// The calls whose group a change to `changed` moves without touching
-/// them: another call joining their turn, a prompt or turn end splitting
-/// or joining turns, or a cut at the window's low edge taking the group's
-/// first call. A client that holds rows by key redraws these too.
-pub fn subagent_rows_moved(state: &SessionState, changed: &[Key]) -> Vec<Key> {
-    let transcript = state.transcript();
-    let Some(oldest) = transcript.oldest_held() else {
-        return Vec::new();
-    };
-    let mut spans: Vec<RangeInclusive<u64>> = Vec::new();
-    let mut add = |span: Option<RangeInclusive<u64>>| {
-        if let Some(span) = span
-            && !span.is_empty()
-            && !spans.contains(&span)
-        {
-            spans.push(span);
-        }
-    };
-    let mut cut = false;
-    for key in changed {
-        let Some(held) = transcript.get(key) else {
-            cut = true;
-            continue;
-        };
-        let order = held.item.order;
-        if bounds_turn(&held.class) {
-            // The turns on either side of a bound, which it may have split.
-            add(order
-                .checked_sub(1)
-                .filter(|before| *before >= oldest)
-                .and_then(|before| turn_span(transcript, before)));
-            add(turn_span(transcript, order + 1).filter(|span| span.contains(&(order + 1))));
-        } else if ui_state::opens(&held.body).is_some() {
-            add(turn_span(transcript, order));
-        }
-    }
-    if cut {
-        add(turn_span(transcript, oldest));
-    }
-    let changed: HashSet<&Key> = changed.iter().collect();
-    let mut keys = Vec::new();
-    let mut seen = HashSet::new();
-    for span in spans {
-        for (_, key, _) in calls(transcript, span) {
-            if !changed.contains(&key) && seen.insert(key.clone()) {
-                keys.push(key);
-            }
-        }
-    }
-    keys
+/// A prompt or a steer: what says where a turn ends.
+fn bounds_turn(class: &ItemClass) -> bool {
+    matches!(class, ItemClass::Prompt | ItemClass::Steer)
 }

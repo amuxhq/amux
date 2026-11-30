@@ -17,17 +17,15 @@
 ## 650 recorded 649: fact Stream type=result subtype=success uuid=0130ee9f-e063-4a0b-bcc5-d6f3347acbe1
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 349174b5-d800-4b94-88ed-04cb5ed4d339 Prompt { text: [Text("Write three short paragraphs about the history of rope-making.")], steered: false }
-     3 5971eb15-18a0-4b81-afc5-38139a3a1aab Hidden collapsed
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4892), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      4 msg_011CgZjgf1CH4nLTcUkP7ydn:0 Prose { text: [Text("Rope-making is one of the oldest crafts, with roots reaching back tens of thousands of years. Archaeologists have found twisted plant fibers at sites such as Lascaux, where cave paintings date to roughly 17,000 years ago, and impressions of cord on pottery and clay suggest that people were making string and rope well before the advent of agr…
      5 8cc2d1b1-9c4a-422c-8b43-b2e39379ec94 Prompt { text: [Text("Now two short paragraphs about knots.")], steered: false }
-     6 17a02146-3aaa-4c61-8ab1-2553484804f0 Hidden collapsed
+     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(2893), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      7 msg_011CgZjh1v35yw1NMpS86xZM:0 Prose { text: [Text("Knots are as old as rope itself, and humans have tied them for practical, ceremonial, and artistic purposes for thousands of years. Ancient Egyptian, Chinese, and Incan cultures all left evidence of knotting, from ceremonial cords to record-keeping systems. The Incas used knotted strings called quipu to record numerical and possibly narrativ…
      8 fad30551-c133-43d0-997e-3361cbcbde86 Prompt { text: [Text("/compact")], steered: false }
-     9 0f824bf4-6639-415d-bacc-1515a418fa59 Hidden collapsed
+     8 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(17498), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
     10 343f2fc0-3b5d-49e9-af38-8578cd8d5255 Compaction { tokens_before: Some(21378), tokens_after: Some(4266), automatic: false, idle: false }
-    11 boundary:2 Hidden collapsed
     12 40a7f95c-c764-499e-845c-c1ab7bcf5f52 SlashOutput { command: "/compact", args: "", output: "Compacted" }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 4266, window_tokens: Some(1000000), percent: Some(0), near_full: false }) sign-in None

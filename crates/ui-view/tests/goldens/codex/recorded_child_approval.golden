@@ -33,10 +33,9 @@
 ## 104 recorded 103: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 prompt:c063eb52ea794f798b56cb826e2cafb7 Prompt { text: [Text("Call your spawn_agent tool directly, without reading any file or using any skill, to start exactly one agent whose task is: run exactly this shell command once, with your shell tool, and nothing else: touch child_decided.txt. The sandbox is read-only, so request escalated permissions for it; the user will approve. Then reply with t…
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(12808), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      3 call_0d73954306cf494c8f6dcd69b77f29e7 [opens=sub-78f6028b] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
-     4 call_34b6fb9f66dc44f6a973b44373636632 Hidden collapsed
      5 msg_0ab550f6b410ca5b016afa4966001087d29ec9c362d477f275 Prose { text: [Text("done")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 15627, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
@@ -86,6 +85,7 @@
 == agent sub-78f6028b "" started by host/call_0d73954306cf494c8f6dcd69b77f29e7
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2794), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      1 exec-d903ed33-a7c6-4875-b6a7-ffb07f9597c0 Command { command: "touch child_decided.txt", description: "", state: Succeeded, exit_code: Some(0), output_head: [], more_lines: 0, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[exec-d903ed33-a7c6-4875-b6a7-ffb07f9597c0..exec-d903ed33-a7c6-4875-b6a7-ffb07f9597c0 x1 recent=0 RunCounts { commands: 1, edits: 0, read…
      2 msg_09e255d9f5fbbc75016afa4963fcc487d28434b72384fd4869 Prose { text: [Text("done")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

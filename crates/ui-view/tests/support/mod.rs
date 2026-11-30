@@ -1,7 +1,9 @@
 //! What the interpreter-driven view tests share.
 
-use ui_state::SessionState;
-use ui_view::{Row, ToolRows, chat_rows_for};
+use std::collections::HashSet;
+
+use ui_state::{Key, SessionState};
+use ui_view::{FoldState, Row, feed};
 use wire::{Kind, Phase};
 
 /// The window's cap: more rows than any case here delivers.
@@ -27,14 +29,33 @@ pub fn agent(kind: Kind, phase: Phase) -> wire::Agent {
     }
 }
 
-/// Every row the state holds, oldest first.
-pub fn all_rows(state: &SessionState, tools: ToolRows) -> Vec<Row> {
-    let keys: Vec<_> = state
+/// The rows the feed draws with every finished turn the window holds
+/// opened (the running turn as it arrived), and the runs and groups of subagent calls `open` holds a member
+/// of: each item's row in place, oldest first.
+pub fn rows_with(state: &SessionState, open: &HashSet<Key>) -> Vec<Row> {
+    let fold = FoldState {
+        turns: state
+            .transcript()
+            .turns()
+            .filter(|turn| turn.record.ended_at_ms.is_some())
+            .map(|turn| turn.id())
+            .collect(),
+        runs: open.clone(),
+        groups: open.clone(),
+        expanded: HashSet::new(),
+    };
+    feed(state, &fold).rows
+}
+
+/// Every row the feed draws with everything opened: each item's row as it
+/// reads open, oldest first.
+pub fn all_rows(state: &SessionState) -> Vec<Row> {
+    let every: HashSet<Key> = state
         .transcript()
         .iter()
         .map(|held| held.item.key.clone())
         .collect();
-    chat_rows_for(state, &keys, tools)
+    rows_with(state, &every)
 }
 
 /// What an agent of `kind` can do, as its interpreter says in every

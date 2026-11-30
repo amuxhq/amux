@@ -177,7 +177,7 @@ public final class Chat: ChatSource, @unchecked Sendable {
     /// The runtime picks a feed's page size itself, so the count is not
     /// read.
     public func pageOlder() async -> PageOutcome? {
-        await value(PageOutcome.self, .pageOlder(0))
+        await value(PageOutcome.self, .pageOlder)
     }
 
     // MARK: - The review page

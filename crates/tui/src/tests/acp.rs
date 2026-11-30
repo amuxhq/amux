@@ -628,11 +628,15 @@ fn an_acp_agents_landed_edit_is_coloured_as_its_files_code() {
     })));
     state.update(caught_up(0));
 
-    let rows = ui_view::chat_rows_for(
-        &state,
-        &["tool:edit".to_owned()],
-        ui_view::ToolRows::ShowAll,
-    );
+    let fold = ui_view::FoldState {
+        runs: ["tool:edit".to_owned()].into(),
+        ..ui_view::FoldState::default()
+    };
+    let rows: Vec<ui_view::Row> = ui_view::feed(&state, &fold)
+        .rows
+        .into_iter()
+        .filter(|row| row.id == "tool:edit")
+        .collect();
     let Some(ui_view::RowKind::FileChange { files, .. }) = rows.first().map(|row| &row.kind) else {
         panic!("a file change row: {rows:?}");
     };

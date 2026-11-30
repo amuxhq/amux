@@ -25,8 +25,8 @@
 ## 15 fact {"channel":"stream","json":{"message":{"content":[{"content":"The file /w/README.md has been updated successfully.","is_error":false,"tool_use_id":"e1","type":"tool_result"}],"role":"user"},"session_id":"s1","type":"user","uuid":"u3"}}
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("plan the README change")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Stopped, detail: "", open: true, loading: false, unreachable: false, failed: false })
      3 t1 Ask(Plan { title: None, body: "\n- Edit README.md", verdict: Dismissed, mode: "", mode_name: "", note: None, writing: false })
      4 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("never mind, just fix the typo")], steered: false }
      5 t2 Ask(Plan { title: None, body: "\n- Edit README.md", verdict: ApprovedSwitching, mode: "acceptEdits", mode_name: "", note: None, writing: false })

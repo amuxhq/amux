@@ -448,9 +448,6 @@ public final class ChatModel {
         switch delta.keys {
         case .reload(let keys)?: swap(keys, handed: Set(delta.rows.map(\.id)))
         case .splices(let splices)?: splice(splices)
-        // A feed moves by splices; only a chat of rows, which no Apple
-        // client opens, moves at its edges.
-        case .edges?: assertionFailure("a feed chat moved at its edges")
         case nil: break
         }
         fill(delta.rows)

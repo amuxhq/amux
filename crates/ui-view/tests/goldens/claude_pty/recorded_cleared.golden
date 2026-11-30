@@ -5,8 +5,8 @@
 ## 49 recorded 47: fact Transcript type=system subtype=turn_duration uuid=96632ceb-f477-4612-b39e-14eda7d03d41
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 485cd404-2f04-4307-a76c-a148bacdb5bb Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(757), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      3 stream:294e35e1-d5a6-424d-830a-1ef02d07579a Prose { text: [Text("pong")], streaming: false, working_note: false }
      4 boundary:2 Boundary { kind: Cleared, cause: "" }
      5 8cf4fd5a-78a9-4db1-abb6-34acd3a3b524 SlashOutput { command: "/clear", args: "", output: "" }

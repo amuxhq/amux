@@ -40,16 +40,12 @@ use values::{AgentAct, Directories, Directory, HostProvider, NewAgent};
 pub use values::{FleetDelta, HostView};
 use wire::{DumpRequest, Filing, Kind};
 
-/// How many outline entries a chat of rows opens with unless the host says
-/// otherwise.
-pub const DEFAULT_TAIL: u32 = 200;
 /// The most outline entries a chat's window keeps while the reader follows
 /// the newest. It guards against a flood in the running turn, whose items
 /// are entries of their own. The list pages only at a top marker it can
 /// see, which a following reader sees only when the whole window fits on
-/// screen, far fewer entries than this; a longer tail raises the cap with
-/// it.
-pub const DEFAULT_CAP: u32 = DEFAULT_TAIL;
+/// screen, far fewer entries than this.
+pub const CHAT_CAP: u32 = 200;
 
 /// What moved: the fleet, or the chat with this id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,32 +123,16 @@ impl AppRuntime {
     }
 
     /// Opens a chat on a fleet agent: the fleet's session for it, widened
-    /// to `tail` outline entries, its rows each finished turn folded to its
-    /// answer when `folds_turns`. With `feed` the chat hands over the
-    /// shared feed instead: it opens with [`ui_runtime::OPEN_TAIL_ENTRIES`]
-    /// whatever `tail` says, and `folds_turns` is not read, since the feed
-    /// folds every finished turn. Resolves as soon as the session is widened, with the rows this
-    /// device already holds: the rest of the tail arrives as a page, and
-    /// the draft this device kept for the agent in a later delta, so
-    /// opening never waits on a round trip. Dropping the chat narrows the
-    /// session again.
-    pub async fn open_chat(
-        &self,
-        agent: &AgentKey,
-        tail: u32,
-        folds_turns: bool,
-        feed: bool,
-    ) -> Result<Arc<Chat>, OpenError> {
-        let window = if feed {
-            Window {
-                tail: ui_runtime::OPEN_TAIL_ENTRIES,
-                cap: DEFAULT_CAP,
-            }
-        } else {
-            Window {
-                tail,
-                cap: DEFAULT_CAP.max(tail),
-            }
+    /// to [`ui_runtime::OPEN_TAIL_ENTRIES`] outline entries, handing over
+    /// the shared feed. Resolves as soon as the session is widened, with
+    /// the rows this device already holds: the rest of the tail arrives as
+    /// a page, and the draft this device kept for the agent in a later
+    /// delta, so opening never waits on a round trip. Dropping the chat
+    /// narrows the session again.
+    pub async fn open_chat(&self, agent: &AgentKey) -> Result<Arc<Chat>, OpenError> {
+        let window = Window {
+            tail: ui_runtime::OPEN_TAIL_ENTRIES,
+            cap: CHAT_CAP,
         };
         let session = self.fleet.open_at_once(agent, window).await?;
         let id = self.next_chat.fetch_add(1, Ordering::Relaxed);
@@ -164,8 +144,6 @@ impl AppRuntime {
             Arc::downgrade(&self.fleet),
             Arc::new(move || wake(Wake::Chat(id))),
             self.clock.clone(),
-            folds_turns,
-            feed,
         );
         chat.read_kept_draft();
         Ok(chat)

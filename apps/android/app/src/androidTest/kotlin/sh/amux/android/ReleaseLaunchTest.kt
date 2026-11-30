@@ -57,7 +57,6 @@ class ReleaseLaunchTest {
                 relayQuic = null,
                 relayRoot = null,
                 relayTcp = null,
-                tail = null,
                 telemetry = false,
             ),
             dispatch = { it() },

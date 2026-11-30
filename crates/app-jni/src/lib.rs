@@ -235,9 +235,7 @@ fn open_chat_handle(profile_handle: i64, agent_json: &str) -> Result<i64, String
     {
         return Err("the profile is closed".to_owned());
     }
-    // The app draws every chat as the shared feed, which opens with its own
-    // tail of outline entries and folds every finished turn.
-    let opened = profile.open_chat(Some(agent_json), 0, false, true)?;
+    let opened = profile.open_chat(Some(agent_json))?;
     let mut children = slot.chats.lock().unwrap_or_else(|p| p.into_inner());
     let Some(children) = children.as_mut() else {
         drop(children);

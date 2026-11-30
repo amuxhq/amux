@@ -3,7 +3,6 @@
 //! the host's next turn, and the views the host asks for by row key.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use tokio::task::JoinHandle;
@@ -11,7 +10,7 @@ use ui_runtime::{Fleet, InputError, PageError, Session};
 use ui_state::{AgentKey, InputOutcome, InputState, InputWhat, Key, Refusal, SessionState};
 use ui_view::{
     AskCard, Comparison, Feed, FoldState, FormValue, Overview, QuestionResponse, Row,
-    SettingChange, SettingsView, ToolRows, TurnCache,
+    SettingChange, SettingsView,
 };
 use wire::{BlobRef, GetChangesResponse, send_input_response};
 
@@ -23,14 +22,13 @@ use crate::values::{
     ReviewChange, ReviewOutcome, SendOutcome,
 };
 
-/// An open chat. The host hears what moved as [`ChatDelta`]s: the window's
-/// keys at their edges (or, for a feed chat, the feed's splices), the rows
-/// that changed, and the views around them, each only when it moved.
+/// An open chat. The host hears what moved as [`ChatDelta`]s: the feed's
+/// splices, the rows that changed, and the views around them, each only
+/// when it moved.
 ///
-/// A feed chat reads its agent's chat by outline entries and hands over the
+/// A chat reads its agent's chat by outline entries and hands over the
 /// shared feed (`ui_view::feed`): only rows that draw, finished turns
-/// folded, each row placed. A chat of rows hands over every held item's row
-/// and leaves drawing to the host; it stays while clients move to the feed.
+/// folded, each row placed.
 pub struct Chat {
     id: u64,
     agent: AgentKey,
@@ -42,20 +40,8 @@ pub struct Chat {
     clock: Arc<dyn client::Clock>,
     /// The changed files the overview last fetched.
     changed_files: Mutex<Option<GetChangesResponse>>,
-    /// The runs the reader opened, each held by one of its steps: rows
-    /// fold every other run to its newest step.
-    open_runs: Mutex<HashSet<Key>>,
-    /// Whether the host folds each finished turn to its answer, as the Mac
-    /// does, rather than only its runs.
-    folds_turns: AtomicBool,
-    /// The finished turns the reader opened, each held by its end.
-    open_turns: Mutex<HashSet<Key>>,
-    /// The finished turns the chat's reads have met, kept from one read to
-    /// the next while the transcript stays as it is.
-    turns: Mutex<TurnCache>,
-    /// A feed chat's fold: the turns, runs and groups the reader opened.
-    /// None for a chat of rows.
-    fold: Option<Mutex<FoldState>>,
+    /// The reader's fold: the turns, runs and groups opened.
+    fold: Mutex<FoldState>,
     /// The draft this device's daemon kept for the agent, once read: it is
     /// read as the chat opens, without holding the opening up for it.
     kept: Arc<Mutex<Kept>>,
@@ -75,8 +61,6 @@ impl Chat {
         fleet: Weak<Fleet>,
         wake: WakeFn,
         clock: Arc<dyn client::Clock>,
-        folds_turns: bool,
-        feed: bool,
     ) -> Arc<Chat> {
         // Subscribed here, the receiver has seen the opening: its rows are
         // the host's first read, not news. Anything after is, even a change
@@ -114,7 +98,7 @@ impl Chat {
                         // A feed draws a turn's line, or the running turn's
                         // earlier-work row, from its record and what is
                         // held of its work, which move without its items.
-                        let lines = batch.turns.iter().filter(|_| feed).flat_map(|turn| {
+                        let lines = batch.turns.iter().flat_map(|turn| {
                             [ui_view::turn_line_id(*turn), ui_view::earlier_work_id(*turn)]
                         });
                         let keys: Vec<Key> = batch.keys.into_iter().chain(lines).collect();
@@ -146,11 +130,7 @@ impl Chat {
             watcher,
             clock,
             changed_files: Mutex::new(None),
-            open_runs: Mutex::new(HashSet::new()),
-            folds_turns: AtomicBool::new(folds_turns),
-            open_turns: Mutex::new(HashSet::new()),
-            turns: Mutex::new(TurnCache::default()),
-            fold: feed.then(|| Mutex::new(FoldState::default())),
+            fold: Mutex::new(FoldState::default()),
             kept: Arc::new(Mutex::new(Kept::Reading)),
             sent: Mutex::new(None),
             review: Mutex::new(None),
@@ -166,33 +146,22 @@ impl Chat {
         &self.session
     }
 
-    /// The held window's keys, oldest first; a feed chat's, its rows' ids.
+    /// The feed's row ids, oldest first.
     pub fn keys(&self) -> Vec<Key> {
-        match self.feed() {
-            Some(feed) => feed.rows.into_iter().map(|row| row.id).collect(),
-            None => self.session.state().transcript().keys().cloned().collect(),
-        }
+        self.feed().rows.into_iter().map(|row| row.id).collect()
     }
 
-    /// Whether the chat hands over the feed rather than every held row.
-    pub fn is_feed(&self) -> bool {
-        self.fold.is_some()
-    }
-
-    /// A feed chat's feed as the reader has it folded now; None for a chat
-    /// of rows.
-    pub fn feed(&self) -> Option<Feed> {
-        let fold = self.fold.as_ref()?;
+    /// The feed as the reader has it folded now.
+    pub fn feed(&self) -> Feed {
         // The session's state is taken before the fold, everywhere.
         let state = self.session.state();
-        let fold = fold.lock().unwrap();
-        Some(ui_view::feed(&state, &fold))
+        let fold = self.fold.lock().unwrap();
+        ui_view::feed(&state, &fold)
     }
 
-    /// The fold a feed chat's reader made: the turns, runs and groups
-    /// opened. None for a chat of rows.
-    pub fn fold_state(&self) -> Option<FoldState> {
-        Some(self.fold.as_ref()?.lock().unwrap().clone())
+    /// The fold the reader made: the turns, runs and groups opened.
+    pub fn fold_state(&self) -> FoldState {
+        self.fold.lock().unwrap().clone()
     }
 
     /// The draft this device kept for the agent, once it has been read;
@@ -268,63 +237,27 @@ impl Chat {
         self.session.follow(following);
     }
 
-    /// Rows for these keys, in order, skipping keys not held, each run
-    /// folded to its newest step unless the reader opened it, and with
-    /// [`Chat::fold_turns`] each finished turn folded to its answer unless
-    /// the reader opened it.
+    /// The feed's rows for these ids, in the feed's order, skipping ids it
+    /// does not draw.
     pub fn rows_for(&self, keys: &[Key]) -> Vec<Row> {
-        if let Some(feed) = self.feed() {
-            let keys: HashSet<&Key> = keys.iter().collect();
-            return feed
-                .rows
-                .into_iter()
-                .filter(|row| keys.contains(&row.id))
-                .collect();
-        }
-        let runs = self.open_runs.lock().unwrap();
-        let turns = self.open_turns.lock().unwrap();
-        let mut cache = self.turns.lock().unwrap();
-        ui_view::chat_rows_cached(
-            &self.session.state(),
-            keys,
-            self.tools(&runs, &turns),
-            &mut cache,
-        )
+        let keys: HashSet<&Key> = keys.iter().collect();
+        self.feed()
+            .rows
+            .into_iter()
+            .filter(|row| keys.contains(&row.id))
+            .collect()
     }
 
-    fn tools<'a>(&self, runs: &'a HashSet<Key>, turns: &'a HashSet<Key>) -> ToolRows<'a> {
-        if self.folds_turns.load(Ordering::Relaxed) {
-            ToolRows::Turns { runs, turns }
-        } else {
-            ToolRows::Collapse { open: runs }
-        }
-    }
-
-    /// Folds each finished turn to its answer, or only its runs; the next
-    /// delta carries every row drawn so. A feed always folds its turns.
-    pub fn fold_turns(&self, on: bool) {
-        if self.is_feed() {
-            return;
-        }
-        if self.folds_turns.swap(on, Ordering::Relaxed) != on {
-            self.changes.push(self.keys(), false, false);
-        }
-    }
-
-    /// A feed chat opens or closes a finished turn by its id, or the
-    /// running turn's earlier work: its line (or the earlier-work row)
-    /// reads open at once, and if the work is not held it is read from the
-    /// turn's top, its rows arriving under the line in later deltas as the
-    /// pages land. Closed, its work leaves the feed; a finished turn's items
-    /// stay held while the turn is in the window, and the running turn's
-    /// earlier work goes until it is opened again. A chat of rows ignores
-    /// it.
+    /// Opens or closes a finished turn by its id, or the running turn's
+    /// earlier work: its line (or the earlier-work row) reads open at once,
+    /// and if the work is not held it is read from the turn's top, its rows
+    /// arriving under the line in later deltas as the pages land. Closed,
+    /// its work leaves the feed; a finished turn's items stay held while
+    /// the turn is in the window, and the running turn's earlier work goes
+    /// until it is opened again.
     pub fn toggle_turn_id(&self, turn: u64) {
-        let Some(fold) = &self.fold else {
-            return;
-        };
         let opened = {
-            let mut fold = fold.lock().unwrap();
+            let mut fold = self.fold.lock().unwrap();
             let opened = !fold.turns.remove(&turn);
             if opened {
                 fold.turns.insert(turn);
@@ -354,21 +287,6 @@ impl Chat {
         });
     }
 
-    /// Opens or closes the finished turn `end` closes; the next delta
-    /// carries its rows drawn so. A chat of rows only: a feed chat opens a
-    /// turn by its id ([`Chat::toggle_turn_id`]).
-    pub fn toggle_turn(&self, end: &str) {
-        let end = end.to_owned();
-        {
-            let mut open = self.open_turns.lock().unwrap();
-            if !open.remove(&end) {
-                open.insert(end.clone());
-            }
-        }
-        let keys = ui_view::turn_keys(&self.session.state(), &end);
-        self.changes.push(keys, false, false);
-    }
-
     /// How each agent the held rows open stands, and each group of them,
     /// from the fleet; empty once the fleet is gone.
     pub fn agents(&self) -> ui_view::ChatAgents {
@@ -382,54 +300,21 @@ impl Chat {
     /// belongs to; the next delta carries the group's rows drawn so. A
     /// group is held open in the same set as runs.
     pub fn toggle_group(&self, member: &str) {
-        if let Some(fold) = &self.fold {
-            let state = self.session.state();
-            let mut fold = fold.lock().unwrap();
-            ui_view::toggle_group(&state, &member.to_owned(), &mut fold.groups);
-            drop((fold, state));
-            self.changes.push([member.to_owned()], false, false);
-            return;
-        }
-        let calls: Vec<Key> = {
-            let mut open = self.open_runs.lock().unwrap();
-            let state = self.session.state();
-            let member = member.to_owned();
-            ui_view::toggle_group(&state, &member, &mut open);
-            std::iter::once(member.clone())
-                .chain(ui_view::subagent_rows_moved(&state, &[member]))
-                .collect()
-        };
-        self.changes.push(calls, false, false);
+        let state = self.session.state();
+        let mut fold = self.fold.lock().unwrap();
+        ui_view::toggle_group(&state, &member.to_owned(), &mut fold.groups);
+        drop((fold, state));
+        self.changes.push([member.to_owned()], false, false);
     }
 
     /// Opens or closes the run `member` belongs to; the next delta carries
     /// its rows drawn so, and every row read after draws it so.
     pub fn toggle_run(&self, member: &str) {
-        if let Some(fold) = &self.fold {
-            let state = self.session.state();
-            let mut fold = fold.lock().unwrap();
-            ui_view::toggle_run(&state, &member.to_owned(), &mut fold.runs);
-            drop((fold, state));
-            self.changes.push([member.to_owned()], false, false);
-            return;
-        }
-        let steps: Vec<Key> = {
-            let mut open = self.open_runs.lock().unwrap();
-            let state = self.session.state();
-            ui_view::toggle_run(&state, &member.to_owned(), &mut open);
-            let transcript = state.transcript();
-            transcript
-                .get(member)
-                .and_then(|held| transcript.run_span(held.item.order))
-                .map(|span| {
-                    transcript
-                        .range(span)
-                        .map(|held| held.item.key.clone())
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-        self.changes.push(steps, false, false);
+        let state = self.session.state();
+        let mut fold = self.fold.lock().unwrap();
+        ui_view::toggle_run(&state, &member.to_owned(), &mut fold.runs);
+        drop((fold, state));
+        self.changes.push([member.to_owned()], false, false);
     }
 
     pub fn ask_card(&self) -> Option<AskCard> {
@@ -471,13 +356,10 @@ impl Chat {
         self.frame_of(&state, ended)
     }
 
-    /// The frame, saying whether older history exists in the terms the
-    /// chat pages by.
+    /// The frame, saying whether older entries exist.
     fn frame_of(&self, state: &SessionState, ended: Option<String>) -> ChatFrame {
         let mut frame = frame(state, self.clock.now_ms(), ended);
-        if self.is_feed() {
-            frame.has_older = state.transcript().has_older_entries();
-        }
+        frame.has_older = state.transcript().has_older_entries();
         frame
     }
 
@@ -520,55 +402,18 @@ impl Chat {
     fn moved(&self, sent: &mut Sent, reloaded: bool, changed: &[Key]) -> ChatDelta {
         let ended = self.session.ended().map(|error| error.to_string());
         let files = self.changed_files.lock().unwrap().clone();
-        if let Some(fold) = &self.fold {
-            let state = self.session.state();
-            let mut fold = fold.lock().unwrap();
-            // Open runs and groups are re-held on their newest member, as
-            // a chat of rows holds them.
-            if reloaded || !changed.is_empty() {
-                ui_view::keep_open_runs(&state, &mut fold.runs);
-                ui_view::keep_open_runs(&state, &mut fold.groups);
-            }
-            self.read_open_turns(&state, &fold);
-            let (keys, rows) = sent.feed_moved(ui_view::feed(&state, &fold), reloaded);
-            drop(fold);
-            return self.views(sent, &state, files, ended, keys, rows);
-        }
-        let mut open = self.open_runs.lock().unwrap();
         let state = self.session.state();
-        // Each open run is re-held on its newest step before rows are read,
-        // so it stays open as it grows, older steps page in, or the window
+        let mut fold = self.fold.lock().unwrap();
+        // Open runs and groups are re-held on their newest member, so each
+        // stays open as it grows, older entries page in, or the window
         // trims it.
-        if !open.is_empty() && (reloaded || !changed.is_empty()) {
-            ui_view::keep_open_runs(&state, &mut open);
+        if reloaded || !changed.is_empty() {
+            ui_view::keep_open_runs(&state, &mut fold.runs);
+            ui_view::keep_open_runs(&state, &mut fold.groups);
         }
-        // Folding turns, a change moves the place in its turn of rows it
-        // does not touch itself; and a call joining a group, or a cut
-        // taking its first, moves the group's other calls.
-        let widened: Vec<Key>;
-        let changed = if !reloaded && !changed.is_empty() {
-            let turns = if self.folds_turns.load(Ordering::Relaxed) {
-                ui_view::turn_rows_moved(&state, changed)
-            } else {
-                Vec::new()
-            };
-            widened = changed
-                .iter()
-                .cloned()
-                .chain(turns)
-                .chain(ui_view::subagent_rows_moved(&state, changed))
-                .collect();
-            &widened[..]
-        } else {
-            changed
-        };
-        let (keys, wanted) = sent.keys_moved(state.transcript(), reloaded, changed);
-        let turns = self.open_turns.lock().unwrap();
-        let rows = {
-            let mut cache = self.turns.lock().unwrap();
-            ui_view::chat_rows_cached(&state, &wanted, self.tools(&open, &turns), &mut cache)
-        };
-        drop(open);
+        self.read_open_turns(&state, &fold);
+        let (keys, rows) = sent.feed_moved(ui_view::feed(&state, &fold), reloaded);
+        drop(fold);
         self.views(sent, &state, files, ended, keys, rows)
     }
 

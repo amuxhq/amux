@@ -523,9 +523,7 @@ class ChatModel(
         when (val moved = delta.keys) {
             is KeysMoved.Reload -> swap(moved.value)
             is KeysMoved.Splices -> splice(moved.value)
-            // A chat of rows moves at its edges; this app opens every chat
-            // as a feed, which moves by splices.
-            is KeysMoved.Edges, null -> Unit
+            null -> Unit
         }
         fill(delta.rows)
         show(delta)

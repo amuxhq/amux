@@ -2325,7 +2325,6 @@ fn call_row(kind: ui_view::RowKind) -> ui_view::Row {
         attention: false,
         opens: None,
         group: None,
-        turn: None,
     }
 }
 
@@ -5513,15 +5512,12 @@ fn an_asked_steps_run_keeps_its_line_above_the_box() {
     let (state, at) =
         crate::fixtures::frame_where(Kind::Codex, "recorded_approval_scopes", |state| {
             ui_view::ask_card(state).is_some_and(|card| {
-                let open = HashSet::new();
-                ui_view::chat_rows_for(
-                    state,
-                    std::slice::from_ref(&card.item_key),
-                    ui_view::ToolRows::Collapse { open: &open },
-                )
-                .pop()
-                .and_then(|row| row.run)
-                .is_some_and(|run| run.live && run.hidden.is_some())
+                ui_view::feed(state, &ui_view::FoldState::default())
+                    .rows
+                    .into_iter()
+                    .find(|row| row.id == card.item_key)
+                    .and_then(|row| row.run)
+                    .is_some_and(|run| run.live && run.hidden.is_some())
             })
         });
     let mut view = ChatView::new(b"agent".to_vec(), at, false);

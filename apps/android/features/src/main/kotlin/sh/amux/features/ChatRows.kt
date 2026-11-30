@@ -696,9 +696,8 @@ private fun ChatRowKindView(
                 modifier = Modifier.testTag(ChatRowTags.UNRECOGNIZED),
             )
         }
-        // The feed never draws these: a turn's line says how it ended, and
-        // a row with nothing to draw is not in it.
-        RowKind.Hidden, RowKind.Stopped, is RowKind.TurnEnd -> Unit
+        // The feed leaves out a row with nothing to draw.
+        RowKind.Hidden -> Unit
     }
 }
 

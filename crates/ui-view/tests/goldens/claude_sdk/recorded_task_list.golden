@@ -5,12 +5,8 @@
 ## 143 recorded 142: fact Stream type=result subtype=success uuid=e20a5ada-67cc-4b8f-b3c5-56a944431a02
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 3ddeaf36-359b-49ca-9f0d-ec2c4b827104 Prompt { text: [Text("Track this work with your task or todo tool: create three tasks named Draft, Review and Publish. Then mark Draft in progress, then mark Draft completed. Do nothing else, then stop.")], steered: false }
-     3 69b67ce0-4390-4b3c-af85-c14159f043a4 Hidden collapsed
-     4 64321aaf-ca6f-48af-90c3-ccf24a8c1c02 Hidden collapsed
-     5 cdd8061a-5b3b-4a13-9154-2f7798fffafa Hidden collapsed
-     6 5516b0ce-1a63-4d4e-a1a2-85119a0f956f Hidden collapsed
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4825), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      7 msg_011CgZmmsLxyaGsPZJnsPRnC:0 Prose { text: [Text("Created three tasks (Draft, Review, Publish). Marked Draft in progress, then completed. Review and Publish are still pending, and I've stopped here as asked.")], streaming: false, working_note: false }
 == overview Overview { tasks: Some(TasksView { done: 1, total: 3, current: "", entries: [TaskLine { subject: "Draft", mark: Done }, TaskLine { subject: "Review", mark: Todo }, TaskLine { subject: "Publish", mark: Todo }] }), jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 9187, window_tokens: Some(1000000), percent: Some(0), near_full: false }) sign-in None

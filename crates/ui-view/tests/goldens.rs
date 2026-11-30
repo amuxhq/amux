@@ -32,7 +32,7 @@ use interpret::codex::Codex;
 use interpret::{Interpreter, Replayed, replay};
 use ui_state::{FleetMsg, FleetState, InputOutcome, Msg, SessionState};
 use ui_view::{
-    FoldState, ToolRows, ask_card, chat_agents, composer, context, feed, overview,
+    FoldState, ask_card, chat_agents, composer, context, feed, overview,
     prompts_underway, queue_rows, refused_prompts, settings, sign_in,
 };
 use wire::{Kind, SessionEvent, session_event};
@@ -375,8 +375,6 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
     let mut subs = BTreeMap::new();
     let mut started = Vec::new();
     let mut out = String::new();
-    let open = HashSet::new();
-    let tools = ToolRows::Collapse { open: &open };
     let mut last_card = None;
     let mut last_composer = String::new();
     let mut last_agents = ui_view::ChatAgents::default();
@@ -464,7 +462,7 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
         }
     }
     let _ = writeln!(out, "== chat");
-    for row in crate::support::all_rows(&state, tools) {
+    for row in crate::support::all_rows(&state) {
         let _ = writeln!(out, "  {}", describe_row(&row));
     }
     let _ = writeln!(out, "== overview {:?}", overview(&state, None));
@@ -496,7 +494,7 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
             sub.state.phase()
         );
         let _ = writeln!(out, "== chat");
-        for row in crate::support::all_rows(&sub.state, tools) {
+        for row in crate::support::all_rows(&sub.state) {
             let _ = writeln!(out, "  {}", describe_row(&row));
         }
         let _ = writeln!(out, "== overview {:?}", overview(&sub.state, None));

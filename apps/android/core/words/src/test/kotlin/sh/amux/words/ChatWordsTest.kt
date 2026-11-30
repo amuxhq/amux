@@ -106,7 +106,6 @@ class ChatWordsTest {
         group = null,
         opens = null,
         run = run,
-        turn = null,
     )
 
     @Test
@@ -267,19 +266,19 @@ class ChatWordsTest {
         fun words(phase: CallPhase, row: Row): String =
             ChatWords.verb(phase, row, wants = "Wants to run", doing = "Running", done = "Ran")
 
-        assertEquals("Wants to run", words(CallPhase.Asking, row(RowKind.Stopped, attention = true)))
-        assertEquals("Running", words(CallPhase.Pending, row(RowKind.Stopped)))
-        assertEquals("Running", words(CallPhase.Running, row(RowKind.Stopped)))
-        assertEquals("Ran", words(CallPhase.Succeeded, row(RowKind.Stopped)))
-        assertEquals("Cancelled", words(CallPhase.Cancelled, row(RowKind.Stopped)))
+        assertEquals("Wants to run", words(CallPhase.Asking, row(RowKind.Hidden, attention = true)))
+        assertEquals("Running", words(CallPhase.Pending, row(RowKind.Hidden)))
+        assertEquals("Running", words(CallPhase.Running, row(RowKind.Hidden)))
+        assertEquals("Ran", words(CallPhase.Succeeded, row(RowKind.Hidden)))
+        assertEquals("Cancelled", words(CallPhase.Cancelled, row(RowKind.Hidden)))
         val denied = Decision(outcome = DecisionView.Denied, elsewhere = false, granted = null, note = "Use cargo clean")
-        assertEquals("Denied", words(CallPhase.Denied, row(RowKind.Stopped, decision = denied)))
+        assertEquals("Denied", words(CallPhase.Denied, row(RowKind.Hidden, decision = denied)))
         val allowed = Decision(outcome = DecisionView.Allowed, elsewhere = false, granted = PermissionGrant.Session, note = null)
-        assertEquals("Allowed", words(CallPhase.Succeeded, row(RowKind.Stopped, decision = allowed)))
-        assertEquals("Running", words(CallPhase.Running, row(RowKind.Stopped, decision = allowed)))
-        assertEquals("Ran", words(CallPhase.Failed, row(RowKind.Stopped, decision = allowed)))
+        assertEquals("Allowed", words(CallPhase.Succeeded, row(RowKind.Hidden, decision = allowed)))
+        assertEquals("Running", words(CallPhase.Running, row(RowKind.Hidden, decision = allowed)))
+        assertEquals("Ran", words(CallPhase.Failed, row(RowKind.Hidden, decision = allowed)))
         val autoApproved = Decision(outcome = DecisionView.AutoApproved, elsewhere = false)
-        assertEquals("Auto-approved", words(CallPhase.Succeeded, row(RowKind.Stopped, decision = autoApproved)))
+        assertEquals("Auto-approved", words(CallPhase.Succeeded, row(RowKind.Hidden, decision = autoApproved)))
     }
 
     @Test
@@ -287,12 +286,12 @@ class ChatWordsTest {
         val allowed = Decision(outcome = DecisionView.Allowed, elsewhere = false, granted = PermissionGrant.Session, note = null)
         assertEquals(
             "12s · this session",
-            ChatWords.meta(listOf("12s"), row(RowKind.Stopped, decision = allowed), verbPhase = CallPhase.Succeeded),
+            ChatWords.meta(listOf("12s"), row(RowKind.Hidden, decision = allowed), verbPhase = CallPhase.Succeeded),
         )
         val denied = Decision(outcome = DecisionView.Denied, elsewhere = false, granted = null, note = "Use cargo clean")
         assertEquals(
             "",
-            ChatWords.meta(emptyList(), row(RowKind.Stopped, decision = denied), verbPhase = CallPhase.Denied, note = false),
+            ChatWords.meta(emptyList(), row(RowKind.Hidden, decision = denied), verbPhase = CallPhase.Denied, note = false),
         )
         assertNull("the decision says it", ChatWords.state(CallPhase.Denied, decided = true))
         assertEquals("waiting", ChatWords.state(CallPhase.Asking, decided = false))
@@ -313,12 +312,12 @@ class ChatWordsTest {
         val allowed = Decision(outcome = DecisionView.Allowed, elsewhere = false, granted = PermissionGrant.Session, note = null)
         assertEquals(
             "12s · allowed · this session",
-            ChatWords.meta(listOf("12s"), row(RowKind.Stopped, decision = allowed)),
+            ChatWords.meta(listOf("12s"), row(RowKind.Hidden, decision = allowed)),
         )
         val denied = Decision(outcome = DecisionView.Denied, elsewhere = false, granted = null, note = "Use cargo clean\nplease")
         assertEquals(
             "\u201CUse cargo clean\u201D",
-            ChatWords.meta(emptyList(), row(RowKind.Stopped, decision = denied), verbPhase = CallPhase.Denied),
+            ChatWords.meta(emptyList(), row(RowKind.Hidden, decision = denied), verbPhase = CallPhase.Denied),
         )
         val elsewhere = Decision(outcome = DecisionView.Allowed, elsewhere = true, granted = null, note = null)
         assertEquals("allowed · in the terminal", ChatWords.decision(elsewhere))

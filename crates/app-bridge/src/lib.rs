@@ -9,10 +9,10 @@
 //!
 //! A profile's fleet and each open chat open with the whole of what they
 //! show (`fleet_opening`, `opening`); after that a step hands over what moved
-//! in each as a delta, only what moved. Rows are handed out by item key: a
-//! chat's id sequence changes only at its two edges, newer keys above the
-//! newest the host holds and older ones below its oldest, until a delta
-//! reloads it; there is no slot identity to keep in step.
+//! in each as a delta, only what moved. Rows are handed out by an id that
+//! never changes, and a chat's id sequence moves by splices between the rows
+//! the host holds until a delta reloads it; there is no slot identity to keep
+//! in step.
 //!
 //! Threads: the app owns the loop. The daemon cores step on whichever queue
 //! calls [`AmuxRuntime::step`]; links, channels and gRPC run on one confined
@@ -54,7 +54,6 @@ use ui_view::{Comparison, ReviewContextAsk};
 pub struct AmuxRuntime {
     shared: Arc<Shared>,
     watch: Option<tokio::task::JoinHandle<()>>,
-    tail: u32,
 }
 
 /// What the runtime, its profiles and its chats share.
@@ -76,7 +75,6 @@ pub struct AmuxProfile {
     fleet: u64,
     shared: Arc<Shared>,
     app: Arc<AppRuntime>,
-    tail: u32,
     /// Hands the app the sign-in offers paired machines make this profile,
     /// while the profile is open.
     offers: tokio::task::JoinHandle<()>,
@@ -596,7 +594,7 @@ pub fn start(
         .embedded()
         .installation()
         .map_err(|error| error.to_string())?;
-    serve(phone, installation, config.tail)
+    serve(phone, installation)
 }
 
 /// Starts the installation from a `StartConfig` as JSON, hosted by the app
@@ -614,14 +612,14 @@ pub fn start_from_json(config: Option<&str>, surface: Surface) -> Result<AmuxRun
 /// Only the Mac app attaches, so the runtime names itself the Mac app to
 /// the daemon: on every profile socket it opens, which the daemon counts
 /// as the Mac app opening, and in what it answers of setting up.
-pub fn attach(front_door: &std::path::Path, tail: u32) -> Result<AmuxRuntime, String> {
+pub fn attach(front_door: &std::path::Path) -> Result<AmuxRuntime, String> {
     let phone = Phone::attached().map_err(|error| error.to_string())?;
     let door = front_door.to_owned();
     let installation = phone
         .wait(async move { client::Installation::connect(&door, Surface::Mac).await })
         .ok_or("the runtime has stopped")?
         .map_err(|error| format!("amux is not answering on {}: {error}", front_door.display()))?;
-    serve(phone, installation, tail)
+    serve(phone, installation)
 }
 
 /// Attaches to amux on this machine from an `AttachConfig` as JSON.
@@ -631,7 +629,7 @@ pub fn attach_from_json(config: Option<&str>) -> Result<AmuxRuntime, String> {
         .ok_or_else(|| "the attach configuration is not an AttachConfig".to_owned())?;
     let door =
         installer::front_door(config.config.as_deref()).map_err(|error| error.to_string())?;
-    attach(&door, config.tail)
+    attach(&door)
 }
 
 /// Ensures amux is installed and answering, from `InstallOptions` as JSON,
@@ -721,11 +719,7 @@ where
 
 /// Serves the profile list to the app: posted now, for the first step, and
 /// again whenever the installation's profile stream says it moved.
-fn serve(
-    phone: Phone,
-    installation: client::Installation,
-    tail: u32,
-) -> Result<AmuxRuntime, String> {
+fn serve(phone: Phone, installation: client::Installation) -> Result<AmuxRuntime, String> {
     let outbox = Arc::new(Outbox {
         tickets: AtomicU64::new(0),
         fleets: AtomicU64::new(0),
@@ -779,7 +773,6 @@ fn serve(
             outbox,
         }),
         watch: Some(watch),
-        tail,
     })
 }
 
@@ -851,7 +844,6 @@ fn open_profile(runtime: &AmuxRuntime, profile: ProfileId) -> Result<AmuxProfile
         fleet,
         shared,
         app,
-        tail: runtime.tail,
         offers,
         onboarding: Mutex::new(None),
         pairing: Mutex::new(None),
@@ -1725,26 +1717,17 @@ impl AmuxProfile {
         json(&self.app.settle_warning(&agent))
     }
 
-    /// Opens a chat on a fleet agent, named by its `AgentKey` as JSON, with
-    /// `tail` rows (the configured tail when zero), each finished turn folded
-    /// to its answer when `folds_turns`. With `feed` its deltas hand over
-    /// the shared feed instead, opened by outline entries (`tail` and
-    /// `folds_turns` unread). Returns once the session is widened, with what
-    /// this device holds; the rest arrives in deltas.
-    pub fn open_chat(
-        &self,
-        agent: Option<&str>,
-        tail: u32,
-        folds_turns: bool,
-        feed: bool,
-    ) -> Result<AmuxChat, String> {
+    /// Opens a chat on a fleet agent, named by its `AgentKey` as JSON: its
+    /// deltas hand over the shared feed, opened by outline entries. Returns
+    /// once the session is widened, with what this device holds; the rest
+    /// arrives in deltas.
+    pub fn open_chat(&self, agent: Option<&str>) -> Result<AmuxChat, String> {
         let agent: AgentKey = parse(agent).ok_or("the agent is not an AgentKey")?;
-        let tail = if tail == 0 { self.tail } else { tail };
         let app = self.app.clone();
         let chat = self
             .shared
             .phone
-            .wait(async move { app.open_chat(&agent, tail, folds_turns, feed).await })
+            .wait(async move { app.open_chat(&agent).await })
             .ok_or("the runtime has stopped")?
             .map_err(|error| error.to_string())?;
         self.shared
@@ -1847,18 +1830,7 @@ impl AmuxChat {
         self.read(|chat| chat.toggle_group(member));
     }
 
-    /// Folds each finished turn to its prompt, the line over its work and its
-    /// answer (`true`), or only its runs (`false`).
-    pub fn fold_turns(&self, on: bool) {
-        self.read(|chat| chat.fold_turns(on));
-    }
-
-    /// Opens or closes the finished turn whose end is the row `end`.
-    pub fn toggle_turn(&self, end: &str) {
-        self.read(|chat| chat.toggle_turn(end));
-    }
-
-    /// A feed chat opens or closes a finished turn by its id, as its
+    /// Opens or closes a finished turn by its id, as its
     /// `TurnLine` row names it; a turn whose work is not held is read in
     /// behind, its rows arriving in later deltas.
     pub fn toggle_turn_id(&self, turn: u64) {
@@ -2099,7 +2071,7 @@ async fn acted(chat: &Chat, act: ChatAct) -> serde_json::Value {
         ChatAct::StopJob(key) => answer(chat.stop_job(&key).await),
         ChatAct::SwitchBack => answer(chat.switch_back().await),
         ChatAct::Resume(draft) => answer(chat.resume_with(&draft).await),
-        ChatAct::PageOlder(_) => answer(chat.page_older().await),
+        ChatAct::PageOlder => answer(chat.page_older().await),
     }
 }
 

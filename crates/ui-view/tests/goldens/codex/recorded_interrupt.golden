@@ -9,8 +9,8 @@
 ## 61 recorded 60: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 prompt:371a4613dac3420287c72563ba7f65d9 Prompt { text: [Text("Count from 1 to 1000, one number per line, in plain text.")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3503), outcome: Stopped, detail: "", open: true, loading: false, unreachable: false, failed: false })
      3 rs_00906630d0cd1898016ae5d6f3e484819180ec63c967033dab Thinking { text: "", open: false, duration_ms: Some(3421) }
      4 msg_00906630d0cd1898016ae5d6f3e47881919300aa6b2ca6f026 Prose { text: [Text("1\n2\n3\n4\n")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

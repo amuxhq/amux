@@ -33,15 +33,12 @@
 ## 90 recorded 89: fact Stream type=result subtype=success uuid=af5358cd-4b3e-4755-80b4-2e6c8611872c
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 78ed57c7-d923-4db2-8a6c-0781c670177b Prompt { text: [Text("Call the mcp__external__ask_the_operator tool with word set to ALBATROSS, then reply with exactly what it returned.")], steered: false }
-     3 b3003e41-b569-49a4-b8bd-6d1546e940d7 Hidden collapsed
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(6146), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      4 msg_011CgZnCuYdGDKqEQu51pieB:0 Thinking { text: "", open: false, duration_ms: Some(882) }
-     5 toolu_01Y6DD1aeKxBFa6S5khPo8P7 Explore { verb: Search, subject: "select:mcp__external__ask_the_operator", state: Succeeded, result: "" } run[toolu_01Y6DD1aeKxBFa6S5khPo8P7..toolu_01DN4rNPX6e9XsqeJ9qP7o6H x2 recent=1] collapsed
-     6 863a0bae-46d3-481b-984d-94cd4ed786d2 Hidden run[toolu_01Y6DD1aeKxBFa6S5khPo8P7..toolu_01DN4rNPX6e9XsqeJ9qP7o6H x2] collapsed
+     5 toolu_01Y6DD1aeKxBFa6S5khPo8P7 Explore { verb: Search, subject: "select:mcp__external__ask_the_operator", state: Succeeded, result: "" } run[toolu_01Y6DD1aeKxBFa6S5khPo8P7..toolu_01DN4rNPX6e9XsqeJ9qP7o6H x2 recent=1]
      7 toolu_01DN4rNPX6e9XsqeJ9qP7o6H ToolCall { server: "external", tool: "ask_the_operator", fact: "ALBATROSS", state: Succeeded, result: "ALBATROSS" } run[toolu_01Y6DD1aeKxBFa6S5khPo8P7..toolu_01DN4rNPX6e9XsqeJ9qP7o6H x2 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 1, denied: 0 }] decision=Decision { outcome: Allowed, granted: None,…
      8 ask:b8573674-6124-4c21-b3bd-58ef4a4bfc44 Ask(Form { server: "external", message: "Confirm the word ALBATROSS.", fields: ["confirmed"], resolution: Answered })
-     9 b1d06c3b-6a0b-4d30-a80f-5101f629ecce Hidden collapsed
     10 msg_011CgZnDHp5tCsqDYU6Mg7DY:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20808, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None

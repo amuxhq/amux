@@ -5,8 +5,8 @@
 ## 8 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"error":{"additionalDetails":null,"codexErrorInfo":"usageLimitExceeded","message":"refused"},"id":"turn-1","status":"failed"}}}}
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 prompt:7031 Prompt { text: [Text("go 1")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Failed, detail: "refused", open: true, loading: false, unreachable: false, failed: false }) attention
      3 error:turn-1 Error { error_kind: "usageLimitExceeded", message: "refused", attempts: 0, gave_up: true } attention
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: Some(UsageView { blocked: false, windows: [UsageWindowView { label: FiveHour, used_percent: Some(96.0), resets_at_ms: Some(1800003600000), state: NearLimit }], credits: None }), changes: None }
 == context None sign-in None

@@ -31,16 +31,19 @@
 ## 29 fact {"channel":"stream","json":{"duration_ms":1000,"is_error":false,"session_id":"s1","subtype":"success","total_cost_usd":0.01,"type":"result","uuid":"r4"}}
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 70300000-0000-4000-8000-000000000000 Prompt { text: [Text("Plan it.")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      3 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("Use the staging config.")], steered: true }
      4 agent-message:6531 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "" }
      5 msg-1:0 Prose { text: [Text("Planned, with the staging config.")], streaming: false, working_note: false }
      6 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("Then summarise.")], steered: false }
+     6 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      7 msg-2:0 Prose { text: [Text("Summary.")], streaming: false, working_note: false }
      8 70330000-0000-4000-8000-000000000000 Prompt { text: [Text("Also check the logs.")], steered: false }
+     8 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      9 msg-3:0 Prose { text: [Text("Logs are clean.")], streaming: false, working_note: false }
     10 70340000-0000-4000-8000-000000000000 Prompt { text: [Text("And the tests.")], steered: false }
+    10 turn-line:4 TurnLine(TurnLine { turn: 4, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
     11 msg-4:0 Prose { text: [Text("Tests pass.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context None sign-in None

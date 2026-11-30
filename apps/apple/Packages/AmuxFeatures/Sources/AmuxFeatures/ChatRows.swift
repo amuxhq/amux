@@ -380,9 +380,8 @@ public struct ChatRowView: View {
                 kind: "unrecognized", glyph: "questionmark.square.dashed", rail: rail,
                 verb: String(localized: "Unreadable"), subject: what,
                 note: summary.isEmpty ? nil : ChatWords.firstLine(summary))
-        // The feed never hands these over: a kind's own turn end is the turn
-        // line's to say, and a hidden item belongs to the overview.
-        case .hidden, .turnEnd, .stopped:
+        // The feed leaves out a row with nothing to draw.
+        case .hidden:
             EmptyView()
         }
     }

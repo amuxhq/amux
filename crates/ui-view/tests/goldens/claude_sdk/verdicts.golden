@@ -41,8 +41,8 @@
 ## 16 fact {"channel":"stream","json":{"duration_ms":1000,"is_error":false,"subtype":"success","total_cost_usd":0.01,"type":"result","uuid":"r1"}}
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("ask me")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      3 t1 [Answered: Color = "Teal"; Tools = Hammer, Drill note="keep the old strings for one release" skipped=0] Ask(Questions { questions: [QuestionView { header: "Color", question: "Pick a color", header_runs: ["Color"], question_runs: ["Pick a color"], multi_select: false, options: [OptionView { label: "Red", description: "", preview: "", recommended: false, label_runs: ["Red"], description_runs…
      4 t2 Ask(Plan { title: None, body: "- edit", verdict: ApprovedSwitching, mode: "acceptEdits", mode_name: "", note: None, writing: false })
      5 t3 Ask(Plan { title: None, body: "- edit", verdict: Approved, mode: "", mode_name: "", note: None, writing: false })

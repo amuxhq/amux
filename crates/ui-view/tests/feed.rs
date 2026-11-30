@@ -202,10 +202,7 @@ fn assert_drawn(feed: &Feed) {
         assert!(seen.insert(&row.id), "{} twice", row.id);
         assert!(!row.collapsed, "{} is collapsed", row.id);
         assert!(
-            !matches!(
-                row.kind,
-                RowKind::Hidden | RowKind::TurnEnd { .. } | RowKind::Stopped
-            ),
+            !matches!(row.kind, RowKind::Hidden),
             "{} draws nothing: {:?}",
             row.id,
             row.kind

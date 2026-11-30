@@ -33,8 +33,8 @@
 ## 22 fact {"channel":"hook","json":{"hook_event_name":"PreToolUse","permission_mode":"acceptEdits","session_id":"s1","tool_input":{"file_path":"/w/README.md","new_string":"the","old_string":"teh"},"tool_name":"Edit","tool_use_id":"e1"}}
   composer Send activity=Some(Running { key: "e1" }) queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 u1 Prompt { text: [Text("plan the README change")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      3 t1 Ask(Plan { title: None, body: "\n- Edit README.md", verdict: Dismissed, mode: "", mode_name: "", note: None, writing: false })
      4 u2 Prompt { text: [Text("never mind, just fix the typo")], steered: false }
      5 t2 Ask(Plan { title: None, body: "\n- Edit README.md", verdict: ApprovedSwitching, mode: "acceptEdits", mode_name: "Accept edits", note: None, writing: false })

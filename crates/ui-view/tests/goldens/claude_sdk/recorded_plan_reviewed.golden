@@ -63,34 +63,23 @@
 ## 623 recorded 622: fact Stream type=result subtype=success uuid=bebcf830-d6f7-489f-b3a4-99c5594d2791
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 d34bc8e5-8e53-4de6-b91e-10859b86b9cb Prompt { text: [Text("Plan changing README.md's only line from CURRENT to UPDATED. It is a one-step plan: do not ask me anything, and put the plan to me for approval with the ExitPlanMode tool.")], steered: false }
-     3 fb06d5bf-8474-496e-9121-cd54167f441a Hidden collapsed
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(23333), outcome: Completed, detail: "", open: true, loading: false, unreachable: false, failed: false })
      4 msg_011CgZmNTVdRrfsTx8Vm6zmD:0 Thinking { text: "", open: false, duration_ms: Some(1110) }
-     5 toolu_012KYqtfJKNPGJYRB9FLeSXs Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_012KYqtfJKNPGJYRB9FLeSXs..toolu_01Wyp6nxT4yEUVQwUL9xgrSs x2 recent=1] collapsed
+     5 toolu_012KYqtfJKNPGJYRB9FLeSXs Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_012KYqtfJKNPGJYRB9FLeSXs..toolu_01Wyp6nxT4yEUVQwUL9xgrSs x2 recent=1]
      6 toolu_01Wyp6nxT4yEUVQwUL9xgrSs Explore { verb: Search, subject: "select:ExitPlanMode", state: Succeeded, result: "" } run[toolu_012KYqtfJKNPGJYRB9FLeSXs..toolu_01Wyp6nxT4yEUVQwUL9xgrSs x2 recent=0 RunCounts { commands: 0, edits: 0, reads: 1, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
-     7 36de9710-f298-48f5-890f-d0af0960705d Hidden collapsed
      8 msg_011CgZmNeKjqDbRTP4uCxXhS:0 Thinking { text: "", open: false, duration_ms: Some(864) }
      9 msg_011CgZmNeKjqDbRTP4uCxXhS:1 Prose { text: [Text("The file is a single line, `CURRENT`, followed by an empty line 2. Here is the plan:\n\n**Plan: change README.md's only line from CURRENT to UPDATED**\n\n1. Edit `<MACHINE_PATH>, replacing `CURRENT` on line 1 with `UPDATED`. Line 2 stays empty.\n2. Verify by re-reading the file. It should contain `UPDATED` and nothing else.\n\nThe directory …
-    10 2efce8ec-d200-4f2e-a268-35507509722e Hidden collapsed
     11 msg_011CgZmNuVZWh1y9vGcKxJPi:0 Thinking { text: "", open: false, duration_ms: Some(1448) }
-    12 toolu_01DVora4r1ruGMLASXwZS7AW Explore { verb: Search, subject: "select:EnterPlanMode", state: Succeeded, result: "" } run[toolu_01DVora4r1ruGMLASXwZS7AW..toolu_014Sn8qWLyJQDgHsDxKvVpEB x2 recent=1] collapsed
-    13 fb8057e5-2299-4e3c-aa5e-31136f84d11f Hidden run[toolu_01DVora4r1ruGMLASXwZS7AW..toolu_014Sn8qWLyJQDgHsDxKvVpEB x2] collapsed
+    12 toolu_01DVora4r1ruGMLASXwZS7AW Explore { verb: Search, subject: "select:EnterPlanMode", state: Succeeded, result: "" } run[toolu_01DVora4r1ruGMLASXwZS7AW..toolu_014Sn8qWLyJQDgHsDxKvVpEB x2 recent=1]
     14 toolu_014Sn8qWLyJQDgHsDxKvVpEB ToolCall { server: "", tool: "EnterPlanMode", fact: "", state: Succeeded, result: "Entered plan mode. You should now focus on exploring the codebase and designing an implementation approach.\n\nIn plan mode, you should:\n1. Thoroughly explore the codebase to understand existing patterns\n2. Identify similar features and architectural approaches\n3. Consider mult…
-    15 c4f6b266-3784-4953-ac46-b2423b734bfe Hidden collapsed
     16 msg_011CgZmP4dyjuaJ4V5Z7XXvq:0 Prose { text: [Text("The task is trivial and I've already read the file, so I'll skip the agents and write the plan file.")], streaming: false, working_note: false }
-    17 bb42b05a-6676-4cee-95aa-22bddafe9988 Hidden collapsed
     18 toolu_01Eo5zemkpU6C1Gky4EY5tfo Ask(Plan { title: Some("Plan: Update README.md"), body: "\n## Context\n`<MACHINE_PATH> contains a single line, `CURRENT`. The request is to change it to `UPDATED`.\n\n## Step\n1. Edit `README.md`, replacing `CURRENT` on line 1 with `UPDATED`. The trailing newline stays as is.\n\n## Verification\nRe-read `README.md`. It should contain only `UPDATED`.\n\n(The dire…
-    19 df1a388c-c259-4083-ad62-e4704ebd14d9 Hidden collapsed
     20 msg_011CgZmPSm1BWEJgWjKCQbvP:0 Thinking { text: "", open: false, duration_ms: Some(1161) }
-    21 692e9049-2fec-4df9-b079-5abc27d39e14 Hidden collapsed
     22 toolu_018BpaZgnASE7U4XRoKUNFMm Ask(Plan { title: Some("Plan: Update README.md"), body: "\n## Context\n`<MACHINE_PATH> contains a single line, `CURRENT`. The request is to change it to `UPDATED`.\n\n## Why the change is needed\nThe README's text is out of date relative to what the user wants it to say. Their stated goal is for its only line to read `UPDATED` instead of `CURRENT`. The user gave…
-    23 c2b0f102-97be-4f8d-8392-a8ee0bf3e36f Hidden collapsed
     24 msg_011CgZmPqAeRs4TX2sxsDAvR:0 Thinking { text: "", open: false, duration_ms: Some(1355) }
-    25 toolu_01EQtDFgpker651TqbvM1M1U FileChange { files: [FileRow { path: "<MACHINE_PATH>", change: Edited, added: 1, removed: 1, line: Some(1) }], state: Succeeded } run[toolu_01EQtDFgpker651TqbvM1M1U..toolu_01NeM5F3Wbf3vRM14UzZKjmu x2 recent=1] collapsed
-    26 47205c9e-2397-4416-ba1b-dc22542ee837 Hidden run[toolu_01EQtDFgpker651TqbvM1M1U..toolu_01NeM5F3Wbf3vRM14UzZKjmu x2] collapsed
+    25 toolu_01EQtDFgpker651TqbvM1M1U FileChange { files: [FileRow { path: "<MACHINE_PATH>", change: Edited, added: 1, removed: 1, line: Some(1) }], state: Succeeded } run[toolu_01EQtDFgpker651TqbvM1M1U..toolu_01NeM5F3Wbf3vRM14UzZKjmu x2 recent=1]
     27 toolu_01NeM5F3Wbf3vRM14UzZKjmu Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_01EQtDFgpker651TqbvM1M1U..toolu_01NeM5F3Wbf3vRM14UzZKjmu x2 recent=0 RunCounts { commands: 0, edits: 1, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
-    28 2a4023b4-a024-48a7-8f91-2e1db26e7717 Hidden collapsed
     29 msg_011CgZmQ4DTgkZi2MaKWYPFt:0 Prose { text: [Text("I changed `README.md`'s only line from `CURRENT` to `UPDATED`. Re-reading the file shows `UPDATED` on line 1 and the empty line 2 unchanged. The directory is not a git repository, so there was nothing to commit.\n\nI wrote up the plan with the reason for the change, and you approved it through ExitPlanMode. The plan is saved at `<MACHINE_PAT…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 28892, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None

@@ -227,7 +227,7 @@ impl Walk {
     fn chat_turn(&mut self) -> Result<(), String> {
         self.open(
             "planner",
-            |drawn| labelled(drawn, "share one string") && drawn.has("chat.row.turn-end"),
+            |drawn| labelled(drawn, "share one string") && drawn.has("chat.row.turn-line"),
             "the answered chat",
         )?;
         self.audit("chat-turn")?;

@@ -1295,7 +1295,7 @@ impl State {
         let uuid = row.envelope.uuid.clone();
         let whole = unwrap_pasted(&message_text(&row.message.content));
         if !peer_message_bodies(&whole).is_empty() {
-            return self.reflected_messages(&whole);
+            return self.reflected_messages(emit, &whole);
         }
         // A compaction's summary is the model's, drawn as the compaction row.
         if row.is_compact_summary == Some(true) || row.is_meta == Some(true) {
@@ -1626,10 +1626,17 @@ impl State {
     }
 
     /// Agent messages that arrived on the messaging socket, as Claude
-    /// showed them to the model: the consumption point.
-    fn reflected_messages(&mut self, text: &str) {
+    /// showed them to the model: the consumption point, where a message
+    /// whose row was held is drawn into the turn that took it.
+    fn reflected_messages(&mut self, emit: &mut Emit, text: &str) {
         // Claude answers a message from its socket in a turn of its own.
         self.shared.turn_started();
+        // Messages Claude shows together open its turn together when
+        // nothing else has been written in it yet.
+        let opening = self
+            .shared
+            .turn()
+            .is_some_and(|turn| turn.first().is_none());
         for body in peer_message_bodies(text) {
             // The files the message carries were handed over as elements
             // naming this host's copies; as positioned text the body reads
@@ -1648,7 +1655,27 @@ impl State {
                         .position(|message| message.words.trim() == body)
                 })
             {
-                let PendingMessage { id, .. } = self.messages.remove(at);
+                let PendingMessage { id, row, .. } = self.messages.remove(at);
+                if let Some(row) = row {
+                    let key = row.key.clone();
+                    self.shared.item(
+                        emit,
+                        ItemDraft {
+                            key: row.key,
+                            text: row.text,
+                            attachments: row.attachments,
+                            input_id: row.input_id,
+                            body: row.body,
+                            complete: true,
+                            ..Default::default()
+                        },
+                    );
+                    if opening {
+                        self.shared.opened_by(&key);
+                    } else {
+                        self.shared.steered(&key);
+                    }
+                }
                 self.shared.message_consumed(&id);
             }
         }

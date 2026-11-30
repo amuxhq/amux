@@ -540,6 +540,12 @@ struct PendingMessage {
     text: String,
     /// The message's own words, without the label.
     words: String,
+    /// Its row, held until Claude shows the message to the model when
+    /// Claude could not take it as it arrived: drawn then, it is the first
+    /// item of the turn Claude runs for it, or a steer of the turn it joins,
+    /// rather than an item before the turn it opens.
+    #[serde(default, with = "serde_pb::opt_msg")]
+    row: Option<wire::Item>,
 }
 
 /// The newest slash command's item, which its output row fills in.
@@ -1439,6 +1445,7 @@ impl State {
             id: entry.input_id,
             text: text.clone(),
             words,
+            row: None,
         });
         emit.effect(Effect::Terminal(TerminalInput::Prompt {
             text,
@@ -1447,13 +1454,13 @@ impl State {
     }
 
     /// An agent message goes to Claude's messaging socket and is accepted
-    /// at once; its item is the record that it arrived. Claude runs it as a
-    /// turn of its own when idle and folds it into the turn running
-    /// otherwise, so an idle agent's turn begins at the hand-off and the
-    /// message is its first item. Idle is known only once Claude has
-    /// started and nothing it will run first is on its way: a prompt typed
-    /// through amux or in its own terminal whose row is owed. Otherwise the
-    /// message is written as it stands, before the turn Claude runs for it.
+    /// at once. Claude runs it as a turn of its own when idle and folds it
+    /// into the turn running otherwise, so an idle agent's turn begins at
+    /// the hand-off and the message's row is its first item. Idle is known
+    /// only once Claude has started and nothing it will run first is on its
+    /// way: a prompt typed through amux or in its own terminal whose row is
+    /// owed. Otherwise the row waits until Claude shows the message to the
+    /// model, which says which turn took it.
     fn agent_message(&mut self, emit: &mut Emit, envelope: Envelope) {
         if self.shared.message_repeated(emit, &envelope.id) {
             return;
@@ -1463,27 +1470,38 @@ impl State {
         // Claude shows the model the text as carried, label and all, and
         // that is what its transcript reflects.
         let carried = crate::shared::carried(&envelope);
-        self.messages.push(PendingMessage {
-            id: envelope.id.clone(),
-            text: carried.clone(),
-            words: item.text.clone(),
-        });
-        if self.shared.is_started()
+        let idle = self.shared.is_started()
             && !self.shared.is_busy()
             && !self.shared.typed_unrecorded()
-            && self.prompt_unseen.is_none()
-        {
-            self.shared.turn_started();
-        }
+            && self.prompt_unseen.is_none();
         emit.effect(Effect::Inject {
             id: envelope.id.clone(),
-            text: carried,
+            text: carried.clone(),
             attachments: item.attachments.clone(),
             via: Carrier::MessagingSocket,
         });
-        let key = item.key.clone();
-        self.shared.item(emit, item);
-        crate::claude_common::input_written(&mut self.shared, &key);
+        let row = if idle {
+            self.shared.turn_started();
+            let key = item.key.clone();
+            self.shared.item(emit, item.clone());
+            crate::claude_common::input_written(&mut self.shared, &key);
+            None
+        } else {
+            Some(wire::Item {
+                key: item.key.clone(),
+                text: item.text.clone(),
+                attachments: item.attachments.clone(),
+                input_id: item.input_id.clone(),
+                body: item.body.clone(),
+                ..Default::default()
+            })
+        };
+        self.messages.push(PendingMessage {
+            id: envelope.id.clone(),
+            text: carried,
+            words: item.text,
+            row,
+        });
         self.shared.accept(emit, &envelope.id, true);
     }
 

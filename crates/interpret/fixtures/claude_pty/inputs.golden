@@ -67,9 +67,9 @@ item a5 message final at=1800000000060 text="Looking." turn=3
 ## 19 agent_message {"envelope":"e2","from":"reviewer","text":"and the tests"}
 effect inject e2 via MessagingSocket
 effect reply e2 queued
-item agent-message:6532 agent_message final input=e2 at=1800000000000 text="and the tests" turn=3
 pending [e2]
 ## 20 fact {"channel":"transcript","json":{"isMeta":true,"message":{"content":"Another Claude session sent a message:\nand the tests\n\nThis came from another Claude session — not typed by your user.","role":"user"},"origin":{"kind":"peer"},"sessionId":"s1","timestamp":"2027-01-15T08:00:00.061Z","type":"user","uuid":"u6"}}
+item agent-message:6532 agent_message final input=e2 at=1800000000000 text="and the tests" turn=3
 pending []
 ## 21 fact {"channel":"transcript","json":{"durationMs":20,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:00.070Z","type":"system","uuid":"d5"}}
 item turn:3 turn final at=1800000000070 text="" #3 TURN_OUTCOME_COMPLETED started=1800000000050 turn=3

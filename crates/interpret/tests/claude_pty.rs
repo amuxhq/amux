@@ -426,7 +426,8 @@ fn failed_report(id: &[u8]) -> Event {
 /// transcript shows the words alone.
 #[test]
 fn a_failed_report_is_worded_for_the_parents_provider() {
-    let (mut state, _) = ClaudePty::initial(&wire::AgentSpec::default());
+    // Idle, so Claude takes it at once and its row is drawn with it.
+    let (mut state, _) = started_claude();
     let stepped = ClaudePty::step(&mut state, failed_report(b"env-failed"));
     let injected = stepped.effects.iter().find_map(|effect| match effect {
         Effect::Inject { text, .. } => Some(text.clone()),
@@ -440,6 +441,78 @@ fn a_failed_report_is_worded_for_the_parents_provider() {
         stepped.step.items[0].text,
         "the provider exited: exit code 1"
     );
+}
+
+/// An agent message Claude cannot take as it arrives (still starting, or
+/// busy) is handed to its socket at once, but its row waits until Claude
+/// shows it to the model: drawn then, it is the first item and the named
+/// opener of the turn Claude runs for it, not a loose row above that turn.
+#[test]
+fn an_agent_message_claude_takes_later_opens_the_turn_it_is_shown_in() {
+    let (mut state, _) = ClaudePty::initial(&wire::AgentSpec::default());
+    let envelope = wire::Envelope {
+        id: b"env-1".to_vec(),
+        body: Some(wire::envelope::Body::Message(wire::MessageBody {
+            text: "look at the diff".to_owned(),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    let arrived = ClaudePty::step(&mut state, Event::AgentMessage(envelope));
+    assert!(
+        arrived
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Inject { .. })),
+        "handed to Claude's socket at once"
+    );
+    assert!(arrived.step.items.is_empty(), "{:?}", arrived.step.items);
+    assert!(arrived.step.turns.is_empty());
+
+    let shown = ClaudePty::step(
+        &mut state,
+        transcript_row(serde_json::json!({
+            "type": "user",
+            "uuid": "u1",
+            "isMeta": true,
+            "origin": {"kind": "peer"},
+            "sessionId": "s1",
+            "timestamp": "2027-01-15T08:00:00.000Z",
+            "message": {
+                "role": "user",
+                "content": "Another Claude session sent a message:\nlook at the diff\n\nThis came from another Claude session \u{2014} not typed by your user.",
+            },
+        })),
+    );
+    let stamps: Vec<(&str, u64)> = shown
+        .step
+        .items
+        .iter()
+        .map(|item| (item.key.as_str(), item.turn))
+        .collect();
+    assert_eq!(stamps, [("agent-message:656e762d31", 1)]);
+    assert_eq!(shown.step.turns.len(), 1, "{:?}", shown.step.turns);
+    assert_eq!(shown.step.turns[0].id, 1);
+    assert!(state.shared().pending_messages().is_empty());
+    let ended = ClaudePty::step(
+        &mut state,
+        transcript_row(serde_json::json!({
+            "type": "system",
+            "subtype": "turn_duration",
+            "uuid": "d1",
+            "durationMs": 5,
+            "sessionId": "s1",
+            "timestamp": "2027-01-15T08:00:00.010Z",
+        })),
+    );
+    let record = ended
+        .step
+        .turns
+        .iter()
+        .find(|turn| turn.ended_at_ms.is_some())
+        .expect("the turn ends");
+    assert_eq!(record.opened_by, ["agent-message:656e762d31"]);
+    assert!(ended.broken.is_none(), "{:?}", ended.broken);
 }
 
 // --- plan approval choices: Yes, Yes and switch to a named permission, Keep

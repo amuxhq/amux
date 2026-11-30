@@ -45,7 +45,6 @@ snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_na
 ## 16 agent_message {"envelope":"e1","from":"lead","text":"Status?"}
 effect inject e1 via MessagingSocket
 effect reply e1 queued
-item agent-message:6531 agent_message final input=e1 at=1800000000000 text="Status?" turn=1
 pending [e1]
 ## 17 input {"id":"n3","send_now":{"target":"e1"}}
 effect reply n3 rejected:NOT_QUEUED
@@ -59,7 +58,7 @@ effect terminal prompt "Then summarise."
 item turn:1 turn final at=1800000000080 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000075 turn=1
 snapshot said "Built with the staging config."
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7030] steers=[q1,agent-message:6531] answer=[a2]
+turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7030] steers=[q1] answer=[a2]
 turn_end 1 last=a2
 ## 21 input {"id":"n4","send_now":{"target":"p2"}}
 effect reply n4 rejected:NOT_QUEUED

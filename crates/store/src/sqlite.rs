@@ -1223,32 +1223,28 @@ impl Writing {
     }
 
     /// The text a parent's report of the turn carries, and how the turn
-    /// ended: from its record once that says it ended, its answer's items'
-    /// text in order; otherwise, from an interpreter that writes no records,
-    /// the turn end's own last message and outcome.
+    /// ended: from its ended record, which the interpreter writes in the
+    /// same step as the turn end, its answer's items' text in order. A turn
+    /// end with no such record still reports, with no words and the turn
+    /// end's outcome, so the parent is never left waiting on it.
     fn report_of(
         &mut self,
         rows: &Rows<'_>,
         turn_end: &wire::TurnEnd,
     ) -> Result<(String, i32), StoreError> {
         let agent = self.row.agent.clone();
-        if let Some(turn) = self
+        let Some(turn) = self
             .turn(rows, turn_end.turn_id)?
             .filter(|turn| turn.ended_at_ms.is_some())
             .cloned()
-        {
-            let mut texts = Vec::new();
-            for key in &turn.answer {
-                texts.push(rows.item_text(&agent, key)?);
-            }
-            return Ok((texts.join("\n\n"), turn.outcome));
-        }
-        let text = if turn_end.last_message_key.is_empty() {
-            String::new()
-        } else {
-            rows.item_text(&agent, &turn_end.last_message_key)?
+        else {
+            return Ok((String::new(), turn_end.outcome));
         };
-        Ok((text, turn_end.outcome))
+        let mut texts = Vec::new();
+        for key in &turn.answer {
+            texts.push(rows.item_text(&agent, key)?);
+        }
+        Ok((texts.join("\n\n"), turn.outcome))
     }
 }
 

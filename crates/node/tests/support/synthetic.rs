@@ -580,10 +580,19 @@ async fn answer_input(
     }
 }
 
-/// A step that ends a turn whose last message is the item `key`, marked as
-/// the incarnation's last, as a one-shot agent's final turn is.
+/// A step that ends a turn whose answer is the item `key`, marked as the
+/// incarnation's last, as a one-shot agent's final turn is: the turn's end
+/// record, whose answer the parent's report reads, and the turn end.
 pub fn turn_end(turn_id: u64, key: &str) -> Step {
     Step {
+        turns: vec![wire::Turn {
+            id: turn_id,
+            started_at_ms: 4_000,
+            ended_at_ms: Some(4_000),
+            outcome: wire::TurnOutcome::Completed as i32,
+            answer: vec![key.to_owned()],
+            ..Default::default()
+        }],
         turn_end: Some(TurnEnd {
             turn_id,
             last_message_key: key.to_owned(),

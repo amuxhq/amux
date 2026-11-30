@@ -369,8 +369,8 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
     fresh.commit(vec![Step {
         items: vec![item("p", 3, 1), item("a", 3, 2), item("b", 3, 3)],
         turns: vec![failed],
-        // The turn end names another message and outcome, as an
-        // interpreter that writes no records does: the record wins.
+        // The turn end names another message and outcome: the record
+        // wins.
         turn_end: Some(TurnEnd {
             turn_id: 3,
             last_message_key: "p".into(),
@@ -379,8 +379,8 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
         }),
         ..Default::default()
     }]);
-    // A turn with no record reports from its turn end, as before turns
-    // were recorded.
+    // A turn end with no record still reports, so the parent is not left
+    // waiting: no words, the turn end's outcome.
     fresh.commit(vec![Step {
         items: vec![item("c", 0, 5)],
         turn_end: Some(TurnEnd {
@@ -407,7 +407,7 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
         fresh.store.deliveries().unwrap(),
         [
             report(3, "text of a\n\ntext of b", TurnOutcome::Failed, true),
-            report(4, "text of c", TurnOutcome::Interrupted, false),
+            report(4, "", TurnOutcome::Interrupted, false),
         ]
     );
 }

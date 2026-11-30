@@ -459,8 +459,22 @@ fn a_turn_end_with_a_parent_inserts_a_delivery() {
     child_row.incarnation = 2;
     store.put_agent(&child_row).unwrap();
 
+    // As an interpreter ends a turn: its answer's item, the turn's end
+    // record naming it, and the turn end, in one step. The report's words
+    // and outcome are the record's.
     let turn = |key: &str| Step {
-        items: vec![item(key, "the answer")],
+        items: vec![Item {
+            turn: 7,
+            ..item(key, "the answer")
+        }],
+        turns: vec![wire::Turn {
+            id: 7,
+            started_at_ms: 5,
+            ended_at_ms: Some(5),
+            outcome: wire::TurnOutcome::Interrupted as i32,
+            answer: vec![key.into()],
+            ..Default::default()
+        }],
         turn_end: Some(TurnEnd {
             turn_id: 7,
             last_message_key: key.into(),

@@ -710,7 +710,7 @@ wait it retries every 30 seconds. For each row it:
   child's host judges for itself;
 - keeps it while the parent's host is away;
 - otherwise sends it as an `Envelope` from the child whose body is a
-  `ChildReport`: a turn that ended (the child's last message as its text) or
+  `ChildReport`: a turn that ended (the turn's answer as its text) or
   an incarnation that exited (how it ended as data, which the parent's
   interpreter words for its model, as "the provider exited: exit code 1"),
   carrying the parent's incarnation and the child's, with an id derived from

@@ -601,14 +601,15 @@ impl Chat {
     /// Starts reading every turn the reader opened whose work the window
     /// does not hold: one opened before a reconnect swapped the window, or
     /// one paged back in. A read already under way goes on alone, and a
-    /// turn whose owner could not be reached waits for the reader to open
-    /// it again.
+    /// turn whose read failed waits for the reader to open it again.
     fn read_open_turns(&self, state: &SessionState, fold: &FoldState) {
         let transcript = state.transcript();
         for &turn in &fold.turns {
             let folded = matches!(transcript.work(turn), Some(ui_state::Work::Folded { .. }));
-            let unreachable = transcript.turn(turn).is_some_and(|held| held.unreachable);
-            if folded && !unreachable {
+            let unread = transcript
+                .turn(turn)
+                .is_some_and(|held| held.unread.is_some());
+            if folded && !unread {
                 self.read_turn(turn);
             }
         }

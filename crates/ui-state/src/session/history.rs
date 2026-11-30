@@ -9,13 +9,13 @@ use wire::Rejected;
 use wire::dump::{
     ClientBlob, ClientBlobState, ClientCatalogue, ClientConnection, ClientEntries, ClientInput,
     ClientInputState, ClientPage, ClientSent, ClientSession, ClientSessionMsg, ClientTranscript,
-    ClientTurn, ClientTurnItems, ClientTurnUnreachable, client_sent, client_session_msg,
+    ClientTurn, ClientTurnItems, ClientTurnUnread, ClientUnread, client_sent, client_session_msg,
 };
 
 use super::{Arrivals, Msg, SessionState};
 use crate::body::AgentState;
 use crate::inputs::{InputOutcome, InputState, InputWhat, Inputs, Refusal, SentInput};
-use crate::transcript::{Held, HeldTurn, Transcript};
+use crate::transcript::{Held, HeldTurn, Transcript, Unread};
 use crate::{BlobStatus, Connection};
 
 impl SessionState {
@@ -80,8 +80,8 @@ impl SessionState {
                 .into_iter()
                 .filter_map(|turn| {
                     Some(HeldTurn {
+                        unread: from_unread(turn.unread()),
                         record: turn.record?,
-                        unreachable: turn.unreachable,
                     })
                 })
                 .collect();
@@ -177,9 +177,10 @@ impl Msg {
                 done: *done,
                 epoch: *epoch,
             }),
-            Msg::TurnUnreachable { turn, epoch } => Of::TurnUnreachable(ClientTurnUnreachable {
+            Msg::TurnUnread { turn, epoch, why } => Of::TurnUnread(ClientTurnUnread {
                 turn: *turn,
                 epoch: *epoch,
+                why: unread(Some(*why)) as i32,
             }),
             Msg::TurnClosed { turn } => Of::TurnClosed(*turn),
             Msg::Connection(state) => Of::Connection(connection(*state) as i32),
@@ -232,9 +233,10 @@ impl Msg {
                 done: page.done,
                 epoch: page.epoch,
             },
-            Of::TurnUnreachable(held) => Msg::TurnUnreachable {
+            Of::TurnUnread(held) => Msg::TurnUnread {
                 turn: held.turn,
                 epoch: held.epoch,
+                why: from_unread(held.why()).ok_or("an unread turn with no reason")?,
             },
             Of::TurnClosed(turn) => Msg::TurnClosed { turn },
             Of::Connection(state) => Msg::Connection(from_connection(state)),
@@ -275,9 +277,25 @@ fn transcript(transcript: &Transcript) -> ClientTranscript {
             .turns()
             .map(|turn| ClientTurn {
                 record: Some(turn.record.clone()),
-                unreachable: turn.unreachable,
+                unread: unread(turn.unread) as i32,
             })
             .collect(),
+    }
+}
+
+fn unread(why: Option<Unread>) -> ClientUnread {
+    match why {
+        None => ClientUnread::None,
+        Some(Unread::Unreachable) => ClientUnread::Unreachable,
+        Some(Unread::Failed) => ClientUnread::Failed,
+    }
+}
+
+fn from_unread(why: ClientUnread) -> Option<Unread> {
+    match why {
+        ClientUnread::None => None,
+        ClientUnread::Unreachable => Some(Unread::Unreachable),
+        ClientUnread::Failed => Some(Unread::Failed),
     }
 }
 

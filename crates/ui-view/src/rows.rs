@@ -318,6 +318,10 @@ pub struct TurnLine {
     /// Its work could not be read, the agent's owner being out of reach:
     /// it stays folded, and its line says so.
     pub unreachable: bool,
+    /// Its work could not be read for another reason, as when the owner no
+    /// longer keeps it: it stays folded, and its line says "Couldn't load
+    /// this turn". Opened again, it is read again.
+    pub failed: bool,
 }
 
 /// How a finished turn ended, as its line says it.

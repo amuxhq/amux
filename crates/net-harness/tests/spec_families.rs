@@ -542,10 +542,19 @@ async fn stop_and_send_are_lineage_checked_across_hosts() {
         .expect("the parent's send resumes its child");
     let resumed = row(&net, "server", "helper").await.unwrap();
     assert_eq!(resumed.incarnation, 2);
-    assert_eq!(
-        with_input(&net, "helper", &message_id("from-lead")).await,
-        1
-    );
+    // The send is accepted before the resumed incarnation's journal holds
+    // the message's row; wait for the row rather than read it at once.
+    until("the parent's message in the resumed child", || {
+        let net = &net;
+        async move {
+            match with_input(net, "helper", &message_id("from-lead")).await {
+                1 => Ok(()),
+                held => Err(format!("{held} rows carry it")),
+            }
+        }
+    })
+    .await
+    .unwrap();
     assert_eq!(
         with_input(&net, "helper", &message_id("from-other")).await,
         0

@@ -2193,7 +2193,8 @@ fn subagents_held(state: &State) -> usize {
 
 /// A finished subagent stays in the checkpoint only while a call row waits
 /// on it: here the Agent call that ran it in the foreground, whose result
-/// comes after the notice and hands back the subagent's own last words.
+/// comes after the notice and hands back the subagent's own last words, so
+/// the notice writes no notification of its own.
 /// Then nothing of it is kept, and a late frame of it, as a stopped task
 /// flushes the refused result of the call it was in, starts nothing.
 #[test]
@@ -2213,7 +2214,12 @@ fn a_finished_subagent_leaves_the_checkpoint_once_its_call_returns() {
             "summary": "RED", "output_file": "",
         })),
     ] {
-        ClaudeSdk::step(&mut state, event);
+        let stepped = ClaudeSdk::step(&mut state, event);
+        let notified = super::claude_pty::notifications([&stepped.step]);
+        assert!(
+            notified.is_empty(),
+            "a subagent in the foreground answers with its call: {notified:#?}"
+        );
     }
     assert_eq!(
         subagents_held(&state),

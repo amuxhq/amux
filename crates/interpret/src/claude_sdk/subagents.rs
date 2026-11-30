@@ -573,7 +573,9 @@ impl State {
     /// task. A call of a subagent's own chat that launched it in the
     /// background ends with it; one of the agent's own finished as
     /// launched with its turn, and the notification is an item of its own
-    /// in the agent's chat, with what the subagent reported.
+    /// in the agent's chat, with what the subagent reported. One the agent
+    /// waits on in the foreground has no notification item: its call's
+    /// result carries what it said.
     pub(super) fn task_notified(
         &mut self,
         emit: &mut Emit,
@@ -596,6 +598,13 @@ impl State {
         {
             calls.push(call);
         }
+        // A call of the agent's own that waits on the subagent in the
+        // foreground hands its answer back with its result.
+        let foreground = calls.iter().any(|call| {
+            self.tools
+                .get(call)
+                .is_some_and(|tool| !tool.background && tool.state == ToolState::Running as i32)
+        });
         for call in calls {
             if let Some(Some(holder)) = self.holder(&call)
                 && let Some(holding) = self.subagents.get_mut(&holder)
@@ -629,7 +638,7 @@ impl State {
                 self.shared.turn_started();
             }
         }
-        if !nested {
+        if !nested && !foreground {
             let notified = wire::ClaudeTask {
                 task_id: task.task_id.clone(),
                 description: title,

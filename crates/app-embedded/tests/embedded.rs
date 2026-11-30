@@ -990,9 +990,16 @@ async fn shown(app: &AppRuntime, agent: &AgentKey) -> (FleetCard, Vec<String>) {
             .collect::<Vec<_>>()
     };
     // The chat's rows stream apart from the card: the answering turn's
-    // end can follow the card going idle.
+    // end can follow the card going idle, and until it lands the turn
+    // draws as running, with no line.
     eventually(app, "the chat's rows from the store", || {
         matches!(chat.frame().phase, ui_state::PhaseView::Idle)
+            && !chat
+                .session()
+                .state()
+                .transcript()
+                .entries()
+                .any(|entry| matches!(entry, ui_state::Entry::Running { .. }))
             && rows()
                 .iter()
                 .any(|row| row.contains("answered from the phone"))

@@ -310,11 +310,20 @@ public enum ChatWords {
     /// is under way or cannot be: its work loading, its device out of
     /// reach, or its work not to be read. Nil otherwise.
     public static func turnLineState(_ line: TurnLine, host: String) -> String? {
-        if line.unreachable { return String(localized: "Can’t reach \(host)") }
-        if line.failed { return String(localized: "Couldn’t load this turn") }
-        if line.loading { return String(localized: "Loading…") }
+        readingState(unreachable: line.unreachable, failed: line.failed, loading: line.loading, host: host)
+    }
+
+    /// What a fold of work (a finished turn's line, the running turn's
+    /// earlier work) says while opening it is under way or cannot be.
+    public static func readingState(unreachable: Bool, failed: Bool, loading: Bool, host: String) -> String? {
+        if unreachable { return String(localized: "Can’t reach \(host)") }
+        if failed { return String(localized: "Couldn’t load this turn") }
+        if loading { return String(localized: "Loading…") }
         return nil
     }
+
+    /// The running turn's work before its newest steps, folded to one line.
+    public static var earlierWork: String { String(localized: "Earlier work") }
 
     /// How a job the agent left in the background ended, as its own row
     /// says when the provider reports it: "Background task finished: Run

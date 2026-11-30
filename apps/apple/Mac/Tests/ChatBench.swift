@@ -158,14 +158,14 @@ final class ChatBench: XCTestCase {
             let drawn = FirstFrame { line(id).map { $0.open && !$0.loading } ?? false }
             meter.start()
             let began = MainThreadMeter.now
-            chat.toggleTurn(folded, at: id)
+            chat.toggleTurn(folded.turn, at: id)
             try await until("the turn's work drawn", within: 60) { drawn.at != nil }
             try await quiet(meter)
             let span = meter.stop()
             drawn.stop()
             add("open folded long", "time to rows drawn", "ms", ((drawn.at ?? began) - began) * 1000)
             add("open folded long", "longest main-thread stretch", "ms", span.longest * 1000)
-            if let shut = line(id) { chat.toggleTurn(shut, at: id) }
+            if let shut = line(id) { chat.toggleTurn(shut.turn, at: id) }
             try await quiet(meter)
         }
         add("open folded long", "opened", "count", Double(opened.count))

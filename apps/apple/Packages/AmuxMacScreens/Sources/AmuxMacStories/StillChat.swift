@@ -72,14 +72,15 @@ final class StillChat: ChatSurface {
     private(set) var heldRow: String?
     func readerMoved() { heldRow = nil }
 
-    func toggleTurn(_ line: TurnLine, at id: String) {
+    func toggleTurn(_ turn: UInt64, at id: String) {
         heldRow = id
-        if openTurns.remove(line.turn) == nil { openTurns.insert(line.turn) }
+        if openTurns.remove(turn) == nil { openTurns.insert(turn) }
         revision += 1
     }
 
     /// The rows that draw, in order: each finished turn opened by the reader
-    /// with its work under its line.
+    /// with its work under its line, and the running turn's earlier work
+    /// under its row once opened.
     private var feed: [Row] {
         var drawn: [Row] = []
         for row in rows {
@@ -89,6 +90,12 @@ final class StillChat: ChatSurface {
                 row.kind = .turnLine(line)
                 drawn.append(row)
                 if line.open { drawn += (work[line.turn] ?? []).compactMap(folded) }
+            } else if case .earlierWork(let turn, _, let loading, let unreachable, let failed) = row.kind {
+                let open = openTurns.contains(turn)
+                row.kind = .earlierWork(
+                    turn: turn, open: open, loading: loading, unreachable: unreachable, failed: failed)
+                drawn.append(row)
+                if open { drawn += (work[turn] ?? []).compactMap(folded) }
             } else {
                 drawn.append(row)
             }

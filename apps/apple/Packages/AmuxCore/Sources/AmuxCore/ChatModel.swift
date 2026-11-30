@@ -537,15 +537,16 @@ public final class ChatModel {
         source.toggleGroup(group.first)
     }
 
-    /// Opens or closes a finished turn's work under its line, the row `id`;
-    /// the line says which, and the next deltas splice the work in as it is
+    /// Opens or closes a finished turn's work under its line, or the
+    /// running turn's earlier work under its row, that row being `id`; the
+    /// row says which, and the next deltas splice the work in as it is
     /// read. Nothing on screen moves for it: the work pushes what is below
     /// the line down, so the reader no longer follows the newest row, and
     /// the list holds the line where it is.
-    public func toggleTurn(_ line: TurnLine, at id: String) {
+    public func toggleTurn(_ turn: UInt64, at id: String) {
         heldRow = id
         setFollowing(false)
-        source.toggleTurn(line.turn)
+        source.toggleTurn(turn)
     }
 
     /// The reader moved the list: it holds whatever they read from now on,

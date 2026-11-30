@@ -189,7 +189,7 @@ private struct RowCell: View {
                 toggle: { chat.toggle(row.id) },
                 toggleRun: { if let run = row.run { chat.toggleRun(run) } },
                 toggleGroup: { if let group = row.group { chat.toggleGroup(group) } },
-                toggleTurn: { if case .turnLine(let line) = row.kind { chat.toggleTurn(line, at: row.id) } },
+                toggleTurn: { if let turn = row.foldedTurn { chat.toggleTurn(turn, at: row.id) } },
                 openAgent: { openAgent($0) },
                 host: host)
             .environment(\.liveStep, live)

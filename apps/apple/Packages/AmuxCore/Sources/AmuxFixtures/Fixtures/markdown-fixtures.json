@@ -638,6 +638,25 @@
       ]
     },
     {
+      "source": "Read every crate's entry point, then build.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Read every crate's entry point, then build.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "source": "Collapse the pairing errors onto one string.",
       "blocks": [
         {

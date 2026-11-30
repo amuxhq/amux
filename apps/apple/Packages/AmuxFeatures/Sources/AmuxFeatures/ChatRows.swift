@@ -324,6 +324,10 @@ public struct ChatRowView: View {
             AskRowView(ask: ask, rail: rail, expanded: expanded, toggle: toggle)
         case .turnLine(let line):
             TurnLineRow(line: line, host: host, toggle: toggleTurn)
+        case .earlierWork(_, let open, let loading, let unreachable, let failed):
+            EarlierWorkRow(
+                open: open, loading: loading, unreachable: unreachable, failed: failed, host: host,
+                toggle: toggleTurn)
         case .compaction(let automatic, let idle, let after, let before):
             FeedRule(
                 kind: "compaction",
@@ -1380,51 +1384,97 @@ struct StepTail: Equatable {
 /// its device cannot be reached, it says so beside the words. A failed
 /// turn's line takes the removed ink, and the failure's words follow it.
 struct TurnLineRow: View {
-    @Environment(\.design) private var design
     let line: TurnLine
     let host: String
     let toggle: () -> Void
 
     var body: some View {
-        let words = ChatWords.turnLine(line)
-        let state = ChatWords.turnLineState(line, host: host)
-        let failed = line.outcome == .failed
-        VStack(alignment: .leading, spacing: 6) {
-            Button(action: toggle) {
-                HStack(spacing: 6) {
-                    Text(words)
-                        .designFont(.detail, design)
-                        .foregroundStyle(failed ? design.removed.color : design.inkMuted.color)
-                        .lineLimit(1)
-                        // A measured duration: a compared screenshot masks it.
-                        .reported("chat.row.meta.volatile")
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(design.inkFaint.color)
-                        .rotationEffect(.degrees(line.open && !line.unreachable ? 90 : 0))
-                    if let state {
-                        Text(state)
-                            .designFont(.caption, design)
-                            .foregroundStyle(design.inkFaint.color)
-                            .lineLimit(1)
-                    }
-                    Rectangle().fill(design.hairline.color)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: design.metrics.hairline)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.amuxRow)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint(line.open ? String(localized: "Hides the turn’s work") : String(localized: "Shows the turn’s work"))
+        FoldLineRow(
+            words: ChatWords.turnLine(line), failed: line.outcome == .failed, open: line.open,
+            state: ChatWords.turnLineState(line, host: host),
+            value: FoldLineRow.value(
+                open: line.open, loading: line.loading, unreachable: line.unreachable, failed: line.failed),
             // Named as the row that says a turn ended, which it is: the
             // running turn has no line.
-            .identified(
-                "chat.row.turn-end", label: [words, state ?? ""].filter { !$0.isEmpty }.joined(separator: ", "),
-                value: line.unreachable
-                    ? "unreachable" : line.failed ? "failed" : line.loading ? "loading" : line.open ? "open" : "folded")
+            identifier: "chat.row.turn-end", volatile: true,
+            hint: line.open ? String(localized: "Hides the turn’s work") : String(localized: "Shows the turn’s work"),
+            toggle: toggle)
+    }
+}
+
+/// The running turn's earlier work, folded to one line between what opened
+/// the turn and its newest steps ("Earlier work ›"): a tap draws the rest
+/// of the turn under it, and folds it again.
+struct EarlierWorkRow: View {
+    let open: Bool
+    let loading: Bool
+    let unreachable: Bool
+    let failed: Bool
+    let host: String
+    let toggle: () -> Void
+
+    var body: some View {
+        FoldLineRow(
+            words: ChatWords.earlierWork, failed: false, open: open,
+            state: ChatWords.readingState(unreachable: unreachable, failed: failed, loading: loading, host: host),
+            value: FoldLineRow.value(open: open, loading: loading, unreachable: unreachable, failed: failed),
+            identifier: "chat.row.earlier-work", volatile: false,
+            hint: open ? String(localized: "Hides the earlier work") : String(localized: "Shows the earlier work"),
+            toggle: toggle)
+    }
+}
+
+/// A line over a hairline that folds work away under it, with a chevron
+/// that turns as it opens and what keeps it from opening beside it.
+struct FoldLineRow: View {
+    @Environment(\.design) private var design
+    let words: String
+    /// Drawn in the failure's ink.
+    let failed: Bool
+    let open: Bool
+    let state: String?
+    let value: String
+    let identifier: String
+    /// The words carry a measured duration, which a compared screenshot
+    /// masks.
+    let volatile: Bool
+    let hint: String
+    let toggle: () -> Void
+
+    static func value(open: Bool, loading: Bool, unreachable: Bool, failed: Bool) -> String {
+        unreachable ? "unreachable" : failed ? "failed" : loading ? "loading" : open ? "open" : "folded"
+    }
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 6) {
+                Text(words)
+                    .designFont(.detail, design)
+                    .foregroundStyle(failed ? design.removed.color : design.inkMuted.color)
+                    .lineLimit(1)
+                    .reported("chat.row.meta.volatile", enabled: volatile)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(design.inkFaint.color)
+                    .rotationEffect(.degrees(open ? 90 : 0))
+                if let state {
+                    Text(state)
+                        .designFont(.caption, design)
+                        .foregroundStyle(design.inkFaint.color)
+                        .lineLimit(1)
+                }
+                Rectangle().fill(design.hairline.color)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: design.metrics.hairline)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.amuxRow)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(hint)
+        .identified(
+            identifier, label: [words, state ?? ""].filter { !$0.isEmpty }.joined(separator: ", "), value: value)
         .padding(.bottom, RowGrid.afterRun - 6)
     }
 }

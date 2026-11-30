@@ -22,7 +22,7 @@ public struct RailJoin: Equatable, Sendable {
     /// close a turn break it.
     public static func onRail(_ row: Row) -> Bool {
         switch row.kind {
-        case .prompt, .prose, .turnLine, .turnEnd, .compaction, .boundary, .hidden: false
+        case .prompt, .prose, .turnLine, .earlierWork, .turnEnd, .compaction, .boundary, .hidden: false
         default: true
         }
     }
@@ -40,5 +40,17 @@ public struct RowJoin: Equatable, Sendable {
     public init(rail: RailJoin, closing: UInt64?) {
         self.rail = rail
         self.closing = closing
+    }
+}
+
+extension Row {
+    /// The turn a fold row opens and closes: a finished turn's line, or the
+    /// running turn's earlier work. Nil for every other row.
+    public var foldedTurn: UInt64? {
+        switch kind {
+        case .turnLine(let line): line.turn
+        case .earlierWork(let turn, _, _, _, _): turn
+        default: nil
+        }
     }
 }

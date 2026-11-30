@@ -762,7 +762,7 @@ final class ChatModelTests: XCTestCase {
         guard case .turnLine(let folded)? = model.cell(for: "turn-line:1").row?.kind else {
             return XCTFail("the line draws as a turn line")
         }
-        model.toggleTurn(folded, at: "turn-line:1")
+        model.toggleTurn(folded.turn, at: "turn-line:1")
         XCTAssertEqual(source.turnsToggled, [1])
         XCTAssertEqual(model.heldRow, "turn-line:1", "the list holds the tapped line")
         XCTAssertFalse(model.following, "the work pushes the rows below down, off the bottom")

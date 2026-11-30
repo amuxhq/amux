@@ -1672,7 +1672,7 @@
       {"literal": "\"hand.raised\"", "context": "case .denied, .asking: \"hand.raised\"", "reason": "Protocol field, format syntax, file or media type; not interface copy.", "count": 1},
       {"literal": "\"+\\(added)\"", "context": "Run(text: \"+\\(added)\", ink: .added), Run(text: \" \", ink: .faint),", "reason": "Protocol field, format syntax, file or media type; not interface copy.", "count": 1},
       {"literal": "\"−\\(removed)\"", "context": "Run(text: \"−\\(removed)\", ink: .removed),", "reason": "Protocol field, format syntax, file or media type; not interface copy.", "count": 1},
-      {"literal": "\"chat.row.meta.volatile\"", "context": ".reported(\"chat.row.meta.volatile\")", "reason": "Stable element identifier or state value, not a displayed label.", "count": 2},
+      {"literal": "\"chat.row.meta.volatile\"", "context": ".reported(\"chat.row.meta.volatile\")", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"chat.row.prompt\"", "context": "\"chat.row.prompt\", label: ChatWords.text(of: text), value: steered ? \"steered\" : nil)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"chat.attachment.remove\"", "context": ".identified(\"chat.attachment.remove\", label: \"Remove\")", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"chat.attachment\"", "context": ".identified(\"chat.attachment\", label: ChatWords.chip(view))", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
@@ -1712,11 +1712,13 @@
       {"literal": "\"exclamationmark.circle\"", "context": "case .warning: \"exclamationmark.circle\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"info.circle\"", "context": "case .info: \"info.circle\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"chevron.right\"", "context": "Image(systemName: \"chevron.right\")", "reason": "SF Symbol name, not interface copy.", "count": 1},
-      {"literal": "\"chat.row.turn-end\"", "context": "\"chat.row.turn-end\", label: [words, state ?? \"\"].filter { !$0.isEmpty }.joined(separator: \", \"),", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
-      {"literal": "\"loading\"", "context": "? \"unreachable\" : line.failed ? \"failed\" : line.loading ? \"loading\" : line.open ? \"open\" : \"folded\")", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"chat.row.turn-detail\"", "context": ".identified(\"chat.row.turn-detail\", label: line.detail)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"task\"", "context": "kind: \"task\", glyph: glyph(state, \"gearshape.2\"), failed: state == .failed, rail: rail,", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
-      {"literal": "\"gearshape.2\"", "context": "kind: \"task\", glyph: glyph(state, \"gearshape.2\"), failed: state == .failed, rail: rail,", "reason": "SF Symbol name, not interface copy.", "count": 1}
+      {"literal": "\"gearshape.2\"", "context": "kind: \"task\", glyph: glyph(state, \"gearshape.2\"), failed: state == .failed, rail: rail,", "reason": "SF Symbol name, not interface copy.", "count": 1},
+      {"literal": "\"chat.row.turn-end\"", "context": "identifier: \"chat.row.turn-end\", volatile: true,", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"chat.row.earlier-work\"", "context": "identifier: \"chat.row.earlier-work\", volatile: false,", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"loading\"", "context": "unreachable ? \"unreachable\" : failed ? \"failed\" : loading ? \"loading\" : open ? \"open\" : \"folded\"", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
+      {"literal": "\"chat.row.meta.volatile\"", "context": ".reported(\"chat.row.meta.volatile\", enabled: volatile)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1}
     ],
     "apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatOverview.swift": [
       {"literal": "\"chat.overview.context\"", "context": ".identified(\"chat.overview.context\", label: left)", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},

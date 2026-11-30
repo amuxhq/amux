@@ -282,6 +282,10 @@ struct ChatRow: View {
             askRow(ask)
         case .turnLine(let line):
             TurnLineRow(line: line, host: host, toggle: toggleTurn)
+        case .earlierWork(_, let open, let loading, let unreachable, let failed):
+            EarlierWorkRow(
+                open: open, loading: loading, unreachable: unreachable, failed: failed, host: host,
+                toggle: toggleTurn)
         case .compaction(let automatic, let idle, let after, let before):
             Rule(
                 label: ChatWords.compaction(
@@ -839,20 +843,59 @@ struct TurnLineRow: View {
     let line: TurnLine
     let host: String
     let toggle: () -> Void
+
+    var body: some View {
+        FoldLineRow(
+            words: ChatWords.turnLine(line), failed: line.outcome == .failed, open: line.open,
+            loading: line.loading && !line.unreachable && !line.failed,
+            state: ChatWords.turnLineState(line, host: host),
+            help: line.open ? "Hide the turn’s work" : "Show the turn’s work", toggle: toggle)
+    }
+}
+
+/// The running turn's earlier work, folded to one line between what opened
+/// the turn and its newest steps ("Earlier work ›"): a click draws the rest
+/// of the turn under it, and folds it again.
+struct EarlierWorkRow: View {
+    let open: Bool
+    let loading: Bool
+    let unreachable: Bool
+    let failed: Bool
+    let host: String
+    let toggle: () -> Void
+
+    var body: some View {
+        FoldLineRow(
+            words: ChatWords.earlierWork, failed: false, open: open,
+            loading: loading && !unreachable && !failed,
+            state: ChatWords.readingState(unreachable: unreachable, failed: failed, loading: loading, host: host),
+            help: open ? "Hide the earlier work" : "Show the earlier work", toggle: toggle)
+    }
+}
+
+/// A line over a rule that folds work away under it, with a chevron that
+/// turns as it opens and what keeps it from opening beside it.
+struct FoldLineRow: View {
+    let words: String
+    /// Drawn in the failure's ink.
+    let failed: Bool
+    let open: Bool
+    let loading: Bool
+    let state: String?
+    let help: String
+    let toggle: () -> Void
     @State private var hovering = false
 
     var body: some View {
-        let failed = line.outcome == .failed
-        let state = ChatWords.turnLineState(line, host: host)
         VStack(alignment: .leading, spacing: 10) {
             Button(action: toggle) {
                 HStack(spacing: 6) {
-                    Text(ChatWords.turnLine(line))
+                    Text(words)
                         .foregroundStyle(failed ? AnyShapeStyle(Palette.failure) : AnyShapeStyle(Palette.textSecondary))
                     Icon("chevron-right", size: 12)
                         .foregroundStyle(hovering ? Palette.textSecondary : Palette.textTertiary)
-                        .rotationEffect(.degrees(line.open && !line.unreachable ? 90 : 0))
-                    if line.loading && !line.unreachable && !line.failed {
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    if loading {
                         ProgressView().controlSize(.mini)
                     }
                     if let state {
@@ -864,7 +907,7 @@ struct TurnLineRow: View {
             }
             .buttonStyle(.plain)
             .onHover { hovering = $0 }
-            .help(line.open ? "Hide the turn’s work" : "Show the turn’s work")
+            .help(help)
             Rectangle().fill(Palette.line).frame(height: 1)
         }
         .padding(.top, 10)

@@ -51,6 +51,7 @@ const SOURCES: &[&str] = &[
     "The nightly build finished: all 214 tests passed.",
     "Tidy the stale fixtures.",
     "Looking for fixtures nothing reads.",
+    "Read every crate's entry point, then build.",
     // The iPhone catalogue and the Android storybook.
     "Collapse the pairing errors onto one string.",
     "Here is the screen and the log.",

@@ -39,7 +39,7 @@ final class MacChat: ChatSurface {
     func opened(by row: Row) -> OpenedAgent? { model.opened(by: row) }
     func state(of group: SubagentGroup) -> GroupState? { model.state(of: group) }
     var liveSubagents: GroupState { model.liveSubagents }
-    func toggleTurn(_ line: TurnLine, at id: String) { model.toggleTurn(line, at: id) }
+    func toggleTurn(_ turn: UInt64, at id: String) { model.toggleTurn(turn, at: id) }
     var heldRow: String? { model.heldRow }
     func readerMoved() { model.readerMoved() }
     func closing(under id: String) -> TurnLine? { model.closing(under: id) }

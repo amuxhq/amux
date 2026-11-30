@@ -722,6 +722,11 @@ public enum Stories {
         row(card(32, "Quiet agent", on: machine, .idle, ago: 5), .lastSaid(""))
     }
 
+    /// The agent half way through a long turn.
+    private static var long: FleetRow {
+        row(card(33, "Read every entry point", on: machine, .working, ago: 50), step("Build the workspace"))
+    }
+
     /// The fleet with the tour's agents on it; `working` names the tour's
     /// running step by its description, as the fleet row words it.
     private static func tourFleet(working: String? = nil) -> FleetContent {
@@ -729,8 +734,40 @@ public enum Stories {
         if let working {
             head = row(card(31, "Tour the turns", on: machine, .working, ago: 8, branch: "turns"), step(working))
         }
-        let section = FleetSection(kind: .live, families: 2, foldedByDefault: false, rows: [head, quiet])
+        let section = FleetSection(kind: .live, families: 3, foldedByDefault: false, rows: [head, quiet, long])
         return FleetContent(sections: [section, settled])
+    }
+
+    /// The long turn's crates, read one by one before its build.
+    private static let longCrates = [
+        "acp-protocol", "agent", "agent-core", "agent-dir", "amux", "analytics", "app-bridge", "app-embedded",
+        "app-ffi", "app-jni", "app-runtime", "attachments", "browser-core", "chat-bench", "claude-protocol",
+        "client", "codex-protocol", "core-ring", "daemon-core", "exe-resource", "fake-amux", "git-facts",
+        "highlight", "installer", "interpret", "ios-tools", "journal", "launch", "link-layer", "log-file",
+    ]
+
+    /// A read of the long turn, the `n`th, in the run `run` places it in.
+    private static func longRead(_ n: Int, _ run: (String) -> Run) -> Row {
+        let id = String(format: "l%02d", n + 1)
+        return r(id, .explore(verb: .read, subject: "crates/\(longCrates[n])/src/lib.rs", state: .succeeded, result: ""),
+                 run: run(id))
+    }
+
+    /// Half way through the long turn, opened fresh: its prompt, its earlier
+    /// work folded to one row, then its newest steps, the build running
+    /// after the reads before it. Opened, the earlier reads join the newest
+    /// in one run, as the feed joins adjacent steps.
+    private static func longLive(opened: Bool) -> [Row] {
+        let reads = opened ? 0..<30 : 16..<30
+        let ids = reads.map { String(format: "l%02d", $0 + 1) } + ["l31"]
+        let steps = UInt32(reads.count)
+        let newest = run(ids, counts: counts(commands: 1, reads: steps), live: true, hidden: counts(reads: steps))
+        return [
+            prompt("l00", "Read every crate's entry point, then build."),
+            r("earlier-work:9", .earlierWork(turn: 9, open: opened, loading: false, unreachable: false, failed: false)),
+        ] + reads.map { longRead($0, newest) } + [
+            r("l31", command("cargo build --workspace", .running, description: "Build the workspace"), run: newest("l31")),
+        ]
     }
 
     private static func tourStory(
@@ -885,6 +922,14 @@ public enum Stories {
         },
         tourStory("chat.turns-empty", agent: quiet) {
             StillChat(rows: [], frame: frame(quiet.card, .idle))
+        },
+        tourStory("chat.turns-live-mid-way", agent: long) {
+            StillChat(rows: longLive(opened: false), frame: frame(long.card, .working, activity: .running(key: "l31")))
+        },
+        tourStory("chat.turns-earlier-opened", agent: long) {
+            StillChat(
+                rows: longLive(opened: true), openTurns: [9],
+                frame: frame(long.card, .working, activity: .running(key: "l31")))
         },
         tourStory("chat.turns-fleet-row-command", working: "Lint the store crate") {
             StillChat(rows: tourLive, frame: tourFrame(.working, activity: .running(key: "t22")))

@@ -532,6 +532,18 @@
       "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
     },
     {
+      "name": "chat.turns-live-mid-way",
+      "shows": "A chat opened half way through a long turn: its prompt, its earlier work folded to one row, then its newest steps, the build running under the reads before it.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
+    },
+    {
+      "name": "chat.turns-earlier-opened",
+      "shows": "The long turn's earlier work opened under its row, the newest steps below it as they were.",
+      "clients": ["mac"],
+      "why": "The terminal and the phone tour the same turns in the fold-turns journey, against a live daemon."
+    },
+    {
       "name": "chat.turns-fleet-row-command",
       "shows": "The fleet row of an agent at work names its running command by its description.",
       "clients": ["mac"],

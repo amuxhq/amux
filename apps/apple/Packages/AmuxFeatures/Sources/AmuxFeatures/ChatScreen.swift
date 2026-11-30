@@ -936,7 +936,7 @@ struct RowCellView: View {
                 toggle: { model.toggle(row.id) },
                 toggleRun: { if let run = row.run { model.toggleRun(run) } },
                 toggleGroup: { if let group = row.group { model.toggleGroup(group) } },
-                toggleTurn: { if case .turnLine(let line) = row.kind { model.toggleTurn(line, at: row.id) } },
+                toggleTurn: { if let turn = row.foldedTurn { model.toggleTurn(turn, at: row.id) } },
                 openAgent: { openAgent($0) })
             .environment(\.attachmentRevision, cell.attachmentRevision)
             // A hosted cell sits under the window, not the screen, so what

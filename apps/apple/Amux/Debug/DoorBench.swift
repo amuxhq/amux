@@ -139,7 +139,7 @@ extension DoorHost {
                     guard case .turnLine(let line)? = model.cell(for: id).row?.kind else { return false }
                     return line.open && !line.loading
                 }
-                toggle = { model.toggleTurn(turn, at: id) }
+                toggle = { model.toggleTurn(turn.turn, at: id) }
             } else if let run {
                 opened.insert(run.last)
                 drawn = FirstFrame { model.cell(for: run.last).row?.run?.open == true }
@@ -158,7 +158,7 @@ extension DoorHost {
             longest = max(longest, span.longest)
             // Folded again, so the chat looks as it did for the next.
             if kind == "turn", let turn, let lineId {
-                model.toggleTurn(turn, at: lineId)
+                model.toggleTurn(turn.turn, at: lineId)
             } else if let run, let open = model.cell(for: run.last).row?.run {
                 model.toggleRun(open)
             }

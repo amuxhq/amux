@@ -90,12 +90,26 @@ final class FeedJump: XCTestCase {
     }
 
     func testAClickedTurnLineStaysWhereItIsThroughOpeningEachPageAndClosing() async throws {
-        // The person clicks a finished turn's line near the bottom of a
-        // chat they follow. Its work goes in between the line and the
-        // answer, page by page, then comes out again; the line never moves
-        // on screen, nor do the rows above it, and the answer is pushed down.
-        let line = "turn-line:1"
-        let rows = (1...40).map(Self.row) + [Self.turnLine(line)] + (61...64).map(Self.row)
+        try await assertHeldThroughOpeningEachPageAndClosing("turn-line:1") {
+            Self.turnLine("turn-line:1", open: $0, loading: $1)
+        }
+    }
+
+    func testClickedEarlierWorkStaysWhereItIsThroughOpeningEachPageAndClosing() async throws {
+        try await assertHeldThroughOpeningEachPageAndClosing("earlier-work:1") {
+            Self.earlierWork("earlier-work:1", open: $0, loading: $1)
+        }
+    }
+
+    /// The person clicks a turn's folded row (a finished turn's line, or a
+    /// running turn's earlier work) near the bottom of a chat they follow.
+    /// Its work goes in below the row, page by page, then comes out again;
+    /// the row never moves on screen, nor do the rows above it, and what
+    /// came after it is pushed down.
+    private func assertHeldThroughOpeningEachPageAndClosing(
+        _ line: String, fold: (_ open: Bool, _ loading: Bool) -> Row
+    ) async throws {
+        let rows = (1...40).map(Self.row) + [fold(false, false)] + (61...64).map(Self.row)
         let model = ChatModel(source: Held(rows: rows), loadingHintAfter: .zero)
         let chat = MacChat(model: model, host: "this Mac")
         let feed = ChatFeedView()
@@ -107,36 +121,31 @@ final class FeedJump: XCTestCase {
         try await settle()
         XCTAssertTrue(chat.following)
         let lineTop = try XCTUnwrap(feed.top(of: line))
-        XCTAssertTrue((0..<640).contains(lineTop), "the line is on screen")
+        XCTAssertTrue((0..<640).contains(lineTop), "the row is on screen")
         let aboveTop = try XCTUnwrap(feed.top(of: "m40"))
         let answerTop = try XCTUnwrap(feed.top(of: "m61"))
-        guard case .turnLine(let folded)? = model.cell(for: line).row?.kind else {
-            return XCTFail("the line draws as a turn line")
-        }
+        let turn = try XCTUnwrap(model.cell(for: line).row?.foldedTurn, "the row folds a turn")
 
-        chat.toggleTurn(folded, at: line)
+        chat.toggleTurn(turn, at: line)
         let first = (41...50).map(Self.row)
-        model.apply(Self.splice([Self.turnLine(line, open: true, loading: true)] + first, inserted: first, after: line))
+        model.apply(Self.splice([fold(true, true)] + first, inserted: first, after: line))
         try await settle()
-        XCTAssertEqual(feed.top(of: line) ?? .nan, lineTop, accuracy: 0.5, "opening moved the line")
-        XCTAssertEqual(feed.top(of: "m40") ?? .nan, aboveTop, accuracy: 0.5, "opening moved the row above the line")
-        XCTAssertGreaterThan(feed.top(of: "m61") ?? .nan, answerTop, "the answer is pushed down")
+        XCTAssertEqual(feed.top(of: line) ?? .nan, lineTop, accuracy: 0.5, "opening moved the row")
+        XCTAssertEqual(feed.top(of: "m40") ?? .nan, aboveTop, accuracy: 0.5, "opening moved the row above")
+        XCTAssertGreaterThan(feed.top(of: "m61") ?? .nan, answerTop, "what came after is pushed down")
 
         let second = (51...60).map(Self.row)
-        model.apply(Self.splice([Self.turnLine(line, open: true)] + second, inserted: second, after: "m50"))
+        model.apply(Self.splice([fold(true, false)] + second, inserted: second, after: "m50"))
         try await settle()
         XCTAssertEqual(model.ids.firstIndex(of: "m60").map { $0 + 1 }, model.ids.firstIndex(of: "m61"))
-        XCTAssertEqual(feed.top(of: line) ?? .nan, lineTop, accuracy: 0.5, "a later page moved the line")
+        XCTAssertEqual(feed.top(of: line) ?? .nan, lineTop, accuracy: 0.5, "a later page moved the row")
         XCTAssertEqual(feed.top(of: "m40") ?? .nan, aboveTop, accuracy: 0.5, "a later page moved the row above")
 
-        guard case .turnLine(let opened)? = model.cell(for: line).row?.kind else {
-            return XCTFail("the line still draws")
-        }
-        chat.toggleTurn(opened, at: line)
-        model.apply(Self.splice([Self.turnLine(line)], removed: (first + second).map(\.id), after: line))
+        chat.toggleTurn(turn, at: line)
+        model.apply(Self.splice([fold(false, false)], removed: (first + second).map(\.id), after: line))
         try await settle()
-        XCTAssertEqual(feed.top(of: line) ?? .nan, lineTop, accuracy: 0.5, "closing moved the line")
-        XCTAssertEqual(feed.top(of: "m40") ?? .nan, aboveTop, accuracy: 0.5, "closing moved the row above the line")
+        XCTAssertEqual(feed.top(of: line) ?? .nan, lineTop, accuracy: 0.5, "closing moved the row")
+        XCTAssertEqual(feed.top(of: "m40") ?? .nan, aboveTop, accuracy: 0.5, "closing moved the row above")
     }
 
     // MARK: - Helpers
@@ -177,6 +186,15 @@ final class FeedJump: XCTestCase {
             kind: .turnLine(TurnLine(
                 turn: 1, outcome: .completed, detail: "", open: open, loading: loading, unreachable: false,
                 failed: false, durationMs: 91_000)),
+            placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil,
+            run: nil, turn: nil)
+    }
+
+    /// A running turn's earlier work, folded to its row.
+    private static func earlierWork(_ id: String, open: Bool = false, loading: Bool = false) -> Row {
+        Row(
+            id: id, order: 41, atMs: 0,
+            kind: .earlierWork(turn: 1, open: open, loading: loading, unreachable: false, failed: false),
             placement: .own, collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil,
             run: nil, turn: nil)
     }

@@ -36,9 +36,10 @@ public protocol ChatSurface: AnyObject {
     /// one of them waits on the person.
     var liveSubagents: GroupState { get }
     /// Opens or closes a finished turn's work under its line.
-    /// Opens or closes a finished turn, its line the row `id`, which the
-    /// feed then holds where it stands until the reader moves the list.
-    func toggleTurn(_ line: TurnLine, at id: String)
+    /// Opens or closes a finished turn, or the running turn's earlier work,
+    /// its fold being the row `id`, which the feed then holds where it
+    /// stands until the reader moves the list.
+    func toggleTurn(_ turn: UInt64, at id: String)
     /// The turn line the reader last opened or closed, held where it is on
     /// screen while its work goes in and out.
     var heldRow: String? { get }

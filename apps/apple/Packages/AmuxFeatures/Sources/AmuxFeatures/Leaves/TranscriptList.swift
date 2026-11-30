@@ -358,6 +358,11 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private var revision: Int?
     /// The rail join each row was measured with.
     private var joins: [String: RowJoin] = [:]
+    /// The rail join each row's cell was last drawn with. A cell can be
+    /// drawn before its row is measured, and the two may read different
+    /// moments: a turn's line landing in between leaves the cell without
+    /// the closing words its measured height has room for.
+    private var drawnJoins: [String: RowJoin] = [:]
     private var insets: EdgeInsets?
     private let layout = FeedLayout()
     /// Measures a row's content at the list's width, under the list's
@@ -407,6 +412,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         let registration = UICollectionView.CellRegistration<MeasuredCell, ListItem> {
             [weak self] cell, _, item in
             guard let self else { return }
+            if case .row(let id) = item { self.drawnJoins[id] = self.join(of: id) }
             cell.contentConfiguration = self.configuration(for: item, in: cell)
             cell.backgroundConfiguration = .clear()
         }
@@ -568,6 +574,15 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             }
         }
         joins = kept
+        // A cell drawn with another join than its row has now draws again,
+        // whether or not its height moved.
+        var drawn: [String: RowJoin] = [:]
+        for case .row(let id) in items {
+            guard let was = drawnJoins[id] else { continue }
+            if !moved.contains(id), join(of: id) != was { moved.append(id) }
+            drawn[id] = was
+        }
+        drawnJoins = drawn
         return moved
     }
 

@@ -15,15 +15,10 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-#[cfg(unix)]
 mod proxy;
-#[cfg(unix)]
 mod screen;
-#[cfg(unix)]
 mod served;
-#[cfg(unix)]
 mod tui_bench;
-#[cfg(unix)]
 mod wire_bench;
 
 #[derive(Parser)]
@@ -79,25 +74,17 @@ fn run(command: Command) -> anyhow::Result<()> {
             println!("{}", report.table());
             Ok(())
         }
-        #[cfg(unix)]
         Command::Tui { runs, out } => bench("tui", runs, &out, |recorder| {
             Box::pin(tui_bench::run(recorder))
         }),
-        #[cfg(unix)]
         Command::Wire { runs, out } => bench("wire", runs, &out, |recorder| {
             Box::pin(wire_bench::run(recorder))
         }),
-        #[cfg(not(unix))]
-        Command::Tui { .. } | Command::Wire { .. } => {
-            anyhow::bail!("the chat benchmarks run on macOS and Linux")
-        }
     }
 }
 
-#[cfg(unix)]
 type Case<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<()>> + 'a>>;
 
-#[cfg(unix)]
 fn bench(
     client: &str,
     runs: usize,

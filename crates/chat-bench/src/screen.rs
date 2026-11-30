@@ -37,7 +37,7 @@ enum Wake {
     Fleet,
     FleetGone,
     Chat,
-    Event(tui::app::AppEvent),
+    Event(Box<tui::app::AppEvent>),
     Tick,
 }
 
@@ -150,7 +150,7 @@ impl Screen {
                     None => std::future::pending::<()>().await,
                 }
             } => Wake::Chat,
-            Some(event) = receiver.recv() => Wake::Event(event),
+            Some(event) = receiver.recv() => Wake::Event(Box::new(event)),
             _ = async {
                 match tick {
                     Some(at) => tokio::time::sleep_until(at.into()).await,
@@ -165,7 +165,7 @@ impl Screen {
         self.step(|app| match wake {
             Wake::Fleet => app.fleet_changed(),
             Wake::Event(event) => {
-                app.event(event);
+                app.event(*event);
             }
             Wake::Tick => {
                 app.tick();

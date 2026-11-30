@@ -16,17 +16,14 @@ anyhow = { workspace = true }
 clap = { workspace = true }
 client = { workspace = true }
 crossterm = { workspace = true }
-jiff = { workspace = true }
 net-harness = { workspace = true }
 qualification = { workspace = true }
 ratatui = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 settings = { workspace = true }
 tempfile = { workspace = true }
 test-chats = { workspace = true }
 tokio = { workspace = true }
-tonic = { workspace = true }
 tui = { workspace = true }
 ui-runtime = { workspace = true }
 wire = { workspace = true, features = ["grpc"] }

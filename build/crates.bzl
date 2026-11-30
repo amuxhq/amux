@@ -338,13 +338,10 @@ CRATES = {
             "//third-party/rust:anyhow",
             "//third-party/rust:clap",
             "//third-party/rust:crossterm",
-            "//third-party/rust:jiff",
             "//third-party/rust:ratatui",
-            "//third-party/rust:serde",
             "//third-party/rust:serde_json",
             "//third-party/rust:tempfile",
-            "//third-party/rust:tokio",
-            "//third-party/rust:tonic"
+            "//third-party/rust:tokio"
         ],
         "when": {},
         "optional": {},

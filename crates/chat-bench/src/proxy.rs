@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use agent_dir::local_socket::{LocalListener, connect};
 use anyhow::Result;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::UnixListener;
 
 pub struct Counted {
     pub path: PathBuf,
@@ -23,24 +23,21 @@ impl Counted {
     /// Listens at a fresh path and carries every connection to `target`.
     pub fn start(target: &Path) -> Result<Counted> {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        // A short path: a Unix socket's path has a small limit.
         let path = std::env::temp_dir().join(format!(
-            "cb-{}-{}.sock",
+            "chat-bench-{}-{}.sock",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        let _ = std::fs::remove_file(&path);
-        let listener = UnixListener::bind(&path)?;
+        let mut listener = LocalListener::bind(&path)?;
+        let path = listener.path().to_owned();
         let received = Arc::new(AtomicU64::new(0));
         let sent = Arc::new(AtomicU64::new(0));
         let target = target.to_owned();
         let accept = tokio::spawn({
             let (received, sent) = (received.clone(), sent.clone());
             async move {
-                while let Ok((client, _)) = listener.accept().await {
-                    // The daemon's socket path may be longer than a socket
-                    // address holds; amux's own dial shortens it.
-                    let Ok(daemon) = agent_dir::local_socket::connect(&target).await else {
+                while let Ok(client) = listener.accept().await {
+                    let Ok(daemon) = connect(&target).await else {
                         continue;
                     };
                     let (client_read, client_write) = tokio::io::split(client);
@@ -69,8 +66,8 @@ impl Counted {
 
 impl Drop for Counted {
     fn drop(&mut self) {
+        // The listener goes with the task, and takes its socket with it.
         self.accept.abort();
-        let _ = std::fs::remove_file(&self.path);
     }
 }
 

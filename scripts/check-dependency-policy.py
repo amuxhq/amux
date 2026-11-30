@@ -205,6 +205,8 @@ TEST_SUPPORT = {
     "shot",
     "models",
     "replay-support",
+    "test-chats",
+    "chat-bench",
 }
 SUPPORT_ALLOWED_LOCAL = {
     # The one wait and its failure, shared by every test crate; the harness
@@ -215,12 +217,13 @@ SUPPORT_ALLOWED_LOCAL = {
     # It signs release manifests with the test key for its supervised
     # hosts. Each host's daemon starts from its own config file, read as
     # the amux binary reads it. It acts on hosts through the client
-    # library, as a person's client and an agent's tools do. It is the
+    # library, as a person's client and an agent's tools do, and plays the
+    # benchmark chats into an agent as a person would. It is the
     # harness alone, so a test that only needs a net links no client and
     # no model: what drives a net from outside is the two crates below.
     "net-harness": {
         "agent-dir", "client", "daemon-core", "journal", "node", "os", "patience", "provider-fakes",
-        "release", "settings", "store", "wire",
+        "release", "settings", "store", "test-chats", "wire",
     },
     # The simulated net: every daemon and agent core of a topology in one
     # process, the agents on the test kind's interpreter, walked by seed
@@ -233,7 +236,8 @@ SUPPORT_ALLOWED_LOCAL = {
     # drive a served net from outside, the terminal client in tmux and its
     # screens drawn through shot.
     "testnet": {
-        "agent-dir", "net-harness", "node", "os", "provider-fakes", "shot", "source-tree", "tui",
+        "agent-dir", "net-harness", "node", "os", "provider-fakes", "shot", "source-tree", "test-chats",
+        "tui",
     },
     # Qualification owns environment-dependent provider and performance
     # checks while reusing the network harness rather than shipping it. Its
@@ -272,6 +276,17 @@ SUPPORT_ALLOWED_LOCAL = {
     # The protocol's properties, explored over the real code: the store, the
     # journal and the message types, each state-machine core, and the
     # clients' session state.
+    # The seeded chats the benchmarks play into every client, as the script
+    # a fake provider plays them from, and the report each benchmark writes.
+    "test-chats": {"provider-script"},
+    # The terminal client's and the wire's benchmarks: a served net driven
+    # through the harness's door, the terminal client run in process
+    # against it, the profile socket dialled as amux dials it, and the
+    # machine named as the performance checks name it.
+    "chat-bench": {
+        "agent-dir", "client", "net-harness", "qualification", "settings", "test-chats", "tui",
+        "ui-runtime", "wire",
+    },
     "models": {"agent-core", "daemon-core", "interpret", "journal", "path-core", "provider-script", "relay-core", "release", "socket-core", "store", "supervisor-core", "ui-state", "wire", "workspace-core"},
 }
 

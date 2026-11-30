@@ -1279,3 +1279,44 @@ fn a_feed_reusing_folded_turns_reads_as_one_built_afresh() {
         RowKind::Prose { text, .. } if text.iter().any(|part| part.source() == Some("done, again"))
     )));
 }
+
+/// A Reset replaces the transcript with the origin's rewritten history,
+/// which may reuse a turn's id, its record's revision and its items' keys
+/// and revisions for different words: the feed draws the new words.
+#[test]
+fn a_reset_reusing_a_turns_revisions_draws_the_new_words() {
+    let mut chat = Chat::new();
+    chat.open();
+    let prompt = chat.add(It::Prompt("go"));
+    let answer = chat.add(It::Say("the old answer"));
+    chat.end(TurnOutcome::Completed, "", &[&prompt], &[], &[&answer]);
+    chat.folded();
+    let record = chat.state.transcript().turn(1).unwrap().record.clone();
+    let shown: Vec<Item> = [&prompt, &answer]
+        .into_iter()
+        .map(|key| {
+            let mut item = chat.state.transcript().get(key).unwrap().item.clone();
+            item.text = item.text.replace("old", "new");
+            item
+        })
+        .collect();
+    chat.state
+        .update(event(session_event::Of::Reset(wire::Reset {
+            generation: 2,
+        })));
+    chat.send(record, shown);
+    chat.state
+        .update(event(session_event::Of::CaughtUp(wire::CaughtUp {
+            revision: 0,
+        })));
+    let says =
+        |feed: &Feed, words: &str| {
+            feed.rows.iter().any(|row| matches!(
+            &row.kind,
+            RowKind::Prose { text, .. } if text.iter().any(|part| part.source() == Some(words))
+        ))
+        };
+    let feed = chat.feed(&FoldState::default());
+    assert!(says(&feed, "the new answer"), "{:?}", feed.rows);
+    assert!(!says(&feed, "the old answer"));
+}

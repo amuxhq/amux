@@ -142,14 +142,31 @@ async fn wait_origin_says(net: &Net, agent: &str, wanted: &str) {
     .unwrap();
 }
 
-/// The marks after the last `Detached`.
+/// The marks after the last `Detached`, and none until the chat has heard
+/// one: the replica being current again says nothing of whether this chat
+/// has yet heard the break, and the marks of its first catch-up, before
+/// the break, are not the catch-up after it.
 fn since_last_detached(events: &[SessionEvent]) -> Vec<Mark> {
     let all = marks(events);
-    let from = all
-        .iter()
-        .rposition(|mark| *mark == Mark::Detached)
-        .map_or(0, |at| at + 1);
-    all[from..].to_vec()
+    match all.iter().rposition(|mark| *mark == Mark::Detached) {
+        Some(at) => all[at + 1..].to_vec(),
+        None => Vec::new(),
+    }
+}
+
+/// A chat that has not heard the break yet has no catch-up after it, so a
+/// wait for one is not satisfied by its first catch-up.
+#[test]
+fn the_catch_up_after_a_break_waits_for_the_break() {
+    let event = |of| SessionEvent { of: Some(of) };
+    let caught_up = || event(session_event::Of::CaughtUp(wire::CaughtUp { revision: 1 }));
+    let detached = || event(session_event::Of::Detached(wire::Detached::default()));
+    assert_eq!(since_last_detached(&[caught_up()]), []);
+    assert_eq!(since_last_detached(&[caught_up(), detached()]), []);
+    assert_eq!(
+        since_last_detached(&[caught_up(), detached(), caught_up()]),
+        [Mark::CaughtUp(1)]
+    );
 }
 
 async fn fetch(

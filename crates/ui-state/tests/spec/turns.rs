@@ -435,6 +435,56 @@ fn a_revision_of_earlier_work_the_window_lacks_stays_out_of_the_gap() {
     }
 }
 
+/// The running turn of [`opened`] re-tailed after a reconnect from order
+/// 40: the window holds its prompt and its newest items, 40 to 63, and its
+/// earlier work, 10 to 39, is its gap.
+fn re_tailed_past_its_gap(kind: Kind) -> SessionState {
+    let mut state = opened(kind, CAP);
+    apply_block(&mut state, Msg::Connection(Connection::Reconnecting));
+    let mut record = Record::open(3, 100, 9_000);
+    record.orders = Some((9, 63));
+    record.opened_by = vec!["k9"];
+    apply_block(
+        &mut state,
+        ev_turn(
+            &record,
+            vec![of_turn(prompt(kind, 9, 6, "third", b"p3"), 3)],
+        ),
+    );
+    for order in 40..64 {
+        apply_block(
+            &mut state,
+            ev_item(of_turn(text(kind, order, 200 + order, "newer"), 3)),
+        );
+    }
+    apply_block(&mut state, caught_up(300));
+    assert_eq!(state.transcript().running_gap(), Some(10..=39));
+    state
+}
+
+/// A page of turn 3's earlier work as its owner held it before the
+/// command at order 10 ended: the command running, then 11 to 39.
+fn earlier_work_with_the_command_running(kind: Kind) -> Vec<wire::Item> {
+    let mut read = vec![of_turn(command(kind, 10, 7, ToolState::Running), 3)];
+    read.extend((11..40).map(|order| of_turn(text(kind, order, 10 + order, "more"), 3)));
+    read
+}
+
+fn ask(state: &mut SessionState, turn: u64) {
+    let epoch = state.epoch();
+    apply_block(state, Msg::TurnAsked { turn, epoch });
+}
+
+/// The revisions the window keeps apart for a page on its way.
+fn kept_apart(state: &SessionState) -> Vec<String> {
+    let transcript = state.to_wire().transcript.unwrap_or_default();
+    transcript
+        .gap_revisions
+        .into_iter()
+        .map(|item| item.key)
+        .collect()
+}
+
 /// The reader asks for the running turn's earlier work, and before the read
 /// comes back the command in that work ends: the read was answered before
 /// the end and carries the command running. The end, kept apart while the
@@ -442,39 +492,122 @@ fn a_revision_of_earlier_work_the_window_lacks_stays_out_of_the_gap() {
 #[test]
 fn a_revision_of_earlier_work_during_its_read_is_what_the_read_lands() {
     for kind in KINDS {
-        let mut state = opened(kind, CAP);
-        apply_block(&mut state, Msg::Connection(Connection::Reconnecting));
-        let mut record = Record::open(3, 100, 9_000);
-        record.orders = Some((9, 63));
-        record.opened_by = vec!["k9"];
-        apply_block(
-            &mut state,
-            ev_turn(
-                &record,
-                vec![of_turn(prompt(kind, 9, 6, "third", b"p3"), 3)],
-            ),
-        );
-        for order in 40..64 {
-            apply_block(
-                &mut state,
-                ev_item(of_turn(text(kind, order, 200 + order, "newer"), 3)),
-            );
-        }
-        apply_block(&mut state, caught_up(300));
-        assert_eq!(state.transcript().running_gap(), Some(10..=39));
-
+        let mut state = re_tailed_past_its_gap(kind);
         // The read is on its way; the command's end arrives first.
+        ask(&mut state, 3);
         let finished = of_turn(command(kind, 10, 400, ToolState::Succeeded), 3);
         apply_block(&mut state, ev_item(finished.clone()));
         assert!(state.transcript().get("k10").is_none(), "held apart");
         assert_eq!(state.transcript().running_gap(), Some(10..=39));
 
-        let mut read = vec![of_turn(command(kind, 10, 7, ToolState::Running), 3)];
-        read.extend((11..40).map(|order| of_turn(text(kind, order, 10 + order, "more"), 3)));
-        apply_turn_items(&mut state, 3, read, false);
+        apply_turn_items(
+            &mut state,
+            3,
+            earlier_work_with_the_command_running(kind),
+            false,
+        );
         assert_eq!(state.transcript().running_gap(), None);
         assert_eq!(state.transcript().get("k10").unwrap().item, finished);
+        assert!(kept_apart(&state).is_empty());
         assert_eq!(state.transcript().check(), Ok(()));
+    }
+}
+
+/// The page of earlier work is answered while the command in it runs; the
+/// command ends and then the turn does, both before the page lands. The
+/// page lands on a finished turn, and the command reads as it ended, not as
+/// the page carries it (which a finished turn would draw as cancelled).
+#[test]
+fn a_page_asked_for_while_the_turn_ran_lands_with_what_it_missed_after_the_turn_ends() {
+    for kind in KINDS {
+        let mut state = re_tailed_past_its_gap(kind);
+        ask(&mut state, 3);
+        let finished = of_turn(command(kind, 10, 400, ToolState::Succeeded), 3);
+        apply_block(&mut state, ev_item(finished.clone()));
+        apply_block(
+            &mut state,
+            ev_turn(
+                &Record::done(3, 401, (9, 63), "k9", "k63"),
+                vec![
+                    of_turn(prompt(kind, 9, 6, "third", b"p3"), 3),
+                    of_turn(text(kind, 63, 263, "newer"), 3),
+                ],
+            ),
+        );
+        assert!(state.transcript().running().is_none(), "the turn ended");
+        assert_eq!(kept_apart(&state), ["k10"]);
+
+        apply_turn_items(
+            &mut state,
+            3,
+            earlier_work_with_the_command_running(kind),
+            true,
+        );
+        assert_eq!(state.transcript().work(3), Some(Work::Whole));
+        assert_eq!(state.transcript().get("k10").unwrap().item, finished);
+        assert!(kept_apart(&state).is_empty());
+    }
+}
+
+/// Revisions of the gap are kept only while a page of it is on its way:
+/// with none asked for, a revision in the gap is not kept (a page asked
+/// for later is answered with it); a page that lands, a read that fails and
+/// a close each let go of what was kept for it.
+#[test]
+fn nothing_of_the_gap_is_kept_without_a_page_on_its_way() {
+    for kind in KINDS {
+        let mut state = re_tailed_past_its_gap(kind);
+        apply_block(
+            &mut state,
+            ev_item(of_turn(text(kind, 20, 400, "revised"), 3)),
+        );
+        assert!(kept_apart(&state).is_empty(), "no page is on its way");
+
+        // A page that lands takes what it merges, and what lies past it
+        // goes: the next page is asked for after it arrived.
+        ask(&mut state, 3);
+        apply_block(
+            &mut state,
+            ev_item(of_turn(text(kind, 12, 402, "revised"), 3)),
+        );
+        apply_block(
+            &mut state,
+            ev_item(of_turn(text(kind, 30, 403, "revised"), 3)),
+        );
+        assert_eq!(kept_apart(&state), ["k12", "k30"]);
+        let page: Vec<wire::Item> = earlier_work_with_the_command_running(kind)
+            .into_iter()
+            .take(5)
+            .collect();
+        apply_turn_items(&mut state, 3, page, false);
+        assert_eq!(state.transcript().get("k12").unwrap().item.revision, 402);
+        assert!(kept_apart(&state).is_empty());
+
+        // A read that fails, and a close, let go of what was kept.
+        ask(&mut state, 3);
+        apply_block(
+            &mut state,
+            ev_item(of_turn(text(kind, 30, 404, "again"), 3)),
+        );
+        assert_eq!(kept_apart(&state), ["k30"]);
+        let epoch = state.epoch();
+        apply_block(
+            &mut state,
+            Msg::TurnUnread {
+                turn: 3,
+                epoch,
+                why: Unread::Unreachable,
+            },
+        );
+        assert!(kept_apart(&state).is_empty());
+        ask(&mut state, 3);
+        apply_block(
+            &mut state,
+            ev_item(of_turn(text(kind, 30, 405, "again"), 3)),
+        );
+        assert_eq!(kept_apart(&state), ["k30"]);
+        apply_block(&mut state, Msg::TurnClosed { turn: 3 });
+        assert!(kept_apart(&state).is_empty());
     }
 }
 

@@ -193,7 +193,12 @@ order in `[oldest_held, head]`. Each item is decoded once per revision into a `H
   feed draws the gap as one row (below); expanding it reads the earlier work from the turn's top with
   `open_turn` as opening a finished turn does, each page landing in the gap, and from the first page the window
   keeps all of the turn (`HeldTurn::kept`) until the reader closes it, which lets the earlier work go again,
-  keeping the turn's newest 24 items (`wire::RUNNING_TURN_TAIL`). While the reader follows, the cap counts each
+  keeping the turn's newest 24 items (`wire::RUNNING_TURN_TAIL`). A live revision of an item in the gap (a command
+  that began before the tail and ends now) is kept apart only while a page of that work is on its way (the driver
+  sends `Msg::TurnAsked` before each `ListItems`), for the page to merge where its owner answered before the
+  revision, even when the turn ends before the page lands; with no page out it is dropped, since a page asked for
+  later carries it, and the page landing, failing or the reader closing the turn lets go of what was kept for it.
+  While the reader follows, the cap counts each
   held item of the running turn and trims its oldest work into the gap, never its first item or what opened and
   steered it; a turn the reader expanded is not trimmed. The trim gives up that work before the last 24 entries
   below the running turn and keeps the turn's newest 24 items before any of those, the shape a chat opens with,

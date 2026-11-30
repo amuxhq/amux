@@ -74,6 +74,8 @@ message ClientTurn {
   ClientUnread unread = 2;
   // The running turn's earlier work was read: the window keeps all of it.
   bool kept = 3;
+  // A page of its items is on its way.
+  bool asked = 4;
 }
 
 // Why a finished turn's work could not be read.
@@ -175,6 +177,7 @@ message ClientSessionMsg {
     ClientTurnUnread turn_unread = 16;
     // The reader closed the turn with this id.
     uint64 turn_closed = 17;
+    ClientTurnAsked turn_asked = 18;
   }
 }
 
@@ -191,6 +194,12 @@ message ClientTurnItems {
   repeated amux.v1.Item items = 2;
   bool done = 3;
   uint64 epoch = 4;
+}
+
+// A page of the turn's items was asked for.
+message ClientTurnAsked {
+  uint64 turn = 1;
+  uint64 epoch = 2;
 }
 
 // The turn's work could not be read.

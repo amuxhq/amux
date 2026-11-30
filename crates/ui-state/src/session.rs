@@ -39,6 +39,14 @@ pub enum Msg {
         done: bool,
         epoch: u64,
     },
+    /// A page of a turn's items (`ListItems`) was asked for under `epoch`;
+    /// what it lands as, or why it failed, follows. Live revisions of the
+    /// running turn's earlier work the window lacks are kept until then
+    /// for the page to merge, which may have been answered without them.
+    TurnAsked {
+        turn: u64,
+        epoch: u64,
+    },
     /// Reading a turn's work failed, and why. Under `epoch` as a page is.
     TurnUnread {
         turn: u64,
@@ -813,6 +821,11 @@ impl SessionState {
                 // `done` only tells the driver to stop reading.
                 if epoch == self.epoch {
                     self.transcript.turn_items(turn, items, &mut changed);
+                }
+            }
+            Msg::TurnAsked { turn, epoch } => {
+                if epoch == self.epoch {
+                    self.transcript.asked(turn);
                 }
             }
             Msg::TurnUnread { turn, epoch, why } => {

@@ -907,21 +907,30 @@ impl Session {
 
     async fn read_turn(&self, turn: u64, read: u64) -> Result<(), PageError> {
         loop {
-            if self.inner.reading().get(&turn) != Some(&read) {
-                return Ok(());
-            }
             let (after, epoch) = {
-                let model = self.inner.model();
-                let transcript = model.state.transcript();
-                let unread = transcript
-                    .turn(turn)
-                    .is_some_and(|held| held.unread.is_some());
-                match transcript.work(turn) {
-                    Some(ui_state::Work::Folded { through }) if !unread => {
-                        (through, model.state.epoch())
-                    }
-                    _ => return Ok(()),
+                // Under the lock `close_turn` takes, as the page's landing
+                // is: the session hears that the page is out only while
+                // this read is the turn's, so what follows it (the page,
+                // its failure, or the close) always reaches the session.
+                let reading = self.inner.reading();
+                if reading.get(&turn) != Some(&read) {
+                    return Ok(());
                 }
+                let (after, epoch) = {
+                    let model = self.inner.model();
+                    let transcript = model.state.transcript();
+                    let unread = transcript
+                        .turn(turn)
+                        .is_some_and(|held| held.unread.is_some());
+                    match transcript.work(turn) {
+                        Some(ui_state::Work::Folded { through }) if !unread => {
+                            (through, model.state.epoch())
+                        }
+                        _ => return Ok(()),
+                    }
+                };
+                self.inner.apply(Msg::TurnAsked { turn, epoch });
+                (after, epoch)
             };
             self.inner.note(DriverEvent::TurnPage {
                 turn,

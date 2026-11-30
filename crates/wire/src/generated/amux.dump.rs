@@ -125,6 +125,9 @@ pub struct ClientTurn {
     /// The running turn's earlier work was read: the window keeps all of it.
     #[prost(bool, tag = "3")]
     pub kept: bool,
+    /// A page of its items is on its way.
+    #[prost(bool, tag = "4")]
+    pub asked: bool,
 }
 impl ::prost::Name for ClientTurn {
     const NAME: &'static str = "ClientTurn";
@@ -257,7 +260,7 @@ impl ::prost::Name for ClientTraced {
 pub struct ClientSessionMsg {
     #[prost(
         oneof = "client_session_msg::Of",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18"
     )]
     pub of: ::core::option::Option<client_session_msg::Of>,
 }
@@ -300,6 +303,8 @@ pub mod client_session_msg {
         /// The reader closed the turn with this id.
         #[prost(uint64, tag = "17")]
         TurnClosed(u64),
+        #[prost(message, tag = "18")]
+        TurnAsked(super::ClientTurnAsked),
     }
 }
 impl ::prost::Name for ClientSessionMsg {
@@ -352,6 +357,24 @@ impl ::prost::Name for ClientTurnItems {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.dump.ClientTurnItems".into()
+    }
+}
+/// A page of the turn's items was asked for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ClientTurnAsked {
+    #[prost(uint64, tag = "1")]
+    pub turn: u64,
+    #[prost(uint64, tag = "2")]
+    pub epoch: u64,
+}
+impl ::prost::Name for ClientTurnAsked {
+    const NAME: &'static str = "ClientTurnAsked";
+    const PACKAGE: &'static str = "amux.dump";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.dump.ClientTurnAsked".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.dump.ClientTurnAsked".into()
     }
 }
 /// The turn's work could not be read.

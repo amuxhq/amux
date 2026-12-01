@@ -25,9 +25,12 @@ public struct FeedStack<Item: Hashable> {
     public private(set) var frames: [CGRect] = []
     /// How tall the whole stack stands.
     public private(set) var height: CGFloat = 0
-    /// A height changed since the items were stacked.
+    /// A height was forgotten since the items were stacked.
     private var stale = false
     private var width: CGFloat = 0
+    /// How many times every frame was built again, which tests count: a
+    /// chat in history holds as many rows as were paged in.
+    private(set) var stackings = 0
 
     public init(estimate: CGFloat, margin: CGFloat) {
         self.estimate = estimate
@@ -61,13 +64,14 @@ public struct FeedStack<Item: Hashable> {
 
     public func index(of item: Item) -> Int? { places[item] }
 
-    /// Stacks the items again if a height or the width changed; otherwise
-    /// they stand where they stood.
+    /// Stacks the items again if a height was forgotten or the width
+    /// changed; otherwise they stand where they stood.
     public mutating func stackIfStale(width: CGFloat) {
         if stale || self.width != width { stack(width: width) }
     }
 
     public mutating func stack(width: CGFloat) {
+        stackings += 1
         stale = false
         self.width = width
         frames.removeAll(keepingCapacity: true)
@@ -86,13 +90,19 @@ public struct FeedStack<Item: Hashable> {
     /// heights changing at any other moment change under the reader with
     /// nothing to answer them.
     ///
-    /// One at a time, the caller stacking the items and keeping its place
-    /// between calls, because the items near a rect are found from where
-    /// they stand: at the estimate, far more stand near than fit once
-    /// measured, and measuring them all at once measures rows that end up
-    /// nowhere near. Within the rect the order is `upward` from its bottom
-    /// (a list keeping its newest row at the bottom) or down from its top
-    /// (a list holding the row the reader reads).
+    /// One at a time, the caller keeping its place between calls, because
+    /// the items near a rect are found from where they stand: at the
+    /// estimate, far more stand near than fit once measured, and measuring
+    /// them all at once measures rows that end up nowhere near. Within the
+    /// rect the order is `upward` from its bottom (a list keeping its
+    /// newest row at the bottom) or down from its top (a list holding the
+    /// row the reader reads).
+    ///
+    /// The measured item's frame takes its height and the items below it
+    /// move by the difference, so the stack stands measured at once:
+    /// building every frame again after each measurement costs a lookup
+    /// per item held, many times over when a resize leaves a screen of
+    /// rows deep in history to measure.
     public mutating func measure(around rect: CGRect, upward: Bool, by measure: (Item) -> CGFloat?) -> Bool {
         let near = rect.insetBy(dx: 0, dy: -margin)
         func distance(_ index: Int) -> CGFloat {
@@ -110,11 +120,21 @@ public struct FeedStack<Item: Hashable> {
             let item = items[index]
             if let h = measure(item) {
                 heights[item] = h
-                stale = true
+                if !stale { move(below: index, toHeight: h) }
                 return true
             }
         }
         return false
+    }
+
+    /// Gives one item's frame a new height and moves every item below it
+    /// by the difference.
+    private mutating func move(below index: Int, toHeight h: CGFloat) {
+        let delta = h - frames[index].height
+        guard delta != 0 else { return }
+        frames[index].size.height = h
+        for below in frames.indices.dropFirst(index + 1) { frames[below].origin.y += delta }
+        height += delta
     }
 
     /// The first item whose end is at or below a height.

@@ -336,6 +336,41 @@ final class FeedLayout: UICollectionViewLayout {
     }
 }
 
+/// The heights a chat's list measured its rows at, kept with the chat's
+/// model (`ChatModel.listMemory`): the list is made again each time the
+/// chat is opened, and measuring the rows on screen again was most of what
+/// a reopen cost. A height holds for the width and environment it was
+/// measured under, and for its row as read at that revision with that join
+/// to the row below: what forgets a height in the list forgets it here.
+@MainActor
+final class MeasuredRows {
+    struct Height {
+        let height: CGFloat
+        let revision: Int
+        let join: RowJoin?
+    }
+
+    private var width: CGFloat = 0
+    private var environment: CellEnvironment?
+    private var heights: [String: Height] = [:]
+
+    func height(of id: String, width: CGFloat, environment: CellEnvironment, revision: Int, join: RowJoin?) -> CGFloat? {
+        guard width == self.width, environment == self.environment, let kept = heights[id],
+            kept.revision == revision, kept.join == join
+        else { return nil }
+        return kept.height
+    }
+
+    func keep(_ height: CGFloat, of id: String, width: CGFloat, environment: CellEnvironment, revision: Int, join: RowJoin?) {
+        if width != self.width || environment != self.environment {
+            self.width = width
+            self.environment = environment
+            heights = [:]
+        }
+        heights[id] = Height(height: height, revision: revision, join: join)
+    }
+}
+
 @MainActor
 final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// The row at the top of the reader's view and how far below the top
@@ -369,6 +404,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// traits: hidden in the list, so a type size or appearance change
     /// reaches it as it reaches the cells.
     private let measurer = UIHostingController<AnyView>(rootView: AnyView(EmptyView()))
+    private let measured: MeasuredRows
     private var measurements = 0
     /// The list is being moved by this code, not by the reader.
     private var moving = false
@@ -385,6 +421,12 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         self.model = model
         self.environment = environment
         self.reported = reported
+        if let kept = model.listMemory as? MeasuredRows {
+            measured = kept
+        } else {
+            measured = MeasuredRows()
+            model.listMemory = measured
+        }
         view = FeedView(frame: .zero, collectionViewLayout: layout)
         super.init()
         layout.measure = { [weak self] in self?.measure($0) }
@@ -442,13 +484,28 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         // measurement is a fresh view: the same row given again would be
         // judged unchanged and keep the body it drew before, while what it
         // reads from the row below it may have moved since.
-        if case .row(let id) = item { joins[id] = join(of: id) }
+        var row: (id: String, revision: Int, join: RowJoin?)?
+        if case .row(let id) = item {
+            let join = join(of: id)
+            joins[id] = join
+            row = (id, model.cell(for: id).revision, join)
+            if let row, let height = measured.height(
+                of: id, width: width, environment: environment, revision: row.revision, join: join)
+            {
+                return height
+            }
+        }
         measurements += 1
         measurer.rootView = AnyView(content(for: item, photographed: true).id(measurements))
         measurer.view.frame = CGRect(x: 0, y: 0, width: width, height: 0)
         measurer.view.setNeedsLayout()
         measurer.view.layoutIfNeeded()
-        return measurer.sizeThatFits(in: CGSize(width: width, height: UIView.layoutFittingExpandedSize.height)).height
+        let height = measurer.sizeThatFits(in: CGSize(width: width, height: UIView.layoutFittingExpandedSize.height))
+            .height
+        if let row {
+            measured.keep(height, of: row.id, width: width, environment: environment, revision: row.revision, join: row.join)
+        }
+        return height
     }
 
     private func configuration(for item: ListItem, in cell: UICollectionViewCell) -> UIContentConfiguration {

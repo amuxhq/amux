@@ -336,6 +336,10 @@ public final class ChatModel {
     /// past the session and the app: the phone's drafts live with its own
     /// daemon.
     @ObservationIgnored public var keeping: (@MainActor (Draft) -> Void)?
+    /// Kept for the list that draws this chat, across the times it draws
+    /// it: what it measured the rows at, so opening the chat again
+    /// measures only the rows that changed. Only the list reads it.
+    @ObservationIgnored public var listMemory: AnyObject?
     /// Attachments still being stored.
     public private(set) var uploading = 0
     /// A send or resume on its way.

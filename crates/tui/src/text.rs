@@ -549,24 +549,22 @@ pub(crate) fn first_line(text: &str) -> &str {
     text.trim_start().lines().next().unwrap_or_default()
 }
 
-/// "1m 42s", "8s", "340ms".
+/// "4s", "1m 42s", "2h": whole seconds, rounded up, as every client
+/// writes a duration. A tenth of a second is precision nobody reads a chat
+/// for, and rounding up keeps a step that ran at all from claiming it took
+/// nothing.
 pub(crate) fn duration(ms: i64) -> String {
-    let ms = ms.max(0);
-    if ms < 1_000 {
-        return format!("{ms}ms");
-    }
-    let secs = ms / 1_000;
+    let secs = (ms.max(0) + 999) / 1_000;
     if secs < 60 {
-        if ms < 10_000 && ms % 1_000 != 0 {
-            return format!("{:.1}s", ms as f64 / 1_000.0);
-        }
         return format!("{secs}s");
     }
     let mins = secs / 60;
-    if mins < 60 {
-        return format!("{mins}m {}s", secs % 60);
+    match (mins < 60, secs % 60, mins % 60) {
+        (true, 0, _) => format!("{mins}m"),
+        (true, secs, _) => format!("{mins}m {secs}s"),
+        (false, _, 0) => format!("{}h", mins / 60),
+        (false, _, mins_over) => format!("{}h {mins_over}m", mins / 60),
     }
-    format!("{}h {}m", mins / 60, mins % 60)
 }
 
 /// "148k", "1.2M", "812".
@@ -716,7 +714,12 @@ mod tests {
     fn durations_read_the_way_the_vocabulary_writes_them() {
         assert_eq!(duration(102_000), "1m 42s");
         assert_eq!(duration(8_000), "8s");
-        assert_eq!(duration(4_200), "4.2s");
+        assert_eq!(duration(4_200), "5s");
+        assert_eq!(duration(316), "1s");
+        assert_eq!(duration(0), "0s");
+        assert_eq!(duration(120_000), "2m");
+        assert_eq!(duration(7_200_000), "2h");
+        assert_eq!(duration(7_500_000), "2h 5m");
         assert_eq!(tokens(148_000), "148k");
     }
 

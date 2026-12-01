@@ -169,7 +169,7 @@ public struct ChatRowView: View {
     /// glyphs down a turn stays one column, as on the Mac.
     private func runLine(_ words: String, open: Bool, rail: RailJoin) -> some View {
         GridRow(
-            kind: "run", glyph: "square.stack", rail: rail, verb: words,
+            kind: "run", glyph: "square.stack.3d.up", rail: rail, verb: words,
             quiet: true, opens: true, open: open, toggle: toggleRun)
     }
 
@@ -285,8 +285,10 @@ public struct ChatRowView: View {
             subagent(description, continued: continued, state: state, answer: answer, durationMs: durationMs)
         case .task(let description, let state, let result, let exitCode):
             // A background job's end, which opens to its output's last lines.
+            // The filled pair: the outlined one's fine teeth read fainter
+            // than the other rows' glyphs in the same ink, in dark most of all.
             GridRow(
-                kind: "task", glyph: glyph(state, "gearshape.2"), failed: state == .failed, rail: rail,
+                kind: "task", glyph: glyph(state, "gearshape.2.fill"), failed: state == .failed, rail: rail,
                 verb: ChatWords.backgroundTask(state, description),
                 meta: RowMeta(state == .failed ? exitCode.map { String(localized: "exit \($0)") } ?? "" : ""),
                 detail: expanded && !result.isEmpty ? result : nil,
@@ -683,7 +685,9 @@ struct GridRow: View {
                     if typeSize.isAccessibilitySize {
                         stacked
                     } else {
-                        RowLine {
+                        // A chevron after the line keeps the gap to it, so the
+                        // line needs no clear space of its own there.
+                        RowLine(trailing: opens ? 0 : RowLine.clearance) {
                             if !verb.isEmpty { verbText.lineLimit(1).rowLine(.verb) }
                             if !subject.isEmpty {
                                 subjectText
@@ -820,7 +824,13 @@ struct RowLine: Layout {
     /// The clear space between the subject and the meta.
     private let gap: CGFloat = 16
     /// What a line with nothing on its trailing edge keeps there anyway.
-    private let trailing: CGFloat = 8
+    static let clearance: CGFloat = 8
+    /// What this line keeps clear at its trailing edge when it has no meta.
+    private let trailing: CGFloat
+
+    init(trailing: CGFloat = RowLine.clearance) {
+        self.trailing = trailing
+    }
 
     static func split(
         content: CGFloat, subject: CGFloat, meta: CGFloat

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Sequence
@@ -114,6 +115,16 @@ def land_once(
         git("merge", "--abort", cwd=tree, check=False)
         detail = conflict_detail(tree, base, commit, conflicts) if conflicts else (merged.stderr.strip() or merged.stdout.strip())
         raise Stopped(f"the branch doesn't merge onto main: {detail}")
+    quarantine_script = tree / "scripts" / "quarantine.py"
+    if quarantine_script.is_file():
+        step("checking quarantine-only diff rule")
+        checked = subprocess.run(
+            [sys.executable, str(quarantine_script), "diff-check", "--root", str(tree), "--base", base, "--head", "HEAD"],
+            cwd=tree, text=True, capture_output=True,
+        )
+        if checked.returncode != 0:
+            detail = checked.stderr.strip() or checked.stdout.strip() or "mixed quarantine and non-quarantine changes"
+            raise Stopped(detail)
     step("running the gate (just premerge)")
     gate.check("the gate", gate.premerge, tree)
     step("pushing to main")

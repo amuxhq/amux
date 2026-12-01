@@ -132,10 +132,18 @@ fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {
 /// Half as many stories run at once as the machine has cores: a story is a
 /// net of daemons, agents and a terminal, and mostly waits on them.
 pub(crate) fn run_all() -> ExitCode {
+    let include_quarantined = super::run_quarantined();
     let names: Vec<String> = match super::manifest() {
         Ok(stories) => stories
             .into_iter()
             .filter(|story| story.clients.iter().any(|client| client == "terminal"))
+            .filter(|story| {
+                if story.quarantine.is_some() && !include_quarantined {
+                    println!("SKIP {} (quarantined)", story.id);
+                    return false;
+                }
+                true
+            })
             .map(|story| story.id)
             .collect(),
         Err(error) => {

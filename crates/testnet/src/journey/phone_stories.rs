@@ -157,7 +157,18 @@ pub(crate) fn run(native: bool, named: Vec<String>) -> ExitCode {
 /// manifest declares for the phone and no other client), else those named,
 /// else every story written here.
 fn selected(native: bool, named: Vec<String>) -> Result<Vec<String>, String> {
-    let wanted = if native {
+    let include_quarantined = super::run_quarantined();
+    let quarantined: std::collections::HashSet<String> = if include_quarantined || !named.is_empty()
+    {
+        Default::default()
+    } else {
+        super::manifest()?
+            .into_iter()
+            .filter(|story| story.quarantine.is_some())
+            .map(|story| story.id)
+            .collect()
+    };
+    let wanted: Vec<String> = if native {
         super::manifest()?
             .into_iter()
             .filter(|story| story.clients == ["phone"])
@@ -168,6 +179,16 @@ fn selected(native: bool, named: Vec<String>) -> Result<Vec<String>, String> {
     } else {
         named
     };
+    let wanted: Vec<String> = wanted
+        .into_iter()
+        .filter(|id| {
+            if quarantined.contains(id) {
+                println!("SKIP {id} (quarantined)");
+                return false;
+            }
+            true
+        })
+        .collect();
     let unknown: Vec<&str> = wanted
         .iter()
         .filter(|name| !stories().iter().any(|(id, _)| id == name))

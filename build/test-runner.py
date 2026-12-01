@@ -51,7 +51,17 @@ come from the environment, for the recipes a person runs by hand:
   person running it would have it: with the real HOME and TMPDIR, so a live
   provider finds its sign-in, and with what it prints shown as it prints.
 - AMUX_TEST_REPEAT=N (`just flaky`) runs the selected tests N times, one
-  round after another, and stops at the round a test fails in.
+  round after another, and stops at the round a test fails in (unless
+  AMUX_TEST_PROBE=1 is set, which runs every round to measure flake rate).
+- AMUX_TEST_IGNORED=only|all runs `#[ignore]` tests (only ignored, or both
+  ignored and ordinary), for `just quarantine run` and `just flaky --ignored`.
+- AMUX_TEST_NO_RETRY=1 disables the classify-only diagnostic retry on fast
+  failures.
+
+When a single-round run sees a fast failure (`fail` in under 60 s, up to 3
+tests per binary), the runner reruns that test once to classify it: a second
+failure prints `CONFIRMED FAIL`, while a passing retry prints `FLAKY SIGNAL`
+and STILL exits non-zero so the build cache never records a flaky pass.
 """
 
 import argparse
@@ -70,6 +80,13 @@ import time
 LEAK_TIMEOUT = 1.0
 # os::testing::TEST_RUNNER_ENV: set for every test this runs.
 TEST_RUNNER_ENV = "AMUX_TEST_RUNNER"
+IGNORED_ENV = "AMUX_TEST_IGNORED"
+NO_RETRY_ENV = "AMUX_TEST_NO_RETRY"
+PROBE_ENV = "AMUX_TEST_PROBE"
+# Classify-only diagnostic retry bounds: never double a timeout/leak, and
+# never retry a whole broken suite.
+DIAGNOSTIC_RETRY_LIMIT = 3
+DIAGNOSTIC_RETRY_MAX_SECONDS = 60.0
 WINDOWS = sys.platform == "win32"
 # How long an ended job's processes have to be gone.
 JOB_END_PATIENCE = 10.0
@@ -317,7 +334,7 @@ def starting(start):
             time.sleep(0.05 * (attempt + 1))
 
 
-def tests(binary: list[str], filters: list[str]) -> list[str]:
+def tests(binary: list[str], filters: list[str], ignored_mode: str = "") -> list[tuple[str, bool]]:
     def listing(*extra: str) -> list[str]:
         out = starting(lambda: subprocess.run(
             binary + ["--list", "--format", "terse", *extra],
@@ -328,11 +345,17 @@ def tests(binary: list[str], filters: list[str]) -> list[str]:
         return [line[: -len(": test")] for line in out.splitlines() if line.endswith(": test")]
 
     ignored = set(listing("--ignored"))
-    return [name for name in listing() if name not in ignored and selected(name, filters)]
+    if ignored_mode == "only":
+        return [(name, True) for name in listing("--ignored") if selected(name, filters)]
+    if ignored_mode == "all":
+        return [(name, name in ignored) for name in listing() if selected(name, filters)]
+    if ignored_mode:
+        raise ValueError(f"unknown {IGNORED_ENV}={ignored_mode!r}; expected '', 'only' or 'all'")
+    return [(name, False) for name in listing() if name not in ignored and selected(name, filters)]
 
 
 def run_one(
-    binary: list[str], name: str, slow: float, terminate_after: int, local: bool
+    binary: list[str], name: str, slow: float, terminate_after: int, local: bool, ignored: bool = False
 ) -> tuple[str, str, float, bytes]:
     start = time.monotonic()
     scratch = None
@@ -349,9 +372,12 @@ def run_one(
         if WINDOWS:
             # Where Windows programs look for the same two.
             env.update(USERPROFILE=env["HOME"], TEMP=env["TMPDIR"], TMP=env["TMPDIR"])
+    argv = binary + ["--exact", name, "--nocapture"]
+    if ignored:
+        argv.append("--ignored")
     try:
         child, job = starting(lambda: start_contained(
-            binary + ["--exact", name, "--nocapture"],
+            argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -460,6 +486,39 @@ def end_tree(child: subprocess.Popen, job: Job | None) -> None:
         pass
 
 
+def classify_failures(
+    binary: list[str],
+    failures: list[tuple[str, str, float, bytes, bool]],
+    slow: float,
+    terminate_after: int,
+    local: bool,
+    max_retries: int = DIAGNOSTIC_RETRY_LIMIT,
+    max_seconds: float = DIAGNOSTIC_RETRY_MAX_SECONDS,
+) -> tuple[list[str], list[str]]:
+    """Classify fast failures with one diagnostic retry without ever turning a
+    failed run green. Returns (flaky_names, confirmed_names)."""
+    flaky: list[str] = []
+    confirmed: list[str] = []
+    retried = 0
+    for name, status, seconds, _, is_ignored in sorted(failures, key=lambda item: item[0]):
+        if retried >= max_retries or status != "fail" or seconds >= max_seconds:
+            continue
+        retried += 1
+        _, retry_status, retry_seconds, _ = run_one(
+            binary, name, slow, terminate_after, local, ignored=is_ignored
+        )
+        if retry_status == "pass":
+            flaky.append(name)
+            print(
+                f"FLAKY SIGNAL  {name} (failed in {seconds:.2f}s, PASSED retry in {retry_seconds:.2f}s; run still fails)",
+                flush=True,
+            )
+        else:
+            confirmed.append(name)
+            print(f"CONFIRMED FAIL  {name} (failed 2/2)", flush=True)
+    return flaky, confirmed
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--threads", type=int, default=4)
@@ -470,6 +529,9 @@ def main() -> int:
     command = args.binary[1:] if args.binary[:1] == ["--"] else args.binary
     binary, filters = command[:1], command[1:]
     local = os.environ.get("AMUX_TEST_LOCAL") == "1"
+    ignored_mode = os.environ.get(IGNORED_ENV, "")
+    no_retry = os.environ.get(NO_RETRY_ENV) == "1"
+    probe = os.environ.get(PROBE_ENV) == "1"
     os.environ.setdefault("AMUX_SOURCE_ROOT", os.getcwd())
     # Buck names the artifacts a test is given (TESTNET_BINARIES,
     # CARGO_BIN_EXE_<name>) relative to the checkout, the runner's working
@@ -479,25 +541,33 @@ def main() -> int:
         if value.startswith("buck-out/"):
             os.environ[key] = os.path.abspath(value)
 
-    names = tests(binary, filters)
+    selected_tests = tests(binary, filters, ignored_mode=ignored_mode)
     repeat = int(os.environ.get("AMUX_TEST_REPEAT", "1"))
-    failures = []
+    failures: list[tuple[str, str, float, bytes, bool]] = []
     ran = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.threads)) as pool:
         for round in range(1, repeat + 1):
             if repeat > 1:
                 print(f"round {round} of {repeat}", flush=True)
-            running = [pool.submit(run_one, binary, name, args.slow, args.terminate_after, local) for name in names]
+            running = {
+                pool.submit(run_one, binary, name, args.slow, args.terminate_after, local, is_ignored): is_ignored
+                for name, is_ignored in selected_tests
+            }
             for done in concurrent.futures.as_completed(running):
+                is_ignored = running[done]
                 name, status, seconds, output = done.result()
                 ran += 1
                 print(f"{status.upper():5} {name} ({seconds:.2f}s)", flush=True)
                 if status != "pass":
-                    failures.append((name, status, output))
-            if failures:
+                    failures.append((name, status, seconds, output, is_ignored))
+            if failures and not probe:
                 break
 
-    for name, status, output in sorted(failures):
+    flaky: list[str] = []
+    if failures and repeat == 1 and not no_retry:
+        flaky, _ = classify_failures(binary, failures, args.slow, args.terminate_after, local)
+
+    for name, status, _, output, _ in sorted(failures, key=lambda item: item[0]):
         why = {
             "fail": "failed",
             "timeout": f"ran past {args.slow * args.terminate_after:.0f}s and was ended",
@@ -507,6 +577,12 @@ def main() -> int:
         if not local:
             sys.stdout.buffer.write(output)
             sys.stdout.flush()
+    if flaky:
+        print(
+            "\nFLAKY SIGNAL detected (failed, then passed on diagnostic retry; exit remains non-zero).\n"
+            "Verify against origin/main before quarantining: `just flake-verify <target> <test>`",
+            flush=True,
+        )
     print(f"\n{ran - len(failures)} passed, {len(failures)} failed", flush=True)
     return 1 if failures else 0
 

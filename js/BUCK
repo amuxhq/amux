@@ -4,6 +4,7 @@
 # `just browser test` everything.
 load("//build:checks.bzl", "amux_check")
 load("//build:js.bzl", "js_action", "js_check")
+load("//build:rust.bzl", "amux_files")
 
 # What npm installs from: the lockfile and the workspaces' manifests.
 _MANIFESTS = [
@@ -28,6 +29,13 @@ _SOURCES = glob(
         "tour/**",
     ],
 ) + [".gitignore"]
+
+# The JavaScript/TypeScript sources at their paths in the checkout, for
+# repository checks (the root BUCK's quarantine-check).
+amux_files(
+    name = "sources",
+    srcs = _SOURCES,
+)
 
 # On a Mac's own worker, Node is the pinned release; on Linux, the Linux
 # toolchain's (build/js.bzl).

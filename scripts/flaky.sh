@@ -1,23 +1,31 @@
 #!/bin/sh
 
-# Usage: scripts/flaky.sh [--load] TARGET TEST [COUNT]
+# Usage: scripts/flaky.sh [--load] [--ignored] [--probe] TARGET TEST [COUNT]
 #
 # Runs the tests of the Buck2 test target TARGET whose names contain TEST
 # COUNT times (default 50), one round after another, and stops at the round
 # a test fails in, with its output (build/test-runner.py): how a
 # test that fails now and then is made to fail on demand. --load keeps
 # every core busy meanwhile, as a full parallel run or a slow CI runner
-# does, which is where most timing failures show.
+# does, which is where most timing failures show. --ignored also selects
+# `#[ignore]` tests (such as quarantined tests). --probe runs every round
+# instead of stopping on the first failure, to measure flake rate.
 
 set -eu
 
 load=
-if [ "${1-}" = --load ]; then
-    load=yes
-    shift
-fi
+ignored=
+probe=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --load) load=yes; shift ;;
+        --ignored) ignored=all; shift ;;
+        --probe) probe=1; shift ;;
+        *) break ;;
+    esac
+done
 if [ $# -lt 2 ] || [ $# -gt 3 ]; then
-    echo "usage: just flaky [--load] TARGET TEST [COUNT], as in just flaky //crates/node:integration reconnects" >&2
+    echo "usage: just flaky [--load] [--ignored] [--probe] TARGET TEST [COUNT], as in just flaky //crates/node:integration reconnects" >&2
     exit 2
 fi
 target=$1
@@ -48,4 +56,4 @@ fi
 
 # Run here rather than in the build's sandbox, so nothing is cached and
 # every round runs.
-AMUX_TEST_REPEAT=$count exec "$buck2" run "$target" -- "$test"
+AMUX_TEST_REPEAT=$count AMUX_TEST_IGNORED=$ignored AMUX_TEST_PROBE=$probe AMUX_TEST_NO_RETRY=1 exec "$buck2" run "$target" -- "$test"

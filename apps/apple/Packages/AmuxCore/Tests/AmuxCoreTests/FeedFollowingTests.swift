@@ -1,4 +1,4 @@
-import AmuxFeed
+@testable import AmuxFeed
 import CoreGraphics
 import XCTest
 
@@ -110,6 +110,36 @@ final class FeedStackTests: XCTestCase {
         }
         let measured = (0..<10).map(String.init).filter(stack.measured)
         XCTAssertEqual(measured, ["8", "9"], "at the estimate, six stood within 300 points of the bottom")
+    }
+
+    /// A resize deep in history leaves a screen of rows to measure one at
+    /// a time; each measurement moves only the rows below it, where
+    /// building every held row's frame again after each made a screen of
+    /// rows cost as many passes over the whole chat.
+    func testMeasuringMovesTheRowsBelowWithoutStackingAgain() {
+        let items = (0..<1000).map(String.init)
+        var stack = stack(items)
+        stack.forgetAll()
+        stack.stackIfStale(width: 300)
+        let before = stack.stackings
+        let rect = CGRect(x: 0, y: 20_000, width: 300, height: 600)
+        let height: (String) -> CGFloat? = { CGFloat(20 + Int($0)! % 7 * 13) }
+        var measurements = 0
+        while stack.measure(around: rect, upward: false, by: height) {
+            measurements += 1
+            stack.stackIfStale(width: 300)
+        }
+        XCTAssertGreaterThan(measurements, 10)
+        XCTAssertEqual(stack.stackings, before, "no measurement stacked the rows again")
+
+        var fresh = FeedStack<String>(estimate: 50, margin: 100)
+        fresh.set(items, width: 300)
+        for item in items where stack.measured(item) {
+            _ = fresh.measure(around: fresh.frame(of: item)!, upward: false) { $0 == item ? height(item) : nil }
+        }
+        fresh.stack(width: 300)
+        XCTAssertEqual(stack.frames, fresh.frames, "the rows stand where stacking them whole puts them")
+        XCTAssertEqual(stack.height, fresh.height)
     }
 
     func testOnlyItemsNearTheRectAreMeasured() {

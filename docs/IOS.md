@@ -932,12 +932,14 @@ feed), measures a row with one hidden hosting view
 when it first comes within a screen of view (as if photographed, so a row
 that loads anything on a background task is measured at its final
 shape), and forgets a height only when the model says that row was read
-again, the width changes or the environment does. Rows are measured one
-at a time, nearest the reader first, the list restacked after each: at
-the estimate far more rows stand within a screen than fit once measured,
-and a finished turn's answer is a tall row. The heights stay with the
-chat's model (`MeasuredRows`), so opening the chat again measures only
-the rows that changed since. The list reports no safe
+again, its rail's join to the row below or the closing words under it
+change, the width changes or the environment does. Rows are measured one
+at a time, nearest the reader first, the rows below each moved by what
+it measured: at the estimate far more rows stand within a screen than fit
+once measured, and a finished turn's answer is a tall row. The heights
+stay with the chat's model (`MeasuredRows`, holding only rows the chat
+still holds), so opening the chat again measures only the rows that
+changed since. The list reports no safe
 area to its cells: it runs under the status bar, the header and the home
 indicator, and a hosted cell passing under them took their insets as
 padding and drew taller than it was placed, over the row below. UIKit's self-sizing was

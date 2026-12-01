@@ -341,7 +341,9 @@ final class FeedLayout: UICollectionViewLayout {
 /// chat is opened, and measuring the rows on screen again was most of what
 /// a reopen cost. A height holds for the width and environment it was
 /// measured under, and for its row as read at that revision with that join
-/// to the row below: what forgets a height in the list forgets it here.
+/// to the row below and those closing words under it: what forgets a
+/// height in the list forgets it here. It holds heights only for rows the
+/// chat holds, so it never outgrows the chat.
 @MainActor
 final class MeasuredRows {
     struct Height {
@@ -368,6 +370,17 @@ final class MeasuredRows {
             heights = [:]
         }
         heights[id] = Height(height: height, revision: revision, join: join)
+    }
+
+    /// Forgets the heights of rows the chat no longer holds: a long chat
+    /// drops its oldest rows, and the chat is kept far longer than any one
+    /// list that draws it.
+    func keep(only items: [ListItem]) {
+        guard !heights.isEmpty else { return }
+        var held = Set<String>(minimumCapacity: items.count)
+        for case .row(let id) in items { held.insert(id) }
+        guard heights.keys.contains(where: { !held.contains($0) }) else { return }
+        heights = heights.filter { held.contains($0.key) }
     }
 }
 
@@ -645,7 +658,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
 
     private func join(of id: String) -> RowJoin? {
         model.cell(for: id).row.map {
-            RowJoin(rail: RailJoin.of($0, next: model.row(below: id)), closing: model.closing(under: id)?.turn)
+            RowJoin(rail: RailJoin.of($0, next: model.row(below: id)), closing: model.closing(under: id))
         }
     }
 
@@ -669,6 +682,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private func apply(_ items: [ListItem]) {
         let held = view.keepsBottom ? nil : hold()
         self.items = items
+        measured.keep(only: items)
         layout.items = items
         var snapshot = NSDiffableDataSourceSnapshot<Int, ListItem>()
         snapshot.appendSections([0])

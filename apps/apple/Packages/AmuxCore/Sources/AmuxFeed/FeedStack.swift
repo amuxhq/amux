@@ -80,22 +80,41 @@ public struct FeedStack<Item: Hashable> {
         height = y
     }
 
-    /// Measures the items near a rect that have no height yet, and says
-    /// whether there were any. Only a list's layout pass calls this, with
-    /// the move that answers it in the same pass: heights changing at any
-    /// other moment change under the reader with nothing to answer them.
-    public mutating func measure(around rect: CGRect, by measure: (Item) -> CGFloat?) -> Bool {
+    /// Measures the one item near a rect with no height yet that is
+    /// nearest it, and says whether there was one. Only a list's layout
+    /// pass calls this, with the move that answers it in the same pass:
+    /// heights changing at any other moment change under the reader with
+    /// nothing to answer them.
+    ///
+    /// One at a time, the caller stacking the items and keeping its place
+    /// between calls, because the items near a rect are found from where
+    /// they stand: at the estimate, far more stand near than fit once
+    /// measured, and measuring them all at once measures rows that end up
+    /// nowhere near. Within the rect the order is `upward` from its bottom
+    /// (a list keeping its newest row at the bottom) or down from its top
+    /// (a list holding the row the reader reads).
+    public mutating func measure(around rect: CGRect, upward: Bool, by measure: (Item) -> CGFloat?) -> Bool {
         let near = rect.insetBy(dx: 0, dy: -margin)
-        var measured = false
-        for index in indices(meeting: near) {
+        func distance(_ index: Int) -> CGFloat {
+            let frame = frames[index]
+            return max(0, rect.minY - frame.maxY, frame.minY - rect.maxY)
+        }
+        let unmeasured = indices(meeting: near)
+            .filter { heights[items[$0]] == nil }
+            .sorted { a, b in
+                let (near, far) = (distance(a), distance(b))
+                if near != far { return near < far }
+                return upward ? a > b : a < b
+            }
+        for index in unmeasured {
             let item = items[index]
-            if heights[item] == nil, let h = measure(item) {
+            if let h = measure(item) {
                 heights[item] = h
-                measured = true
+                stale = true
+                return true
             }
         }
-        if measured { stale = true }
-        return measured
+        return false
     }
 
     /// The first item whose end is at or below a height.

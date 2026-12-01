@@ -305,9 +305,9 @@ public final class ChatFeedView: NSScrollView {
     /// Heights change here and nowhere else, each change with the move that
     /// answers it, before the rows are placed: the bottom kept for a reader
     /// following, the row they read held where it is on screen for a reader
-    /// in history. Measuring what has come near can bring more rows near,
-    /// so it goes round until nothing near is unmeasured; each round
-    /// measures at least one row, so it ends.
+    /// in history. Rows are measured one at a time, nearest the view first,
+    /// with the stack and the place kept after each, until nothing near is
+    /// unmeasured; each round measures one row, so it ends.
     private func settle(holding given: FeedStack<FeedItem>.Place? = nil) {
         guard !settling, laidOut, chat != nil else { return }
         let width = columnWidth
@@ -329,7 +329,7 @@ public final class ChatFeedView: NSScrollView {
             sizeDocument()
             if keeps { keepBottom() }
             if let held { restore(held) }
-            guard stack.measure(around: inStack, by: measure) else { break }
+            guard stack.measure(around: inStack, upward: keeps, by: measure) else { break }
         }
         place()
         askOlderIfNear()

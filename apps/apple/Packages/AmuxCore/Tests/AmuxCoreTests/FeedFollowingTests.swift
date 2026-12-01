@@ -85,26 +85,45 @@ final class FeedStackTests: XCTestCase {
         var stack = stack(["a", "b", "c"])
         XCTAssertEqual(stack.height, 150)
         XCTAssertEqual(stack.frame(of: "b"), CGRect(x: 0, y: 50, width: 300, height: 50))
-        XCTAssertTrue(stack.measure(around: CGRect(x: 0, y: 0, width: 300, height: 10)) { $0 == "a" ? 20 : 80 })
+        let rect = CGRect(x: 0, y: 0, width: 300, height: 10)
+        let height: (String) -> CGFloat? = { $0 == "a" ? 20 : 80 }
+        XCTAssertTrue(stack.measure(around: rect, upward: false, by: height))
         stack.stackIfStale(width: 300)
-        XCTAssertEqual(stack.frames.map(\.height), [20, 80, 80], "every item within the margin is measured")
+        XCTAssertEqual(stack.frames.map(\.height), [20, 50, 50], "one item a call, the nearest")
+        while stack.measure(around: rect, upward: false, by: height) { stack.stackIfStale(width: 300) }
+        XCTAssertEqual(stack.frames.map(\.height), [20, 80, 80], "every item that comes within the margin")
         XCTAssertEqual(stack.height, 180)
         XCTAssertFalse(
-            stack.measure(around: CGRect(x: 0, y: 0, width: 300, height: 10)) { _ in 1 },
+            stack.measure(around: rect, upward: false) { _ in 1 },
             "a measured item is not measured again")
+    }
+
+    /// Measured nearest first, restacked after each, the items measured
+    /// are the ones that fill the rect and its margin once measured, not
+    /// all those that stood near at the estimate.
+    func testItemsAreMeasuredNearestFirstUntilTheyFillTheRect() {
+        var stack = stack((0..<10).map(String.init))
+        while true {
+            let bottom = CGRect(x: 0, y: stack.height - 200, width: 300, height: 200)
+            guard stack.measure(around: bottom, upward: true, by: { _ in 200 }) else { break }
+            stack.stackIfStale(width: 300)
+        }
+        let measured = (0..<10).map(String.init).filter(stack.measured)
+        XCTAssertEqual(measured, ["8", "9"], "at the estimate, six stood within 300 points of the bottom")
     }
 
     func testOnlyItemsNearTheRectAreMeasured() {
         var stack = stack((0..<10).map(String.init))
-        _ = stack.measure(around: CGRect(x: 0, y: 400, width: 300, height: 50)) { _ in 10 }
+        let rect = CGRect(x: 0, y: 400, width: 300, height: 50)
+        while stack.measure(around: rect, upward: false, by: { _ in 50 }) { stack.stackIfStale(width: 300) }
         let measured = (0..<10).map(String.init).filter(stack.measured)
         XCTAssertEqual(measured, ["6", "7", "8", "9"], "from 300 to 550, the rect and its margin")
     }
 
     func testForgettingAHeightStandsTheItemAtTheEstimateAgain() {
         var stack = stack(["a", "b"])
-        _ = stack.measure(around: CGRect(x: 0, y: 0, width: 300, height: 100)) { _ in 10 }
-        stack.stackIfStale(width: 300)
+        let rect = CGRect(x: 0, y: 0, width: 300, height: 100)
+        while stack.measure(around: rect, upward: false, by: { _ in 10 }) { stack.stackIfStale(width: 300) }
         stack.forget("a")
         stack.stackIfStale(width: 300)
         XCTAssertEqual(stack.frames.map(\.height), [50, 10])
@@ -144,7 +163,7 @@ final class FeedStackTests: XCTestCase {
         stack.set(["a", "b", "c", "d", "e"], width: 300)
         let offset = stack.restoring(held!, at: 60)
         XCTAssertEqual(offset, 160, "two estimated rows landed above")
-        _ = stack.measure(around: CGRect(x: 0, y: 0, width: 300, height: 1)) { _ in 20 }
+        _ = stack.measure(around: CGRect(x: 0, y: 0, width: 300, height: 1), upward: false) { _ in 20 }
         stack.stackIfStale(width: 300)
         XCTAssertEqual(stack.restoring(held!, at: 160), stack.frame(of: "d")!.minY - held!.below)
         XCTAssertNil(stack.restoring(held!, at: stack.frame(of: "d")!.minY - held!.below), "already there")

@@ -202,9 +202,8 @@ final class FeedView: UICollectionView {
         laidOut?()
     }
 
-    /// Stacks the rows and keeps the place, as many times as measuring what
-    /// has come near brings more rows near; each round measures at least
-    /// one row, so it ends.
+    /// Stacks the rows and keeps the place after each row measured, until
+    /// none near is unmeasured; each round measures one row, so it ends.
     private func settle(keepingBottom: Bool, holding held: FeedCoordinator.Held?) {
         guard let layout = collectionViewLayout as? FeedLayout else { return }
         var changed = false
@@ -212,7 +211,7 @@ final class FeedView: UICollectionView {
             layout.stackIfStale()
             if keepingBottom { keepBottom() }
             if let held { restore?(held) }
-            guard layout.measureRows(around: bounds) else { break }
+            guard layout.measureRow(around: bounds, upward: keepingBottom) else { break }
             changed = true
         }
         if changed { layout.invalidateLayout() }
@@ -283,13 +282,14 @@ final class FeedLayout: UICollectionViewLayout {
     /// Where a row stands now, whatever has been drawn so far.
     func frame(of item: ListItem) -> CGRect? { stack.frame(of: item) }
 
-    /// Measures the rows near a rect that have no height yet, and says
-    /// whether there were any. The list's layout pass alone calls this:
-    /// UIKit asks for rows at other moments, among them while a finger
-    /// moves the list, and heights changing there would change under the
-    /// reader with nothing to answer them.
-    func measureRows(around rect: CGRect) -> Bool {
-        stack.measure(around: rect, by: measure)
+    /// Measures the unmeasured row nearest a rect, and says whether there
+    /// was one; `upward` from its bottom while the list keeps its bottom.
+    /// The list's layout pass alone calls this: UIKit asks for rows at
+    /// other moments, among them while a finger moves the list, and heights
+    /// changing there would change under the reader with nothing to answer
+    /// them.
+    func measureRow(around rect: CGRect, upward: Bool) -> Bool {
+        stack.measure(around: rect, upward: upward, by: measure)
     }
 
     override var collectionViewContentSize: CGSize {

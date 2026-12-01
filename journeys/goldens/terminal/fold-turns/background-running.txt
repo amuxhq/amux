@@ -1,7 +1,7 @@
 
   tour │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                   1 │ [Diff] │ [Home]
 
-    Draft the release notes for 0.11.                                                                hh:mm
+    Worked for <t> ›
 
     Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.
 

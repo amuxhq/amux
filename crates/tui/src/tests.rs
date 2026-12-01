@@ -5645,3 +5645,59 @@ fn an_asked_steps_run_keeps_its_line_above_the_box() {
         "{screen}"
     );
 }
+
+/// The pinned prompt is drawn over the feed's first two lines, so it never
+/// takes a steer's or a turn line's place there: at the bottom of a chat of
+/// short folded turns, every height shows each landmark the feed holds.
+#[test]
+fn the_pinned_prompt_never_hides_a_steer_or_a_turns_line() {
+    use wire::TurnOutcome as O;
+    let mut failed = Turned::new(1, vec![prompt_item(1, "Publish the notes.")], O::Failed);
+    failed.detail = "Invalid API key";
+    failed.answer.clear();
+    let mut steered = Turned::new(
+        2,
+        vec![
+            prompt_item(2, "Draft the release notes."),
+            prompt_item(3, "Mention the store reset too."),
+            item(4, None),
+        ],
+        O::Completed,
+    );
+    steered.steers = vec![3];
+    let mut last = vec![prompt_item(5, "Start the nightly build.")];
+    last.extend(replies(6, 6));
+    let state = turned_chat(vec![failed, steered, Turned::new(3, last, O::Completed)]);
+    // The feed's lines: under the blank line, the header and a blank line,
+    // down to the composer's box.
+    let feed_of = |height: u16| {
+        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let screen = text(&draw(&mut view, &state, 0, W, height, theme()).0);
+        let lines: Vec<String> = screen.lines().map(str::to_owned).collect();
+        let composer = lines
+            .iter()
+            .position(|line| line.contains('╭'))
+            .expect(&screen);
+        lines[3..composer].to_vec()
+    };
+    let whole = feed_of(60);
+    assert!(whole.iter().any(|line| line.contains("Publish the notes.")));
+    for height in 12..40 {
+        let feed = feed_of(height);
+        let held = &whole[whole.len() - feed.len()..];
+        for landmark in [
+            "Failed after",
+            "Invalid API key",
+            "Mention the store reset too.",
+            "Worked for",
+        ] {
+            let count = |lines: &[String]| lines.iter().filter(|l| l.contains(landmark)).count();
+            assert_eq!(
+                count(&feed),
+                count(held),
+                "{landmark} at height {height}:\n{}",
+                feed.join("\n")
+            );
+        }
+    }
+}

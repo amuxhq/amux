@@ -1,7 +1,7 @@
 
   planner-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                   2 / 258k │ [Diff] │ [Home]
 
-    Implement the plan.                                                                              hh:mm
+    Worked for <t> ›
 
     Moving the journal as planned.
 

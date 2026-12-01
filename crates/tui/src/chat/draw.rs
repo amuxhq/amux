@@ -1738,6 +1738,29 @@ fn pinned(
     {
         return None;
     }
+    // The pin is drawn over the feed's first lines. What of the turn scrolls
+    // under it may hide there (the opener's own bubble, its work, the start
+    // of its answer), but not a steer, another prompt or a turn's line: those
+    // say what happened in the turn, and hidden under the pin the feed reads
+    // as if the turn never had them (a folded turn's prompt over blank rows,
+    // say). They are landmarks enough on their own, so nothing is pinned
+    // while one is there.
+    let landmark = line_places(laid, height)
+        .into_iter()
+        .take(ROWS)
+        .flatten()
+        .any(|(block, line)| {
+            let block = &laid.blocks[block];
+            block.key != key
+                && matches!(
+                    block.row.kind,
+                    RowKind::Prompt { .. } | RowKind::TurnLine(_)
+                )
+                && text::has_words(&block.lines[line])
+        });
+    if landmark {
+        return None;
+    }
     let row = opener;
     let next = owners
         .iter()

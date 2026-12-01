@@ -1,8 +1,8 @@
 
   asker │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                  1 │ [Diff] │ [Home]
 
-    Add a settings screen.                                                                           hh:mm
 
+    Worked for <t> ⌄
 
   │ Answered 2 of 3 questions
   │ How should the settings screen be laid out?

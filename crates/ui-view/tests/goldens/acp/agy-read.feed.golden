@@ -1,0 +1,9 @@
+== feed, folded
+     2 prompt:70312d33 Prompt { text: [Text("Read the file notes.txt in the current folder and reply with only the secret word it contains.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ›
+     4 message:1 Prose { text: [Text("lighthouse")], streaming: false, working_note: false }
+== feed, every turn open
+     2 prompt:70312d33 Prompt { text: [Text("Read the file notes.txt in the current folder and reply with only the secret word it contains.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ⌄
+     3 tool:call_11099544057410268664 Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[tool:call_11099544057410268664..tool:call_11099544057410268664 x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] folded[1 reads]
+     4 message:1 Prose { text: [Text("lighthouse")], streaming: false, working_note: false }

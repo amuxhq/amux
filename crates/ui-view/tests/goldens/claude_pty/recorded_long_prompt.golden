@@ -5,10 +5,9 @@
 ## 46 recorded 44: fact Transcript type=system subtype=turn_duration uuid=f805d1a7-9ac7-47b8-8d7e-03daedf92a5a
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 c71096aa-f7ea-4834-957c-890fb9a82ffd Prompt { text: [Text("Reply with exactly LONG_OK and nothing else. Padding follows.\nalpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu. alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec rom…
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(884), outcome: Completed, detail: "", answer: Some("stream:02565d45-37c7-4818-ad39-af91a18ead99"), open: true, loading: false, unreachable: false, failed: false })
      3 stream:02565d45-37c7-4818-ad39-af91a18ead99 Prose { text: [Text("LONG_OK")], streaming: false, working_note: false }
-     4 turn:1 TurnEnd { duration_ms: Some(884), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 36709, window_tokens: None, percent: None, near_full: false }) sign-in None
 == settings

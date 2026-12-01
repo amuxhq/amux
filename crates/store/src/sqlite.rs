@@ -2,7 +2,7 @@
 //! commit costs no fsync and power loss can lose the newest transactions
 //! but never corrupt the file.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use prost::Message as _;
@@ -12,9 +12,9 @@ use crate::retention::{self, Sweep};
 use crate::rows::{self, ABSORBED, COMMITTED, Rows, SUBAGENT_COMMITTED};
 use crate::schema::MIGRATIONS;
 use crate::{
-    Absorb, Absorbed, AgentKey, AgentRow, Append, CommitClock, Committed, Cut, Delivery, Item,
-    Marker, Notification, Page, PageEnd, Record, Snapshot, Step, StoreError, SubagentChange,
-    TrustedHost,
+    Absorb, Absorbed, AgentKey, AgentRow, Append, CommitClock, Committed, Cut, Delivery, Entry,
+    EntryPage, Item, Marker, Notification, PageEnd, Record, Snapshot, Step, StoreError,
+    SubagentChange, TrustedHost, Turn, TurnBreak, TurnEntry, TurnItems, TurnViolation,
 };
 
 /// Marks a file as an amux profile store ("amux").
@@ -319,13 +319,36 @@ fn migrate(conn: &mut Connection, name: &str, migrations: &[&str]) -> Result<(),
     Ok(())
 }
 
-/// The lowest order the block counts from.
+/// The lowest order the block counts from as items: every item from here
+/// up is held, which is where an item reader's pages stop.
 pub(crate) fn block_floor(row: &AgentRow, own: bool) -> Option<u64> {
     match (own, row.complete_from_order) {
         (_, Some(order)) => Some(order),
         (true, None) => Some(0),
         (false, None) => None,
     }
+}
+
+/// The lowest order the block counts from as entries: the item floor,
+/// unless a finished turn reaches across it, and then that turn's first
+/// order. A copy that joined while a turn ran holds its items from where it
+/// joined and, from its end, the items it draws folded: all an outline
+/// holds of it. The outline's block is whole entries, so it starts at the
+/// turn, and only the outline's: below the item floor the turn's items may
+/// have gaps an item reader must not page over.
+pub(crate) fn entries_floor(
+    rows: &Rows<'_>,
+    agent: &AgentKey,
+    row: &AgentRow,
+    own: bool,
+) -> Result<Option<u64>, StoreError> {
+    let Some(floor) = block_floor(row, own) else {
+        return Ok(None);
+    };
+    Ok(Some(
+        rows.turn_across(agent, floor)?
+            .map_or(floor, |turn| turn.first_order),
+    ))
 }
 
 /// The revision of the snapshot a row holds; 0 before its first.
@@ -374,6 +397,186 @@ fn copy_envelope(row: &mut AgentRow, snapshot: &Snapshot) {
         row.title = title;
     }
     row.snapshot = Some(snapshot.clone());
+}
+
+/// A turn as an outline carries it, with the items it draws above its work
+/// that are held: a finished turn's openers, steers and answer, the running
+/// turn's openers and steers so far.
+fn turn_entry(rows: &Rows<'_>, agent: &AgentKey, turn: Turn) -> Result<TurnEntry, StoreError> {
+    let mut shown = Vec::new();
+    for key in TurnEntry::shown_keys(&turn) {
+        shown.extend(rows.item(agent, key)?);
+    }
+    Ok(TurnEntry { turn, shown })
+}
+
+/// The agent's running turn: its newest, while it has not ended.
+fn running_turn(rows: &Rows<'_>, agent: &AgentKey) -> Result<Option<Turn>, StoreError> {
+    Ok(rows
+        .newest_turn(agent)?
+        .filter(|turn| turn.ended_at_ms.is_none()))
+}
+
+/// The running turn as an opening carries it, oldest first: its record with
+/// what opened and steered it (those its newest items do not already
+/// carry), then its newest [`wire::RUNNING_TURN_TAIL`] items. The items stop
+/// before the one that would take the entry past `budget` bytes, but never
+/// short of the newest. Returns the bytes it takes too.
+fn running_entry(
+    rows: &Rows<'_>,
+    agent: &AgentKey,
+    mut turn: TurnEntry,
+    budget: usize,
+) -> Result<(Vec<Entry>, usize), StoreError> {
+    let newest =
+        rows.items_of_turn_desc(agent, turn.turn.id, u64::MAX, 0, wire::RUNNING_TURN_TAIL)?;
+    // An opener or steer among the newest items travels once, as an item
+    // of the tail: the record carries only those below the oldest of them,
+    // so each candidate is weighed with the record as it would then go.
+    let record = turn.turn.encoded_len();
+    let shown_below = |order: u64| -> usize {
+        turn.shown
+            .iter()
+            .filter(|item| item.order < order)
+            .map(Item::encoded_len)
+            .sum()
+    };
+    let mut bytes = record + shown_below(u64::MAX);
+    let mut items = 0;
+    let mut tail = Vec::new();
+    for item in newest {
+        let len = item.encoded_len();
+        let with = record + shown_below(item.order) + items + len;
+        if !tail.is_empty() && with > budget {
+            break;
+        }
+        bytes = with;
+        items += len;
+        tail.push(item);
+    }
+    if let Some(oldest) = tail.last().map(|item| item.order) {
+        turn.shown.retain(|item| item.order < oldest);
+    }
+    let mut entries = vec![Entry::Turn(turn)];
+    entries.extend(tail.into_iter().rev().map(Entry::Item));
+    Ok((entries, bytes))
+}
+
+/// An entry an outline page may hold, before its turn's shown items are
+/// read: only those that make the page are.
+enum Candidate {
+    Item(Item),
+    Turn(Turn),
+}
+
+impl Candidate {
+    /// Where it sorts, oldest first: by order, a turn's record before its
+    /// first item at the same order, and an unfinished turn with no items
+    /// yet newest of all.
+    fn place(&self) -> (u64, u8) {
+        match self {
+            Self::Item(item) => (item.order, 1),
+            Self::Turn(turn) if turn.first_order == 0 => (u64::MAX, 0),
+            Self::Turn(turn) => (turn.first_order, 0),
+        }
+    }
+}
+
+/// The block's outline entries below `before`, newest first: loose items,
+/// and each finished turn with items, cut at `limit` entries or before the
+/// entry that would take the page past `budget` bytes, never below one
+/// entry. The running turn is never among them: it is the opening's to
+/// carry, and its items are read with it (`turn_items`), so paging older
+/// from any opening meets finished turns and loose items only. A turn a
+/// copy holds unfinished below the running one (its origin's end never
+/// reached it) is paged with its record and its items as entries. Walks
+/// down the indexes, each at most `limit` long, merged: the newest `limit`
+/// of them all are among them.
+fn entries(
+    rows: &Rows<'_>,
+    agent: &AgentKey,
+    before: Option<u64>,
+    limit: u32,
+    budget: usize,
+) -> Result<EntryPage, StoreError> {
+    let row = rows.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
+    let own = rows.is_own(agent);
+    let bottom = if own || row.exhausted {
+        PageEnd::Exhausted
+    } else {
+        PageEnd::Boundary
+    };
+    let Some(floor) = entries_floor(rows, agent, &row, own)? else {
+        return Ok(EntryPage {
+            entries: Vec::new(),
+            end: PageEnd::Boundary,
+        });
+    };
+    if limit == 0 {
+        return Ok(EntryPage {
+            entries: Vec::new(),
+            end: PageEnd::More,
+        });
+    }
+    let below = before.unwrap_or(u64::MAX);
+    let mut candidates: Vec<Candidate> = Vec::new();
+    let mut items = |turn| -> Result<(), StoreError> {
+        candidates.extend(
+            rows.items_of_turn_desc(agent, turn, below, floor, limit)?
+                .into_iter()
+                .map(Candidate::Item),
+        );
+        Ok(())
+    };
+    items(0)?;
+    let running = running_turn(rows, agent)?.map(|turn| turn.id);
+    let broken: Vec<Turn> = rows
+        .unfinished_turns(agent)?
+        .into_iter()
+        .filter(|turn| Some(turn.id) != running)
+        .collect();
+    for turn in &broken {
+        items(turn.id)?;
+    }
+    for turn in broken {
+        let placed = match turn.first_order {
+            0 => before.is_none(),
+            first => first >= floor && first < below,
+        };
+        if placed {
+            candidates.push(Candidate::Turn(turn));
+        }
+    }
+    candidates.extend(
+        rows.finished_turns_desc(agent, below, floor, limit)?
+            .into_iter()
+            .map(Candidate::Turn),
+    );
+    candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.place()));
+    let mut entries = Vec::new();
+    let mut bytes = 0;
+    let mut end = bottom;
+    for candidate in candidates {
+        if entries.len() == limit as usize {
+            end = PageEnd::More;
+            break;
+        }
+        let entry = match candidate {
+            Candidate::Item(item) => Entry::Item(item),
+            Candidate::Turn(turn) => Entry::Turn(turn_entry(rows, agent, turn)?),
+        };
+        let len = entry.encoded_len();
+        if !entries.is_empty() && bytes + len > budget {
+            end = PageEnd::More;
+            break;
+        }
+        bytes += len;
+        entries.push(entry);
+    }
+    if entries.len() == limit as usize {
+        end = PageEnd::More;
+    }
+    Ok(EntryPage { entries, end })
 }
 
 /// The newest `n` rows of the block, oldest first.
@@ -489,46 +692,60 @@ impl Sqlite {
         self.read(|rows| rows.agents_named(name))
     }
 
-    /// Items by order, newest first, from the block only.
-    pub fn page(
+    /// Outline entries by order, newest first, from the block only: those
+    /// wholly below `before_order`, at most `limit` of them and, past the
+    /// first, no more than `budget` bytes.
+    pub fn entries(
         &self,
         agent: &AgentKey,
         before_order: Option<u64>,
         limit: u32,
-    ) -> Result<Page, StoreError> {
-        let own = self.is_own(agent);
+        budget: usize,
+    ) -> Result<EntryPage, StoreError> {
+        self.read(|rows| entries(rows, agent, before_order, limit, budget))
+    }
+
+    /// One turn's items above `after_order`, oldest first, at most `limit`
+    /// of them and, past the first, no more than `budget` bytes. None when
+    /// the store holds no such turn.
+    pub fn turn_items(
+        &self,
+        agent: &AgentKey,
+        turn: u64,
+        after_order: u64,
+        limit: u32,
+        budget: usize,
+    ) -> Result<Option<TurnItems>, StoreError> {
         self.read(|rows| {
-            let row = rows.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
-            let bottom = if own || row.exhausted {
-                PageEnd::Exhausted
-            } else {
-                PageEnd::Boundary
-            };
-            let Some(floor) = block_floor(&row, own) else {
-                return Ok(Page {
-                    items: Vec::new(),
-                    end: PageEnd::Boundary,
-                });
-            };
-            if limit == 0 {
-                return Ok(Page {
-                    items: Vec::new(),
-                    end: PageEnd::More,
-                });
+            if rows.turn(agent, turn)?.is_none() {
+                return Ok(None);
             }
-            let items = rows.items_desc(agent, before_order, floor, limit)?;
-            let end = if items.len() == limit as usize {
-                PageEnd::More
-            } else {
-                bottom
-            };
-            Ok(Page { items, end })
+            let held = rows.turn_items_asc(agent, turn, after_order, limit.saturating_add(1))?;
+            let mut items = Vec::new();
+            let mut bytes = 0;
+            let mut more = false;
+            for item in held {
+                let len = item.encoded_len();
+                if items.len() == limit as usize || (!items.is_empty() && bytes + len > budget) {
+                    more = true;
+                    break;
+                }
+                bytes += len;
+                items.push(item);
+            }
+            Ok(Some(TurnItems { items, done: !more }))
         })
     }
 
     /// One held item, in the block or not.
     pub fn get(&self, agent: &AgentKey, key: &str) -> Result<Option<Item>, StoreError> {
         self.read(|rows| rows.item(agent, key))
+    }
+
+    /// One turn of the agent's as the store holds it, its orders those of
+    /// its first and newest item.
+    pub fn turn(&self, agent: &AgentKey, turn: u64) -> Result<Option<Turn>, StoreError> {
+        self.read(|rows| rows.turn(agent, turn))
     }
 
     /// The item that carries `input_id`: for an agent message, the proof
@@ -559,31 +776,115 @@ impl Sqlite {
         })
     }
 
-    /// The snapshot, the newest `n` rows and the marker, read together.
-    pub fn cut(&self, agent: &AgentKey, n: u32) -> Result<Cut, StoreError> {
+    /// The snapshot, the newest `n` outline entries, oldest first, past the
+    /// first no more than `budget` bytes, and the marker, read together.
+    /// The running turn is the newest entry, as [`Cut::held`] says, and
+    /// takes the budget first: the entries before it get what it leaves,
+    /// and none when the next would not fit. A running turn with no items
+    /// yet has no order to page below, so it takes neither: the `n` entries
+    /// before it come as though it were not there.
+    pub fn cut(&self, agent: &AgentKey, n: u32, budget: usize) -> Result<Cut, StoreError> {
         let marker = self.markers.get(agent).copied();
         self.read(|rows| {
             let row = rows.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
+            let in_block = entries_floor(rows, agent, &row, rows.is_own(agent))?.is_some();
+            let running = match running_turn(rows, agent)? {
+                Some(turn) if n > 0 && in_block => Some(turn_entry(rows, agent, turn)?),
+                _ => None,
+            };
+            let (mut held, newest) = match running {
+                None => (entries(rows, agent, None, n, budget)?.entries, Vec::new()),
+                Some(turn) => {
+                    let before = (turn.turn.first_order > 0).then_some(turn.turn.first_order);
+                    let (newest, bytes) = running_entry(rows, agent, turn, budget)?;
+                    let room = budget.saturating_sub(bytes);
+                    // A running turn with no items yet has no order to page
+                    // below, so the copy's block starts at the entries
+                    // before it: they come as though it were not there,
+                    // whatever the first one's size.
+                    let paged_below = newest.len() > 1;
+                    let count = if paged_below { n - 1 } else { n };
+                    let mut older = entries(rows, agent, before, count, room)?.entries;
+                    if paged_below
+                        && older
+                            .first()
+                            .is_some_and(|entry| entry.encoded_len() > room)
+                    {
+                        older.clear();
+                    }
+                    (older, newest)
+                }
+            };
+            // Newest first until here.
+            held.reverse();
+            held.extend(newest);
             Ok(Cut {
                 snapshot: row.snapshot,
-                held: last_n(rows, agent, n)?,
+                held,
                 marker,
             })
         })
     }
 
-    /// What a peer that holds everything through `revision` is missing:
-    /// every row revised since, in revision order, when there are at most
-    /// `cap` of them; None when there are more, and a tail is the answer.
+    /// What a copy that holds the outline through `revision` is missing:
+    /// every outline record revised since, in revision order (an item no
+    /// finished turn holds, the unfinished turn's record, and each finished
+    /// turn revised since as its entry), when there are at most `cap`; None
+    /// when there are more, and a tail is the answer. A finished turn never
+    /// changes, so a turn that ended before `revision` is never in it. The
+    /// unfinished turn's record comes alone: what opened and steered it
+    /// the copy holds, or it is among the items revised since.
     pub fn after(
         &self,
         agent: &AgentKey,
         revision: u64,
         cap: u32,
-    ) -> Result<Option<Vec<Item>>, StoreError> {
+    ) -> Result<Option<Vec<Entry>>, StoreError> {
         self.read(|rows| {
-            let items = rows.items_after(agent, revision, cap.saturating_add(1))?;
-            Ok((items.len() <= cap as usize).then_some(items))
+            let limit = cap.saturating_add(1);
+            let items = rows.open_items_after(agent, revision, limit)?;
+            let turns = rows.turns_after(agent, revision, limit)?;
+            if items.len() + turns.len() > cap as usize {
+                return Ok(None);
+            }
+            let mut entries: Vec<Entry> = items.into_iter().map(Entry::Item).collect();
+            for turn in turns {
+                entries.push(Entry::Turn(match turn.ended_at_ms {
+                    Some(_) => turn_entry(rows, agent, turn)?,
+                    None => TurnEntry {
+                        turn,
+                        shown: Vec::new(),
+                    },
+                }));
+            }
+            entries.sort_by_key(Entry::revision);
+            Ok(Some(entries))
+        })
+    }
+
+    /// Whether the store holds every item of one of the agent's turns, or
+    /// only some: a copy that joined while it ran, or whose budget trimmed
+    /// it. For the running turn, every item from its first to the newest
+    /// held: a copy that opened on it holds what opened it and its newest
+    /// items, its earlier work at the origin. None when it holds no such
+    /// turn.
+    pub fn turn_whole(&self, agent: &AgentKey, turn: u64) -> Result<Option<bool>, StoreError> {
+        self.read(|rows| match rows.turn(agent, turn)? {
+            None => Ok(None),
+            Some(held) if held.ended_at_ms.is_some() => rows.turn_whole(agent, turn),
+            // A copy's record of the running turn keeps the last order it
+            // was sent with, which the items after it moved only at the
+            // origin, so what is held is counted from its first.
+            Some(held) => {
+                let (lowest, highest, count) = rows.turn_held(agent, turn)?;
+                let from = match held.first_order {
+                    0 => lowest,
+                    first => first,
+                };
+                Ok(Some(
+                    count == 0 || (lowest == from && count == highest - from + 1),
+                ))
+            }
         })
     }
 
@@ -612,21 +913,35 @@ impl Sqlite {
 
     /// Writes several rows as [`Sqlite::put_agent`] does, in one
     /// transaction: an agent's process ending and the provider subagents it
-    /// ran ending with it land together, or not at all.
-    pub fn put_agents(&mut self, agents: &[AgentRow]) -> Result<(), StoreError> {
+    /// ran ending with it land together, or not at all. Each own row it
+    /// writes exited has its unfinished turn ended in the same transaction:
+    /// outcome exited, with the row's exit words. The interpreter ends a
+    /// turn the provider exits under; this ends the one it never could, its
+    /// process killed or gone, so the agent's last turn folds like any other
+    /// rather than staying open for ever. Returns each turn it ended, by its
+    /// agent, to be told to its readers.
+    pub fn put_agents(&mut self, agents: &[AgentRow]) -> Result<Vec<(AgentKey, Turn)>, StoreError> {
         let own = rows::registry_update(true);
         let replica = rows::registry_update(false);
         let own_host = self.own_host.clone();
         self.write(|rows| {
+            let mut ended = Vec::new();
             for row in agents {
-                let update = if row.agent.host == own_host {
-                    &own
-                } else {
-                    &replica
-                };
-                rows.upsert_agent(row, update)?;
+                let is_own = row.agent.host == own_host;
+                rows.upsert_agent(row, if is_own { &own } else { &replica })?;
+                if is_own
+                    && row.lifecycle == wire::Lifecycle::Exited as i32
+                    && let Some(turn) = end_open_turn(
+                        rows,
+                        &row.agent,
+                        wire::TurnOutcome::Exited,
+                        row.exit_detail.as_deref().unwrap_or_default(),
+                    )?
+                {
+                    ended.push((row.agent.clone(), turn));
+                }
             }
-            Ok(())
+            Ok(ended)
         })
     }
 
@@ -945,6 +1260,10 @@ struct Writing {
     row: AgentRow,
     next_position: u64,
     records: Vec<Record>,
+    /// The turns this commit has read or written, as their rows now hold
+    /// them; None for a turn with no row yet.
+    turns: HashMap<u64, Option<Turn>>,
+    violations: Vec<TurnViolation>,
 }
 
 impl Writing {
@@ -960,49 +1279,212 @@ impl Writing {
             row,
             next_position,
             records: Vec::new(),
+            turns: HashMap::new(),
+            violations: Vec::new(),
         })
+    }
+
+    /// The turn's row as it stands, read once per commit.
+    fn turn(&mut self, rows: &Rows<'_>, id: u64) -> Result<Option<&Turn>, StoreError> {
+        if !self.turns.contains_key(&id) {
+            let held = rows.turn(&self.row.agent, id)?;
+            self.turns.insert(id, held);
+        }
+        Ok(self.turns[&id].as_ref())
+    }
+
+    /// Whether the turn has a row that says it ended.
+    fn ended(&mut self, rows: &Rows<'_>, id: u64) -> Result<bool, StoreError> {
+        Ok(id != 0
+            && self
+                .turn(rows, id)?
+                .is_some_and(|turn| turn.ended_at_ms.is_some()))
+    }
+
+    fn broke(&mut self, turn: u64, broke: TurnBreak) {
+        self.violations.push(TurnViolation {
+            agent: self.row.agent.clone(),
+            turn,
+            broke,
+        });
+    }
+
+    /// Writes the turn with the agent's next revision and the orders of the
+    /// items stamped with it, and records it. A turn with no item yet whose
+    /// first is the next this commit files names the order that item is
+    /// about to take (`opens_at`), so a reader told of the turn before its
+    /// first item knows where it begins.
+    fn put_turn(
+        &mut self,
+        rows: &Rows<'_>,
+        mut turn: Turn,
+        opens_at: Option<u64>,
+    ) -> Result<(), StoreError> {
+        let agent = &self.row.agent;
+        (turn.first_order, turn.last_order) = rows
+            .turn_span(agent, turn.id)?
+            .or(opens_at.map(|order| (order, order)))
+            .unwrap_or((0, 0));
+        turn.revision = self.row.next_revision;
+        self.row.next_revision += 1;
+        rows.put_turn(agent, &turn)?;
+        self.turns.insert(turn.id, Some(turn.clone()));
+        self.records.push(Record::Turn(turn));
+        Ok(())
+    }
+
+    /// Moves the held rows of the turns items were just filed under to
+    /// take them in. Not a write of the turn's record, so no revision: a
+    /// turn's orders follow its items, and its record's revision its own
+    /// writes. A turn with no row yet takes its orders when its record
+    /// comes.
+    fn follow_items(&mut self, rows: &Rows<'_>, filed: BTreeSet<u64>) -> Result<(), StoreError> {
+        for id in filed {
+            let Some(Some(held)) = self.turns.get(&id) else {
+                continue;
+            };
+            let span = rows.turn_span(&self.row.agent, id)?.unwrap_or((0, 0));
+            if (held.first_order, held.last_order) == span {
+                continue;
+            }
+            let mut held = held.clone();
+            (held.first_order, held.last_order) = span;
+            rows.put_turn(&self.row.agent, &held)?;
+            self.turns.insert(id, Some(held));
+        }
+        Ok(())
+    }
+
+    /// The turns a step says again the end of, which had already ended:
+    /// what a new incarnation writes as it closes the turn its killed
+    /// predecessor left open, which the daemon ended when it found the
+    /// process gone. The same step finalizes the rows the kill cut off (a
+    /// streaming text, a running call, an open ask); for these turns those
+    /// changes are not filed, and are no interpreter's bug.
+    fn recovered(&mut self, rows: &Rows<'_>, turns: &[Turn]) -> Result<BTreeSet<u64>, StoreError> {
+        let mut recovered = BTreeSet::new();
+        for turn in turns.iter().filter(|turn| turn.ended_at_ms.is_some()) {
+            if self.ended(rows, turn.id)? {
+                recovered.insert(turn.id);
+            }
+        }
+        Ok(recovered)
+    }
+
+    /// Files one turn record a step carries: upserted by its id with the
+    /// agent's next revision. One for a turn that has ended is not applied:
+    /// a finished turn never changes, and the record is the provider's end
+    /// said a second time, as a new incarnation says it of a turn its
+    /// killed predecessor left open, which the daemon already ended for it.
+    /// One with a higher id than the newest turn while that is unfinished
+    /// ends it first.
+    fn file_turn(
+        &mut self,
+        rows: &Rows<'_>,
+        turn: &Turn,
+        opens_at: Option<u64>,
+    ) -> Result<(), StoreError> {
+        if self.ended(rows, turn.id)? {
+            return Ok(());
+        }
+        let newest = rows.newest_turn(&self.row.agent)?;
+        if let Some(older) =
+            newest.filter(|older| older.id < turn.id && older.ended_at_ms.is_none())
+        {
+            let older_id = older.id;
+            let ended = end_turn(
+                rows,
+                &self.row.agent,
+                older,
+                wire::TurnOutcome::Unspecified,
+                "",
+            )?;
+            self.put_turn(rows, ended, None)?;
+            self.broke(older_id, TurnBreak::EndedByNewer { newer: turn.id });
+        }
+        self.put_turn(rows, turn.clone(), opens_at)
     }
 
     fn live(&self) -> bool {
         self.row.lifecycle == wire::Lifecycle::Live as i32
     }
 
-    /// Files one agent's items, appends and snapshot: each takes the
-    /// agent's next revision, and each new key its next order.
+    /// Files one agent's part of a step: its items and appends, its turn
+    /// records each at its place among them, then its snapshot. Each takes
+    /// the agent's next revision, and each new key its next order and the
+    /// turn it is stamped with.
+    ///
+    /// A turn's record is filed where the turn's life puts it, so every
+    /// reader of the agent's revisions meets a turn before its items and
+    /// its end before anything of the next: a record that opens or restates
+    /// a turn goes before the first item of that turn the step carries, and
+    /// one that ends a turn after the last item and append of it. The end
+    /// is then the newest revision of everything the turn holds, which is
+    /// what lets a copy that heard it keep the turn for good. Items are
+    /// judged against the turns as they stand when each is filed, so a step
+    /// that ends a turn may still carry that turn's last items.
     fn file(
         &mut self,
         rows: &Rows<'_>,
-        items: &[Item],
-        appends: &[wire::Append],
-        snapshot: Option<&Snapshot>,
+        part: Part<'_>,
         clock: CommitClock,
     ) -> Result<(), StoreError> {
+        let Part {
+            items,
+            appends,
+            snapshot,
+            turns,
+        } = part;
         let agent = self.row.agent.clone();
-        for item in items {
-            let mut item = item.clone();
-            item.revision = self.row.next_revision;
-            self.row.next_revision += 1;
-            item.order = rows.commit_item(&agent, &item, self.next_position)?;
-            if item.order == self.next_position {
-                self.next_position += 1;
+        let recovered = self.recovered(rows, turns)?;
+        let mut filed = BTreeSet::new();
+        // The items and appends not yet filed.
+        let mut next = 0;
+        let mut appends: Vec<&wire::Append> = appends.iter().collect();
+        if !turns.is_empty() {
+            // The turn each item belongs to, and whether its key is new: a
+            // held key keeps the turn it was first committed with, whatever
+            // it is stamped with now.
+            let mut of = Vec::with_capacity(items.len());
+            for item in items {
+                let held = rows.item_turn(&agent, &item.key)?;
+                of.push((held.unwrap_or(item.turn), held.is_none()));
             }
-            self.records.push(Record::Item(item));
+            for turn in turns {
+                let ends = turn.ended_at_ms.is_some();
+                let mine = |(of, _): &(u64, bool)| *of == turn.id;
+                let until = next
+                    + match ends {
+                        true => of[next..].iter().rposition(mine).map_or(0, |at| at + 1),
+                        false => of[next..].iter().position(mine).unwrap_or(0),
+                    };
+                for item in &items[next..until] {
+                    self.file_item(rows, item, &recovered, &mut filed)?;
+                }
+                next = until;
+                if ends {
+                    let mut rest = Vec::with_capacity(appends.len());
+                    for append in appends {
+                        if rows.item_turn(&agent, &append.key)? == Some(turn.id) {
+                            self.file_append(rows, append, &recovered)?;
+                        } else {
+                            rest.push(append);
+                        }
+                    }
+                    appends = rest;
+                }
+                // The turn's first item, when it is the next filed and new.
+                let opens_at = (!ends && of.get(next).is_some_and(|next| mine(next) && next.1))
+                    .then_some(self.next_position);
+                self.file_turn(rows, turn, opens_at)?;
+            }
         }
+        for item in &items[next..] {
+            self.file_item(rows, item, &recovered, &mut filed)?;
+        }
+        self.follow_items(rows, filed)?;
         for append in appends {
-            let revision = self.row.next_revision;
-            let Some(base_revision) =
-                rows.extend(&agent, &append.key, &append.text, revision, None)?
-            else {
-                // The item it extends was never committed: nothing to extend.
-                continue;
-            };
-            self.row.next_revision += 1;
-            self.records.push(Record::Append(Append {
-                key: append.key.clone(),
-                base_revision,
-                revision,
-                text: append.text.clone(),
-            }));
+            self.file_append(rows, append, &recovered)?;
         }
         if let Some(snapshot) = snapshot {
             let row = &mut self.row;
@@ -1038,6 +1520,196 @@ impl Writing {
         }
         Ok(())
     }
+
+    /// Whether `key` is an item of a turn this step closes again (see
+    /// [`Writing::recovered`]). What the recovery changes of such a turn is
+    /// kept as the kill left it: the turn was announced finished, and a
+    /// finished turn never changes for anyone who cached it.
+    fn recovering(
+        &self,
+        rows: &Rows<'_>,
+        recovered: &BTreeSet<u64>,
+        key: &str,
+    ) -> Result<bool, StoreError> {
+        Ok(!recovered.is_empty()
+            && rows
+                .item_turn(&self.row.agent, key)?
+                .is_some_and(|turn| recovered.contains(&turn)))
+    }
+
+    /// Files one item with the agent's next revision: a new key takes the
+    /// next order and the turn it is stamped with, a held key keeps both.
+    fn file_item(
+        &mut self,
+        rows: &Rows<'_>,
+        item: &Item,
+        recovered: &BTreeSet<u64>,
+        filed: &mut BTreeSet<u64>,
+    ) -> Result<(), StoreError> {
+        if self.recovering(rows, recovered, &item.key)? {
+            return Ok(());
+        }
+        let agent = self.row.agent.clone();
+        let mut item = item.clone();
+        item.revision = self.row.next_revision;
+        self.row.next_revision += 1;
+        // A new key stamped with a turn that has ended would sit
+        // outside that turn's span, or move it: it is filed loose.
+        let stamped = item.turn;
+        let late = self.ended(rows, stamped)?;
+        if late {
+            item.turn = 0;
+        }
+        let (order, turn) = rows.commit_item(&agent, &item, self.next_position)?;
+        let new = order == self.next_position;
+        if new {
+            self.next_position += 1;
+            if late && !recovered.contains(&stamped) {
+                self.broke(
+                    stamped,
+                    TurnBreak::NewKeyAfterEnd {
+                        key: item.key.clone(),
+                    },
+                );
+            }
+        } else if self.ended(rows, turn)? {
+            self.broke(
+                turn,
+                TurnBreak::ChangedAfterEnd {
+                    key: item.key.clone(),
+                },
+            );
+        }
+        (item.order, item.turn) = (order, turn);
+        if turn != 0 {
+            filed.insert(turn);
+        }
+        self.records.push(Record::Item(item));
+        Ok(())
+    }
+
+    /// Files one append with the agent's next revision, when the item it
+    /// extends is held.
+    fn file_append(
+        &mut self,
+        rows: &Rows<'_>,
+        append: &wire::Append,
+        recovered: &BTreeSet<u64>,
+    ) -> Result<(), StoreError> {
+        if self.recovering(rows, recovered, &append.key)? {
+            return Ok(());
+        }
+        let agent = self.row.agent.clone();
+        let revision = self.row.next_revision;
+        let Some((base_revision, turn)) =
+            rows.extend(&agent, &append.key, &append.text, revision, None)?
+        else {
+            // The item it extends was never committed: nothing to extend.
+            return Ok(());
+        };
+        if self.ended(rows, turn)? {
+            self.broke(
+                turn,
+                TurnBreak::ChangedAfterEnd {
+                    key: append.key.clone(),
+                },
+            );
+        }
+        self.row.next_revision += 1;
+        self.records.push(Record::Append(Append {
+            key: append.key.clone(),
+            base_revision,
+            revision,
+            text: append.text.clone(),
+        }));
+        Ok(())
+    }
+
+    /// The text a parent's report of the turn carries, and how the turn
+    /// ended: from its ended record, which the interpreter writes in the
+    /// same step as the report, its answer's items' text in order. A report
+    /// with no such record still reaches the parent, with no words and no
+    /// outcome, so the parent is never left waiting on it.
+    fn report_of(
+        &mut self,
+        rows: &Rows<'_>,
+        report: &wire::TurnReport,
+    ) -> Result<(String, i32), StoreError> {
+        let agent = self.row.agent.clone();
+        let Some(turn) = self
+            .turn(rows, report.turn_id)?
+            .filter(|turn| turn.ended_at_ms.is_some())
+            .cloned()
+        else {
+            return Ok((String::new(), wire::TurnOutcome::Unspecified as i32));
+        };
+        let mut texts = Vec::new();
+        for key in &turn.answer {
+            texts.push(rows.item_text(&agent, key)?);
+        }
+        Ok((texts.join("\n\n"), turn.outcome))
+    }
+}
+
+/// What one agent's part of a step files: the host's own fields of the
+/// step, or a provider subagent's part.
+struct Part<'a> {
+    items: &'a [Item],
+    appends: &'a [wire::Append],
+    snapshot: Option<&'a Snapshot>,
+    turns: &'a [Turn],
+}
+
+/// The turn ended as the store ends one its interpreter never did: with
+/// `outcome` and `detail`, at its newest item's time, or its start when it
+/// has none, so its length is the work it saw and not however long the
+/// store took to learn it would not go on.
+fn end_turn(
+    rows: &Rows<'_>,
+    agent: &AgentKey,
+    mut turn: Turn,
+    outcome: wire::TurnOutcome,
+    detail: &str,
+) -> Result<Turn, StoreError> {
+    let newest = match rows.turn_span(agent, turn.id)? {
+        Some((_, last)) => rows.item_at_ms(agent, last)?,
+        None => None,
+    };
+    turn.ended_at_ms = Some(newest.unwrap_or(turn.started_at_ms).max(turn.started_at_ms));
+    // What opened and steered it the running record already names: the
+    // interpreter writes it again as each input joins.
+    turn.outcome = outcome as i32;
+    if !detail.is_empty() {
+        turn.body = wire::TurnBody {
+            detail: detail.to_owned(),
+            duration_ms: None,
+        }
+        .encode_to_vec();
+    }
+    Ok(turn)
+}
+
+/// Ends the agent's unfinished turn, its newest, if it has one: with the
+/// agent's next revision, as a commit would write it. Returns it ended.
+fn end_open_turn(
+    rows: &Rows<'_>,
+    agent: &AgentKey,
+    outcome: wire::TurnOutcome,
+    detail: &str,
+) -> Result<Option<Turn>, StoreError> {
+    let Some(open) = rows
+        .newest_turn(agent)?
+        .filter(|turn| turn.ended_at_ms.is_none())
+    else {
+        return Ok(None);
+    };
+    let mut row = rows.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
+    let mut turn = end_turn(rows, agent, open, outcome, detail)?;
+    turn.revision = row.next_revision;
+    row.next_revision += 1;
+    rows.put_turn(agent, &turn)?;
+    rows.upsert_agent(&row, &rows::update_of(&["next_revision"]))?;
+    Ok(Some(turn))
 }
 
 /// The row a subagent's part names, when it is one of `host`'s own
@@ -1069,38 +1741,38 @@ fn commit(
     for (offset, step) in frames {
         host.file(
             rows,
-            &step.items,
-            &step.appends,
-            step.snapshot.as_ref(),
+            Part {
+                items: &step.items,
+                appends: &step.appends,
+                snapshot: step.snapshot.as_ref(),
+                turns: &step.turns,
+            },
             clock,
         )?;
-        let row = &mut host.row;
-        if let (Some(turn_end), Some(parent)) = (&step.turn_end, &row.parent) {
-            let text = if turn_end.last_message_key.is_empty() {
-                String::new()
-            } else {
-                rows.item_text(agent, &turn_end.last_message_key)?
-            };
+        if let (Some(report), Some(parent)) = (&step.report, host.row.parent.clone()) {
+            let (text, outcome) = host.report_of(rows, report)?;
+            let row = &host.row;
             // For the parent incarnation the child last heard from, as its
             // row says in this transaction.
             let parent_incarnation = row.parent_incarnation;
             rows.put_delivery(&Delivery {
                 child_id: agent.agent.clone(),
                 incarnation: row.incarnation,
-                turn_id: turn_end.turn_id,
-                parent: parent.clone(),
+                turn_id: report.turn_id,
+                parent,
                 parent_incarnation,
                 end: wire::child_report::End::TurnEnded(wire::TurnEnded {
                     text,
-                    outcome: turn_end.outcome,
-                    last: turn_end.last,
+                    outcome,
+                    last: report.last,
                 }),
             })?;
         }
+        let row = &mut host.row;
         // The last turn's report is the incarnation's last. A step that ends
         // one turn may start the next; the snapshot says where the step
         // leaves the agent.
-        if step.turn_end.as_ref().is_some_and(|turn_end| turn_end.last) {
+        if step.report.as_ref().is_some_and(|report| report.last) {
             row.owes_report = false;
         }
         // Why the incarnation ended goes onto the row with the step that
@@ -1168,9 +1840,12 @@ fn commit(
             }
             sub.file(
                 rows,
-                &part.items,
-                &part.appends,
-                part.snapshot.as_ref(),
+                Part {
+                    items: &part.items,
+                    appends: &part.appends,
+                    snapshot: part.snapshot.as_ref(),
+                    turns: &part.turns,
+                },
                 clock,
             )?;
             // A subagent's answer goes back through its parent's provider,
@@ -1199,8 +1874,10 @@ fn commit(
     committed.cursor = host.row.ingest_cursor;
     rows.upsert_agent(&host.row, &rows::update_of(COMMITTED))?;
     committed.records = host.records;
+    committed.turn_violations = host.violations;
     for sub in subagents {
         rows.upsert_agent(&sub.row, &rows::update_of(SUBAGENT_COMMITTED))?;
+        committed.turn_violations.extend(sub.violations);
         committed.subagents.push((sub.row.agent, sub.records));
     }
     Ok(committed)
@@ -1213,8 +1890,36 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
         joined: true,
     };
     let absorb_item = |item: &Item| rows.absorb_item(agent, item);
+    let absorb_turn = |turn: &Turn| rows.absorb_turn(agent, turn);
+    let keep_shown = |shown: &[Item]| -> Result<(), StoreError> {
+        for item in shown {
+            absorb_item(item)?;
+        }
+        Ok(())
+    };
+    // What a copy holds of a finished turn is in its final state, so it is
+    // whole exactly when it holds every item. A stream carries each item
+    // revised since the copy last heard, which keeps that; a turn's entry
+    // carries only the items it draws folded. A turn that ended where the
+    // copy did not hear it end keeps those alone: any other item of it the
+    // copy heard while it ran may have changed since.
+    let absorb_entry = |TurnEntry { turn, shown }: TurnEntry| -> Result<Option<Turn>, StoreError> {
+        let heard_end = rows
+            .turn(agent, turn.id)?
+            .is_some_and(|held| held.ended_at_ms.is_some());
+        if turn.ended_at_ms.is_some() && !heard_end {
+            let brought: Vec<&str> = shown.iter().map(|item| item.key.as_str()).collect();
+            rows.keep_of_turn(agent, turn.id, &brought)?;
+        }
+        keep_shown(&shown)?;
+        Ok(absorb_turn(&turn)?.then_some(turn))
+    };
     match what {
-        Absorb::Delta { events, live } => {
+        Absorb::Delta {
+            events,
+            mut shown,
+            live,
+        } => {
             for event in events {
                 let record = match event {
                     Record::Item(item) => absorb_item(&item)?.then_some(Record::Item(item)),
@@ -1235,6 +1940,15 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                             Record::Snapshot(snapshot)
                         })
                     }
+                    Record::Turn(turn) => {
+                        // Its shown items just before it, so its whole is
+                        // judged with them; never ahead of an item's own
+                        // record, which a reader must still be told of.
+                        let (its, rest) = shown.into_iter().partition(|item| item.turn == turn.id);
+                        shown = rest;
+                        keep_shown(&its)?;
+                        absorb_turn(&turn)?.then_some(Record::Turn(turn))
+                    }
                 };
                 if let Some(record) = record {
                     if live {
@@ -1243,19 +1957,49 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                     absorbed.stored.push(record);
                 }
             }
+            keep_shown(&shown)?;
+        }
+        Absorb::Outline { entries } => {
+            for entry in entries {
+                match entry {
+                    Entry::Item(item) => {
+                        if absorb_item(&item)? {
+                            absorbed.stored.push(Record::Item(item));
+                        }
+                    }
+                    Entry::Turn(entry) => {
+                        absorbed
+                            .stored
+                            .extend(absorb_entry(entry)?.map(Record::Turn));
+                    }
+                }
+            }
         }
         Absorb::Reset {
             tail,
+            turns,
             snapshot,
             generation,
         } => {
             let fresh = generation != row.source_generation;
             if fresh {
                 rows.remove_items(agent)?;
+                rows.remove_turns(agent)?;
                 row.source_cursor = 0;
                 row.source_generation = generation;
+            } else {
+                // The tail replaces what the copy heard of a turn still
+                // running: below the tail it may have changed since, and a
+                // turn that ends after must not count it as final.
+                rows.remove_unfinished_items(agent)?;
             }
-            let floor = match tail.iter().map(|item| item.order).min() {
+            let oldest = tail
+                .iter()
+                .map(|item| item.order)
+                .chain(turns.iter().map(|entry| entry.turn.first_order))
+                .filter(|order| *order != 0)
+                .min();
+            let floor = match oldest {
                 Some(order) => order,
                 None => rows.max_position(agent)?.map_or(0, |position| position + 1),
             };
@@ -1263,6 +2007,11 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                 if absorb_item(&item)? {
                     absorbed.stored.push(Record::Item(item));
                 }
+            }
+            for entry in turns {
+                absorbed
+                    .stored
+                    .extend(absorb_entry(entry)?.map(Record::Turn));
             }
             row.complete_from_order = Some(floor);
             row.exhausted = false;
@@ -1273,26 +2022,56 @@ fn absorb(rows: &Rows<'_>, agent: &AgentKey, what: Absorb) -> Result<Absorbed, S
                 absorbed.stored.push(Record::Snapshot(snapshot));
             }
         }
-        Absorb::Page {
+        Absorb::Entries {
             before_order,
-            items,
+            entries,
             exhausted,
         } => {
-            if row.complete_from_order != Some(before_order)
-                || items.iter().any(|item| item.order >= before_order)
-            {
+            // Wholly below the cursor, which meets the block: at its item
+            // floor, or down to the first order of a turn reaching across it.
+            let below = |entry: &Entry| {
+                let last = match entry {
+                    Entry::Item(item) => item.order,
+                    Entry::Turn(entry) => entry.turn.last_order,
+                };
+                entry.order() != 0 && last < before_order
+            };
+            let meets = match row.complete_from_order {
+                Some(items) => entries_floor(rows, agent, &row, false)?
+                    .is_some_and(|entries| (entries..=items).contains(&before_order)),
+                None => false,
+            };
+            if !meets || !entries.iter().all(below) {
                 absorbed.joined = false;
                 return Ok(absorbed);
             }
-            if let Some(lowest) = items.iter().map(|item| item.order).min() {
+            if let Some(lowest) = entries.iter().map(Entry::order).min() {
                 row.complete_from_order = Some(lowest);
             }
+            for entry in entries {
+                match entry {
+                    Entry::Item(item) => {
+                        if absorb_item(&item)? {
+                            absorbed.stored.push(Record::Item(item));
+                        }
+                    }
+                    Entry::Turn(entry) => {
+                        absorbed
+                            .stored
+                            .extend(absorb_entry(entry)?.map(Record::Turn));
+                    }
+                }
+            }
+            row.exhausted = exhausted;
+        }
+        // Fetched pages are the turn's items in their final state; once
+        // every item is held the turn is whole.
+        Absorb::TurnItems { items } => {
             for item in items {
                 if absorb_item(&item)? {
                     absorbed.stored.push(Record::Item(item));
                 }
             }
-            row.exhausted = exhausted;
         }
         Absorb::CaughtUp(revision) => {
             row.source_cursor = revision;
@@ -1511,6 +2290,22 @@ mod tests {
             .commit(&a, &[(3, step(vec![], vec![append]))], CLOCK)
             .unwrap();
         assert_eq!(pools(&store).0, grown + 777, "the append's bytes count");
+        // A turn's row counts too, opened and then rewritten whole at its end.
+        let turn = |ended: bool| Turn {
+            id: 1,
+            ended_at_ms: ended.then_some(5),
+            answer: if ended { vec!["02".into()] } else { Vec::new() },
+            body: if ended { vec![9; 40] } else { Vec::new() },
+            ..Turn::default()
+        };
+        for (offset, ended) in [(4, false), (5, true)] {
+            let turns = Step {
+                turns: vec![turn(ended)],
+                ..Step::default()
+            };
+            store.commit(&a, &[(offset, turns)], CLOCK).unwrap();
+        }
+        assert!(pools(&store).0 > grown + 777, "the turn's row counts");
 
         // Replica rows: a reset's tail, then live records, one too old to
         // be written, one newer and smaller.
@@ -1534,6 +2329,7 @@ mod tests {
                 &r,
                 crate::Absorb::Reset {
                     tail,
+                    turns: Vec::new(),
                     snapshot,
                     generation: 1,
                 },
@@ -1559,7 +2355,14 @@ mod tests {
             }),
         ];
         store
-            .absorb(&r, crate::Absorb::Delta { events, live: true })
+            .absorb(
+                &r,
+                crate::Absorb::Delta {
+                    events,
+                    shown: Vec::new(),
+                    live: true,
+                },
+            )
             .unwrap();
         let (_, absorbed) = pools(&store);
         assert_ne!(absorbed, replica);
@@ -1575,7 +2378,7 @@ mod tests {
             )
             .unwrap();
         let failing = step(vec![item("03", 6000, 600), item("refused", 1, 1)], vec![]);
-        assert!(store.commit(&a, &[(4, failing)], CLOCK).is_err());
+        assert!(store.commit(&a, &[(6, failing)], CLOCK).is_err());
         store
             .connection()
             .execute_batch("DROP TRIGGER temp.refuse")
@@ -1629,6 +2432,7 @@ mod tests {
                 &r,
                 crate::Absorb::Reset {
                     tail: more,
+                    turns: Vec::new(),
                     snapshot: Snapshot {
                         revision: 20,
                         ..Snapshot::default()

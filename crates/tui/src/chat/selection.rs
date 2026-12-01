@@ -10,6 +10,7 @@ use ratatui::style::Style;
 use ratatui::text::Line;
 use unicode_segmentation::UnicodeSegmentation as _;
 
+pub use super::layout::Place;
 pub use crate::text::Join;
 use crate::text::str_width;
 
@@ -53,7 +54,7 @@ impl LineText {
 /// A place in the feed: a row, one of its drawn lines, a column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Point {
-    pub order: u64,
+    pub place: Place,
     pub line: usize,
     pub col: usize,
 }
@@ -74,23 +75,23 @@ impl FeedSelection {
     }
 
     /// Whether this drawn line lies between the selection's ends.
-    pub fn covers(&self, order: u64, line: usize) -> bool {
+    pub fn covers(&self, place: Place, line: usize) -> bool {
         let (start, end) = self.bounds();
-        (start.order, start.line) <= (order, line) && (order, line) <= (end.order, end.line)
+        (start.place, start.line) <= (place, line) && (place, line) <= (end.place, end.line)
     }
 
     /// The columns selected on a line, inside its words.
-    pub fn columns(&self, order: u64, line: usize, text: LineText) -> Option<(usize, usize)> {
-        if !self.covers(order, line) {
+    pub fn columns(&self, place: Place, line: usize, text: LineText) -> Option<(usize, usize)> {
+        if !self.covers(place, line) {
             return None;
         }
         let (start, end) = self.bounds();
-        let from = if (start.order, start.line) == (order, line) {
+        let from = if (start.place, start.line) == (place, line) {
             start.col
         } else {
             0
         };
-        let to = if (end.order, end.line) == (order, line) {
+        let to = if (end.place, end.line) == (place, line) {
             end.col.saturating_add(1)
         } else {
             usize::MAX
@@ -336,7 +337,11 @@ mod tests {
 
     #[test]
     fn a_selection_reads_the_same_dragged_either_way() {
-        let at = |order, line, col| Point { order, line, col };
+        let at = |order, line, col| Point {
+            place: (order, 0),
+            line,
+            col,
+        };
         let down = FeedSelection {
             anchor: at(1, 2, 3),
             head: at(2, 0, 4),
@@ -351,11 +356,11 @@ mod tests {
             ..LineText::default()
         };
         for selection in [down, up] {
-            assert_eq!(selection.columns(1, 1, text), None);
-            assert_eq!(selection.columns(1, 2, text), Some((3, 20)));
-            assert_eq!(selection.columns(1, 3, text), Some((2, 20)));
-            assert_eq!(selection.columns(2, 0, text), Some((2, 5)));
-            assert_eq!(selection.columns(2, 1, text), None);
+            assert_eq!(selection.columns((1, 0), 1, text), None);
+            assert_eq!(selection.columns((1, 0), 2, text), Some((3, 20)));
+            assert_eq!(selection.columns((1, 0), 3, text), Some((2, 20)));
+            assert_eq!(selection.columns((2, 0), 0, text), Some((2, 5)));
+            assert_eq!(selection.columns((2, 0), 1, text), None);
         }
     }
 }

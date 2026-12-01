@@ -134,7 +134,7 @@ fn an_exit_that_leaves_an_item_streaming_breaks_its_check() {
     );
     assert_eq!(shared.finish(emit, Vec::new(), None).broken, None);
     // The provider dies and the interpreter leaves the item streaming.
-    shared.provider_exited();
+    shared.provider_exited_as(&wire::IncarnationEnd::default());
     let broken = shared
         .finish(interpret::Emit::default(), Vec::new(), None)
         .broken

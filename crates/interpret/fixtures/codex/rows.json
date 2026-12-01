@@ -754,6 +754,22 @@
           }
         }
       }
+    },
+    {
+      "fact": {
+        "channel": "rpc",
+        "json": {
+          "method": "turn/completed",
+          "params": {
+            "threadId": "child-thread",
+            "turn": {
+              "id": "child-turn",
+              "status": "completed"
+            }
+          }
+        }
+      },
+      "note": "the child's run ends with its turn"
     }
   ]
 }

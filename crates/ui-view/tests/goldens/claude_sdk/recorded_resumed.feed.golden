@@ -1,0 +1,14 @@
+== feed, folded
+     2 b020901a-329a-4aeb-82fb-28c089afec4d Prompt { text: [Text("Reply with the single word one and nothing else.")], steered: false }
+     2 turn-line:1 ── Worked for 1s ›
+     4 msg_011CgZkjRHtPLdJ96PSnW8Ty:0 Prose { text: [Text("one")], streaming: false, working_note: false }
+     5 7993eb0a-746c-40d4-9d83-421a60f4b63e Prompt { text: [Text("Reply with the single word two and nothing else.")], steered: false }
+     5 turn-line:2 ── Worked for 1s ›
+     7 msg_011CgZkjYoaqvP3Nw3Vt7K2D:0 Prose { text: [Text("two")], streaming: false, working_note: false }
+== feed, every turn open
+     2 b020901a-329a-4aeb-82fb-28c089afec4d Prompt { text: [Text("Reply with the single word one and nothing else.")], steered: false }
+     2 turn-line:1 ── Worked for 1s ⌄
+     4 msg_011CgZkjRHtPLdJ96PSnW8Ty:0 Prose { text: [Text("one")], streaming: false, working_note: false }
+     5 7993eb0a-746c-40d4-9d83-421a60f4b63e Prompt { text: [Text("Reply with the single word two and nothing else.")], steered: false }
+     5 turn-line:2 ── Worked for 1s ⌄
+     7 msg_011CgZkjYoaqvP3Nw3Vt7K2D:0 Prose { text: [Text("two")], streaming: false, working_note: false }

@@ -1014,9 +1014,13 @@ async fn streams_live(net: &Net, hosts: &[&str], agent: &str, said: &str) {
 
 /// Whether `events` hold an item saying `said`.
 fn says(events: &[wire::SessionEvent], said: &str) -> bool {
-    events.iter().any(
-        |event| matches!(&event.of, Some(wire::session_event::Of::Item(item)) if item.text == said),
-    )
+    events.iter().any(|event| match &event.of {
+        Some(wire::session_event::Of::Item(item)) => item.text == said,
+        Some(wire::session_event::Of::Turn(entry)) => {
+            entry.shown.iter().any(|item| item.text == said)
+        }
+        _ => false,
+    })
 }
 
 /// How long the gate in front of the laptop holds each datagram, each way:

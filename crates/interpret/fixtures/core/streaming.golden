@@ -9,24 +9,26 @@ snapshot IDLE queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=
 effect reply p1 accepted
 effect write "{\"text\":\"say hello\",\"type\":\"user\"}"
 snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
+turn 1 open at=1000
 ## 4 tick 1200
 ## 5 fact {"channel":"stream","json":{"id":"u1","text":"say hello","type":"user"}}
-item u1 prompt final input=p1 at=1200 text="say hello"
+item u1 prompt final input=p1 at=1200 text="say hello" turn=1
+turn 1 open at=1000 opened_by=[u1]
 ## 6 tick 1300
 ## 7 fact {"channel":"stream","json":{"delta":"Hel","id":"m1","type":"text"}}
-item m1 message open at=1300 text="Hel"
+item m1 message open at=1300 text="Hel" turn=1
 ## 8 fact {"channel":"stream","json":{"delta":"lo w","id":"m1","type":"text"}}
 append m1 "lo w"
 ## 9 resume
-item m1 message open at=1300 text="Hello w"
+item m1 message open at=1300 text="Hello w" turn=1
 snapshot WORKING queue=[] working_on=- at=1300 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 10 fact {"channel":"stream","json":{"delta":"orld","id":"m1","type":"text"}}
 append m1 "orld"
 ## 11 tick 1500
 ## 12 fact {"channel":"stream","json":{"id":"m1","type":"text_done"}}
-item m1 message final at=1300 text="Hello world"
+item m1 message final at=1300 text="Hello world" turn=1
 ## 13 fact {"channel":"stream","json":{"type":"turn_end"}}
-item turn:1 turn final at=1500 text="" #1 started=1000
 snapshot said "Hello world"
 snapshot IDLE queue=[] working_on=- at=1500 conversation=? model_name=? sign_in=? background=? asks=[]
-turn_end 1 last=m1
+turn 1 ended completed at=1500 started=1000 opened_by=[u1] steers=[] answer=[m1]
+report 1

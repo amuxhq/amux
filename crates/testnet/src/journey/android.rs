@@ -64,9 +64,12 @@ static FAKE_ROW_RUN: LazyLock<Regex> = LazyLock::new(|| {
 static MASKED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"<(?:age|key|device|t|time|id)>").expect("valid masked pattern"));
 
-/// The stories the Android app tells: every shared phone story.
+/// The stories the Android app tells: every shared phone story, then its
+/// own.
 fn stories() -> Vec<(&'static str, Tell<AndroidJourney>)> {
-    shared::<AndroidJourney>()
+    let mut stories = shared::<AndroidJourney>();
+    stories.push(("fold-turns", super::phone_turns::fold_turns));
+    stories
 }
 
 /// Runs the named Android journey stories, or every shared one.
@@ -183,13 +186,13 @@ fn android_story(name: &str) -> Result<PathBuf, String> {
 
 /// The debug APK Buck2 built (`//apps/android/app:debug`), which
 /// `just android journey` names in `AMUX_ANDROID_APK`.
-fn debug_apk() -> PathBuf {
+pub(super) fn debug_apk() -> PathBuf {
     std::env::var_os("AMUX_ANDROID_APK")
         .map(PathBuf::from)
         .unwrap_or_default()
 }
 
-fn find_adb() -> Result<PathBuf, String> {
+pub(super) fn find_adb() -> Result<PathBuf, String> {
     for var in ["ANDROID_HOME", "ANDROID_SDK_ROOT"] {
         if let Ok(sdk) = std::env::var(var) {
             let candidate = PathBuf::from(sdk).join("platform-tools/adb");
@@ -212,7 +215,7 @@ fn find_adb() -> Result<PathBuf, String> {
     Ok(PathBuf::from("adb"))
 }
 
-fn boot_emulator() -> Result<String, String> {
+pub(super) fn boot_emulator() -> Result<String, String> {
     let mut command = Command::new(root().join("scripts/py"));
     command
         .args(["-B", "apps/android/tools/android-emulator.py"])
@@ -376,7 +379,7 @@ fn undo_on_terminate() {
     });
 }
 
-struct AndroidJourney {
+pub(super) struct AndroidJourney {
     adb: PathBuf,
     serial: String,
     apk: PathBuf,
@@ -396,7 +399,7 @@ struct AndroidJourney {
 }
 
 impl AndroidJourney {
-    fn start(
+    pub(super) fn start(
         story_id: &str,
         topology_path: &Path,
         apk: &Path,
@@ -765,7 +768,7 @@ impl AndroidJourney {
         self.record.write(&self.output, &format!("PASS\n{lines}"));
     }
 
-    fn fail(&mut self, error: &str) {
+    pub(super) fn fail(&mut self, error: &str) {
         let failed = self.output.join("failed.png");
         if let Err(missed) = self.adb_screencap(&failed) {
             self.record
@@ -780,7 +783,7 @@ impl AndroidJourney {
             .write(&self.output, &format!("FAIL\n- {error}\n"));
     }
 
-    fn close(mut self) -> Result<(), String> {
+    pub(super) fn close(mut self) -> Result<(), String> {
         let _ = self.adb(
             &["shell", "am", "force-stop", PACKAGE_ID],
             Duration::from_secs(30),

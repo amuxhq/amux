@@ -28,6 +28,7 @@ import sh.amux.values.Draft
 import sh.amux.values.FormValue
 import sh.amux.values.InputState
 import sh.amux.values.KeysMoved
+import sh.amux.values.Splice
 import sh.amux.values.Kind
 import sh.amux.values.Overview
 import sh.amux.values.PageOutcome
@@ -73,8 +74,7 @@ class StoreBundleChatCacheTest {
         override suspend fun answerForm(ask: String, values: List<FormValue>): ActOutcome = ActOutcome.Done
         override fun toggleRun(member: String) {}
         override fun toggleGroup(member: String) {}
-        override fun foldTurns(on: Boolean) {}
-        override fun toggleTurn(end: String) {}
+        override fun toggleTurn(turn: Long) {}
         override suspend fun withdraw(inputId: List<Int>): ActOutcome = ActOutcome.Done
         override fun draftOf(inputId: List<Int>): Draft? = null
         override suspend fun sendNow(inputId: List<Int>): ActOutcome = ActOutcome.Done
@@ -84,7 +84,7 @@ class StoreBundleChatCacheTest {
         override suspend fun stopJob(key: String): ActOutcome = ActOutcome.Done
         override suspend fun changeSetting(setting: SettingChange): ActOutcome = ActOutcome.Done
         override suspend fun resume(draft: Draft): ActOutcome = ActOutcome.Done
-        override suspend fun pageOlder(rows: Int): PageOutcome = PageOutcome.Arrived(0)
+        override suspend fun pageOlder(): PageOutcome = PageOutcome.Arrived(0)
         override suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<sh.amux.values.BlobRef> =
             Result.failure(RuntimeFailure("unused"))
         override fun blob(hash: List<Int>): ByteArray? = null
@@ -158,7 +158,7 @@ class StoreBundleChatCacheTest {
                 ChatDelta(
                     chat = opened[0].id,
                     rows = emptyList(),
-                    keys = KeysMoved.Edges(above = listOf("r1"), below = emptyList(), dropped = 0),
+                    keys = KeysMoved.Splices(listOf(Splice(removed = emptyList(), inserted = listOf("r1")))),
                 ),
             ),
         )

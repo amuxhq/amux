@@ -26,14 +26,15 @@ effect log "Codex deprecation notice: Full-history hydration is deprecated for p
 ## 22 recorded 21: input 0x1a103d21cc9f4df28765b36283769981
 effect reply 0x1a103d21cc9f4df28765b36283769981 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"1a103d21cc9f4df28765b36283769981\",\"input\":[{\"text\":\"Use your web search tool to look up the capital city of Australia, then reply with the city name only.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191d1-a75b-70e2-98a1-6ad8984f4a56\"}}"
-item prompt:1a103d21cc9f4df28765b36283769981 prompt final input=0x1a103d21cc9f4df28765b36283769981 at=1793447798677 text="Use your web search tool to look up the capital city of Australia, then reply with the city name only."
+item prompt:1a103d21cc9f4df28765b36283769981 prompt final input=0x1a103d21cc9f4df28765b36283769981 at=1793447798677 text="Use your web search tool to look up the capital city of Australia, then reply with the city name only." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447798677 conversation=01a191d1-a75b-70e2-98a1-6ad8984f4a56 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
+turn 1 open at=1793447798677 opened_by=[prompt:1a103d21cc9f4df28765b36283769981]
 ## 30 recorded 29: fact Rpc method=account/updated
 snapshot WORKING queue=[] working_on=- at=1793447798854 conversation=01a191d1-a75b-70e2-98a1-6ad8984f4a56 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 32 recorded 31: fact Rpc method=mcpServer/startupStatus/updated
 snapshot WORKING queue=[] working_on=- at=1793447799281 conversation=01a191d1-a75b-70e2-98a1-6ad8984f4a56 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 40 recorded 39: fact Rpc method=item/started
-item msg_0376c45f89b1dbae016ae5d77a42708191b0509053b4ff55e2 working_note open at=1793447802264 text=""
+item msg_0376c45f89b1dbae016ae5d77a42708191b0509053b4ff55e2 working_note open at=1793447802264 text="" turn=1
 ## 42 recorded 41: fact Rpc method=item/agentMessage/delta
 append msg_0376c45f89b1dbae016ae5d77a42708191b0509053b4ff55e2 "I"
 ## 43 recorded 42: fact Rpc method=item/agentMessage/delta
@@ -47,27 +48,27 @@ append msg_0376c45f89b1dbae016ae5d77a42708191b0509053b4ff55e2 " up"
 ## 47 recorded 46: fact Rpc method=item/agentMessage/delta
 append msg_0376c45f89b1dbae016ae5d77a42708191b0509053b4ff55e2 "."
 ## 49 recorded 48: fact Rpc method=item/completed
-item msg_0376c45f89b1dbae016ae5d77a42708191b0509053b4ff55e2 working_note final at=1793447802264 text="I’ll look it up."
+item msg_0376c45f89b1dbae016ae5d77a42708191b0509053b4ff55e2 working_note final at=1793447802264 text="I’ll look it up." turn=1
 ## 51 recorded 50: fact Rpc method=item/started
-item exec-dbed62bb-c8a0-4478-88d7-c763627a150f work open at=1793447802742 text="" web_search "" TOOL_STATE_RUNNING web-search
+item exec-dbed62bb-c8a0-4478-88d7-c763627a150f work open at=1793447802742 text="" web_search "" TOOL_STATE_RUNNING web-search turn=1
 ## 53 recorded 52: fact Rpc method=item/completed
-item exec-dbed62bb-c8a0-4478-88d7-c763627a150f work final at=1793447802742 text="" web_search "capital city of Australia" TOOL_STATE_SUCCEEDED web-search ended=1793447804324
+item exec-dbed62bb-c8a0-4478-88d7-c763627a150f work final at=1793447802742 text="" web_search "capital city of Australia" TOOL_STATE_SUCCEEDED web-search ended=1793447804324 turn=1
 ## 55 recorded 54: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447804328 conversation=01a191d1-a75b-70e2-98a1-6ad8984f4a56 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15361/475000 plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 56 recorded 55: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1793447804328 conversation=01a191d1-a75b-70e2-98a1-6ad8984f4a56 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15361/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 58 recorded 57: fact Rpc method=item/started
-item msg_0376c45f89b1dbae016ae5d77d89f88191bccb309f6fbc69c2 message open at=1793447805556 text=""
+item msg_0376c45f89b1dbae016ae5d77d89f88191bccb309f6fbc69c2 message open at=1793447805556 text="" turn=1
 ## 60 recorded 59: fact Rpc method=item/agentMessage/delta
 append msg_0376c45f89b1dbae016ae5d77d89f88191bccb309f6fbc69c2 "Can"
 ## 61 recorded 60: fact Rpc method=item/agentMessage/delta
 append msg_0376c45f89b1dbae016ae5d77d89f88191bccb309f6fbc69c2 "berra"
 ## 63 recorded 62: fact Rpc method=item/completed
-item msg_0376c45f89b1dbae016ae5d77d89f88191bccb309f6fbc69c2 message final at=1793447805556 text="Canberra"
+item msg_0376c45f89b1dbae016ae5d77d89f88191bccb309f6fbc69c2 message final at=1793447805556 text="Canberra" turn=1
 ## 65 recorded 64: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447805648 conversation=01a191d1-a75b-70e2-98a1-6ad8984f4a56 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=19426/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 69 recorded 68: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447805650 text="" #1 TURN_OUTCOME_COMPLETED started=1793447798682
 snapshot said "Canberra"
 snapshot IDLE queue=[] working_on=- at=1793447805650 conversation=01a191d1-a75b-70e2-98a1-6ad8984f4a56 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=19426/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn_end 1 last=msg_0376c45f89b1dbae016ae5d77d89f88191bccb309f6fbc69c2
+turn 1 ended completed at=1793447805650 started=1793447798677 opened_by=[prompt:1a103d21cc9f4df28765b36283769981] steers=[] answer=[msg_0376c45f89b1dbae016ae5d77d89f88191bccb309f6fbc69c2] measured=6968
+report 1

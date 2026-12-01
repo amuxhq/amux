@@ -138,6 +138,7 @@ fn writes(input: &Input, copying: JobId) -> bool {
         Input::ClientCall { request, .. } => !matches!(
             request,
             ClientRequest::SubscribeSession { .. }
+                | ClientRequest::ListEntries(_)
                 | ClientRequest::ListItems(_)
                 | ClientRequest::GetItem(_)
                 | ClientRequest::SubscribeInventory

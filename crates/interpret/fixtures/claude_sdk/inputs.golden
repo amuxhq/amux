@@ -4,7 +4,8 @@ snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_na
 ## 1 input {"id":"p1","prompt":{"text":"first"}}
 effect reply p1 accepted
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-item 70310000-0000-4000-8000-000000000000 prompt final input=p1 at=1800000000000 text="first"
+item 70310000-0000-4000-8000-000000000000 prompt final input=p1 at=1800000000000 text="first" turn=1
+turn 1 open at=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000]
 ## 2 fact {"channel":"stream","json":{"claude_code_version":"2.1.282","model":"claude-opus-5-5","permissionMode":"default","session_id":"s1","subtype":"init","type":"system","uuid":"init-s1"}}
 effect user 70310000-0000-4000-8000-000000000000 "first"
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
@@ -21,9 +22,9 @@ effect write "{\"request\":{\"subtype\":\"interrupt\"},\"request_id\":\"amux-1\"
 effect reply i1 accepted
 ## 6 fact {"channel":"stream","json":{"message":{"content":[{"text":"[Request interrupted by user]","type":"text"}],"role":"user"},"type":"user","uuid":"u1"}}
 ## 7 fact {"channel":"stream","json":{"duration_ms":1000,"is_error":true,"subtype":"error_during_execution","terminal_reason":"aborted_streaming","total_cost_usd":0.01,"type":"result","uuid":"r1"}}
-item turn:1 turn final at=1800000000000 text="" #1 TURN_OUTCOME_INTERRUPTED started=1799999999000
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn_end 1 last=-
+turn 1 ended interrupted at=1800000000000 started=1800000000000 opened_by=[70310000-0000-4000-8000-000000000000] steers=[] answer=[] measured=1000
+report 1
 ## 8 input {"id":"i2","interrupt":{}}
 effect reply i2 accepted
 ## 9 input {"id":"m1","model":{"model":"claude-sonnet-5"}}
@@ -51,18 +52,21 @@ snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=
 ## 16 input {"clear":{},"id":"c1"}
 effect reply c1 accepted
 effect user 63310000-0000-4000-8000-000000000000 "/clear"
-item 63310000-0000-4000-8000-000000000000 prompt final input=c1 at=1800000000000 text="/clear"
+item 63310000-0000-4000-8000-000000000000 prompt final input=c1 at=1800000000000 text="/clear" turn=2
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+turn 2 open at=1800000000000 opened_by=[63310000-0000-4000-8000-000000000000]
 ## 17 fact {"channel":"stream","json":{"new_conversation_id":"s2","type":"conversation_reset","uuid":"cr"}}
-item boundary:2 boundary final at=1800000000000 text="" BOUNDARY_KIND_CLEARED
+item boundary:2 boundary final at=1800000000000 text="" BOUNDARY_KIND_CLEARED turn=2
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=? model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 18 fact {"channel":"stream","json":{"duration_ms":1000,"is_error":false,"subtype":"success","total_cost_usd":0.01,"type":"result","uuid":"r2"}}
-item turn:2 turn final at=1800000000000 text="" #2 TURN_OUTCOME_COMPLETED started=1799999999000
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=? model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
-turn_end 2 last=-
+turn 2 ended completed at=1800000000000 started=1800000000000 opened_by=[63310000-0000-4000-8000-000000000000] steers=[] answer=[] measured=1000
+report 2
 ## 19 agent_message {"envelope":"env-1","from":"reviewer","text":"please look at the diff"}
 effect inject env-1 via Stdin
 effect reply env-1 queued
-item agent-message:656e762d31 agent_message final input=env-1 at=1800000000000 text="please look at the diff"
+item agent-message:656e762d31 agent_message final input=env-1 at=1800000000000 text="please look at the diff" turn=3
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=? model_name="Sonnet 5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 pending [env-1]
+accepted [env-1]
+turn 3 open at=1800000000000 opened_by=[agent-message:656e762d31]

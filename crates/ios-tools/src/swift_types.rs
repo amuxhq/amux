@@ -47,6 +47,8 @@ pub fn definitions() -> Map<String, Value> {
         ui_state::Activity,
         ui_state::InputState,
         ui_view::Row,
+        ui_view::Feed,
+        ui_view::FeedChanges,
         ui_view::AskCard,
         ui_view::AgentNameProblem,
         ui_view::QuestionResponse,
@@ -847,8 +849,6 @@ pub(crate) fn missing_public_view_values(definitions: &Map<String, Value>) -> Ve
         "Untaken",
         // The answer body a choice sends: the phone names the choice.
         "Answer",
-        // Borrowed option types; the chat holds its own open runs.
-        "ToolRows",
         // A landed edit's first patch lines, which only the terminal
         // draws: ui_view::patch_head is called by no bridge function.
         "PatchHead",
@@ -864,9 +864,15 @@ pub(crate) fn missing_public_view_values(definitions: &Map<String, Value>) -> Ve
         // as banners.
         "ReviewPageState",
         "ReviewNotice",
-        // The finished turns a chat's reads have met, kept between reads
-        // by app-runtime's chat; the phone is handed the rows.
-        "TurnCache",
+        // What the reader opened in a chat, held beside the session by
+        // whoever builds its feed; the phone names what it opens by id.
+        "FoldState",
+        // What toggling a turn did, for whoever holds the chat's session
+        // to act on: app-runtime reads it and reads or closes the turn.
+        "TurnToggle",
+        // The rows a chat's last feed built, kept by whoever builds the
+        // next one: app-runtime keeps one beside each chat's fold.
+        "FeedCache",
     ];
     let root = repository();
     let mut missing = Vec::new();

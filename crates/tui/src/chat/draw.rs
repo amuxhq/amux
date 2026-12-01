@@ -8,8 +8,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ui_state::{Composer, Key, PhaseView, SessionState, Waiting};
 use ui_view::{
-    AskBody, CardState, Changeable, Comparison, FamilyHeader, Reach, RowKind, ToolRows,
-    chat_rows_for, composer as composer_view,
+    AskBody, CardState, Changeable, Comparison, FamilyHeader, Reach, RowKind,
+    composer as composer_view,
 };
 
 use super::composer::{COMPOSER_LINES, edge_row, editor_lines};
@@ -26,8 +26,8 @@ use crate::text::{self, push};
 use crate::theme::Theme;
 
 impl ChatView {
-    /// Lays the chat out in `area` and paints it. Returns the page to ask
-    /// for, if the reader is within a page of the oldest held row.
+    /// Lays the chat out in `area` and paints it. Returns whether an older
+    /// page is wanted: the reader is near the oldest held row.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
@@ -38,14 +38,17 @@ impl ChatView {
         footer: Option<Line<'static>>,
         now_ms: i64,
         theme: Theme,
-    ) -> Option<u32> {
+    ) -> bool {
         if state.epoch() != self.epoch {
             // A Reset swapped the transcript in: scroll to the newest, the
-            // one whole-list reload.
+            // one whole-list reload. Turns the reader had open stay open,
+            // and their work is read again.
             self.epoch = state.epoch();
             self.follow();
             self.focus = None;
             self.page_asked = None;
+            self.owed_reads.extend(self.fold.turns.iter().copied());
+            self.whole.clear();
         }
         let shown = match &mut self.round {
             Some((_, page)) => Some(page),
@@ -73,7 +76,7 @@ impl ChatView {
                 page.stream_gutters().to_vec(),
             );
             self.keep_screen(paint, cells, theme);
-            return None;
+            return false;
         }
         let page = self.draw_turns(paint, area, state, family, footer, now_ms, theme);
         if let Some(ask) = &self.stop_ask {
@@ -218,7 +221,7 @@ impl ChatView {
         footer: Option<Line<'static>>,
         now_ms: i64,
         theme: Theme,
-    ) -> Option<u32> {
+    ) -> bool {
         // The in-flight pane beside the chat narrows everything under the
         // header, unless the chat would be left too narrow: then it lies
         // over the feed's right side instead.
@@ -230,11 +233,10 @@ impl ChatView {
         // Lying over the feed, the pane leaves the feed the columns to its
         // left, and the feed's words wrap there rather than hide under it.
         let feed_width = if side { full - pane_width } else { full };
+        self.read_feed(state);
         let name = ui_state::shown_name(state.agent()).to_owned();
-        let host = state
-            .host()
-            .map(|host| host.name().to_owned())
-            .unwrap_or_else(|| "its device".into());
+        self.host = state.host().map(|host| host.name().to_owned());
+        let host = self.host.clone().unwrap_or_else(|| "its device".into());
 
         let overview = self.overview(state);
         let sign_in = ui_view::sign_in(state);
@@ -285,7 +287,8 @@ impl ChatView {
         self.note_sent(state, now_ms);
         // The running turn's live end, after its newest row and scrolled
         // with it: a prompt on its way while the agent was idle, then what
-        // the agent is doing, where "Worked 6m" stands once the turn ends.
+        // the agent is doing; once the turn ends its own line, above its
+        // answer, says how it went.
         let mut tail: Vec<Line<'static>> = Vec::new();
         for prompt in ui_view::prompts_underway(state) {
             if prompt.lands != ui_view::Lands::Feed {
@@ -314,16 +317,13 @@ impl ChatView {
             tail.push(Line::default());
         }
         // An exited agent's feed ends saying so, like a session boundary,
-        // unless the agent wrote that boundary itself.
-        if let PhaseView::Exited { cause } = state.phase()
-            && !ends_with_exit(state)
-        {
-            tail.push(rows::rule(
-                &exit_words(&cause, settled(state)),
-                feed_width,
-                theme,
-            ));
-            tail.push(Line::default());
+        // unless its last turn's line already says it.
+        if let PhaseView::Exited { cause } = state.phase() {
+            let words = exit_words(&cause, settled(state));
+            if !ends_with_exit(&self.rows.rows, &words) {
+                tail.push(rows::rule(&words, feed_width, theme));
+                tail.push(Line::default());
+            }
         }
         self.feed_tail = tail;
         let mut row_at = None;
@@ -681,9 +681,6 @@ impl ChatView {
             ));
             self.laid = Laid::default();
         } else {
-            // A run grown since the last frame is held by its newest step
-            // again, so trimming its oldest steps never folds it.
-            ui_view::keep_open_runs(state, &mut self.open_runs);
             let mut laid = self.frame(theme).layout(state);
             // A step revealed within the last screenful cannot reach the
             // top; the feed simply shows the newest row.
@@ -692,8 +689,10 @@ impl ChatView {
             }
             // Held at a line from which the rest no longer fills the feed
             // (a fold just closed, say), the feed shows the newest row: it
-            // follows again.
-            if laid.at_bottom {
+            // follows again. Not while an opened turn's pages are still to
+            // land under its line: following would move the line up as
+            // they did.
+            if laid.at_bottom && !self.rows.loading() {
                 self.anchor = Anchor::Bottom;
             }
             // The pinned prompt would cover the plan's first lines, or the
@@ -701,7 +700,8 @@ impl ChatView {
             // it instead.
             if (plan_arrived || std::mem::take(&mut self.paged))
                 && !laid.at_bottom
-                && let Some((pinned, _)) = pinned(state, &laid, feed_height, feed_width, theme)
+                && let Some((pinned, _)) =
+                    pinned(state, &self.rows, &laid, feed_height, feed_width, theme)
             {
                 self.anchor = self
                     .frame(theme)
@@ -716,13 +716,15 @@ impl ChatView {
                         continue;
                     };
                     let block = &laid.blocks[block];
-                    if let Some((from, to)) = selection.columns(block.order, line, block.text[line])
+                    if let Some((from, to)) = selection.columns(block.place, line, block.text[line])
                     {
                         text::highlight(&mut feed[row], from, to, theme.selection());
                     }
                 }
             }
-            if let Some((pinned, key)) = pinned(state, &laid, feed_height, feed_width, theme) {
+            if let Some((pinned, key)) =
+                pinned(state, &self.rows, &laid, feed_height, feed_width, theme)
+            {
                 let rows = pinned.len();
                 thumb_lines.start = rows;
                 // The blank line under the block is not the pin's to click.
@@ -993,15 +995,65 @@ impl ChatView {
             }
         }
         let page = if state.transcript().is_empty() {
-            state.transcript().has_older().then_some(layout::PAGE)
+            state.transcript().has_older()
         } else {
             self.laid.page
         };
-        match page {
-            Some(n) if self.page_asked != state.oldest_order() || self.page_asked.is_none() => {
-                Some(n)
-            }
-            _ => None,
+        page && (self.page_asked != state.oldest_entry() || self.page_asked.is_none())
+    }
+
+    /// Reads the feed as the reader has it folded. Open runs and groups
+    /// are held by their newest members again first, so trimming a run's
+    /// oldest steps never folds it. The running turn ending while the
+    /// reader is in history inside it keeps it open, so what they read
+    /// stays; following the newest row they see it fold.
+    fn read_feed(&mut self, state: &SessionState) {
+        ui_view::keep_open_runs(state, &mut self.fold.runs);
+        ui_view::keep_open_runs(state, &mut self.fold.groups);
+        let transcript = state.transcript();
+        let running = transcript.running_turn().map(ui_state::HeldTurn::id);
+        if let Some(ended) = self.running_turn.filter(|turn| Some(*turn) != running)
+            && transcript
+                .turn(ended)
+                .is_some_and(ui_state::HeldTurn::finished)
+            && let Anchor::Top { key, .. } | Anchor::Lead { key, .. } = &self.anchor
+            && transcript
+                .get(key)
+                .is_some_and(|held| held.item.turn == ended)
+        {
+            self.fold.turns.insert(ended);
+        }
+        self.running_turn = running;
+        // A turn that left the window is no longer the reader's to hold.
+        self.fold
+            .turns
+            .retain(|turn| transcript.turn(*turn).is_some());
+        // An opened turn held whole that no longer is lost its work without
+        // a Reset (a reconnect re-tailed the running turn past it, or the
+        // turn ended while the stream was down): read it again, or it would
+        // sit on "loading" until the reader closed and opened it.
+        let whole: std::collections::BTreeSet<u64> = self
+            .fold
+            .turns
+            .iter()
+            .copied()
+            .filter(|turn| transcript.work(*turn) == Some(ui_state::Work::Whole))
+            .collect();
+        self.owed_reads.extend(
+            self.fold
+                .turns
+                .iter()
+                .filter(|turn| self.whole.contains(turn) && !whole.contains(turn)),
+        );
+        self.whole = whole;
+        let current = self
+            .rows_read
+            .as_ref()
+            .is_some_and(|(revision, fold)| *revision == state.revision() && *fold == self.fold);
+        if !current {
+            self.rows =
+                layout::Rows::new(ui_view::feed_with(state, &self.fold, &mut self.feed_cache));
+            self.rows_read = Some((state.revision(), self.fold.clone()));
         }
     }
 
@@ -1640,6 +1692,7 @@ pub(super) fn hint_line(hint: &Hint, width: usize, theme: Theme) -> (Line<'stati
 /// pin.
 fn pinned(
     state: &SessionState,
+    rows: &layout::Rows,
     laid: &Laid,
     height: usize,
     width: usize,
@@ -1654,22 +1707,28 @@ fn pinned(
     }
     let owners = line_owners(laid, height);
     let owner = (*owners.get(ROWS)?)?;
-    let order = laid.blocks.get(owner)?.order;
+    // The turn the line belongs to, and the prompt that opened it: the
+    // first of its rows drawn, when that is the person's. A loose row
+    // belongs to no turn.
     let transcript = state.transcript();
-    let oldest = transcript.oldest_held()?;
-    let mut prompt = None;
-    for held in transcript.range(oldest..=order).rev() {
-        match held.class {
-            ui_state::ItemClass::Prompt => {
-                prompt = Some(held.item.key.clone());
-                break;
-            }
-            // Another turn's end: the line belongs to no turn.
-            ui_state::ItemClass::Turn if held.item.order != order => return None,
-            _ => {}
+    let turn_of = |row: &ui_view::Row| match &row.kind {
+        RowKind::TurnLine(ui_view::TurnLine { turn, .. }) | RowKind::EarlierWork { turn, .. } => {
+            Some(*turn)
         }
-    }
-    let key = prompt?;
+        _ => transcript
+            .get(&row.id)
+            .map(|held| held.item.turn)
+            .filter(|turn| *turn > 0),
+    };
+    let turn = turn_of(&laid.blocks.get(owner)?.row)?;
+    let at = laid.blocks.get(owner)?.at;
+    let opener = rows.rows[..=at]
+        .iter()
+        .rev()
+        .take_while(|row| turn_of(row) == Some(turn))
+        .last()
+        .filter(|row| matches!(row.kind, RowKind::Prompt { .. }))?;
+    let key = opener.id.clone();
     // A prompt whose first line of words is still on screen is its own
     // landmark: pinning it too would draw it over itself. Only the block's
     // top padding line may have scrolled off.
@@ -1680,7 +1739,30 @@ fn pinned(
     {
         return None;
     }
-    let row = chat_rows_for(state, std::slice::from_ref(&key), ToolRows::ShowAll).pop()?;
+    // The pin is drawn over the feed's first lines. What of the turn scrolls
+    // under it may hide there (the opener's own bubble, its work, the start
+    // of its answer), but not a steer, another prompt or a turn's line: those
+    // say what happened in the turn, and hidden under the pin the feed reads
+    // as if the turn never had them (a folded turn's prompt over blank rows,
+    // say). They are landmarks enough on their own, so nothing is pinned
+    // while one is there.
+    let landmark = line_places(laid, height)
+        .into_iter()
+        .take(ROWS)
+        .flatten()
+        .any(|(block, line)| {
+            let block = &laid.blocks[block];
+            block.key != key
+                && matches!(
+                    block.row.kind,
+                    RowKind::Prompt { .. } | RowKind::TurnLine(_)
+                )
+                && text::has_words(&block.lines[line])
+        });
+    if landmark {
+        return None;
+    }
+    let row = opener;
     let next = owners
         .iter()
         .enumerate()
@@ -1692,7 +1774,7 @@ fn pinned(
         })
         .map(|(at, _)| at);
     let faint = next.is_some_and(|at| at - ROWS <= FADE);
-    let mut lines = feed::pinned_prompt(&row, faint, width, theme);
+    let mut lines = feed::pinned_prompt(row, faint, width, theme);
     if lines.is_empty() {
         return None;
     }
@@ -1854,7 +1936,7 @@ fn empty_feed(
     // the moment the host does: the fleet's word on the host comes on
     // another stream and may still say away just after the host is back.
     let words = if state.has_snapshot() && state.caught_up() {
-        Some("Nothing here yet.")
+        Some("Nothing here yet. Write to the agent below to start.")
     } else if away {
         Some("Its device is away, and nothing of this chat is held here yet.")
     } else if waited_ms >= LOADING_HINT_MS {

@@ -1,0 +1,42 @@
+== feed, folded
+     2 e7a23bcf-f670-43bc-ac6d-edf9594a46c0 Prompt { text: [Text("Launch the `counter` subagent and wait for its answer. Then reply with exactly what it said.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ›
+     4 stream:bcad12a6-f2a9-4d67-8a44-5619385676f0 Prose { text: [Text("The `counter` subagent is running in the background. I'll give you its exact reply once it finishes.")], streaming: false, working_note: false }
+     5 notification:eff6fb7e-edf8-4d8d-8d83-cc0be847a643 Task { description: "Run counter subagent", state: Succeeded, result: "ONE TWO THREE", exit_code: None }
+     5 turn-line:2 ── Worked for 5s ›
+     6 a4c53b98-67b6-4857-82b3-b2047bba1a02 Prose { text: [Text("ONE TWO THREE")], streaming: false, working_note: false }
+     7 2cc29ee4-a6a6-4558-8016-c683f2e26f33 Prompt { text: [Text("Continue that same `counter` subagent, the one that already answered (send it a message by its agent id, do not launch a new one), asking it to go on. Wait for its answer, then reply with exactly what it said.")], steered: false }
+     7 turn-line:3 ── Worked for 3s ›
+     9 stream:d64c21f0-c030-44f9-ba85-25a084e09faa Prose { text: [Text("The `counter` subagent is resumed and working on your message. I'll give you its exact reply when its completion notification arrives.")], streaming: false, working_note: false }
+    10 notification:9b290baf-cba4-406a-90ba-55cc79e6d745 Task { description: "Run counter subagent", state: Succeeded, result: "FOUR FIVE SIX", exit_code: None }
+    10 turn-line:4 ── Worked for 7s ›
+    11 stream:416ba2a2-43fb-44d6-a1ea-f2211e80fb1b Prose { text: [Text("FOUR FIVE SIX")], streaming: false, working_note: false }
+== feed, every turn open
+     2 e7a23bcf-f670-43bc-ac6d-edf9594a46c0 Prompt { text: [Text("Launch the `counter` subagent and wait for its answer. Then reply with exactly what it said.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ⌄
+     3 toolu_01ScajtpGUSxJ5wGGDbyi5mj [opens=sub-96dfec72] Subagent { description: "Run counter subagent", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(50) }
+     4 stream:bcad12a6-f2a9-4d67-8a44-5619385676f0 Prose { text: [Text("The `counter` subagent is running in the background. I'll give you its exact reply once it finishes.")], streaming: false, working_note: false }
+     5 notification:eff6fb7e-edf8-4d8d-8d83-cc0be847a643 Task { description: "Run counter subagent", state: Succeeded, result: "ONE TWO THREE", exit_code: None }
+     5 turn-line:2 ── Worked for 5s ⌄
+     6 a4c53b98-67b6-4857-82b3-b2047bba1a02 Prose { text: [Text("ONE TWO THREE")], streaming: false, working_note: false }
+     7 2cc29ee4-a6a6-4558-8016-c683f2e26f33 Prompt { text: [Text("Continue that same `counter` subagent, the one that already answered (send it a message by its agent id, do not launch a new one), asking it to go on. Wait for its answer, then reply with exactly what it said.")], steered: false }
+     7 turn-line:3 ── Worked for 3s ⌄
+     8 toolu_01FToX5ZAtVt7pWXpZtBpjTu [opens=sub-96dfec72] Subagent { description: "Please go on.", continued: true, background: true, state: Succeeded, answer: "", duration_ms: Some(46) }
+     9 stream:d64c21f0-c030-44f9-ba85-25a084e09faa Prose { text: [Text("The `counter` subagent is resumed and working on your message. I'll give you its exact reply when its completion notification arrives.")], streaming: false, working_note: false }
+    10 notification:9b290baf-cba4-406a-90ba-55cc79e6d745 Task { description: "Run counter subagent", state: Succeeded, result: "FOUR FIVE SIX", exit_code: None }
+    10 turn-line:4 ── Worked for 7s ⌄
+    11 stream:416ba2a2-43fb-44d6-a1ea-f2211e80fb1b Prose { text: [Text("FOUR FIVE SIX")], streaming: false, working_note: false }
+== feed of sub-96dfec72, folded
+     1 c1daf31c-1aff-421e-acf0-e22b3bca810c Prompt { text: [Text("Count and report as your task requires. Reply with your answer.")], steered: false }
+     1 turn-line:1 ── Worked for 1s ›
+     2 msg_011Ch5dxAGv3Tq7PYBjghU94:0 Prose { text: [Text("ONE TWO THREE")], streaming: false, working_note: false }
+     3 a9694a22-3d9a-4887-80ec-84035679f537 Prompt { text: [Text("Please go on.")], steered: false }
+     3 turn-line:2 ── Worked for 3s ›
+     4 msg_011Ch5dxgTsB4rDbJb2st9jW:0 Prose { text: [Text("FOUR FIVE SIX")], streaming: false, working_note: false }
+== feed of sub-96dfec72, every turn open
+     1 c1daf31c-1aff-421e-acf0-e22b3bca810c Prompt { text: [Text("Count and report as your task requires. Reply with your answer.")], steered: false }
+     1 turn-line:1 ── Worked for 1s ⌄
+     2 msg_011Ch5dxAGv3Tq7PYBjghU94:0 Prose { text: [Text("ONE TWO THREE")], streaming: false, working_note: false }
+     3 a9694a22-3d9a-4887-80ec-84035679f537 Prompt { text: [Text("Please go on.")], steered: false }
+     3 turn-line:2 ── Worked for 3s ⌄
+     4 msg_011Ch5dxgTsB4rDbJb2st9jW:0 Prose { text: [Text("FOUR FIVE SIX")], streaming: false, working_note: false }

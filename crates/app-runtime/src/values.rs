@@ -13,7 +13,7 @@ use ui_view::{
     AskCard, ChatAgents, ComposerView, ContextView, ControlsSummary, FleetView, FormValue,
     OnboardingView, Overview, PLACEHOLDER, QuestionResponse, QueuedRow, Reach, RefusedPrompt,
     Repository, ReviewAnchor, ReviewChip, ReviewPage, ReviewView, Row, SentPrompt, SettingChange,
-    SettingsView, SetupStep, SignInView,
+    SettingsView, SetupStep, SignInView, Splice,
 };
 use wire::{BlobRef, Platform, RouteKind};
 
@@ -51,9 +51,6 @@ pub struct StartConfig {
     /// The served relay's self-signed certificate, DER as hex.
     #[serde(default)]
     pub relay_root: Option<String>,
-    /// How many rows a chat opens with.
-    #[serde(default = "default_tail")]
-    pub tail: u32,
     /// Whether a published build sends product analytics, as the person
     /// set it in the app's settings.
     #[serde(default = "yes")]
@@ -73,9 +70,6 @@ pub struct AttachConfig {
     /// what every app uses outside tests.
     #[serde(default)]
     pub config: Option<PathBuf>,
-    /// How many rows a chat opens with.
-    #[serde(default = "default_tail")]
-    pub tail: u32,
 }
 
 /// What a desktop app asks of the installer before it attaches.
@@ -141,10 +135,6 @@ fn yes() -> bool {
     true
 }
 
-fn default_tail() -> u32 {
-    crate::DEFAULT_TAIL
-}
-
 /// What moved in an open chat since the host last heard: each field only
 /// when it moved.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -153,10 +143,9 @@ pub struct ChatDelta {
     /// The chat's id within its fleet.
     pub chat: u64,
     pub keys: Option<KeysMoved>,
-    /// The rows of every key handed over (new at either edge, or in a
-    /// reload) and of those that changed among the keys the host held, each
-    /// run folded as the reader left it: the host holds a row for every key
-    /// and reads none as it draws.
+    /// The rows of every id a splice inserts or a reload hands over, and of
+    /// those that changed among the ids the host held: the host holds a row
+    /// for every id and reads none as it draws.
     pub rows: Vec<Row>,
     pub frame: Option<ChatFrame>,
     pub ask: Option<AskMoved>,
@@ -175,22 +164,18 @@ pub struct ChatDelta {
     pub kept_draft: Option<Draft>,
 }
 
-/// How the window's keys moved. Row ids are item keys and never move, so
-/// the window's sequence changes only at its two edges until a reload.
+/// How the feed's row ids moved. An id never changes and rows never trade
+/// places, but a turn opening, folding or filling in changes the middle of
+/// the sequence, so it moves by splices.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum KeysMoved {
     /// Every key may be new: the whole window, oldest first.
     Reload(Vec<Key>),
-    Edges {
-        /// Keys newer than the newest held, oldest first.
-        above: Vec<Key>,
-        /// Keys older than the oldest held, oldest first: a page.
-        below: Vec<Key>,
-        /// How many of the oldest held keys the window dropped, as it
-        /// trims to its cap while the reader follows.
-        dropped: u32,
-    },
+    /// The rows moved: each splice, top first, takes the rows `removed`
+    /// out after the row `after` (None: at the top) and puts `inserted` in
+    /// their place. Rows both feeds hold never trade places.
+    Splices(Vec<Splice>),
 }
 
 /// The head ask moved: the card waiting now, if any.
@@ -732,9 +717,9 @@ pub enum ChatAct {
     /// its first prompt; on anything but Done the draft stays the
     /// composer's.
     Resume(Draft),
-    /// Up to this many rows older than the oldest held; they arrive below
-    /// the oldest.
-    PageOlder(u32),
+    /// A page of older outline entries, below the oldest held, of the
+    /// session's page size.
+    PageOlder,
 }
 
 /// A change to the review open on a chat, made at the agent's host, all of

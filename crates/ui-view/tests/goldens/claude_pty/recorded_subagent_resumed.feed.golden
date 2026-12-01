@@ -1,0 +1,25 @@
+== feed, folded
+     2 bf77b8c2-3dd0-4951-b013-0d6921475c13 Prompt { text: [Text("Launch the `sleeper` subagent in the background, then reply with exactly LAUNCHED and do nothing else.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ›
+     4 stream:b3b26c9f-f213-482f-97d8-2aae1f659a21 Prose { text: [Text("LAUNCHED")], streaming: false, working_note: false }
+     6 notification:bd7b9d87-0ed9-4d7c-a93a-e758e6fe24a1 Task { description: "Run sleeper in background", state: Cancelled, result: "Background agent \"Run sleeper in background\" didn't finish before the previous session ended", exit_code: None }
+     7 d4ebfc1a-57d1-4121-ac45-3513cc884f4d Prompt { text: [Text("Is the `sleeper` subagent you launched still running? Check, and reply in one short sentence.")], steered: false }
+     6 turn-line:2 ── Worked for 2s ›
+     8 stream:3755387b-310b-4fa5-aeb7-357431714223 Prose { text: [Text("No, the `sleeper` agent appears to have stopped: its completion notice says it did not finish before the previous session ended.")], streaming: false, working_note: false }
+== feed, every turn open
+     2 bf77b8c2-3dd0-4951-b013-0d6921475c13 Prompt { text: [Text("Launch the `sleeper` subagent in the background, then reply with exactly LAUNCHED and do nothing else.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ⌄
+     3 toolu_01V3Dp6MG6WdWkE9pFBV3m2S [opens=sub-c11f8550] Subagent { description: "Run sleeper in background", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(77) }
+     4 stream:b3b26c9f-f213-482f-97d8-2aae1f659a21 Prose { text: [Text("LAUNCHED")], streaming: false, working_note: false }
+     6 notification:bd7b9d87-0ed9-4d7c-a93a-e758e6fe24a1 Task { description: "Run sleeper in background", state: Cancelled, result: "Background agent \"Run sleeper in background\" didn't finish before the previous session ended", exit_code: None }
+     6 turn-line:2 ── Worked for 2s ⌄
+     7 d4ebfc1a-57d1-4121-ac45-3513cc884f4d Prompt { text: [Text("Is the `sleeper` subagent you launched still running? Check, and reply in one short sentence.")], steered: false }
+     9 fc78eaeb-9dff-4f8f-9d90-9d3a94166ee9 Thinking { text: "", open: false, duration_ms: None }
+     8 stream:3755387b-310b-4fa5-aeb7-357431714223 Prose { text: [Text("No, the `sleeper` agent appears to have stopped: its completion notice says it did not finish before the previous session ended.")], streaming: false, working_note: false }
+== feed of sub-c11f8550, folded
+     1 9b32758b-7f77-44c6-bf15-ae0d85364381 Prompt { text: [Text("Wait a long time, then report.")], steered: false }
+     1 turn-line:1 ── Stopped after 11m 39s ›
+== feed of sub-c11f8550, every turn open
+     1 9b32758b-7f77-44c6-bf15-ae0d85364381 Prompt { text: [Text("Wait a long time, then report.")], steered: false }
+     1 turn-line:1 ── Stopped after 11m 39s ⌄
+     2 toolu_01Kks5wRbwYKnL9rRWJsb53y Command { command: "python3 -c 'import select; select.select([], [], [], 45)'; echo WOKE", description: "Sleep 45 seconds via select, then echo WOKE", state: Failed, exit_code: None, output_trimmed: false, output_tail: ["Exit code 137"], output_lines: 1, duration_ms: Some(4819) } run[toolu_01Kks5wRbwYKnL9rRWJsb53y..toolu_01Kks5wRbwYKnL9rRWJsb53y x1 recent=0 unre…

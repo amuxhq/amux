@@ -76,6 +76,9 @@ pub struct ClientSession {
     pub arrivals_changes: u64,
     #[prost(bool, tag = "22")]
     pub reload_owed: bool,
+    /// Turn records held above the window while the reader is in history.
+    #[prost(message, repeated, tag = "23")]
+    pub arrival_turns: ::prost::alloc::vec::Vec<super::v1::TurnEntry>,
 }
 impl ::prost::Name for ClientSession {
     const NAME: &'static str = "ClientSession";
@@ -93,6 +96,14 @@ pub struct ClientTranscript {
     pub items: ::prost::alloc::vec::Vec<super::v1::Item>,
     #[prost(bool, tag = "2")]
     pub exhausted: bool,
+    /// The turn records the window holds: the running turn's, and each
+    /// finished turn's whose place is in the window.
+    #[prost(message, repeated, tag = "3")]
+    pub turns: ::prost::alloc::vec::Vec<ClientTurn>,
+    /// Revisions of the running turn's earlier work that arrived while the
+    /// window lacked that work, kept for a read of it to merge.
+    #[prost(message, repeated, tag = "4")]
+    pub gap_revisions: ::prost::alloc::vec::Vec<super::v1::Item>,
 }
 impl ::prost::Name for ClientTranscript {
     const NAME: &'static str = "ClientTranscript";
@@ -102,6 +113,30 @@ impl ::prost::Name for ClientTranscript {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.dump.ClientTranscript".into()
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ClientTurn {
+    #[prost(message, optional, tag = "1")]
+    pub record: ::core::option::Option<super::v1::Turn>,
+    /// Why its work could not be read, if it could not.
+    #[prost(enumeration = "ClientUnread", tag = "2")]
+    pub unread: i32,
+    /// The running turn's earlier work was read: the window keeps all of it.
+    #[prost(bool, tag = "3")]
+    pub kept: bool,
+    /// A page of its items is on its way.
+    #[prost(bool, tag = "4")]
+    pub asked: bool,
+}
+impl ::prost::Name for ClientTurn {
+    const NAME: &'static str = "ClientTurn";
+    const PACKAGE: &'static str = "amux.dump";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.dump.ClientTurn".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.dump.ClientTurn".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -225,7 +260,7 @@ impl ::prost::Name for ClientTraced {
 pub struct ClientSessionMsg {
     #[prost(
         oneof = "client_session_msg::Of",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18"
     )]
     pub of: ::core::option::Option<client_session_msg::Of>,
 }
@@ -259,6 +294,17 @@ pub mod client_session_msg {
         Window(u64),
         #[prost(message, tag = "13")]
         Catalogue(super::ClientCatalogue),
+        #[prost(message, tag = "14")]
+        Entries(super::ClientEntries),
+        #[prost(message, tag = "15")]
+        TurnItems(super::ClientTurnItems),
+        #[prost(message, tag = "16")]
+        TurnUnread(super::ClientTurnUnread),
+        /// The reader closed the turn with this id.
+        #[prost(uint64, tag = "17")]
+        TurnClosed(u64),
+        #[prost(message, tag = "18")]
+        TurnAsked(super::ClientTurnAsked),
     }
 }
 impl ::prost::Name for ClientSessionMsg {
@@ -269,6 +315,86 @@ impl ::prost::Name for ClientSessionMsg {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.dump.ClientSessionMsg".into()
+    }
+}
+/// An older page of the chat's outline, newest first.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClientEntries {
+    #[prost(message, repeated, tag = "1")]
+    pub entries: ::prost::alloc::vec::Vec<super::v1::Entry>,
+    #[prost(bool, tag = "2")]
+    pub exhausted: bool,
+    #[prost(uint64, tag = "3")]
+    pub epoch: u64,
+}
+impl ::prost::Name for ClientEntries {
+    const NAME: &'static str = "ClientEntries";
+    const PACKAGE: &'static str = "amux.dump";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.dump.ClientEntries".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.dump.ClientEntries".into()
+    }
+}
+/// A page of one finished turn's items, oldest first.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ClientTurnItems {
+    #[prost(uint64, tag = "1")]
+    pub turn: u64,
+    #[prost(message, repeated, tag = "2")]
+    pub items: ::prost::alloc::vec::Vec<super::v1::Item>,
+    #[prost(bool, tag = "3")]
+    pub done: bool,
+    #[prost(uint64, tag = "4")]
+    pub epoch: u64,
+}
+impl ::prost::Name for ClientTurnItems {
+    const NAME: &'static str = "ClientTurnItems";
+    const PACKAGE: &'static str = "amux.dump";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.dump.ClientTurnItems".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.dump.ClientTurnItems".into()
+    }
+}
+/// A page of the turn's items was asked for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ClientTurnAsked {
+    #[prost(uint64, tag = "1")]
+    pub turn: u64,
+    #[prost(uint64, tag = "2")]
+    pub epoch: u64,
+}
+impl ::prost::Name for ClientTurnAsked {
+    const NAME: &'static str = "ClientTurnAsked";
+    const PACKAGE: &'static str = "amux.dump";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.dump.ClientTurnAsked".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.dump.ClientTurnAsked".into()
+    }
+}
+/// The turn's work could not be read.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ClientTurnUnread {
+    #[prost(uint64, tag = "1")]
+    pub turn: u64,
+    #[prost(uint64, tag = "2")]
+    pub epoch: u64,
+    #[prost(enumeration = "ClientUnread", tag = "3")]
+    pub why: i32,
+}
+impl ::prost::Name for ClientTurnUnread {
+    const NAME: &'static str = "ClientTurnUnread";
+    const PACKAGE: &'static str = "amux.dump";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.dump.ClientTurnUnread".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.dump.ClientTurnUnread".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -361,6 +487,39 @@ impl ::prost::Name for ClientNotSent {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.dump.ClientNotSent".into()
+    }
+}
+/// Why a finished turn's work could not be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ClientUnread {
+    /// It could, or nobody has tried since the reader closed it.
+    None = 0,
+    /// The agent's owner was out of reach.
+    Unreachable = 1,
+    /// Anything else: the owner no longer keeps the turn, say.
+    Failed = 2,
+}
+impl ClientUnread {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::None => "CLIENT_UNREAD_NONE",
+            Self::Unreachable => "CLIENT_UNREAD_UNREACHABLE",
+            Self::Failed => "CLIENT_UNREAD_FAILED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "CLIENT_UNREAD_NONE" => Some(Self::None),
+            "CLIENT_UNREAD_UNREACHABLE" => Some(Self::Unreachable),
+            "CLIENT_UNREAD_FAILED" => Some(Self::Failed),
+            _ => None,
+        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

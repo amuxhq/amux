@@ -11,10 +11,9 @@
 ## 44 recorded 43: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 prompt:6de81ad2ebab47c5a7a00144749caff1 Prompt { text: [Text("Reply with exactly UNREACHABLE.")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(3039), outcome: Failed, detail: "Connection failed: error sending request", answer: None, open: true, loading: false, unreachable: false, failed: false }) attention
      3 error:01a191cd-818d-7383-bd80-522ef88b0add Error { error_kind: "httpConnectionFailed", message: "Connection failed: error sending request", attempts: 0, gave_up: true } attention
-     4 turn:1 TurnEnd { duration_ms: Some(3039), failed: true }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context None sign-in None
 == settings

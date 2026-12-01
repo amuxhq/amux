@@ -29,14 +29,14 @@ use wire::{
     AccessGrant, ApiError, BackgroundJob, CodexAsk, CodexDecision, CodexUsage, CodexUsageWindow,
     CommandApproval, DecisionOutcome, FileChangeApproval, FormAsk, Limit, LinkAsk, McpToolApproval,
     OfferedModel, Question, QuestionAsk, QuestionOption, ReviewerVerdict, SignIn, SignInState,
-    TaskListStatus, ToolClass, ToolDecision, ToolServer, ToolServerStatus, ToolState, Turn,
-    TurnOutcome, UsageMeter, UsageState, Work, codex_ask, codex_item, work,
+    TaskListStatus, ToolClass, ToolDecision, ToolServer, ToolServerStatus, ToolState, TurnOutcome,
+    UsageMeter, UsageState, Work, codex_ask, codex_item, work,
 };
 
 use super::{
     AskMeta, DROPPED_NOTIFICATIONS, FRESH_THREAD_REQUEST, IdleCompaction, ListedSkill, Proposed,
-    RESUME_REQUEST, Request, State, Streamed, WorkState, ask_key, client_message_id,
-    elicitation_response, item_body, work_ask, work_complete,
+    RESUME_REQUEST, Request, State, Streamed, WorkState, ask_key, background_ended_key,
+    backgrounded, client_message_id, elicitation_response, item_body, work_ask, work_complete,
 };
 use crate::describe::compact_json;
 use crate::shared::{Output, json_as_written, patch_first_change};
@@ -708,6 +708,7 @@ impl State {
                     self.shared.steer_refused(input_id);
                     return;
                 }
+                let words = error.message.clone();
                 self.error_item(
                     emit,
                     format!("error:rpc:{id}"),
@@ -717,13 +718,16 @@ impl State {
                         ..Default::default()
                     },
                 );
+                // Codex refused what the turn was begun for: it failed, in
+                // Codex's words.
+                let failed = Some(words);
                 match request {
                     Request::Turn { consumes } => {
                         // An interrupt asked for while this turn was starting
                         // had this turn in mind, never the next one.
                         self.interrupt_pending = false;
                         self.shared.reflect_prompt();
-                        self.shared.turn_abandoned();
+                        self.shared.turn_ended(emit, TurnOutcome::Failed, failed);
                         // Nothing will consume them now.
                         for envelope in consumes {
                             self.shared.message_consumed(&envelope);
@@ -732,7 +736,7 @@ impl State {
                     Request::Compact | Request::Review | Request::Clear => {
                         self.interrupt_pending = false;
                         self.compact_asked = false;
-                        self.shared.turn_abandoned();
+                        self.shared.turn_ended(emit, TurnOutcome::Failed, failed);
                     }
                     Request::IdleCompact => self.idle_compaction_over(emit),
                     Request::Steer { .. } => {}
@@ -2024,6 +2028,13 @@ impl State {
             self.gave_up(&error);
         }
         let turn = notification.turn_id;
+        if own && !will_retry {
+            self.final_error = Some(turn.clone());
+            self.final_words = Some(message.clone());
+        } else if own {
+            self.final_error = None;
+            self.final_words = None;
+        }
         self.error_item(
             emit,
             format!("error:{turn}"),
@@ -2036,9 +2047,6 @@ impl State {
                 retry_at_ms: None,
             },
         );
-        if own {
-            self.final_error = (!will_retry).then_some(turn);
-        }
     }
 
     fn review(&mut self, emit: &mut Emit, review: AutoApprovalReview, completed: bool) {
@@ -2289,7 +2297,10 @@ impl State {
                     self.shared.note_message(id);
                     self.shared.reply_said(emit, id);
                 }
-                Some(child) => self.child_said(&child, &text, &attachments),
+                Some(child) => {
+                    self.shared.subagent(emit, &child).note_message(id);
+                    self.child_said(&child, &text, &attachments);
+                }
             }
         }
     }
@@ -2358,7 +2369,7 @@ impl State {
                 child.prompt_drawn = None;
                 return;
             }
-            return self.emit_item(
+            self.emit_item(
                 emit,
                 ItemDraft {
                     key: id.to_owned(),
@@ -2368,6 +2379,7 @@ impl State {
                     ..Default::default()
                 },
             );
+            return self.shared.subagent(emit, &thread).opened_by(id);
         }
         let first_in_turn = !std::mem::replace(&mut self.turn_prompted, true);
         let typed = content
@@ -2392,10 +2404,11 @@ impl State {
             return;
         }
         if let Some(entry) = self.shared.steer_reflected(|entry| ours(&entry.input_id)) {
+            let key = format!("steer:{}", crate::serde_pb::to_hex(&entry.input_id));
             self.emit_item(
                 emit,
                 ItemDraft {
-                    key: format!("steer:{}", crate::serde_pb::to_hex(&entry.input_id)),
+                    key: key.clone(),
                     text: entry.text,
                     attachments: entry.attachments,
                     input_id: entry.input_id,
@@ -2404,7 +2417,7 @@ impl State {
                     ..Default::default()
                 },
             );
-            return;
+            return self.shared.steered(&key);
         }
         let text = content
             .iter()
@@ -2430,6 +2443,13 @@ impl State {
                 ..Default::default()
             },
         );
+        // A message Codex reports with none of its turns running here is
+        // nobody's opener: it is drawn between turns.
+        match (self.shared.turn().is_some(), first_in_turn) {
+            (true, true) => self.shared.opened_by(id),
+            (true, false) => self.shared.steered(id),
+            (false, _) => {}
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2694,7 +2714,43 @@ impl State {
             }
             self.job_ended(id);
         }
+        // The command was final when the turn that left it running ended:
+        // what it does since is the job list's, and how it ended is an item
+        // of its own.
+        if background {
+            if completed && let Some(ended) = self.works.remove(id) {
+                self.background_ended(emit, id, ended);
+            }
+            return;
+        }
         self.emit_work(emit, id);
+    }
+
+    /// A command Codex ran on in the background after its turn ended has
+    /// ended: its outcome, exit code and output's tail are an item of their
+    /// own, under a key of its own, in the turn running now, or between
+    /// turns when none is (Codex runs no turn to answer it). The item its
+    /// turn wrote when it left the command running stays as it was, since a
+    /// finished turn never changes.
+    fn background_ended(&mut self, emit: &mut Emit, id: &str, ended: WorkState) {
+        let Some(mut work) = ended.work else {
+            return;
+        };
+        // Its time runs from the launch to the end, where the item is
+        // placed.
+        work.started_at_ms = Some(work.started_at_ms.unwrap_or(ended.at_ms));
+        let at_ms = work.ended_at_ms.unwrap_or(self.shared.now_ms());
+        self.emit_item(
+            emit,
+            ItemDraft {
+                key: background_ended_key(id),
+                text: ended.text,
+                body: item_body(codex_item::Kind::Work(work)),
+                at_ms: Some(at_ms),
+                complete: true,
+                ..Default::default()
+            },
+        );
     }
 
     /// A running command's new output: an append, or, past twice the cap,
@@ -2808,8 +2864,19 @@ impl State {
             _ => TurnOutcome::Unspecified,
         };
         let turn_id = turn.id.clone();
+        if let Some(duration_ms) = turn.duration_ms.and_then(|ms| u64::try_from(ms).ok()) {
+            self.shared.turn_measured(duration_ms);
+        }
+        // Why it failed, in Codex's words: the error it ended with, or the
+        // one it gave up retrying on, which is an item already.
+        let gave_up = self.final_error.as_deref() == Some(turn_id.as_str());
+        let detail = turn
+            .error
+            .as_ref()
+            .map(error_message)
+            .or_else(|| self.final_words.take().filter(|_| gave_up));
         if let Some(error) = &turn.error
-            && self.final_error.as_deref() != Some(turn_id.as_str())
+            && !gave_up
         {
             self.gave_up(error);
             self.error_item(
@@ -2823,6 +2890,7 @@ impl State {
             );
         }
         self.final_error = None;
+        self.final_words = None;
         self.begin_children(emit);
         // Work whose approval was still open never ran.
         let mut unapproved = BTreeSet::new();
@@ -2870,31 +2938,16 @@ impl State {
                 *turn_over = true;
             }
         }
-        let at_ms = self.shared.now_ms();
-        let duration = turn.duration_ms;
-        if let Some(ended) = self.shared.turn_ended(emit, outcome) {
-            let started_at_ms = duration.map_or(ended.started_at_ms, |duration| at_ms - duration);
-            self.emit_item(
-                emit,
-                ItemDraft {
-                    key: format!("turn:{}", ended.id),
-                    body: item_body(codex_item::Kind::Turn(Turn {
-                        turn_id: ended.id,
-                        outcome: outcome as i32,
-                        started_at_ms,
-                    })),
-                    at_ms: Some(at_ms),
-                    complete: true,
-                    ..Default::default()
-                },
-            );
+        // A plan to decide keeps the turn open until it is decided.
+        if outcome == TurnOutcome::Completed && self.open_plan_ask(&turn_id) {
+            self.plan_turn_waits = true;
+        } else {
+            let detail = detail.filter(|_| outcome == TurnOutcome::Failed);
+            self.shared.turn_ended(emit, outcome, detail);
         }
         self.ended_turn = some(&turn_id).or(self.active_turn.take());
         self.active_turn = None;
         self.interrupt_pending = false;
-        if outcome == TurnOutcome::Completed {
-            self.open_plan_ask(&turn_id);
-        }
     }
 
     /// At turn end nothing streams any more. A command still running
@@ -2912,7 +2965,12 @@ impl State {
         let open = self
             .works
             .iter()
-            .filter(|(_, state)| state.work.as_ref().is_some_and(|work| !work_complete(work)))
+            .filter(|(_, state)| {
+                state
+                    .work
+                    .as_ref()
+                    .is_some_and(|work| !work_complete(work) && !backgrounded(work))
+            })
             .map(|(key, _)| key.clone())
             .collect::<Vec<_>>();
         for key in open {
@@ -2927,9 +2985,6 @@ impl State {
                 (Some(work::Of::Command(command)), true)
                     if work.state == ToolState::Running as i32 && !unapproved.contains(&key) =>
                 {
-                    if command.background {
-                        continue;
-                    }
                     command.background = true;
                     self.background.get_or_insert_default().insert(key.clone());
                 }
@@ -2990,6 +3045,9 @@ impl State {
 
     pub(super) fn exited(&mut self, emit: &mut Emit, exit: wire::IncarnationEnd) {
         emit.end_incarnation(exit.clone());
+        // The plan's turn is over at Codex: it ends undecided before the
+        // exit can cut it short.
+        self.plan_dismissed(emit);
         // Before its subagents end: one still running is work cut off.
         self.shared.provider_exited_as(&exit);
         // The subagents went with the process that ran them.
@@ -3002,9 +3060,6 @@ impl State {
         self.requests
             .retain(|_, request| *request != Request::Skills);
         for ask in self.shared.close_all_asks() {
-            if let Some(codex_ask::Body::Plan(_)) = ask.body {
-                self.decide_plan(emit, wire::PlanVerdict::Dismissed, None);
-            }
             if let Some(meta) = self.asks.remove(&ask.key) {
                 self.emit_ask(emit, &ask, meta.at_ms, Some(ask_item::dismissed()));
             }

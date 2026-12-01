@@ -45,6 +45,7 @@ import sh.amux.values.OpenedAgent
 import sh.amux.values.PermissionChoice
 import sh.amux.values.PermissionGrant
 import sh.amux.values.PhaseView
+import sh.amux.values.Placement
 import sh.amux.values.QueuedRow
 import sh.amux.values.Reach
 import sh.amux.values.Resolution
@@ -61,6 +62,8 @@ import sh.amux.values.Row
 import sh.amux.values.RowKind
 import sh.amux.values.Run
 import sh.amux.values.RunCounts
+import sh.amux.values.TurnEnding
+import sh.amux.values.TurnLine
 import sh.amux.values.Scope
 import sh.amux.values.Markdown
 import sh.amux.values.ProsePart
@@ -90,21 +93,18 @@ class ChatWordsTest {
         id: String = "k",
         attention: Boolean = false,
         decision: Decision? = null,
-        parent: String? = null,
         run: Run? = null,
     ): Row = Row(
         id = id,
         order = 1L,
         atMs = 0L,
         kind = kind,
-        collapsed = false,
+        placement = Placement.Own,
         attention = attention,
         decision = decision,
         group = null,
         opens = null,
-        parent = parent,
         run = run,
-        turn = null,
     )
 
     @Test
@@ -139,8 +139,6 @@ class ChatWordsTest {
             "Compacted · automatic",
             ChatWords.compaction(before = null, after = null, automatic = true, idle = false),
         )
-        assertEquals("Worked for 1m 42s", ChatWords.turnEnd(durationMs = 102_000L, failed = false))
-        assertEquals("Turn ended · failed", ChatWords.turnEnd(durationMs = null, failed = true))
         assertEquals("Thought for 8s", ChatWords.thinking(open = false, durationMs = 8_000L))
         assertEquals("Thinking", ChatWords.thinking(open = true, durationMs = 8_000L))
         assertEquals("Thought", ChatWords.thinking(open = false, durationMs = null))
@@ -154,6 +152,7 @@ class ChatWordsTest {
             steps = 6,
             live = false,
             openBelow = false,
+            gapBelow = false,
             liveShown = false,
             unresolvedFailure = false,
             open = false,
@@ -184,6 +183,7 @@ class ChatWordsTest {
             steps = 41,
             live = false,
             openBelow = true,
+            gapBelow = false,
             liveShown = false,
             unresolvedFailure = false,
             open = false,
@@ -203,57 +203,50 @@ class ChatWordsTest {
         )
         assertEquals("Read 40+ files, used 1+ tools", ChatWords.run(open, counts = open.counts))
         assertEquals("Took 41+ steps", ChatWords.run(open, counts = null))
+
+        // Cut by the running turn's unread earlier work: what it did, no numbers.
+        val cut = singleSearch.copy(gapBelow = true, counts = RunCounts(3, 0, 1, 1, 0, 0, 0, 0, 0))
+        assertEquals("Read files, ran commands, searched", ChatWords.run(cut, counts = cut.counts))
+        assertEquals("Took steps", ChatWords.run(cut, counts = null))
     }
 
     @Test
-    fun runPlacementHandlesOwnOpenLiveFoldedAndFailed() {
-        val counts = RunCounts(commands = 1, edits = 0, reads = 2, searches = 0, lists = 0, fetches = 0, subagents = 0, other = 0, denied = 0)
-        val hiddenCounts = RunCounts(commands = 0, edits = 0, reads = 1, searches = 0, lists = 0, fetches = 0, subagents = 0, other = 0, denied = 0)
+    fun aBackgroundTasksNotificationSaysHowItEnded() {
+        assertEquals("Background task finished", ChatWords.task(CallPhase.Succeeded))
+        assertEquals("Background task failed", ChatWords.task(CallPhase.Failed))
+        assertEquals("Background task stopped", ChatWords.task(CallPhase.Cancelled))
+    }
 
-        assertEquals(RunPlacement.Own, RunPlacement.of(row(RowKind.Stopped), open = false) { null })
-
-        val openRun = Run(
-            first = "r1",
-            last = "r3",
-            steps = 3,
-            live = false,
-            openBelow = false,
-            liveShown = false,
-            unresolvedFailure = false,
-            open = true,
-            counts = counts,
-            hidden = null,
-            recent = 0,
+    @Test
+    fun theTurnLineSaysHowEachTurnEnded() {
+        fun line(outcome: TurnEnding, durationMs: Long? = 91_000L) = TurnLine(
+            turn = 1L,
+            outcome = outcome,
+            detail = "",
+            open = false,
+            loading = false,
+            unreachable = false,
+            failed = false,
+            durationMs = durationMs,
+        )
+        assertEquals("Worked for 1m 31s", ChatWords.turnLine(line(TurnEnding.Completed)))
+        assertEquals("Stopped after 1m 31s", ChatWords.turnLine(line(TurnEnding.Stopped)))
+        assertEquals("Failed after 40s", ChatWords.turnLine(line(TurnEnding.Failed, 40_000L)))
+        assertEquals("Ended after 3m", ChatWords.turnLine(line(TurnEnding.Exited, 180_000L)))
+        assertEquals("Ended after 3m", ChatWords.turnLine(line(TurnEnding.Ended, 180_000L)))
+        assertEquals("Worked", ChatWords.turnLine(line(TurnEnding.Completed, null)))
+        assertNull(ChatWords.turnLineState(line(TurnEnding.Completed), host = "desk"))
+        assertEquals(
+            "Loading…",
+            ChatWords.turnLineState(line(TurnEnding.Completed).copy(open = true, loading = true), host = "desk"),
         )
         assertEquals(
-            RunPlacement.Step(RunPlacement.Header("Read 2 files, ran 1 command", open = true)),
-            RunPlacement.of(row(RowKind.Stopped, id = "r1", run = openRun), open = true) { counts },
+            "Can’t reach desk",
+            ChatWords.turnLineState(line(TurnEnding.Completed).copy(unreachable = true), host = "desk"),
         )
         assertEquals(
-            RunPlacement.Own,
-            RunPlacement.of(row(RowKind.Stopped, id = "r2", run = openRun), open = true) { counts },
-        )
-
-        val liveRun = openRun.copy(live = true, open = false, hidden = hiddenCounts)
-        assertEquals(
-            RunPlacement.Step(RunPlacement.Header("Read 1 file", open = false)),
-            RunPlacement.of(row(RowKind.Stopped, id = "r2", run = liveRun), open = false) { counts },
-        )
-        assertEquals(
-            RunPlacement.Own,
-            RunPlacement.of(row(RowKind.Stopped, id = "r3", run = liveRun.copy(hidden = null)), open = false) { counts },
-        )
-
-        val foldedRun = openRun.copy(live = false, open = false, recent = 0)
-        assertEquals(
-            RunPlacement.Folded("Read 2 files, ran 1 command"),
-            RunPlacement.of(row(RowKind.Stopped, id = "r3", run = foldedRun), open = false) { counts },
-        )
-
-        val failedRun = openRun.copy(live = false, open = false, recent = 1)
-        assertEquals(
-            RunPlacement.Failed,
-            RunPlacement.of(row(RowKind.Stopped, id = "r2", run = failedRun), open = false) { counts },
+            "Couldn’t load this turn",
+            ChatWords.turnLineState(line(TurnEnding.Completed).copy(failed = true), host = "desk"),
         )
     }
 
@@ -272,19 +265,19 @@ class ChatWordsTest {
         fun words(phase: CallPhase, row: Row): String =
             ChatWords.verb(phase, row, wants = "Wants to run", doing = "Running", done = "Ran")
 
-        assertEquals("Wants to run", words(CallPhase.Asking, row(RowKind.Stopped, attention = true)))
-        assertEquals("Running", words(CallPhase.Pending, row(RowKind.Stopped)))
-        assertEquals("Running", words(CallPhase.Running, row(RowKind.Stopped)))
-        assertEquals("Ran", words(CallPhase.Succeeded, row(RowKind.Stopped)))
-        assertEquals("Cancelled", words(CallPhase.Cancelled, row(RowKind.Stopped)))
+        assertEquals("Wants to run", words(CallPhase.Asking, row(RowKind.Hidden, attention = true)))
+        assertEquals("Running", words(CallPhase.Pending, row(RowKind.Hidden)))
+        assertEquals("Running", words(CallPhase.Running, row(RowKind.Hidden)))
+        assertEquals("Ran", words(CallPhase.Succeeded, row(RowKind.Hidden)))
+        assertEquals("Cancelled", words(CallPhase.Cancelled, row(RowKind.Hidden)))
         val denied = Decision(outcome = DecisionView.Denied, elsewhere = false, granted = null, note = "Use cargo clean")
-        assertEquals("Denied", words(CallPhase.Denied, row(RowKind.Stopped, decision = denied)))
+        assertEquals("Denied", words(CallPhase.Denied, row(RowKind.Hidden, decision = denied)))
         val allowed = Decision(outcome = DecisionView.Allowed, elsewhere = false, granted = PermissionGrant.Session, note = null)
-        assertEquals("Allowed", words(CallPhase.Succeeded, row(RowKind.Stopped, decision = allowed)))
-        assertEquals("Running", words(CallPhase.Running, row(RowKind.Stopped, decision = allowed)))
-        assertEquals("Ran", words(CallPhase.Failed, row(RowKind.Stopped, decision = allowed)))
+        assertEquals("Allowed", words(CallPhase.Succeeded, row(RowKind.Hidden, decision = allowed)))
+        assertEquals("Running", words(CallPhase.Running, row(RowKind.Hidden, decision = allowed)))
+        assertEquals("Ran", words(CallPhase.Failed, row(RowKind.Hidden, decision = allowed)))
         val autoApproved = Decision(outcome = DecisionView.AutoApproved, elsewhere = false)
-        assertEquals("Auto-approved", words(CallPhase.Succeeded, row(RowKind.Stopped, decision = autoApproved)))
+        assertEquals("Auto-approved", words(CallPhase.Succeeded, row(RowKind.Hidden, decision = autoApproved)))
     }
 
     @Test
@@ -292,12 +285,12 @@ class ChatWordsTest {
         val allowed = Decision(outcome = DecisionView.Allowed, elsewhere = false, granted = PermissionGrant.Session, note = null)
         assertEquals(
             "12s · this session",
-            ChatWords.meta(listOf("12s"), row(RowKind.Stopped, decision = allowed), verbPhase = CallPhase.Succeeded),
+            ChatWords.meta(listOf("12s"), row(RowKind.Hidden, decision = allowed), verbPhase = CallPhase.Succeeded),
         )
         val denied = Decision(outcome = DecisionView.Denied, elsewhere = false, granted = null, note = "Use cargo clean")
         assertEquals(
             "",
-            ChatWords.meta(emptyList(), row(RowKind.Stopped, decision = denied), verbPhase = CallPhase.Denied, note = false),
+            ChatWords.meta(emptyList(), row(RowKind.Hidden, decision = denied), verbPhase = CallPhase.Denied, note = false),
         )
         assertNull("the decision says it", ChatWords.state(CallPhase.Denied, decided = true))
         assertEquals("waiting", ChatWords.state(CallPhase.Asking, decided = false))
@@ -311,8 +304,6 @@ class ChatWordsTest {
         assertEquals(RailJoin(continues = false), RailJoin.of(tool, next = prose))
         assertEquals(RailJoin(continues = false), RailJoin.of(tool, next = null))
         assertEquals(RailJoin.NONE, RailJoin.of(prose, next = tool))
-        val step = tool.copy(parent = "agent")
-        assertEquals(RailJoin(continues = true, nested = true), RailJoin.of(step, next = tool))
     }
 
     @Test
@@ -320,12 +311,12 @@ class ChatWordsTest {
         val allowed = Decision(outcome = DecisionView.Allowed, elsewhere = false, granted = PermissionGrant.Session, note = null)
         assertEquals(
             "12s · allowed · this session",
-            ChatWords.meta(listOf("12s"), row(RowKind.Stopped, decision = allowed)),
+            ChatWords.meta(listOf("12s"), row(RowKind.Hidden, decision = allowed)),
         )
         val denied = Decision(outcome = DecisionView.Denied, elsewhere = false, granted = null, note = "Use cargo clean\nplease")
         assertEquals(
             "\u201CUse cargo clean\u201D",
-            ChatWords.meta(emptyList(), row(RowKind.Stopped, decision = denied), verbPhase = CallPhase.Denied),
+            ChatWords.meta(emptyList(), row(RowKind.Hidden, decision = denied), verbPhase = CallPhase.Denied),
         )
         val elsewhere = Decision(outcome = DecisionView.Allowed, elsewhere = true, granted = null, note = null)
         assertEquals("allowed · in the terminal", ChatWords.decision(elsewhere))
@@ -603,7 +594,8 @@ class ChatWordsTest {
         assertEquals("Finished", ChatWords.exited(ExitCause.Finished))
         assertEquals("Settled", ChatWords.exited(ExitCause.Ended, settled = true))
         assertEquals("Settled", ChatWords.exited(ExitCause.Finished, settled = true))
-        assertEquals("Stopped · code 1", ChatWords.exited(ExitCause.Failed("code 1"), settled = true))
+        assertEquals("Claude exited: code 1", ChatWords.exited(ExitCause.Failed("Claude exited: code 1"), settled = true))
+        assertEquals("Could not start", ChatWords.exited(ExitCause.Failed("could not start")))
     }
 
     @Test

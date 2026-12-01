@@ -1,0 +1,12 @@
+== feed, folded
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("hi")], steered: false }
+     2 turn-line:1 ── Worked for 10ms ›
+     3 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("Please fix the flaky login retry test")], steered: false }
+     3 turn-line:2 ── Worked for 10ms ›
+     4 70330000-0000-4000-8000-000000000000 Prompt { text: [Text("Now run the whole suite")], steered: false }
+== feed, every turn open
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("hi")], steered: false }
+     2 turn-line:1 ── Worked for 10ms ⌄
+     3 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("Please fix the flaky login retry test")], steered: false }
+     3 turn-line:2 ── Worked for 10ms ⌄
+     4 70330000-0000-4000-8000-000000000000 Prompt { text: [Text("Now run the whole suite")], steered: false }

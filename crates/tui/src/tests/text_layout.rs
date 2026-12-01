@@ -822,7 +822,7 @@ fn prose_with_image(size: u64, thumbnails: bool) -> crate::chat::feed::Drawn {
             streaming: false,
             working_note: false,
         },
-        ..call_row(ui_view::RowKind::Stopped)
+        ..call_row(ui_view::RowKind::Hidden)
     };
     let facts = crate::chat::rows::RowFacts {
         thumbnails,

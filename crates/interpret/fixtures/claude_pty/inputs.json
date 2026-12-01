@@ -280,11 +280,10 @@
         }
       },
       "expect": {
-        "silent": false,
-        "phase": "WORKING",
+        "silent": true,
         "items": []
       },
-      "note": "Claude shows the message to the model: it is consumed, and answering it is a turn"
+      "note": "Claude shows the message to the model: it is consumed; the turn answering it began when it was handed to an idle Claude"
     },
     {
       "fact": {
@@ -342,9 +341,11 @@
         }
       },
       "expect": {
-        "items": []
+        "items": [
+          "agent-message:6532"
+        ]
       },
-      "note": "the same, as Claude 2.1.282 words it"
+      "note": "the same, as Claude 2.1.282 words it; the message arrived while the turn ran, so its row is drawn here, as the steer Claude took it as"
     },
     {
       "fact": {

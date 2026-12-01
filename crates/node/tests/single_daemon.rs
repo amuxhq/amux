@@ -15,7 +15,7 @@ use node::{Daemon, Launch, ProfileRuntime, ServeError};
 use support::synthetic::*;
 use support::*;
 use wire::{
-    ErrorCode, GetItemRequest, InventoryEvent, Lifecycle, ListItemsRequest, Phase, SessionEvent,
+    ErrorCode, GetItemRequest, InventoryEvent, Lifecycle, ListEntriesRequest, Phase, SessionEvent,
     Step, inventory_event, session_event,
 };
 
@@ -54,14 +54,13 @@ async fn held(runtime: &ProfileRuntime, agent: &SyntheticAgent, install: &Instal
         .read_store(move |store| {
             (
                 store.agent(&key).unwrap(),
-                store.page(&key, None, 1_000).unwrap(),
+                store.last_n(&key, 1_000).unwrap(),
             )
         })
         .await
         .unwrap();
     let row = row.expect("the row");
     let items = page
-        .items
         .into_iter()
         .map(|item| (item.key.clone(), (item.order, item.revision, item.text)))
         .collect();
@@ -966,9 +965,11 @@ async fn the_sweep_ingests_a_finished_childs_journal_before_marking_it_exited() 
         log(&opening),
         vec![
             "opening g1",
-            "snapshot r3 Idle queue=[]",
+            "snapshot r4 Idle queue=[]",
             "item last o1 r2 \"the tests pass\"",
-            "caught_up r3",
+            // The turn's end record takes its revision after the turn's
+            // last item; the step's snapshot, filed after it, is the newest.
+            "caught_up r4",
         ],
         "CaughtUp carries the last committed revision"
     );
@@ -983,30 +984,34 @@ async fn fetch_and_get_are_store_reads() {
     let (daemon, runtime) = start(&install, "boot-1", quiet_launch()).await;
     write_and_ingest(&runtime, &mut agent, &steps()).await;
     let id = agent.id.as_bytes().to_vec();
-    let fetch = |before_order: Option<u64>, limit: u32| ListItemsRequest {
+    let fetch = |before_order: Option<u64>, limit: u32| ListEntriesRequest {
         agent_id: id.clone(),
         before_order,
         page_size: limit,
     };
-    let keys = |response: &wire::ListItemsResponse| {
+    // Loose rows: each entry is a row.
+    let keys = |response: &wire::ListEntriesResponse| {
         response
-            .items
+            .entries
             .iter()
-            .map(|item| item.key.clone())
+            .filter_map(|entry| match &entry.of {
+                Some(wire::entry::Of::Item(item)) => Some(item.key.clone()),
+                _ => None,
+            })
             .collect::<Vec<_>>()
     };
 
-    let newest = runtime.list_items(&fetch(None, 2)).await.unwrap();
+    let newest = runtime.list_entries(&fetch(None, 2)).await.unwrap();
     assert_eq!(
         (keys(&newest), newest.exhausted),
         (vec!["d".into(), "c".into()], false)
     );
-    let older = runtime.list_items(&fetch(Some(3), 2)).await.unwrap();
+    let older = runtime.list_entries(&fetch(Some(3), 2)).await.unwrap();
     assert_eq!(
         (keys(&older), older.exhausted),
         (vec!["b".into(), "a".into()], false)
     );
-    let oldest = runtime.list_items(&fetch(Some(1), 2)).await.unwrap();
+    let oldest = runtime.list_entries(&fetch(Some(1), 2)).await.unwrap();
     assert_eq!((keys(&oldest), oldest.exhausted), (vec![], true));
 
     let item = runtime
@@ -1030,7 +1035,7 @@ async fn fetch_and_get_are_store_reads() {
     assert!(matches!(missing, ServeError::NoItem(_)));
     assert_eq!(missing.to_wire().code, ErrorCode::NotFound as i32);
     let nobody = runtime
-        .list_items(&ListItemsRequest {
+        .list_entries(&ListEntriesRequest {
             agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
             before_order: None,
             page_size: 5,
@@ -1231,7 +1236,7 @@ async fn table(runtime: &ProfileRuntime, named: &Named) -> Vec<String> {
                 .unwrap()
                 .into_iter()
                 .map(|row| {
-                    let held = store.page(&row.agent, None, 10_000).unwrap().items.len();
+                    let held = store.last_n(&row.agent, 10_000).unwrap().len();
                     (row, held)
                 })
                 .collect();
@@ -1306,7 +1311,7 @@ async fn retention_sweep() {
         "retention",
         vec![text("done"), provider_fakes::script::Step::TurnEnd],
     );
-    launch.core.tail_rows = K;
+    launch.core.tail_entries = K;
     launch.retention_chunk_bytes = 6 * 1024;
     launch.retention_interval_ms = 60_000;
     let options = StartOptions {
@@ -1414,6 +1419,16 @@ async fn retention_sweep() {
                 named.of(agent),
                 bytes / 1024
             ),
+            SweepStep::Outlined {
+                agent,
+                turn,
+                rows,
+                bytes,
+            } => format!(
+                "  trimmed {}'s turn {turn} to its outline: {rows} rows ({} KiB)",
+                named.of(agent),
+                bytes / 1024
+            ),
             SweepStep::Floor => {
                 "  floor: every live agent is at its protected rows; the budget is soft from here"
                     .to_owned()
@@ -1463,7 +1478,7 @@ async fn retention_sweep() {
         .read_store(move |store| {
             (
                 store.agent(&big_key).unwrap().unwrap(),
-                store.page(&big_key, None, 1_000).unwrap().items.len(),
+                store.last_n(&big_key, 1_000).unwrap().len(),
             )
         })
         .await
@@ -1682,7 +1697,7 @@ async fn a_subscribes_opening_reaches_its_reader_whole() {
         agent.append(&item(&format!("k{row}"), "a row"));
     }
     let mut launch = quiet_launch();
-    launch.core.tail_rows = ROWS;
+    launch.core.tail_entries = ROWS;
     let (daemon, runtime) = start(&install, "boot-1", launch).await;
     runtime.ingest(agent.id).await.unwrap();
     for opening in 0..20 {
@@ -1705,5 +1720,117 @@ async fn a_subscribes_opening_reaches_its_reader_whole() {
             log(&seen).first()
         );
     }
+    crash(daemon, runtime).await;
+}
+
+/// A chat opened by entries starts from its outline: a loose row as
+/// itself, a finished turn as one turn event, the running turn's record
+/// before its items. Older entries page the same way, and a finished turn
+/// opens to all of its items, oldest first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_opened_by_entries_reads_its_outline_and_opens_a_turn() {
+    let install = Install::new();
+    let mut agent = SyntheticAgent::new(&install, "outlined", BIG_SEGMENTS);
+    agent.register(&install);
+    let of_turn = |turn, key: &str| wire::Item {
+        turn,
+        ..item(key, &format!("text of {key}")).items.remove(0)
+    };
+    let opened = |id| wire::Turn {
+        id,
+        started_at_ms: 1_000,
+        ..wire::Turn::default()
+    };
+    agent.append(&item("hello", "a loose row"));
+    agent.append(&wire::Step {
+        items: vec![of_turn(1, "p1"), of_turn(1, "w1")],
+        turns: vec![opened(1)],
+        ..wire::Step::default()
+    });
+    agent.append(&wire::Step {
+        items: vec![of_turn(1, "a1")],
+        turns: vec![wire::Turn {
+            ended_at_ms: Some(2_000),
+            outcome: wire::TurnOutcome::Completed as i32,
+            opened_by: vec!["p1".into()],
+            answer: vec!["a1".into()],
+            ..opened(1)
+        }],
+        ..wire::Step::default()
+    });
+    agent.append(&wire::Step {
+        items: vec![of_turn(2, "p2")],
+        turns: vec![opened(2)],
+        ..wire::Step::default()
+    });
+    agent.go_live();
+    let (daemon, runtime) = start(&install, "boot-1", quiet_launch()).await;
+    let mut subscription = runtime
+        .subscribe_session(agent.id.as_bytes(), 10)
+        .await
+        .unwrap();
+    let mut seen = Vec::new();
+    read_until(&mut subscription, &mut seen, "the opening", |seen| {
+        caught_ups(seen) == 1
+    })
+    .await;
+    let told: Vec<String> = log(&seen)
+        .into_iter()
+        .filter(|told| !told.starts_with("snapshot") && !told.starts_with("opening"))
+        .map(|told| told.split(" o").next().unwrap_or(&told).to_owned())
+        .collect();
+    assert_eq!(
+        told,
+        ["item hello", "turn 1", "turn 2", "item p2", "caught_up r8"]
+    );
+    let shown: Vec<&str> = seen
+        .iter()
+        .find_map(|event| match &event.of {
+            Some(wire::session_event::Of::Turn(entry))
+                if entry.turn.as_ref().is_some_and(|turn| turn.id == 1) =>
+            {
+                Some(entry.shown.iter().map(|item| item.key.as_str()).collect())
+            }
+            _ => None,
+        })
+        .expect("turn 1 is told");
+    assert_eq!(shown, ["p1", "a1"], "its fold's items, not its work");
+
+    let older = runtime
+        .list_entries(&wire::ListEntriesRequest {
+            agent_id: agent.id.as_bytes().to_vec(),
+            before_order: Some(5),
+            page_size: 10,
+        })
+        .await
+        .unwrap();
+    assert!(older.exhausted);
+    assert_eq!(
+        older.entries.len(),
+        2,
+        "turn 1 and the loose row: {older:?}"
+    );
+
+    let turn = runtime
+        .list_items(&wire::ListItemsRequest {
+            agent_id: agent.id.as_bytes().to_vec(),
+            turn: 1,
+            page_size: 10,
+            ..wire::ListItemsRequest::default()
+        })
+        .await
+        .unwrap();
+    let keys: Vec<&str> = turn.items.iter().map(|item| item.key.as_str()).collect();
+    assert_eq!((keys, turn.done), (vec!["p1", "w1", "a1"], true));
+    let unknown = runtime
+        .list_items(&wire::ListItemsRequest {
+            agent_id: agent.id.as_bytes().to_vec(),
+            turn: 9,
+            page_size: 10,
+            ..wire::ListItemsRequest::default()
+        })
+        .await;
+    assert!(matches!(unknown, Err(ServeError::NoTurn(9))), "{unknown:?}");
+    agent.die().await;
     crash(daemon, runtime).await;
 }

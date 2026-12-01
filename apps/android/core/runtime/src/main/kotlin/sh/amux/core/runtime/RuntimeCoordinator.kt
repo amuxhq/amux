@@ -166,7 +166,6 @@ class RuntimeCoordinator(
             relayQuic = options.relayQuic,
             relayRoot = options.relayRoot,
             relayTcp = options.relayTcp,
-            tail = null,
             telemetry = currentState.shareUsage,
         )
         val job = scope.launch(start = CoroutineStart.LAZY) {

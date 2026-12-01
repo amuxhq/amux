@@ -47,8 +47,8 @@ fn input(id: &[u8], of: wire::acp_input::Of) -> wire::Input {
 fn outcomes(log: &Log) -> Vec<wire::TurnOutcome> {
     log.steps
         .iter()
-        .filter_map(|step| step.turn_end.as_ref())
-        .map(|end| end.outcome())
+        .filter_map(|step| step.reported())
+        .map(|turn| turn.outcome())
         .collect()
 }
 

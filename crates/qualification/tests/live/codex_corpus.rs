@@ -288,7 +288,6 @@ impl Install {
              INJECTED_BUSY and nothing else.",
         )
         .await?;
-        let kind = self.kind;
         self.settle(&agent, &follow, "the turn to end", |ask| {
             self.by_the_way(ask)
         })
@@ -297,10 +296,10 @@ impl Install {
         if Self::agent_messages(&live) != 1 {
             return Err("the message reads no agent message item".into());
         }
-        if live.turns(kind).len() != 1 {
+        if live.turns().len() != 1 {
             return Err(format!(
                 "the message ran {} turns, not the one it was sent into",
-                live.turns(kind).len()
+                live.turns().len()
             ));
         }
         self.judged(scenario, &follow)

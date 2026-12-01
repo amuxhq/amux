@@ -201,7 +201,7 @@ public final class RuntimeCoordinator {
             discoveryScope: options.discoveryScope, lan: true, lanBind: options.lanBind,
             logPath: directory.appendingPathComponent("runtime.log").path,
             relayQuic: options.relayQUIC, relayRoot: options.relayRoot,
-            relayTcp: options.relayTCP, tail: nil, telemetry: shareUsage)
+            relayTcp: options.relayTCP, telemetry: shareUsage)
         let starter = starter
         launch += 1
         let expected = launch

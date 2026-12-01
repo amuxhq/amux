@@ -36,7 +36,7 @@ AmuxRuntime *rt = amux_runtime_start(config_json, &error);
 int fd = amux_runtime_wake_fd(rt);                   /* watch for readable */
 char *stepped = amux_runtime_step(rt);               /* on every wake */
 AmuxProfile *p = amux_profile_open(rt, profile_id, &error);
-AmuxChat *chat = amux_session_open(p, agent_key_json, 0, false, &error);
+AmuxChat *chat = amux_session_open(p, agent_key_json, &error);
 ...
 amux_session_close(chat);
 amux_profile_close(p);
@@ -175,14 +175,33 @@ carries a delta for each that moved, with only the fields that moved, and
 at most one per view: however many updates land in between, the host hears
 them together. Nothing closed is handed over again.
 
-A chat's rows are handed out by item key, which never moves, so its
-`sequence` changes only at its two edges until it reloads: `Edges` names the
-keys newer than the newest the host holds, a page of older ones below its
-oldest, and how many of its oldest the window dropped (while the reader
-follows the newest row, the window keeps at most its cap). `Reload` hands
-over every key. A delta's `rows` are the rows that changed among those the
-host held; a row new at either edge, or held through a reload, is read with
-`amux_session_rows_for` when it is drawn.
+A chat hands over the feed every client draws: only the rows that draw, in
+order, each placed in its run (`placement`), finished turns folded to what
+opened them, their steers, their line (a `TurnLine` row, id
+`turn-line:<turn>`, saying how the turn ended and how long it took) and
+their final message. A row's id is its item's key, or that of a turn's line
+or the running turn's earlier work, and never changes. The chat opens with
+the newest 24 outline entries, `PageOlder` asks for a page of older ones of
+the chat's own size, and while the reader follows the newest row the window
+keeps at most 200. Opening or folding a turn, the running turn ending and a
+page landing change the middle of the sequence, so a chat's `sequence` moves
+by `Splices`: each, top first, takes the rows `removed` out after the row
+`after` (null: at the top) and puts `inserted` in their place; rows both
+sides hold never trade places. `Reload` hands over every id. A delta's
+`rows` are every row inserted and every held row whose content moved, so the
+host reads none as it draws.
+`amux_session_toggle_turn_id(chat, turn)` opens or closes a finished turn by
+the `turn` its line names: the line reads open at once, and a turn whose
+work this device does not hold is read in behind, its rows spliced in under
+the line as they land; with the agent's host out of reach the line reads
+`unreachable` and the turn stays folded until it is closed and opened again.
+A chat that opens on a turn already running draws its earlier work, the work
+between what opened it and its newest items, as one `EarlierWork` row (id
+`earlier-work:<turn>`, worded "Earlier work"); the same call with the `turn`
+it names opens and closes it as it does a turn's line, the work spliced in
+under the row as it is read.
+`amux_session_toggle_run` and `amux_session_toggle_group` open runs and
+groups of subagent calls, by any of their rows.
 
 A row that opens an agent (a subagent's or a child's call) carries its id
 in `opens`; the delta's `agents` says how each such agent stands, from the
@@ -194,9 +213,8 @@ What a view folds is held in Rust, so a read needs nothing passed in: a chat
 draws the calls of one turn that opened several agents as one row until
 `amux_session_toggle_group` opens it, and draws each run folded to its
 newest step until `amux_session_toggle_run` opens it, and keeps an open run open as it grows, pages in older steps or
-trims its oldest; after `amux_session_fold_turns(chat, true)` it also folds
-each finished turn to its prompt, the line over its work and its answer,
-until `amux_session_toggle_turn` opens it; a fleet lists a family's members under its root once
+trims its oldest; it folds each finished turn until
+`amux_session_toggle_turn_id` opens it; a fleet lists a family's members under its root once
 `amux_fleet_toggle_family` opens it, narrowed by the last `amux_fleet_filter`.
 Each change is handed over by the next step.
 

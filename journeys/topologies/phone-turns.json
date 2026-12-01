@@ -1,0 +1,11 @@
+{
+  "scope": "phone-turns",
+  "hosts": [
+    {"name": "desk", "lan": true, "bonjour": true}
+  ],
+  "settle": true,
+  "agents": [
+    {"name": "quiet", "host": "desk", "kind": "claude_sdk", "script_file": "../scripts/turns-long.json"},
+    {"name": "tour", "host": "desk", "kind": "claude_sdk", "script_file": "../scripts/turns-tour.json"}
+  ]
+}

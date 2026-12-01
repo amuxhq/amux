@@ -25,6 +25,7 @@ struct TranscriptList: View {
     @Environment(\.reportsIdentifiedElementGeometry) private var reportsGeometry
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.codeHighlighting) private var codeHighlighting
+    @Environment(\.chatHost) private var chatHost
     @State private var reported = ReportedElements()
     let model: ChatModel
     /// What stands above the oldest row.
@@ -46,7 +47,7 @@ struct TranscriptList: View {
                     reducesTransparency: reducesTransparency,
                     reportsElements: reportsElements, reportedPrefix: reportedPrefix,
                     reportsGeometry: reportsGeometry, dynamicTypeSize: dynamicTypeSize,
-                    codeHighlighting: codeHighlighting),
+                    codeHighlighting: codeHighlighting, chatHost: chatHost),
                 revision: model.revision, toNewest: model.toNewest,
                 insets: proxy.safeAreaInsets, reported: reported, openAgent: openAgent)
             .ignoresSafeArea()
@@ -88,6 +89,7 @@ struct CellEnvironment: Equatable {
     /// frames cached for the old one.
     var dynamicTypeSize: DynamicTypeSize
     var codeHighlighting: CodeHighlighting
+    var chatHost: String
 }
 
 private extension View {
@@ -101,6 +103,7 @@ private extension View {
             .environment(\.reportedIdentifierPrefix, environment.reportedPrefix)
             .environment(\.reportsIdentifiedElementGeometry, environment.reportsGeometry)
             .environment(\.codeHighlighting, environment.codeHighlighting)
+            .environment(\.chatHost, environment.chatHost)
     }
 }
 
@@ -199,9 +202,8 @@ final class FeedView: UICollectionView {
         laidOut?()
     }
 
-    /// Stacks the rows and keeps the place, as many times as measuring what
-    /// has come near brings more rows near; each round measures at least
-    /// one row, so it ends.
+    /// Stacks the rows and keeps the place after each row measured, until
+    /// none near is unmeasured; each round measures one row, so it ends.
     private func settle(keepingBottom: Bool, holding held: FeedCoordinator.Held?) {
         guard let layout = collectionViewLayout as? FeedLayout else { return }
         var changed = false
@@ -209,7 +211,7 @@ final class FeedView: UICollectionView {
             layout.stackIfStale()
             if keepingBottom { keepBottom() }
             if let held { restore?(held) }
-            guard layout.measureRows(around: bounds) else { break }
+            guard layout.measureRow(around: bounds, upward: keepingBottom) else { break }
             changed = true
         }
         if changed { layout.invalidateLayout() }
@@ -280,13 +282,14 @@ final class FeedLayout: UICollectionViewLayout {
     /// Where a row stands now, whatever has been drawn so far.
     func frame(of item: ListItem) -> CGRect? { stack.frame(of: item) }
 
-    /// Measures the rows near a rect that have no height yet, and says
-    /// whether there were any. The list's layout pass alone calls this:
-    /// UIKit asks for rows at other moments, among them while a finger
-    /// moves the list, and heights changing there would change under the
-    /// reader with nothing to answer them.
-    func measureRows(around rect: CGRect) -> Bool {
-        stack.measure(around: rect, by: measure)
+    /// Measures the unmeasured row nearest a rect, and says whether there
+    /// was one; `upward` from its bottom while the list keeps its bottom.
+    /// The list's layout pass alone calls this: UIKit asks for rows at
+    /// other moments, among them while a finger moves the list, and heights
+    /// changing there would change under the reader with nothing to answer
+    /// them.
+    func measureRow(around rect: CGRect, upward: Bool) -> Bool {
+        stack.measure(around: rect, upward: upward, by: measure)
     }
 
     override var collectionViewContentSize: CGSize {
@@ -333,6 +336,54 @@ final class FeedLayout: UICollectionViewLayout {
     }
 }
 
+/// The heights a chat's list measured its rows at, kept with the chat's
+/// model (`ChatModel.listMemory`): the list is made again each time the
+/// chat is opened, and measuring the rows on screen again was most of what
+/// a reopen cost. A height holds for the width and environment it was
+/// measured under, and for its row as read at that revision with that join
+/// to the row below and those closing words under it: what forgets a
+/// height in the list forgets it here. It holds heights only for rows the
+/// chat holds, so it never outgrows the chat.
+@MainActor
+final class MeasuredRows {
+    struct Height {
+        let height: CGFloat
+        let revision: Int
+        let join: RowJoin?
+    }
+
+    private var width: CGFloat = 0
+    private var environment: CellEnvironment?
+    private var heights: [String: Height] = [:]
+
+    func height(of id: String, width: CGFloat, environment: CellEnvironment, revision: Int, join: RowJoin?) -> CGFloat? {
+        guard width == self.width, environment == self.environment, let kept = heights[id],
+            kept.revision == revision, kept.join == join
+        else { return nil }
+        return kept.height
+    }
+
+    func keep(_ height: CGFloat, of id: String, width: CGFloat, environment: CellEnvironment, revision: Int, join: RowJoin?) {
+        if width != self.width || environment != self.environment {
+            self.width = width
+            self.environment = environment
+            heights = [:]
+        }
+        heights[id] = Height(height: height, revision: revision, join: join)
+    }
+
+    /// Forgets the heights of rows the chat no longer holds: a long chat
+    /// drops its oldest rows, and the chat is kept far longer than any one
+    /// list that draws it.
+    func keep(only items: [ListItem]) {
+        guard !heights.isEmpty else { return }
+        var held = Set<String>(minimumCapacity: items.count)
+        for case .row(let id) in items { held.insert(id) }
+        guard heights.keys.contains(where: { !held.contains($0) }) else { return }
+        heights = heights.filter { held.contains($0.key) }
+    }
+}
+
 @MainActor
 final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// The row at the top of the reader's view and how far below the top
@@ -354,13 +405,19 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private var jumps = FeedFollowing()
     private var revision: Int?
     /// The rail join each row was measured with.
-    private var joins: [String: RailJoin] = [:]
+    private var joins: [String: RowJoin] = [:]
+    /// The rail join each row's cell was last drawn with. A cell can be
+    /// drawn before its row is measured, and the two may read different
+    /// moments: a turn's line landing in between leaves the cell without
+    /// the closing words its measured height has room for.
+    private var drawnJoins: [String: RowJoin] = [:]
     private var insets: EdgeInsets?
     private let layout = FeedLayout()
     /// Measures a row's content at the list's width, under the list's
     /// traits: hidden in the list, so a type size or appearance change
     /// reaches it as it reaches the cells.
     private let measurer = UIHostingController<AnyView>(rootView: AnyView(EmptyView()))
+    private let measured: MeasuredRows
     private var measurements = 0
     /// The list is being moved by this code, not by the reader.
     private var moving = false
@@ -377,6 +434,12 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         self.model = model
         self.environment = environment
         self.reported = reported
+        if let kept = model.listMemory as? MeasuredRows {
+            measured = kept
+        } else {
+            measured = MeasuredRows()
+            model.listMemory = measured
+        }
         view = FeedView(frame: .zero, collectionViewLayout: layout)
         super.init()
         layout.measure = { [weak self] in self?.measure($0) }
@@ -404,6 +467,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         let registration = UICollectionView.CellRegistration<MeasuredCell, ListItem> {
             [weak self] cell, _, item in
             guard let self else { return }
+            if case .row(let id) = item { self.drawnJoins[id] = self.join(of: id) }
             cell.contentConfiguration = self.configuration(for: item, in: cell)
             cell.backgroundConfiguration = .clear()
         }
@@ -433,13 +497,28 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
         // measurement is a fresh view: the same row given again would be
         // judged unchanged and keep the body it drew before, while what it
         // reads from the row below it may have moved since.
-        if case .row(let id) = item { joins[id] = join(of: id) }
+        var row: (id: String, revision: Int, join: RowJoin?)?
+        if case .row(let id) = item {
+            let join = join(of: id)
+            joins[id] = join
+            row = (id, model.cell(for: id).revision, join)
+            if let row, let height = measured.height(
+                of: id, width: width, environment: environment, revision: row.revision, join: join)
+            {
+                return height
+            }
+        }
         measurements += 1
         measurer.rootView = AnyView(content(for: item, photographed: true).id(measurements))
         measurer.view.frame = CGRect(x: 0, y: 0, width: width, height: 0)
         measurer.view.setNeedsLayout()
         measurer.view.layoutIfNeeded()
-        return measurer.sizeThatFits(in: CGSize(width: width, height: UIView.layoutFittingExpandedSize.height)).height
+        let height = measurer.sizeThatFits(in: CGSize(width: width, height: UIView.layoutFittingExpandedSize.height))
+            .height
+        if let row {
+            measured.keep(height, of: row.id, width: width, environment: environment, revision: row.revision, join: row.join)
+        }
+        return height
     }
 
     private func configuration(for item: ListItem, in cell: UICollectionViewCell) -> UIContentConfiguration {
@@ -527,7 +606,15 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
             remeasure = true
         }
         self.revision = revision
-        if remeasure || items != self.items, forgetMovedJoins(items) { remeasure = true }
+        if remeasure || items != self.items {
+            // A row whose neighbours moved draws again: its rail, or a
+            // turn's closing words, came or went without the row changing.
+            let moved = forgetMovedJoins(items)
+            if !moved.isEmpty {
+                remeasure = true
+                reconfigure += moved.map { .row($0) }
+            }
+        }
         if items != self.items { apply(items) }
         if !reconfigure.isEmpty {
             var snapshot = dataSource.snapshot()
@@ -539,28 +626,40 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     }
 
     /// Forgets the height of every measured row whose rail now joins the
-    /// row below differently, and says whether there was one. A rail that
-    /// runs on draws a shorter gap under its row, and what decides it is the
-    /// row below: one landing under the newest row, or going, changes the
-    /// height of a row that did not itself change.
-    private func forgetMovedJoins(_ items: [ListItem]) -> Bool {
-        var moved = false
-        var kept: [String: RailJoin] = [:]
+    /// row below differently, or under which a turn's closing words now
+    /// draw or no longer do, and names them. A rail that runs on draws a
+    /// shorter gap under its row, and what decides it is the row below: one
+    /// landing under the newest row, or going, changes the height of a row
+    /// that did not itself change.
+    private func forgetMovedJoins(_ items: [ListItem]) -> [String] {
+        var moved: [String] = []
+        var kept: [String: RowJoin] = [:]
         for case .row(let id) in items {
             guard let was = joins[id], layout.measured(.row(id)) else { continue }
             if join(of: id) != was {
                 layout.forget(.row(id))
-                moved = true
+                moved.append(id)
             } else {
                 kept[id] = was
             }
         }
         joins = kept
+        // A cell drawn with another join than its row has now draws again,
+        // whether or not its height moved.
+        var drawn: [String: RowJoin] = [:]
+        for case .row(let id) in items {
+            guard let was = drawnJoins[id] else { continue }
+            if !moved.contains(id), join(of: id) != was { moved.append(id) }
+            drawn[id] = was
+        }
+        drawnJoins = drawn
         return moved
     }
 
-    private func join(of id: String) -> RailJoin? {
-        model.cell(for: id).row.map { RailJoin.of($0, next: model.row(below: id)) }
+    private func join(of id: String) -> RowJoin? {
+        model.cell(for: id).row.map {
+            RowJoin(rail: RailJoin.of($0, next: model.row(below: id)), closing: model.closing(under: id))
+        }
     }
 
     /// Rows whose heights were forgotten are measured and placed again,
@@ -583,6 +682,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     private func apply(_ items: [ListItem]) {
         let held = view.keepsBottom ? nil : hold()
         self.items = items
+        measured.keep(only: items)
         layout.items = items
         var snapshot = NSDiffableDataSourceSnapshot<Int, ListItem>()
         snapshot.appendSections([0])
@@ -602,10 +702,15 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// left it. Never a notice: a notice stands above the oldest row, and a
     /// page lands between the two.
     private func hold() -> Held? {
-        layout.stack.hold(
-            offset: view.contentOffset.y, top: view.contentOffset.y + view.adjustedContentInset.top,
-            bottom: view.bounds.maxY
-        ) {
+        let top = view.contentOffset.y + view.adjustedContentInset.top
+        // A turn line the reader opened or closed stays where they tapped
+        // it, whatever its work does to the rows around it.
+        if let id = model.heldRow,
+            let held = layout.stack.hold(.row(id), offset: view.contentOffset.y, top: top, bottom: view.bounds.maxY)
+        {
+            return held
+        }
+        return layout.stack.hold(offset: view.contentOffset.y, top: top, bottom: view.bounds.maxY) {
             if case .row = $0 { return true }
             return false
         }
@@ -654,7 +759,12 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
     /// A tap on the status bar is the reader leaving the bottom too, by an
     /// animation rather than a finger, which the bottom would otherwise be
     /// kept against.
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        model.readerMoved()
+    }
+
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+        model.readerMoved()
         model.reading(atNewest: false)
         return true
     }

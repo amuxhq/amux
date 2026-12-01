@@ -212,5 +212,8 @@
       },
       "note": "a refusal after the row lands on it"
     }
-  ]
+  ],
+  "end": {
+    "turn_may_remain": true
+  }
 }

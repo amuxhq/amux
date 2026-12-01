@@ -32,21 +32,13 @@ pub use coalesce::{Batch, Coalescer, WakeFn};
 use prost::Message as _;
 pub use review::ReviewSession;
 use tokio::task::JoinHandle;
-pub use ui_runtime::OpenError;
+pub use ui_runtime::{CHAT_CAP, OpenError};
 use ui_runtime::{Fleet, Window};
 use ui_state::AgentKey;
 use ui_view::{FamilyHeader, FleetCard, FleetView, Repository, SettleWarning};
 use values::{AgentAct, Directories, Directory, HostProvider, NewAgent};
 pub use values::{FleetDelta, HostView};
 use wire::{DumpRequest, Filing, Kind};
-
-/// How many rows a chat opens with unless the host says otherwise.
-pub const DEFAULT_TAIL: u32 = 200;
-/// The most rows a chat's window keeps while the reader follows the newest:
-/// the tail it opened with. The list pages only at a top marker it can see,
-/// which a following reader sees only when the whole window fits on screen,
-/// far fewer rows than this; a longer tail raises the cap with it.
-pub const DEFAULT_CAP: u32 = DEFAULT_TAIL;
 
 /// What moved: the fleet, or the chat with this id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,21 +116,16 @@ impl AppRuntime {
     }
 
     /// Opens a chat on a fleet agent: the fleet's session for it, widened
-    /// to `tail` rows, each finished turn folded to its answer when
-    /// `folds_turns`. Resolves as soon as the session is widened, with the
-    /// rows this device already holds: the rest of the tail arrives as a
-    /// page, and the draft this device kept for the agent in a later delta,
-    /// so opening never waits on a round trip. Dropping the chat narrows
-    /// the session again.
-    pub async fn open_chat(
-        &self,
-        agent: &AgentKey,
-        tail: u32,
-        folds_turns: bool,
-    ) -> Result<Arc<Chat>, OpenError> {
+    /// to [`ui_runtime::OPEN_TAIL_ENTRIES`] outline entries, handing over
+    /// the shared feed. Resolves as soon as the session is widened, with
+    /// the rows this device already holds: the rest of the tail arrives as
+    /// a page, and the draft this device kept for the agent in a later
+    /// delta, so opening never waits on a round trip. Dropping the chat
+    /// narrows the session again.
+    pub async fn open_chat(&self, agent: &AgentKey) -> Result<Arc<Chat>, OpenError> {
         let window = Window {
-            tail,
-            cap: DEFAULT_CAP.max(tail),
+            tail: ui_runtime::OPEN_TAIL_ENTRIES,
+            cap: CHAT_CAP,
         };
         let session = self.fleet.open_at_once(agent, window).await?;
         let id = self.next_chat.fetch_add(1, Ordering::Relaxed);
@@ -150,7 +137,6 @@ impl AppRuntime {
             Arc::downgrade(&self.fleet),
             Arc::new(move || wake(Wake::Chat(id))),
             self.clock.clone(),
-            folds_turns,
         );
         chat.read_kept_draft();
         Ok(chat)

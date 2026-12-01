@@ -197,6 +197,9 @@ after every step, whatever its kind: every tool result answers a call the interp
 (`agent.exit_left_open`), an ask that closed is never answered later (`agent.closed_ask_answered`), and every item
 key is opened before it is updated or closed, and never reopened (`agent.item_before_open`), and a provider
 subagent's parts come between its start and its end, and it ends with no item streaming (`agent.subagent_run`).
+A kind that keeps the turn contract is also judged on its turns: whatever opened a turn is its first item
+(`agent.turn_opener_first`), and an item of a finished turn never changes after the turn ends
+(`agent.turn_item_after_end`).
 Every check has a stable id, its core's name and its own (`daemon.generation_fell`, `agent.taken_still_pending`,
 `transcript.window`; a step over budget is `<core>.over_budget`), which is the manifest's `trigger`. The relay, the
 path machine and the supervisor log the same kind of reason (`the relay core: `, `the supervisor core: `), and the

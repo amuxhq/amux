@@ -263,20 +263,27 @@ async fn the_extension_sends_a_page_review_through_the_bridge() {
 
     let deadline = tokio::time::Instant::now() + support::PATIENCE;
     let sent = loop {
-        let listed: wire::ListItemsResponse = bridge
+        let listed: wire::ListEntriesResponse = bridge
             .unary(
                 &profile,
-                "/amux.v1.SessionService/ListItems",
-                wire::ListItemsRequest {
+                "/amux.v1.SessionService/ListEntries",
+                wire::ListEntriesRequest {
                     agent_id: agent.clone(),
                     before_order: None,
                     page_size: 50,
                 },
             )
             .await;
+        // The prompt opens a turn: an item of the running turn, or one a
+        // finished turn shows.
         if let Some(item) = listed
-            .items
+            .entries
             .into_iter()
+            .flat_map(|entry| match entry.of {
+                Some(wire::entry::Of::Item(item)) => vec![item],
+                Some(wire::entry::Of::Turn(turn)) => turn.shown,
+                None => Vec::new(),
+            })
             .find(|item| item.text.starts_with("Fix these"))
         {
             break item;

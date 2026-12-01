@@ -18,6 +18,14 @@
 //! rebooting uncleanly) are the environment here. The inventory stream is
 //! opened once and never lost: following a host is the family model's.
 //!
+//! The agent works in turns: the origin opens a turn, commits keys into it
+//! and ends it, the end naming the turn's last item as its answer when the
+//! turn holds more than one (a turn of one item draws none: work the agent
+//! did on its own, with no prompt and no reply). The replica follows by
+//! outline entries, so a finished turn it was away for reaches it as its
+//! answer alone, or as its record, and it holds the turn as its outline; a
+//! turn it heard live it holds whole.
+//!
 //! The replica's link to the origin is a resumed one, and the opening the
 //! replica asks for after the origin reboots rides it as early data: the
 //! origin's driver holds it until the origin's core has decided the
@@ -47,8 +55,8 @@ use daemon_core::{
     StartOptions, StepBudget, TimerId,
 };
 use prost::Message as _;
-use store::{AgentKey, AgentRow, CommitClock, Dump, Marker, Sqlite};
-use wire::{FollowSessionRequest, Item, Phase, SessionEvent, Snapshot, Step, session_event};
+use store::{AgentKey, AgentRow, CommitClock, Dump, Marker, Sqlite, TurnEntry};
+use wire::{FollowSessionRequest, Item, Phase, SessionEvent, Snapshot, Step, Turn, session_event};
 
 use crate::held::{Held, Slot};
 use crate::single_daemon::{EARLY_AFTER_ACCEPT, REPLAY_CHANGES_NOTHING};
@@ -96,11 +104,14 @@ pub struct Replication {
     pub losses: u8,
     /// How many times the replica's early data is replayed.
     pub replays: u8,
+    /// How many turns the agent opens.
+    pub turns: u64,
 }
 
 impl Replication {
     /// The bounds `just test` explores exhaustively: one key more than the
-    /// cap, so a tail, a delta and a page each leave a row out.
+    /// cap, so a tail, a delta and a page each leave a row out, and one
+    /// turn.
     pub const fn ci() -> Self {
         Self {
             keys: 2,
@@ -110,11 +121,13 @@ impl Replication {
             in_flight: 2,
             losses: 1,
             replays: 1,
+            turns: 1,
         }
     }
 
     /// The larger bounds a nightly run explores: a third key, a cap of two,
-    /// a fifth revision and a third message in flight.
+    /// a fifth revision and a third message in flight. The fifth revision
+    /// lets a turn hold two items, so its end draws one and leaves one out.
     pub const fn nightly() -> Self {
         Self {
             keys: 3,
@@ -127,7 +140,7 @@ impl Replication {
 
     fn settings(&self) -> Settings {
         Settings {
-            tail_rows: self.cap,
+            tail_entries: self.cap,
             ..Settings::default()
         }
     }
@@ -177,6 +190,22 @@ fn describe(event: &SessionEvent) -> String {
             format!("caught up {}", caught_up.revision)
         }
         Some(session_event::Of::Lagged(_)) => "Lagged".into(),
+        Some(session_event::Of::Turn(entry)) => {
+            let turn = entry.turn.clone().unwrap_or_default();
+            let shown: Vec<String> = entry.shown.iter().map(row).collect();
+            format!(
+                "turn {} r{} {}..{} {} {shown:?}",
+                turn.id,
+                turn.revision,
+                turn.first_order,
+                turn.last_order,
+                if turn.ended_at_ms.is_some() {
+                    "ended"
+                } else {
+                    "open"
+                },
+            )
+        }
         other => format!("{other:?}"),
     }
 }
@@ -219,6 +248,12 @@ struct Seen {
     origin_rows: usize,
     /// The replica has a block and the origin has not said nothing is older.
     can_page: bool,
+    /// The turns the origin has opened.
+    opened: u64,
+    /// The origin's unfinished turn and how many items it holds.
+    open: Option<(u64, usize)>,
+    /// The keys the origin holds in a finished turn, which never change.
+    settled: Vec<&'static str>,
 }
 
 #[derive(Clone)]
@@ -252,6 +287,8 @@ pub struct State {
     refused: Option<String>,
     /// A core asked for a dump.
     dumped: Option<String>,
+    /// A finished turn changed in a store, within one generation.
+    turn_changed: Option<String>,
     /// How the replica's source stands, as its core last said.
     standing: Standing,
 }
@@ -270,7 +307,12 @@ impl State {
             (&self.origin.store, &self.replica.store, &self.durable),
             (link, self.generation, self.timer, self.lost),
             self.page.as_ref().map(|(_, page)| page),
-            (&self.refused, &self.dumped, self.standing),
+            (
+                &self.refused,
+                &self.dumped,
+                &self.turn_changed,
+                self.standing,
+            ),
             (
                 self.accepted,
                 self.replays,
@@ -300,6 +342,11 @@ pub enum Action {
     /// The origin commits the key: a new key takes the next order, a held
     /// key keeps its order and takes the next revision.
     Commit { key: &'static str },
+    /// The origin opens the next turn.
+    OpenTurn,
+    /// The origin ends its unfinished turn, its last item its answer when
+    /// it holds more than one.
+    EndTurn,
     /// The origin's retention drops its oldest row.
     Trim,
     /// The timer the replica's core armed fires, and its source opens a
@@ -374,10 +421,14 @@ impl Machine for Replication {
                 minted: 0,
                 origin_rows: 0,
                 can_page: false,
+                opened: 0,
+                open: None,
+                settled: Vec::new(),
             },
             page: None,
             refused: None,
             dumped: None,
+            turn_changed: None,
             standing: Standing::Closed { settled: false },
         };
         with_slots(|slots| {
@@ -441,7 +492,17 @@ impl Machine for Replication {
             return;
         }
         if s.seen.minted < self.revisions {
-            out.extend(KEYS[..self.keys].iter().map(|&key| Action::Commit { key }));
+            out.extend(
+                KEYS[..self.keys]
+                    .iter()
+                    .filter(|key| !s.seen.settled.contains(key))
+                    .map(|&key| Action::Commit { key }),
+            );
+            match s.seen.open {
+                None if s.seen.opened < self.turns => out.push(Action::OpenTurn),
+                Some((_, items)) if items > 0 => out.push(Action::EndTurn),
+                _ => {}
+            }
         }
         if s.seen.origin_rows > 1 {
             out.push(Action::Trim);
@@ -479,6 +540,13 @@ impl Machine for Replication {
 
     fn next(&self, s: &State, action: &Action) -> Option<State> {
         let mut next = s.clone();
+        let before = s.view(|origin, replica| {
+            (
+                finished_turns(origin, self.turns),
+                finished_turns(replica, self.turns),
+                replica.source_generation(&agent()).unwrap(),
+            )
+        });
         with_slots(|slots| {
             let mut t = Transition {
                 model: self,
@@ -491,6 +559,31 @@ impl Machine for Replication {
             t.drained();
             t.settle();
         });
+        if next.turn_changed.is_none() {
+            let after = next.view(|origin, replica| {
+                (
+                    finished_turns(origin, self.turns),
+                    finished_turns(replica, self.turns),
+                    replica.source_generation(&agent()).unwrap(),
+                )
+            });
+            // A reboot may lose a turn's end and mint it again, and a reset
+            // replaces the replica's block under the new generation: within
+            // one generation a finished turn is final.
+            let changed = |was: &[Turn], is: &[Turn]| {
+                was.iter().find_map(|was| {
+                    is.iter()
+                        .find(|is| is.id == was.id && *is != was)
+                        .map(|is| format!("{action:?}: {was:?} became {is:?}"))
+                })
+            };
+            if s.generation == next.generation {
+                next.turn_changed = changed(&before.0, &after.0);
+            }
+            if next.turn_changed.is_none() && before.2 == after.2 {
+                next.turn_changed = changed(&before.1, &after.1);
+            }
+        }
         Some(next)
     }
 
@@ -524,7 +617,42 @@ impl Machine for Replication {
                 !s.same_generation()
                     || s.view(|origin, replica| cursor_complete(origin, replica, &agent()))
             }),
+            Property::always(WHOLE_TURN_EXACT, |model: &Self, s: &State| {
+                !s.same_generation()
+                    || s.view(|origin, replica| {
+                        whole_turns_exact(origin, replica, &agent(), model.turns)
+                    })
+            }),
+            Property::always(ONE_UNFINISHED, |model: &Self, s: &State| {
+                s.view(|origin, replica| {
+                    [origin, replica].iter().all(|store| {
+                        turns_held(store, model.turns)
+                            .iter()
+                            .filter(|(turn, _)| turn.ended_at_ms.is_none())
+                            .count()
+                            <= 1
+                    })
+                })
+            }),
+            Property::always(TURN_CONTIGUOUS, |model: &Self, s: &State| {
+                s.view(|origin, replica| {
+                    [origin, replica]
+                        .iter()
+                        .all(|store| turns_contiguous(store, model.turns))
+                })
+            }),
+            Property::always(FINISHED_STAYS, |_, s: &State| s.turn_changed.is_none()),
             Property::sometimes("the replica is current", |_, s: &State| s.current()),
+            Property::sometimes(
+                "a replica holds a finished turn as its outline",
+                |model: &Self, s: &State| {
+                    s.view(|_, replica| {
+                        turns_held(replica, model.turns)
+                            .iter()
+                            .any(|(turn, whole)| turn.ended_at_ms.is_some() && !whole)
+                    })
+                },
+            ),
             Property::sometimes("the block is non-empty after a reset", |_, s: &State| {
                 s.view(|_, replica| {
                     replica.reset_count(&agent()).unwrap() > 0
@@ -593,6 +721,41 @@ impl Transition<'_> {
     fn take(&mut self, action: &Action) -> Result<(), store::StoreError> {
         match action {
             Action::Commit { key } => self.commit(key)?,
+            Action::OpenTurn => {
+                let id = self.next.seen.opened + 1;
+                self.commit_step(Step {
+                    turns: vec![Turn {
+                        id,
+                        started_at_ms: 1,
+                        ..Turn::default()
+                    }],
+                    ..Step::default()
+                })?;
+            }
+            Action::EndTurn => {
+                let (id, items) = self.next.seen.open.expect("a turn to end");
+                let answer = self.slots.origin.read(&self.next.origin.store, |origin| {
+                    origin
+                        .rows(&agent())
+                        .unwrap()
+                        .into_iter()
+                        .filter(|item| item.turn == id)
+                        .max_by_key(|item| item.order)
+                        .map(|item| item.key)
+                        .filter(|_| items > 1)
+                });
+                self.commit_step(Step {
+                    turns: vec![Turn {
+                        id,
+                        started_at_ms: 1,
+                        ended_at_ms: Some(2),
+                        outcome: wire::TurnOutcome::Completed as i32,
+                        answer: answer.into_iter().collect(),
+                        ..Turn::default()
+                    }],
+                    ..Step::default()
+                })?;
+            }
             Action::Trim => self.slots.origin.write(&mut self.next.origin, |origin| {
                 let pool = origin.pool_bytes(true)?;
                 origin.sweep_own(pool.saturating_sub(1), 1, 1).map(|_| ())
@@ -700,8 +863,8 @@ impl Transition<'_> {
             Action::PageArrives => {
                 let (call, page) = self.next.page.take().expect("a page in flight");
                 let answer = match page {
-                    Some(page) => Answer::Reply(Box::new(PeerReply::Fetched(
-                        wire::ListItemsResponse::decode(page.as_slice()).expect("a page decodes"),
+                    Some(page) => Answer::Reply(Box::new(PeerReply::Entries(
+                        wire::ListEntriesResponse::decode(page.as_slice()).expect("a page decodes"),
                     ))),
                     None => Answer::Failed(PeerFailure::Uncertain),
                 };
@@ -711,32 +874,62 @@ impl Transition<'_> {
         Ok(())
     }
 
-    /// The agent commits the key at the origin, and each record committed
-    /// reaches the origin's core, which answers it on every open stream:
-    /// onto the link while it has room, and as lagging once it has none.
+    /// The agent commits the key at the origin, in the turn that holds it,
+    /// or else the unfinished turn, or else loose.
     fn commit(&mut self, key: &str) -> Result<(), store::StoreError> {
-        self.next.durable = Some(self.next.origin.store.clone());
         let generation = self.next.generation;
-        let committed = self.slots.origin.write(&mut self.next.origin, |origin| {
-            let offset = origin.agent(&agent())?.map_or(0, |row| row.ingest_cursor) + 1;
-            let item = Item {
+        let open = self.next.seen.open.map_or(0, |(id, _)| id);
+        let turn = self.slots.origin.read(&self.next.origin.store, |origin| {
+            origin
+                .get(&agent(), key)
+                .unwrap()
+                .map_or(open, |held| held.turn)
+        });
+        self.commit_step(Step {
+            items: vec![Item {
                 key: key.into(),
                 kind: wire::Kind::Codex as i32,
                 text: format!("{key} in generation {generation}"),
+                turn,
                 ..Default::default()
+            }],
+            ..Default::default()
+        })
+    }
+
+    /// The agent's step committed at the origin, and each record committed
+    /// reaching the origin's core, which answers it on every open stream:
+    /// onto the link while it has room, and as lagging once it has none. A
+    /// turn's end carries the items its fold draws, as the daemon's ingest
+    /// sends it.
+    fn commit_step(&mut self, step: Step) -> Result<(), store::StoreError> {
+        self.next.durable = Some(self.next.origin.store.clone());
+        let committed = self.slots.origin.write(&mut self.next.origin, |origin| {
+            let offset = origin.agent(&agent())?.map_or(0, |row| row.ingest_cursor) + 1;
+            let mut committed = origin.commit(&agent(), &[(offset, step)], CLOCK)?;
+            let shown = |turn: &Turn| -> Vec<Item> {
+                TurnEntry::shown_keys(turn)
+                    .into_iter()
+                    .filter_map(|key| origin.get(&agent(), key).unwrap())
+                    .collect()
             };
-            let step = Step {
-                items: vec![item],
-                ..Default::default()
-            };
-            origin.commit(&agent(), &[(offset, step)], CLOCK)
+            let records = std::mem::take(&mut committed.records);
+            Ok::<_, store::StoreError>(
+                records
+                    .into_iter()
+                    .map(|record| match record {
+                        store::Record::Item(item) => session_event::Of::Item(item),
+                        store::Record::Append(append) => session_event::Of::Append(append),
+                        store::Record::Snapshot(snapshot) => session_event::Of::Snapshot(snapshot),
+                        store::Record::Turn(turn) => session_event::Of::Turn(wire::TurnEntry {
+                            shown: shown(&turn),
+                            turn: Some(turn),
+                        }),
+                    })
+                    .collect::<Vec<_>>(),
+            )
         })?;
-        for record in committed.records {
-            let of = match record {
-                store::Record::Item(item) => session_event::Of::Item(item),
-                store::Record::Append(append) => session_event::Of::Append(append),
-                store::Record::Snapshot(snapshot) => session_event::Of::Snapshot(snapshot),
-            };
+        for of in committed {
             let answered = self.origin(Input::ShellSession {
                 agent: agent(),
                 event: Arc::new(SessionEvent { of: Some(of) }),
@@ -796,18 +989,19 @@ impl Transition<'_> {
         let Some(floor) = floor else {
             unreachable!("paged without a block")
         };
+        let request = ClientRequest::ListEntries(wire::ListEntriesRequest {
+            agent_id: AGENT.0.to_vec(),
+            before_order: Some(floor),
+            page_size: self.model.cap,
+        });
         let asked = self.replica(Input::ClientCall {
             call: CLIENT,
-            request: ClientRequest::ListItems(wire::ListItemsRequest {
-                agent_id: AGENT.0.to_vec(),
-                before_order: Some(floor),
-                page_size: self.model.cap,
-            }),
+            request,
         });
         let Some((made, request)) = asked.into_iter().find_map(|output| match output {
             Output::Call {
                 call,
-                request: request @ PeerRequest::ListItems(_),
+                request: request @ PeerRequest::ListEntries(_),
                 ..
             } => Some((call, request)),
             _ => None,
@@ -820,7 +1014,7 @@ impl Transition<'_> {
             .find_map(|output| match output {
                 Output::Answer {
                     call,
-                    response: Response::Fetched(page),
+                    response: Response::Entries(page),
                 } if call == made => Some(Some(page.encode_to_vec())),
                 Output::EndCall {
                     call,
@@ -998,10 +1192,46 @@ impl Transition<'_> {
                 .unwrap()
                 .is_some_and(|row| row.complete_from_order.is_some() && !row.exhausted)
         });
+        let turns = self.model.turns;
+        let (opened, open, settled) = self.slots.origin.read(&next.origin.store, |origin| {
+            let held = turns_held(origin, turns);
+            let opened = held.iter().map(|(turn, _)| turn.id).max().unwrap_or(0);
+            let open = held
+                .iter()
+                .find(|(turn, _)| turn.ended_at_ms.is_none())
+                .map(|(turn, _)| {
+                    let items = origin
+                        .rows(&agent())
+                        .unwrap()
+                        .iter()
+                        .filter(|item| item.turn == turn.id)
+                        .count();
+                    (turn.id, items)
+                });
+            let finished: Vec<u64> = held
+                .iter()
+                .filter(|(turn, _)| turn.ended_at_ms.is_some())
+                .map(|(turn, _)| turn.id)
+                .collect();
+            let settled = KEYS
+                .iter()
+                .copied()
+                .filter(|key| {
+                    origin
+                        .get(&agent(), key)
+                        .unwrap()
+                        .is_some_and(|item| finished.contains(&item.turn))
+                })
+                .collect();
+            (opened, open, settled)
+        });
         next.seen = Seen {
             minted,
             origin_rows,
             can_page,
+            opened: opened.max(next.seen.opened),
+            open,
+            settled,
         };
     }
 }
@@ -1119,13 +1349,15 @@ impl fmt::Debug for State {
             }
             debug
                 .field("link", &self.link)
+                .field("origin_turns", &turns_held(origin, u64::from(u8::MAX)))
+                .field("replica_turns", &turns_held(replica, u64::from(u8::MAX)))
                 .field(
                     "page",
                     &self.page.as_ref().map(|(_, page)| {
                         page.as_ref().map(|page| {
-                            let page = wire::ListItemsResponse::decode(page.as_slice())
-                                .expect("a page decodes");
-                            page.items.iter().map(row).collect::<Vec<_>>()
+                            wire::ListItemsResponse::decode(page.as_slice())
+                                .map(|page| page.items.iter().map(row).collect::<Vec<_>>())
+                                .unwrap_or_default()
                         })
                     }),
                 )
@@ -1133,6 +1365,7 @@ impl fmt::Debug for State {
                 .field("standing", &self.standing)
                 .field("refused", &self.refused)
                 .field("dumped", &self.dumped)
+                .field("turn_changed", &self.turn_changed)
                 .finish()
         })
     }
@@ -1160,12 +1393,15 @@ pub(crate) fn block_contiguous(origin: &Sqlite, replica: &Sqlite, agent: &AgentK
         return true;
     };
     let from = common_floor(origin, replica, agent).max(oldest.order);
-    origin
-        .suffix_from(agent, from)
-        .unwrap()
-        .iter()
-        .filter(|theirs| theirs.order <= newest.order)
-        .all(|theirs| mine.iter().any(|mine| mine.order == theirs.order))
+    as_copied(
+        origin,
+        replica,
+        agent,
+        origin.suffix_from(agent, from).unwrap(),
+    )
+    .iter()
+    .filter(|theirs| theirs.order <= newest.order)
+    .all(|theirs| mine.iter().any(|mine| mine.order == theirs.order))
 }
 
 pub(crate) fn block_agrees(origin: &Sqlite, replica: &Sqlite, agent: &AgentKey) -> bool {
@@ -1200,12 +1436,101 @@ pub(crate) fn no_other_generation(origin: &Sqlite, replica: &Sqlite, agent: &Age
 pub(crate) fn cursor_complete(origin: &Sqlite, replica: &Sqlite, agent: &AgentKey) -> bool {
     let cursor = replica.source_cursor(agent).unwrap();
     let mine = replica.rows(agent).unwrap();
-    origin
+    let theirs = origin
         .suffix_from(agent, common_floor(origin, replica, agent))
-        .unwrap()
+        .unwrap();
+    as_copied(origin, replica, agent, theirs)
         .iter()
         .filter(|theirs| theirs.revision <= cursor)
         .all(|theirs| mine.iter().any(|mine| mine == theirs))
+}
+
+pub(crate) const WHOLE_TURN_EXACT: &str = "a whole turn is the origin's: under the origin's generation, a \
+     finished turn the replica holds whole holds exactly the origin's items of it, each in its final state";
+pub(crate) const ONE_UNFINISHED: &str = "at most one turn is unfinished, in either store";
+pub(crate) const TURN_CONTIGUOUS: &str = "a turn's items are contiguous: no other item lies between a turn's \
+     first and last items, in either store";
+pub(crate) const FINISHED_STAYS: &str = "a finished turn never changes: within one generation, a turn either \
+     store holds finished keeps its record";
+
+/// Of the origin's `rows`, what a copy holds of them: all of each turn it
+/// holds whole or that is still running, and only the items its fold draws
+/// of a finished turn it holds as its outline.
+fn as_copied(origin: &Sqlite, replica: &Sqlite, agent: &AgentKey, rows: Vec<Item>) -> Vec<Item> {
+    rows.into_iter()
+        .filter(|item| {
+            if item.turn == 0 || replica.turn_whole(agent, item.turn).unwrap() != Some(false) {
+                return true;
+            }
+            match origin.turn(agent, item.turn).unwrap() {
+                Some(turn) if turn.ended_at_ms.is_some() => {
+                    TurnEntry::shown_keys(&turn).contains(&item.key.as_str())
+                }
+                _ => true,
+            }
+        })
+        .collect()
+}
+
+/// Each turn `store` holds a record of, up to `turns`, and whether whole.
+fn turns_held(store: &Sqlite, turns: u64) -> Vec<(Turn, bool)> {
+    (1..=turns)
+        .filter_map(|id| {
+            let turn = store.turn(&agent(), id).unwrap()?;
+            let whole = store.turn_whole(&agent(), id).unwrap().unwrap_or(false);
+            Some((turn, whole))
+        })
+        .collect()
+}
+
+fn finished_turns(store: &Sqlite, turns: u64) -> Vec<Turn> {
+    turns_held(store, turns)
+        .into_iter()
+        .map(|(turn, _)| turn)
+        .filter(|turn| turn.ended_at_ms.is_some())
+        .collect()
+}
+
+pub(crate) fn whole_turns_exact(
+    origin: &Sqlite,
+    replica: &Sqlite,
+    agent: &AgentKey,
+    turns: u64,
+) -> bool {
+    // What a whole turn answers a reader who opens it, below the block or
+    // not: a finished turn never changes, so every item the origin still
+    // holds of it is final.
+    let of_turn = |store: &Sqlite, id: u64| {
+        store
+            .turn_items(agent, id, 0, u32::MAX, usize::MAX)
+            .unwrap()
+            .map(|page| page.items)
+    };
+    turns_held(replica, turns)
+        .iter()
+        .filter(|(turn, whole)| *whole && turn.ended_at_ms.is_some())
+        .all(|(turn, _)| {
+            // Retention takes a turn from the origin whole or not at all.
+            let theirs = of_turn(origin, turn.id);
+            theirs.is_none() || of_turn(replica, turn.id) == theirs
+        })
+}
+
+fn turns_contiguous(store: &Sqlite, turns: u64) -> bool {
+    let rows = store.rows(&agent()).unwrap();
+    turns_held(store, turns).iter().all(|(turn, _)| {
+        let orders: Vec<u64> = rows
+            .iter()
+            .filter(|item| item.turn == turn.id)
+            .map(|item| item.order)
+            .collect();
+        let (Some(low), Some(high)) = (orders.iter().min(), orders.iter().max()) else {
+            return true;
+        };
+        rows.iter()
+            .filter(|item| item.order > *low && item.order < *high)
+            .all(|item| item.turn == turn.id)
+    })
 }
 
 fn common_floor(origin: &Sqlite, replica: &Sqlite, agent: &AgentKey) -> u64 {

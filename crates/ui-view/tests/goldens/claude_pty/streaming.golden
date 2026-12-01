@@ -21,19 +21,18 @@
 ## 32 fact {"channel":"transcript","json":{"durationMs":1000,"sessionId":"s1","subtype":"turn_duration","timestamp":"2027-01-15T08:00:09.100Z","type":"system","uuid":"d3"}}
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 u1 Prompt { text: [Text("write a short poem, then list the files")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(90), outcome: Stopped, detail: "", answer: Some("a2"), open: true, loading: false, unreachable: false, failed: false })
+     5 t1 Command { command: "ls", description: "", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["a.txt"], output_lines: 1, duration_ms: Some(1000) } run[t1..t1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
+     6 stream:d-c Prose { text: [Text("There is one file:\n")], streaming: false, working_note: false }
      3 stream:d-a Prose { text: [Text("The river carries the sky,\nand the stones hum along.\nThe sea waits.")], streaming: false, working_note: false }
      4 a2 Prose { text: [Text("Listing them now.")], streaming: false, working_note: false }
-     5 t1 Command { command: "ls", description: "", state: Succeeded, exit_code: None, output_head: ["a.txt"], more_lines: 0, output_trimmed: false, output_tail: ["a.txt"], duration_ms: Some(1000) } run[t1..t1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
-     6 stream:d-c Prose { text: [Text("There is one file:\n")], streaming: false, working_note: false }
-     7 turn:1 Stopped
-     8 u3 Prompt { text: [Text("carry on")], steered: false }
-     9 stream:d-d Prose { text: [Text("Second reply.")], streaming: false, working_note: false }
-    10 turn:2 TurnEnd { duration_ms: Some(1100), failed: false }
-    11 u4 Prompt { text: [Text("and again")], steered: false }
-    12 stream:d-e Prose { text: [Text("Third reply.")], streaming: false, working_note: false }
-    13 turn:3 TurnEnd { duration_ms: Some(1000), failed: false }
+     7 u3 Prompt { text: [Text("carry on")], steered: false }
+     7 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1100), outcome: Completed, detail: "", answer: Some("stream:d-d"), open: true, loading: false, unreachable: false, failed: false })
+     8 stream:d-d Prose { text: [Text("Second reply.")], streaming: false, working_note: false }
+     9 u4 Prompt { text: [Text("and again")], steered: false }
+     9 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(1000), outcome: Completed, detail: "", answer: Some("stream:d-e"), open: true, loading: false, unreachable: false, failed: false })
+    10 stream:d-e Prose { text: [Text("Third reply.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context None sign-in None
 == settings

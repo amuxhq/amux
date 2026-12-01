@@ -1,0 +1,17 @@
+== feed, folded
+     2 u-1 Prompt { text: [Text("Fix the flaky test.")], steered: false }
+     3 u-2 Prompt { text: [Text("Only the parser tests.")], steered: false }
+     4 u-3 Prompt { text: [Text("And run them twice.")], steered: false }
+     5 steer:7031 Prompt { text: [Text("Keep the old fixtures.")], steered: false }
+     2 turn-line:1 ── Stopped after 0ms ›
+     8 prompt:7032 Prompt { text: [Text("Now commit.")], steered: false }
+     8 turn-line:2 ── Worked for 0ms ›
+== feed, every turn open
+     2 u-1 Prompt { text: [Text("Fix the flaky test.")], steered: false }
+     2 turn-line:1 ── Stopped after 0ms ⌄
+     3 u-2 Prompt { text: [Text("Only the parser tests.")], steered: true }
+     4 u-3 Prompt { text: [Text("And run them twice.")], steered: true }
+     5 steer:7031 Prompt { text: [Text("Keep the old fixtures.")], steered: true }
+     7 cmd-2 Command { command: "rm -rf fixtures", description: "", state: Denied, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[cmd-1..cmd-2 x2 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 1 }] decision=Decision { outcome: Denied, granted: None, note: None, elsewhere: t…
+     8 prompt:7032 Prompt { text: [Text("Now commit.")], steered: false }
+     8 turn-line:2 ── Worked for 0ms ⌄

@@ -47,6 +47,7 @@
     <string name="chat_paging_loading">Loading earlier…</string>
     <string name="chat_paging_unreachable">Can’t reach %1$s for older messages</string>
     <string name="chat_loading_from_host">Loading this chat from %1$s…</string>
+    <string name="chat_empty">Nothing here yet. Write to the agent below to start.</string>
     <string name="chat_away_revoked">%1$s unpaired this phone. Pair again to see this chat.</string>
     <string name="chat_away_signed_out">This phone is signed out, so %1$s is out of reach. This chat fills in when you sign in again.</string>
     <string name="chat_away_free">%1$s is away because reaching it from another network needs Pro. This chat fills in once it can be reached.</string>

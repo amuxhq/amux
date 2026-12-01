@@ -24,9 +24,13 @@ import "amux/v1/session.proto";
 
 service SessionService {
   // One conversation from this node's copy: the first event names the
-  // generation its rows belong to, then a tail, CaughtUp, and what follows.
+  // generation its rows belong to, then a tail of outline entries,
+  // CaughtUp, and what follows.
   rpc SubscribeSession(SubscribeSessionRequest) returns (stream SubscribeSessionResponse);
-  // Older items, a page at a time.
+  // Older outline entries, a page at a time.
+  rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);
+  // One turn's items, a page at a time: what opening a finished turn, or
+  // the running turn's earlier work, reads.
   rpc ListItems(ListItemsRequest) returns (ListItemsResponse);
   rpc GetItem(GetItemRequest) returns (GetItemResponse);
   // A file a conversation references. One this node does not hold yet it
@@ -38,7 +42,11 @@ service SessionService {
 // daemon's copy follows its source, on PeerService.FollowSession.
 message SubscribeSessionRequest {
   bytes agent_id = 1;
-  // How many of the newest rows to start from.
+  // How many of the newest outline entries the opening carries; the node
+  // caps it. A finished turn is one entry, arriving as one `turn` event
+  // with its shown items. The running turn is one entry too, the newest:
+  // its `turn` event, then at most its newest 24 items as `item` events.
+  // The work between what opened it and those is read with ListItems.
   uint32 tail = 2;
 }
 
@@ -46,17 +54,33 @@ message SubscribeSessionResponse {
   SessionEvent event = 1;
 }
 
-message ListItemsRequest {
+message ListEntriesRequest {
   bytes agent_id = 1;
-  // Items before this order; absent, the newest.
+  // Entries wholly below this order; absent, from the newest.
   optional uint64 before_order = 2;
   uint32 page_size = 3;
 }
 
-// By order, newest first; exhausted means no older history exists.
+// Newest first; exhausted means nothing older exists.
+message ListEntriesResponse {
+  repeated Entry entries = 1;
+  bool exhausted = 2;
+}
+
+// A page of one turn's items. A turn the node holds no record of is
+// NOT_FOUND.
+message ListItemsRequest {
+  bytes agent_id = 1;
+  uint64 turn = 2;
+  // Items above this order; zero, from the turn's first.
+  uint64 after_order = 3;
+  uint32 page_size = 4;
+}
+
+// Oldest first; done means the turn's last item is in the page.
 message ListItemsResponse {
   repeated Item items = 1;
-  bool exhausted = 2;
+  bool done = 2;
 }
 
 message GetItemRequest {

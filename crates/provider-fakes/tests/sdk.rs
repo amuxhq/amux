@@ -545,7 +545,7 @@ async fn account_and_session_facts_play_in_recorded_shapes() {
 }
 
 #[tokio::test]
-async fn a_background_command_returns_at_once_and_its_job_ends_when_its_gate_opens() {
+async fn a_background_command_returns_at_once_and_its_end_starts_a_turn() {
     let dir = tempfile::tempdir().unwrap();
     let gate = dir.path().join("gate");
     let mut host = Host::start(json!({"steps": [
@@ -553,6 +553,8 @@ async fn a_background_command_returns_at_once_and_its_job_ends_when_its_gate_ope
             "command": "scripts/watch", "description": "Watch memory", "run_in_background": true,
         }}},
         {"text": {"chunks": ["watching"]}},
+        "turn_end",
+        {"text": {"chunks": ["The watch ended."]}},
         "turn_end",
     ]}))
     .await;
@@ -592,6 +594,10 @@ async fn a_background_command_returns_at_once_and_its_job_ends_when_its_gate_ope
             "system task_notification",
         ]
     );
+    // Ended while no turn ran, Claude answers its notification with a
+    // turn of its own, which plays the script's next steps.
+    let result = host.until(|frame| frame["type"] == "result").await;
+    assert_eq!(result["result"], "The watch ended.");
     assert_eq!(host.close().await, 0);
 }
 

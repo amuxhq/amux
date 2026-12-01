@@ -62,7 +62,10 @@ fn direction_control(c: char) -> bool {
 /// renderer lays it out its own way, so the name is drawn as its letters,
 /// in the order they were written.
 pub fn without_direction_controls(text: &str) -> String {
-    if !text.chars().any(direction_control) {
+    // Every direction control is outside ASCII, and most text is ASCII,
+    // which a byte scan settles at once: the chat runs this over every
+    // message each time its rows are built.
+    if text.is_ascii() || !text.chars().any(direction_control) {
         return text.to_owned();
     }
     text.chars().filter(|c| !direction_control(*c)).collect()

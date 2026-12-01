@@ -44,18 +44,19 @@ snapshot IDLE queue=[] working_on=- at=2663 conversation=ses_e059d6076ffe3L6mwI2
 ## 23 recorded 22: input p1-5
 effect reply p1-5 accepted
 effect write "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: ok\",\"type\":\"text\"}],\"sessionId\":\"ses_e059d6076ffe3L6mwI2EULdC1G\"}}"
-item prompt:70312d35 prompt final input=p1-5 at=3465 text="Reply with exactly the word: ok"
+item prompt:70312d35 prompt final input=p1-5 at=3465 text="Reply with exactly the word: ok" turn=1
 snapshot WORKING queue=[] working_on=- at=3465 conversation=ses_e059d6076ffe3L6mwI2EULdC1G model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
+turn 1 open at=3465 opened_by=[prompt:70312d35]
 ## 25 recorded 24: fact Rpc method=session/update
-item message:1 message open at=5581 text="ok"
+item message:1 message open at=5581 text="ok" turn=1
 ## 27 recorded 26: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=5585 conversation=ses_e059d6076ffe3L6mwI2EULdC1G model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12897/200000 plan=? usage=in:?/out:?/thought:?/total:? cost=0USD
 ## 28 recorded 27: fact Rpc "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
-item message:1 message final at=5581 text="ok"
-item turn:1 turn final at=5585 text="" #1 TURN_OUTCOME_COMPLETED started=3465
+item message:1 message final at=5581 text="ok" turn=1
 snapshot said "ok"
 snapshot IDLE queue=[] working_on=- at=5585 conversation=ses_e059d6076ffe3L6mwI2EULdC1G model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12897/200000 plan=? usage=in:11105/out:3/thought:?/total:12900 cost=0USD
-turn_end 1 last=message:1
+turn 1 ended completed at=5585 started=3465 opened_by=[prompt:70312d35] steers=[] answer=[message:1]
+report 1
 ## 31 recorded 30: provider_exit Some(0)
 item boundary:2 boundary final at=7592 text="" BOUNDARY_KIND_EXITED cause=QUIT
 snapshot IDLE queue=[] working_on=- at=7592 conversation=ses_e059d6076ffe3L6mwI2EULdC1G model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=[] asks=[] context=12897/200000 plan=? usage=in:11105/out:3/thought:?/total:12900 cost=0USD

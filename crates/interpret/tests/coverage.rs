@@ -105,6 +105,7 @@ fn carrier_exists(
         "item" => format!(".amux.v1.{camel}Item"),
         "snapshot" => format!(".amux.v1.{camel}Snapshot"),
         "envelope" => ".amux.v1.Snapshot".to_owned(),
+        "step" => ".amux.v1.Step".to_owned(),
         "ask" => ask.to_owned(),
         other => return Err(format!("{carrier:?}: unknown place {other:?}")),
     };

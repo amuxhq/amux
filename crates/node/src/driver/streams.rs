@@ -54,8 +54,9 @@ impl InventorySubscription {
 
 impl ProfileRuntime {
     /// Opens a Subscribe stream on an agent: its Opening, its Snapshot,
-    /// the newest `tail` rows of its block (at most K), its marker if one
-    /// is set, then every change committed after it.
+    /// the newest `tail` outline entries of its block (at most K), its
+    /// marker if one is set, then every change committed after it. A
+    /// finished turn is one `turn` event with the items it draws folded.
     pub async fn subscribe_session(
         &self,
         agent_id: &[u8],

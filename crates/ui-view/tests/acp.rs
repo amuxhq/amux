@@ -494,14 +494,17 @@ fn a_question_tools_call_is_drawn_by_its_ask_alone() {
     state.update(event(session_event::Of::CaughtUp(wire::CaughtUp {
         revision: 0,
     })));
-    let rows = crate::support::all_rows(&state, ToolRows::ShowAll);
-    let at = |order: u64| rows.iter().find(|row| row.order == order).unwrap();
-    assert!(matches!(at(3).kind, RowKind::Hidden), "{:?}", at(3).kind);
-    assert!(at(3).collapsed);
-    assert!(matches!(at(4).kind, RowKind::Ask(_)), "{:?}", at(4).kind);
-    let read = at(2).run.clone().expect("the read is a step");
+    let rows = crate::support::all_rows(&state);
+    let at = |order: u64| rows.iter().find(|row| row.order == order);
+    // The ask's tool call draws nothing: its ask stands for it.
+    assert!(at(3).is_none(), "{:?}", at(3));
+    assert!(
+        matches!(at(4).unwrap().kind, RowKind::Ask(_)),
+        "{:?}",
+        at(4)
+    );
+    let read = at(2).unwrap().run.clone().expect("the read is a step");
     assert_eq!(read.steps, 1);
-    assert!(at(3).run.is_none());
 }
 
 /// Settling asks first when it cuts work short, or when nothing can resume

@@ -30,8 +30,9 @@ snapshot IDLE queue=[] working_on=- at=449 conversation=01a1fa63-8232-77a3-93d8-
 ## 49 recorded 48: input p1-3
 effect reply p1-3 accepted
 effect write "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Remember the word kiwi. Reply with exactly the word: ok\",\"type\":\"text\"}],\"sessionId\":\"01a1fa63-8232-77a3-93d8-6d5bec109e44\"}}"
-item prompt:70312d33 prompt final input=p1-3 at=449 text="Remember the word kiwi. Reply with exactly the word: ok"
+item prompt:70312d33 prompt final input=p1-3 at=449 text="Remember the word kiwi. Reply with exactly the word: ok" turn=1
 snapshot WORKING queue=[] working_on=- at=449 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=?
+turn 1 open at=449 opened_by=[prompt:70312d33]
 ## 65 recorded 64: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=491 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH]
 ## 73 recorded 72: fact Rpc method=_x.ai/mcp/server_status
@@ -39,23 +40,23 @@ snapshot WORKING queue=[] working_on=- at=575 conversation=01a1fa63-8232-77a3-93
 ## 79 recorded 78: fact Rpc method=_x.ai/mcp/server_status
 snapshot WORKING queue=[] working_on=- at=870 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1325/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 83 recorded 82: fact Rpc method=session/update
-item thought:1 thought open at=2444 text="I will remember the "
+item thought:1 thought open at=2444 text="I will remember the " turn=1
 snapshot WORKING queue=[] working_on=- at=2444 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=1426/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 84 recorded 83: fact Rpc method=session/update
 append thought:1 "word \"kiwi\" and reply"
 ## 85 recorded 84: fact Rpc method=session/update
 append thought:1 " with exactly \"ok\"."
 ## 87 recorded 86: fact Rpc method=session/update
-item thought:1 thought final at=2444 text="I will remember the word \"kiwi\" and reply with exactly \"ok\"."
-item message:2 message open at=2479 text="ok"
+item thought:1 thought final at=2444 text="I will remember the word \"kiwi\" and reply with exactly \"ok\"." turn=1
+item message:2 message open at=2479 text="ok" turn=1
 ## 89 recorded 88: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=2556 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20930/256000 plan=? usage=in:?/out:?/thought:?/total:? cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 99 recorded 98: fact Rpc "{\"id\":\"amux-prompt-70312d33\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
-item message:2 message final at=2479 text="ok"
-item turn:1 turn final at=2690 text="" #1 TURN_OUTCOME_COMPLETED started=449
+item message:2 message final at=2479 text="ok" turn=1
 snapshot said "ok"
 snapshot IDLE queue=[] working_on=- at=2690 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=? asks=[] context=20930/256000 plan=? usage=in:20824/out:98/thought:97/total:20930 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
-turn_end 1 last=message:2
+turn 1 ended completed at=2690 started=449 opened_by=[prompt:70312d33] steers=[] answer=[message:2]
+report 1
 ## 100 recorded 99: provider_exit Some(0)
 item boundary:2 boundary final at=2690 text="" BOUNDARY_KIND_EXITED cause=QUIT
 snapshot IDLE queue=[] working_on=- at=2690 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=20930/256000 plan=? usage=in:20824/out:98/thought:97/total:20930 cost=?
@@ -76,19 +77,20 @@ snapshot IDLE queue=[] working_on=- at=2690 conversation=01a1fa63-8232-77a3-93d8
 ## 142 recorded 40: input p2-1
 effect reply p2-1 accepted
 effect write "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Which word did I ask you to remember? Reply with that word only.\",\"type\":\"text\"}],\"sessionId\":\"01a1fa63-8232-77a3-93d8-6d5bec109e44\"}}"
-item prompt:70322d31 prompt final input=p2-1 at=4236 text="Which word did I ask you to remember? Reply with that word only."
+item prompt:70322d31 prompt final input=p2-1 at=4236 text="Which word did I ask you to remember? Reply with that word only." turn=2
 snapshot WORKING queue=[] working_on=- at=4236 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=1426/256000 plan=? usage=in:20824/out:98/thought:97/total:20930 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
+turn 2 open at=4236 opened_by=[prompt:70322d31]
 ## 153 recorded 51: fact Rpc method=session/update
-item message:3 message open at=5829 text="kiwi"
+item message:3 message open at=5829 text="kiwi" turn=2
 snapshot WORKING queue=[] working_on=- at=5829 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=1581/256000 plan=? usage=in:20824/out:98/thought:97/total:20930 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 155 recorded 53: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=5941 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=21124/256000 plan=? usage=in:20824/out:98/thought:97/total:20930 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
 ## 165 recorded 63: fact Rpc "{\"id\":\"amux-prompt-70322d31\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
-item message:3 message final at=5829 text="kiwi"
-item turn:2 turn final at=6073 text="" #2 TURN_OUTCOME_COMPLETED started=4236
+item message:3 message final at=5829 text="kiwi" turn=2
 snapshot said "kiwi"
 snapshot IDLE queue=[] working_on=- at=6073 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=21124/256000 plan=? usage=in:21095/out:22/thought:21/total:21124 cost=? servers=[linear-server:NEEDS_AUTH,posthog:NEEDS_AUTH,stripe:NEEDS_AUTH]
-turn_end 2 last=message:3
+turn 2 ended completed at=6073 started=4236 opened_by=[prompt:70322d31] steers=[] answer=[message:3]
+report 2
 ## 176 recorded 74: provider_exit Some(0)
 item boundary:4 boundary final at=10544 text="" BOUNDARY_KIND_EXITED cause=QUIT
 snapshot IDLE queue=[] working_on=- at=10544 conversation=01a1fa63-8232-77a3-93d8-6d5bec109e44 model_name="Grok 4.7 Fast" sign_in=SIGNED_IN - background=[] asks=[] context=21124/256000 plan=? usage=in:21095/out:22/thought:21/total:21124 cost=?

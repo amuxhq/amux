@@ -721,18 +721,6 @@
         }
       }
     },
-    "Explore the pairing code" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Explore the pairing code"
-          }
-        }
-      }
-    },
     "Find every INVALID_PIN reader" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
@@ -1777,42 +1765,6 @@
         }
       }
     },
-    "a3" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "a3"
-          }
-        }
-      }
-    },
-    "a4" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "a4"
-          }
-        }
-      }
-    },
-    "a5" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "a5"
-          }
-        }
-      }
-    },
     "acceptEdits" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
@@ -2373,18 +2325,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "c15"
-          }
-        }
-      }
-    },
-    "c16" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "c16"
           }
         }
       }
@@ -4309,18 +4249,6 @@
         }
       }
     },
-    "running 42 tests" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "running 42 tests"
-          }
-        }
-      }
-    },
     "s1" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
@@ -4621,18 +4549,6 @@
         }
       }
     },
-    "subagent-steps" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "subagent-steps"
-          }
-        }
-      }
-    },
     "t1" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
@@ -4737,18 +4653,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "tool-call-asking"
-          }
-        }
-      }
-    },
-    "turn-end" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "turn-end"
           }
         }
       }
@@ -5061,30 +4965,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "xhigh"
-          }
-        }
-      }
-    },
-    "z1" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "z1"
-          }
-        }
-      }
-    },
-    "z2" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "z2"
           }
         }
       }
@@ -5781,6 +5661,210 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "/Users/ada/src/%@"
+          }
+        }
+      }
+    },
+    "command-opened" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "command-opened"
+          }
+        }
+      }
+    },
+    "command-described" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "command-described"
+          }
+        }
+      }
+    },
+    "x7" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "x7"
+          }
+        }
+      }
+    },
+    "cargo test -p store --lib" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cargo test -p store --lib"
+          }
+        }
+      }
+    },
+    "test result: ok." : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "test result: ok."
+          }
+        }
+      }
+    },
+    "error: could not compile `amux-ui`" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "error: could not compile `amux-ui`"
+          }
+        }
+      }
+    },
+    "turn-line" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "turn-line"
+          }
+        }
+      }
+    },
+    "turn-line-open" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "turn-line-open"
+          }
+        }
+      }
+    },
+    "turn-line-stopped" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "turn-line-stopped"
+          }
+        }
+      }
+    },
+    "turn-line-failed" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "turn-line-failed"
+          }
+        }
+      }
+    },
+    "API Error: 529 overloaded" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API Error: 529 overloaded"
+          }
+        }
+      }
+    },
+    "turn-line-exited" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "turn-line-exited"
+          }
+        }
+      }
+    },
+    "Claude exited" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude exited"
+          }
+        }
+      }
+    },
+    "turn-line-loading" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "turn-line-loading"
+          }
+        }
+      }
+    },
+    "turn-line-unreachable" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "turn-line-unreachable"
+          }
+        }
+      }
+    },
+    "Run the store’s unit tests" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run the store’s unit tests"
+          }
+        }
+      }
+    },
+    "turn-line-failed-read" : {
+      "comment" : "Debug catalogue fixture copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "turn-line-failed-read"
           }
         }
       }

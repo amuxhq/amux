@@ -1,0 +1,14 @@
+== feed, folded
+     2 ae1326f8-4a06-40d5-b7ee-a1b1051b94cc Prompt { text: [Text("Remember the word ALBATROSS. Reply with exactly REMEMBERED.")], steered: false }
+     2 turn-line:1 ── Worked for 1s ›
+     4 msg_011CgZjmtwyXKTe3vuhhfGkb:0 Prose { text: [Text("REMEMBERED")], streaming: false, working_note: false }
+     5 97894390-abd4-4c99-aa94-35d3d48b5eb4 Prompt { text: [Text("What word did I ask you to remember? Reply with just that word.")], steered: false }
+     5 turn-line:2 ── Worked for 1s ›
+     7 msg_011CgZjmyquamX6y33Nh1GsU:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }
+== feed, every turn open
+     2 ae1326f8-4a06-40d5-b7ee-a1b1051b94cc Prompt { text: [Text("Remember the word ALBATROSS. Reply with exactly REMEMBERED.")], steered: false }
+     2 turn-line:1 ── Worked for 1s ⌄
+     4 msg_011CgZjmtwyXKTe3vuhhfGkb:0 Prose { text: [Text("REMEMBERED")], streaming: false, working_note: false }
+     5 97894390-abd4-4c99-aa94-35d3d48b5eb4 Prompt { text: [Text("What word did I ask you to remember? Reply with just that word.")], steered: false }
+     5 turn-line:2 ── Worked for 1s ⌄
+     7 msg_011CgZjmyquamX6y33Nh1GsU:0 Prose { text: [Text("ALBATROSS")], streaming: false, working_note: false }

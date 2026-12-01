@@ -38,6 +38,7 @@
 
 mod binaries;
 mod bonjour;
+mod chats;
 mod clock;
 pub mod door;
 mod feed;

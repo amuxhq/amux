@@ -1576,7 +1576,7 @@ impl<'a> Transition<'a> {
                     CHILDS,
                     CHILD,
                     &Step {
-                        turn_end: Some(wire::TurnEnd {
+                        report: Some(wire::TurnReport {
                             turn_id: turn,
                             ..Default::default()
                         }),

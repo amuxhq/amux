@@ -13,13 +13,10 @@
 ## 74 recorded 73: fact Stream type=result subtype=success uuid=36788761-fed3-4e44-81ba-8184dbb2ceee
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 4aae419d-05ce-4de4-8a57-aa7bbc2c5e64 Prompt { text: [Text("Use AskUserQuestion to ask exactly one single-select question with header Color, question 'Which color do you prefer?', and options Red and Blue. Then repeat my answer.")], steered: false }
-     3 3a275fd4-e7b6-4bac-a500-f3266c3edf63 Hidden collapsed
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2752), outcome: Completed, detail: "", answer: Some("msg_011CgZjnMFX3M14PTTTX454j:0"), open: true, loading: false, unreachable: false, failed: false })
      4 toolu_019QH7C1i8pbeVtX3NLA6S2p [Answered: Color = Blue skipped=0] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "Choose red", preview: "", recommended: false, label_runs: ["Red"], description_runs: […
-     5 0652dcca-f74a-4e81-b579-7c266976dbfe Hidden collapsed
      6 msg_011CgZjnMFX3M14PTTTX454j:0 Prose { text: [Text("You answered: **Blue**.")], streaming: false, working_note: false }
-     7 turn:1 TurnEnd { duration_ms: Some(2752), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 20601, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
 == settings

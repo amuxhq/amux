@@ -7,10 +7,10 @@ use std::collections::HashSet;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ui_state::{Fold, Held, ItemBody, Key, PhaseView, SessionState};
+use ui_state::{Held, ItemBody, Key, PhaseView, SessionState};
 use wire::{
     Attachment, BlobRef, BoundaryKind, ClaudeToolCall, DecisionOutcome, EnvelopeKind,
-    FileChangeKind, SendState, ToolState, TurnOutcome, claude_tool_input,
+    FileChangeKind, SendState, ToolState, claude_tool_input,
 };
 
 pub(crate) mod acp;
@@ -18,14 +18,11 @@ pub(crate) mod acp;
 use crate::ask::{QuestionView, Scope, lift_rule, lifted, question, scope_of};
 use crate::code::LineKind;
 use crate::markdown::{InlineRun, Markdown};
-use crate::run::Run;
+use crate::run::{Run, RunCounts};
 use crate::segments::{ProsePart, prose_parts, segments};
 use crate::subagents::{Groups, SubagentGroup};
 use crate::text::{terminal_text, within, without_direction_controls};
-use crate::turn::{TurnCache, TurnPart, TurnPlace};
 
-/// How many lines of a command's output a row carries.
-pub const OUTPUT_HEAD_LINES: usize = 3;
 /// The output's last lines a command row carries.
 pub const OUTPUT_TAIL_LINES: usize = 12;
 
@@ -37,17 +34,14 @@ pub struct Row {
     pub at_ms: i64,
     pub kind: RowKind,
     pub run: Option<Run>,
-    /// The client skips a collapsed row: inside a folded run, or a tool row
-    /// when tool rows are hidden, or a row that carries nothing to draw.
-    pub collapsed: bool,
+    /// Where it stands in its run, as every client draws it: on its own,
+    /// under the run's line, as the folded run's one line, or kept in view
+    /// by a folded run.
+    pub placement: Placement,
     /// A permission decision, meta on the tool call's own row.
     pub decision: Option<Decision>,
     /// Drawn in the attention ink: an open ask points at it, or it failed.
     pub attention: bool,
-    /// A subagent's own step from history: collapsed under the subagent's
-    /// row, which opens to it. Steps written since a subagent became an
-    /// agent of its own are in its own chat, and carry none.
-    pub parent: Option<Key>,
     /// The agent this call started or continues, by its id: a provider
     /// subagent or a child amux's spawn made. Every client opens that
     /// agent's chat from the row, a gesture apart from expanding it, and
@@ -57,33 +51,6 @@ pub struct Row {
     /// The calls that opened agents in this row's turn, when they opened
     /// more than one: they fold into one row (see [`SubagentGroup`]).
     pub group: Option<SubagentGroup>,
-    /// Where it stands in its finished turn, when the client folds turns
-    /// ([`ToolRows::Turns`]); None in the turn under way and for every
-    /// other fold.
-    pub turn: Option<TurnPlace>,
-}
-
-/// Whether tool steps show, hide, or fold into their runs.
-#[derive(Clone, Copy, Debug)]
-pub enum ToolRows<'a> {
-    ShowAll,
-    /// Every step hidden but a failure its turn left unresolved.
-    Hide,
-    /// Each run folds to its newest step, where its one line goes, keeping
-    /// a failure its turn left unresolved; under way it shows its newest
-    /// step and any still running. A run `open` holds a step of shows every
-    /// step (see [`crate::run_is_open`]).
-    Collapse {
-        open: &'a HashSet<Key>,
-    },
-    /// Each finished turn folds to its prompt, the line over its work, and
-    /// its answer, keeping in view what the reader must see; one `turns`
-    /// holds the end of shows its work, each run folded as `Collapse`
-    /// folds it. The turn under way folds as `Collapse` does.
-    Turns {
-        runs: &'a HashSet<Key>,
-        turns: &'a HashSet<Key>,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -133,15 +100,16 @@ pub enum RowKind {
         description: String,
         state: CallPhase,
         exit_code: Option<i32>,
-        output_head: Vec<String>,
-        more_lines: usize,
         /// The output's start was dropped to keep a long command's output
-        /// bounded, so its first lines here are not the command's first.
+        /// bounded, so the lines counted before its last are not all it
+        /// printed.
         output_trimmed: bool,
         /// The output's last lines, for a step opened to show how it
-        /// ended; the lines before them number `more_lines` plus the head,
-        /// less these.
+        /// ended; the lines before them number `output_lines` less these.
         output_tail: Vec<String>,
+        /// How many lines of output it has, all told: a step's row draws
+        /// none of them, and opened it says how many came before its tail.
+        output_lines: u32,
         duration_ms: Option<i64>,
     },
     Explore {
@@ -166,19 +134,49 @@ pub enum RowKind {
         description: String,
         /// It continued a subagent started earlier.
         continued: bool,
+        /// It started the subagent in the background: the call returned
+        /// once the subagent was under way, so it reads as started, never
+        /// as finished. Its notification is a row of its own
+        /// ([`RowKind::Task`]).
+        background: bool,
         state: CallPhase,
         /// What the subagent handed back, once the call returned it.
         answer: String,
         duration_ms: Option<i64>,
     },
+    /// A call that started a shell in the background. The call returns
+    /// once the shell is under way, so once it is done it reads as started
+    /// in the background, never as finished: the job's end is its
+    /// notification's row ([`RowKind::Task`]), and while it runs the
+    /// agent's background count says so.
     Background {
         command: String,
         /// What the agent said the command is for; empty when it said
         /// nothing.
         description: String,
+        /// The starting call itself is still under way.
         running: bool,
-        /// How long it ran, once it ended.
+        /// How long the starting call took.
         duration_ms: Option<i64>,
+    },
+    /// Work started in the background has ended: "Background task
+    /// finished: run tests". Claude says so in a notification of its own,
+    /// the first item of the turn it opens when the agent was idle; for
+    /// Codex it is the command's final state, filed apart from its launch
+    /// in the turn running when it ended or between turns.
+    Task {
+        /// What the job was started to do: its description, else its
+        /// command.
+        description: String,
+        /// How it ended: succeeded, failed, or cancelled when it was
+        /// stopped.
+        state: CallPhase,
+        /// What it said, which an opened row shows: the notification's
+        /// words, or the command's output's tail.
+        result: String,
+        /// The command's exit code, when the provider gives one apart from
+        /// its words.
+        exit_code: Option<i32>,
     },
     Image {
         image: Option<BlobRef>,
@@ -192,11 +190,30 @@ pub enum RowKind {
     },
     /// An ask that is the work: resolves in place.
     Ask(AskRow),
-    TurnEnd {
-        duration_ms: Option<i64>,
+    /// The line of a finished turn, a row of its own between what opened
+    /// the turn and its answer: "Worked for 1m 31s ›". Its id is
+    /// `turn-line:<turn>`. Only the feed draws it.
+    TurnLine(TurnLine),
+    /// The running turn's work older than its newest items, which a chat
+    /// that opened on the turn does not hold: one row between what opened
+    /// and steered the turn and its newest items, worded "Earlier work"
+    /// with no count. Opening it reads that work from the turn's top, its
+    /// rows arriving under this one as the pages land, and it stays where
+    /// it is. Its id is `earlier-work:<turn>`. Only the feed draws it.
+    EarlierWork {
+        turn: u64,
+        /// The reader opened it: the turn's earlier work draws under it.
+        open: bool,
+        /// Opened, and not all of the work is held yet.
+        loading: bool,
+        /// The work could not be read, the agent's owner being out of
+        /// reach: it stays closed, and the row says so.
+        unreachable: bool,
+        /// The work could not be read for another reason: it stays
+        /// closed, and the row says it couldn't be loaded. Opened again,
+        /// it is read again.
         failed: bool,
     },
-    Stopped,
     Compaction {
         tokens_before: Option<u64>,
         tokens_after: Option<u64>,
@@ -254,6 +271,74 @@ pub enum RowKind {
     },
     /// An item that belongs to the overview or the activity line, never a row.
     Hidden,
+}
+
+/// A finished turn's line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct TurnLine {
+    pub turn: u64,
+    /// How long it ran: its end less its start.
+    pub duration_ms: Option<i64>,
+    pub outcome: TurnEnding,
+    /// Why it failed, in the provider's or the daemon's words, or that the
+    /// provider exited ("Claude exited: exit code 1"); empty otherwise.
+    /// Drawn under the row `answer` names, or under the line itself when
+    /// the turn left no final message.
+    pub detail: String,
+    /// The id of the row that draws the turn's final message, as its record
+    /// names it; None when the turn left none, or none of it draws.
+    pub answer: Option<Key>,
+    /// The reader opened it: its work draws between the line and the
+    /// answer.
+    pub open: bool,
+    /// Opened, and not all of its work is held yet: rows appear as its
+    /// pages land.
+    pub loading: bool,
+    /// Its work could not be read, the agent's owner being out of reach:
+    /// it stays folded, and its line says so.
+    pub unreachable: bool,
+    /// Its work could not be read for another reason, as when the owner no
+    /// longer keeps it: it stays folded, and its line says "Couldn't load
+    /// this turn". Opened again, it is read again.
+    pub failed: bool,
+}
+
+/// How a finished turn ended, as its line says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum TurnEnding {
+    /// "Worked for": it ended as it meant to, an ask the agent stopped on
+    /// and a reply sent instead of an answer included.
+    Completed,
+    /// "Stopped after": the person interrupted or stopped it.
+    Stopped,
+    /// "Failed after", in the failure colour, its words under the final
+    /// message.
+    Failed,
+    /// "Ended after", with the provider's exit under the final message.
+    Exited,
+    /// "Ended after", with nothing more to say: the store ended a turn its
+    /// interpreter left open.
+    Ended,
+}
+
+/// Where a row stands in its run of tool steps.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub enum Placement {
+    /// Outside a run, or a step of an opened run below its first: drawn as
+    /// itself.
+    Own,
+    /// A step drawn as itself under its run's line: an opened run's oldest
+    /// step, under the line that folds it again, counting every step; or
+    /// the oldest of a live run's shown steps, under what the steps it no
+    /// longer shows did.
+    Under { counts: RunCounts, open: bool },
+    /// A finished run's newest step, which draws as the run's one line.
+    Folded { counts: RunCounts },
+    /// A step a folded run keeps in view: a failure its turn never fixed.
+    Kept,
 }
 
 /// What a notice is about.
@@ -546,45 +631,27 @@ pub enum DecisionView {
     Dismissed,
 }
 
-/// Rows for these keys, in order, skipping keys not held.
-pub fn chat_rows_for(state: &SessionState, keys: &[Key], tools: ToolRows) -> Vec<Row> {
-    chat_rows_cached(state, keys, tools, &mut TurnCache::default())
-}
-
-/// [`chat_rows_for`], placing rows in their turns from `turns`, which keeps
-/// what it read for the next read while the transcript stays as it is.
-pub fn chat_rows_cached(
-    state: &SessionState,
-    keys: &[Key],
-    tools: ToolRows,
-    turns: &mut TurnCache,
-) -> Vec<Row> {
-    let transcript = state.transcript();
-    let mut held: Vec<&Held> = keys.iter().filter_map(|key| transcript.get(key)).collect();
-    held.sort_by_key(|held| held.item.order);
-    held.dedup_by_key(|held| held.item.order);
-    let mut groups = Groups::default();
-    held.into_iter()
-        .map(|held| row(state, held, tools, turns, &mut groups))
-        .collect()
-}
-
-fn row(
+/// The item's row, or None when it does not draw: it carries nothing to
+/// draw, or a fold holds it. Each run folds to its newest step, where its
+/// one line goes, keeping a failure its turn left unresolved; under way it
+/// shows its newest step and any still running. A run `open` holds a step
+/// of shows every step (see [`crate::run_is_open`]), and so does a group of
+/// subagent calls `open` holds a call of.
+pub(crate) fn row(
     state: &SessionState,
     held: &Held,
-    tools: ToolRows,
-    turns: &mut TurnCache,
+    open: &HashSet<Key>,
     groups: &mut Groups,
-) -> Row {
+) -> Option<Row> {
     let item = &held.item;
+    if crate::run::folded_unbuilt(state, held, open) {
+        return None;
+    }
     let (kind, decision, failed) = kind_of(state, held);
     let mut run = crate::run::run_of(state, held, &kind, failed);
-    if let (ToolRows::Collapse { open } | ToolRows::Turns { runs: open, .. }, Some(run)) =
-        (tools, run.as_mut())
-    {
+    if let Some(run) = run.as_mut() {
         run.open = crate::run::run_is_open(state, item.order, open);
     }
-    let step = held.class.fold() == Fold::Step;
     let kept = run.as_ref().is_some_and(|run| run.unresolved_failure);
     let run_folded = || {
         run.as_ref().is_some_and(|run| {
@@ -596,54 +663,31 @@ fn row(
             !shown && !run.open
         })
     };
-    let turn = match tools {
-        ToolRows::Turns { turns: open, .. } => turns.place(state, held, &kind, kept, open),
-        _ => None,
-    };
-    let collapsed = matches!(kind, RowKind::Hidden)
-        || match tools {
-            ToolRows::ShowAll => false,
-            ToolRows::Hide => step && !kept,
-            ToolRows::Collapse { .. } => run_folded(),
-            ToolRows::Turns { .. } => match &turn {
-                Some(TurnPlace {
-                    open: false,
-                    part: TurnPart::Work,
-                    ..
-                }) => true,
-                // Closed, a turn keeps its failure in view without the
-                // run that held it.
-                Some(TurnPlace {
-                    open: false,
-                    part: TurnPart::Kept,
-                    ..
-                }) => false,
-                _ => run_folded(),
-            },
-        };
-    let asked = asked(state, held);
-    let parent = parent_of(held);
+    let folded = matches!(kind, RowKind::Hidden) || run_folded();
+    // An ask left open in a settled row's turn no longer asks anything.
+    let asked = asked(state, held) && !settled(state, held);
     let opens = ui_state::opens(&held.body).map(<[u8]>::to_vec);
-    let group = opens.as_ref().and_then(|_| groups.of(state, held, tools));
+    let group = opens.as_ref().and_then(|_| groups.of(state, held, open));
     // A folded group draws as its first call; the rest wait for it to open.
     let grouped_away = group
         .as_ref()
         .is_some_and(|group| !group.open && group.first != item.key);
-    let collapsed = collapsed || parent.is_some() || grouped_away;
-    Row {
+    if folded || grouped_away {
+        return None;
+    }
+    let placement = crate::run::placement(state, item, run.as_ref());
+    Some(Row {
         id: item.key.clone(),
         order: item.order,
         at_ms: item.at_ms,
         kind,
         run,
-        collapsed,
+        placement,
         decision,
         attention: asked || failed,
-        parent,
         opens,
         group,
-        turn,
-    }
+    })
 }
 
 /// Whether an open ask points at the item.
@@ -652,16 +696,6 @@ fn asked(state: &SessionState, held: &Held) -> bool {
         .open_asks()
         .iter()
         .any(|ask| ask.item_key() == held.item.key)
-}
-
-/// The subagent call a step belongs to, when it is a subagent's own step.
-pub(crate) fn parent_of(held: &Held) -> Option<Key> {
-    match &held.body {
-        ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) if !tool.parent_key.is_empty() => {
-            Some(tool.parent_key.clone())
-        }
-        _ => None,
-    }
 }
 
 /// What a step acted on: a redo of a failed step acts on the same.
@@ -679,28 +713,14 @@ pub(crate) fn subject_of(held: &Held) -> String {
 }
 
 /// The call's phase from its state, its decision, and whether an open ask
-/// points at it. A refusal decides it whatever state the call reports, and
-/// a call its agent exited in the middle of is cancelled: nothing runs it
-/// on, whatever its last report said.
+/// points at it. A refusal decides it whatever state the call reports.
 fn call_phase(
     session: &SessionState,
     held: &Held,
     state: i32,
     decision: Option<&Decision>,
 ) -> CallPhase {
-    let phase = reported_phase(state, decision, asked(session, held));
-    if exited(session) && phase.in_flight() {
-        CallPhase::Cancelled
-    } else {
-        phase
-    }
-}
-
-fn exited(state: &SessionState) -> bool {
-    matches!(state.phase(), PhaseView::Exited { .. })
-}
-
-fn reported_phase(state: i32, decision: Option<&Decision>, asked: bool) -> CallPhase {
+    let asked = asked(session, held);
     let denied = decision.is_some_and(|decision| decision.outcome == DecisionView::Denied);
     match ToolState::try_from(state).unwrap_or(ToolState::Unspecified) {
         _ if denied => CallPhase::Denied,
@@ -787,8 +807,90 @@ fn claude_started(held: &Held, tool: &ClaudeToolCall) -> i64 {
     tool.started_at_ms.unwrap_or(held.item.at_ms)
 }
 
-/// The row kind, the decision meta, and whether it failed.
+/// The row kind, the decision meta, and whether it failed, settled when
+/// nothing will move it again (see [`settle`]).
 pub(crate) fn kind_of(state: &SessionState, held: &Held) -> (RowKind, Option<Decision>, bool) {
+    let (mut kind, decision, failed) = reported_kind(state, held);
+    if settled(state, held) {
+        settle(&mut kind, held);
+    }
+    (kind, decision, failed)
+}
+
+/// Whether nothing will move the item's row again: its turn has ended, or
+/// its agent has exited. The interpreter leaves every item of a turn final
+/// before ending it, but a turn can end without that: a killed provider's
+/// turn is ended by the daemon as the kill left it, and the store ends a
+/// turn its interpreter left open.
+fn settled(state: &SessionState, held: &Held) -> bool {
+    matches!(state.phase(), PhaseView::Exited { .. })
+        || state.transcript().turn_ended(held.item.order)
+}
+
+/// A settled row reads as what it is now, never as under way: a call that
+/// never got its end was cut off (cancelled), a reply or plan still being
+/// written is as far as it got, thinking is over, a background launch is
+/// done launching, and an ask nobody answered was closed without saying
+/// how (dismissed), so no client offers to answer it.
+fn settle(kind: &mut RowKind, held: &Held) {
+    match kind {
+        RowKind::ToolCall { state, .. }
+        | RowKind::FileChange { state, .. }
+        | RowKind::Child { state, .. }
+        | RowKind::Command { state, .. }
+        | RowKind::Explore { state, .. }
+        | RowKind::Subagent { state, .. }
+        | RowKind::Task { state, .. }
+            if state.in_flight() =>
+        {
+            *state = CallPhase::Cancelled;
+        }
+        RowKind::Background { running, .. } => *running = false,
+        RowKind::Prose {
+            text, streaming, ..
+        } if *streaming => {
+            *text = chat_text(held, false);
+            *streaming = false;
+        }
+        RowKind::Thinking { open, .. } => *open = false,
+        RowKind::Ask(ask) => settle_ask(ask, held),
+        _ => {}
+    }
+}
+
+fn settle_ask(ask: &mut AskRow, held: &Held) {
+    match ask {
+        AskRow::Plan {
+            title,
+            body,
+            verdict,
+            writing,
+            ..
+        } => {
+            if *writing {
+                let (lifted, rest) = plan_parts(&held.item.text, false);
+                *title = lifted;
+                *body = Markdown::parse(&rest, false);
+                *writing = false;
+            }
+            if *verdict == PlanVerdict::Open {
+                *verdict = PlanVerdict::Dismissed;
+            }
+        }
+        AskRow::Questions { resolution, .. }
+        | AskRow::Form { resolution, .. }
+        | AskRow::Link { resolution, .. }
+        | AskRow::Grant { resolution, .. }
+        | AskRow::Unanswerable { resolution, .. } => {
+            if *resolution == Resolution::Open {
+                *resolution = Resolution::Dismissed;
+            }
+        }
+    }
+}
+
+/// The row kind as the item reports it.
+fn reported_kind(state: &SessionState, held: &Held) -> (RowKind, Option<Decision>, bool) {
     use wire::claude_item::Kind as Claude;
     use wire::codex_item::Kind as Codex;
     let item = &held.item;
@@ -808,23 +910,21 @@ pub(crate) fn kind_of(state: &SessionState, held: &Held) -> (RowKind, Option<Dec
             Claude::Message(m) => plain(prose(held, m.complete, false)),
             Claude::Thinking(t) => plain(thinking(state, held, t.complete)),
             Claude::Tool(tool) => claude_tool(state, held, tool),
-            // History: a task headless Claude reported without its call.
-            Claude::Task(task) => plain(RowKind::Subagent {
+            // A background job's notification: its launching call finished
+            // as launched, so what the job said is the notification's text.
+            Claude::Task(task) => plain(RowKind::Task {
                 description: task.description.clone(),
-                continued: false,
                 state: match task.state() {
-                    wire::TaskState::Running if !exited(state) => CallPhase::Running,
-                    wire::TaskState::Running => CallPhase::Cancelled,
+                    wire::TaskState::Running => CallPhase::Running,
                     wire::TaskState::Failed => CallPhase::Failed,
                     wire::TaskState::Stopped => CallPhase::Cancelled,
                     _ => CallPhase::Succeeded,
                 },
-                answer: String::new(),
-                duration_ms: None,
+                result: held.item.text.clone(),
+                exit_code: None,
             }),
-            Claude::Turn(turn) => plain(turn_row(state, held, turn)),
             Claude::Status(_) => plain(RowKind::Hidden),
-            Claude::Boundary(b) => plain(boundary(b)),
+            Claude::Boundary(b) => plain(boundary(state, b)),
             Claude::AgentMessage(m) => plain(agent_message(held, m)),
             Claude::ApiError(e) => error(e),
             Claude::Slash(s) => plain(slash(held, s)),
@@ -862,8 +962,7 @@ pub(crate) fn kind_of(state: &SessionState, held: &Held) -> (RowKind, Option<Dec
                 })
             }
             Codex::Work(work) => codex_work(state, held, work),
-            Codex::Turn(turn) => plain(turn_row(state, held, turn)),
-            Codex::Boundary(b) => plain(boundary(b)),
+            Codex::Boundary(b) => plain(boundary(state, b)),
             Codex::Compaction(c) => plain(compaction(c)),
             Codex::AgentMessage(m) => plain(agent_message(held, m)),
             Codex::Error(e) => error(e),
@@ -1093,62 +1192,6 @@ fn is_status(held: &Held) -> bool {
     )
 }
 
-/// A turn's end. A turn interrupted so the person's reply could go instead
-/// of answering a question ended for that reply, not because anyone
-/// stopped it, so it ends as a turn does.
-fn turn_row(state: &SessionState, held: &Held, turn: &wire::Turn) -> RowKind {
-    let duration_ms =
-        (turn.started_at_ms > 0).then(|| (held.item.at_ms - turn.started_at_ms).max(0));
-    match TurnOutcome::try_from(turn.outcome).unwrap_or(TurnOutcome::Unspecified) {
-        TurnOutcome::Interrupted if replied_instead(state, held) => RowKind::TurnEnd {
-            duration_ms,
-            failed: false,
-        },
-        TurnOutcome::Interrupted | TurnOutcome::Stopped => RowKind::Stopped,
-        TurnOutcome::Failed => RowKind::TurnEnd {
-            duration_ms,
-            failed: true,
-        },
-        TurnOutcome::Completed | TurnOutcome::Unspecified => RowKind::TurnEnd {
-            duration_ms,
-            failed: false,
-        },
-    }
-}
-
-/// Whether the turn ending at `end` held a question the person replied to
-/// in their own words instead of answering.
-fn replied_instead(state: &SessionState, end: &Held) -> bool {
-    use wire::acp_item::Kind as Acp;
-    use wire::claude_item::Kind as Claude;
-    use wire::codex_item::Kind as Codex;
-    for held in state
-        .transcript()
-        .range(0..=end.item.order.saturating_sub(1))
-        .rev()
-    {
-        match &held.body {
-            ItemBody::Claude(Claude::Ask(ask))
-            | ItemBody::Codex(Codex::Ask(ask))
-            | ItemBody::Acp(Acp::Ask(ask))
-                if ask
-                    .closed
-                    .as_ref()
-                    .is_some_and(|closed| closed.outcome() == wire::AskOutcome::Replied) =>
-            {
-                return true;
-            }
-            ItemBody::Claude(Claude::Turn(_) | Claude::Prompt(_) | Claude::Steer(_))
-            | ItemBody::Codex(Codex::Turn(_) | Codex::Prompt(_) | Codex::Steer(_))
-            | ItemBody::Acp(Acp::Turn(_) | Acp::Prompt(_) | Acp::Steer(_)) => {
-                return false;
-            }
-            _ => {}
-        }
-    }
-    false
-}
-
 fn compaction(c: &wire::Compaction) -> RowKind {
     RowKind::Compaction {
         tokens_before: c.tokens_before,
@@ -1178,12 +1221,12 @@ fn error(e: &wire::ApiError) -> (RowKind, Option<Decision>, bool) {
 /// a rule across it for each said nothing the person acts on; how an exited
 /// agent ended is the composer's to say. A compaction is drawn from its own
 /// row beside the boundary.
-fn boundary(b: &wire::Boundary) -> RowKind {
+fn boundary(state: &SessionState, b: &wire::Boundary) -> RowKind {
     match b.kind() {
         BoundaryKind::Cleared | BoundaryKind::DaemonLost => RowKind::Boundary {
             kind: b.kind(),
             cause: b.exit.as_ref().map_or_else(String::new, |exit| {
-                ui_state::exit_words(exit.cause, exit.detail.as_deref())
+                ui_state::exit_words(&state.provider_name(), exit.cause, exit.detail.as_deref())
             }),
         },
         BoundaryKind::Unspecified
@@ -1247,12 +1290,13 @@ fn unrecognized(u: &wire::Unrecognized) -> RowKind {
     }
 }
 
-fn lines(text: &str) -> u32 {
-    if text.is_empty() {
-        0
-    } else {
-        text.lines().count() as u32
-    }
+/// How many lines `text` holds, as `str::lines` counts them: each `\n`
+/// ends one, and text after the last is one more. Counted by byte, since
+/// it runs over every step's output whenever the chat's rows are built.
+pub(crate) fn lines(text: &str) -> u32 {
+    let ends = text.bytes().filter(|&byte| byte == b'\n').count();
+    let open = usize::from(!text.is_empty() && !text.ends_with('\n'));
+    u32::try_from(ends + open).unwrap_or(u32::MAX)
 }
 
 /// What the interpreter read from a call's input: what it names, and the
@@ -1275,22 +1319,30 @@ fn explore_result(verb: ExploreVerb, phase: CallPhase, outcome: &str) -> String 
     }
 }
 
-fn output_head(text: &str) -> (Vec<String>, usize) {
-    let all: Vec<&str> = text.lines().collect();
-    let head = all
-        .iter()
-        .take(OUTPUT_HEAD_LINES)
-        .map(|line| (*line).to_owned())
-        .collect();
-    (head, all.len().saturating_sub(OUTPUT_HEAD_LINES))
+/// What a command row keeps of its output: the last lines and the count.
+/// Read from the end of the text without splitting the rest, so a long
+/// output costs a count of its line ends.
+struct Output {
+    tail: Vec<String>,
+    lines: u32,
+}
+
+fn command_output(text: &str) -> Output {
+    Output {
+        tail: output_tail(text),
+        lines: lines(text),
+    }
 }
 
 fn output_tail(text: &str) -> Vec<String> {
-    let all: Vec<&str> = text.lines().collect();
-    all[all.len().saturating_sub(OUTPUT_TAIL_LINES)..]
-        .iter()
-        .map(|line| (*line).to_owned())
-        .collect()
+    let mut tail: Vec<String> = text
+        .lines()
+        .rev()
+        .take(OUTPUT_TAIL_LINES)
+        .map(str::to_owned)
+        .collect();
+    tail.reverse();
+    tail
 }
 
 fn image_of(attachments: &[Attachment]) -> Option<BlobRef> {
@@ -1360,17 +1412,15 @@ fn claude_tool(
                 duration_ms,
             },
             Some(claude_tool_input::Of::Shell(shell)) => {
-                let output = terminal_text(&tool.outcome_text);
-                let (output_head, more_lines) = output_head(&output);
+                let output = command_output(&terminal_text(&tool.outcome_text));
                 RowKind::Command {
                     command: named.to_owned(),
                     description: shell.description.clone(),
                     state: view,
                     exit_code: tool.exit_code,
-                    output_head,
-                    more_lines,
                     output_trimmed: false,
-                    output_tail: output_tail(&output),
+                    output_tail: output.tail,
+                    output_lines: output.lines,
                     duration_ms,
                 }
             }
@@ -1411,6 +1461,7 @@ fn claude_tool(
             Some(claude_tool_input::Of::Subagent(_)) => RowKind::Subagent {
                 description: named.to_owned(),
                 continued: false,
+                background: tool.background,
                 state: view,
                 answer: tool.outcome_text.clone(),
                 duration_ms,
@@ -1421,6 +1472,7 @@ fn claude_tool(
             _ if !tool.child_agent_id.is_empty() => RowKind::Subagent {
                 description: named.to_owned(),
                 continued: true,
+                background: tool.background,
                 state: view,
                 answer: tool.outcome_text.clone(),
                 duration_ms,
@@ -1568,7 +1620,19 @@ fn codex_work(
             state: view,
             result: explore_result(verb, view, &held.item.text),
         },
+        (Some(Of::Command(command)), _)
+            if ui_state::body::background_end(&held.item, &held.body) =>
+        {
+            RowKind::Task {
+                description: command.command.clone(),
+                state: view,
+                result: output_tail(&terminal_text(&held.item.text)).join("\n"),
+                exit_code: command.exit_code,
+            }
+        }
         (of, _) => match of {
+            // Codex reports the command itself, which runs on after its
+            // turn ends: the launch is over once that turn is.
             Some(Of::Command(command)) if command.background => RowKind::Background {
                 command: command.command.clone(),
                 description: String::new(),
@@ -1576,17 +1640,15 @@ fn codex_work(
                 duration_ms,
             },
             Some(Of::Command(command)) => {
-                let output = terminal_text(&held.item.text);
-                let (output_head, more_lines) = output_head(&output);
+                let output = command_output(&terminal_text(&held.item.text));
                 RowKind::Command {
                     command: command.command.clone(),
                     description: String::new(),
                     state: view,
                     exit_code: command.exit_code,
-                    output_head,
-                    more_lines,
                     output_trimmed: command.output_dropped_bytes > 0,
-                    output_tail: output_tail(&output),
+                    output_tail: output.tail,
+                    output_lines: output.lines,
                     duration_ms,
                 }
             }
@@ -1654,6 +1716,7 @@ fn codex_work(
                         collab.prompt.clone()
                     },
                     continued: !spawns,
+                    background: false,
                     state: view,
                     answer: String::new(),
                     duration_ms: None,
@@ -2092,6 +2155,29 @@ pub(crate) fn first_change(hunks: &[PatchHunk]) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_commands_output_is_counted_and_cut_as_its_lines_read() {
+        for text in [
+            "",
+            "\n",
+            "a",
+            "a\n",
+            "a\n\nb",
+            "a\r\nb\r\n",
+            "\n\n\n",
+            "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14",
+        ] {
+            let all: Vec<&str> = text.lines().collect();
+            let output = command_output(text);
+            assert_eq!(output.lines as usize, all.len(), "{text:?}");
+            assert_eq!(
+                output.tail,
+                all[all.len().saturating_sub(OUTPUT_TAIL_LINES)..].to_vec(),
+                "{text:?}"
+            );
+        }
+    }
 
     fn line(number: u32, kind: LineKind, text: &str) -> PatchLine {
         PatchLine {

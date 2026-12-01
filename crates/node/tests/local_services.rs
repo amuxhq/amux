@@ -15,8 +15,9 @@ use support::*;
 use tonic::transport::Channel;
 use tonic::{Code, Request};
 use wire::{
-    GetBlobRequest, GetDraftRequest, GetItemRequest, ListItemsRequest, Phase, PutBlobRequest,
-    ResolveHostRequest, SubscribeInventoryRequest, SubscribeSessionRequest, UpdateDraftRequest,
+    GetBlobRequest, GetDraftRequest, GetItemRequest, ListEntriesRequest, ListItemsRequest, Phase,
+    PutBlobRequest, ResolveHostRequest, SubscribeInventoryRequest, SubscribeSessionRequest,
+    UpdateDraftRequest,
 };
 
 use crate::peer_server::{Pair, serving};
@@ -73,6 +74,22 @@ async fn reads(channel: &Channel, agent: &[u8], hash: &[u8]) -> Vec<(&'static st
             "ListItems",
             sessions
                 .list_items(ListItemsRequest {
+                    agent_id: agent.to_vec(),
+                    turn: 1,
+                    after_order: 0,
+                    page_size: 10,
+                })
+                .await
+                .err()
+                .map(|status| status.code())
+                // A turn the agent has not had yet is a read it was let
+                // make.
+                .filter(|code| *code != Code::NotFound),
+        ),
+        (
+            "ListEntries",
+            sessions
+                .list_entries(ListEntriesRequest {
                     agent_id: agent.to_vec(),
                     before_order: None,
                     page_size: 10,

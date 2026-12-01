@@ -256,7 +256,7 @@ impl Run {
 /// Whether the turn end in `out` was marked the incarnation's last.
 fn marked_last(out: &[Output]) -> Option<bool> {
     out.iter().find_map(|output| match output {
-        Output::AppendJournal(step) => step.turn_end.as_ref().map(|end| end.last),
+        Output::AppendJournal(step) => step.report.as_ref().map(|report| report.last),
         _ => None,
     })
 }
@@ -454,7 +454,7 @@ fn a_stop_right_after_an_injected_message_exits_stopped_at_the_turns_end() {
     let outcomes: Vec<i32> = out
         .iter()
         .filter_map(|output| match output {
-            Output::AppendJournal(step) => step.turn_end.as_ref().map(|end| end.outcome),
+            Output::AppendJournal(step) => step.reported().map(|turn| turn.outcome),
             _ => None,
         })
         .collect();

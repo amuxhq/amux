@@ -26,14 +26,15 @@ effect log "Codex deprecation notice: Full-history hydration is deprecated for p
 ## 23 recorded 22: input 0x84ff2c4862884296aa061efd32b6e7d4
 effect reply 0x84ff2c4862884296aa061efd32b6e7d4 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"84ff2c4862884296aa061efd32b6e7d4\",\"input\":[{\"text\":\"Run exactly this shell command once, with your shell tool, and nothing else: curl -sI https://example.com. The sandbox has no network, so request escalated permissions for it. Then reply with its status line.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191d2-37cf-7c01-b7f5-a536d968294c\"}}"
-item prompt:84ff2c4862884296aa061efd32b6e7d4 prompt final input=0x84ff2c4862884296aa061efd32b6e7d4 at=1793447835762 text="Run exactly this shell command once, with your shell tool, and nothing else: curl -sI https://example.com. The sandbox has no network, so request escalated permissions for it. Then reply with its status line."
+item prompt:84ff2c4862884296aa061efd32b6e7d4 prompt final input=0x84ff2c4862884296aa061efd32b6e7d4 at=1793447835762 text="Run exactly this shell command once, with your shell tool, and nothing else: curl -sI https://example.com. The sandbox has no network, so request escalated permissions for it. Then reply with its status line." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447835762 conversation=01a191d2-37cf-7c01-b7f5-a536d968294c model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING]
+turn 1 open at=1793447835762 opened_by=[prompt:84ff2c4862884296aa061efd32b6e7d4]
 ## 30 recorded 29: fact Rpc method=account/updated
 snapshot WORKING queue=[] working_on=- at=1793447836087 conversation=01a191d2-37cf-7c01-b7f5-a536d968294c model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING]
 ## 33 recorded 32: fact Rpc method=mcpServer/startupStatus/updated
 snapshot WORKING queue=[] working_on=- at=1793447836330 conversation=01a191d2-37cf-7c01-b7f5-a536d968294c model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 39 recorded 38: fact Rpc method=item/started
-item msg_09ec161390ef28f8016ae5d79f541081919753f56400f462fc working_note open at=1793447839340 text=""
+item msg_09ec161390ef28f8016ae5d79f541081919753f56400f462fc working_note open at=1793447839340 text="" turn=1
 ## 41 recorded 40: fact Rpc method=item/agentMessage/delta
 append msg_09ec161390ef28f8016ae5d79f541081919753f56400f462fc "I"
 ## 43 recorded 42: fact Rpc method=item/agentMessage/delta
@@ -67,22 +68,22 @@ append msg_09ec161390ef28f8016ae5d79f541081919753f56400f462fc " line"
 ## 63 recorded 62: fact Rpc method=item/agentMessage/delta
 append msg_09ec161390ef28f8016ae5d79f541081919753f56400f462fc ".\n"
 ## 65 recorded 64: fact Rpc method=item/completed
-item msg_09ec161390ef28f8016ae5d79f541081919753f56400f462fc working_note final at=1793447839340 text="I’ll run the command once with escalated permissions and return its status line.\n"
+item msg_09ec161390ef28f8016ae5d79f541081919753f56400f462fc working_note final at=1793447839340 text="I’ll run the command once with escalated permissions and return its status line.\n" turn=1
 ## 67 recorded 66: fact Rpc method=item/started
-item exec-7885f783-3150-41fe-8f91-81bcff3c1e54 work open at=1793447840244 text="" command "curl -sI https://example.com" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING
+item exec-7885f783-3150-41fe-8f91-81bcff3c1e54 work open at=1793447840244 text="" command "curl -sI https://example.com" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING turn=1
 ## 68 recorded 67: fact Rpc method=item/autoApprovalReview/started
-item review:9c47dc8f-be63-4075-8c2c-535253234ab0 verdict final at=1793447840244 text="" IN_PROGRESS:inProgress risk=- on=exec-7885f783-3150-41fe-8f91-81bcff3c1e54 ""
+item review:9c47dc8f-be63-4075-8c2c-535253234ab0 verdict final at=1793447840244 text="" IN_PROGRESS:inProgress risk=- on=exec-7885f783-3150-41fe-8f91-81bcff3c1e54 "" turn=1
 ## 72 recorded 71: fact Rpc method=item/autoApprovalReview/completed
-item review:9c47dc8f-be63-4075-8c2c-535253234ab0 verdict final at=1793447840244 text="" APPROVED:approved risk=low on=exec-7885f783-3150-41fe-8f91-81bcff3c1e54 "Auto-review returned a low-risk allow decision."
-item exec-7885f783-3150-41fe-8f91-81bcff3c1e54 work open at=1793447840244 text="" command "curl -sI https://example.com" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING decision=DECISION_OUTCOME_AUTO_APPROVED
+item review:9c47dc8f-be63-4075-8c2c-535253234ab0 verdict final at=1793447840244 text="" APPROVED:approved risk=low on=exec-7885f783-3150-41fe-8f91-81bcff3c1e54 "Auto-review returned a low-risk allow decision." turn=1
+item exec-7885f783-3150-41fe-8f91-81bcff3c1e54 work open at=1793447840244 text="" command "curl -sI https://example.com" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING decision=DECISION_OUTCOME_AUTO_APPROVED turn=1
 ## 74 recorded 73: fact Rpc method=item/completed
-item exec-7885f783-3150-41fe-8f91-81bcff3c1e54 work final at=1793447840244 text="HTTP/2 200 \r\ndate: Sat, 31 Oct 2026 11:57:22 GMT\r\ncontent-type: text/html; charset=utf-8\r\nserver: cloudflare\r\nlast-modified: Sat, 24 Oct 2026 11:34:40 GMT\r\nallow: GET, HEAD\r\naccept-ranges: bytes\r\nage: 11524\r\ncf-cache-status: HIT\r\ncf-ray: a5327b591fb25a94-CPH\r\nalt-svc: h3=\":443\"; ma=86400\r\n\r\n" command "curl -sI https://example.com" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_AUTO_APPROVED started=1793447842735 ended=1793447842735
+item exec-7885f783-3150-41fe-8f91-81bcff3c1e54 work final at=1793447840244 text="HTTP/2 200 \r\ndate: Sat, 31 Oct 2026 11:57:22 GMT\r\ncontent-type: text/html; charset=utf-8\r\nserver: cloudflare\r\nlast-modified: Sat, 24 Oct 2026 11:34:40 GMT\r\nallow: GET, HEAD\r\naccept-ranges: bytes\r\nage: 11524\r\ncf-cache-status: HIT\r\ncf-ray: a5327b591fb25a94-CPH\r\nalt-svc: h3=\":443\"; ma=86400\r\n\r\n" command "curl -sI https://example.com" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_AUTO_APPROVED started=1793447842735 ended=1793447842735 turn=1
 ## 76 recorded 75: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447842739 conversation=01a191d2-37cf-7c01-b7f5-a536d968294c model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=14978/475000 plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 77 recorded 76: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1793447842739 conversation=01a191d2-37cf-7c01-b7f5-a536d968294c model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=14978/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 79 recorded 78: fact Rpc method=item/started
-item msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6 message open at=1793447844592 text=""
+item msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6 message open at=1793447844592 text="" turn=1
 ## 81 recorded 80: fact Rpc method=item/agentMessage/delta
 append msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6 "HTTP"
 ## 83 recorded 82: fact Rpc method=item/agentMessage/delta
@@ -94,11 +95,11 @@ append msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6 " "
 ## 86 recorded 85: fact Rpc method=item/agentMessage/delta
 append msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6 "200"
 ## 88 recorded 87: fact Rpc method=item/completed
-item msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6 message final at=1793447844592 text="HTTP/2 200"
+item msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6 message final at=1793447844592 text="HTTP/2 200" turn=1
 ## 90 recorded 89: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447844675 conversation=01a191d2-37cf-7c01-b7f5-a536d968294c model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15125/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 94 recorded 93: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447844678 text="" #1 TURN_OUTCOME_COMPLETED started=1793447835770
 snapshot said "HTTP/2 200"
 snapshot IDLE queue=[] working_on=- at=1793447844678 conversation=01a191d2-37cf-7c01-b7f5-a536d968294c model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15125/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-turn_end 1 last=msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6
+turn 1 ended completed at=1793447844678 started=1793447835762 opened_by=[prompt:84ff2c4862884296aa061efd32b6e7d4] steers=[] answer=[msg_09ec161390ef28f8016ae5d7a492f48191be9002c539a8d6d6] measured=8908
+report 1

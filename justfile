@@ -296,7 +296,7 @@ full-debug:
 
 # Render or inspect deterministic TUI evidence.
 shot *ARGS:
-    if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 600 {{buck2}} run --quiet //crates/shot:amux-shot -- "$@"
+    if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 600 {{buck2}} run //crates/shot:amux-shot -- "$@"
 
 # Replay a report (its id, its prefix in the reports bucket, its file or its
 # folder), an installation folder, or a relay's or the supervisor's report
@@ -581,8 +581,100 @@ perf *ARGS:
 perf-profile TEMPLATE LIMIT="300s":
     set -e; {{bounded}} 2400 cargo build --locked --release -p qualification --bin perf --features perf; {{bounded}} 2400 cargo build --locked --release -p amux -p provider-fakes --bins; mkdir -p target/perf-profile; out="target/perf-profile/$(date +%Y%m%d-%H%M%S)"; window=; case "{{TEMPLATE}}" in "System Trace") window="--window 300s" ;; esac; {{bounded}} 1800 xcrun xctrace record --template "{{TEMPLATE}}" $window --no-prompt --time-limit "{{LIMIT}}" --env TESTNET_BINARIES="$PWD/target/release" --target-stdout "$out.log" --output "$out.trace" --launch -- "$PWD/target/release/perf" --only flood || echo "xctrace exited $? (a time limit ends the run this way)"; pkill -9 -f "$PWD/target/release/amux agent" || true; pkill -9 -f "$PWD/target/release/fake-" || true; pkill -9 -f "$PWD/target/release/perf --cluster-warmer" || true; test -d "$out.trace"; echo "$out.trace"
 
+# The Mac app's chat benchmarks (docs/PERFORMANCE.md, "The chat benchmarks"),
+# measured in the app's own model with its window drawn off every display;
+# writes target/bench/mac.json.
+# Measure how chats feel in the Mac app.
+bench-mac *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries)
+    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin)
+    export TESTNET_BINARIES
+    {{bounded}} 3600 {{buck2}} build //apps/apple:AmuxMacBench --out target/mac/AmuxMacBench.xctest
+    exec {{bounded}} 7200 "$testnet" journey bench-mac "$@"
+
+# The same benchmarks on the iPhone app, the optimised Measured build on the
+# leased golden simulator; writes target/bench/phone.json.
+# Measure how chats feel in the iPhone app.
+bench-phone *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    TESTNET_BINARIES=$({{bounded}} 1800 scripts/built //crates/provider-fakes:binaries)
+    testnet=$({{bounded}} 1800 scripts/built //crates/testnet:testnet-bin)
+    export TESTNET_BINARIES
+    {{bounded}} 3600 scripts/py -B apps/apple/Tools/ios-build.py --configuration measured
+    exec scripts/with iphone -- {{bounded}} 7200 "$testnet" journey bench-phone "$@"
+
 # Records the loopback scaling curve of the production relay at 10, 100 and
 # 1,000 connections (aggregate throughput, stream-open latency p50 and p99);
 # --baseline records, --compare judges within noise (docs/PERFORMANCE.md).
 relay-curve *ARGS:
     set -e; if [ "${1-}" = -- ]; then shift; fi; {{bounded}} 2400 cargo build --locked --release -p qualification --bin relay-curve --features perf; {{bounded}} 1200 target/release/relay-curve "$@"
+
+# The chat benchmarks (docs/PERFORMANCE.md, "The chat benchmarks"): the same
+# seeded chats played into each client and measured through it, three runs
+# by default, medians to target/bench/<client>.json with a table. By hand
+# only, never in premerge or CI: the numbers are this machine's.
+# Benchmark the terminal client's chat: open, switch, scroll, unfold, stream.
+bench-tui *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    TESTNET_BINARIES=$({{bounded}} 3600 scripts/built //crates/provider-fakes:binaries "$release")
+    CHAT_BENCH_TESTNET=$({{bounded}} 3600 scripts/built //crates/testnet:testnet-bin "$release")
+    bench=$({{bounded}} 3600 scripts/built //crates/chat-bench:chat-bench "$release")
+    export TESTNET_BINARIES CHAT_BENCH_TESTNET
+    exec {{bounded}} 3600 "$bench" tui "$@"
+
+# Benchmark the daemon's wire: bytes to open a chat here and on a copy, and a copy's catch-up.
+bench-wire *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    TESTNET_BINARIES=$({{bounded}} 3600 scripts/built //crates/provider-fakes:binaries "$release")
+    CHAT_BENCH_TESTNET=$({{bounded}} 3600 scripts/built //crates/testnet:testnet-bin "$release")
+    bench=$({{bounded}} 3600 scripts/built //crates/chat-bench:chat-bench "$release")
+    export TESTNET_BINARIES CHAT_BENCH_TESTNET
+    exec {{bounded}} 3600 "$bench" wire "$@"
+
+# Benchmark the Android app's chat on the pinned emulator, as `bench-tui` does the terminal's.
+bench-android *ARGS:
+    #!/usr/bin/env sh
+    set -eu
+    if [ "${1-}" = -- ]; then shift; fi
+    release=--target-platforms=root//build/platforms:{{host_platform}}-testing-release
+    AMUX_ANDROID_APK=$({{bounded}} 3000 scripts/built //apps/android/app:debug)
+    TESTNET_BINARIES=$({{bounded}} 3600 scripts/built //crates/provider-fakes:binaries "$release")
+    testnet=$({{bounded}} 3600 scripts/built //crates/testnet:testnet-bin "$release")
+    export AMUX_ANDROID_APK TESTNET_BINARIES
+    exec {{bounded}} 3600 "$testnet" journey android-bench "$@"
+
+# Write the benchmark chats as JSON, to read what the benchmarks play.
+bench-chats OUT="target/bench/chats":
+    bench=$({{bounded}} 1800 scripts/built //crates/chat-bench:chat-bench) && {{bounded}} 600 "$bench" fixture --out "{{OUT}}"
+
+# Run every chat benchmark this machine can: the terminal's and the wire's,
+# Android's where its emulator is set up, and on a Mac the Mac app's and the
+# iPhone app's.
+# Run every chat benchmark this machine can.
+bench:
+    #!/usr/bin/env sh
+    set -eu
+    just bench-tui
+    just bench-wire
+    if command -v emulator >/dev/null 2>&1 && emulator -list-avds 2>/dev/null | grep -qx amux-android-1; then
+        just bench-android
+    else
+        echo "bench-android: skipped, no amux-android-1 emulator here (just android emulator makes it)"
+    fi
+    if [ "$(uname)" = Darwin ]; then
+        just bench-mac
+        just bench-phone
+    else
+        echo "bench-mac, bench-phone: skipped, they run on a Mac"
+    fi

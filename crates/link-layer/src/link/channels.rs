@@ -1098,6 +1098,13 @@ mod tests {
                 )]))))
             }
 
+            async fn fetch_entries(
+                &self,
+                _: Request<wire::FetchEntriesRequest>,
+            ) -> Answer<wire::FetchEntriesResponse> {
+                unanswered()
+            }
+
             async fn fetch_items(
                 &self,
                 _: Request<wire::FetchItemsRequest>,

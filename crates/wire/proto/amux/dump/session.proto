@@ -53,11 +53,39 @@ message ClientSession {
   bool arrivals_moved_on = 20;
   uint64 arrivals_changes = 21;
   bool reload_owed = 22;
+  // Turn records held above the window while the reader is in history.
+  repeated amux.v1.TurnEntry arrival_turns = 23;
 }
 
 message ClientTranscript {
   repeated amux.v1.Item items = 1;
   bool exhausted = 2;
+  // The turn records the window holds: the running turn's, and each
+  // finished turn's whose place is in the window.
+  repeated ClientTurn turns = 3;
+  // Revisions of the running turn's earlier work that arrived while the
+  // window lacked that work, kept for a read of it to merge.
+  repeated amux.v1.Item gap_revisions = 4;
+}
+
+message ClientTurn {
+  amux.v1.Turn record = 1;
+  // Why its work could not be read, if it could not.
+  ClientUnread unread = 2;
+  // The running turn's earlier work was read: the window keeps all of it.
+  bool kept = 3;
+  // A page of its items is on its way.
+  bool asked = 4;
+}
+
+// Why a finished turn's work could not be read.
+enum ClientUnread {
+  // It could, or nobody has tried since the reader closed it.
+  CLIENT_UNREAD_NONE = 0;
+  // The agent's owner was out of reach.
+  CLIENT_UNREAD_UNREACHABLE = 1;
+  // Anything else: the owner no longer keeps the turn, say.
+  CLIENT_UNREAD_FAILED = 2;
 }
 
 message ClientCatalogue {
@@ -144,7 +172,41 @@ message ClientSessionMsg {
     ClientReloading reloading = 11;
     uint64 window = 12;
     ClientCatalogue catalogue = 13;
+    ClientEntries entries = 14;
+    ClientTurnItems turn_items = 15;
+    ClientTurnUnread turn_unread = 16;
+    // The reader closed the turn with this id.
+    uint64 turn_closed = 17;
+    ClientTurnAsked turn_asked = 18;
   }
+}
+
+// An older page of the chat's outline, newest first.
+message ClientEntries {
+  repeated amux.v1.Entry entries = 1;
+  bool exhausted = 2;
+  uint64 epoch = 3;
+}
+
+// A page of one finished turn's items, oldest first.
+message ClientTurnItems {
+  uint64 turn = 1;
+  repeated amux.v1.Item items = 2;
+  bool done = 3;
+  uint64 epoch = 4;
+}
+
+// A page of the turn's items was asked for.
+message ClientTurnAsked {
+  uint64 turn = 1;
+  uint64 epoch = 2;
+}
+
+// The turn's work could not be read.
+message ClientTurnUnread {
+  uint64 turn = 1;
+  uint64 epoch = 2;
+  ClientUnread why = 3;
 }
 
 message ClientPage {

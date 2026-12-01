@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use app_runtime::{AppRuntime, Chat, DEFAULT_TAIL, Wake};
+use app_runtime::{AppRuntime, CHAT_CAP, Chat, Wake};
 use client::SystemClock;
 use net_harness::{AgentDecl, FakeKind, HostDecl, Net, PATIENCE, Topology};
 use provider_fakes::script::{Ask, Step, Subagent, Tool, ToolClass};
@@ -157,14 +157,61 @@ impl Client {
                 .ok_or_else(|| "not listed".to_owned())
         })
         .await;
-        let chat = self
-            .runtime
-            .open_chat(agent, DEFAULT_TAIL, false)
-            .await
-            .unwrap();
+        let chat = self.runtime.open_chat(agent).await.unwrap();
         chat.opening();
         self.chats.push(chat.clone());
         chat
+    }
+
+    /// The subagent `name`'s chat with every turn and run opened, once it
+    /// holds its `said`th step: a finished turn folds to its answer, and the
+    /// steps before it are read when the turn opens; a run folds to its
+    /// newest step.
+    async fn whole(&mut self, chat: &Chat, name: &str, said: usize) -> Vec<Row> {
+        // Quoted, so step 1 is not found in step 10.
+        let first = format!("\"{name} step 1\"");
+        let last = format!("\"{name} step {said}\"");
+        self.until(&format!("{name}'s whole chat"), |_| {
+            let opened = chat.fold_state().turns;
+            let folded_turns: Vec<u64> = chat
+                .session()
+                .state()
+                .transcript()
+                .turns()
+                .map(|turn| turn.record.id)
+                .filter(|turn| !opened.contains(turn))
+                .collect();
+            for turn in &folded_turns {
+                chat.toggle_turn_id(*turn);
+            }
+            let rows = rows(chat);
+            let folded_runs: Vec<&Row> = rows
+                .iter()
+                .filter(|row| row.run.as_ref().is_some_and(|run| !run.open))
+                .collect();
+            for row in &folded_runs {
+                chat.toggle_run(&row.id);
+            }
+            let reading = rows.iter().any(|row| {
+                matches!(&row.kind, RowKind::TurnLine(line) if line.loading)
+                    || matches!(row.kind, RowKind::EarlierWork { .. })
+            });
+            let whole = chat.frame().caught_up
+                && !reading
+                && folded_turns.is_empty()
+                && folded_runs.is_empty()
+                && says(chat, &first)
+                && says(chat, &last);
+            whole.then(|| rows.clone()).ok_or_else(|| {
+                format!(
+                    "{} rows, {} turns and {} runs folded",
+                    rows.len(),
+                    folded_turns.len(),
+                    folded_runs.len()
+                )
+            })
+        })
+        .await
     }
 
     /// Waits until `check` passes over what this client holds, taking every
@@ -193,6 +240,52 @@ impl Client {
             }
         }
     }
+}
+
+/// Opens every turn the chat holds, as a reader opening each line does:
+/// a finished turn's work is read only then.
+/// Opens every finished turn the chat holds, as a reader opens its line,
+/// and reads each one's work in.
+async fn open_turns(chat: &Chat) {
+    let turns: Vec<u64> = chat
+        .session()
+        .state()
+        .transcript()
+        .turns()
+        .map(|turn| turn.record.id)
+        .collect();
+    let opened = chat.fold_state().turns;
+    for turn in turns {
+        if !opened.contains(&turn) {
+            chat.toggle_turn_id(turn);
+        }
+        chat.session().open_turn(turn).await.unwrap();
+    }
+}
+
+/// The lead's calls once its turns and the group of them are open: one row
+/// per subagent.
+async fn opened_calls(client: &mut Client, chat: &Chat) -> Vec<Row> {
+    open_turns(chat).await;
+    let first = client
+        .until("the group's first call", |_| {
+            calls(chat)
+                .into_iter()
+                .next()
+                .ok_or_else(|| "no call drawn".to_owned())
+        })
+        .await;
+    if first.group.as_ref().is_some_and(|group| !group.open) {
+        chat.toggle_group(&first.id);
+    }
+    client
+        .until("the lead's call rows", |_| {
+            let found = calls(chat);
+            (found.len() == 4)
+                .then_some(found.clone())
+                .ok_or_else(|| format!("{} calls", found.len()))
+        })
+        .await
 }
 
 /// The fleet's row for the agent `id`, as `wire` carries it.
@@ -230,8 +323,10 @@ fn lead_key(net: &Net) -> AgentKey {
     }
 }
 
+/// The chat's rows, from one read of it: ids and rows taken in two reads
+/// straddle whatever lands between them, such as a turn's work arriving.
 fn rows(chat: &Chat) -> Vec<Row> {
-    chat.rows_for(&chat.keys())
+    chat.feed().rows
 }
 
 fn shown(row: &Row) -> String {
@@ -409,7 +504,8 @@ async fn four_parallel_subagents(kind: FakeKind) {
     for (client, chat) in [(&mut desk, &desk_lead), (&mut laptop, &laptop_lead)] {
         client
             .until("the lead's first turn", |_| {
-                (says(chat, "Early turn, finding 1.") && says(chat, "Second turn, note 20."))
+                // A finished turn folds to its answer.
+                (says(chat, "The first survey is done.") && says(chat, "Second turn, note 20."))
                     .then_some(())
                     .ok_or_else(|| format!("{} rows", chat.keys().len()))
             })
@@ -643,7 +739,7 @@ async fn four_parallel_subagents(kind: FakeKind) {
         ("laptop's client, opened after", &fresh_lead),
     ] {
         assert!(
-            says(chat, "Early turn, finding 1."),
+            says(chat, "The first survey is done."),
             "{name}: the lead's first turn left the window"
         );
         for sub in ["alpha", "bravo", "charlie", "delta"] {
@@ -653,30 +749,36 @@ async fn four_parallel_subagents(kind: FakeKind) {
             );
         }
         println!(
-            "{name}: the lead's window holds {} rows, from \"Early turn, finding 1.\" on, and no subagent's steps",
+            "{name}: the lead's window holds {} rows, its first turn among them, and no subagent's steps",
             chat.keys().len()
         );
     }
 
     // The lead's chat holds one row per subagent, folded into one group of
     // four: the group draws at its first call, its state read from the
-    // fleet.
-    let rows_opening = calls(&desk_lead);
+    // fleet, and opened draws every call.
+    open_turns(&desk_lead).await;
+    let ids = [&alpha, &bravo, &charlie, &delta].map(|sub| sub.agent_id.clone());
+    let folded = desk
+        .until("the lead's folded group", |_| {
+            let found = calls(&desk_lead);
+            (found.len() == 1)
+                .then(|| found[0].clone())
+                .ok_or_else(|| format!("{} calls", found.len()))
+        })
+        .await;
+    let group = folded.group.as_ref().expect("the calls are grouped");
+    assert_eq!(group.agents, ids);
+    assert!(!group.open, "the group draws at its first call");
+    let rows_opening = opened_calls(&mut desk, &desk_lead).await;
     let opened: Vec<Vec<u8>> = rows_opening
         .iter()
         .map(|row| row.opens.clone().unwrap())
         .collect();
-    let ids = [&alpha, &bravo, &charlie, &delta].map(|sub| sub.agent_id.clone());
     assert_eq!(
         opened, ids,
         "one call row for each subagent, in the order started"
     );
-    for (at, row) in rows_opening.iter().enumerate() {
-        let group = row.group.as_ref().expect("the calls are grouped");
-        assert_eq!(group.agents, ids);
-        assert!(!group.open);
-        assert_eq!(row.collapsed, at > 0, "the group draws at its first call");
-    }
     let groups = desk_lead.agents().groups;
     assert_eq!(groups.len(), 1);
     let state = &groups[0].state;
@@ -699,7 +801,11 @@ async fn four_parallel_subagents(kind: FakeKind) {
         ("delta", 15, 15),
     ];
     let mut held_by_subagents = 0;
-    for (row, (name, said, calls_made)) in calls(&laptop_lead).iter().zip(played) {
+    for (row, (name, said, calls_made)) in opened_calls(&mut laptop, &laptop_lead)
+        .await
+        .iter()
+        .zip(played)
+    {
         let opened = laptop_lead
             .agents()
             .agents
@@ -718,17 +824,7 @@ async fn four_parallel_subagents(kind: FakeKind) {
             .expect("the row opens one of the four");
         net.current_listed("laptop", listed).await.unwrap();
         let chat = laptop.open(&opened.agent).await;
-        let held = laptop
-            .until(&format!("{name}'s whole chat"), |_| {
-                let rows = rows(&chat);
-                (chat.frame().caught_up
-                    && rows
-                        .iter()
-                        .any(|row| shown(row).contains(&format!("{name} step {said}"))))
-                .then_some(rows)
-                .ok_or_else(|| format!("{} rows", chat.keys().len()))
-            })
-            .await;
+        let held = laptop.whole(&chat, name, said).await;
         check_own_steps(kind, name, &held, said, calls_made);
         held_by_subagents += held.len();
         println!(
@@ -747,11 +843,11 @@ async fn four_parallel_subagents(kind: FakeKind) {
     // window.
     let lead_rows = desk_lead.keys().len();
     assert!(
-        lead_rows + held_by_subagents > DEFAULT_TAIL as usize,
+        lead_rows + held_by_subagents > CHAT_CAP as usize,
         "the story is too small to show the window held: {lead_rows} + {held_by_subagents}"
     );
     println!(
-        "the lead's {lead_rows} rows and its subagents' {held_by_subagents} are more than the {DEFAULT_TAIL} a window holds"
+        "the lead's {lead_rows} rows and its subagents' {held_by_subagents} are more than the {CHAT_CAP} a window holds"
     );
 
     // A client that comes late, on a host that joins now, catches up on a
@@ -765,14 +861,17 @@ async fn four_parallel_subagents(kind: FakeKind) {
     net.add_link("desk", "tablet").await.unwrap();
     let mut tablet = Client::connect(&net, "tablet", "tablet's late client").await;
     let tablet_lead = tablet.open(&lead).await;
-    let alpha_row = tablet
-        .until("the lead's call rows", |_| {
-            let found = calls(&tablet_lead);
-            (found.len() == 4)
-                .then(|| found[0].clone())
-                .ok_or_else(|| format!("{} calls", found.len()))
+    // Its turns are over: the calls are in their work.
+    tablet
+        .until("the lead's turns", |_| {
+            tablet_lead
+                .frame()
+                .caught_up
+                .then_some(())
+                .ok_or_else(|| "catching up".to_owned())
         })
         .await;
+    let alpha_row = opened_calls(&mut tablet, &tablet_lead).await[0].clone();
     let opened = tablet
         .until("alpha in the tablet's fleet", |_| {
             tablet_lead
@@ -785,17 +884,7 @@ async fn four_parallel_subagents(kind: FakeKind) {
         .await;
     net.current_listed("tablet", &alpha).await.unwrap();
     let late_alpha = tablet.open(&opened.agent).await;
-    let held = tablet
-        .until("alpha's whole chat", |_| {
-            let rows = rows(&late_alpha);
-            (late_alpha.frame().caught_up
-                && rows
-                    .iter()
-                    .any(|row| shown(row).contains(&format!("alpha step {STEPS}"))))
-            .then_some(rows)
-            .ok_or_else(|| format!("{} rows", late_alpha.keys().len()))
-        })
-        .await;
+    let held = tablet.whole(&late_alpha, "alpha", STEPS).await;
     check_own_steps(kind, "alpha", &held, STEPS, STEPS);
     println!(
         "tablet's late client opens alpha from its row: {} rows, all of them",
@@ -831,7 +920,7 @@ fn check_own_steps(kind: FakeKind, name: &str, rows: &[Row], said: usize, calls:
     for want in &expected {
         assert!(
             found.any(|word| word.contains(&format!("\"{want}\""))),
-            "{name}'s chat lacks {want:?}, in order"
+            "{name}'s chat lacks {want:?}, in order: {words:?}"
         );
     }
     for other in ["alpha", "bravo", "charlie", "delta"]
@@ -847,7 +936,12 @@ fn check_own_steps(kind: FakeKind, name: &str, rows: &[Row], said: usize, calls:
     }
     let made = rows
         .iter()
-        .filter(|row| !matches!(row.kind, RowKind::Prompt { .. } | RowKind::Prose { .. }))
+        .filter(|row| {
+            !matches!(
+                row.kind,
+                RowKind::Prompt { .. } | RowKind::Prose { .. } | RowKind::TurnLine(_)
+            )
+        })
         .count();
     assert_eq!(
         made,
@@ -857,18 +951,26 @@ fn check_own_steps(kind: FakeKind, name: &str, rows: &[Row], said: usize, calls:
     );
 }
 
+/// The turns `agent`'s own host holds for it that have ended, oldest first.
+async fn ended_turns(net: &Net, agent: &str) -> Vec<wire::Turn> {
+    let at = net.agent(agent).unwrap().clone();
+    let key = at.key();
+    net.runtime(&at.host)
+        .unwrap()
+        .read_store(move |store| net_harness::probes::ended_turns(store, &key).unwrap())
+        .await
+        .unwrap()
+}
+
 /// Everything `agent`'s own host holds for it, oldest first.
 async fn items(net: &Net, agent: &str) -> Vec<wire::Item> {
     let at = net.agent(agent).unwrap().clone();
     let key = at.key();
-    let mut items = net
-        .runtime(&at.host)
+    net.runtime(&at.host)
         .unwrap()
-        .read_store(move |store| store.page(&key, None, 1_000).unwrap().items)
+        .read_store(move |store| store.last_n(&key, u32::MAX).unwrap())
         .await
-        .unwrap();
-    items.sort_by_key(|item| item.order);
-    items
+        .unwrap()
 }
 
 /// A one-shot host stays for its background subagent: an amux-spawned
@@ -981,11 +1083,10 @@ async fn a_one_shot_host_stays_until_its_background_subagent_and_follow_up_turn_
     .await;
     let row = agent(&desk.runtime, &helper_id).unwrap();
     assert_eq!(row.incarnation, 1, "helper ran in one process throughout");
-    let said: Vec<String> = items(&net, "helper")
+    let said: Vec<u64> = ended_turns(&net, "helper")
         .await
         .iter()
-        .filter(|item| item.key.starts_with("turn:"))
-        .map(|item| item.key.clone())
+        .map(|turn| turn.id)
         .collect();
     assert_eq!(said.len(), 2, "helper's two turns ended: {said:?}");
     println!(

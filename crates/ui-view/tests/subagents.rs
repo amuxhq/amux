@@ -9,10 +9,7 @@ use std::fmt::Write as _;
 
 use prost::Message;
 use ui_state::{Composer, FleetMsg, FleetState, JobStop, Key, Msg, PhaseView, SessionState};
-use ui_view::{
-    GroupState, Row, ToolRows, chat_agents, chat_rows_for, group_state, opened_agent,
-    subagent_rows_moved, toggle_group,
-};
+use ui_view::{GroupState, Row, chat_agents, group_state, opened_agent, toggle_group};
 use wire::{Item, Kind, Phase, ToolState, session_event};
 
 use crate::runs::{It, event, item};
@@ -93,17 +90,10 @@ fn agent_call(order: u64, n: usize, opens: bool) -> Item {
     call
 }
 
-/// A subagent's own step: a command it ran. History filed it in the
-/// parent's chat under the call that started it (`parent_key`).
-fn step(order: u64, n: usize, i: usize, parent_key: Option<&str>) -> Item {
+/// A subagent's own step, in its own chat: a command it ran.
+fn step(order: u64, n: usize, i: usize) -> Item {
     let mut step = item(order, &It::Run("cargo test", 0));
-    let mut body = wire::ClaudeItem::decode(step.body.as_slice()).unwrap();
-    if let (Some(wire::claude_item::Kind::Tool(tool)), Some(parent)) = (&mut body.kind, parent_key)
-    {
-        tool.parent_key = parent.to_owned();
-    }
     step.key = format!("sub-{n}-step-{i}");
-    step.body = body.encode_to_vec();
     step
 }
 
@@ -127,11 +117,7 @@ fn put(state: &mut SessionState, item: Item) -> Vec<Key> {
 fn history(state: &mut SessionState) -> u64 {
     let mut order = 0;
     for turn in 0..12 {
-        for it in [
-            It::Prompt("next part"),
-            It::Say("done with that part"),
-            It::Turn,
-        ] {
+        for it in [It::Prompt("next part"), It::Say("done with that part")] {
             order += 1;
             let mut item = item(order, &it);
             item.key = format!("history-{turn}-{order}");
@@ -143,10 +129,24 @@ fn history(state: &mut SessionState) -> u64 {
 
 /// What a person sees of a window: the rows drawn, oldest first.
 fn drawn(state: &SessionState) -> Vec<Row> {
-    let open = HashSet::new();
-    crate::support::all_rows(state, ToolRows::Collapse { open: &open })
+    crate::support::rows_with(state, &HashSet::new())
+}
+
+/// The rows the feed draws for `keys`, with the runs and groups `open`
+/// holds a member of opened, in the feed's order.
+fn rows_of(state: &SessionState, keys: &[&str], open: &HashSet<Key>) -> Vec<Row> {
+    crate::support::rows_with(state, open)
         .into_iter()
-        .filter(|row| !row.collapsed)
+        .filter(|row| keys.contains(&row.id.as_str()))
+        .collect()
+}
+
+/// Every held key: everything opened.
+fn every(state: &SessionState) -> HashSet<Key> {
+    state
+        .transcript()
+        .iter()
+        .map(|held| held.item.key.clone())
         .collect()
 }
 
@@ -170,45 +170,9 @@ const SUBAGENTS: usize = 4;
 /// of the 200 rows and kept coming; past 200 they take the calls too.
 const STEPS: usize = 55;
 
-/// How a parent's chat held four busy parallel subagents while their steps
-/// were filed under it: 180 steps fill the window, the trim takes the
-/// parent's history and then the calls the steps hang under, and the steps
-/// fold under calls no longer held, so almost nothing is drawn. Journals
-/// from before still read this way; nothing repairs them.
-#[test]
-fn four_busy_parallel_subagents_filed_under_their_parent_took_its_history() {
-    let mut state = session(parent());
-    let mut order = history(&mut state);
-    order += 1;
-    put(
-        &mut state,
-        item(order, &It::Prompt("survey the four parts")),
-    );
-    for n in 0..SUBAGENTS {
-        order += 1;
-        put(&mut state, agent_call(order, n, false));
-    }
-    for i in 0..STEPS {
-        for n in 0..SUBAGENTS {
-            order += 1;
-            put(
-                &mut state,
-                step(order, n, i, Some(&format!("agent-call-{n}"))),
-            );
-        }
-    }
-    let picture = picture("before", &state);
-    println!("{picture}");
-    let held = |key: &str| state.transcript().get(key).is_some();
-    assert!(!held("history-0-1"), "{picture}");
-    assert!(!held("agent-call-0"), "{picture}");
-    assert!(state.transcript().has_older());
-    assert!(drawn(&state).len() <= 2, "{picture}");
-}
-
-/// The same work now: each subagent's steps are in its own chat, so the
-/// parent's window holds its whole history and the one row its four calls
-/// fold into, and each subagent's chat holds every step it took.
+/// Four busy parallel subagents: each one's steps are in its own chat, so
+/// the parent's window holds its whole history and the one row its four
+/// calls fold into, and each subagent's chat holds every step it took.
 #[test]
 fn four_busy_parallel_subagents_leave_their_parents_history_in_view() {
     let mut state = session(parent());
@@ -227,7 +191,7 @@ fn four_busy_parallel_subagents_leave_their_parents_history_in_view() {
     }
     for i in 0..STEPS {
         for (n, subagent) in subagents.iter_mut().enumerate() {
-            put(subagent, step(i as u64 + 1, n, i, None));
+            put(subagent, step(i as u64 + 1, n, i));
         }
     }
     let picture = picture("after", &state);
@@ -241,7 +205,7 @@ fn four_busy_parallel_subagents_leave_their_parents_history_in_view() {
         .iter()
         .filter(|row| row.id.starts_with("history-"))
         .count();
-    assert_eq!(history_rows, 12 * 3, "{picture}");
+    assert_eq!(history_rows, 12 * 2, "{picture}");
     let calls: Vec<&Row> = rows.iter().filter(|row| row.opens.is_some()).collect();
     assert_eq!(calls.len(), 1, "{picture}");
     let group = calls[0].group.as_ref().unwrap();
@@ -311,43 +275,31 @@ fn a_group_reads_how_its_agents_stand_from_the_fleet() {
 }
 
 /// Calls in different turns do not group, and one call alone is not a
-/// group; a call joining a group moves the rows of the calls already in it.
+/// group; a folded group draws as its first call, and a run of steps ends
+/// at the calls.
 #[test]
-fn calls_group_by_turn_and_a_joining_call_moves_the_rest() {
+fn calls_group_by_turn_and_a_folded_group_draws_its_first_call() {
     let mut state = session(parent());
     put(&mut state, item(1, &It::Prompt("one")));
     put(&mut state, agent_call(2, 0, true));
-    put(&mut state, item(3, &It::Turn));
-    put(&mut state, item(4, &It::Prompt("two")));
-    put(&mut state, agent_call(5, 1, true));
-    let rows = chat_rows_for(
-        &state,
-        &["agent-call-0".into(), "agent-call-1".into()],
-        ToolRows::ShowAll,
-    );
-    assert!(rows.iter().all(|row| row.group.is_none() && !row.collapsed));
-    let changed = put(&mut state, agent_call(6, 2, true));
-    assert_eq!(
-        subagent_rows_moved(&state, &changed),
-        vec!["agent-call-1".to_owned()]
-    );
+    put(&mut state, item(3, &It::Prompt("two")));
+    put(&mut state, agent_call(4, 1, true));
+    let rows = rows_of(&state, &["agent-call-0", "agent-call-1"], &every(&state));
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row.group.is_none()));
+    put(&mut state, agent_call(5, 2, true));
     // A run of steps does not swallow the calls: they end it.
-    put(&mut state, item(7, &It::Read("a.rs")));
-    let open = HashSet::new();
-    let rows = chat_rows_for(
+    put(&mut state, item(6, &It::Read("a.rs")));
+    let rows = rows_of(
         &state,
-        &["agent-call-1".into(), "agent-call-2".into(), "k7".into()],
-        ToolRows::Collapse { open: &open },
+        &["agent-call-1", "agent-call-2", "k6"],
+        &HashSet::new(),
     );
     assert_eq!(
         rows.iter()
-            .map(|row| (row.id.as_str(), row.collapsed, row.run.is_some()))
+            .map(|row| (row.id.as_str(), row.run.is_some()))
             .collect::<Vec<_>>(),
-        vec![
-            ("agent-call-1", false, false),
-            ("agent-call-2", true, false),
-            ("k7", false, true),
-        ]
+        vec![("agent-call-1", false), ("k6", true)]
     );
 }
 
@@ -361,19 +313,20 @@ fn a_group_opens_and_closes_by_any_of_its_calls() {
         put(&mut state, agent_call(n as u64 + 2, n, true));
     }
     let keys: Vec<Key> = (0..3).map(|n| format!("agent-call-{n}")).collect();
+    let names: Vec<&str> = keys.iter().map(String::as_str).collect();
     let mut open = HashSet::new();
-    let collapsed = |open: &HashSet<Key>| {
-        chat_rows_for(&state, &keys, ToolRows::Collapse { open })
-            .iter()
-            .map(|row| row.collapsed)
+    let drawn = |open: &HashSet<Key>| {
+        let rows = rows_of(&state, &names, open);
+        keys.iter()
+            .map(|key| rows.iter().any(|row| &row.id == key))
             .collect::<Vec<_>>()
     };
-    assert_eq!(collapsed(&open), vec![false, true, true]);
+    assert_eq!(drawn(&open), vec![true, false, false]);
     toggle_group(&state, &keys[0], &mut open);
     assert_eq!(open, HashSet::from(["agent-call-2".to_owned()]));
-    assert_eq!(collapsed(&open), vec![false, false, false]);
+    assert_eq!(drawn(&open), vec![true, true, true]);
     assert!(
-        chat_rows_for(&state, &keys, ToolRows::Collapse { open: &open })
+        rows_of(&state, &names, &open)
             .iter()
             .all(|row| row.group.as_ref().unwrap().open)
     );
@@ -400,18 +353,18 @@ fn an_opened_group_stays_open_while_the_window_trims_its_oldest_calls() {
     for n in 2..60 {
         put(&mut state, agent_call(n as u64 + 2, n, true));
         ui_view::keep_open_runs(&state, &mut open);
-        let keys: Vec<Key> = state
+        let calls = state
             .transcript()
             .iter()
-            .map(|held| held.item.key.clone())
-            .collect();
-        let rows = chat_rows_for(&state, &keys, ToolRows::Collapse { open: &open });
+            .filter(|held| held.item.key.starts_with("agent-call-"))
+            .count();
+        let rows = crate::support::rows_with(&state, &open);
+        let drawn: Vec<&Row> = rows.iter().filter(|row| row.opens.is_some()).collect();
         assert!(
-            rows.iter().filter(|row| row.opens.is_some()).all(|row| row
-                .group
-                .as_ref()
-                .is_some_and(|group| group.open)
-                && !row.collapsed),
+            drawn.len() == calls
+                && drawn
+                    .iter()
+                    .all(|row| row.group.as_ref().is_some_and(|group| group.open)),
             "after call {n}: {open:?}"
         );
     }
@@ -420,28 +373,6 @@ fn an_opened_group_stays_open_while_the_window_trims_its_oldest_calls() {
     assert_eq!(open, HashSet::from(["agent-call-59".to_owned()]));
 }
 
-/// A history call names no agent: it draws as it did, with its steps
-/// folded under it, and opens nothing.
-#[test]
-fn a_call_from_history_opens_nothing_and_keeps_its_steps_under_it() {
-    let mut state = session(parent());
-    put(&mut state, item(1, &It::Prompt("go")));
-    put(&mut state, agent_call(2, 0, false));
-    put(&mut state, step(3, 0, 0, Some("agent-call-0")));
-    let rows = chat_rows_for(
-        &state,
-        &["agent-call-0".into(), "sub-0-step-0".into()],
-        ToolRows::ShowAll,
-    );
-    assert_eq!(rows[0].opens, None);
-    assert_eq!(rows[1].parent.as_deref(), Some("agent-call-0"));
-    assert!(rows[1].collapsed);
-}
-
-/// Codex 0.166 puts the child's whole task on its spawn call, and the call
-/// returns at once while the child works on. A spawn that opens its child
-/// is named by the child's title, as the fleet has it, and says no time of
-/// its own; one from history, which opens nothing, still says its task.
 #[test]
 fn a_codex_spawn_is_named_by_its_child_not_its_task() {
     let spawn = |order: u64, opens: bool| {
@@ -475,11 +406,7 @@ fn a_codex_spawn_is_named_by_its_child_not_its_task() {
     put(&mut state, item(1, &It::Prompt("go")));
     put(&mut state, spawn(2, true));
     put(&mut state, spawn(3, false));
-    let rows = chat_rows_for(
-        &state,
-        &["spawn-2".into(), "spawn-3".into()],
-        ToolRows::ShowAll,
-    );
+    let rows = rows_of(&state, &["spawn-2", "spawn-3"], &every(&state));
     let said = |row: &Row| match &row.kind {
         ui_view::RowKind::Subagent {
             description,

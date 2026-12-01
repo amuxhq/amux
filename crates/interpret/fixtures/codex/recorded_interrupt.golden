@@ -26,18 +26,19 @@ effect log "Codex deprecation notice: Full-history hydration is deprecated for p
 ## 22 recorded 21: input 0x371a4613dac3420287c72563ba7f65d9
 effect reply 0x371a4613dac3420287c72563ba7f65d9 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"371a4613dac3420287c72563ba7f65d9\",\"input\":[{\"text\":\"Count from 1 to 1000, one number per line, in plain text.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191cf-9b22-7780-ac12-df79257bdfff\"}}"
-item prompt:371a4613dac3420287c72563ba7f65d9 prompt final input=0x371a4613dac3420287c72563ba7f65d9 at=1793447664479 text="Count from 1 to 1000, one number per line, in plain text."
+item prompt:371a4613dac3420287c72563ba7f65d9 prompt final input=0x371a4613dac3420287c72563ba7f65d9 at=1793447664479 text="Count from 1 to 1000, one number per line, in plain text." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447664479 conversation=01a191cf-9b22-7780-ac12-df79257bdfff model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING]
+turn 1 open at=1793447664479 opened_by=[prompt:371a4613dac3420287c72563ba7f65d9]
 ## 29 recorded 28: fact Rpc method=account/updated
 snapshot WORKING queue=[] working_on=- at=1793447664664 conversation=01a191cf-9b22-7780-ac12-df79257bdfff model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING]
 ## 31 recorded 30: fact Rpc method=mcpServer/startupStatus/updated
 snapshot WORKING queue=[] working_on=- at=1793447665011 conversation=01a191cf-9b22-7780-ac12-df79257bdfff model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 38 recorded 37: fact Rpc method=item/started
-item rs_00906630d0cd1898016ae5d6f3e484819180ec63c967033dab reasoning open at=1793447667900 text="" summary=[]
+item rs_00906630d0cd1898016ae5d6f3e484819180ec63c967033dab reasoning open at=1793447667900 text="" summary=[] turn=1
 ## 40 recorded 39: fact Rpc method=item/completed
-item rs_00906630d0cd1898016ae5d6f3e484819180ec63c967033dab reasoning final at=1793447667900 text="" summary=[]
+item rs_00906630d0cd1898016ae5d6f3e484819180ec63c967033dab reasoning final at=1793447667900 text="" summary=[] turn=1
 ## 42 recorded 41: fact Rpc method=item/started
-item msg_00906630d0cd1898016ae5d6f3e47881919300aa6b2ca6f026 message open at=1793447667908 text=""
+item msg_00906630d0cd1898016ae5d6f3e47881919300aa6b2ca6f026 message open at=1793447667908 text="" turn=1
 ## 43 recorded 42: fact Rpc method=item/agentMessage/delta
 append msg_00906630d0cd1898016ae5d6f3e47881919300aa6b2ca6f026 "1"
 ## 44 recorded 43: fact Rpc method=item/agentMessage/delta
@@ -60,7 +61,7 @@ effect reply stdin-9 accepted
 ## 56 recorded 55: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1793447667978 conversation=01a191cf-9b22-7780-ac12-df79257bdfff model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 61 recorded 60: fact Rpc method=turn/completed
-item msg_00906630d0cd1898016ae5d6f3e47881919300aa6b2ca6f026 message final at=1793447667908 text="1\n2\n3\n4\n"
-item turn:1 turn final at=1793447667982 text="" #1 TURN_OUTCOME_INTERRUPTED started=1793447664484
+item msg_00906630d0cd1898016ae5d6f3e47881919300aa6b2ca6f026 message final at=1793447667908 text="1\n2\n3\n4\n" turn=1
 snapshot IDLE queue=[] working_on=- at=1793447667982 conversation=01a191cf-9b22-7780-ac12-df79257bdfff model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=? plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-turn_end 1 last=-
+turn 1 ended interrupted at=1793447667982 started=1793447664479 opened_by=[prompt:371a4613dac3420287c72563ba7f65d9] steers=[] answer=[] measured=3498
+report 1

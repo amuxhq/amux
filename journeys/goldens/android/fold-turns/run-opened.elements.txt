@@ -1,0 +1,42 @@
+shell |  |  | 0,0,411,923
+chat | Go to Newest |  | 0,0,411,923
+chat.feed |  |  | 0,118,411,580
+chat.row.<id> |  |  | 16,130,379,52
+chat.row.kind.prompt |  |  | 16,130,379,40
+markdown.root | How does the journal rotate its files? |  | 118,140,264,20
+chat.row.turn-line:1 | Worked for <t> |  | 16,182,379,48
+chat.row.turn-line | <volatile>
+chat.row.msg_fake<run>0000000000000011:0 |  |  | 16,230,379,98
+chat.row.kind.prose |  |  | 16,230,379,86
+markdown.root | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,230,379,86
+chat.row.<id> |  |  | 16,328,379,52
+chat.row.kind.prompt |  |  | 16,328,379,40
+markdown.root | Run the store's checks. |  | 216,338,165,20
+chat.row.turn-line:2 | Worked for <t> |  | 16,380,379,48
+chat.row.turn-line | <volatile>
+chat.row.toolu_fake<run>0000000000000014 |  |  | 16,428,379,97
+chat.row.run | Ran 3 commands |  | 16,428,379,48
+chat.row.kind.command | Run the store's tests, <t>, $ cargo test -p store |  | 16,476,379,49
+chat.row.toolu_fake<run>0000000000000017 |  |  | 16,525,379,49
+chat.row.kind.command | Lint the store crate, <t>, $ cargo clippy -p store -- -D warnings |  | 16,525,379,49
+chat.row.toolu_fake<run>0000000000000020 |  |  | 16,574,379,53
+chat.row.kind.command | Check the working tree, <t>, $ git status --short |  | 16,574,379,53
+chat.row.msg_fake<run>0000000000000022:0 |  |  | 16,627,379,54
+chat.row.kind.prose |  |  | 16,627,379,42
+markdown.root | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,627,379,42
+chat.row.<id> |  |  | 16,681,379,17
+chat.row.kind.prompt |  |  | 16,681,379,17
+markdown.root | Draft the release notes for 0.11. |  | 160,691,222,7
+chat.toNewest | Go to Newest |  | 182,706,48,48
+chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Resume |  | 12,766,387,123
+chat.exited | Claude exited: exit code 1 | desk | 28,780,355,20
+chat.field | Reply |  | 28,784,355,48
+chat.attach | Attach |  | 21,837,48,48
+chat.model | Chat Settings, claude-fake-1 · medium |  | 70,837,165,48
+chat.dictate | Dictate |  | 227,837,48,48
+chat.resume | Resume |  | 290,837,94,48 (disabled)
+chat.topBar | Back, tour, Claude exited: exit code 1, Open Overview, More |  | 0,0,411,118
+nav.back | Back |  | 8,66,40,40
+chat.title | tour | tour | 56,62,299,48
+chat.header | Claude exited: exit code 1 | live | 56,88,150,16
+chat.more | More |  | 363,66,40,40

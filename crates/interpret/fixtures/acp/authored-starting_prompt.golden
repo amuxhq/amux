@@ -1,0 +1,24 @@
+## 0 initial
+snapshot capabilities resumable files passes_unknown_commands model=pick effort=pick permission=pick mode=pick
+snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
+## 1 tick 1800000000000
+item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
+item prompt:696e697469616c prompt final input=initial at=1800000000000 text="Review the parser." turn=1
+turn 1 open at=1800000000000 opened_by=[prompt:696e697469616c]
+## 2 tick 1800000002000
+## 3 fact {"channel":"rpc","json":{"id":"agent-initialize","jsonrpc":"2.0","result":{"agentCapabilities":{"loadSession":true},"protocolVersion":1}}}
+## 4 fact {"channel":"rpc","json":{"id":"agent-session","jsonrpc":"2.0","result":{"sessionId":"s1"}}}
+effect session "s1"
+effect write "{\"id\":\"amux-prompt-696e697469616c\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Review the parser.\",\"type\":\"text\"}],\"sessionId\":\"s1\"}}"
+effect catalogue e3b0c442 models=[] commands=0 permissions=[] modes=[]
+snapshot catalogue e3b0c442
+snapshot WORKING queue=[] working_on=- at=1800000002000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
+## 5 tick 1800000003000
+## 6 fact {"channel":"rpc","json":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"content":{"text":"The parser looks right.","type":"text"},"sessionUpdate":"agent_message_chunk"}}}}
+item message:1 message open at=1800000003000 text="The parser looks right." turn=1
+## 7 fact {"channel":"rpc","json":{"id":"amux-prompt-696e697469616c","jsonrpc":"2.0","result":{"stopReason":"end_turn"}}}
+item message:1 message final at=1800000003000 text="The parser looks right." turn=1
+snapshot said "The parser looks right."
+snapshot IDLE queue=[] working_on=- at=1800000003000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
+turn 1 ended completed at=1800000003000 started=1800000000000 opened_by=[prompt:696e697469616c] steers=[] answer=[message:1]
+report 1

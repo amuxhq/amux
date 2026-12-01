@@ -1,0 +1,34 @@
+
+  quiet │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                      [Diff] │ [Home]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                             Nothing here yet. Write to the agent below to start.
+
+
+
+
+
+
+
+
+
+
+
+
+  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ › Message quiet                                                                                        │
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
+
+  shift+tab permission   ctrl+a more

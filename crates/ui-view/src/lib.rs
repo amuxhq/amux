@@ -6,13 +6,15 @@
 //!
 //! Rows are items: the row id is the item key and never moves, and a run of
 //! tool steps is an attribute on its members, as is a group of calls that
-//! opened agents, so paging and streaming only ever add ids at the two
-//! edges.
+//! opened agents. The [`feed`] is the chat as every client draws it: the
+//! rows that draw, folded by turn, each placed in its run; a finished
+//! turn's line is the one row that is no item.
 
 mod ask;
 mod changed_words;
 mod code;
 mod composer;
+mod feed;
 mod fleet;
 mod form;
 mod inputs;
@@ -27,7 +29,6 @@ mod segments;
 mod settings;
 mod subagents;
 mod text;
-mod turn;
 
 pub use ask::{
     Answer, AskBody, AskCard, CardState, Choice, ChoiceOutcome, OptionView, QuestionResponse,
@@ -43,6 +44,10 @@ pub use composer::{
     PASTE_LINES, QueuedRow, RefusedPrompt, SentPrompt, SignInView, Underway, Untaken,
     command_matches, composer, context, pastes_as_attachment, prompts_underway, queue_rows,
     refused_prompts, sign_in, switched_away, untaken, untaken_by, untaken_file,
+};
+pub use feed::{
+    Feed, FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed,
+    feed_changes, feed_with, toggle_turn, turn_line_id,
 };
 pub use fleet::{
     ActivityLine, ExitCause, FamilyHeader, FleetCard, FleetFilter, FleetOnly, FleetRow,
@@ -69,8 +74,8 @@ pub use review_page::*;
 pub use rows::{
     AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,
     ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, HunkStart, NoticeReason,
-    NoticeSeverity, OUTPUT_HEAD_LINES, PatchHead, PatchHunk, PatchLine, PermissionGrant,
-    PlanVerdict, Resolution, Row, RowKind, ToolRows, chat_rows_cached, chat_rows_for, patch_head,
+    NoticeSeverity, PatchHead, PatchHunk, PatchLine, PermissionGrant, Placement, PlanVerdict,
+    Resolution, Row, RowKind, TurnEnding, TurnLine, patch_head,
 };
 pub use run::{Run, RunCounts, keep_open_runs, run_is_open, toggle_run};
 pub use segments::{
@@ -84,9 +89,8 @@ pub use settings::{
 };
 pub use subagents::{
     ChatAgents, GroupState, GroupView, OpenedAgent, SubagentGroup, chat_agents, group_state,
-    opened_agent, subagent_rows_moved, toggle_group,
+    opened_agent, toggle_group,
 };
-pub use turn::{TurnCache, TurnPart, TurnPlace, Worked, turn_keys, turn_rows_moved};
 /// Why an input was refused, which every client words.
 pub use ui_state::Refusal;
 /// The most an attachment may hold, which every client checks before it

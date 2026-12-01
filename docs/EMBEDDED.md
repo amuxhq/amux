@@ -87,16 +87,25 @@ with the local runtime. `open_chat` resolves once the agent's snapshot and
 the rows this device already holds are applied, so the host's first read is
 correct even with the agent's host away.
 
-Rows are handed out by item key, which never moves. The host holds a list of
-keys that changes only at its two edges: newer keys above the newest it
-holds, a page of older ones below its oldest, and, while the reader follows
-the newest row, the oldest keys dropped as the chat's window trims to its cap
-(200 rows, `DEFAULT_CAP`, raised with a longer tail). The host says where its
-reader is with `Chat::follow`; while the reader is in history the window
-stays put, arrivals are held apart and the frame's `arrivals_held` says so.
-It reads the whole list again only when a change batch says it was reloaded,
-which a Reset does, and so does a return to the newest row after more arrived
-than the window holds.
+A chat (`open_chat(agent)`) hands over the feed every client draws: only
+the rows that draw, each placed in its run, finished turns folded to their
+opener, steers, line and answer. Rows are handed out by id (an item's key, or
+a turn's line or the running turn's earlier work), which never changes. It
+reads the agent's chat by outline entries, opening with 24 of them, and the
+window keeps at most 200 while the reader follows the newest row
+(`CHAT_CAP`). It holds what the reader opened in one `FoldState`: turns by id
+(`toggle_turn_id`, which reads a turn's work in behind when this device does
+not hold it, and opens the running turn's `EarlierWork` row the same way),
+runs and groups (`toggle_run`, `toggle_group`). A turn opening or folding,
+the running turn ending, and a page landing change the middle of the list, so
+the ids move by splices (`KeysMoved::Splices`), each naming the row it
+follows, the rows it removes and the rows it inserts, and a delta's rows are
+every row inserted and every held row whose content moved. The host says
+where its reader is with `Chat::follow`; while the reader is in history the
+window stays put, arrivals are held apart and the frame's `arrivals_held`
+says so. It reads the whole list again only when a delta hands over
+`KeysMoved::Reload`, which a Reset does, and so does a return to the newest
+row after more arrived than the window holds.
 
 The host is told the fleet or a chat moved whenever it did, and at most once
 until it takes that one's changes. However many updates land in between, the
@@ -265,7 +274,7 @@ AmuxRuntime *rt = amux_runtime_start(config_json, &error);
    rt = amux_runtime_attach(attach_json, &error) */
 /* watch amux_runtime_wake_fd(rt); call amux_runtime_step(rt) when readable */
 AmuxProfile *p = amux_profile_open(rt, profile_id, &error);
-AmuxChat *chat = amux_session_open(p, agent_key_json, 0, &error);
+AmuxChat *chat = amux_session_open(p, agent_key_json, &error);
 /* ... */
 amux_session_close(chat);
 amux_profile_close(p);
@@ -309,7 +318,7 @@ scope-audit` for what the shipping library must not carry).
 
 | Command | What it proves |
 | --- | --- |
-| `just test-crate app-runtime` | The phone's report carries the records and no word of the chat on screen; the host is woken once however many updates land and hears them as one delta; a host's keys moved only by deltas follow the window through every seeded schedule of the client model, and through a trim to the cap; new rows arrive above the newest held and older ones below the oldest, each handed over with its row; collapsed runs and the chat frame read as the views say; a settings pick reaches the agent |
+| `just test-crate app-runtime` | The phone's report carries the records and no word of the chat on screen; the host is woken once however many updates land and hears them as one delta; a host's keys moved only by deltas follow the window through every seeded schedule of the client model, and through a trim to the cap; new rows arrive above the newest held and older ones below the oldest, each handed over with its row; folded runs and the chat frame read as the views say; a settings pick reaches the agent |
 | `just test-crate app-embedded` | A phone pairs by PIN and reads a machine's agents from its own rows; relinks when its browser finds the machine again; each account is a profile and only the resumed one holds a relay link; a signed-in phone reaches its hosts over the relay; a pairing lockout is told in words from its typed reason; a report carries the runtime's log, masked |
 | `just test-crate app-bridge` | Language-neutral bridge handle lifecycle, JSON dispatch, and `debug-tools` gating |
 | `just test-crate app-ffi` | Through the C functions, with the phone's state held only from openings and deltas: pairing by PIN, the fleet, a chat's rows by key, a permission answered by position and a question by picks, paging (handed over before its answer) and a dump; and nothing closed is handed over while its acts are in flight |

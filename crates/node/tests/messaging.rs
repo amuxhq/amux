@@ -161,7 +161,7 @@ async fn deliveries(runtime: &ProfileRuntime) -> usize {
 async fn items_with_input(runtime: &ProfileRuntime, key: &AgentKey) -> Vec<wire::Item> {
     let key = key.clone();
     runtime
-        .read_store(move |store| store.page(&key, None, 1_000).unwrap().items)
+        .read_store(move |store| store.last_n(&key, 1_000).unwrap())
         .await
         .unwrap()
         .into_iter()
@@ -600,17 +600,27 @@ async fn a_child_answering_exiting_to_its_parents_message_is_resumed_with_it() {
         }
         other => panic!("the parent's message, not {other:?}"),
     }
+    // Accepted as the new incarnation's first input; its row is drawn when
+    // the child's provider takes it into a turn.
     let key = child.key(&install);
-    assert!(
-        runtime
-            .read_store(move |store| store
-                .item_by_input(&key, b"wrap-up.........")
+    until("the new incarnation's item for the message", || {
+        let (runtime, key) = (runtime.clone(), key.clone());
+        async move {
+            runtime
+                .read_store(move |store| {
+                    store
+                        .item_by_input(&key, b"wrap-up.........")
+                        .unwrap()
+                        .is_some()
+                })
+                .await
                 .unwrap()
-                .is_some())
-            .await
-            .unwrap(),
-        "the new incarnation accepted it"
-    );
+                .then_some(())
+                .ok_or_else(|| "no item yet".to_owned())
+        }
+    })
+    .await
+    .unwrap();
     kill_all(&runtime).await;
     drop(runtime);
     daemon.shutdown().await.unwrap();
@@ -1269,18 +1279,27 @@ async fn a_parents_message_resumes_its_exited_child_and_the_child_finishes_again
         runtime.host().as_bytes().to_vec(),
         child.as_bytes().to_vec(),
     );
-    assert!(
-        runtime
-            .read_store(move |store| {
-                store
-                    .item_by_input(&child_key, b"follow-up.......")
-                    .unwrap()
-                    .is_some()
-            })
-            .await
-            .unwrap(),
-        "accepted once the child's item for the message committed"
-    );
+    // Accepted as the new incarnation's first input; its row is drawn when
+    // the child's provider takes it into a turn.
+    until("the child's item for the message to commit", || {
+        let runtime = runtime.clone();
+        let child_key = child_key.clone();
+        async move {
+            runtime
+                .read_store(move |store| {
+                    store
+                        .item_by_input(&child_key, b"follow-up.......")
+                        .unwrap()
+                        .is_some()
+                })
+                .await
+                .unwrap()
+                .then_some(())
+                .ok_or_else(|| "no item yet".to_owned())
+        }
+    })
+    .await
+    .unwrap();
     until("the child's second finished message", || finished(2))
         .await
         .unwrap();

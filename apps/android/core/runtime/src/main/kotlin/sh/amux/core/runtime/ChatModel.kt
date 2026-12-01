@@ -55,15 +55,14 @@ import sh.amux.values.ReviewPage
 import sh.amux.values.Row
 import sh.amux.values.RowKind
 import sh.amux.values.Run
-import sh.amux.values.RunCounts
 import sh.amux.values.SentPrompt
 import sh.amux.values.SentReviewRef
 import sh.amux.values.Segment
 import sh.amux.values.SettingChange
 import sh.amux.values.SettingsView
+import sh.amux.values.Splice
 import sh.amux.values.SubagentGroup
-import sh.amux.values.TurnPart
-import sh.amux.values.TurnPlace
+import sh.amux.values.TurnLine
 import sh.amux.words.ChatWords
 import sh.amux.words.ChatNotices
 import sh.amux.words.EMPTY_GROUP_STATE
@@ -215,6 +214,11 @@ data class ChatUiState(
     val liveSubagents: GroupState = EMPTY_GROUP_STATE,
     val groupStates: Map<String, GroupState> = emptyMap(),
     val expanded: Set<String> = emptySet(),
+    /**
+     * Each finished turn's closing words (a failure's reason, the provider's
+     * exit), by the id of the row they draw under: see [ChatModel.turnNotes].
+     */
+    val turnNotes: Map<String, TurnLine> = emptyMap(),
     val paging: ChatPaging = ChatPaging.Idle,
     val loadingHint: Boolean = false,
     val following: Boolean = true,
@@ -308,9 +312,9 @@ data class ChatUiState(
 /**
  * One open chat as the Android client holds it.
  *
- * Holds the session's windowed row keys oldest-first, updating only at its two
- * edges until a reload, and keeps one keyed [RowCell] per drawn row so a change
- * to one item recomposes only that cell. Manages following/history, top-edge
+ * Holds the chat's feed: the ids of the rows that draw, oldest first, moved
+ * by the runtime's splices, and one keyed [RowCell] per row so a change to
+ * one item recomposes only that cell. Manages following/history, top-edge
  * paging, daemon-backed draft persistence, attachment validation, paste-as-
  * attachment, slash-command autocomplete and client commands, ask unsent state,
  * overview changed-file listings, and in-progress diff reviews.
@@ -341,7 +345,6 @@ class ChatModel(
 
     private val mutableKeys = mutableListOf<String>()
     private val places = mutableMapOf<String, Int>()
-    private var firstPlace: Int = 0
     private val cells = mutableMapOf<String, RowCell>()
 
     private var sequence: Int = 0
@@ -483,6 +486,7 @@ class ChatModel(
         if (openingKeys is KeysMoved.Reload) {
             holdKeys(openingKeys.value)
         }
+        fill(opening.rows)
         if (opening.frame?.ended == null) {
             source.keptDraft()?.let { restoreWithoutSaving(it) }
             keeping = { draft -> source.keep(draft) }
@@ -518,7 +522,7 @@ class ChatModel(
     fun apply(delta: ChatDelta) {
         when (val moved = delta.keys) {
             is KeysMoved.Reload -> swap(moved.value)
-            is KeysMoved.Edges -> moveEdges(moved.above, moved.below, moved.dropped)
+            is KeysMoved.Splices -> splice(moved.value)
             null -> Unit
         }
         fill(delta.rows)
@@ -577,36 +581,13 @@ class ChatModel(
     /** Revision at which a drawn row was last updated; 0 for rows never drawn. */
     fun revisionOf(id: String): Int = cells[id]?.revision ?: 0
 
-    /**
-     * Whether [row] draws in the transcript: collapsed rows do not unless
-     * they are steps under an expanded subagent, run pass-through rows stay
-     * hidden inside runs, and closed turn work stays folded.
-     */
-    fun shows(row: Row): Boolean {
-        if (row.run != null && row.kind.passesThroughRuns) return false
-        val turn = row.turn
-        if (turn != null && !turn.open && turn.part == TurnPart.Work) return false
-        return !row.collapsed || (row.parent != null && row.parent in expanded)
-    }
-
-    /**
-     * The nearest row below [id] that draws, passing over collapsed and hidden
-     * rows so the rail knows whether to continue.
-     */
+    /** The row drawn below [id], for whether the rail runs on. */
     fun rowBelow(id: String): Row? {
-        val place = places[id] ?: return null
-        val start = place - firstPlace + 1
-        if (start < mutableKeys.size) {
-            for (index in start until mutableKeys.size) {
-                val nextRow = cell(mutableKeys[index]).row ?: continue
-                if (nextRow.kind == RowKind.Hidden) continue
-                if (shows(nextRow)) return nextRow
-            }
-        }
-        return null
+        val below = places[id]?.let { mutableKeys.getOrNull(it + 1) } ?: return null
+        return cell(below).row
     }
 
-    /** Opens or closes a row's own detail or a legacy subagent's steps. */
+    /** Opens or closes a row's own detail. */
     fun toggle(id: String) {
         if (!expanded.add(id)) {
             expanded.remove(id)
@@ -642,20 +623,17 @@ class ChatModel(
         source.toggleGroup(memberKey)
     }
 
-    fun foldTurns(on: Boolean) {
-        source.foldTurns(on)
+    /**
+     * Opens or closes a finished turn by its id, from its line. The reader is
+     * reading that turn now, not following the newest row: its work goes in
+     * under the line, which stays where it is on screen, rather than the
+     * feed scrolling to keep the newest row in view.
+     */
+    fun toggleTurn(turn: Long) {
+        setFollowing(false)
+        source.toggleTurn(turn)
+        publish()
     }
-
-    fun toggleTurn(turn: TurnPlace) {
-        source.toggleTurn(turn.end)
-    }
-
-    fun toggleTurn(endKey: String) {
-        source.toggleTurn(endKey)
-    }
-
-    /** What a run's steps did, carried on its newest step's row only. */
-    fun countsOf(run: Run): RunCounts? = cell(run.last).row?.run?.counts
 
     // --- Blobs & Attachment Preview ----------------------------------------
 
@@ -733,61 +711,29 @@ class ChatModel(
 
     // --- Windowed Keys & Scrolling -----------------------------------------
 
-    private fun moveEdges(above: List<String>, below: List<String>, dropped: Int) {
-        var moved = dropOlder(dropped)
-        if (below.isNotEmpty()) {
-            mutableKeys.addAll(0, below)
-            firstPlace -= below.size
-            for ((offset, key) in below.withIndex()) {
-                places[key] = firstPlace + offset
-            }
-            moved = true
+    /** A feed's rows moved in the middle: each splice, top first, replaces the rows it removes after its anchor with the rows it inserts. */
+    private fun splice(splices: List<Splice>) {
+        val keys = mutableKeys.toMutableList()
+        for (splice in splices) {
+            val at = splice.after?.let { after -> keys.indexOf(after).takeIf { it >= 0 }?.plus(1) } ?: 0
+            val removed = splice.removed.toSet()
+            var end = at
+            while (end < keys.size && keys[end] in removed) end += 1
+            keys.subList(at, end).clear()
+            keys.addAll(at, splice.inserted)
         }
-        if (above.isNotEmpty()) {
-            val baseOffset = mutableKeys.size
-            for ((offset, key) in above.withIndex()) {
-                places[key] = firstPlace + baseOffset + offset
-            }
-            mutableKeys.addAll(above)
+        holdKeys(keys)
+        cells.keys.retainAll(places.keys)
+        if (splices.any { it.inserted.isNotEmpty() }) {
             loadingHint = false
             loadingHintJob?.cancel()
             loadingHintJob = null
-            moved = true
         }
-        if (moved) {
-            val nullArrivals = (below + above).filter { key ->
-                val existing = cells[key]
-                existing != null && existing.row == null
-            }
-            if (nullArrivals.isNotEmpty()) {
-                refresh(nullArrivals)
-            }
-            sequenceChanged()
-        }
-    }
-
-    private fun dropOlder(count: Int): Boolean {
-        if (count <= 0) return false
-        val actual = count.coerceAtMost(mutableKeys.size)
-        for (i in 0 until actual) {
-            val key = mutableKeys[i]
-            places.remove(key)
-            cells.remove(key)
-        }
-        mutableKeys.subList(0, actual).clear()
-        firstPlace += actual
-        return true
     }
 
     private fun swap(newKeys: List<String>) {
         holdKeys(newKeys)
-        val iterator = cells.keys.iterator()
-        while (iterator.hasNext()) {
-            if (iterator.next() !in places) {
-                iterator.remove()
-            }
-        }
-        refresh(cells.keys.toList())
+        cells.keys.retainAll(places.keys)
         loadingHint = false
         loadingHintJob?.cancel()
         loadingHintJob = null
@@ -804,7 +750,6 @@ class ChatModel(
     private fun holdKeys(newKeys: List<String>) {
         mutableKeys.clear()
         mutableKeys.addAll(newKeys)
-        firstPlace = 0
         places.clear()
         for ((index, key) in newKeys.withIndex()) {
             places[key] = index
@@ -818,27 +763,28 @@ class ChatModel(
         empty = mutableKeys.isEmpty()
     }
 
-    private fun refresh(keysToRead: List<String>) {
-        if (keysToRead.isEmpty()) return
-        val rows = source.rowsFor(keysToRead)
-        revision += 1
-        for (row in rows) {
-            val cell = cells[row.id] ?: continue
-            cell.updateRow(
-                row = row,
-                revision = revision,
-                openedAgent = openedBy(row),
-                groupState = row.group?.let(::stateOf),
-            )
-        }
-    }
-
+    /**
+     * Holds the rows a delta carries: every row new to this model and every
+     * held row whose content moved, so drawing a row never asks the runtime
+     * for it.
+     */
     private fun fill(rows: List<Row>) {
         val next = revision + 1
         var moved = false
         for (row in rows) {
             if (row.id !in places) continue
-            val cell = cells[row.id] ?: continue
+            val cell = cells[row.id]
+            if (cell == null) {
+                cells[row.id] = RowCell(
+                    id = row.id,
+                    initialRow = row,
+                    initialRevision = next,
+                    initialOpenedAgent = openedBy(row),
+                    initialGroupState = row.group?.let(::stateOf),
+                )
+                moved = true
+                continue
+            }
             if (cell.row == row) {
                 if (row.holdsAttachment) {
                     cell.bumpAttachmentRevision()
@@ -972,20 +918,18 @@ class ChatModel(
     }
 
     /**
-     * Requests one older page when the reader reaches near the top of the held
-     * transcript (fewer than [PAGE_ROWS] held rows remain above [visibleFirstIndex]).
+     * Requests older history when the reader nears the top of the held
+     * feed. How much a page holds is the runtime's rule.
      *
      * Returns the paging [Job] so callers or tests can await completion, or
      * `null` when no page was requested.
      */
-    fun reachedTop(visibleFirstIndex: Int = 0): Job? {
-        if (visibleFirstIndex >= PAGE_ROWS) return null
+    fun reachedTop(): Job? {
         if (frame?.hasOlder != true || paging == ChatPaging.Fetching) return null
         paging = ChatPaging.Fetching
-        val rowsToAsk = pageSize
         publish()
         return scope.launch {
-            val outcome = source.pageOlder(rowsToAsk)
+            val outcome = source.pageOlder()
             paging = when (outcome) {
                 is PageOutcome.Arrived -> ChatPaging.Idle
                 PageOutcome.OriginUnreachable -> ChatPaging.Unreachable
@@ -995,20 +939,6 @@ class ChatModel(
             publish()
         }
     }
-
-    /**
-     * A page, or at a collapsed run that continues below the window, the run's
-     * own step count up to [LARGEST_PAGE].
-     */
-    val pageSize: Int
-        get() {
-            val top = mutableKeys.asSequence().mapNotNull { cell(it).row }.firstOrNull { shows(it) }
-            val run = top?.run
-            if (top != null && run != null && run.openBelow && top.id == run.last && !run.open) {
-                return run.steps.coerceIn(PAGE_ROWS, LARGEST_PAGE)
-            }
-            return PAGE_ROWS
-        }
 
     // --- Changes & Overview ------------------------------------------------
 
@@ -1892,6 +1822,7 @@ class ChatModel(
             liveSubagents = liveSubagents,
             groupStates = groupStates,
             expanded = expanded.toSet(),
+            turnNotes = turnNotes(),
             paging = paging,
             loadingHint = loadingHint,
             following = following,
@@ -1912,6 +1843,17 @@ class ChatModel(
             reviewChip = currentReviewChip(),
             roundOpened = roundOpened,
         )
+    }
+
+    private var notesAt: Pair<Int, Int>? = null
+    private var notes: Map<String, TurnLine> = emptyMap()
+
+    private fun turnNotes(): Map<String, TurnLine> {
+        val at = sequence to revision
+        if (notesAt == at) return notes
+        notesAt = at
+        notes = turnNotes(mutableKeys.map { cells[it]?.row })
+        return notes
     }
 
     private class BlobLruCache(private val maxBytes: Long) {
@@ -1942,12 +1884,6 @@ class ChatModel(
     }
 
     companion object {
-        /** A page of older rows, and the default paging window step. */
-        const val PAGE_ROWS: Int = 40
-
-        /** Upper bound when paging into a collapsed run that continues below the window. */
-        const val LARGEST_PAGE: Int = 1000
-
         /** How long an empty chat waits before showing the loading hint. */
         const val LOADING_HINT_DELAY_MS: Long = 300L
 
@@ -1967,4 +1903,20 @@ class ChatModel(
             return count
         }
     }
+}
+
+/**
+ * Where each finished turn's closing words (a failure's reason, the
+ * provider's exit) go in a feed of [rows], by the id of the row they draw
+ * under: the turn's final message, which its line names, or the line itself
+ * when the turn left none. A line not yet held says nothing yet.
+ */
+fun turnNotes(rows: List<Row?>): Map<String, TurnLine> {
+    val found = mutableMapOf<String, TurnLine>()
+    for (line in rows) {
+        val kind = line?.kind as? RowKind.TurnLine ?: continue
+        if (kind.value.detail.isEmpty()) continue
+        found[kind.value.answer ?: line.id] = kind.value
+    }
+    return found
 }

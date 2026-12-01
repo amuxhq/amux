@@ -37,7 +37,7 @@ final class RowStateTests: XCTestCase {
         XCTAssertEqual(RowState(row: row(.exited, exitCause: .finished)).word, "Finished")
         XCTAssertNil(RowState(row: row(.exited, exitCause: .finished)).elaboration)
         XCTAssertEqual(RowState(row: row(.exited, exitCause: .ended)).word, "Stopped")
-        XCTAssertEqual(RowState(row: row(.exited, exitCause: .failed("code 1"))).word, "Stopped")
+        XCTAssertEqual(RowState(row: row(.exited, exitCause: .failed("code 1"))).word, "Ended")
         XCTAssertNil(
             RowState(row: row(.exited, exitCause: .failed("code 1"))).elaboration,
             "why it exited is the second line's to say")

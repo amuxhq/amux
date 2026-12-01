@@ -117,10 +117,10 @@ pub struct HostDecl {
     /// the net's release feed; a supervised host is a process host.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub supervised: bool,
-    /// The newest rows its replicas keep, K, where it differs from the
-    /// product's.
+    /// K, the newest outline entries its streams and replicas keep, where
+    /// it differs from the product's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tail_rows: Option<u32>,
+    pub tail_entries: Option<u32>,
     /// Bind the host's socket to IPv6 loopback alone, so every link it
     /// has runs over IPv6. In-process hosts only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -445,12 +445,12 @@ impl Topology {
         })
     }
 
-    /// A host like [`Topology::host`] whose replicas keep the newest `k`
-    /// rows.
+    /// A host like [`Topology::host`] whose streams and replicas keep the
+    /// newest `k` outline entries.
     pub fn host_keeping(self, name: &str, k: u32) -> Self {
         self.host_decl(HostDecl {
             name: name.to_owned(),
-            tail_rows: Some(k),
+            tail_entries: Some(k),
             ..HostDecl::default()
         })
     }

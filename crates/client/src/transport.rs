@@ -14,6 +14,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::task::{Context, Poll};
 
@@ -169,7 +171,7 @@ fn connector(path: &Path) -> Dial {
 }
 
 impl Service<Uri> for Dial {
-    type Response = hyper_util::rt::TokioIo<agent_dir::local_socket::LocalStream>;
+    type Response = hyper_util::rt::TokioIo<Counted>;
     type Error = std::io::Error;
     type Future = BoxFuture<'static, Result<Self::Response, std::io::Error>>;
 
@@ -182,8 +184,66 @@ impl Service<Uri> for Dial {
         Box::pin(async move {
             agent_dir::local_socket::connect(&path)
                 .await
-                .map(hyper_util::rt::TokioIo::new)
+                .map(|stream| hyper_util::rt::TokioIo::new(Counted(stream)))
         })
+    }
+}
+
+/// Every byte any client in this process has read from its node's socket:
+/// what a client measuring what a chat costs to open reads, and nothing
+/// else depends on.
+static RECEIVED: AtomicU64 = AtomicU64::new(0);
+
+/// The bytes this process's clients have read from their sockets so far.
+pub fn received_bytes() -> u64 {
+    RECEIVED.load(Ordering::Relaxed)
+}
+
+/// The node's socket, its reads counted into [`RECEIVED`].
+pub(crate) struct Counted(agent_dir::local_socket::LocalStream);
+
+impl tokio::io::AsyncRead for Counted {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let before = buf.filled().len();
+        let read = Pin::new(&mut self.0).poll_read(cx, buf);
+        if let Poll::Ready(Ok(())) = read {
+            RECEIVED.fetch_add((buf.filled().len() - before) as u64, Ordering::Relaxed);
+        }
+        read
+    }
+}
+
+impl tokio::io::AsyncWrite for Counted {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.0).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.0).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.0).poll_shutdown(cx)
+    }
+
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[std::io::IoSlice<'_>],
+    ) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.0).poll_write_vectored(cx, bufs)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.0.is_write_vectored()
     }
 }
 

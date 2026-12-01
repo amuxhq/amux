@@ -127,13 +127,24 @@ async fn received(net: &Net, agent: &str) -> Vec<wire::Item> {
         .collect()
 }
 
+/// The turns `agent`'s own host holds for it that have ended, oldest first.
+async fn ended_turns(net: &Net, agent: &str) -> Vec<wire::Turn> {
+    let at = net.agent(agent).unwrap().clone();
+    let key = at.key();
+    net.runtime(&at.host)
+        .unwrap()
+        .read_store(move |store| net_harness::probes::ended_turns(store, &key).unwrap())
+        .await
+        .unwrap()
+}
+
 /// Everything `agent`'s own host holds for it, oldest first.
 async fn items(net: &Net, agent: &str) -> Vec<wire::Item> {
     let at = net.agent(agent).unwrap().clone();
     let key = at.key();
     net.runtime(&at.host)
         .unwrap()
-        .read_store(move |store| store.page(&key, None, 1_000).unwrap().items)
+        .read_store(move |store| store.last_n(&key, u32::MAX).unwrap())
         .await
         .unwrap()
 }
@@ -187,9 +198,10 @@ async fn taken(net: &Net, agent: &str, text: &str) -> usize {
             else {
                 return Ok(());
             };
-            items
+            ended_turns(net, agent)
+                .await
                 .iter()
-                .any(|item| item.key.starts_with("turn:") && item.order > message)
+                .any(|turn| turn.last_order >= message)
                 .then_some(())
                 .ok_or_else(|| format!("no turn ended after the message at order {message}"))
         },
@@ -225,7 +237,7 @@ async fn open_ask(net: &Net, agent: &str) -> String {
     let cut = net
         .runtime(&at.host)
         .unwrap()
-        .read_store(move |store| store.cut(&key, 0).unwrap())
+        .read_store(move |store| store.cut(&key, 0, 0).unwrap())
         .await
         .unwrap();
     let snapshot = cut.snapshot.expect("a snapshot");
@@ -542,10 +554,19 @@ async fn stop_and_send_are_lineage_checked_across_hosts() {
         .expect("the parent's send resumes its child");
     let resumed = row(&net, "server", "helper").await.unwrap();
     assert_eq!(resumed.incarnation, 2);
-    assert_eq!(
-        with_input(&net, "helper", &message_id("from-lead")).await,
-        1
-    );
+    // The send is accepted before the resumed incarnation's journal holds
+    // the message's row; wait for the row rather than read it at once.
+    until("the parent's message in the resumed child", || {
+        let net = &net;
+        async move {
+            match with_input(net, "helper", &message_id("from-lead")).await {
+                1 => Ok(()),
+                held => Err(format!("{held} rows carry it")),
+            }
+        }
+    })
+    .await
+    .unwrap();
     assert_eq!(
         with_input(&net, "helper", &message_id("from-other")).await,
         0
@@ -1169,7 +1190,7 @@ async fn the_agent_row_counts_live_descendants_and_background_jobs() {
             let cut = net
                 .runtime("desk")
                 .unwrap()
-                .read_store(move |store| store.cut(&key, 0).unwrap())
+                .read_store(move |store| store.cut(&key, 0, 0).unwrap())
                 .await
                 .unwrap();
             let jobs = cut

@@ -1,0 +1,61 @@
+shell |  | agents | 0,62,402,778
+chat |  | tour | 0,116,402,724
+chat.row.prompt | Run the store's checks. |  | 16,-34,370,40
+chat.prose.render |  | rendered | 207,-24,165,20
+chat.row.turn-line:2 | Worked for <t> | folded | 16,18,370,44
+chat.row.turn-line | <volatile>
+chat.row.prose | The store's 48 tests pass, the lint is clean and the working tree has no changes. | final | 16,76,370,43
+chat.prose.render |  | rendered | 16,76,370,43
+chat.row.prompt | Draft the release notes for 0.11. |  | 16,132,370,40
+chat.prose.render |  | rendered | 151,142,221,20
+chat.row.prompt | Mention the store reset too. |  | 16,183,370,40
+chat.prose.render |  | rendered | 170,193,202,20
+chat.row.turn-line:3 | Worked for <t> | folded | 16,235,370,44
+chat.row.turn-line | <volatile>
+chat.row.prose | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. | final | 16,294,370,43
+chat.prose.render |  | rendered | 16,294,370,43
+chat.row.prompt | Soak the relay for an hour. |  | 16,349,370,40
+chat.prose.render |  | rendered | 184,359,188,20
+chat.row.turn-line:4 | Stopped after <t> | folded | 16,401,370,44
+chat.row.turn-line | <volatile>
+chat.row.prompt | Publish the notes. |  | 16,459,370,40
+chat.prose.render |  | rendered | 242,469,130,20
+chat.row.turn-line:5 | Failed after <t> | folded | 16,511,370,44
+chat.row.turn-line | <volatile>
+chat.row.turn-detail | Invalid API key · Please run /login |  | 16,576,222,24
+chat.foot.sign-in | Claude needs you to sign in | Sign-in failed · fake@example.com
+Run claude and sign in with /login on desk.
+Signed in elsewhere? Send a message to try again. | 12,600,378,128
+chat.field | Reply |  | 28,750,346,24
+chat.attach | Attach | closed | 23,779,44,44
+chat.model | claude-fake-1 · medium |  | 71,779,174,44
+chat.dictate | Dictate | idle | 287,779,44,44
+chat.send | Send |  | 335,779,44,44 (disabled)
+chat.more | More |  | 350,66,28,36
+chat.header | /p/t/a/n/d/work · desk | live | 76,66,165,36
+chat.title | tour | tour | 76,66,165,36
+ | Error |  | 29,617,17,17
+ | Claude needs you to sign in |  | 58,616,204,20
+ | Sign-in failed · fake@example.com
+Run claude and sign in with /login on desk.
+Signed in elsewhere? Send a message to try again. |  | 58,639,289,73
+ | Attach |  | 23,779,44,44
+ | claude-fake-1 · medium |  | 71,779,174,44
+ | Dictate |  | 287,779,44,44
+ | Send |  | 335,779,44,44 (disabled)
+ | Run the store's checks. |  | 16,-34,370,40
+ | Worked for <t> |  | 16,18,370,45
+ | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,76,370,43
+ | Draft the release notes for 0.11. |  | 16,132,370,40
+ | Mention the store reset too. |  | 16,183,370,40
+ | Worked for <t> |  | 16,235,370,45
+ | Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph. |  | 16,294,370,43
+ | Soak the relay for an hour. |  | 16,349,370,40
+ | Stopped after <t> |  | 16,401,370,45
+ | Publish the notes. |  | 16,459,370,40
+ | Failed after <t> |  | 16,511,370,44
+ | Invalid API key · Please run /login |  | 16,576,222,18
+BackButton | Agents |  | 16,62,44,44
+ | tour, /p/t/a/n/d/work · desk |  | 76,66,165,36
+ | More |  | 350,66,28,36
+ | Back |  | 16,73,44,23

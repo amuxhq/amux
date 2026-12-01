@@ -232,6 +232,8 @@ pub enum Mark {
     Lagged,
     Reset,
     Detached,
+    /// A turn record, by its id.
+    Turn(u64),
     Empty,
 }
 
@@ -245,6 +247,9 @@ pub fn mark(event: &SessionEvent) -> Mark {
         Some(session_event::Of::Lagged(_)) => Mark::Lagged,
         Some(session_event::Of::Reset(_)) => Mark::Reset,
         Some(session_event::Of::Detached(_)) => Mark::Detached,
+        Some(session_event::Of::Turn(entry)) => {
+            Mark::Turn(entry.turn.as_ref().map_or(0, |turn| turn.id))
+        }
         None => Mark::Empty,
     }
 }
@@ -355,6 +360,18 @@ impl Describe for SessionEvent {
             Some(session_event::Of::Lagged(_)) => "Lagged".to_owned(),
             Some(session_event::Of::Reset(_)) => "Reset".to_owned(),
             Some(session_event::Of::Detached(_)) => "Detached".to_owned(),
+            Some(session_event::Of::Turn(entry)) => {
+                let turn = entry.turn.clone().unwrap_or_default();
+                format!(
+                    "Turn {} revision={} orders={}..={} ended={} shown={}",
+                    turn.id,
+                    turn.revision,
+                    turn.first_order,
+                    turn.last_order,
+                    turn.ended_at_ms.is_some(),
+                    entry.shown.len()
+                )
+            }
             None => "(empty event)".to_owned(),
         }
     }

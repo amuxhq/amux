@@ -5,13 +5,11 @@
 ## 22 recorded 21: fact Stream type=result subtype=success uuid=ab971b97-03e0-4647-9179-33882319a95a
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 012a0341-f2c3-4d34-bd6a-4d0c512e77fe Prompt { text: [Text("Reply with the single word pong and nothing else.")], steered: false }
-     3 1219ed92-ee5f-4aad-88dc-433143f544bd Hidden collapsed
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(258), outcome: Failed, detail: "Invalid API key · Fix external API key", answer: None, open: true, loading: false, unreachable: false, failed: false }) attention
      4 0a32f2aa-57e5-49e8-888e-ea0d7a312fb7 Error { error_kind: "authentication_failed", message: "Invalid API key · Fix external API key", attempts: 0, gave_up: true } attention
-     5 turn:1 TurnEnd { duration_ms: Some(258), failed: true }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-== context None sign-in Some(SignInView { state: Failed, account: "", message: "Invalid API key · Fix external API key", provider_name: "Claude", hint: "" })
+== context None sign-in Some(SignInView { state: Failed, account: "", message: "", provider_name: "Claude", hint: "" })
 == settings
   model  opus "Opus" efforts=[low,medium,high,xhigh,max]
   model  claude-fable-5-1[1m] "Fable" efforts=[low,medium,high,xhigh,max]

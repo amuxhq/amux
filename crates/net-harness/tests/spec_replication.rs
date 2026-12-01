@@ -18,9 +18,9 @@ use net_harness::observe::{self, Mark, marks};
 use net_harness::{AgentDecl, JournalCut, Net, NetOptions, PATIENCE, Topology, until};
 use node::Launch;
 use prost::Message as _;
-use provider_fakes::script::{Ask, Question, Step};
-use store::{Marker, PageEnd};
-use wire::{Item, ListItemsRequest, SessionEvent, session_event};
+use provider_fakes::script::{Ask, Question, Step, Tool, ToolClass};
+use store::{Entry, Marker, PageEnd};
+use wire::{Item, ListEntriesRequest, SessionEvent, session_event};
 
 fn text(text: &str) -> Step {
     Step::Text {
@@ -40,12 +40,32 @@ fn turns(turns: usize, per_turn: usize) -> Vec<Step> {
     steps
 }
 
-/// A net whose hosts keep a tail of `k`, with `more` for any other
+/// `turns` turns that each do some work before they answer: a message, a
+/// call, then the answer "t<turn>-answer". A turn's outline is its prompt
+/// and answer, so it holds less than the whole turn.
+fn worked_turns(turns: usize) -> Vec<Step> {
+    let mut steps = Vec::new();
+    for turn in 0..turns {
+        steps.push(text(&format!("t{turn}-looking")));
+        steps.push(Step::Tool(Tool {
+            name: None,
+            class: ToolClass::Exploration,
+            input: None,
+            outcome: Default::default(),
+            wait_for: None,
+        }));
+        steps.push(text(&format!("t{turn}-answer")));
+        steps.push(Step::TurnEnd);
+    }
+    steps
+}
+
+/// A net whose hosts keep a tail of `k` entries, with `more` for any other
 /// parameter by host.
 fn options(k: u32, more: impl Fn(&str, &mut Launch) + Send + Sync + 'static) -> NetOptions {
     NetOptions {
         launch: Some(Arc::new(move |host: &str, launch: &mut Launch| {
-            launch.core.tail_rows = k;
+            launch.core.tail_entries = k;
             more(host, launch);
         })),
         ..NetOptions::default()
@@ -65,11 +85,28 @@ async fn origin_rows(net: &Net, agent: &str) -> Vec<Item> {
     let runtime = net.runtime(&agent.host).unwrap();
     let key = agent.key();
     let mut rows = runtime
-        .read_store(move |store| store.cut(&key, u32::MAX).unwrap().held)
+        .read_store(move |store| store.last_n(&key, u32::MAX).unwrap())
         .await
         .unwrap();
     rows.sort_by_key(|item| item.order);
     rows
+}
+
+/// How many outline entries the origin holds for `agent`.
+async fn all_entries(net: &Net, agent: &str) -> usize {
+    let agent = net.agent(agent).unwrap().clone();
+    let key = agent.key();
+    net.runtime(&agent.host)
+        .unwrap()
+        .read_store(move |store| {
+            store
+                .entries(&key, None, u32::MAX, usize::MAX)
+                .unwrap()
+                .entries
+                .len()
+        })
+        .await
+        .unwrap()
 }
 
 /// The replica's source cursor and marker at `host`.
@@ -79,7 +116,7 @@ async fn replica_state(net: &Net, host: &str, agent: &str) -> Option<(u64, Optio
     runtime
         .read_store(move |store| {
             let row = store.agent(&key).unwrap()?;
-            Some((row.source_cursor, store.cut(&key, 0).unwrap().marker))
+            Some((row.source_cursor, store.markers().get(&key).copied()))
         })
         .await
         .unwrap()
@@ -105,14 +142,31 @@ async fn wait_origin_says(net: &Net, agent: &str, wanted: &str) {
     .unwrap();
 }
 
-/// The marks after the last `Detached`.
+/// The marks after the last `Detached`, and none until the chat has heard
+/// one: the replica being current again says nothing of whether this chat
+/// has yet heard the break, and the marks of its first catch-up, before
+/// the break, are not the catch-up after it.
 fn since_last_detached(events: &[SessionEvent]) -> Vec<Mark> {
     let all = marks(events);
-    let from = all
-        .iter()
-        .rposition(|mark| *mark == Mark::Detached)
-        .map_or(0, |at| at + 1);
-    all[from..].to_vec()
+    match all.iter().rposition(|mark| *mark == Mark::Detached) {
+        Some(at) => all[at + 1..].to_vec(),
+        None => Vec::new(),
+    }
+}
+
+/// A chat that has not heard the break yet has no catch-up after it, so a
+/// wait for one is not satisfied by its first catch-up.
+#[test]
+fn the_catch_up_after_a_break_waits_for_the_break() {
+    let event = |of| SessionEvent { of: Some(of) };
+    let caught_up = || event(session_event::Of::CaughtUp(wire::CaughtUp { revision: 1 }));
+    let detached = || event(session_event::Of::Detached(wire::Detached::default()));
+    assert_eq!(since_last_detached(&[caught_up()]), []);
+    assert_eq!(since_last_detached(&[caught_up(), detached()]), []);
+    assert_eq!(
+        since_last_detached(&[caught_up(), detached(), caught_up()]),
+        [Mark::CaughtUp(1)]
+    );
 }
 
 async fn fetch(
@@ -121,16 +175,29 @@ async fn fetch(
     agent: &str,
     before_order: Option<u64>,
     limit: u32,
-) -> Result<wire::ListItemsResponse, node::ServeError> {
+) -> Result<wire::ListEntriesResponse, node::ServeError> {
     let id = net.agent(agent).unwrap().id;
     net.runtime(host)
         .unwrap()
-        .list_items(&ListItemsRequest {
+        .list_entries(&ListEntriesRequest {
             agent_id: id.as_bytes().to_vec(),
             before_order,
             page_size: limit,
         })
         .await
+}
+
+/// The items a page of entries carries: a loose item, and the items each
+/// turn shows.
+fn entry_items(entries: &[wire::Entry]) -> Vec<Item> {
+    entries
+        .iter()
+        .flat_map(|entry| match &entry.of {
+            Some(wire::entry::Of::Item(item)) => vec![item.clone()],
+            Some(wire::entry::Of::Turn(turn)) => turn.shown.clone(),
+            None => Vec::new(),
+        })
+        .collect()
 }
 
 async fn sever(net: &mut Net) {
@@ -189,15 +256,15 @@ async fn a_replica_is_carried_compressed() {
 }
 
 /// After a Reset the old block's rows lie below the new one; the replica
-/// retention sweep takes them first and then trims the block to K, and
-/// paging down from the top never skips an order. The sweep runs on the
+/// retention sweep takes them first and then trims the block to K entries,
+/// and paging down from the top never skips an order. The sweep runs on the
 /// retention interval of the policy clock.
 #[tokio::test(flavor = "multi_thread")]
 async fn trimming_after_a_reset_keeps_the_block_whole_and_runs_on_the_retention_interval() {
     const K: u32 = 4;
     let topology = desk_and_laptop().agent(
         AgentDecl::new("worker", "desk")
-            .steps(turns(6, 2))
+            .steps(turns(8, 2))
             .prompt("go"),
     );
     let mut net = Net::start_with(
@@ -219,11 +286,16 @@ async fn trimming_after_a_reset_keeps_the_block_whole_and_runs_on_the_retention_
     // The whole history, paged down from the origin into the block.
     let all = fetch(&net, "laptop", "worker", None, 100).await.unwrap();
     assert!(all.exhausted);
+    let oldest = entry_items(&all.entries)
+        .into_iter()
+        .min_by_key(|item| item.order)
+        .unwrap()
+        .key;
 
-    // Beyond the cap while away: the reconnect is a Reset, and the old
-    // rows stay below the fresh tail.
+    // Beyond the cap while away, each turn one outline record: the
+    // reconnect is a Reset, and the old rows stay below the fresh tail.
     sever(&mut net).await;
-    for turn in 2..5 {
+    for turn in 2..8 {
         net.send("worker", &format!("turn {turn}")).await.unwrap();
         wait_origin_says(&net, "worker", &format!("t{turn}-1")).await;
     }
@@ -231,7 +303,7 @@ async fn trimming_after_a_reset_keeps_the_block_whole_and_runs_on_the_retention_
     net.current("laptop", "worker").await.unwrap();
     let (floor, stored) = {
         let runtime = net.runtime("laptop").unwrap();
-        let (key, item) = (key.clone(), all.items.last().unwrap().key.clone());
+        let (key, item) = (key.clone(), oldest.clone());
         runtime
             .read_store(move |store| {
                 let row = store.agent(&key).unwrap().unwrap();
@@ -260,28 +332,33 @@ async fn trimming_after_a_reset_keeps_the_block_whole_and_runs_on_the_retention_
     assert!(!sweep.steps.is_empty(), "{sweep:?}");
     {
         let runtime = net.runtime("laptop").unwrap();
-        let (key, item) = (key.clone(), all.items.last().unwrap().key.clone());
-        let (orders, end, stale) = runtime
+        let (key, item) = (key.clone(), oldest.clone());
+        // Each entry's orders, newest first: a turn's from its first to
+        // its last.
+        let (spans, end, stale) = runtime
             .read_store(move |store| {
-                let mut orders = Vec::new();
+                let mut spans = Vec::new();
                 let mut before = None;
                 let end = loop {
-                    let page = store.page(&key, before, 2).unwrap();
-                    orders.extend(page.items.iter().map(|item| item.order));
-                    before = page.items.last().map(|item| item.order);
+                    let page = store.entries(&key, before, 2, usize::MAX).unwrap();
+                    spans.extend(page.entries.iter().map(|entry| match entry {
+                        Entry::Item(item) => (item.order, item.order),
+                        Entry::Turn(entry) => (entry.turn.first_order, entry.turn.last_order),
+                    }));
+                    before = page.entries.last().map(Entry::order);
                     if page.end != PageEnd::More {
                         break page.end;
                     }
                 };
-                (orders, end, store.get(&key, &item).unwrap())
+                (spans, end, store.get(&key, &item).unwrap())
             })
             .await
             .unwrap();
         assert_eq!(end, PageEnd::Boundary);
-        assert_eq!(orders.len(), K as usize, "{orders:?}");
+        assert_eq!(spans.len(), K as usize, "{spans:?}");
         assert!(
-            orders.windows(2).all(|pair| pair[0] == pair[1] + 1),
-            "paging down yields no gap: {orders:?}"
+            spans.windows(2).all(|pair| pair[0].0 == pair[1].1 + 1),
+            "paging down yields no gap: {spans:?}"
         );
         assert!(stale.is_none(), "the stale rows went first");
     }
@@ -300,12 +377,15 @@ async fn trimming_after_a_reset_keeps_the_block_whole_and_runs_on_the_retention_
         if page.exhausted {
             Ok(page)
         } else {
-            Err(format!("{} held items, not exhausted", page.items.len()))
+            Err(format!(
+                "{} held entries, not exhausted",
+                page.entries.len()
+            ))
         }
     })
     .await
     .unwrap();
-    assert_eq!(older.items.len(), origin_rows(&net, "worker").await.len());
+    assert_eq!(older.entries.len(), all_entries(&net, "worker").await);
 
     // The sweep is scheduled: one retention interval of policy time runs it.
     let runtime = net.runtime("laptop").unwrap();
@@ -439,11 +519,13 @@ async fn a_rewound_origin_resets_every_source_that_resumes_under_its_old_generat
             .iter()
             .rposition(|event| matches!(event.of, Some(session_event::Of::Detached(_))))
             .unwrap_or(0);
+        let lost = |item: &Item| item.text.contains("t1-0");
         assert!(
-            !events[from..].iter().any(|event| matches!(
-                &event.of,
-                Some(session_event::Of::Item(item)) if item.text.contains("t1-0")
-            )),
+            !events[from..].iter().any(|event| match &event.of {
+                Some(session_event::Of::Item(item)) => lost(item),
+                Some(session_event::Of::Turn(turn)) => turn.shown.iter().any(lost),
+                _ => false,
+            }),
             "the chat never sees a row the origin lost again: {}",
             chat.transcript()
         );
@@ -456,7 +538,7 @@ async fn a_rewound_origin_resets_every_source_that_resumes_under_its_old_generat
         laptop
             .read_store(move |store| {
                 (
-                    store.cut(&key, u32::MAX).unwrap().held,
+                    store.last_n(&key, u32::MAX).unwrap(),
                     store.agent(&key).unwrap().unwrap(),
                     store.host_generation(desk_id.as_bytes()).unwrap(),
                 )
@@ -534,7 +616,7 @@ async fn a_rewound_origin_resets_a_settled_replica_too() {
     let (held, row) = laptop
         .read_store(move |store| {
             (
-                store.cut(&key, u32::MAX).unwrap().held,
+                store.last_n(&key, u32::MAX).unwrap(),
                 store.agent(&key).unwrap().unwrap(),
             )
         })
@@ -699,7 +781,7 @@ async fn held_ask(net: &Net, host: &str, agent: &str) -> (Option<String>, Option
     let key = net.agent(agent).unwrap().key();
     let runtime = net.runtime(host).unwrap();
     let snapshot = runtime
-        .read_store(move |store| store.cut(&key, 0).unwrap().snapshot)
+        .read_store(move |store| store.agent(&key).unwrap().and_then(|row| row.snapshot))
         .await
         .unwrap();
     let Some(snapshot) = snapshot else {
@@ -797,5 +879,343 @@ async fn an_ask_open_across_a_daemon_restart_is_the_same_ask_and_is_answered_aft
         "the same process answered, never restarted"
     );
 
+    net.shutdown().await.unwrap();
+}
+
+/// Each turn of `agent` `host` holds a record of, by id: whether whole,
+/// whether ended.
+async fn held_turns(net: &Net, host: &str, agent: &str) -> Vec<(u64, bool, bool)> {
+    let key = net.agent(agent).unwrap().key();
+    net.runtime(host)
+        .unwrap()
+        .read_store(move |store| {
+            let block = net_harness::invariant::block(store, &key).unwrap();
+            net_harness::invariant::turns(store, &key, &block)
+                .unwrap()
+                .into_iter()
+                .map(|(id, (turn, whole))| (id, whole, turn.ended_at_ms.is_some()))
+                .collect()
+        })
+        .await
+        .unwrap()
+}
+
+async fn open_turn(
+    net: &Net,
+    host: &str,
+    agent: &str,
+    turn: u64,
+) -> Result<wire::ListItemsResponse, node::ServeError> {
+    let id = net.agent(agent).unwrap().id;
+    net.runtime(host)
+        .unwrap()
+        .list_items(&wire::ListItemsRequest {
+            agent_id: id.as_bytes().to_vec(),
+            turn,
+            after_order: 0,
+            page_size: 100,
+        })
+        .await
+}
+
+/// Waits for the desk to hold the worker's turn `turn` ended: its last
+/// message is not yet its end, and a copy current before the end comes
+/// would hold the turn running.
+async fn wait_desk_ended(net: &Net, turn: u64) {
+    until(&format!("the desk to end turn {turn}"), || async {
+        let held = held_turns(net, "desk", "worker").await;
+        match held.iter().any(|(id, _, ended)| *id == turn && *ended) {
+            true => Ok(()),
+            false => Err(format!("{held:?}")),
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// The link's bytes since `from`, printed beside what they paid for.
+fn carried_since(net: &Net, what: &str, from: &mut u64) {
+    let now = net.link_carried("desk", "laptop").unwrap_or(0);
+    // A link restored is a new link, counting from zero.
+    let spent = now.checked_sub(*from).unwrap_or(now);
+    println!("{what}: {spent} bytes on the link");
+    *from = now;
+}
+
+/// The copy story, on two hosts with
+/// a real agent. Live, a copy hears every item and holds the turn whole;
+/// away for two turns, it catches up by entries and holds them as their
+/// outline, contiguous with the rest of the block. Opening one fetches it
+/// from the desk once and keeps it, so with the desk away again that turn
+/// still opens and the outline one says the desk is unreachable. Short of
+/// room, the copy folds its oldest whole turn to its outline before it
+/// drops any history, and the desk fills it again when it is opened. The
+/// link's bytes for each step are printed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_holds_the_outline_and_opens_turns_from_the_desk() {
+    // No first prompt: the laptop must be following before turn 1 opens to
+    // hear it live. A copy that starts following after a turn ended holds it
+    // as its outline, as it should; started with the agent, a short turn can
+    // end before the laptop's inventory names the agent.
+    let topology = desk_and_laptop().agent(AgentDecl::new("worker", "desk").steps(worked_turns(3)));
+    // The laptop's replica budget, read each time its daemon starts.
+    let budget = Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
+    let laptop_budget = budget.clone();
+    // K is two entries: the two turns finished away come back as a
+    // catch-up, and of three turns the oldest is past the newest K a sweep
+    // keeps whole.
+    let mut net = Net::start_with(
+        topology,
+        options(2, move |host, launch| {
+            if host == "laptop" {
+                launch.replica_budget_bytes =
+                    laptop_budget.load(std::sync::atomic::Ordering::Relaxed);
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    let mut link = 0;
+    net.current("laptop", "worker").await.unwrap();
+    net.send("worker", "go").await.unwrap();
+    wait_desk_ended(&net, 1).await;
+    net.current("laptop", "worker").await.unwrap();
+    carried_since(&net, "pairing, the inventory and turn 1 live", &mut link);
+    let live = held_turns(&net, "laptop", "worker").await;
+    assert_eq!(live, [(1, true, true)], "a turn heard live is whole");
+
+    sever(&mut net).await;
+    for (turn, said) in [(2, "two"), (3, "three")] {
+        net.send("worker", said).await.unwrap();
+        wait_desk_ended(&net, turn).await;
+    }
+    restore(&mut net).await;
+    net.current("laptop", "worker").await.unwrap();
+    link = 0;
+    carried_since(&net, "the reconnect after two turns, by entries", &mut link);
+    net.assert_block_invariant("laptop", "worker")
+        .await
+        .unwrap();
+    assert_eq!(
+        held_turns(&net, "laptop", "worker").await,
+        [(1, true, true), (2, false, true), (3, false, true)],
+        "the turns finished away came back as entries"
+    );
+
+    // Opening a turn on the laptop reads the desk's, and keeps it.
+    let fetched = open_turn(&net, "laptop", "worker", 2).await.unwrap();
+    carried_since(&net, "opening turn 2 on the laptop", &mut link);
+    let origin = open_turn(&net, "desk", "worker", 2).await.unwrap();
+    assert_eq!(fetched, origin, "the laptop opens the desk's turn");
+    assert!(fetched.done);
+    open_turn(&net, "laptop", "worker", 2).await.unwrap();
+    carried_since(&net, "opening turn 2 on the laptop again", &mut link);
+    net.assert_block_invariant("laptop", "worker")
+        .await
+        .unwrap();
+
+    sever(&mut net).await;
+    let again = open_turn(&net, "laptop", "worker", 2).await.unwrap();
+    assert_eq!(again, origin, "a whole turn opens with the desk away");
+    let refused = open_turn(&net, "laptop", "worker", 3).await.unwrap_err();
+    println!("opening turn 3 with the desk away: {refused}");
+    assert_eq!(
+        refused.to_wire().reason(),
+        Some(wire::ErrorReason::HostUnreachable),
+        "{refused}"
+    );
+    assert_eq!(
+        held_turns(&net, "laptop", "worker").await,
+        [(1, true, true), (2, true, true), (3, false, true)]
+    );
+
+    // Short of room by a byte, the laptop folds its oldest whole turn to
+    // its outline, and that is enough: nothing is dropped. The budget is
+    // read as the daemon starts, whose first sweep drops a copy no source
+    // feeds yet, so the laptop comes back with the chat's newest K entries,
+    // pages the oldest turn in from the desk, and opens its two older turns
+    // again before the sweep that is watched.
+    restore(&mut net).await;
+    net.current("laptop", "worker").await.unwrap();
+    let pool = || async {
+        net.runtime("laptop")
+            .unwrap()
+            .read_store(|store| store.pool_bytes(false).unwrap())
+            .await
+            .unwrap()
+    };
+    budget.store(pool().await - 1, std::sync::atomic::Ordering::Relaxed);
+    net.stop_daemon("laptop").await.unwrap();
+    net.restart_daemon("laptop").await.unwrap();
+    net.wait_link("desk", "laptop", true).await.unwrap();
+    net.current("laptop", "worker").await.unwrap();
+    until("the laptop to page the desk's oldest turn in", || async {
+        let page = fetch(&net, "laptop", "worker", None, 10)
+            .await
+            .map_err(|error| error.to_string())?;
+        page.exhausted
+            .then_some(())
+            .ok_or_else(|| format!("{} entries, not exhausted", page.entries.len()))
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        held_turns(&net, "laptop", "worker").await,
+        [(1, false, true), (2, false, true), (3, false, true)],
+        "a copy dropped at the start comes back by entries"
+    );
+    for turn in [1, 2] {
+        open_turn(&net, "laptop", "worker", turn).await.unwrap();
+    }
+    let sweep = net
+        .runtime("laptop")
+        .unwrap()
+        .sweep_retention()
+        .await
+        .unwrap()
+        .replicas
+        .unwrap();
+    println!(
+        "the sweep of {} bytes at {} bytes of budget: {:?}",
+        sweep.pool_before,
+        budget.load(std::sync::atomic::Ordering::Relaxed),
+        sweep.steps
+    );
+    assert!(
+        matches!(
+            sweep.steps.as_slice(),
+            [store::SweepStep::Outlined { turn: 1, .. }]
+        ),
+        "{sweep:?}"
+    );
+    assert_eq!(
+        held_turns(&net, "laptop", "worker").await,
+        [(1, false, true), (2, true, true), (3, false, true)]
+    );
+    net.assert_block_invariant("laptop", "worker")
+        .await
+        .unwrap();
+    link = net.link_carried("desk", "laptop").unwrap_or(0);
+    let reopened = open_turn(&net, "laptop", "worker", 1).await.unwrap();
+    carried_since(&net, "opening the folded turn 1 on the laptop", &mut link);
+    assert_eq!(
+        reopened,
+        open_turn(&net, "desk", "worker", 1).await.unwrap()
+    );
+    // No core asked for a dump on either host: no turn's rule was broken.
+    for host in ["desk", "laptop"] {
+        let reports = net.host(host).unwrap().data_dir.join(node::REPORTS);
+        let filed: Vec<_> = walk(&reports);
+        println!("{host}'s reports: {filed:?}");
+        assert!(filed.is_empty(), "{host} filed {filed:?}");
+    }
+    net.shutdown().await.unwrap();
+}
+
+/// A chat on the laptop, current, its copy losing the desk while a command
+/// runs: the command finishes and the turn ends with the copy away, so the
+/// copy's short catch-up brings the turn as its entry alone, without the
+/// command's last revision. The chat, which stayed subscribed to the copy
+/// throughout and was told it was detached, lets go of the command it held
+/// running; opening the turn then reads it from the desk, finished.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_on_a_copy_reads_a_turn_that_ended_while_the_copy_was_away_as_the_desk_ended_it() {
+    let steps = vec![
+        text("looking"),
+        Step::Tool(Tool {
+            name: None,
+            class: ToolClass::Consequential,
+            input: None,
+            outcome: Default::default(),
+            wait_for: Some("built".into()),
+        }),
+        text("answer"),
+        Step::TurnEnd,
+    ];
+    let mut net =
+        Net::start(desk_and_laptop().agent(AgentDecl::new("worker", "desk").steps(steps)))
+            .await
+            .unwrap();
+    net.current("laptop", "worker").await.unwrap();
+    let mut chat = net.observe("laptop", "worker", 10).await.unwrap();
+    let agent = wire::Agent {
+        kind: net.agent("worker").unwrap().kind.wire() as i32,
+        ..wire::Agent::default()
+    };
+    // The chat as a client draws it from what its stream carried.
+    let read = |events: &[SessionEvent]| {
+        let mut state = ui_state::SessionState::new(agent.clone(), 200);
+        for event in events {
+            state.update(ui_state::Msg::Event(event.clone()));
+        }
+        state
+    };
+    let commands = |state: &ui_state::SessionState| -> Vec<bool> {
+        state
+            .transcript()
+            .iter()
+            .filter_map(|held| match held.class {
+                ui_state::ItemClass::Tool(facts) => Some(facts.in_flight),
+                _ => None,
+            })
+            .collect()
+    };
+    net.send("worker", "go").await.unwrap();
+    chat.observe_until(|events| commands(&read(events)) == [true], PATIENCE)
+        .await
+        .unwrap();
+
+    sever(&mut net).await;
+    net.open_gate("built").unwrap();
+    wait_desk_ended(&net, 1).await;
+    restore(&mut net).await;
+    net.current("laptop", "worker").await.unwrap();
+    let events = chat
+        .observe_until(
+            |events| {
+                since_last_detached(events)
+                    .iter()
+                    .any(|mark| matches!(mark, Mark::CaughtUp(_)))
+            },
+            PATIENCE,
+        )
+        .await
+        .unwrap()
+        .to_vec();
+    let caught_up = since_last_detached(&events);
+    println!("the copy's catch-up as the chat heard it: {caught_up:?}");
+    assert!(
+        !caught_up.contains(&Mark::Reset) && caught_up.contains(&Mark::Turn(1)),
+        "a short catch-up with the turn's end: {caught_up:?}"
+    );
+    let mut state = read(&events);
+    assert!(
+        state
+            .transcript()
+            .turn(1)
+            .is_some_and(|turn| turn.finished()),
+        "the chat holds the turn ended"
+    );
+    assert!(
+        commands(&state).is_empty(),
+        "the command held running is let go of: {:?}",
+        commands(&state)
+    );
+    assert_ne!(
+        state.transcript().work(1),
+        Some(ui_state::Work::Whole),
+        "so opening the turn reads it"
+    );
+
+    let opened = open_turn(&net, "laptop", "worker", 1).await.unwrap();
+    let epoch = state.epoch();
+    state.update(ui_state::Msg::TurnItems {
+        turn: 1,
+        items: opened.items,
+        done: opened.done,
+        epoch,
+    });
+    assert_eq!(state.transcript().work(1), Some(ui_state::Work::Whole));
+    assert_eq!(commands(&state), [false], "the command reads finished");
     net.shutdown().await.unwrap();
 }

@@ -1,0 +1,11 @@
+== feed, folded
+     2 prompt:70312d33 Prompt { text: [Text("Call the ask_the_operator tool from the spec tool server with the word kiwi, then reply with exactly what it returned.")], steered: false }
+     2 turn-line:1 ── Worked for 9s ›
+     7 message:3 Prose { text: [Text("The call was cancelled before it returned a word. The tool result was:\n\n[grok] MCP server \"spec\" asked the user for input while this call was running and it was cancelled without an answer. Do not assume the requested action was performed; tell the user and ask before retrying.\nelicitation cancel\n\nShould I call `ask_the_operator` again with kiwi?")], stre…
+== feed, every turn open
+     2 prompt:70312d33 Prompt { text: [Text("Call the ask_the_operator tool from the spec tool server with the word kiwi, then reply with exactly what it returned.")], steered: false }
+     2 turn-line:1 ── Worked for 9s ⌄
+     3 message:1 Prose { text: [Text("I'll look up the spec server's `ask_the_operator` tool and call it with \"kiwi\".")], streaming: false, working_note: false }
+     5 tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 ToolCall { server: "", tool: "spec__ask_the_operator", fact: "", state: Succeeded, result: "" } run[tool:call-9f990d6b-22db-42a6-a62f-94c30d95acaf-0..tool:call-4bb0db79-840e-4123-a134-06de4921f953-1 x2 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 2, denied: 0 }] folded[2 other]
+     6 thought:2 Thinking { text: "The tool was cancelled because it asked for input.", open: false, duration_ms: Some(3234) }
+     7 message:3 Prose { text: [Text("The call was cancelled before it returned a word. The tool result was:\n\n[grok] MCP server \"spec\" asked the user for input while this call was running and it was cancelled without an answer. Do not assume the requested action was performed; tell the user and ask before retrying.\nelicitation cancel\n\nShould I call `ask_the_operator` again with kiwi?")], stre…

@@ -41,8 +41,8 @@ fn start(config: &StartConfig, overrides: EdgeOverrides) -> Result<Box<AmuxRunti
 
 /// Attaches as `amux_runtime_attach` does, to the daemon answering on a
 /// front door the test chooses.
-fn attach(front_door: &std::path::Path, tail: u32) -> Result<Box<AmuxRuntime>, String> {
-    app_bridge::attach(front_door, tail).map(|runtime| Box::new(AmuxRuntime(runtime)))
+fn attach(front_door: &std::path::Path) -> Result<Box<AmuxRuntime>, String> {
+    app_bridge::attach(front_door).map(|runtime| Box::new(AmuxRuntime(runtime)))
 }
 
 fn text_step(text: &str) -> Step {
@@ -116,6 +116,8 @@ fn c(text: &str) -> CString {
 /// the deltas the steps hand over.
 struct Mirror {
     keys: Vec<String>,
+    /// Each row the deltas handed over, by id, as the latest one left it.
+    rows: HashMap<String, Value>,
     frame: Value,
     ask: Value,
     overview: Value,
@@ -127,6 +129,7 @@ impl Mirror {
     fn opened(opening: &Value) -> Mirror {
         let mut mirror = Mirror {
             keys: Vec::new(),
+            rows: HashMap::new(),
             frame: Value::Null,
             ask: Value::Null,
             overview: Value::Null,
@@ -143,11 +146,28 @@ impl Mirror {
         let moved = &delta["keys"];
         if moved["Reload"].is_array() {
             self.keys = keys(&moved["Reload"]);
-        } else if let Some(edges) = moved.get("Edges") {
-            let dropped = edges["dropped"].as_u64().unwrap() as usize;
-            self.keys.drain(..dropped);
-            self.keys.splice(0..0, keys(&edges["below"]));
-            self.keys.extend(keys(&edges["above"]));
+        } else if let Some(splices) = moved["Splices"].as_array() {
+            for splice in splices {
+                let at = splice["after"].as_str().map_or(0, |after| {
+                    self.keys
+                        .iter()
+                        .position(|key| key == after)
+                        .expect("after a held row")
+                        + 1
+                });
+                let removed = keys(&splice["removed"]);
+                assert_eq!(
+                    self.keys[at..at + removed.len()],
+                    removed[..],
+                    "a splice removes the rows after its anchor"
+                );
+                self.keys
+                    .splice(at..at + removed.len(), keys(&splice["inserted"]));
+            }
+        }
+        for row in delta["rows"].as_array().into_iter().flatten() {
+            let id = row["id"].as_str().expect("a row's id").to_owned();
+            self.rows.insert(id, row.clone());
         }
         if !delta["frame"].is_null() {
             self.frame = delta["frame"].clone();
@@ -263,7 +283,6 @@ impl Phone {
             relay_tcp: None,
             relay_quic: None,
             relay_root: None,
-            tail: 50,
             telemetry: true,
             auto_reports: false,
         };
@@ -318,10 +337,10 @@ impl Phone {
     }
 
     /// Opens a chat as the app's model does; null when it does not open.
-    fn open_chat(&self, profile: *const AmuxProfile, agent: &CStr, tail: u32) -> *mut AmuxChat {
+    fn open_chat(&self, profile: *const AmuxProfile, agent: &CStr) -> *mut AmuxChat {
         let mut error = std::ptr::null_mut();
         // SAFETY: the profile is open; the strings live for the call.
-        let chat = unsafe { amux_session_open(profile, agent.as_ptr(), tail, false, &mut error) };
+        let chat = unsafe { amux_session_open(profile, agent.as_ptr(), &mut error) };
         if chat.is_null() {
             return chat;
         }
@@ -502,15 +521,19 @@ fn pair_desk(phone: &Phone, net: &Net, tokio: &tokio::runtime::Runtime) -> Strin
     fingerprint
 }
 
-/// Whether the rows for the keys the phone holds say `wanted`; each key it
-/// holds is one the chat holds.
+/// Whether the rows the phone holds say `wanted`; the deltas handed over a
+/// row for every id it holds, so it reads none.
 fn says(phone: &Phone, chat: *const AmuxChat, wanted: &str) -> bool {
-    let held = phone.chat(chat, |mirror| mirror.keys.clone());
-    let keys = c(&json!(held).to_string());
-    // SAFETY: the chat is open; the strings live for the call.
-    let rows = take(unsafe { amux_session_rows_for(chat, keys.as_ptr()) });
-    assert_eq!(rows.as_array().unwrap().len(), held.len(), "a key not held");
-    rows.to_string().contains(wanted)
+    phone.chat(chat, |mirror| {
+        mirror.keys.iter().any(|key| {
+            mirror
+                .rows
+                .get(key)
+                .unwrap_or_else(|| panic!("no row handed over for {key}"))
+                .to_string()
+                .contains(wanted)
+        })
+    })
 }
 
 fn card(phone: &Phone, chat: *const AmuxChat) -> Value {
@@ -695,7 +718,7 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
     assert_eq!(embedded.source_policy(id).unwrap(), SourcePolicy::Listed);
 
     // A chat: rows by key, a prompt, a permission answered by position.
-    let chat = phone.open_chat(phone.profile, &agent_c, 0);
+    let chat = phone.open_chat(phone.profile, &agent_c);
     assert!(!chat.is_null());
     // The rows can be on screen before the chat is caught up: the switch to
     // on-demand above may have closed the replica's source, and the one
@@ -773,9 +796,34 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
     // SAFETY: the chat is open, and closed once.
     unsafe { amux_session_close(chat) };
 
+    // The same chat as a feed: finished turns folded to their lines, and a
+    // turn opened by its id splices its work in under its line.
+    let feed = phone.open_chat(phone.profile, &agent_c);
+    assert!(!feed.is_null());
+    let line = "turn-line:2";
+    phone.until("the second turn's line", || {
+        phone.chat(feed, |held| held.keys.iter().any(|key| key == line))
+    });
+    let folded = phone.chat(feed, |held| held.keys.clone());
+    // SAFETY: the chat is open.
+    unsafe { amux_session_toggle_turn_id(feed, 2) };
+    phone.until("the turn's work under its line", || {
+        phone.chat(feed, |held| held.keys.len() > folded.len())
+    });
+    let opened = phone.chat(feed, |held| held.keys.clone());
+    let at = opened.iter().position(|key| key == line).unwrap();
+    assert_eq!(opened[..=at], folded[..=at], "nothing above the line moved");
+    assert_eq!(
+        opened[opened.len() - (folded.len() - at - 1)..],
+        folded[at + 1..],
+        "the answer and what follows stay below"
+    );
+    // SAFETY: the chat is open, and closed once.
+    unsafe { amux_session_close(feed) };
+
     // A live agent's session stays with the fleet once its chat closes; an
-    // exited one's goes, and a one-row chat on it pages its history in
-    // below the oldest it holds.
+    // exited one's goes, and a chat opened on it again holds its history
+    // whole: nothing older is left to page in.
     let stop = c(&json!("Close").to_string());
     // SAFETY: the runtime is live; the strings live for the call.
     phone
@@ -786,23 +834,22 @@ fn the_phone_pairs_opens_a_chat_answers_its_asks_and_pages_through_the_c_abi() {
         let card = take(unsafe { amux_fleet_card(phone.profile, agent_c.as_ptr()) });
         card.to_string().contains("Exited")
     });
-    let chat = phone.open_chat(phone.profile, &agent_c, 1);
+    let chat = phone.open_chat(phone.profile, &agent_c);
     assert!(!chat.is_null());
-    // The opening holds only what was buffered when it was taken: the row
-    // can still be on its way, in a delta after it.
-    phone.until("the one row", || {
-        phone.chat(chat, |held| held.keys.len()) == 1
+    // The opening holds only what was buffered when it was taken: the rows
+    // can still be on their way, in a delta after it.
+    phone.until("the history, caught up", || {
+        says(&phone, chat, "turn one") && phone.chat(chat, |held| held.frame["caught_up"] == true)
     });
-    let held = phone.chat(chat, |held| held.keys.clone());
-    phone.started(chat_act(chat, json!({"PageOlder": 2})));
+    assert_eq!(
+        phone.chat(chat, |held| held.frame["has_older"].clone()),
+        false
+    );
+    phone.started(chat_act(chat, json!("PageOlder")));
     assert_eq!(
         outcome::<PageOutcome>(phone.result()),
-        PageOutcome::Arrived(2)
+        PageOutcome::Arrived(0)
     );
-    // The page arrived below, handed over before the act's answer.
-    let paged = phone.chat(chat, |held| held.keys.clone());
-    assert_eq!(paged.len(), 3, "{paged:?}");
-    assert_eq!(paged[2], held[0]);
 
     // A dump carries the fleet and the open chat.
     let reason = c("asked for in a test");
@@ -846,9 +893,9 @@ fn nothing_closed_is_handed_over_while_its_acts_are_in_flight() {
     // a number of its own; the phone's first handle watches the same moves.
     let (closing, closing_fleet) = phone.open_profile(&phone.id);
     assert_ne!(closing_fleet, phone.fleet);
-    let chat = phone.open_chat(closing, &agent, 0);
+    let chat = phone.open_chat(closing, &agent);
     assert!(!chat.is_null());
-    let watching = phone.open_chat(phone.profile, &agent, 0);
+    let watching = phone.open_chat(phone.profile, &agent);
     assert!(!watching.is_null());
 
     // With the agent frozen, a send waits on it for seconds, holding the
@@ -1157,7 +1204,7 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     let mut error = std::ptr::null_mut();
     let not_json = c("not json");
     // SAFETY: the runtime is live; the string lives for the call.
-    let chat = unsafe { amux_session_open(phone.profile, not_json.as_ptr(), 0, false, &mut error) };
+    let chat = unsafe { amux_session_open(phone.profile, not_json.as_ptr(), &mut error) };
     assert!(chat.is_null());
     assert!(!error.is_null());
     // SAFETY: returned by the library, freed once.
@@ -1165,7 +1212,7 @@ fn malformed_calls_are_refused_rather_than_crashing() {
     let nobody = c(&json!({"host": [1], "agent": [2]}).to_string());
     let mut error = std::ptr::null_mut();
     // SAFETY: the runtime is live; the string lives for the call.
-    let chat = unsafe { amux_session_open(phone.profile, nobody.as_ptr(), 0, false, &mut error) };
+    let chat = unsafe { amux_session_open(phone.profile, nobody.as_ptr(), &mut error) };
     assert!(chat.is_null());
     // SAFETY: returned by the library.
     let reason = unsafe { CStr::from_ptr(error) }
@@ -1394,7 +1441,7 @@ fn the_review_page_moves_with_the_chats_deltas_through_the_c_abi() {
             .as_array()
             .is_some_and(|rows| rows.len() == 1)
     });
-    let chat = phone.open_chat(phone.profile, &agent, 0);
+    let chat = phone.open_chat(phone.profile, &agent);
     assert!(!chat.is_null());
     phone.until("the chat's frame", || {
         phone.chat(chat, |mirror| !mirror.frame.is_null())
@@ -1493,9 +1540,7 @@ fn null_handles_read_as_nothing_and_null_results_free_as_nothing() {
     // SAFETY: a null chat or fleet ignores what it is told.
     unsafe { amux_session_toggle_run(std::ptr::null(), c"k".as_ptr()) };
     // SAFETY: as above.
-    unsafe { amux_session_toggle_turn(std::ptr::null(), c"k".as_ptr()) };
-    // SAFETY: as above.
-    unsafe { amux_session_fold_turns(std::ptr::null(), true) };
+    unsafe { amux_session_toggle_turn_id(std::ptr::null(), 1) };
     // SAFETY: as above.
     unsafe { amux_fleet_toggle_family(std::ptr::null(), c"[1]".as_ptr()) };
     // SAFETY: as above.
@@ -1765,7 +1810,7 @@ fn an_attached_app_hears_the_profile_list_again_after_the_daemon_restarts() {
         ))
         .unwrap();
     let door = net.host("desk").unwrap().front_door.clone();
-    let runtime = Box::into_raw(attach(&door, 50).unwrap());
+    let runtime = Box::into_raw(attach(&door).unwrap());
     let queue = Queue::start(runtime);
     let listed = |queue: &Queue, count: usize| {
         let deadline = Instant::now() + PATIENCE;
@@ -1831,7 +1876,7 @@ fn an_attached_app_follows_its_pairing_window_after_the_daemon_restarts() {
         ))
         .unwrap();
     let door = net.host("desk").unwrap().front_door.clone();
-    let runtime = Box::into_raw(attach(&door, 50).unwrap());
+    let runtime = Box::into_raw(attach(&door).unwrap());
     let queue = Queue::start(runtime);
     let id = c(&net.host("desk").unwrap().profile.to_string());
     let mut error = std::ptr::null_mut();
@@ -1896,7 +1941,7 @@ fn an_attached_app_lists_the_daemons_profiles_and_the_agents_of_one() {
     let tokio = tokio::runtime::Runtime::new().unwrap();
     let net = tokio.block_on(Net::start(topology())).unwrap();
     let door = net.host("desk").unwrap().front_door.clone();
-    let runtime = Box::into_raw(attach(&door, 50).unwrap());
+    let runtime = Box::into_raw(attach(&door).unwrap());
     let queue = Queue::start(runtime);
     let profiles = loop {
         let stepped = queue
@@ -2040,7 +2085,7 @@ fn an_attached_mac_app_sets_up_through_the_c_abi() {
         ))
         .unwrap();
     let door = net.host("desk").unwrap().front_door.clone();
-    let runtime = Box::into_raw(attach(&door, 50).unwrap());
+    let runtime = Box::into_raw(attach(&door).unwrap());
     let queue = Queue::start(runtime);
     let id = c(&net.host("desk").unwrap().profile.to_string());
     let mut error = std::ptr::null_mut();

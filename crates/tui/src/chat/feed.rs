@@ -20,7 +20,7 @@ use ui_state::{AgentKey, Key, PhaseView};
 use ui_view::{
     AnswerView, AskRow, AttachmentView, CallPhase, ChildAction, DecisionView, ExitCause,
     FileChangeView, GroupState, Markdown, OpenedAgent, PlanVerdict, ProsePart, QuestionView,
-    Resolution, Row, RowKind, Run, RunCounts, Segment,
+    Resolution, Row, RowKind, Run, RunCounts, Segment, TurnEnding, TurnLine,
 };
 use wire::BlobRef;
 
@@ -64,6 +64,9 @@ pub enum FeedHit {
     Agent(AgentKey),
     /// Fold or unfold the group of subagents this call belongs to.
     Group(Key),
+    /// Open or fold a finished turn, or the running turn's earlier work,
+    /// by the turn's id.
+    Turn(u64),
 }
 
 /// Clickable places on one feed line: column ranges, `None` for the whole
@@ -79,9 +82,8 @@ pub enum Placement {
     /// follows on its own line when its turn left it failed.
     Folded { run: Run },
     /// A failed step its turn left unresolved, in view in a folded or
-    /// hidden run; `blank` closes it with a blank line, where no folded
-    /// line follows.
-    Failed { blank: bool },
+    /// hidden run.
+    Failed,
     /// A call that opens an agent: not a step, so in no run. It draws a
     /// folded group's one line when [`RowFacts::group`] says so; `joined`
     /// keeps an open group's next call right under it.
@@ -199,20 +201,25 @@ pub(crate) fn lines_words(lines: u32) -> String {
 
 /// "Read 3 files, edited 2 files, ran 4 commands": what a run's steps did,
 /// always in this order, with "+" on each count when the run continues
-/// below what the window holds.
-pub fn counts_words(counts: &RunCounts, steps: u32, open_below: bool) -> String {
+/// below what the window holds, and with no numbers at all ("Read files,
+/// ran commands") when the running turn's unread earlier work cuts it.
+pub fn counts_words(counts: &RunCounts, run: &Run) -> String {
+    let (steps, open_below) = (run.steps, run.open_below);
     let plus = if open_below { "+" } else { "" };
     let part = |n: u32, verb: &str, one: &str, many: &str| {
         // "1+ files": a count that is a floor may be more than one.
         (n > 0).then(|| {
+            if run.gap_below {
+                return format!("{verb} {many}");
+            }
             let noun = if n == 1 && !open_below { one } else { many };
             format!("{verb} {n}{plus} {noun}")
         })
     };
-    let searches = if counts.searches == 1 && !open_below {
-        Some("searched once".to_owned())
-    } else {
-        part(counts.searches, "searched", "time", "times")
+    let searches = match counts.searches {
+        _ if run.gap_below => (counts.searches > 0).then(|| "searched".to_owned()),
+        1 if !open_below => Some("searched once".to_owned()),
+        n => part(n, "searched", "time", "times"),
     };
     let mut parts: Vec<String> = [
         part(counts.reads, "read", "file", "files"),
@@ -229,10 +236,19 @@ pub fn counts_words(counts: &RunCounts, steps: u32, open_below: bool) -> String 
     .flatten()
     .collect();
     if parts.is_empty() {
-        parts.push(format!(
-            "took {steps}{plus} {}",
-            if steps == 1 { "step" } else { "steps" }
-        ));
+        parts.push(if run.gap_below {
+            "took steps".to_owned()
+        } else {
+            format!(
+                "took {steps}{plus} {}",
+                // "1+ steps": a count that is a floor may be more than one.
+                if steps == 1 && !open_below {
+                    "step"
+                } else {
+                    "steps"
+                }
+            )
+        });
     }
     let words = parts.join(", ");
     let mut chars = words.chars();
@@ -259,12 +275,7 @@ pub fn row_lines(
             }
             drawn.blank();
         }
-        Placement::Failed { blank } => {
-            failure(&mut drawn, row, width, theme);
-            if *blank {
-                drawn.blank();
-            }
-        }
+        Placement::Failed => failure(&mut drawn, row, width, theme),
         Placement::Step {
             header,
             joined,
@@ -423,29 +434,30 @@ pub fn row_lines(
                 ask_step(&mut drawn, &[words.to_owned()], width, theme);
             }
             RowKind::Thinking { .. } | RowKind::Hidden => return None,
-            RowKind::TurnEnd {
-                duration_ms,
+            RowKind::TurnLine(turn) => turn_line(&mut drawn, turn, facts, width, theme),
+            // The running turn's work older than what the chat holds of
+            // it: opened, it is read in under this row.
+            RowKind::EarlierWork {
+                turn,
+                open,
+                loading,
+                unreachable,
                 failed,
-                ..
-            } => {
-                let mut line = Line::from(Span::raw(" ".repeat(WORDS)));
-                let words = match duration_ms {
-                    Some(ms) => format!("Worked {}", text::ran_for(*ms)),
-                    None => "Turn ended".to_owned(),
-                };
-                push(&mut line, words, theme.faint(), width);
-                if *failed {
-                    push(&mut line, " · failed", theme.error(), width);
-                }
-                drawn.line(line);
-                drawn.blank();
+            } => Disclosure {
+                turn: *turn,
+                open: *open,
+                loading: *loading,
+                unreachable: *unreachable,
+                failed: *failed,
             }
-            RowKind::Stopped => {
-                let mut line = Line::from(Span::raw(" ".repeat(WORDS)));
-                push(&mut line, "You stopped it", theme.faint(), width);
-                drawn.line(line);
-                drawn.blank();
-            }
+            .draw(
+                &mut drawn,
+                "Earlier work".to_owned(),
+                theme.faint(),
+                facts,
+                width,
+                theme,
+            ),
             // A step outside any run, as one whose run cannot be
             // read: drawn as a step on its own.
             _ if is_step(row) => {
@@ -456,6 +468,120 @@ pub fn row_lines(
         },
     }
     Some(drawn)
+}
+
+/// A finished turn's line, one row between what opened the turn and its
+/// answer: how it ended and how long it ran ("Worked for 1m 31s ›"), the
+/// failure's in the failure ink.
+fn turn_line(drawn: &mut Drawn, turn: &TurnLine, facts: &RowFacts, width: usize, theme: Theme) {
+    let ink = if turn.outcome == TurnEnding::Failed {
+        theme.error()
+    } else {
+        theme.faint()
+    };
+    Disclosure {
+        turn: turn.turn,
+        open: turn.open,
+        loading: turn.loading,
+        unreachable: turn.unreachable,
+        failed: turn.failed,
+    }
+    .draw(drawn, turn_words(turn), ink, facts, width, theme);
+}
+
+/// A row the reader opens to read a turn's work in place, a finished
+/// turn's line or the running turn's earlier work: its words, "›" folded
+/// and "⌄" once opened with the work under it. Opened while the work is
+/// read, it says so; the agent's device out of reach, it stays folded and
+/// says that instead, and a read that failed says it couldn't load.
+struct Disclosure {
+    turn: u64,
+    open: bool,
+    loading: bool,
+    unreachable: bool,
+    failed: bool,
+}
+
+impl Disclosure {
+    fn draw(
+        &self,
+        drawn: &mut Drawn,
+        words: String,
+        ink: Style,
+        facts: &RowFacts,
+        width: usize,
+        theme: Theme,
+    ) {
+        let mut line = Line::default();
+        pad_to(&mut line, WORDS);
+        push(&mut line, words, ink, width);
+        push(
+            &mut line,
+            if self.open && !self.unreachable && !self.failed {
+                " ⌄"
+            } else {
+                " ›"
+            },
+            ink,
+            width,
+        );
+        if self.unreachable {
+            let away = match &facts.host {
+                Some(host) => format!(" · can't open it while {host} is away"),
+                None => " · can't open it while its device is away".to_owned(),
+            };
+            push(&mut line, away, theme.faint(), width);
+        } else if self.failed {
+            push(
+                &mut line,
+                " · couldn't load this turn",
+                theme.faint(),
+                width,
+            );
+        } else if self.loading {
+            push(&mut line, " · loading…", theme.faint(), width);
+        }
+        drawn.copy.insert(
+            drawn.lines.len(),
+            LineText {
+                from: WORDS,
+                to: LineText::of(&line).to,
+                ..LineText::default()
+            },
+        );
+        drawn.hit_line(line, FeedHit::Turn(self.turn));
+        drawn.blank();
+    }
+}
+
+/// "Worked for 1m 31s", "Stopped after 40s", "Failed after 3s", "Ended
+/// after 3m": how a turn ended, and after how long when its start is known.
+pub(crate) fn turn_words(turn: &TurnLine) -> String {
+    let (alone, after) = match turn.outcome {
+        TurnEnding::Completed => ("Worked", "Worked for"),
+        TurnEnding::Stopped => ("Stopped", "Stopped after"),
+        TurnEnding::Failed => ("Failed", "Failed after"),
+        TurnEnding::Exited | TurnEnding::Ended => ("Ended", "Ended after"),
+    };
+    match turn.duration_ms {
+        Some(ms) => format!("{after} {}", text::took(ms)),
+        None => alone.to_owned(),
+    }
+}
+
+/// The words a turn's line carries under the turn's final message: why it
+/// failed, in the failure ink, or that its provider exited. None when it
+/// has none.
+pub(crate) fn turn_detail(turn: &TurnLine, width: usize, theme: Theme) -> Vec<Line<'static>> {
+    if turn.detail.trim().is_empty() {
+        return Vec::new();
+    }
+    let ink = if turn.outcome == TurnEnding::Failed {
+        theme.error()
+    } else {
+        theme.muted()
+    };
+    detail(&turn.detail, width, ink, DETAIL_LINES, theme)
 }
 
 /// Whether a row draws as a step.
@@ -469,6 +595,7 @@ pub fn is_step(row: &Row) -> bool {
             | RowKind::FileChange { .. }
             | RowKind::Background { .. }
             | RowKind::Subagent { .. }
+            | RowKind::Task { .. }
             | RowKind::Image { .. }
     )
 }
@@ -1196,12 +1323,7 @@ fn folded(drawn: &mut Drawn, run: &Run, width: usize, theme: Theme) {
     push(&mut line, "▸", theme.faint(), width);
     pad_to(&mut line, WORDS);
     let counts = run.counts.clone().unwrap_or_default();
-    push(
-        &mut line,
-        counts_words(&counts, run.steps, run.open_below),
-        theme.faint(),
-        width,
-    );
+    push(&mut line, counts_words(&counts, run), theme.faint(), width);
     drawn.hit_line(line, FeedHit::Run(run.last.clone()));
 }
 
@@ -1318,7 +1440,7 @@ fn header_line(drawn: &mut Drawn, header: &Header, width: usize, theme: Theme) {
     pad_to(&mut line, WORDS);
     push(
         &mut line,
-        counts_words(&header.counts, header.run.steps, header.run.open_below),
+        counts_words(&header.counts, &header.run),
         theme.faint(),
         width,
     );
@@ -1548,6 +1670,7 @@ fn step_words(row: &Row, opened: Option<&OpenedAgent>) -> (String, String, Strin
         RowKind::Subagent {
             description,
             continued,
+            background,
             state,
             duration_ms,
             ..
@@ -1559,6 +1682,18 @@ fn step_words(row: &Row, opened: Option<&OpenedAgent>) -> (String, String, Strin
             } else {
                 "a subagent".to_owned()
             };
+            let fleet_word = opened
+                .and_then(|opened| phase_word(&opened.phase))
+                .filter(|word| *word != "running" && *word != "done")
+                .map(str::to_owned);
+            // Started in the background, the call is over once the subagent
+            // is under way, and says so; its notification says how the
+            // subagent's work ended. Only an ask it waits on is added, which
+            // the call itself knows nothing of.
+            if *background && !state.in_flight() {
+                let meta = fleet_word.unwrap_or_default();
+                return ("Started in background".to_owned(), subject, meta);
+            }
             let running = match opened {
                 Some(opened) => !matches!(opened.phase, PhaseView::Exited { .. } | PhaseView::Idle),
                 None => state.in_flight(),
@@ -1569,40 +1704,71 @@ fn step_words(row: &Row, opened: Option<&OpenedAgent>) -> (String, String, Strin
                 (false, false) => "Ran subagent",
                 (false, true) => "Continued subagent",
             };
-            let mut meta: Vec<String> = opened
-                .and_then(|opened| phase_word(&opened.phase))
-                .filter(|word| *word != "running" && *word != "done")
-                .map(str::to_owned)
-                .into_iter()
-                .collect();
+            let mut meta: Vec<String> = fleet_word.into_iter().collect();
             if !running && let Some(ms) = duration_ms {
                 meta.push(text::duration(*ms));
             }
             (verb.to_owned(), subject, meta.join(" · "))
         }
         // A command like any other, where it runs said after it.
+        // Once the starting call is over the command is under way, never
+        // finished: how it ends is its task row's to say, and while it runs
+        // the agent's activity counts it.
         RowKind::Background {
             command,
             description,
             running,
-            duration_ms,
+            ..
         } => {
-            let mut meta = vec!["in background".to_owned()];
-            if !*running && let Some(ms) = duration_ms {
-                meta.push(text::duration(*ms));
-            }
+            let (verb, meta) = if *running {
+                ("Running", "in background")
+            } else {
+                ("Started in background", "")
+            };
             if described_command(row).is_some() {
+                let meta = if *running {
+                    meta
+                } else {
+                    "started in background"
+                };
                 return (
                     String::new(),
                     first_line(description).to_owned(),
-                    meta.join(" · "),
+                    meta.to_owned(),
                 );
             }
             (
-                if *running { "Running" } else { "Ran" }.to_owned(),
+                verb.to_owned(),
                 first_line(command).to_owned(),
-                meta.join(" · "),
+                meta.to_owned(),
             )
+        }
+        RowKind::Task {
+            description,
+            state,
+            exit_code,
+            ..
+        } => {
+            let verb = match state {
+                CallPhase::Failed => "Background task failed",
+                CallPhase::Cancelled | CallPhase::Denied => "Background task stopped",
+                CallPhase::Asking | CallPhase::Pending | CallPhase::Running => {
+                    "Background task running"
+                }
+                CallPhase::Succeeded => "Background task finished",
+            };
+            let meta = match exit_code {
+                Some(code) if *state == CallPhase::Failed => format!("exit {code}"),
+                _ => String::new(),
+            };
+            // "Background task finished: Run the nightly build".
+            let subject = first_line(description).to_owned();
+            let verb = if subject.is_empty() {
+                verb.to_owned()
+            } else {
+                format!("{verb}:")
+            };
+            (verb, subject, meta)
         }
         RowKind::Image {
             image,
@@ -1899,10 +2065,9 @@ fn step_detail(row: &Row, facts: &RowFacts, width: usize, theme: Theme) -> Vec<L
     let width = width.saturating_sub(DETAIL - 4);
     match &row.kind {
         RowKind::Command {
-            output_head,
-            more_lines,
             output_trimmed,
             output_tail,
+            output_lines,
             state,
             ..
         } => {
@@ -1913,7 +2078,7 @@ fn step_detail(row: &Row, facts: &RowFacts, width: usize, theme: Theme) -> Vec<L
             } else {
                 theme.muted()
             };
-            let earlier = (output_head.len() + more_lines).saturating_sub(output_tail.len());
+            let earlier = (*output_lines as usize).saturating_sub(output_tail.len());
             let mut lines = Vec::new();
             if *output_trimmed {
                 lines.push(Line::from(vec![
@@ -1966,6 +2131,9 @@ fn step_detail(row: &Row, facts: &RowFacts, width: usize, theme: Theme) -> Vec<L
         }
         RowKind::Subagent { answer, .. } if !answer.is_empty() => {
             detail(answer, width, theme.muted(), DETAIL_LINES, theme)
+        }
+        RowKind::Task { result, .. } if !result.is_empty() => {
+            detail(result, width, theme.muted(), DETAIL_LINES, theme)
         }
         _ => Vec::new(),
     }

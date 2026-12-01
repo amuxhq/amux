@@ -146,8 +146,8 @@ internal object StoryFleet {
             second = SecondLine.LastSaid("Added a Getting started section to the README."),
         ),
         row(
-            9, "bisect-hang", desk, Attention.Exited, minutes = 300, exit = ExitCause.Failed("the provider exited: exit code 1"), filing = Filing.Closed,
-            second = SecondLine.Exited(ExitCause.Failed("the provider exited: exit code 1")),
+            9, "bisect-hang", desk, Attention.Exited, minutes = 300, exit = ExitCause.Failed("Claude exited: exit code 1"), filing = Filing.Closed,
+            second = SecondLine.Exited(ExitCause.Failed("Claude exited: exit code 1")),
         ),
     )
 

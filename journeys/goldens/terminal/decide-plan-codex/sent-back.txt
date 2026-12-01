@@ -1,16 +1,18 @@
 
   planner-codex │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                   2 / 258k │ [Diff] │ [Home]
 
-    Worked <t>
+    Worked for <t> ›
+
+    Moving the journal as planned.
 
 
     Rotate the logs.                                                                                 hh:mm
 
 
+    Worked for <t> ›
+
   ▸ Plan · Rotate the logs · sent back ─────────────────────────────────────────────────────────────────────
     “Keep a month of logs, compressed.”
-
-    Worked <t>
 
 
     Keep a month of logs, compressed.                                                                hh:mm
@@ -21,8 +23,6 @@
     1. Rotate the daemon's log every night.
     2. Compress rotated logs.
     3. Delete logs older than a month.
-
-    Worked <t>
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ ● Plan ready                                                                                           │

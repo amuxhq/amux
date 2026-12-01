@@ -70,12 +70,14 @@ produced:
 
 | `Step` field | Meaning |
 | --- | --- |
-| `items` | Full items, keyed by the interpreter. The durable payload. |
+| `items` | Full items, keyed by the interpreter. The durable payload. Each carries the turn open when it was first emitted (`Item.turn`), or 0 between turns |
 | `appends` | Text appended to an item already held |
 | `snapshot` | The agent's snapshot, when this step changed it |
-| `turn_end` | Set when the step ended a turn: the turn id, the key of the turn's last message, and how the turn ended (a `TurnOutcome`) |
+| `report` | Set when the step ended a model turn a parent hears of: the turn's id, whose ended record is in the same step's `turns`, and whether it is the incarnation's `last` |
 | `incarnation_end` | Set on the last step of an incarnation: why it ended (an `ExitCause`) and the cause's own words. The daemon copies it onto the row when it commits the step |
-| `agents` | The parts of the step that belong to provider subagents, the agents Claude's Agent tool or Codex's child threads start inside this agent's provider process: one `AgentStep` per subagent the step touched, each naming the subagent's agent id and carrying its own items, appends, snapshot and end, and a `NativeStart` where the subagent starts or is continued. An `AgentStep` has no turn end, since a subagent owes nobody a report |
+| `turns` | The turns the step opened or ended, each a `Turn` record in full, in the order they happened: a step may end one turn and open the next |
+| `accepted` | The agent messages the step accepted, by envelope id. A message's row is drawn when the provider takes it into a turn, which for a busy agent comes later; its sender is answered once this step has committed (see [messaging lanes](AGENT_TOOLS.md#messaging-lanes)). Commit stores nothing of it |
+| `agents` | The parts of the step that belong to provider subagents, the agents Claude's Agent tool or Codex's child threads start inside this agent's provider process: one `AgentStep` per subagent the step touched, each naming the subagent's agent id and carrying its own items, appends, snapshot, turns and end, and a `NativeStart` where the subagent starts or is continued. An `AgentStep` has no turn end, since a subagent owes nobody a report |
 
 A subagent's parts share its host's frame rather than taking frames of their
 own, because one step often touches two agents (a subagent's start and the
@@ -188,11 +190,12 @@ processes the frames in journal order, inside one transaction:
 
 | Record | What commit does |
 | --- | --- |
-| Item | Assigns the agent's next revision. A key the agent already holds keeps its order; a key not held yet takes the next order above the highest committed. Upserts by key. |
+| Item | Assigns the agent's next revision. A key the agent already holds keeps its order and its turn; a key not held yet takes the next order above the highest committed and the turn it is stamped with. Upserts by key. |
 | Append | Appends the text to the held item and assigns it the next revision. The broadcast `Append` carries the item's previous revision as `base_revision`. An append naming a key the store does not hold is skipped and counted. |
 | Snapshot | Assigns the next revision, stores the snapshot on the agent row and copies its envelope's `status` (an `AgentStatus`) onto the row whole, its title into the row's own `title` column. |
 | Snapshot changing what its `notice` owes the person | Deletes the agent's pending `notifications` rows and, for a notice a top-level agent raised or any agent's ask, inserts one due after the push delay. Another ask is a change; another ask behind the same one is not. |
-| `turn_end` on an agent with a parent | Inserts a `deliveries` row carrying a copy of the turn's last message, the turn's outcome and whether it is the incarnation's `last`, for the parent incarnation the agent's row holds (`parent_incarnation`); a turn end marked last clears `owes_report`. |
+| Turn record | Filed at its place among the step's items, in the step's order: one that opens or restates a turn before the first item of that turn the step carries, one that ends a turn after the last item and append of it. Upserted by its id with the next revision and the orders of the first and newest item stamped with it as it is written (see [turns](#turns)). The snapshot is filed after them. |
+| `report` on an agent with a parent | Inserts a `deliveries` row carrying a copy of the turn's answer (its ended record's `answer` items' text in order; the interpreter writes that record in the report's own step), the record's outcome and whether it is the incarnation's `last`, for the parent incarnation the agent's row holds (`parent_incarnation`); a report marked last clears `owes_report`. |
 | `incarnation_end` | Copies the cause and its words onto the row as `exit_cause` and `exit_detail`. The row stays live until the daemon marks the agent exited, which keeps this cause, so a daemon that stops in between leaves it for the next one. |
 | A subagent's part (`agents`) | Files its items, appends and snapshot under the subagent's own row, with the subagent's own orders and revisions, as the host's are filed under the host. Its starts and ends are its lifecycle, written in the same transaction as the host's cursor, since there is no process whose exit the registry could see later: a start on a row that has ended makes it live and open again and clears its exit cause, and an end on a live one marks it exited with its cause, filing a finished one closed. The commit returns these in journal order for the registry. It never makes a delivery or sets `owes_report`. A snapshot leaves the row's title alone: a subagent's title is the registry's. A part naming no row, or a row that is not one of this agent's own subagents, is skipped and returned. |
 
@@ -212,6 +215,54 @@ Three consequences follow:
 The unique index `items_by_position` holds one key per order (the store keeps
 the wire `order` in its `position` column), so a bug that would place two keys
 at one order fails the transaction instead of corrupting the transcript.
+
+### Turns
+
+A turn is one stretch of the provider's work, as the interpreter states it:
+a `Turn` record when it opens and again, whole, when it ends, and a stamp on
+every item it emits while the turn is open. Orders are assigned in journal
+order and items are stamped while their turn is open, so a turn's items are
+contiguous: exactly the orders from its row's `first_position` to its
+`last_position`. Items stamped 0 are loose, between turns. At commit:
+
+- A turn's record takes its revision where the turn's life puts it: before
+  the turn's first item, and its end after the last item and append of the
+  turn, before anything of the next. So every reader of an agent's revisions
+  meets a turn before its items, an agent has one unfinished turn at any
+  revision, and a turn's end is the newest revision of everything it holds,
+  which is what lets a copy that heard the end keep the turn for good. A
+  step that ends a turn can still carry its last items: they are filed
+  before the end.
+- Each item filed under a turn moves that turn's held orders, with no new
+  revision: a turn's orders follow its items, its revision its own records.
+  A record written just before the turn's first item names the order that
+  item takes; the orders a running turn's record carries are those of its
+  last write, and its newest item is whatever the reader holds.
+- A finished turn never changes. A new key stamped with a turn that has ended
+  is filed loose; a revision or append to an ended turn's item is committed.
+  An end record for a turn that has already ended is not applied: the first
+  end stands, as when a new incarnation ends a turn its killed predecessor
+  left open and the daemon already ended. The step that says it is that
+  incarnation closing what the kill cut off (a streaming text, a running
+  call, an open ask): its changes to the turn's items are not filed either,
+  and are not reported, so the turn reads as the kill left it.
+- Only an agent's newest turn is unfinished. A record with a higher id while
+  the newest is unfinished ends that one first, outcome unspecified, at its
+  newest item's time.
+- When the daemon marks an agent exited (`Sqlite::put_agents`), its
+  unfinished turn ends in the same write, outcome exited, with the row's exit
+  words in its body and at its newest item's time: its process was killed or
+  gone before its interpreter could end it. So does each provider subagent's
+  that ends with it. The store names the inputs such an end never stated: the
+  items the turn began with that carry an input id opened it, and any later
+  one steered it.
+
+Each of the three breaks, a new key or a change in an ended turn and an
+older turn left unfinished, is an interpreter's bug: the check at the end of
+the step names it, with a dump, and nothing is dropped. Ingest tells the
+agent's streams of each turn record in commit order, an ended turn with the
+items a folded turn draws (its openers, steers and answer), a running one
+alone, since its items follow as items.
 
 ### Provider subagents
 
@@ -282,9 +333,10 @@ The `deliveries` primary key includes the child's incarnation, kind and turn
 id, and the insert is an upsert, so a turn end committed twice is one row.
 Agent messages are deduplicated by the recipient's daemon against the
 recipient's items by envelope id, using the `items_by_input` index, once
-the acceptance item has committed; a message handed over again before that
-is answered by the recipient's interpreter, which takes each envelope id
-once per incarnation.
+the message's row has committed; a message handed over again before that
+(a busy recipient draws the row only when a turn takes the message, though
+its step says it accepted it at once) is answered by the recipient's
+interpreter, which takes each envelope id once per incarnation.
 
 ### Checkpoints and reclaiming segments
 
@@ -379,7 +431,7 @@ history any client on the machine reads.
 The profile runtime is the store's only writer and only reader: the daemon on
 a desktop, and the embedded runtime in the phone app. No client opens the file,
 not even the terminal client on the same machine. Every client reads through
-`SubscribeSession`, `ListItems` and `GetItem` against its local runtime; on the phone that is
+`SubscribeSession`, `ListEntries`, `ListItems` and `GetItem` against its local runtime; on the phone that is
 an in-process call. The profile's core thread owns the open store: every
 write is made in the core step that decides it, and every read the runtime
 serves runs on that thread in one read transaction, so each read sees one
@@ -397,19 +449,21 @@ The runtime's interface is `store::Sqlite`, in
 | --- | --- |
 | `agent`, `agents` | Agent rows, own and replica |
 | `agent_by_id`, `agents_of_parent`, `agent_by_name` | The row an agent id names (this host's own first), a parent's children on any host, and every row with a name |
-| `cut(agent, n)` | The snapshot, the newest `n` rows of the block and the marker, read together: what a subscription opens with |
-| `page(agent, before_order, limit)` | Older rows by order, newest first, from the block only; says whether it ended at the limit, at the block's boundary, or at the end of history |
+| `cut(agent, n, budget)` | The snapshot, the newest `n` outline entries of the block within `budget` bytes and the marker, read together: what a subscription opens with |
+| `entries(agent, before_order, limit, budget)` | Older outline entries, newest first, from the block only; says whether it ended at the limit, at the block's boundary, or at the end of history |
+| `turn_items(agent, turn, after_order, limit, budget)`, `turn_whole` | One turn's items, oldest first; whether a copy holds a finished turn whole |
 | `get(agent, key)` | One held item, in the block or not |
-| `after(agent, revision, cap)` | What a peer holding everything through `revision` is missing, or `None` when that is more than `cap` rows |
+| `after(agent, revision, cap)` | The outline records a peer holding everything through `revision` is missing, or `None` when that is more than `cap` of them |
 | `commit` | Journal frames into an own row |
 | `absorb` | Records from a peer into a replica row |
 | `item_by_input`, `last_n`, `cursor`, `live_descendants` | The item carrying an input (for an agent message, proof its recipient took it), the newest rows of the block, a row's cursor (ingest for an own row, source for a replica), and the live agents below a parent across hosts |
-| `put_agent`, `set_descendants`, `delete_agent`, `set_marker` | A row whole, or the columns its role owns; an own row's count of live descendants; an agent removed whole, with its items, deliveries and notifications; the in-memory CaughtUp and Detached markers |
+| `put_agent`, `put_agents`, `set_descendants`, `delete_agent`, `set_marker` | A row whole, or the columns its role owns (several rows in one write, each own row written exited with its unfinished turn ended); an own row's count of live descendants; an agent removed whole, with its items, turns, deliveries and notifications; the in-memory CaughtUp and Detached markers |
 | `rewind_cursor`, `record_host_generation`, `host_generation` | Power-loss recovery on this host; the generation a peer last reported |
 | `trusted_hosts`, `put_trusted_host`, `remove_trusted_host` | Paired hosts; a removal forgets the host's generation too |
 | `draft`, `put_draft`, `delete_draft` | The unsent draft for an agent, as the client encoded it |
 | `record_recent_directory`, `recent_directories` | The folders agents were started in, newest first, the 200 most recent kept |
 | `put_delivery`, `deliveries`, `remove_delivery` | Completion reports a child owes its parent on another host |
+| `turn` | One turn's row |
 | `notifications`, `remove_notifications`, `remove_notification` | Pushes owed for an agent's attention |
 | `pool_bytes`, `sweep_own`, `sweep_replicas` | Retention |
 | `flush_to_drive`, `checkpoint_wal` | Clean shutdown's synced checkpoint; the passive checkpoint on a connection of its own |
@@ -480,21 +534,39 @@ a newer peer is stored and served rather than refused.
 | `kind` | The envelope's `Kind`, as its wire integer: which per-kind body this is |
 | `attachments` | The envelope's attachment list, encoded |
 | `body` | The per-kind body, never decoded or re-encoded by the store |
+| `turn` | The turn it was first committed in, kept on every revision; 0 between turns |
 
 Three indexes sit on `agents` beside its key, because provider subagents
 multiply its rows: `agents_by_parent` (a family, by `parent_host` and
 `parent_id`), `agents_by_id` (an agent by its id alone, which is unique
 across hosts) and `agents_by_name` (a name on its host).
 
-Three indexes sit on `items`: `items_by_position` (unique: one key per order),
-`items_by_revision` (what `after` reads) and `items_by_input` (partial, where
-`input_id` is set: the agent-message dedupe).
+Four indexes sit on `items`: `items_by_position` (unique: one key per order),
+`items_by_revision` (what `after` reads), `items_by_input` (partial, where
+`input_id` is set: the agent-message dedupe) and `items_by_turn` (a turn's
+items by order).
+
+`turns`: one row per turn of an agent the store holds, keyed by
+`(origin_host, agent_id, turn)`, the interpreter's id from 1.
+
+| Column | Meaning |
+| --- | --- |
+| `revision` | The revision of its newest record |
+| `first_position`, `last_position` | The orders of its first and newest item; NULL until it has one |
+| `started_at_ms`, `ended_at_ms` | When it opened and ended; `ended_at_ms` NULL while unfinished |
+| `outcome` | How it ended, a `TurnOutcome` as its wire integer |
+| `opened_by`, `steers`, `answer` | Item keys, each list length-delimited, oldest first: the inputs that opened it, those delivered into it, and its last stretch of the agent's reply |
+| `body` | An encoded `amux.v1.TurnBody` (the failure's or exit's words, and how long the provider measured the turn to work), never decoded by the store; a dump redacts it |
+
+Three indexes sit on `turns`: `turns_by_position` (turns by their first order),
+`turns_by_revision`, and `turns_unfinished`, a partial index of the turns not
+yet ended, so an outline finds the running turn without reading every turn.
 
 The rest:
 
 | Table | Rows |
 | --- | --- |
-| `deliveries` | The daemon's outbox to parents: a child's report that a turn ended (`text` is its last message, `outcome` how the turn ended, `last` whether it was the incarnation's last) or, with `exited` set, that the incarnation ended without a last report (`exit_cause` and `exit_detail` say how, as the row's do; always the incarnation's last), so each child incarnation sends exactly one last report. Keyed by child, incarnation, `exited` and turn id; the parent is the one the child's row names, and `parent_incarnation` the incarnation of it the report is for, copied from the child's row in the transaction that writes the report. Holds a copy of the message, because retention may remove the child's transcript while a parent is offline. |
+| `deliveries` | The daemon's outbox to parents: a child's report that a turn ended (`text` is its answer, `outcome` how the turn ended, `last` whether it was the incarnation's last) or, with `exited` set, that the incarnation ended without a last report (`exit_cause` and `exit_detail` say how, as the row's do; always the incarnation's last), so each child incarnation sends exactly one last report. Keyed by child, incarnation, `exited` and turn id; the parent is the one the child's row names, and `parent_incarnation` the incarnation of it the report is for, copied from the child's row in the transaction that writes the report. Holds a copy of the message, because retention may remove the child's transcript while a parent is offline. |
 | `notifications` | The push outbox: one row per turn into `needs_you`, keyed by agent and snapshot revision, with a due time (`due_at_ms`) and the push's `name`, `working_on` and `text`, built from envelope fields only. Deleted unsent if the phase leaves `needs_you` first, and with the agent. |
 | `hosts` | One row per peer host: the generation its inventory last reported, for the host entry this machine publishes. |
 | `trusted_hosts` | One row per paired host: its pinned key, name, when it was paired, whether it is on the account, what it last said of itself (signed in, platform), its SSH target, the addresses it last answered at and the addresses it listed with their sources (both JSON). Pairing, unpairing and a rollback commit synced; the rest are ordinary commits. |
@@ -654,8 +726,8 @@ only by delete and by retention.
 Replica rows are a cache of a paired host's agent. Only `absorb` writes their
 records, copying the origin's revisions and orders as received. Each replica
 agent has one source in [`crates/daemon-core/src/sources.rs`](../crates/daemon-core/src/sources.rs):
-one `PeerService.FollowSession` to the origin. With no block it asks for a tail of K rows; with
-one it asks for what came after its `source_cursor`, capped at K, under its
+one `PeerService.FollowSession` to the origin. With no block it asks for a tail of K outline entries; with
+one it asks for what came after its `source_cursor`, capped at K outline records, under its
 `source_generation`, and the origin answers either that delta or `Reset` and a
 fresh tail. The source holds
 a catch-up until the origin's `CaughtUp` and then absorbs it in one go, so a
@@ -668,13 +740,61 @@ That is what lets many subscriptions and any number of pages share one cache
 with no reconciliation: a page inside the block is served from it; a page below
 it is fetched from the origin and extends the block.
 
+**Outline entries.** A chat is read by outline entries
+(`Sqlite::entries`, `cut`, `after`): each finished turn with
+items is one entry, at its first item's order, carrying the items a folded
+turn draws (its openers, steers and answer), and every loose item is an entry
+of its own. The running turn is one entry too, the newest, and only an
+opening (`cut`) carries it: its record with what opened and steered it, then
+its newest items (at most `wire::RUNNING_TURN_TAIL`, 24); its earlier work is
+read with `turn_items`, never paged. With no items yet it rides beside the
+count: it has no order, so a tail of n entries that it took a place in would
+leave a copy no item or turn to say where its block begins. A page
+(`entries`) holds finished turns and loose items only: walks down the
+indexes (loose items by `items_by_turn`, finished turns by
+`turns_by_position`), each at most the page's length, merged, then cut at its
+count or before the entry that would pass its byte budget
+(`store::PAGE_BYTES`, 256 KiB), never below one entry, so a page always
+holds an order to page below. A page below an order holds the entries wholly
+below it: a finished turn reaching the order is not among them.
+`turn_items` reads one turn's items, oldest first. A catch-up
+is every record revised since, as an outline holds it: an item no
+finished turn holds, the unfinished turn's record alone, and each turn that
+ended since as its entry. Since a finished turn never changes, a turn that ended
+before the copy's cursor is never in it.
+
+The block counts from `complete_from_order` in outline form too: every entry
+at or above it is held, a finished turn at least as its outline. One finished
+turn may reach across it from below: a copy that joined while the turn ran
+holds its items from where it joined, and, from its end, the items it draws
+folded, which is all an outline holds of it. The outline's block then starts
+at that turn's first order, and only the outline's: below `complete_from_order`
+the turn's items may have gaps an item reader must not page over. A page of
+entries joins the block anywhere from that first order up to
+`complete_from_order`.
+
+What a copy holds of a finished turn is always in its final state, so the turn
+is **whole** when the copy holds every item of it (as many stamped with it as
+its orders span; no column records it) and otherwise **outline** (its record,
+the items it draws, and any a fetch has brought so far). A stream carries every
+item revised since the copy last heard, so a turn whose end it carries after
+its items is whole. A turn's entry carries only the items it draws, so a turn
+the copy did not hear end, in a catch-up, a tail or a page, keeps
+those alone: any other item of it the copy heard while it ran may have changed
+since. A Reset under the same generation drops what the copy heard of turns
+still running, for the same reason. A fetch of a turn's items brings them in
+their final state, and makes it whole once every one is held. The owning host
+holds every turn whole.
+
 **Absorb.** Every write into a replica goes through `Sqlite::absorb`:
 
 | `Absorb` | Effect |
 | --- | --- |
-| `Delta { events, live }` | Joins the block above its newest row. Items are upserted unless a newer revision is held; an append applies only when its base matches; a snapshot only when newer. Live records advance `source_cursor`; a catch-up does not. |
-| `Reset { tail, snapshot, generation }` | Starts the block again from the tail under the origin's `generation`: `complete_from_order` moves to the tail's oldest order. Rows below stay stored and are served by `GetItem`, but do not count as contiguous. Under a generation other than the block's, every held row is forgotten first: the origin numbers orders and revisions afresh after an unclean reboot, so nothing held compares with the tail. |
-| `Page { before_order, items, exhausted }` | Extends the block downward, only when `before_order` is the block's boundary. A page that does not join is served to its requester and not stored, because only a source starts a block. |
+| `Delta { events, shown, live }` | Joins the block above its newest row. Items are upserted unless a newer revision is held; an append applies only when its base matches; a snapshot only when newer; a turn record only when newer. Live records advance `source_cursor`; a catch-up does not. `shown` are the items the ended turns' events carry, kept wherever their orders fall without moving the block, so a copy that joined a turn late folds it with its opener. |
+| `Outline { entries }` | A catch-up, absorbed as a delta that is not live; a turn that ended since keeps only the items its entry brought. |
+| `Reset { tail, turns, snapshot, generation }` | Starts the block again from the tail under the origin's `generation`: `complete_from_order` moves to the tail's oldest entry, a finished turn's first order among them. Rows below stay stored and are served by `GetItem`, but do not count as contiguous; the items of turns not held finished go. Under a generation other than the block's, every held row is forgotten first: the origin numbers orders and revisions afresh after an unclean reboot, so nothing held compares with the tail. |
+| `Entries { before_order, entries, exhausted }` | Extends the block downward by an origin's page of entries wholly below `before_order`, only where `before_order` meets the outline's block. A page that does not join is served to its requester and not stored, because only a source starts a block. |
+| `TurnItems { items }` | Keeps a page of one finished turn's items fetched from the origin; the turn is whole once every item of it is held. |
 | `CaughtUp(revision)` | Sets `source_cursor` to the revision the origin's replay is complete through |
 
 Absorb is idempotent by key, and an older revision never overwrites a newer
@@ -692,16 +812,19 @@ minutes (`ProfileRuntime::start_retention` in
 [`crates/node/src/retention.rs`](../crates/node/src/retention.rs)). The store
 decides what goes; the daemon then closes the removed agents' streams, tells the
 fleet (`AgentRemoved`) and deletes their
-directories, which takes their blobs with them. A row costs the bytes of the
+directories, which takes their blobs with them. An item costs the bytes of the
 envelope's variable fields, 4 bytes for its kind and a fixed 48 bytes a row,
-counted in the store's SQL.
+and a turn row its key lists, its body and 48 bytes, counted in the store's
+SQL. History is weighed and cut in entries: a loose item, or a turn with every
+item of it held, the running turn included. A cut never splits a turn, and a
+turn's row goes with the last of its items.
 
 A sweep starts from each pool's bytes, and summing them reads every page of
 `items`, which on a store of tens of megabytes takes about a hundred
 milliseconds cold. So the store keeps them as running totals instead: as it
 opens, it counts each origin host's bytes once into a `TEMP` table and puts
-`TEMP` triggers on `items` that add and subtract every row written or
-deleted (`keep_pool_totals` in
+`TEMP` triggers on `items` and `turns` that add and subtract every row
+written or deleted (`keep_pool_totals` in
 [`crates/store/src/rows.rs`](../crates/store/src/rows.rs)). Being temporary,
 they live on the store's one connection and never reach the file, so no
 migration carries them and every open counts afresh. They hold only while
@@ -732,12 +855,12 @@ the profile's own budget:
    host. A parent goes together with its descendants, and one with a
    descendant still kept stays.
 2. If still over, trim the other agents in rounds: each round takes the
-   largest and deletes its oldest rows until about one chunk of bytes is
-   gone, then measures again. No agent is taken below its newest K rows.
+   largest and deletes its oldest entries until about one chunk of bytes is
+   gone, then measures again. No agent is taken below its newest K entries.
 3. When every such agent is at K and the pool is still over, the sweep stops;
    from there the budget is soft.
 
-A trim sets the agent's `complete_from_order` and `exhausted`, so `ListItems`
+A trim sets the agent's `complete_from_order` and `exhausted`, so `ListEntries`
 truthfully reports no older history. Trimmed own history is gone for good,
 since the journal below the cursor was already deleted.
 
@@ -750,8 +873,16 @@ since the journal below the cursor was already deleted.
    registry entry: it says whether a parent is live, which the family rule
    reads.
 2. If still over, sourced agents first lose any rows a Reset left below their
-   block, then are trimmed to their newest K rows, largest first, keeping the
-   block contiguous.
+   block, and the turns that held them. A finished turn reaching across the
+   block's floor is the outline's block, and keeps its items below it.
+3. If still over, their old finished turns held whole are trimmed to their
+   outline, the largest agent first and its oldest turn first, never the
+   newest K entries: a turn nobody opened lately keeps what a folded turn
+   draws, and opening it again asks its origin.
+4. If still over, they are trimmed to their newest K entries, largest first,
+   keeping the block contiguous. A sweep that removes every entry moves the
+   block past the newest it removed: past a turn's last order, which a turn
+   held as its outline need not hold, so its record goes with its items.
 
 **Replica blob files** have their own byte budget, evicted least recently read
 first (`store::BlobLru`), independent of rows: they are disposable and
@@ -783,7 +914,7 @@ loss and unclean reboots:
 | Machine | Its promises about the journal and the store |
 | --- | --- |
 | single daemon | commit before broadcast; the open is one cut; a segment is reclaimed only below the last checkpoint's cursor; the generation bumps after an unclean reboot, and only then; a checkpoint plus the inputs since reproduces the state |
-| replication | a replica's block is contiguous and agrees with the origin; no row survives from another generation; the cursor is complete |
+| replication | a replica's block is contiguous (a finished turn held as its outline counting as its shown items) and agrees with the origin; no row survives from another generation; the cursor is complete; a turn held whole holds exactly the origin's items of it, each in its final state; at most one turn is unfinished; a turn's items are contiguous; a finished turn never changes |
 
 Each is written in full in the models' `src/single_daemon.rs` and
 `src/replication.rs`. What the models do not reach, the files themselves (a

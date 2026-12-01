@@ -471,7 +471,9 @@ fn reflects(msg: &Msg) -> bool {
         Msg::Event(SessionEvent {
             of: Some(session_event::Of::Snapshot(snapshot)),
         }) => snapshot.queue.iter().any(|queued| queued.input_id == INPUT),
-        Msg::Page { items, .. } => items.iter().any(|item| item.input_id == INPUT),
+        Msg::Entries { entries, .. } => entries.iter().any(|entry| {
+            matches!(&entry.of, Some(wire::entry::Of::Item(item)) if item.input_id == INPUT)
+        }),
         _ => false,
     }
 }
@@ -587,10 +589,7 @@ impl Machine for ClientModel {
         }
         if s.page.is_none()
             && s.used.pages < self.pages
-            && s.client
-                .transcript()
-                .oldest_held()
-                .is_some_and(|oldest| oldest > 1)
+            && s.client.oldest_entry().is_some_and(|oldest| oldest > 1)
         {
             out.push(Action::AskPage);
         }
@@ -741,7 +740,7 @@ impl Machine for ClientModel {
             }
             Action::AskPage => {
                 next.used.pages += 1;
-                let oldest = next.client.transcript().oldest_held()?;
+                let oldest = next.client.oldest_entry()?;
                 let below: Vec<Item> = next
                     .daemon
                     .items
@@ -750,17 +749,23 @@ impl Machine for ClientModel {
                     .cloned()
                     .collect();
                 let from = below.len().saturating_sub(self.page);
-                next.page = Some(Msg::Page {
-                    items: below[from..].iter().rev().cloned().collect(),
+                next.page = Some(Msg::Entries {
+                    entries: below[from..]
+                        .iter()
+                        .rev()
+                        .map(|item| wire::Entry {
+                            of: Some(wire::entry::Of::Item(item.clone())),
+                        })
+                        .collect(),
                     exhausted: from == 0,
                     epoch: next.client.epoch(),
                 });
             }
             Action::Page => {
                 let page = next.page.take()?;
-                let before = next.client.transcript().oldest_held();
+                let before = next.client.oldest_entry();
                 next.feed(page);
-                if next.client.transcript().oldest_held() < before {
+                if next.client.oldest_entry() < before {
                     next.seen.paged = true;
                 }
             }

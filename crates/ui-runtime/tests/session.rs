@@ -253,55 +253,14 @@ async fn an_uncertain_input_is_settled_from_the_queue_or_the_items_and_otherwise
 }
 
 #[tokio::test]
-async fn page_older_asks_below_the_oldest_held_row_and_merges_under_the_window() {
-    let (client, mut calls) = runtime();
-    let open = tokio::spawn(Session::open(
-        client,
-        agent(KIND),
-        2,
-        CAP,
-        ManualClock::new(0),
-    ));
-    let (_, feed) = calls.subscribe_session().await;
-    feed.send(snapshot(KIND, 6, &[]));
-    feed.send(ev(text_item(KIND, 5, 5, "five")));
-    feed.send(ev(text_item(KIND, 6, 6, "six")));
-    feed.send(caught_up(6));
-    let session = Arc::new(open.await.unwrap().unwrap());
-    let paging = tokio::spawn({
-        let session = session.clone();
-        async move { session.page_older(3).await }
-    });
-    let (request, reply) = calls.list_items().await;
-    assert_eq!(request.before_order, Some(5));
-    assert_eq!(request.page_size, 3);
-    let items = (2..=4)
-        .rev()
-        .map(|order| text_item(KIND, order, order, "older"))
-        .collect();
-    reply
-        .send(Ok(ListItemsResponse {
-            items,
-            exhausted: false,
-        }))
-        .ok();
-    assert_eq!(paging.await.unwrap(), Ok(3));
-    let state = session.state();
-    assert_eq!(state.oldest_order(), Some(2));
-    assert_eq!(state.transcript().len(), 5);
-    assert!(state.transcript().has_older());
-    drop(feed);
-}
-
-#[tokio::test]
 async fn an_unreachable_origin_is_an_error_never_an_empty_page() {
     let clock = ManualClock::new(0);
     let (session, mut calls, _feed) = open_caught_up(&clock, 3).await;
     let paging = tokio::spawn({
         let session = session.clone();
-        async move { session.page_older(40).await }
+        async move { session.page_older().await }
     });
-    let (_, reply) = calls.list_items().await;
+    let (_, reply) = calls.list_entries().await;
     reply.send(Err(unreachable())).ok();
     assert_eq!(paging.await.unwrap(), Err(PageError::OriginUnreachable));
     assert_eq!(session.state().transcript().len(), 3);
@@ -797,7 +756,7 @@ async fn a_following_window_trims_to_its_cap_and_a_return_past_the_held_rows_rel
     })
     .await;
     assert_eq!(keys(&session), ["k2", "k3", "k4"]);
-    assert_eq!(session.page_older(40).await, Ok(0));
+    assert_eq!(session.page_older().await, Ok(0));
     calls.none().await;
 
     // In history, arrivals are held apart until they pass the cap.
@@ -881,11 +840,11 @@ async fn a_return_whose_held_rows_fit_releases_them_without_a_fetch() {
     let paging = tokio::spawn({
         let session = Arc::new(session);
         let paged = session.clone();
-        async move { (paged.page_older(40).await, session) }
+        async move { (paged.page_older().await, session) }
     });
-    let (request, reply) = calls.list_items().await;
-    assert_eq!(request.page_size, 40);
-    reply.send(Ok(wire::ListItemsResponse::default())).ok();
+    let (request, reply) = calls.list_entries().await;
+    assert_eq!(request.page_size, ui_runtime::PAGE_ENTRIES);
+    reply.send(Ok(wire::ListEntriesResponse::default())).ok();
     let (_, session) = paging.await.unwrap();
     session.follow(true);
     calls.none().await;
@@ -1118,4 +1077,321 @@ async fn an_attachment_the_agent_does_not_take_is_refused_and_kept_as_a_refused_
         })
     );
     drop(feed);
+}
+
+/// Opens a session with the opening tail every client asks for, its
+/// stream holding `opening` before CaughtUp; returns it with its calls and
+/// stream.
+async fn open_by_entries(
+    opening: Vec<wire::SessionEvent>,
+) -> (Arc<Session>, Calls, Feed<wire::SessionEvent>) {
+    let (client, mut calls) = runtime();
+    let open = tokio::spawn(Session::open(
+        client,
+        agent(KIND),
+        ui_runtime::OPEN_TAIL_ENTRIES,
+        CAP,
+        ManualClock::new(0),
+    ));
+    let (request, feed) = calls.subscribe_session().await;
+    assert_eq!(request.tail, ui_runtime::OPEN_TAIL_ENTRIES);
+    feed.send(snapshot(KIND, 1_000, &[]));
+    for event in opening {
+        feed.send(event);
+    }
+    feed.send(caught_up(1_000));
+    let session = Arc::new(open.await.unwrap().expect("the session opens"));
+    until(session.changed(), || {
+        session.state().caught_up().then_some(())
+    })
+    .await;
+    (session, calls, feed)
+}
+
+#[tokio::test]
+async fn a_session_opens_with_the_newest_24_entries() {
+    let (session, mut calls, _feed) =
+        open_by_entries(vec![ev_turn(finished_turn(1, 1, 4)), ev(said(5, 0))]).await;
+    {
+        let state = session.state();
+        assert_eq!(state.transcript().entries_len(), 2);
+        assert_eq!(state.oldest_entry(), Some(1));
+        assert!(!state.transcript().has_older());
+    }
+    calls.none().await;
+}
+
+/// Older than an opening are finished turns and loose items, so a page is
+/// one fixed size, asked once whatever it draws.
+#[tokio::test]
+async fn paging_older_asks_one_page_of_entries() {
+    let (session, mut calls, _feed) = open_by_entries(vec![ev(said(100, 0))]).await;
+    let paging = tokio::spawn({
+        let session = session.clone();
+        async move { session.page_older().await }
+    });
+    let (request, reply) = calls.list_entries().await;
+    assert_eq!(request.before_order, Some(100));
+    assert_eq!(request.page_size, ui_runtime::PAGE_ENTRIES);
+    let nothing: Vec<wire::Entry> = (76..=99)
+        .rev()
+        .map(|order| item_entry(undrawn(order, 0)))
+        .collect();
+    reply
+        .send(Ok(wire::ListEntriesResponse {
+            entries: nothing,
+            exhausted: false,
+        }))
+        .ok();
+    assert_eq!(paging.await.unwrap(), Ok(24));
+    calls.none().await;
+    assert_eq!(session.state().oldest_entry(), Some(76));
+}
+
+/// A chat opened mid-way through a running turn holds its prompt and its
+/// newest items. Expanding its earlier work reads the turn from its top,
+/// page by page, into the gap, while its newest items go on arriving live.
+#[tokio::test]
+async fn expanding_the_running_turns_earlier_work_reads_it_from_the_top() {
+    let mut opening = vec![ev_turn(finished_turn(1, 1, 3)), ev_turn(running_turn(2, 4))];
+    opening.extend((277..=300).map(|order| ev(said(order, 2))));
+    let (session, mut calls, feed) = open_by_entries(opening).await;
+    {
+        let state = session.state();
+        let transcript = state.transcript();
+        assert_eq!(transcript.running_gap(), Some(5..=276));
+        assert_eq!(
+            transcript.work(2),
+            Some(ui_state::Work::Folded { through: 4 })
+        );
+        assert_eq!(state.oldest_entry(), Some(1));
+    }
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(2).await }
+    });
+    let (request, reply) = calls.list_items().await;
+    assert_eq!(
+        (request.turn, request.after_order),
+        (2, 4),
+        "from the turn's top, after its prompt"
+    );
+    // A new item arrives live while the page is out.
+    feed.send(ev(said(301, 2)));
+    reply
+        .send(Ok(ListItemsResponse {
+            items: (5..=204).map(|order| said(order, 2)).collect(),
+            done: false,
+        }))
+        .ok();
+    let (request, reply) = calls.list_items().await;
+    assert_eq!((request.turn, request.after_order), (2, 204));
+    reply
+        .send(Ok(ListItemsResponse {
+            items: (205..=301).map(|order| said(order, 2)).collect(),
+            done: true,
+        }))
+        .ok();
+    assert_eq!(reading.await.unwrap(), Ok(()));
+    let state = session.state();
+    assert_eq!(state.transcript().running_gap(), None);
+    assert_eq!(state.transcript().work(2), Some(ui_state::Work::Whole));
+    assert!(state.transcript().get("k301").is_some());
+    assert_eq!(state.transcript().check(), Ok(()));
+}
+
+/// A page of the running turn's earlier work that answers after the reader
+/// closed it lands nowhere: the work stays in its gap, the turn is not
+/// kept whole, and no more of it is read.
+#[tokio::test]
+async fn a_page_answering_after_the_reader_closed_the_earlier_work_lands_nowhere() {
+    let mut opening = vec![ev_turn(finished_turn(1, 1, 3)), ev_turn(running_turn(2, 4))];
+    opening.extend((277..=300).map(|order| ev(said(order, 2))));
+    let (session, mut calls, _feed) = open_by_entries(opening).await;
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(2).await }
+    });
+    let (_, reply) = calls.list_items().await;
+    session.close_turn(2);
+    reply
+        .send(Ok(ListItemsResponse {
+            items: (5..=204).map(|order| said(order, 2)).collect(),
+            done: false,
+        }))
+        .ok();
+    assert_eq!(reading.await.unwrap(), Ok(()));
+    calls.none().await;
+    let state = session.state();
+    let transcript = state.transcript();
+    assert_eq!(transcript.running_gap(), Some(5..=276));
+    assert!(transcript.get("k5").is_none(), "the page put work back");
+    assert!(!transcript.turn(2).unwrap().kept);
+    assert_eq!(transcript.check(), Ok(()));
+}
+
+#[tokio::test]
+async fn opening_a_turn_reads_it_from_the_top_until_done() {
+    let (session, mut calls, _feed) =
+        open_by_entries(vec![ev_turn(finished_turn(1, 1, 5)), ev(said(6, 0))]).await;
+    assert_eq!(
+        session.state().transcript().work(1),
+        Some(ui_state::Work::Folded { through: 1 })
+    );
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (request, reply) = calls.list_items().await;
+    assert_eq!(
+        (request.turn, request.after_order, request.page_size),
+        (1, 1, ui_runtime::TURN_PAGE_ITEMS),
+        "from the turn's top, after what is held of it"
+    );
+    reply
+        .send(Ok(ListItemsResponse {
+            items: vec![said(2, 1), said(3, 1)],
+            done: false,
+        }))
+        .ok();
+    let (request, reply) = calls.list_items().await;
+    assert_eq!((request.turn, request.after_order), (1, 3));
+    reply
+        .send(Ok(ListItemsResponse {
+            items: vec![said(4, 1), said(5, 1)],
+            done: true,
+        }))
+        .ok();
+    assert_eq!(reading.await.unwrap(), Ok(()));
+    assert_eq!(
+        session.state().transcript().work(1),
+        Some(ui_state::Work::Whole)
+    );
+    // Held whole, opening it again reads nothing.
+    assert_eq!(session.open_turn(1).await, Ok(()));
+    calls.none().await;
+}
+
+#[tokio::test]
+async fn a_turn_on_a_copy_with_the_owner_away_reads_unreachable() {
+    let (session, mut calls, _feed) = open_by_entries(vec![ev_turn(finished_turn(1, 1, 5))]).await;
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (_, reply) = calls.list_items().await;
+    reply.send(Err(host_unreachable())).ok();
+    assert_eq!(reading.await.unwrap(), Err(PageError::OriginUnreachable));
+    let unreachable = |session: &Session| {
+        session
+            .state()
+            .transcript()
+            .turn(1)
+            .is_some_and(|turn| turn.unread == Some(ui_state::Unread::Unreachable))
+    };
+    assert!(unreachable(&session), "the line says the owner is away");
+    // Opened again while it reads unreachable, nothing is asked; closed and
+    // opened, it is tried again.
+    assert_eq!(session.open_turn(1).await, Ok(()));
+    calls.none().await;
+    session.close_turn(1);
+    assert!(!unreachable(&session));
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (request, reply) = calls.list_items().await;
+    assert_eq!(request.turn, 1);
+    reply
+        .send(Ok(ListItemsResponse {
+            items: (2..=5).map(|order| said(order, 1)).collect(),
+            done: true,
+        }))
+        .ok();
+    assert_eq!(reading.await.unwrap(), Ok(()));
+    assert_eq!(
+        session.state().transcript().work(1),
+        Some(ui_state::Work::Whole)
+    );
+}
+
+/// A read of a turn the reader closed while its page was out answers into
+/// nothing: its owner being away then does not mark the turn, so opening
+/// it again reads it.
+#[tokio::test]
+async fn an_unreachable_answer_to_a_closed_turns_read_marks_nothing() {
+    let (session, mut calls, _feed) = open_by_entries(vec![ev_turn(finished_turn(1, 1, 5))]).await;
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (_, reply) = calls.list_items().await;
+    session.close_turn(1);
+    reply.send(Err(host_unreachable())).ok();
+    let _ = reading.await.unwrap();
+    assert!(
+        session
+            .state()
+            .transcript()
+            .turn(1)
+            .unwrap()
+            .unread
+            .is_none(),
+        "a closed turn's late failure says nothing"
+    );
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (request, reply) = calls.list_items().await;
+    assert_eq!(request.turn, 1);
+    reply
+        .send(Ok(ListItemsResponse {
+            items: (2..=5).map(|order| said(order, 1)).collect(),
+            done: true,
+        }))
+        .ok();
+    assert_eq!(reading.await.unwrap(), Ok(()));
+}
+
+/// A turn the owner no longer keeps (its retention took it) fails to read
+/// with no turn: the read stops and the turn reads failed, so its line
+/// stops saying it loads. Opened again it reads nothing until the reader
+/// closes it; closed and opened, it is tried again.
+#[tokio::test]
+async fn a_turn_that_fails_to_read_for_another_reason_stops_loading() {
+    let (session, mut calls, _feed) = open_by_entries(vec![ev_turn(finished_turn(1, 1, 5))]).await;
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (_, reply) = calls.list_items().await;
+    let no_turn = RpcError::Refused(wire::Error::new(wire::ErrorCode::NotFound, "no turn 1"));
+    reply.send(Err(no_turn)).ok();
+    assert!(matches!(
+        reading.await.unwrap(),
+        Err(PageError::Rpc(RpcError::Refused(_)))
+    ));
+    let unread = |session: &Session| session.state().transcript().turn(1).unwrap().unread;
+    assert_eq!(unread(&session), Some(ui_state::Unread::Failed));
+    assert_eq!(session.open_turn(1).await, Ok(()));
+    calls.none().await;
+    session.close_turn(1);
+    assert_eq!(unread(&session), None);
+
+    // A read the owner calls done that still leaves the turn short ends
+    // the same way: nothing more would come of reading it.
+    let reading = tokio::spawn({
+        let session = session.clone();
+        async move { session.open_turn(1).await }
+    });
+    let (_, reply) = calls.list_items().await;
+    reply
+        .send(Ok(ListItemsResponse {
+            items: vec![said(2, 1)],
+            done: true,
+        }))
+        .ok();
+    assert_eq!(reading.await.unwrap(), Ok(()));
+    assert_eq!(unread(&session), Some(ui_state::Unread::Failed));
 }

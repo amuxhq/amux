@@ -4,9 +4,11 @@ snapshot STARTING queue=[] working_on=- at=1000 conversation=? model_name=? sign
 ## 2 fact {"channel":"stream","json":{"type":"ready"}}
 effect write "{\"text\":\"\\n  Review the parser\\nand report back\",\"type\":\"user\"}"
 snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
+turn 1 open at=1000
 ## 3 fact {"channel":"stream","json":{"id":"u1","text":"Review the parser\nand report back","type":"user"}}
-item u1 prompt final input=initial at=1000 text="Review the parser\nand report back"
+item u1 prompt final input=initial at=1000 text="Review the parser\nand report back" turn=1
+turn 1 open at=1000 opened_by=[u1]
 ## 4 fact {"channel":"stream","json":{"type":"turn_end"}}
-item turn:1 turn final at=1000 text="" #1 started=1000
 snapshot IDLE queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
-turn_end 1 last=-
+turn 1 ended completed at=1000 started=1000 opened_by=[u1] steers=[] answer=[]
+report 1

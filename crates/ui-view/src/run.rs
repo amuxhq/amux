@@ -26,7 +26,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use ui_state::{Fold, Held, ItemClass, Key, SessionState};
 
-use crate::rows::{CallPhase, ExploreVerb, RowKind, kind_of, subject_of};
+use crate::rows::{CallPhase, ExploreVerb, Placement, RowKind, kind_of, subject_of};
 
 /// How many of a run's newest steps say how many steps follow them: the
 /// newest, and the one before it, which a client draws last while the
@@ -49,6 +49,11 @@ pub struct Run {
     /// It starts at the oldest held rows and older history exists, so it may
     /// continue below: its counts are a floor.
     pub open_below: bool,
+    /// It starts where the running turn's earlier work, which the window
+    /// does not hold, ends: some of its steps may sit in that work, and
+    /// nothing says how many, so its line says what it did without
+    /// numbers ("Read files, ran commands") until that work is read in.
+    pub gap_below: bool,
     /// For one of the run's two newest steps, how many steps follow it
     /// (none for the newest); absent for the rest.
     pub recent: Option<u32>,
@@ -64,8 +69,7 @@ pub struct Run {
     pub unresolved_failure: bool,
     /// What the run's steps did, on its newest step's row only.
     pub counts: Option<RunCounts>,
-    /// The reader opened it: a folding view's open set holds one of its
-    /// steps. Always false for a view that does not fold.
+    /// The reader opened it: the open set holds one of its steps.
     pub open: bool,
 }
 
@@ -119,7 +123,9 @@ pub(crate) fn run_of(
     let run = transcript.run_at(held.item.order)?;
     let order = held.item.order;
     let step = held.class.fold() == Fold::Step;
-    let live = !run.closed;
+    // Nothing but steps follows it, and its turn has not ended: a turn's
+    // last run is over when its record says the turn is.
+    let live = !run.closed && !transcript.turn_ended(order);
     let recent = step.then(|| steps_after(state, &run, order)).flatten();
     let newest = run.newest == order;
     let live_shown = live && step && shows_live(held, &run);
@@ -139,6 +145,7 @@ pub(crate) fn run_of(
         steps: run.steps,
         live,
         open_below: run.open_below,
+        gap_below: gap_below(state, &run),
         recent,
         live_shown,
         hidden,
@@ -146,6 +153,89 @@ pub(crate) fn run_of(
         counts,
         open: false,
     })
+}
+
+/// Whether the item is in a run of a turn still under way and that run
+/// folds it away, which no row draws whatever it holds: a run under way
+/// shows only its newest step and any still running, a run the agent spoke
+/// after only its newest step (no failure in it is kept before its turn
+/// ends), and an opened run everything. Decided before the row is built,
+/// since building a step's row reads its output, and a long turn under way
+/// holds hundreds of steps that draw nothing and are built again on every
+/// change.
+pub(crate) fn folded_unbuilt(state: &SessionState, held: &Held, open: &HashSet<Key>) -> bool {
+    let transcript = state.transcript();
+    let order = held.item.order;
+    if transcript.turn_ended(order) {
+        return false;
+    }
+    let Some(run) = transcript.run_at(order) else {
+        return false;
+    };
+    let step = held.class.fold() == Fold::Step;
+    let shown = if run.closed {
+        step && steps_after(state, &run, order) == Some(0)
+    } else {
+        step && shows_live(held, &run)
+    };
+    !shown && !run_is_open(state, order, open)
+}
+
+/// Where the row for the item `item` stands in its run, `run` being the
+/// row's own: the one rule every client draws runs by.
+pub(crate) fn placement(state: &SessionState, item: &wire::Item, run: Option<&Run>) -> Placement {
+    let Some(run) = run else {
+        return Placement::Own;
+    };
+    if run.open {
+        // Opened, a run lists every step on its own line, under the line
+        // that folds it again.
+        return match state.transcript().run_at(item.order) {
+            Some(whole) if item.key == run.first => Placement::Under {
+                counts: tally(state, &whole, false).all,
+                open: true,
+            },
+            _ => Placement::Own,
+        };
+    }
+    if run.live {
+        // Under way: the newest step and any still running, under what the
+        // steps it no longer shows did.
+        return match &run.hidden {
+            Some(counts) => Placement::Under {
+                counts: counts.clone(),
+                open: false,
+            },
+            None => Placement::Own,
+        };
+    }
+    match &run.counts {
+        Some(counts) if run.is_last() => Placement::Folded {
+            counts: counts.clone(),
+        },
+        _ => Placement::Kept,
+    }
+}
+
+/// Whether the run starts at the running turn's earlier work: below its
+/// oldest step, past only what passes through a run, an order of that
+/// turn the window does not hold. Costs those few steps back, never a
+/// walk of the turn.
+fn gap_below(state: &SessionState, run: &ui_state::Run) -> bool {
+    let transcript = state.transcript();
+    let Some((_, span)) = transcript.running() else {
+        return false;
+    };
+    let mut order = run.oldest;
+    while order > *span.start() {
+        order -= 1;
+        match transcript.at(order) {
+            None => return true,
+            Some(held) if held.class.fold() == Fold::Break => return false,
+            Some(_) => {}
+        }
+    }
+    false
 }
 
 /// A live run's step shows when it is the newest or still running, so
@@ -320,15 +410,16 @@ impl Counting {
 /// passes. Until the turn ends the agent may still fix it.
 fn unresolved(state: &SessionState, failed: &Held) -> bool {
     let transcript = state.transcript();
-    if !transcript.turn_ended_after(failed.item.order) {
+    if !transcript.turn_ended(failed.item.order) {
         return false;
     }
     let subject = subject_of(failed);
     if subject.is_empty() {
         return true;
     }
+    let turn = failed.item.turn;
     for later in transcript.range(failed.item.order + 1..=u64::MAX) {
-        if later.class == ItemClass::Turn {
+        if later.item.turn != turn {
             break;
         }
         if later.class.fold() != Fold::Step || subject_of(later) != subject {

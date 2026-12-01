@@ -19,7 +19,6 @@ fn config(dir: &std::path::Path) -> StartConfig {
         relay_tcp: None,
         relay_quic: None,
         relay_root: None,
-        tail: 50,
         telemetry: true,
         auto_reports: false,
     }

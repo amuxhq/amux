@@ -35,6 +35,14 @@ pub const SUBAGENT_RUN: Check = Check {
     sentence: "a provider subagent's parts come between its start and its end, \
                and it ends with no item streaming",
 };
+pub const TURN_ITEM_AFTER_END: Check = Check {
+    id: "agent.turn_item_after_end",
+    sentence: "an item of a finished turn never changes after the turn ends",
+};
+pub const TURN_OPENER_FIRST: Check = Check {
+    id: "agent.turn_opener_first",
+    sentence: "whatever opened a turn is its first item",
+};
 
 /// Every check an interpreter's step is judged by.
 pub const CHECKS: &[Check] = &[
@@ -43,13 +51,63 @@ pub const CHECKS: &[Check] = &[
     CLOSED_ASK_ANSWERED,
     ITEM_BEFORE_OPEN,
     SUBAGENT_RUN,
+    TURN_ITEM_AFTER_END,
+    TURN_OPENER_FIRST,
 ];
 
-/// How many closed item keys are remembered, so a key opened again after
-/// its final item is seen. A reopened key is almost always the next fact
-/// or two after the close; older keys are forgotten rather than carried in
-/// every checkpoint without end.
-const CLOSED_REMEMBERED: usize = 1024;
+/// How many keys the checks remember: closed items, so a key opened again
+/// after its final item is seen, and items of ended turns, so one written
+/// again after its turn ended is seen. Either is almost always the next
+/// fact or two after the close or the end; older keys are forgotten rather
+/// than carried in every checkpoint without end.
+const REMEMBERED: usize = 1024;
+
+/// The newest [`REMEMBERED`] keys, oldest forgotten first; checkpointed as
+/// the list of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Recent {
+    order: VecDeque<String>,
+    set: HashSet<String>,
+}
+
+impl Recent {
+    pub(crate) fn remember(&mut self, key: &str) {
+        if self.set.contains(key) {
+            return;
+        }
+        if self.order.len() == REMEMBERED
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.set.remove(&oldest);
+        }
+        self.order.push_back(key.to_owned());
+        self.set.insert(key.to_owned());
+    }
+
+    pub(crate) fn contains(&self, key: &str) -> bool {
+        self.set.contains(key)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+}
+
+impl Serialize for Recent {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.order.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Recent {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let order = VecDeque::<String>::deserialize(deserializer)?;
+        Ok(Recent {
+            set: order.iter().cloned().collect(),
+            order,
+        })
+    }
+}
 
 /// What the checks watch: the step in progress, and the keys closed lately.
 /// The keys closed are checkpointed with the rest of the interpreter's
@@ -65,8 +123,7 @@ pub(crate) struct Watch {
     /// The answers this step took, by input id, and whether each one's ask
     /// was open when it arrived.
     pub(crate) answers: Vec<(Vec<u8>, bool)>,
-    closed: VecDeque<String>,
-    closed_set: HashSet<String>,
+    closed: Recent,
 }
 
 impl PartialEq for Watch {
@@ -83,10 +140,8 @@ impl Serialize for Watch {
 
 impl<'de> Deserialize<'de> for Watch {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let closed = VecDeque::<String>::deserialize(deserializer)?;
         Ok(Watch {
-            closed_set: closed.iter().cloned().collect(),
-            closed,
+            closed: Recent::deserialize(deserializer)?,
             ..Watch::default()
         })
     }
@@ -102,20 +157,11 @@ impl Watch {
     }
 
     pub(crate) fn closed(&mut self, key: &str) {
-        if self.closed_set.contains(key) {
-            return;
-        }
-        if self.closed.len() == CLOSED_REMEMBERED
-            && let Some(oldest) = self.closed.pop_front()
-        {
-            self.closed_set.remove(&oldest);
-        }
-        self.closed.push_back(key.to_owned());
-        self.closed_set.insert(key.to_owned());
+        self.closed.remember(key);
     }
 
     pub(crate) fn was_closed(&self, key: &str) -> bool {
-        self.closed_set.contains(key)
+        self.closed.contains(key)
     }
 
     /// The step's verdict; what was watched for this step starts over.

@@ -2,13 +2,14 @@ shell |  | agents | 0,62,402,778
 chat |  | soaker | 0,116,402,724
 chat.row.prompt | Start the long job. |  | 16,124,370,40
 chat.prose.render |  | rendered | 242,134,130,20
-chat.row.prose | Starting the long job. | final | 16,176,370,20
-chat.prose.render |  | rendered | 16,176,370,20
-chat.row.stopped | You stopped it |  | 16,207,370,20
-chat.row.prompt | Run the soak. |  | 16,241,370,40
-chat.prose.render |  | rendered | 274,251,98,20
-chat.row.prose | Running the soak. | streaming | 16,293,370,20
-chat.prose.render |  | rendered | 16,293,370,20
+chat.row.turn-line:1 | Stopped after <t> | folded | 16,176,370,44
+chat.row.turn-line |  |  | 16,176,370,44
+chat.row.prose | Starting the long job. | final | 16,234,370,20
+chat.prose.render |  | rendered | 16,234,370,20
+chat.row.prompt | Run the soak. |  | 16,266,370,40
+chat.prose.render |  | rendered | 274,276,98,20
+chat.row.prose | Running the soak. | streaming | 16,318,370,20
+chat.prose.render |  | rendered | 16,318,370,20
 chat.dock |  | folded | 12,571,378,120
 chat.queued.0 | Then check the logs. | queued | 12,571,378,60
 chat.queued.0.withdraw | Withdraw |  | 344,579,40,44
@@ -37,10 +38,10 @@ chat.title | soaker | soaker | 76,66,178,36
  | Dictate |  | 287,779,44,44
  | Interrupt |  | 335,779,44,44
  | Start the long job. |  | 16,124,370,40
- | Starting the long job. |  | 16,176,370,20
- | You stopped it |  | 16,207,370,20
- | Run the soak. |  | 16,241,370,40
- | Running the soak. |  | 16,293,370,20
+ | Stopped after <t> |  | 16,176,370,45
+ | Starting the long job. |  | 16,234,370,20
+ | Run the soak. |  | 16,266,370,40
+ | Running the soak. |  | 16,318,370,20
 BackButton | Agents |  | 16,62,44,44
  | soaker, /p/t/a/n/c/r/work · cabin |  | 76,66,178,36
  | More |  | 350,66,28,36

@@ -112,7 +112,7 @@ interpreter's clock has passed: it asks to be woken a millisecond on, and
 starts it then.
 
 The compaction is nobody's turn (`Shared::housekeeping_started`): no prompt
-is drawn and no `TurnEnd` is written, so no parent hears a report and no
+is drawn and no turn is opened or reported, so no parent hears a report and no
 one-shot rule fires; the phase reads working and the queue waits until it
 ends. Headless Claude's is a `/compact` user message under a uuid of
 amux's, whose result ends it; Codex's is `thread/compact/start`, whose turn
@@ -163,8 +163,9 @@ stand-in for each API in November 2026 (Claude 2.1.327, Codex 0.166):
 ## The step rule
 
 Every event yields exactly one step: zero or more items, the snapshot when it
-changed, and a turn end when the step ended a turn. The agent appends the
-step to the journal as one frame; a step with nothing in it writes nothing.
+changed, the records of the turns it opened or ended, and a report
+(`Step.report`) when the step ended a turn a parent hears of. The agent appends the step to the
+journal as one frame; a step with nothing in it writes nothing.
 
 - **Items are self-contained.** Each item is emitted at its full current
   state under a stable key. Emitting the same key again is a revision; a key
@@ -184,6 +185,32 @@ step to the journal as one frame; a step with nothing in it writes nothing.
   gives a key its place in the chat when the key first commits, in the order
   frames were written and items sit in a step, and a revision number on
   every commit; a later revision keeps the key's place.
+- **Turns are the provider's.** `Shared`'s turn counter numbers each
+  agent's turns from 1, never reusing an id, and writes a turn's record
+  (`Step.turns`) when it opens, again in each step an input joins it (so
+  the running turn's record names what opened and steered it so far) and,
+  whole, when it ends: its outcome, the
+  input items that opened it (`Shared::opened_by`), its steers
+  (`Shared::steered`), its answer and, in its body, the failure's or the
+  exit's words. Every item carries the turn running when it was first
+  written (`Item.turn`), 0 between turns. The answer is the turn's last
+  stretch of replies the kind noted (`Shared::note_message`) with nothing
+  between them but thinking and what no client draws. A turn the provider
+  never ends still ends: as stopped when an agent's stop ends the provider
+  under it, as exited when the provider exits under it otherwise (with only
+  the exit's own words, such as its exit code; clients name the provider) or
+  a new incarnation finds it open, as completed when it was a local command
+  (`turn_abandoned`) or a person replied to its question instead
+  (`replied_instead`). A provider subagent's run is one turn of its own,
+  in its part of the step, opened by the prompt its parent's model gave it
+  and answered by its replies as the agent's own are; the kind gives the
+  run's outcome with its end (`RunEnd`), as the provider reported the run,
+  apart from the cause its row takes (a Codex child whose turn failed
+  finishes, a Claude subagent that failed ends as its provider exiting, and
+  each run reads failed). Whatever opened a turn is its first item, and
+  nothing is written into a turn after its end: the `agent.turn_opener_first`
+  and `agent.turn_item_after_end` checks, and the goldens' invariants, judge
+  every kind.
 - **The snapshot rides along when it changed.** `Shared::finish` builds the
   snapshot from the kind-neutral state and the kind's body and includes it
   only when something other than its timestamp differs from the last one
@@ -207,7 +234,12 @@ agent, resumed for a later incarnation), and held out of the queue until the
 provider is ready; a slash or shell command, or another agent's message, is
 queued instead. Anything else waits in
 the queue, answered accepted and queued, and goes when the provider next becomes
-ready.
+ready. An agent message is accepted as it is handed over, and again each
+time it is handed over again, and the step says so (`Step.accepted`, by
+envelope id), as does the first step of an incarnation whose spec begins
+with one: its row is drawn only when the provider takes it into a turn,
+which for a busy agent can be long after, so the daemon answers its sender
+from the step.
 `Shared` also derives the phase: needs you whenever an ask is open; starting
 until the provider accepts input; working while a turn runs; idle otherwise.
 
@@ -324,10 +356,10 @@ its end with no new start), and an end with an item still streaming, break
 the `agent.subagent_run` check, as `agent.item_before_open` guards the
 agent's own items.
 
-**Nothing of a finished subagent is kept.** An interpreter lets go of its
-record of a subagent once its end is journaled and nothing more can arrive
-that needs it, so a long-lived agent's checkpoint does not grow with every
-subagent it ran. (Codex keeps an ended child's thread id, until `/clear`
+**Only a finished subagent's turn counter is kept.** An interpreter lets go
+of its record of a subagent once its end is journaled and nothing more can
+arrive that needs it; what stays is the one number its turns are counted
+by, so a continuation's turn takes the next id. (Codex keeps an ended child's thread id, until `/clear`
 or the next incarnation, to unsubscribe from it.) A continuation after that starts it afresh: the same
 agent, as its id is derived, under the call that continued it, which the
 daemon reads as a continuation of the row that ended. Whatever else
@@ -385,12 +417,13 @@ started it.
   is stopped, failed is the provider's exit with the reason. Claude answers
   a notification with a turn of its own, so the agent reads working from
   that step on. A resumed Claude's notice for a subagent of an earlier
-  process ends nothing, as that process's end ended it, and settles the
-  call row still waiting on it.
-- Its record lasts while it runs and while a call row of the agent's own,
-  or of a running subagent's, still waits on it: an Agent call in the
-  foreground until its result hands back the subagent's last words, a
-  background row until its notice.
+  process ends nothing, as that process's end ended it; the notice is
+  still written as its item.
+- Its record lasts while it runs and while a call row still waits on it: an
+  Agent call in the foreground until its result hands back the subagent's
+  last words, and a call inside a running subagent's own chat that launched
+  it in the background until its notice. The agent's own background call
+  waits on nothing: it finished as launched.
 - An interrupt that cuts a subagent run in the foreground gets no notice:
   the Agent call that started it returns refused. That result ends a
   subagent still running, as stopped (failed for another error, finished
@@ -456,16 +489,16 @@ subagent's id and usage below. The call's row carries the report itself.
 Headless Claude sends a subagent's last frame before the result of the
 call that ran it, so the row takes the subagent's own last words; terminal
 Claude reads the subagent's file apart from its parent's, so the row takes
-the report out of the frame. A background subagent's call ends with its
-task's answer, which Claude does not frame. A SendMessage that resumes a
-stopped subagent returns at once with JSON for the model (`{"success":true,
-"message":"Resuming agent …","resumedAgentId":…}`): the call stays running,
-as a background Agent call does, and the subagent's end finishes it with
-what the subagent said. When the notice of that end is read before the
-result, the call finishes as soon as the result is read, as that run ended
-(failed or stopped as well as completed), never with an earlier run's
-answer. No call that opens a subagent hands back a JSON
-object; it hands back nothing instead.
+the report out of the frame. The agent's own background Agent call
+finishes as launched, with no words, final with its turn: the subagent's
+chat and Claude's notification at its end say how it went. A SendMessage
+that resumes a stopped subagent returns at once with JSON for the model
+(`{"success":true, "message":"Resuming agent …","resumedAgentId":…}`) and
+finishes as launched too. Inside a subagent's own chat, a call that
+launched work in the background stays running until that work's end
+finishes it with what it said: the write lands while the subagent's run is
+open, so no finished turn changes. No call that opens a subagent hands back
+a JSON object; it hands back nothing instead.
 
 A tool server's form goes to the one agent, of the host and its subagents,
 with a call to that server open; with more than one, or none, it is the
@@ -500,7 +533,11 @@ subagent and a shell it started are listed in its own snapshot (see
   interpreter sends `thread/backgroundTerminals/list` (ids
   `amux-jobs-<n>-<page>`, following `nextCursor`) and publishes the commands
   it names. A listed command whose item completes later, outside any turn,
-  leaves the list; a turn's end with nothing still running empties it.
+  leaves the list and is written as an item of its own (`ended:<item id>`,
+  the command's work as it ended: outcome, exit code and its output's
+  tail), in the turn running then, or between turns when none is, since
+  Codex runs no turn for it; a turn's end with nothing still running
+  empties it.
 
 A listed job no call is known to have started shows by its description, from
 when it was first listed. The list is emptied when the provider exits, and a
@@ -612,7 +649,11 @@ draw both from these facts alone.
   next prompt in plan mode. Whoever decides, the ask closes when the agent
   leaves plan (approved; Codex reports the new mode before the turn it
   starts) or when the next turn starts (sent back if it runs in plan mode,
-  approved otherwise). A prompt typed in amux instead dismisses the plan.
+  approved otherwise). A prompt typed in amux instead dismisses the plan, as
+  a stop or the provider's exit does. The plan's item carries the decision,
+  and an item never changes once its turn ended, so the turn that proposed
+  the plan stays open until it is decided, as a turn waiting on any other
+  ask does, and ends then.
 
 ## Questions
 
@@ -714,14 +755,16 @@ transcript row, in transcript order:
 - Slash commands (`<command-name>` rows and their `<local-command-stdout>`
   output, with terminal colour codes stripped), compaction boundaries and API
   error rows each become their item. The interruption row (one beginning
-  `[Request interrupted by user`) ends the turn as stopped, and a
+  `[Request interrupted by user`) ends the turn as interrupted, and a
   compaction's summary row becomes nothing.
 - A `!command` typed in Claude's own view (`<bash-input>` and its
   `<bash-stdout>`/`<bash-stderr>` rows) is a Bash step with its output.
-- A user row of task-notification origin carries a background subagent's
-  result onto the Agent call that launched it; that call stays running,
-  across the end of the turn that launched it, until the notification
-  arrives. The notification also ends the subagent (see
+- A user row of task-notification origin is a background job's result, an
+  item of its own (a task item with the job's outcome and what it said):
+  the first item of the turn Claude runs to answer it when none is running,
+  else an item of the running turn. The call that launched the job finished
+  as launched with its own turn and is never written again. The
+  notification also ends the subagent (see
   [Claude's subagents](#claudes-subagents)).
 - A prompt's row precedes the rows of the turn it began, so nothing waits for
   it.
@@ -731,8 +774,9 @@ transcript row, in transcript order:
   outcome unknown. A subagent's asks are its own, and close with its end.
 
 The rest of the items a chat shows for terminal Claude do not come from hooks
-either: the agent-message item is written when the interpreter accepts the
-message (Claude's reflection of it only marks it consumed), the turn item
+either: the agent-message item is written when Claude takes the message
+(the interpreter holds its row from acceptance until Claude's reflection of
+it, which draws it and marks it consumed), the turn's end
 comes from the transcript's own turn-duration row, the folder-trust question
 from the agent's trust-dialog fact, and the exit and daemon-lost boundaries
 from the agent process.
@@ -757,11 +801,13 @@ Hooks carry only what the transcript never does:
 | `SessionEnd` | Closes every open ask with its outcome unknown. |
 
 The turn ends on the transcript's `system` row with subtype `turn_duration`,
-which closes any ask still open and writes the turn item with the duration
-Claude measured and the step's turn end. An interruption row also ends the
+which closes any ask still open and ends the turn: its record, carrying
+the row's `durationMs` as the turn's measured length, and, for a parent,
+the step's report. An interruption row also ends the
 turn, as interrupted. A slash command that runs no model turn ends when its
-output row lands, without a turn end, since no turn happened. The provider
-exiting cuts a turn short with no turn end at all.
+output row lands: its record ends as completed, with no report, since no
+model turn happened. The provider exiting under a turn ends its record as
+exited, also with no report: the incarnation's end is what a parent hears.
 
 Besides the session boundary `SessionStart` marks, a tool server's dialog,
 a streamed reply and a plan are the only items hooks make. When the call a
@@ -930,7 +976,7 @@ nothing is inferred.
   note on a setting amux changed) draws nothing.
 - **Turns.** A turn starts with a submission or a `message_start`, and ends on
   the `result` line: completed, interrupted, or failed (with an error item
-  for a non-success subtype), with its duration on the turn item.
+  for a non-success subtype), on the turn's record.
   While a message amux handed Claude is unanswered, a result naming none
   of amux's messages (`user_message_uuids`, `user_message_uuid`), or naming
   none and not of a person's origin, ends work of Claude's own (a peer's
@@ -948,10 +994,11 @@ nothing is inferred.
   for the next incarnation to resume. A session id that changes with no
   reset before it is a fork.
 - **Tasks.** A shell in the background is reported as task events naming
-  the call that started it: the call stays running, across the end of the
-  turn that launched it, until the task's notification ends it with the
-  task's answer, as a background subagent's Agent call does. A task whose
-  call this interpreter never showed is an item of its own.
+  the call that started it. The call finished with its own result, final
+  with its turn; the task's progress goes to the active tasks and the
+  background list only, and its notification at its end is an item of its
+  own, the first of the turn Claude runs to report it when nothing else
+  runs.
 - **Claude's words.** Claude says several of its fields may carry terminal
   escapes. Every field made of its words (the status word, a fallback's
   and a refusal's reason, a command's output, an ask's reason, description
@@ -1089,11 +1136,18 @@ answer.
   only for dynamic tools a client declares, and amux declares none.
 - **Turns.** `turn/started` begins one and records its id; `turn/completed`
   ends it with its status (completed, interrupted or failed, with an error
-  item when the turn carries one) and dismisses every ask still open. A
-  command still running when a turn completes or is interrupted carries on
-  as a background terminal (Codex's interrupt ends the turn, not its unified
-  exec commands; one Codex did end reports its own end), so it stays running
-  and the interpreter asks Codex for its background terminals. A
+  item when the turn carries one and the error's words as the turn's
+  failure) and dismisses every ask still open. A `turn/start` Codex refuses
+  ends the turn begun for it as failed, with Codex's words. A command still
+  running when a turn completes or is interrupted carries on as a background
+  terminal (Codex's interrupt ends the turn, not its unified exec commands;
+  one Codex did end reports its own end): its item is final then, still
+  reading running in the background, and the interpreter asks Codex for its
+  background terminals, whose list (the snapshot's jobs) is all that its
+  later output changes. Its end is an item of its own (see
+  [background jobs](#background-jobs)). An agent message Codex takes while idle
+  begins the empty turn that answers it before its item is written, so it
+  opens that turn; one taken mid-turn is a steer of it. A
   prompt starts a turn with `turn/start`, and its item is written then, keyed
   by its input id; Codex's own reflection of it is left out. Send now steers
   the running turn with `turn/steer`. Both carry the input id (in hex) as
@@ -1383,7 +1437,9 @@ one that is, the queued prompt is sent at once, and the earlier prompt's
 answer, coming first, draws the steer while the turn goes on under the
 later one. A send-now the agent refuses goes back to waiting, with an error
 row giving the agent's words. Agent messages are queued and sent as prompts the same way,
-labelled with their sender, and consumed at their prompt's answer, or
+labelled with their sender, their row drawn as their prompt is sent (so a
+message that waited behind a running turn opens the next one, as a
+person's prompt does), and consumed at their prompt's answer, or
 when the process ends before it. An accepted agent message cannot be
 withdrawn; only a person's queued prompt can.
 
@@ -1391,7 +1447,9 @@ withdrawn; only a person's queued prompt can.
 completes it, `cancelled` interrupts it (stopped, after a stop), `refusal`
 completes it with a refusal notice, `max_tokens` and `max_turn_requests`
 complete it with a notice saying which limit stopped it (a stop at a limit
-is not a failure), an error fails it with an error row. Usage comes
+is not a failure), an error fails it with an error row and the error's
+words on the turn's record. The prompt or agent message sent is the
+turn's opener, and each steer the agent took into it is named on its record. Usage comes
 from the answer (`usage`, or Grok's `_meta`); an answer with neither
 clears the turn's token counts and keeps the session's cost. The context
 meter comes from `usage_update`. Calls still running at the turn's end are cancelled and
@@ -1436,7 +1494,8 @@ is never sent.) A form, link or question names the call it comes from
 item (`AcpTool.ask_item_key`), from the ask on, and clients draw the ask's
 row alone for both (`agy-question`, `grok-question`). The call's item stays
 a tool item, since an item's key never changes arm. Replying instead
-withdraws the ask, cancels the turn and queues the words.
+withdraws the ask, cancels the turn and queues the words; the turn ends
+completed, the ask's item its answer.
 
 **What is not read.** A vendor method (`_` prefix) that is any other
 request is answered "method not found" at once, Grok's tool-server forms

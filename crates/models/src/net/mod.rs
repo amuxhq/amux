@@ -433,7 +433,7 @@ impl State {
                     subagent_finished: origin.agents_of_parent(&key).unwrap().iter().any(|row| {
                         row.native.is_some()
                             && row.exit_cause == wire::ExitCause::Finished as i32
-                            && !origin.page(&row.agent, None, 1).unwrap().items.is_empty()
+                            && !origin.last_n(&row.agent, 1).unwrap().is_empty()
                     }),
                 }
             });
@@ -829,4 +829,47 @@ fn settle(net: &mut Net, done: impl Fn(&Net) -> bool) {
         net.deliver(lane);
     }
     panic!("a net's start did not settle in {MOST_SETTLING} deliveries");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A test-kind agent's turn, run by the real agent core and ingested by
+    /// the real daemon core, is filed in its host's store as one finished
+    /// turn: its items are the turn's orders, stamped with it, the prompt
+    /// first and named as what opened it, and the reply its answer.
+    #[test]
+    fn a_test_kind_agents_turn_is_filed_with_its_items_opener_and_answer() {
+        let model = ComposedNet::quiet();
+        let mut state = model.init();
+        settle(&mut state.net, |_| false);
+        assert!(state.net.failure().is_none(), "{:?}", state.net.failure());
+        let key = state.key(&model);
+        let (turn, items) = state.net.read_held(model.origin(), |store| {
+            let turn = store.turn(&key, 1).unwrap().expect("turn 1 is filed");
+            let items = store.last_n(&key, 100).unwrap();
+            (turn, items)
+        });
+        assert_eq!(turn.outcome, wire::TurnOutcome::Completed as i32);
+        assert!(turn.ended_at_ms.is_some());
+        let of_turn: Vec<_> = items.iter().filter(|item| item.turn == 1).collect();
+        assert_eq!(
+            of_turn.iter().map(|item| item.order).collect::<Vec<_>>(),
+            (turn.first_order..=turn.last_order).collect::<Vec<_>>(),
+            "the turn's items are its orders"
+        );
+        let prompt = of_turn.first().expect("the turn has items");
+        assert_eq!(prompt.text, "go");
+        assert_eq!(turn.opened_by, std::slice::from_ref(&prompt.key));
+        let answer: Vec<_> = turn
+            .answer
+            .iter()
+            .map(|key| {
+                let item = of_turn.iter().find(|item| &item.key == key).unwrap();
+                item.text.as_str()
+            })
+            .collect();
+        assert_eq!(answer, ["done"]);
+    }
 }

@@ -18,14 +18,14 @@
 
 
 
+
+
     Check the deployment once.                                                                       hh:mm
 
 
-  ▸ Ran 1 command
+    Worked for <t> ›
 
     The deploy check passed.
-
-    Worked <t>
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message decision-codex                                                                               │

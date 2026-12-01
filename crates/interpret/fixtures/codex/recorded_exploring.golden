@@ -26,14 +26,15 @@ effect log "Codex deprecation notice: Full-history hydration is deprecated for p
 ## 22 recorded 21: input 0x13038aef24d24324b20ea3385966b63a
 effect reply 0x13038aef24d24324b20ea3385966b63a accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"13038aef24d24324b20ea3385966b63a\",\"input\":[{\"text\":\"Run these three shell commands separately, one tool call each: `cat config.txt`, `ls`, and `grep -n VALUE config.txt`. Then reply DONE.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191d0-dec6-7c40-9a76-630022314498\"}}"
-item prompt:13038aef24d24324b20ea3385966b63a prompt final input=0x13038aef24d24324b20ea3385966b63a at=1793447747328 text="Run these three shell commands separately, one tool call each: `cat config.txt`, `ls`, and `grep -n VALUE config.txt`. Then reply DONE."
+item prompt:13038aef24d24324b20ea3385966b63a prompt final input=0x13038aef24d24324b20ea3385966b63a at=1793447747328 text="Run these three shell commands separately, one tool call each: `cat config.txt`, `ls`, and `grep -n VALUE config.txt`. Then reply DONE." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447747328 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
+turn 1 open at=1793447747328 opened_by=[prompt:13038aef24d24324b20ea3385966b63a]
 ## 29 recorded 28: fact Rpc method=account/updated
 snapshot WORKING queue=[] working_on=- at=1793447747682 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 32 recorded 31: fact Rpc method=mcpServer/startupStatus/updated
 snapshot WORKING queue=[] working_on=- at=1793447747856 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 38 recorded 37: fact Rpc method=item/started
-item msg_055a36b02660a1c6016ae5d745b7388191a028d7cd220635a0 working_note open at=1793447749722 text=""
+item msg_055a36b02660a1c6016ae5d745b7388191a028d7cd220635a0 working_note open at=1793447749722 text="" turn=1
 ## 40 recorded 39: fact Rpc method=item/agentMessage/delta
 append msg_055a36b02660a1c6016ae5d745b7388191a028d7cd220635a0 "I"
 ## 41 recorded 40: fact Rpc method=item/agentMessage/delta
@@ -51,37 +52,37 @@ append msg_055a36b02660a1c6016ae5d745b7388191a028d7cd220635a0 " separately"
 ## 48 recorded 47: fact Rpc method=item/agentMessage/delta
 append msg_055a36b02660a1c6016ae5d745b7388191a028d7cd220635a0 "."
 ## 50 recorded 49: fact Rpc method=item/completed
-item msg_055a36b02660a1c6016ae5d745b7388191a028d7cd220635a0 working_note final at=1793447749722 text="I’ll run the three commands separately."
+item msg_055a36b02660a1c6016ae5d745b7388191a028d7cd220635a0 working_note final at=1793447749722 text="I’ll run the three commands separately." turn=1
 ## 52 recorded 51: fact Rpc method=item/started
-item exec-8cf92672-f662-4d36-8e26-d5dbe1de89c5 work open at=1793447750037 text="" command "cat config.txt" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING read
+item exec-8cf92672-f662-4d36-8e26-d5dbe1de89c5 work open at=1793447750037 text="" command "cat config.txt" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING read turn=1
 ## 53 recorded 52: fact Rpc method=item/completed
-item exec-8cf92672-f662-4d36-8e26-d5dbe1de89c5 work final at=1793447750037 text="VALUE=1\n" command "cat config.txt" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED read started=1793447750037 ended=1793447750037
+item exec-8cf92672-f662-4d36-8e26-d5dbe1de89c5 work final at=1793447750037 text="VALUE=1\n" command "cat config.txt" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED read started=1793447750037 ended=1793447750037 turn=1
 ## 55 recorded 54: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447750041 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15370/475000 plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 56 recorded 55: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1793447750041 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15370/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 58 recorded 57: fact Rpc method=item/started
-item exec-9c17d222-cea1-43cf-8e39-cde02e77353b work open at=1793447751284 text="" command "ls" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING list
+item exec-9c17d222-cea1-43cf-8e39-cde02e77353b work open at=1793447751284 text="" command "ls" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING list turn=1
 ## 60 recorded 59: fact Rpc method=item/completed
-item exec-9c17d222-cea1-43cf-8e39-cde02e77353b work final at=1793447751284 text="config.txt\n" command "ls" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED list started=1793447751285 ended=1793447751285
+item exec-9c17d222-cea1-43cf-8e39-cde02e77353b work final at=1793447751284 text="config.txt\n" command "ls" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED list started=1793447751285 ended=1793447751285 turn=1
 ## 62 recorded 61: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447751288 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15457/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 65 recorded 64: fact Rpc method=item/started
-item exec-00b283e3-d856-4428-9728-56149bc36992 work open at=1793447752522 text="" command "grep -n VALUE config.txt" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING search
+item exec-00b283e3-d856-4428-9728-56149bc36992 work open at=1793447752522 text="" command "grep -n VALUE config.txt" cwd=<MACHINE_PATH> TOOL_STATE_RUNNING search turn=1
 ## 67 recorded 66: fact Rpc method=item/completed
-item exec-00b283e3-d856-4428-9728-56149bc36992 work final at=1793447752522 text="1:VALUE=1\n" command "grep -n VALUE config.txt" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED search started=1793447752522 ended=1793447752522
+item exec-00b283e3-d856-4428-9728-56149bc36992 work final at=1793447752522 text="1:VALUE=1\n" command "grep -n VALUE config.txt" cwd=<MACHINE_PATH> exit=0 TOOL_STATE_SUCCEEDED search started=1793447752522 ended=1793447752522 turn=1
 ## 69 recorded 68: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447752525 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15549/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 72 recorded 71: fact Rpc method=item/started
-item msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8 message open at=1793447753770 text=""
+item msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8 message open at=1793447753770 text="" turn=1
 ## 73 recorded 72: fact Rpc method=item/agentMessage/delta
 append msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8 "DONE"
 ## 75 recorded 74: fact Rpc method=item/completed
-item msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8 message final at=1793447753770 text="DONE"
+item msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8 message final at=1793447753770 text="DONE" turn=1
 ## 77 recorded 76: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447753853 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15616/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 81 recorded 80: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447753855 text="" #1 TURN_OUTCOME_COMPLETED started=1793447747333
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1793447753855 conversation=01a191d0-dec6-7c40-9a76-630022314498 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15616/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn_end 1 last=msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8
+turn 1 ended completed at=1793447753855 started=1793447747328 opened_by=[prompt:13038aef24d24324b20ea3385966b63a] steers=[] answer=[msg_055a36b02660a1c6016ae5d749c2448191b0a301f6d562d2b8] measured=6522
+report 1

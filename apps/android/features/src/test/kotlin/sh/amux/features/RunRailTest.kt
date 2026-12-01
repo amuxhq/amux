@@ -13,7 +13,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.abs
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -26,11 +25,7 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.words.RailJoin
 
-/**
- * The rail that joins a run of steps is drawn down one column, whether a step
- * sits at the top level or is set in under a subagent: a nested step carries
- * its parent's rail past its own glyph rather than starting one of its own.
- */
+/** The rail that joins a run of steps is drawn down the glyph column. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xxhdpi")
@@ -39,7 +34,7 @@ class RunRailTest {
     val composeRule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun aNestedStepsRailRunsDownTheSameColumnAsItsParents() {
+    fun aStepsRailRunsDownTheGlyphColumn() {
         assertRailRunsDownTheGlyphColumn(LayoutDirection.Ltr)
     }
 
@@ -60,12 +55,6 @@ class RunRailTest {
                                 rail = RailJoin(continues = true),
                                 verb = "Edited",
                             )
-                            GridRow(
-                                kindTag = "nested",
-                                glyph = Icons.Outlined.Edit,
-                                rail = RailJoin(continues = true, nested = true),
-                                verb = "Edited",
-                            )
                         }
                     }
                 }
@@ -73,8 +62,6 @@ class RunRailTest {
         }
 
         val top = railFromStartPx(ChatRowTags.kind("top"), direction)
-        val nested = railFromStartPx(ChatRowTags.kind("nested"), direction)
-        assertEquals("the rail must not jog sideways where nesting starts", top, nested)
 
         val expected = with(composeRule.density) { RunRail.x.toPx() }
         assertTrue(
@@ -95,8 +82,7 @@ class RunRailTest {
         composeRule.runOnUiThread { root.draw(Canvas(picture)) }
         val bounds = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
         val y = bounds.bottom.toInt() - with(composeRule.density) { (RowGridMetrics.InRunBottom / 2).roundToPx() }
-        // Across the whole width: a nested row's own bounds begin after its
-        // indent, and the rail it carries runs outside them.
+        // Across the whole width: the rail runs outside the row's content.
         val inked = (0 until picture.width).filter { x ->
             val pixel = picture.getPixel(x, y)
             val alpha = (pixel ushr 24) and 0xFF

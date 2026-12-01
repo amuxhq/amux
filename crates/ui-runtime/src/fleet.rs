@@ -27,17 +27,24 @@ use crate::drafts::Drafts;
 use crate::session::{Catalogues, Session};
 use crate::trace::{DriverError, DriverEvent, DriverTrace, Ring, Structure as _, TraceEvent};
 
-/// The rows a session holds while it is off screen: enough for the fleet
-/// row's second line, which reads what the agent last said or is running.
-pub const HELD_ROWS: u32 = 16;
+/// The outline entries a session holds off screen: the fleet row reads
+/// the newest (the running turn's newest steps, or the last answer).
+/// Measured at a median of 8 KB and at most 27 KB.
+pub const HELD_ENTRIES: u32 = 8;
 
-/// A chat's window: the rows it opens with and the most it keeps while the
-/// reader follows the newest (never fewer than the tail).
+/// A chat's window: the outline entries it opens with and the most it
+/// keeps while the reader follows the newest (never fewer than the tail).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window {
     pub tail: u32,
     pub cap: u32,
 }
+
+/// The window of a session no chat shows.
+const HELD: Window = Window {
+    tail: HELD_ENTRIES,
+    cap: HELD_ENTRIES,
+};
 
 /// What became of a person's close.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -252,7 +259,7 @@ impl Inner {
             let opened = key.clone();
             let opening = tokio::spawn(async move {
                 let made = cell
-                    .get_or_try_init(|| inner.make(key.clone(), entry, HELD_ROWS, HELD_ROWS, false))
+                    .get_or_try_init(|| inner.make(key.clone(), entry, HELD, false))
                     .await;
                 if made.is_err() {
                     // The agent's next row, or a chat opening it, tries again.
@@ -278,16 +285,15 @@ impl Inner {
         &self,
         key: AgentKey,
         entry: Agent,
-        tail: u32,
-        cap: u32,
+        window: Window,
         on_screen: bool,
     ) -> Result<Arc<Session>, RpcError> {
         let host = self.model().state.host(&entry.host_id).cloned();
+        let Window { tail, cap } = window;
         let session = Session::start(
             self.client.clone(),
             entry,
-            tail,
-            cap,
+            (tail, cap),
             self.clock.clone(),
             on_screen,
             self.catalogues.clone(),
@@ -523,7 +529,7 @@ impl Fleet {
         let (session, wanted) = self.widen(agent, window).await?;
         if let Some(wanted) = wanted {
             // A failed page leaves the chat's own paging to say why.
-            let _ = session.page_older(wanted).await;
+            let _ = session.fill_tail(wanted).await;
         }
         Ok(session)
     }
@@ -542,7 +548,7 @@ impl Fleet {
             let paging = Arc::downgrade(&session);
             tokio::spawn(async move {
                 if let Some(session) = paging.upgrade() {
-                    let _ = session.page_older(wanted).await;
+                    let _ = session.fill_tail(wanted).await;
                 }
             });
         }
@@ -568,10 +574,7 @@ impl Fleet {
             slot.session.clone()
         };
         let made = cell
-            .get_or_try_init(|| {
-                self.inner
-                    .make(agent.clone(), entry, window.tail, window.cap, true)
-            })
+            .get_or_try_init(|| self.inner.make(agent.clone(), entry, window, true))
             .await;
         let session = match made {
             Ok(session) => session.clone(),
@@ -581,15 +584,14 @@ impl Fleet {
             }
         };
         session.set_window(window.tail, window.cap, true);
-        let (held, older) = {
-            let state = session.state();
-            (state.transcript().len(), state.transcript().has_older())
-        };
-        let wanted = (window.tail as usize).saturating_sub(held);
+        let wanted = session
+            .state()
+            .transcript()
+            .tail_wanted(window.tail as usize);
         if !self.inner.foreground.load(Ordering::Acquire) {
             session.set_foreground(true);
         }
-        let wanted = (older && wanted > 0).then(|| u32::try_from(wanted).unwrap_or(u32::MAX));
+        let wanted = (wanted > 0).then(|| u32::try_from(wanted).unwrap_or(u32::MAX));
         Ok((session, wanted))
     }
 
@@ -654,7 +656,7 @@ impl Fleet {
             slot.session.get().cloned()
         };
         if let Some(session) = narrow {
-            session.set_window(HELD_ROWS, HELD_ROWS, false);
+            session.set_window(HELD.tail, HELD.cap, false);
             if !self.inner.foreground.load(Ordering::Acquire) {
                 session.set_foreground(false);
             }

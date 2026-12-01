@@ -633,6 +633,9 @@ pub struct State {
     reviewed: BTreeMap<String, ToolDecision>,
     /// The turn whose final error is already an item.
     final_error: Option<String>,
+    /// That error's words, which the turn's end gives as why it failed.
+    #[serde(default)]
+    final_words: Option<String>,
     /// Commands still running after the turn that started them ended.
     background: Option<BTreeSet<String>>,
     /// The other threads on this agent's server, its native subagents, by
@@ -646,6 +649,12 @@ pub struct State {
     plan: Option<Vec<(String, i32)>>,
     /// The plan Codex proposed last.
     proposed: Option<Proposed>,
+    /// The turn that proposed the waiting plan has not ended yet, though
+    /// Codex's has: the plan's item takes the person's decision, and an
+    /// item never changes once its turn ended, so the turn ends with the
+    /// decision, as a turn waiting on any other ask would.
+    #[serde(default)]
+    plan_turn_waits: bool,
     /// The agent's folder, where a `/clear` starts its thread.
     cwd: String,
     /// How many times `/clear` started a thread, which names each request.
@@ -758,11 +767,13 @@ impl State {
             sign_in: None,
             reviewed: BTreeMap::new(),
             final_error: None,
+            final_words: None,
             background: None,
             threads: BTreeMap::new(),
             jobs_asked: 0,
             plan: None,
             proposed: None,
+            plan_turn_waits: false,
             cwd: spec.cwd.clone(),
             clears: 0,
             idle_compaction: None,
@@ -1033,6 +1044,7 @@ impl State {
                     body: open.body,
                     at_ms: Some(open.at_ms),
                     complete: false,
+                    ..Default::default()
                 },
             );
         }
@@ -1045,7 +1057,7 @@ impl State {
         let Some(work) = state.work else {
             return;
         };
-        let complete = work_complete(&work);
+        let complete = work_complete(&work) || backgrounded(&work);
         self.emit_item(
             emit,
             ItemDraft {
@@ -1143,6 +1155,10 @@ impl State {
                 }),
                 Request::Interrupt,
             );
+        }
+        // Nothing runs in Codex while its plan waits: the stop dismisses it.
+        if self.plan_ask().is_some() {
+            return self.plan_dismissed(emit);
         }
         if self.shared.is_busy() {
             self.interrupted_here = true;
@@ -1437,7 +1453,6 @@ impl State {
                 self.collaboration = Some("plan".to_owned());
                 self.overrides.mode = Some("plan".to_owned());
                 self.shared.reflect_prompt();
-                self.shared.turn_abandoned();
             }
             _ => {
                 let text = match &command {
@@ -1464,7 +1479,14 @@ impl State {
             }
         }
         if !self.shared.drawn_early(&entry.input_id) {
+            let key = prompt_key(&entry.input_id);
             self.prompt_row(emit, entry);
+            self.shared.opened_by(&key);
+        }
+        // A mode switch alone runs no turn: what began as one is over, its
+        // prompt its only item.
+        if matches!(&command, Some(Command::Plan(words)) if words.is_empty()) {
+            self.shared.turn_abandoned();
         }
     }
 
@@ -1616,30 +1638,17 @@ impl State {
         });
     }
 
-    /// An agent message: its item now, since Codex reports nothing about an
-    /// injected item, then the inject.
+    /// An agent message: the inject, with its item, since Codex reports
+    /// nothing about an injected item.
     fn agent_message(&mut self, emit: &mut Emit, envelope: Envelope) {
         let id = envelope.id.clone();
         if self.shared.message_repeated(emit, &id) {
             return;
         }
         self.shared.message_accepted(&id);
-        self.emit_item(
-            emit,
-            ItemDraft {
-                key: agent_message_key(&envelope.id),
-                text: crate::shared::words(&envelope),
-                attachments: crate::shared::attachments(&envelope).to_vec(),
-                input_id: envelope.id.clone(),
-                body: item_body(codex_item::Kind::AgentMessage(agent_message_body(
-                    &envelope,
-                ))),
-                complete: true,
-                ..Default::default()
-            },
-        );
         // An idle compaction runs as a turn of Codex's own, which nothing
-        // should join: the message waits for it to end.
+        // should join: the message waits for it to end, and its item with
+        // it, for the turn that takes the message to open with it.
         if !self.shared.is_started() || self.shared.is_housekeeping() {
             self.held.push(envelope);
             return self.shared.accept(emit, &id, true);
@@ -1648,8 +1657,39 @@ impl State {
         self.shared.accept(emit, &id, false);
     }
 
+    /// The item of an agent message the provider takes now: the opener of
+    /// the turn it begins, or a steer of the turn running.
+    fn agent_message_row(&mut self, emit: &mut Emit, envelope: &Envelope, opens: bool) {
+        let key = agent_message_key(&envelope.id);
+        self.emit_item(
+            emit,
+            ItemDraft {
+                key: key.clone(),
+                text: crate::shared::words(envelope),
+                attachments: crate::shared::attachments(envelope).to_vec(),
+                input_id: envelope.id.clone(),
+                body: item_body(codex_item::Kind::AgentMessage(agent_message_body(envelope))),
+                complete: true,
+                ..Default::default()
+            },
+        );
+        if opens {
+            self.shared.opened_by(&key);
+        } else {
+            self.shared.steered(&key);
+        }
+    }
+
     fn inject(&mut self, emit: &mut Emit, envelope: &Envelope) {
+        // The turn it starts decides a waiting plan, as any turn would.
+        self.plan_overtaken(emit);
         let during_turn = self.shared.is_busy();
+        if !during_turn {
+            // The empty turn that answers it begins now, so the message's
+            // item is that turn's first.
+            self.shared.turn_started();
+        }
+        self.agent_message_row(emit, envelope, !during_turn);
         self.inject_items(emit, envelope, during_turn);
         if !during_turn {
             // An idle thread records the item and waits; an empty turn
@@ -1737,8 +1777,13 @@ impl State {
         for envelope in &held {
             self.inject_items(emit, envelope, false);
         }
-        let consumes = held.into_iter().map(|envelope| envelope.id).collect();
+        let consumes = held.iter().map(|envelope| envelope.id.clone()).collect();
         self.submit(emit, entry, consumes);
+        // The prompt's turn opens with the prompt and the messages it
+        // carries.
+        for envelope in &held {
+            self.agent_message_row(emit, envelope, true);
+        }
     }
 
     /// A person's answer to an ask of the thread being read: the agent's
@@ -1832,14 +1877,21 @@ impl State {
         self.shared.asks().get(&key).is_some().then_some(key)
     }
 
-    /// Records how the last plan was decided and sends its item again.
+    /// Records how the last plan was decided and sends its item again,
+    /// then ends the turn that proposed it, which waited for this. A turn
+    /// that ended without it (a new incarnation ends the last one's) keeps
+    /// its plan as it was.
     fn decide_plan(&mut self, emit: &mut Emit, verdict: wire::PlanVerdict, note: Option<String>) {
         let Some(proposed) = &mut self.proposed else {
             return;
         };
         proposed.verdict = verdict as i32;
         proposed.note = note;
-        self.emit_plan(emit);
+        if std::mem::take(&mut self.plan_turn_waits) {
+            self.emit_plan(emit);
+            self.shared
+                .turn_ended(emit, wire::TurnOutcome::Completed, None);
+        }
     }
 
     pub(super) fn emit_plan(&mut self, emit: &mut Emit) {
@@ -1865,17 +1917,17 @@ impl State {
     }
 
     /// A turn in plan mode ended with a plan: Codex asks nothing, so amux
-    /// opens the decision itself.
-    pub(super) fn open_plan_ask(&mut self, turn: &str) {
+    /// opens the decision itself. True when it opened one.
+    pub(super) fn open_plan_ask(&mut self, turn: &str) -> bool {
         let Some(proposed) = &self.proposed else {
-            return;
+            return false;
         };
         if proposed.turn != turn
             || !proposed.complete
             || proposed.verdict != wire::PlanVerdict::Undecided as i32
             || self.collaboration.as_deref() != Some("plan")
         {
-            return;
+            return false;
         }
         self.shared.open_ask(CodexAsk {
             key: plan_ask_key(&proposed.key),
@@ -1889,6 +1941,7 @@ impl State {
             })),
             decisions: Vec::new(),
         });
+        true
     }
 
     /// The agent left plan, whoever moved it: the waiting plan was
@@ -1903,8 +1956,9 @@ impl State {
         }
     }
 
-    /// A turn started with the plan waiting, whoever started it: the mode
-    /// it runs in says how the plan was decided.
+    /// Something runs with the plan waiting, whoever started it (a turn,
+    /// or an agent message that starts one): the mode it runs in says how
+    /// the plan was decided.
     pub(super) fn plan_overtaken(&mut self, emit: &mut Emit) {
         if let Some(key) = self.plan_ask() {
             self.shared.close_ask(&key);
@@ -1914,6 +1968,15 @@ impl State {
                 wire::PlanVerdict::Approved
             };
             self.decide_plan(emit, verdict, None);
+        }
+    }
+
+    /// The waiting plan is dismissed undecided: a stop, or the provider
+    /// going.
+    pub(super) fn plan_dismissed(&mut self, emit: &mut Emit) {
+        if let Some(key) = self.plan_ask() {
+            self.shared.close_ask(&key);
+            self.decide_plan(emit, wire::PlanVerdict::Dismissed, None);
         }
     }
 
@@ -1940,6 +2003,8 @@ impl State {
         }
         let meta = self.asks.remove(&ask.key);
         self.emit_ask(emit, ask, meta.map_or(0, |meta| meta.at_ms), Some(closed));
+        // The question, answered by the reply, is the turn's answer.
+        self.shared.replied_instead(&ask.item_key);
         self.interrupt(emit);
         let prompt = wire::PromptInput {
             text: reply.text.clone(),
@@ -1996,6 +2061,20 @@ fn client_message_id(input_id: &[u8]) -> String {
 
 fn prompt_key(input_id: &[u8]) -> String {
     format!("prompt:{}", serde_pb::to_hex(input_id))
+}
+
+/// The key of the item that says how a command that ran on in the
+/// background ended: one per command, apart from the command's own.
+fn background_ended_key(id: &str) -> String {
+    format!("ended:{id}")
+}
+
+/// A command left running in the background when its turn ended: final
+/// then, since a finished turn never changes. What it does after is the
+/// job list's (`Snapshot.jobs`), never its item's; how it ended is an item
+/// of its own ([`background_ended_key`]).
+fn backgrounded(work: &Work) -> bool {
+    matches!(&work.of, Some(work::Of::Command(command)) if command.background)
 }
 
 fn work_complete(work: &Work) -> bool {
@@ -2178,6 +2257,8 @@ impl Interpreter for Codex {
     fn reincarnate(mut state: State, spec: &AgentSpec) -> (State, Step) {
         state.children_went();
         state.shared.reincarnate(spec);
+        // The turn a waiting plan held open ended with the incarnation.
+        state.plan_turn_waits = false;
         state.incarnation = spec.incarnation;
         state.name = spec.name.clone();
         // A hidden thread goes with the process that held it, and so do
@@ -2449,17 +2530,15 @@ fn describe_item(body: &[u8]) -> ItemView {
                     .join(",")
             ),
         ),
-        Some(Kind::Work(work)) => ("work", work_complete(&work), describe_work(&work)),
-        Some(Kind::Turn(turn)) => (
-            "turn",
-            true,
-            format!(
-                "#{} {} started={}",
-                turn.turn_id,
-                wire::TurnOutcome::try_from(turn.outcome)
-                    .map_or("?", |outcome| outcome.as_str_name()),
-                turn.started_at_ms,
-            ),
+        // A command that ran on in the background and ended is a
+        // background job's result, as Claude's notification of one is.
+        Some(Kind::Work(work)) if backgrounded(&work) && work_complete(&work) => {
+            ("task", true, describe_work(&work))
+        }
+        Some(Kind::Work(work)) => (
+            "work",
+            work_complete(&work) || backgrounded(&work),
+            describe_work(&work),
         ),
         Some(Kind::Steer(_)) => ("steer", true, String::new()),
         Some(Kind::Compaction(compaction)) => (

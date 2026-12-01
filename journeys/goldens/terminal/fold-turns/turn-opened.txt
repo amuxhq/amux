@@ -1,0 +1,34 @@
+
+  tour │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk      Claude exited: exit code 1 │ 1 │ [Diff] │ [Home]
+
+
+    How does the journal rotate its files?                                                           hh:mm
+
+
+▌   Worked for <t> ⌄
+▌
+    I'll start at the journal crate's entry point.
+
+  ▸ Read 1 file, searched once
+
+    Rotation lives in the writer; reading that next.
+
+  ▸ Read 1 file
+
+    The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number
+    and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation.
+
+
+    Run the store's checks.                                                                          hh:mm
+
+
+    Worked for <t> ›
+
+    The store's 48 tests pass, the lint is clean and the working tree has no changes.
+
+                                          ↓ Jump to Bottom  ctrl+end
+  ╭─ Enter resumes ────────────────────────────────────────────────────────────────────────────────────────╮
+  │ › Message tour                                                                                         │
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
+
+  enter resume   ctrl+a more

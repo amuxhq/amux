@@ -84,7 +84,7 @@ impl Daemon {
             .sweep_own(
                 retain.own_budget_bytes,
                 retain.chunk_bytes,
-                self.settings.tail_rows,
+                self.settings.tail_entries,
             )
             .map_err(|error| error.to_string())?;
         for key in &sweep.removed {
@@ -98,7 +98,7 @@ impl Daemon {
         self.store
             .sweep_replicas(
                 retain.replica_budget_bytes,
-                self.settings.tail_rows,
+                self.settings.tail_entries,
                 &sourced,
                 &retain.last_used,
             )

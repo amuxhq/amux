@@ -1,0 +1,19 @@
+== feed, folded
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("one")], steered: false }
+     2 turn-line:1 ── Failed after 10ms ›
+     4 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("two")], steered: false }
+     4 turn-line:2 ── Worked for 10ms ›
+     5 m2:0 Prose { text: [Text("Fine now.")], streaming: false, working_note: false }
+     6 70330000-0000-4000-8000-000000000000 Prompt { text: [Text("three")], steered: false }
+     6 turn-line:3 ── Worked for 10ms ›
+     7 m3:0 Prose { text: [Text("Still fine.")], streaming: false, working_note: false }
+== feed, every turn open
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("one")], steered: false }
+     2 turn-line:1 ── Failed after 10ms ⌄
+     3 e1 Error { error_kind: "authentication_failed", message: "Invalid API key", attempts: 0, gave_up: true } attention
+     4 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("two")], steered: false }
+     4 turn-line:2 ── Worked for 10ms ⌄
+     5 m2:0 Prose { text: [Text("Fine now.")], streaming: false, working_note: false }
+     6 70330000-0000-4000-8000-000000000000 Prompt { text: [Text("three")], steered: false }
+     6 turn-line:3 ── Worked for 10ms ⌄
+     7 m3:0 Prose { text: [Text("Still fine.")], streaming: false, working_note: false }

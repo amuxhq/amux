@@ -29,7 +29,6 @@ final class MacChat: ChatSurface {
     }
 
     func row(_ id: String) -> Row? { model.cell(for: id).row }
-    func shows(_ row: Row) -> Bool { model.shows(row) }
     func row(below id: String) -> Row? { model.row(below: id) }
     var revision: Int { model.revision }
     func revision(of id: String) -> Int { model.revision(of: id) }
@@ -40,14 +39,17 @@ final class MacChat: ChatSurface {
     func opened(by row: Row) -> OpenedAgent? { model.opened(by: row) }
     func state(of group: SubagentGroup) -> GroupState? { model.state(of: group) }
     var liveSubagents: GroupState { model.liveSubagents }
-    func toggleTurn(_ turn: TurnPlace) { model.toggleTurn(turn) }
-    func counts(of run: Run) -> RunCounts? { model.counts(of: run) }
+    func toggleTurn(_ turn: UInt64, at id: String) { model.toggleTurn(turn, at: id) }
+    var heldRow: String? { model.heldRow }
+    func readerMoved() { model.readerMoved() }
+    func closing(under id: String) -> TurnLine? { model.closing(under: id) }
     func bytes(of blob: BlobRef) -> Data? { model.bytes(of: blob) }
 
     // MARK: Around the rows
 
     var frame: ChatFrame? { model.frame }
     var ask: AskCard? { model.ask }
+    var backgroundJobs: Int { model.overview?.jobs.count ?? 0 }
     var empty: Bool { model.empty }
     var loadingHint: Bool { model.loadingHint }
 

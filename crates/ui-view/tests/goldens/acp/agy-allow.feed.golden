@@ -1,0 +1,9 @@
+== feed, folded
+     2 prompt:70312d33 Prompt { text: [Text("Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-allowed.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ›
+     4 message:1 Prose { text: [Text("done")], streaming: false, working_note: false }
+== feed, every turn open
+     2 prompt:70312d33 Prompt { text: [Text("Run this exact shell command in the current folder with your shell tool: `./amux-make-file.sh amux-shell-allowed.txt`. Then reply with the word done. If you are not allowed to run it, do not try another way; just say so.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ⌄
+     3 tool:call_10957873202281386090 Command { command: "./amux-make-file.sh amux-shell-allowed.txt", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: ["Created At: 2026-11-20T20:26:50+01:00", "Completed At: 2026-11-20T20:26:50+01:00", "Command exited with code 0.", "", "No output from the command."], output_lines: 5, duration_ms: Some(28) } run[tool:call_1…
+     4 message:1 Prose { text: [Text("done")], streaming: false, working_note: false }

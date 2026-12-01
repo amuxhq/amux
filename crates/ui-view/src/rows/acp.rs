@@ -10,9 +10,8 @@ use wire::{AcpToolKind, acp_item};
 use super::{
     AskRow, CallPhase, Decision, ExploreVerb, FileChangeView, FileRow, HunkStart, NoticeReason,
     NoticeSeverity, PatchHunk, PatchLine, RowKind, agent_message, amux_call, ask_row, boundary,
-    call_phase, chat_text, compaction, continued, counts, decision_view, duration, error,
-    explore_result, first_change, output_head, output_tail, prose, thinking, turn_row,
-    unrecognized,
+    call_phase, chat_text, command_output, compaction, continued, counts, decision_view, duration,
+    error, explore_result, first_change, prose, thinking, unrecognized,
 };
 use crate::code::LineKind;
 use crate::text::{terminal_text, within};
@@ -40,7 +39,6 @@ pub(super) fn kind_of(
         // A question tool's call: the ask's row it names stands for it.
         Acp::Tool(tool) if !tool.ask_item_key.is_empty() => plain(RowKind::Hidden),
         Acp::Tool(tool) => tool_row(state, held, tool),
-        Acp::Turn(turn) => plain(turn_row(state, held, turn)),
         // An ACP agent says its compaction as an item of its own.
         Acp::Compaction(c) => plain(compaction(c)),
         Acp::Notice(notice) => notice_row(held, notice),
@@ -57,7 +55,7 @@ pub(super) fn kind_of(
             }
             plain(row)
         }
-        Acp::Boundary(b) => plain(boundary(b)),
+        Acp::Boundary(b) => plain(boundary(state, b)),
         Acp::Unrecognized(u) => plain(unrecognized(u)),
     }
 }
@@ -161,17 +159,15 @@ fn tool_row(
         AcpToolKind::Fetch => explore(ExploreVerb::Fetch),
         AcpToolKind::Execute => {
             let (command, description) = command_of(tool, &input);
-            let output = terminal_text(output);
-            let (output_head, more_lines) = output_head(&output);
+            let output = command_output(&terminal_text(output));
             RowKind::Command {
                 command,
                 description,
                 state: view,
                 exit_code: tool.exit_code,
-                output_head,
-                more_lines,
                 output_trimmed: tool.output_truncated,
-                output_tail: output_tail(&output),
+                output_tail: output.tail,
+                output_lines: output.lines,
                 duration_ms: duration(held.item.at_ms, tool.ended_at_ms),
             }
         }

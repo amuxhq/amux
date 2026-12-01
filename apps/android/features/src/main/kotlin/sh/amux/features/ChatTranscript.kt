@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -52,12 +53,9 @@ import sh.amux.values.OpenedAgent
 import sh.amux.values.Reach
 import sh.amux.values.Row
 import sh.amux.values.RowKind
-import sh.amux.values.Run
-import sh.amux.values.RunCounts
-import sh.amux.values.TurnPart
+import sh.amux.values.TurnLine
 import sh.amux.words.ChatWords
 import sh.amux.words.RailJoin
-import sh.amux.words.RunPlacement
 
 /** Per-key cell snapshot observed by a single item in the chat transcript. */
 @Immutable
@@ -81,9 +79,8 @@ interface ChatRowSource {
     @Composable
     fun observeCell(id: String): ChatRowCellUi
 
-    fun shows(row: Row): Boolean
+    /** The row drawn below [id], for whether the rail runs on. */
     fun rowBelow(id: String): Row?
-    fun countsOf(run: Run): RunCounts?
     fun imageBytes(blob: BlobRef): ByteArray?
 
     /**
@@ -95,12 +92,12 @@ interface ChatRowSource {
 }
 
 /**
- * In-memory [ChatRowSource] over a static row list, convenient for Robolectric
- * UI tests and headless storybook fixtures.
+ * In-memory [ChatRowSource] over a static list of feed rows (each drawn, in
+ * order, placed as the shared feed places it), convenient for Robolectric UI
+ * tests and headless storybook fixtures.
  */
 class StaticChatRowSource(
     rows: List<Row>,
-    private val expanded: Set<String> = emptySet(),
     private val openedAgents: Map<List<Int>, OpenedAgent> = emptyMap(),
     private val groupStates: Map<String, GroupState> = emptyMap(),
     private val images: Map<List<Int>, ByteArray> = emptyMap(),
@@ -120,36 +117,11 @@ class StaticChatRowSource(
         )
     }
 
-    override fun shows(row: Row): Boolean {
-        if (row.run != null && isPassThroughRunKind(row.kind)) return false
-        val turn = row.turn
-        if (turn != null && !turn.open && turn.part == TurnPart.Work) return false
-        return !row.collapsed || (row.parent != null && row.parent in expanded)
-    }
-
-    override fun rowBelow(id: String): Row? {
-        val start = (indexById[id] ?: return null) + 1
-        for (i in start until ordered.size) {
-            val candidate = ordered[i]
-            if (candidate.kind is RowKind.Hidden) continue
-            if (shows(candidate)) return candidate
-        }
-        return null
-    }
-
-    override fun countsOf(run: Run): RunCounts? = byId[run.last]?.run?.counts
+    override fun rowBelow(id: String): Row? = indexById[id]?.let { ordered.getOrNull(it + 1) }
 
     override fun imageBytes(blob: BlobRef): ByteArray? = images[blob.hash]
 
     override fun revisions(id: String): Flow<Int> = flowOf(0)
-
-    private fun isPassThroughRunKind(kind: RowKind): Boolean = when (kind) {
-        is RowKind.Thinking,
-        is RowKind.Error,
-        RowKind.Hidden,
-        -> true
-        else -> false
-    }
 }
 
 @Composable
@@ -159,6 +131,7 @@ internal fun ChatTranscriptList(
     listState: LazyListState,
     callbacks: ChatRowCallbacks,
     onRetryPaging: () -> Unit,
+    clearance: Dp = 0.dp,
 ) {
     val colors = AmuxTheme.colors
     val pagingMessage: String? = when (val paging = state.paging) {
@@ -186,6 +159,9 @@ internal fun ChatTranscriptList(
         } else {
             null
         }
+    } else if (state.empty) {
+        // Read from its host and still empty: nothing has been said yet.
+        ChatScreenTags.EMPTY to stringResource(R.string.chat_empty)
     } else {
         null
     }
@@ -194,6 +170,10 @@ internal fun ChatTranscriptList(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
+            // The list ends above a control floating over its foot, so no
+            // row is read through it: it keeps the rows on screen where
+            // they are, since the list holds its place by its top.
+            .padding(bottom = clearance)
             .testTag(ChatScreenTags.FEED),
         contentPadding = PaddingValues(
             horizontal = Space.margin,
@@ -225,8 +205,11 @@ internal fun ChatTranscriptList(
         ) { index, rowId ->
             ChatTranscriptRowItem(
                 rowId = rowId,
+                previousKey = state.keys.getOrNull(index - 1),
                 nextKey = state.keys.getOrNull(index + 1),
                 expanded = rowId in state.expanded,
+                note = state.turnNotes[rowId],
+                host = state.subject.host,
                 openedAgents = state.openedAgents,
                 groupStates = state.groupStates,
                 rowSource = rowSource,
@@ -273,8 +256,11 @@ internal fun ChatTranscriptList(
 @Composable
 private fun ChatTranscriptRowItem(
     rowId: String,
+    previousKey: String?,
     nextKey: String?,
     expanded: Boolean,
+    note: TurnLine?,
+    host: String,
     openedAgents: Map<List<Int>, OpenedAgent>,
     groupStates: Map<String, GroupState>,
     rowSource: ChatRowSource,
@@ -282,18 +268,17 @@ private fun ChatTranscriptRowItem(
 ) {
     val cell = rowSource.observeCell(rowId)
     val row = cell.row ?: return
-    if (!rowSource.shows(row)) return
 
     val rowBelow = rowSource.rowBelow(row.id)
     val rail = remember(row, cell.revision, nextKey, rowBelow?.id, rowBelow?.kind, rowBelow?.run) {
         RailJoin.of(row, next = rowBelow)
     }
-    val placement = remember(row, cell.revision) {
-        RunPlacement.of(
-            row = row,
-            open = row.run?.open == true,
-            counts = { row.run?.let(rowSource::countsOf) },
-        )
+    // Under a message or a prompt, the gap that ends it answers no tap, so
+    // a short row's target may reach up into it rather than push it apart.
+    val above = previousKey?.let { rowSource.observeCell(it).row }
+    val roomAbove = when (above?.kind) {
+        is RowKind.Prose, is RowKind.Prompt -> RowGridMetrics.ProseBottom
+        else -> 0.dp
     }
     val opened = cell.openedAgent ?: row.opens?.let { openedAgents[it] }
     val groupState = cell.groupState ?: row.group?.let { groupStates[it.first] }
@@ -301,12 +286,13 @@ private fun ChatTranscriptRowItem(
     ChatRowView(
         row = row,
         expanded = expanded,
-        shown = true,
         rail = rail,
-        placement = placement,
+        note = note,
+        host = host,
         openedAgents = openedAgents,
         opened = opened,
         groupState = groupState,
+        roomAbove = roomAbove,
         // A new reader each time the cell's bytes land, so an image waiting
         // on them looks again; the bytes themselves are read outside
         // composition, by the image that draws them.
@@ -388,6 +374,11 @@ internal fun NewActivityPill(
     }
 }
 
+private val JumpSize: Dp = 48.dp
+
+/** The room under the list a control floating over its foot takes: the jump to the newest row, with a gap either side. */
+internal val FloatingClearance: Dp = JumpSize + Space.s * 2
+
 @Composable
 internal fun JumpToNewestButton(
     onClick: () -> Unit,
@@ -397,7 +388,7 @@ internal fun JumpToNewestButton(
     val label = stringResource(R.string.chat_go_to_newest)
     AmuxChrome(
         modifier = modifier
-            .size(48.dp)
+            .size(JumpSize)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label }

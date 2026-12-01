@@ -4,7 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::text::{Line, Span};
 use ui_state::{ActivityKind, Composer, JobStop, PhaseView, Refusal, SessionState, Waiting};
-use ui_view::{Changeable, ExitCause, Offline, Reach, RowKind, ToolRows, chat_rows_for};
+use ui_view::{Changeable, ExitCause, Offline, Reach, RowKind};
 
 use super::{ChatEffect, ROUNDED, feed, framed};
 #[cfg(feature = "fixtures")]
@@ -78,7 +78,7 @@ pub(super) fn problem_words(
         // the agent ended.
         (_, PhaseView::Exited { cause }) if !reach.online() => {
             let ended = match cause {
-                ExitCause::Failed(_) => "stopped",
+                ExitCause::Failed(_) => "ended",
                 _ if settled(state) => "settled",
                 ExitCause::Finished => "finished",
                 ExitCause::Ended => "stopped",
@@ -123,13 +123,13 @@ pub(super) fn unchangeable_words(
     }
 }
 
-/// "finished", "stopped", "settled", or "stopped · its directory failed:
-/// it is gone": how an exited agent's feed ends. An agent the person
+/// "finished", "stopped", "settled", or why it failed ("Claude exited:
+/// exit code 1"): how an exited agent's feed ends. An agent the person
 /// settled says so, since that is what they did; why one failed outranks
-/// it.
+/// it, and nobody stopped one that failed, so it is not said to be stopped.
 pub(super) fn exit_words(cause: &ExitCause, settled: bool) -> String {
     match cause {
-        ExitCause::Failed(cause) => format!("stopped · {cause}"),
+        ExitCause::Failed(cause) => cause.clone(),
         _ if settled => "settled".to_owned(),
         ExitCause::Finished => "finished".to_owned(),
         ExitCause::Ended => "stopped".to_owned(),
@@ -140,27 +140,18 @@ pub(super) fn settled(state: &SessionState) -> bool {
     state.agent().filing() == wire::Filing::Closed
 }
 
-/// Whether the agent's newest row is its own exit boundary.
-pub(super) fn ends_with_exit(state: &SessionState) -> bool {
-    let transcript = state.transcript();
-    let Some(held) = transcript.head().and_then(|head| transcript.at(head)) else {
-        return false;
-    };
-    chat_rows_for(
-        state,
-        std::slice::from_ref(&held.item.key),
-        ToolRows::ShowAll,
-    )
-    .last()
-    .is_some_and(|row| {
-        matches!(
-            row.kind,
-            RowKind::Boundary {
-                kind: wire::BoundaryKind::Exited,
-                ..
-            }
-        )
-    })
+/// Whether the feed already says `words`, how the agent ended: the newest
+/// turn's line carries them under its answer, as a turn the provider
+/// exited under does ("Claude exited: exit code 1").
+pub(super) fn ends_with_exit(rows: &[ui_view::Row], words: &str) -> bool {
+    rows.iter()
+        .rev()
+        .find_map(|row| match &row.kind {
+            RowKind::TurnLine(line) => Some(line.detail == words),
+            RowKind::Prompt { .. } => Some(false),
+            _ => None,
+        })
+        .unwrap_or(false)
 }
 
 /// A provider subagent's composer: no field, since it takes no messages,
@@ -477,6 +468,10 @@ pub(crate) fn activity_words(kind: &ActivityKind) -> String {
         ActivityKind::Subagents { count } => format!(
             "{count} subagent{} working",
             if *count == 1 { "" } else { "s" }
+        ),
+        ActivityKind::Background { jobs } => format!(
+            "{jobs} background job{} running",
+            if *jobs == 1 { "" } else { "s" }
         ),
         ActivityKind::Compacting => "Compacting".to_owned(),
         ActivityKind::SafetyCheck => "Running safety checks".to_owned(),

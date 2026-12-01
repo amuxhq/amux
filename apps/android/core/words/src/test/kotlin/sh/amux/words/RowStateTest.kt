@@ -74,7 +74,7 @@ class RowStateTest {
         assertEquals("Finished", RowState.of(row(Attention.Exited, exitCause = ExitCause.Finished)).word)
         assertNull(RowState.of(row(Attention.Exited, exitCause = ExitCause.Finished)).elaboration)
         assertEquals("Stopped", RowState.of(row(Attention.Exited, exitCause = ExitCause.Ended)).word)
-        assertEquals("Stopped", RowState.of(row(Attention.Exited, exitCause = ExitCause.Failed("code 1"))).word)
+        assertEquals("Ended", RowState.of(row(Attention.Exited, exitCause = ExitCause.Failed("Claude exited: code 1"))).word)
         assertNull(RowState.of(row(Attention.Exited, exitCause = ExitCause.Failed("code 1"))).elaboration)
     }
 

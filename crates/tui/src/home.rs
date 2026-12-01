@@ -2670,9 +2670,7 @@ fn second_words(
         }
         SecondLine::Exited(ExitCause::Finished) => ("finished".to_owned(), theme.faint()),
         SecondLine::Exited(ExitCause::Ended) => ("stopped".to_owned(), theme.faint()),
-        SecondLine::Exited(ExitCause::Failed(cause)) => {
-            (format!("stopped · {cause}"), theme.error())
-        }
+        SecondLine::Exited(ExitCause::Failed(cause)) => (cause.clone(), theme.error()),
         SecondLine::HostRevoked => {
             let host = match row.card.host.as_str() {
                 "" => "its device",

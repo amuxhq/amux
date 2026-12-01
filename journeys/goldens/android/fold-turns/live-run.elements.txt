@@ -1,0 +1,29 @@
+shell |  |  | 0,0,411,923
+chat |  |  | 0,0,411,923
+chat.feed |  |  | 0,118,411,637
+chat.row.<id> |  |  | 16,130,379,52
+chat.row.kind.prompt |  |  | 16,130,379,40
+markdown.root | How does the journal rotate its files? |  | 118,140,264,20
+chat.row.turn-line:1 | Worked for <t> |  | 16,182,379,48
+chat.row.turn-line | Worked for <t> | Collapsed | 16,182,379,48
+chat.row.msg_fake<run>0000000000000011:0 |  |  | 16,230,379,98
+chat.row.kind.prose |  |  | 16,230,379,86
+markdown.root | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,230,379,86
+chat.row.<id> |  |  | 16,328,379,52
+chat.row.kind.prompt |  |  | 16,328,379,40
+markdown.root | Run the store's checks. |  | 216,338,165,20
+chat.row.toolu_fake<run>0000000000000017 |  |  | 16,380,379,89
+chat.row.run | Ran 1 command |  | 16,380,379,36
+chat.row.kind.command | Lint the store crate, running, $ cargo clippy -p store -- -D warnings |  | 16,416,379,53
+chat.composer | Running Lint the store crate · <t>, Queue a message, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Interrupt |  | 12,760,387,130
+chat.activity | <volatile>
+chat.field | Queue a message |  | 28,784,355,48
+chat.attach | Attach |  | 21,837,48,48
+chat.model | Chat Settings, claude-fake-1 · medium |  | 70,837,177,48
+chat.dictate | Dictate |  | 287,837,48,48
+chat.stop | Interrupt |  | 342,837,48,48
+chat.topBar | Back, tour, /p/t/a/n/d/work · desk, Open Overview, More |  | 0,0,411,118
+nav.back | Back |  | 8,66,40,40
+chat.title | tour | tour | 56,62,299,48
+chat.header | /p/t/a/n/d/work · desk | live | 56,88,130,16
+chat.more | More |  | 363,66,40,40

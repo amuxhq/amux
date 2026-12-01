@@ -6,35 +6,40 @@ snapshot IDLE queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=
 effect reply p1 accepted
 effect write "{\"text\":\"go\",\"type\":\"user\"}"
 snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
+turn 1 open at=1000
 ## 3 fact {"channel":"stream","json":{"id":"u1","text":"go","type":"user"}}
-item u1 prompt final input=p1 at=1000 text="go"
+item u1 prompt final input=p1 at=1000 text="go" turn=1
+turn 1 open at=1000 opened_by=[u1]
 ## 4 fact {"channel":"stream","json":{"id":"s1","input":{"working_on":"auditing the queue"},"name":"set_working_on","server":"amux","type":"tool"}}
-item s1 tool final at=1000 text="" set_working_on TOOL_STATE_RUNNING
+item s1 tool final at=1000 text="" set_working_on TOOL_STATE_RUNNING turn=1
 snapshot WORKING queue=[] working_on="auditing the queue" at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 5 agent_message {"envelope":"env-1","from":"reviewer","text":"also check withdraws"}
 effect inject env-1 via Stdin
 effect reply env-1 queued
-item agent-message:656e762d31 agent_message final input=env-1 at=1000 text="also check withdraws"
+item agent-message:656e762d31 agent_message final input=env-1 at=1000 text="also check withdraws" turn=1
 pending [env-1]
+accepted [env-1]
+turn 1 open at=1000 opened_by=[u1] steers=[agent-message:656e762d31]
 ## 6 fact {"channel":"stream","json":{"delta":"Done.","id":"m1","type":"text"}}
-item m1 message open at=1000 text="Done."
+item m1 message open at=1000 text="Done." turn=1
 ## 7 fact {"channel":"stream","json":{"id":"m1","type":"text_done"}}
-item m1 message final at=1000 text="Done."
+item m1 message final at=1000 text="Done." turn=1
 ## 8 fact {"channel":"stream","json":{"type":"turn_end"}}
-item turn:1 turn final at=1000 text="" #1 started=1000
 snapshot said "Done."
 snapshot IDLE queue=[] working_on="auditing the queue" at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
-turn_end 1 last=m1
+turn 1 ended completed at=1000 started=1000 opened_by=[u1] steers=[agent-message:656e762d31] answer=[m1]
+report 1
 ## 9 resume
 snapshot IDLE queue=[] working_on="auditing the queue" at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 10 fact {"channel":"stream","json":{"type":"turn_start"}}
 snapshot WORKING queue=[] working_on="auditing the queue" at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
+turn 2 open at=1000
 ## 11 fact {"channel":"stream","json":{"envelope":"env-1","type":"user"}}
 pending []
 ## 12 fact {"channel":"stream","json":{"id":"s2","input":{"working_on":null},"name":"set_working_on","server":"amux","type":"tool"}}
-item s2 tool final at=1000 text="" set_working_on TOOL_STATE_RUNNING
+item s2 tool final at=1000 text="" set_working_on TOOL_STATE_RUNNING turn=2
 snapshot WORKING queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 13 fact {"channel":"stream","json":{"type":"turn_end"}}
-item turn:2 turn final at=1000 text="" #2 started=1000
 snapshot IDLE queue=[] working_on=- at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
-turn_end 2 last=-
+turn 2 ended completed at=1000 started=1000 opened_by=[] steers=[] answer=[]
+report 2

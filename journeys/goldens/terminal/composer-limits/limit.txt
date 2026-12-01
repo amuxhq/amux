@@ -23,9 +23,9 @@
     Rewrite the pricing page's FAQ.                                                                  hh:mm
 
 
-    The FAQ is rewritten.
+    Worked for <t> ›
 
-    Worked <t>
+    The FAQ is rewritten.
 
   ╭─ 5-hour limit reached · resets hh:mm ──────────────────────────────────────────────────────────────────╮
   │ › Message limited                                                                                      │

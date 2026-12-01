@@ -10,7 +10,7 @@
 use rusqlite::types::ValueRef;
 
 use crate::sqlite::{OpenError, Sqlite, block_floor};
-use crate::{AgentKey, Item, Marker, StoreError};
+use crate::{AgentKey, Entry, Item, Marker, StoreError, Turn, TurnEntry};
 
 /// Every row of a store, canonically ordered: equal for two stores that
 /// hold the same rows, markers and reset counts. The default is no store
@@ -268,9 +268,10 @@ impl Sqlite {
 
     /// Whether this replica holds what `origin` holds of the agent: the
     /// same snapshot, and every row the origin's block has from the
-    /// replica's boundary up, identical. A replica without a block is not
-    /// current; rows the replica keeps below what the origin still holds
-    /// are not compared.
+    /// replica's boundary up, identical, leaving out the items a finished
+    /// turn the replica holds as its outline does not draw. A replica without a
+    /// block is not current; rows the replica keeps below what the origin
+    /// still holds are not compared.
     pub fn current_with(&self, agent: &AgentKey, origin: &Sqlite) -> Result<bool, StoreError> {
         let replica = self.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
         let theirs = origin.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
@@ -284,7 +285,43 @@ impl Sqlite {
             return Ok(false);
         };
         let from = boundary.max(their_floor);
-        Ok(self.suffix_from(agent, from)? == origin.suffix_from(agent, from)?)
+        // Of a finished turn held as its outline, only the items its fold
+        // draws are compared: the rest are the origin's to answer for.
+        let drawn = |items: Vec<Item>| -> Result<Vec<Item>, StoreError> {
+            let mut drawn = Vec::new();
+            for item in items {
+                let outline = item.turn != 0 && self.turn_whole(agent, item.turn)? == Some(false);
+                let shown = match (outline, origin.turn(agent, item.turn)?) {
+                    (true, Some(turn)) => TurnEntry::shown_keys(&turn).contains(&item.key.as_str()),
+                    _ => true,
+                };
+                if shown {
+                    drawn.push(item);
+                }
+            }
+            Ok(drawn)
+        };
+        Ok(drawn(self.suffix_from(agent, from)?)? == drawn(origin.suffix_from(agent, from)?)?)
+    }
+
+    /// The agent's block as outline entries, oldest first.
+    pub fn outline(&self, agent: &AgentKey) -> Result<Vec<Entry>, StoreError> {
+        let mut entries = self.entries(agent, None, u32::MAX, usize::MAX)?.entries;
+        entries.reverse();
+        Ok(entries)
+    }
+
+    /// Every turn row held for the agent, by id, each with whether the
+    /// store holds every item of it.
+    pub fn turn_rows(&self, agent: &AgentKey) -> Result<Vec<(Turn, bool)>, StoreError> {
+        let turns = self.read(|rows| rows.turns_where(agent, "ORDER BY turn", &[]))?;
+        turns
+            .into_iter()
+            .map(|turn| {
+                let whole = self.turn_whole(agent, turn.id)?.unwrap_or(false);
+                Ok((turn, whole))
+            })
+            .collect()
     }
 
     /// How many resets the agent's replica row has absorbed since the store

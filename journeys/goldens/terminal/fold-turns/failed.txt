@@ -1,0 +1,34 @@
+
+  tour │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                   1 │ [Diff] │ [Home]
+
+
+    Mention the store reset too.                                                                     hh:mm
+
+
+    Worked for <t> ›
+
+    Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.
+
+
+    Soak the relay for an hour.                                                                      hh:mm
+
+
+    Stopped after <t> ›
+
+
+    Publish the notes.                                                                               hh:mm
+
+
+    Failed after <t> ›
+    Invalid API key · Please run /login
+
+  ● Claude needs you to sign in
+    Sign-in failed · fake@example.com
+    Run claude and sign in with /login on desk.
+    Signed in elsewhere? Send a message to try again.
+
+  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ › Message tour                                                                                         │
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
+
+  shift+tab permission   ctrl+a more

@@ -31,7 +31,7 @@ pub const ORIGIN: &str = "desk";
 /// The runtime that opens the fleet and one chat with no block.
 pub const VIEWER: &str = "phone";
 /// The replica tail and catch-up cap, K in the parameters table.
-pub const K: u32 = 200;
+pub const K: u32 = 48;
 /// The tail a client asks for on open, N in the parameters table; at
 /// most K.
 pub const N: u32 = 40;
@@ -45,7 +45,8 @@ pub struct FloodOptions {
     /// The pause between one agent's messages; none is the fake's
     /// unthrottled rate.
     pub pace_ms: Option<u64>,
-    /// The replica tail and catch-up cap every host runs with.
+    /// The tail and catch-up cap, K, every host runs with: a running turn's
+    /// items are each an entry of it.
     pub k: u32,
     /// The revisions every agent's history reaches before the viewer
     /// connects: well past K.
@@ -176,7 +177,7 @@ mod budgets {
     /// starting at the same moment share the link, so a second is the
     /// ceiling.
     pub const FLEET_MS: f64 = 1_000.0;
-    /// A chat's CaughtUp: a tail of K rows and a Snapshot through one
+    /// A chat's CaughtUp: a tail of K entries and a Snapshot through one
     /// source while nineteen others catch up beside it.
     pub const CHAT_MS: f64 = 2_000.0;
     /// Ingest lag: a record's commit trails its journal write by one
@@ -191,7 +192,7 @@ mod budgets {
     /// end it had at restart.
     pub const BACKLOG_DRAIN_MS: f64 = 5_000.0;
     /// Catch-up after a break: a delta under K, a Reset and a tail of K
-    /// over it; both bounded by K rows, so both within the chat budget.
+    /// over it; both bounded by K records, so both within the chat budget.
     pub const CATCH_UP_MS: f64 = 2_000.0;
     /// An agent process: the facts ring (2-4 MB), two journal segments
     /// (1 MiB each) and the interpreter's state, with room for the
@@ -303,7 +304,7 @@ async fn start(k: u32) -> Result<Net> {
         NetOptions {
             clock: ClockMode::Wall,
             launch: Some(Arc::new(move |_: &str, launch: &mut Launch| {
-                launch.core.tail_rows = k;
+                launch.core.tail_entries = k;
             })),
             ..NetOptions::default()
         },

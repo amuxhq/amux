@@ -1,0 +1,13 @@
+== feed, folded
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("first")], steered: false }
+     2 turn-line:1 ── Stopped after 1s ›
+     3 63310000-0000-4000-8000-000000000000 Prompt { text: [Text("/clear")], steered: false }
+     3 turn-line:2 ── Worked for 1s ›
+     5 agent-message:656e762d31 AgentMessage { from: "reviewer", kind: Message, text: [Text("please look at the diff")], to: "", sent: Unspecified, rejection: "" }
+== feed, every turn open
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("first")], steered: false }
+     2 turn-line:1 ── Stopped after 1s ⌄
+     3 63310000-0000-4000-8000-000000000000 Prompt { text: [Text("/clear")], steered: false }
+     3 turn-line:2 ── Worked for 1s ⌄
+     4 boundary:2 Boundary { kind: Cleared, cause: "" }
+     5 agent-message:656e762d31 AgentMessage { from: "reviewer", kind: Message, text: [Text("please look at the diff")], to: "", sent: Unspecified, rejection: "" }

@@ -51,7 +51,7 @@ fn open_from_a_snapshot_alone_then_a_live_tail() {
         for order in 1..=3 {
             tape.apply("live", ev_item(text(kind, order, 3 + order, "tail")));
         }
-        assert_eq!(tape.state.oldest_order(), Some(1));
+        assert_eq!(tape.state.oldest_entry(), Some(1));
         assert!(!tape.state.transcript().has_older());
     }
 }
@@ -146,7 +146,7 @@ fn a_retail_that_meets_the_window_merges_without_a_reload() {
         }
         let outcome = apply_checked(&mut state, caught_up(7));
         assert!(!outcome.reloaded);
-        assert_eq!(state.oldest_order(), Some(1));
+        assert_eq!(state.oldest_entry(), Some(1));
         assert_eq!(state.transcript().head(), Some(7));
     }
 }

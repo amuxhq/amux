@@ -47,9 +47,12 @@
 //!   its own, not the followed transcript: its calls and asks are its own
 //!   chat's, and an ask it raises closes on its own PostToolUse for the
 //!   call. A subagent Claude runs in the background answers the Agent call
-//!   at once with launch metadata; that row stays running, across the end
-//!   of the turn that launched it, until a user row of task-notification
-//!   origin carries its result.
+//!   at once with launch metadata, and the call finishes as launched: a
+//!   finished turn never changes. Claude reports the end of any background
+//!   task to its model in a notification, as a user row of
+//!   task-notification origin that opens a turn of its own, or as a queued
+//!   command folded into the turn running; either is an item of its own,
+//!   with the task's result, and the first item of the turn it opens.
 //! - A tool server's form or link reaches amux on the Elicitation hook,
 //!   which Claude waits on before drawing its own dialog. It opens an ask
 //!   with an item of its own, pointing at the call that was running (a tool
@@ -90,7 +93,11 @@
 //!   the screen.
 //! - A turn starts when Claude records its prompt, not when amux types it:
 //!   keys typed into a terminal may land in one of Claude's own screens and
-//!   never reach the conversation.
+//!   never reach the conversation. An agent's message is the exception: it
+//!   goes to Claude's messaging socket, not its screen, and Claude runs it
+//!   as a turn of its own when idle, so that turn begins at the hand-off and
+//!   the message's item is its first. A turn ends on the transcript's
+//!   duration row, which follows the turn's own rows.
 //! - An agent is its conversation. A SessionStart resuming another session
 //!   means Claude's own view now shows a conversation that is not this
 //!   agent's: the snapshot names it, prompts are refused, the other
@@ -107,7 +114,7 @@
 mod facts;
 mod recording;
 mod subagents;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
 use prost::Message as _;
@@ -358,9 +365,6 @@ struct Call {
     /// An Agent call: it starts a subagent.
     #[serde(default)]
     agent_call: bool,
-    /// A subagent launched in the background: the call returned, and the
-    /// task notification carries the answer.
-    awaiting_notification: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -536,6 +540,12 @@ struct PendingMessage {
     text: String,
     /// The message's own words, without the label.
     words: String,
+    /// Its row, held until Claude shows the message to the model when
+    /// Claude could not take it as it arrived: drawn then, it is the first
+    /// item of the turn Claude runs for it, or a steer of the turn it joins,
+    /// rather than an item before the turn it opens.
+    #[serde(default, with = "serde_pb::opt_msg")]
+    row: Option<wire::Item>,
 }
 
 /// The newest slash command's item, which its output row fills in.
@@ -587,12 +597,12 @@ pub struct State {
     /// grow with every subagent it ever ran.
     #[serde(default)]
     subagents: BTreeMap<String, subagents::Sub>,
-    /// How a finished subagent's last run ended, by its agent id, while the
-    /// SendMessage that continued it still waits for Claude's result: that
-    /// result is read after the notice, and the call hands back how the run
-    /// ended. Each goes once that call settles.
+    /// The finished subagents a SendMessage that continued them still
+    /// waits on Claude's result for, by agent id: that result can be read
+    /// after the subagent's end, and the call still opens its chat. Each
+    /// goes once that call settles.
     #[serde(default)]
-    ended_runs: BTreeMap<String, subagents::Outcome>,
+    ended_continued: BTreeSet<String>,
     /// The background commands a subagent's calls started, by task id, and
     /// the subagent each is for.
     #[serde(default)]
@@ -652,6 +662,15 @@ pub struct State {
     /// A terminal client shows Claude's own terminal, so a tool server's
     /// form is left to Claude's dialog.
     watched: bool,
+    /// The question of the running turn the person replied to instead of
+    /// answering, by its item's key. Claude interrupts the turn for the
+    /// reply, which it takes as the next prompt: the turn ends completed,
+    /// with the question as its answer.
+    #[serde(default)]
+    replied: Option<String>,
+    /// The newest transcript rows read, by uuid.
+    #[serde(default, skip_serializing_if = "crate::checks::Recent::is_empty")]
+    rows_read: crate::checks::Recent,
 }
 
 /// A call a hook opens before its row: its id, tool name and input.
@@ -728,7 +747,7 @@ impl State {
             jobs: Jobs::default(),
             messages: Vec::new(),
             subagents: BTreeMap::new(),
-            ended_runs: BTreeMap::new(),
+            ended_continued: BTreeSet::new(),
             owned_tasks: BTreeMap::new(),
             slash: None,
             local_turn: false,
@@ -749,6 +768,8 @@ impl State {
             refused: BTreeMap::new(),
             bang: None,
             watched: false,
+            replied: None,
+            rows_read: Default::default(),
         }
     }
 
@@ -1230,10 +1251,12 @@ impl State {
             .collect()
     }
 
-    /// Draws the dialogs that waited for this call's row, below it.
-    pub(super) fn emit_dialog_items_for(&mut self, emit: &mut Emit, tool_id: &str) {
+    /// Draws the dialogs that waited for this call's row, below it, or with
+    /// no call, those raised for none, which waited for the row of the
+    /// prompt that began their turn.
+    pub(super) fn emit_dialog_items_for(&mut self, emit: &mut Emit, tool_id: Option<&str>) {
         for (key, call) in self.dialog_asks() {
-            if call.as_deref() != Some(tool_id) {
+            if call.as_deref() != tool_id {
                 continue;
             }
             let Some(open) = self.wire_ask(&key) else {
@@ -1422,6 +1445,7 @@ impl State {
             id: entry.input_id,
             text: text.clone(),
             words,
+            row: None,
         });
         emit.effect(Effect::Terminal(TerminalInput::Prompt {
             text,
@@ -1430,7 +1454,13 @@ impl State {
     }
 
     /// An agent message goes to Claude's messaging socket and is accepted
-    /// at once; its item is the record that it arrived.
+    /// at once. Claude runs it as a turn of its own when idle and folds it
+    /// into the turn running otherwise, so an idle agent's turn begins at
+    /// the hand-off and the message's row is its first item. Idle is known
+    /// only once Claude has started and nothing it will run first is on its
+    /// way: a prompt typed through amux or in its own terminal whose row is
+    /// owed. Otherwise the row waits until Claude shows the message to the
+    /// model, which says which turn took it.
     fn agent_message(&mut self, emit: &mut Emit, envelope: Envelope) {
         if self.shared.message_repeated(emit, &envelope.id) {
             return;
@@ -1440,19 +1470,38 @@ impl State {
         // Claude shows the model the text as carried, label and all, and
         // that is what its transcript reflects.
         let carried = crate::shared::carried(&envelope);
-        self.messages.push(PendingMessage {
-            id: envelope.id.clone(),
-            text: carried.clone(),
-            words: item.text.clone(),
-        });
-        self.shared.message_handed();
+        let idle = self.shared.is_started()
+            && !self.shared.is_busy()
+            && !self.shared.typed_unrecorded()
+            && self.prompt_unseen.is_none();
         emit.effect(Effect::Inject {
             id: envelope.id.clone(),
-            text: carried,
+            text: carried.clone(),
             attachments: item.attachments.clone(),
             via: Carrier::MessagingSocket,
         });
-        self.shared.item(emit, item);
+        let row = if idle {
+            self.shared.turn_started();
+            let key = item.key.clone();
+            self.shared.item(emit, item.clone());
+            crate::claude_common::input_written(&mut self.shared, &key);
+            None
+        } else {
+            Some(wire::Item {
+                key: item.key.clone(),
+                text: item.text.clone(),
+                attachments: item.attachments.clone(),
+                input_id: item.input_id.clone(),
+                body: item.body.clone(),
+                ..Default::default()
+            })
+        };
+        self.messages.push(PendingMessage {
+            id: envelope.id.clone(),
+            text: carried,
+            words: item.text,
+            row,
+        });
         self.shared.accept(emit, &envelope.id, true);
     }
 
@@ -1620,6 +1669,12 @@ impl State {
             id: hook,
             answer: hook_output(decision),
         });
+        if who.is_none()
+            && let Some(Decided::Question(closed)) = &decided
+            && closed.outcome == wire::AskOutcome::Replied as i32
+        {
+            self.replied.clone_from(&meta.call);
+        }
         // The ask stays in its holder's snapshot until it is closed below,
         // so a dialog's item lands in the chat that holds it.
         match (dialog, decided) {

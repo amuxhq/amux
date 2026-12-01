@@ -180,10 +180,7 @@ impl Install {
             })
             .await?;
         terminal.detach().await?;
-        super::expect_outcome(
-            follow.snapshot().turns(kind)[0],
-            wire::TurnOutcome::Completed,
-        )?;
+        super::expect_outcome(follow.snapshot().turns()[0], wire::TurnOutcome::Completed)?;
         if !effect.exists() {
             return Err(format!(
                 "allowed in Claude's terminal, but {} does not exist",

@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Deref;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use client::{Client, Clock, EventStream, NotSent, RpcError};
@@ -34,6 +34,26 @@ pub const TRANSCRIPT_DUMP: &str = "the client's transcript: ";
 /// usage events name it.
 pub const TRANSCRIPT_CHECK: &str = "transcript.window";
 use crate::{Backoff, inputs};
+
+/// How many outline entries a chat opens with, on every client: a folded
+/// turn is about a phone screen and three to six on a desk, so this is
+/// several screens anywhere, at a median of 36 KB measured against the 150
+/// to 398 KB of the 200 items it replaces.
+pub const OPEN_TAIL_ENTRIES: u32 = 24;
+/// The most outline entries a chat's window keeps while the reader follows
+/// the newest, on every client. It guards against a flood in the running
+/// turn, whose items are entries of their own. A client pages older only to
+/// keep rows above the screen, and the window must still hold a full screen
+/// and that lookahead after trimming, or each live entry would trim what the
+/// next page fetches again: this many entries draw far more than any screen.
+pub const CHAT_CAP: u32 = 200;
+/// How many older entries a page asks for. Older than any opening are
+/// finished turns and loose items only, a finished turn always drawing its
+/// line, so a page of them draws and one fixed size serves.
+pub const PAGE_ENTRIES: u32 = 24;
+/// How many of a turn's items one page of opening it reads: a p90 turn
+/// (41 items, 74 KB measured) in one call, a p99 one in two or three.
+pub const TURN_PAGE_ITEMS: u32 = 200;
 
 /// What became of a send.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +89,9 @@ pub enum PageError {
 pub struct Changes {
     /// Every row key an update may have changed, once each.
     pub keys: Vec<Key>,
+    /// Every turn whose record, or the work of it held, moved, once each:
+    /// the rows its fold draws may differ.
+    pub turns: Vec<u64>,
     /// A Reset's transcript was swapped in: every row id may be new.
     pub reloaded: bool,
     /// Something outside the rows moved.
@@ -82,12 +105,17 @@ impl Changes {
                 self.keys.push(key.clone());
             }
         }
+        for turn in &outcome.turns {
+            if !self.turns.contains(turn) {
+                self.turns.push(*turn);
+            }
+        }
         self.reloaded |= outcome.reloaded;
         self.session |= outcome.session;
     }
 
     pub fn is_empty(&self) -> bool {
-        self.keys.is_empty() && !self.reloaded && !self.session
+        self.keys.is_empty() && self.turns.is_empty() && !self.reloaded && !self.session
     }
 }
 
@@ -137,8 +165,12 @@ pub(crate) struct Inner {
     /// The agent's host services, at its host.
     agent: client::Agent,
     agent_id: Vec<u8>,
-    /// The rows a (re)opened stream starts with.
+    /// The outline entries a (re)opened stream starts with.
     tail: AtomicU32,
+    /// The turns being read because the reader opened them, each with the
+    /// read's number: a read stops once its turn is closed or read anew.
+    reading: Mutex<HashMap<u64, u64>>,
+    next_read: AtomicU64,
     clock: Arc<dyn Clock>,
     model: Mutex<Model>,
     changed: watch::Sender<()>,
@@ -172,6 +204,12 @@ struct Asked {
 }
 
 impl Inner {
+    fn reading(&self) -> MutexGuard<'_, HashMap<u64, u64>> {
+        self.reading
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
     fn asked(&self) -> MutexGuard<'_, Asked> {
         self.asked
             .lock()
@@ -225,14 +263,13 @@ impl Inner {
         // Rows wake home only when they move the line it draws for the
         // agent: a new running step, the step ending, what it last said.
         // Read at time zero, so a step's age alone never counts as a move.
-        let line_moved = home.is_some()
-            && (!outcome.changed.is_empty() || outcome.reloaded || outcome.session)
-            && {
-                let line = ui_view::session_line(state, 0);
-                home_line.replace(line.clone()).as_ref() != Some(&line)
-            };
+        let rows_moved = !outcome.changed.is_empty() || !outcome.turns.is_empty();
+        let line_moved = home.is_some() && (rows_moved || outcome.reloaded || outcome.session) && {
+            let line = ui_view::session_line(state, 0);
+            home_line.replace(line.clone()).as_ref() != Some(&line)
+        };
         drop(model);
-        let moved = !outcome.changed.is_empty() || outcome.reloaded || outcome.session;
+        let moved = rows_moved || outcome.reloaded || outcome.session;
         if moved {
             self.changed.send_replace(());
         }
@@ -262,6 +299,11 @@ impl Inner {
     async fn subscribe(&self) -> Result<EventStream<SessionEvent>, RpcError> {
         let tail = self.tail.load(Ordering::Acquire);
         self.client.sessions().subscribe(&self.agent_id, tail).await
+    }
+
+    fn subscribed(&self) -> DriverEvent {
+        let tail = self.tail.load(Ordering::Acquire);
+        DriverEvent::Subscribed { tail }
     }
 
     /// Applies one stream event, answering an Append whose base is not
@@ -549,12 +591,12 @@ enum End {
 }
 
 impl Session {
-    /// Subscribes with a tail of `tail` rows and resolves once the Snapshot
-    /// and the rows the runtime already holds are applied, so the first
-    /// render is correct: at once for an own agent, and from the replica
-    /// for another host's even with that host away. CaughtUp may follow.
-    /// While the reader follows, the window keeps at most `cap` rows, never
-    /// fewer than the tail.
+    /// Subscribes with a tail of `tail` outline entries and resolves once
+    /// the Snapshot and the entries the runtime already holds are applied,
+    /// so the first render is correct: at once for an own agent, and from
+    /// the replica for another host's even with that host away. CaughtUp
+    /// may follow. While the reader follows, the window keeps at most `cap`
+    /// entries, never fewer than the tail.
     pub async fn open(
         client: Client,
         agent: Agent,
@@ -562,7 +604,7 @@ impl Session {
         cap: u32,
         clock: impl Clock,
     ) -> Result<Session, RpcError> {
-        Self::start(client, agent, tail, cap, clock, true, Arc::default()).await
+        Self::start(client, agent, (tail, cap), clock, true, Arc::default()).await
     }
 
     /// Opens on screen, fetching the catalogue, or off screen, where
@@ -570,8 +612,7 @@ impl Session {
     pub(crate) async fn start(
         client: Client,
         agent: Agent,
-        tail: u32,
-        cap: u32,
+        (tail, cap): (u32, u32),
         clock: impl Clock,
         on_screen: bool,
         catalogues: Arc<Catalogues>,
@@ -583,6 +624,8 @@ impl Session {
             client,
             agent_id: agent.agent_id,
             tail: AtomicU32::new(tail),
+            reading: Mutex::default(),
+            next_read: AtomicU64::new(1),
             clock: Arc::new(clock),
             model: Mutex::new(Model {
                 trace: Ring::new(state.clone()),
@@ -604,7 +647,7 @@ impl Session {
             asked: Mutex::default(),
         });
         let mut stream = inner.subscribe().await?;
-        inner.note(DriverEvent::Subscribed { tail });
+        inner.note(inner.subscribed());
         inner.apply(Msg::Connection(Connection::Live));
         let mut ended = None;
         // The Opening and the Snapshot lead the opening.
@@ -674,9 +717,10 @@ impl Session {
         let _ = self.inner.home.set(wake);
     }
 
-    /// Sets the window: the tail a reopened stream starts with and the most
-    /// rows held while the reader follows. Off screen the reader follows
-    /// and nobody takes the changes; on screen they are gathered from now.
+    /// Sets the window: the tail a reopened stream starts with and the
+    /// most entries held while the reader follows. Off screen the reader
+    /// follows and nobody takes the changes; on screen they are gathered
+    /// from now. The stream open now carries on as it is.
     pub(crate) fn set_window(&self, tail: u32, cap: u32, on_screen: bool) {
         self.inner.tail.store(tail, Ordering::Release);
         self.inner.note(DriverEvent::Window { tail, cap });
@@ -788,50 +832,188 @@ impl Session {
         self.inner.apply(Msg::Following(following));
     }
 
-    /// Fetches up to `n` rows older than the oldest held and merges them
-    /// under the window; returns how many arrived. While the reader follows
-    /// it fetches only what fits under the cap, and nothing at the cap.
-    pub async fn page_older(&self, n: u32) -> Result<usize, PageError> {
+    /// Fetches [`PAGE_ENTRIES`] older outline entries and merges them under
+    /// the window; returns how many arrived. While the reader follows it
+    /// fetches only what fits under the cap, and nothing at the cap.
+    pub async fn page_older(&self) -> Result<usize, PageError> {
+        self.page_entries(PAGE_ENTRIES).await
+    }
+
+    /// Fetches the `n` entries a chat's opening tail still lacks below the
+    /// oldest held, in one read.
+    pub(crate) async fn fill_tail(&self, n: u32) -> Result<usize, PageError> {
+        self.page_entries(n).await
+    }
+
+    /// Pages `n` entries older than the oldest held.
+    async fn page_entries(&self, n: u32) -> Result<usize, PageError> {
         let (before, epoch, room) = {
             let model = self.inner.model();
             (
-                model.state.oldest_order(),
+                model.state.oldest_entry(),
                 model.state.epoch(),
                 model.state.page_room(),
             )
         };
-        let n = room.map_or(n, |room| n.min(u32::try_from(room).unwrap_or(u32::MAX)));
+        let n = within(n, room);
         if n == 0 {
             return Ok(0);
         }
-        self.inner.note(DriverEvent::Page { before, limit: n });
+        self.inner.note(DriverEvent::Entries { before, limit: n });
         let page = self
             .inner
             .client
             .sessions()
-            .list_items(&self.inner.agent_id, before, n)
-            .await;
-        match page {
-            Ok(page) => {
-                let count = page.items.len();
-                self.inner.apply(Msg::Page {
+            .list_entries(&self.inner.agent_id, before, n)
+            .await
+            .map_err(|error| self.page_failed(error))?;
+        let count = page.entries.len();
+        self.inner.apply(Msg::Entries {
+            entries: page.entries,
+            exhausted: page.exhausted,
+            epoch,
+        });
+        Ok(count)
+    }
+
+    fn page_failed(&self, error: RpcError) -> PageError {
+        self.inner.note(DriverEvent::PageFailed {
+            error: DriverError::from(&error),
+        });
+        if error.reason() == Some(wire::ErrorReason::HostUnreachable) {
+            PageError::OriginUnreachable
+        } else {
+            PageError::Rpc(error)
+        }
+    }
+
+    /// Reads the work of a finished turn the reader opened, or the running
+    /// turn's earlier work, from its top, [`TURN_PAGE_ITEMS`] at a time,
+    /// until the window holds it whole or the reader closes it; each page
+    /// lands as it arrives, and the running turn's newest items go on
+    /// arriving live meanwhile. A turn already held whole, already being
+    /// read, or not one the window holds reads nothing. A read that fails, with the agent's owner out
+    /// of reach or for any other reason, marks the turn unread with why, so
+    /// it stays folded with its line saying so until the reader closes it.
+    pub async fn open_turn(&self, turn: u64) -> Result<(), PageError> {
+        let read = self.inner.next_read.fetch_add(1, Ordering::Relaxed);
+        {
+            let mut reading = self.inner.reading();
+            if reading.contains_key(&turn) {
+                return Ok(());
+            }
+            reading.insert(turn, read);
+        }
+        let result = self.read_turn(turn, read).await;
+        let mut reading = self.inner.reading();
+        if reading.get(&turn) == Some(&read) {
+            reading.remove(&turn);
+        }
+        result
+    }
+
+    async fn read_turn(&self, turn: u64, read: u64) -> Result<(), PageError> {
+        loop {
+            let (after, epoch) = {
+                // Under the lock `close_turn` takes, as the page's landing
+                // is: the session hears that the page is out only while
+                // this read is the turn's, so what follows it (the page,
+                // its failure, or the close) always reaches the session.
+                let reading = self.inner.reading();
+                if reading.get(&turn) != Some(&read) {
+                    return Ok(());
+                }
+                let (after, epoch) = {
+                    let model = self.inner.model();
+                    let transcript = model.state.transcript();
+                    let unread = transcript
+                        .turn(turn)
+                        .is_some_and(|held| held.unread.is_some());
+                    match transcript.work(turn) {
+                        Some(ui_state::Work::Folded { through }) if !unread => {
+                            (through, model.state.epoch())
+                        }
+                        _ => return Ok(()),
+                    }
+                };
+                self.inner.apply(Msg::TurnAsked { turn, epoch });
+                (after, epoch)
+            };
+            self.inner.note(DriverEvent::TurnPage {
+                turn,
+                after,
+                limit: TURN_PAGE_ITEMS,
+            });
+            let page = self
+                .inner
+                .client
+                .sessions()
+                .list_items(&self.inner.agent_id, turn, after, TURN_PAGE_ITEMS)
+                .await;
+            let page = match page {
+                Ok(page) => page,
+                Err(error) => {
+                    let error = self.page_failed(error);
+                    let why = match error {
+                        PageError::OriginUnreachable => ui_state::Unread::Unreachable,
+                        PageError::Rpc(_) => ui_state::Unread::Failed,
+                    };
+                    self.unread(turn, read, epoch, why);
+                    return Err(error);
+                }
+            };
+            let (count, done) = (page.items.len(), page.done);
+            {
+                // Under the lock `close_turn` takes: a page that answers
+                // after the reader closed the turn lands nowhere, or it
+                // would put back the work the close let go of.
+                let reading = self.inner.reading();
+                if reading.get(&turn) != Some(&read) {
+                    return Ok(());
+                }
+                self.inner.apply(Msg::TurnItems {
+                    turn,
                     items: page.items,
-                    exhausted: page.exhausted,
+                    done,
                     epoch,
                 });
-                Ok(count)
             }
-            Err(error) => {
-                self.inner.note(DriverEvent::PageFailed {
-                    error: DriverError::from(&error),
-                });
-                if error.reason() == Some(wire::ErrorReason::HostUnreachable) {
-                    Err(PageError::OriginUnreachable)
-                } else {
-                    Err(PageError::Rpc(error))
+            if done || count == 0 {
+                // The owner says it sent all of the turn, yet the window
+                // does not hold it whole: nothing more will come of
+                // reading it, so its line stops reading as loading.
+                let folded = matches!(
+                    self.inner.model().state.transcript().work(turn),
+                    Some(ui_state::Work::Folded { .. })
+                );
+                if folded {
+                    self.unread(turn, read, epoch, ui_state::Unread::Failed);
                 }
+                return Ok(());
             }
         }
+    }
+
+    /// Marks a turn unread while `read` is still its read. Held under the
+    /// lock [`Session::close_turn`] takes, so a reader closing the turn
+    /// while its page was out is never followed by the failure of that
+    /// page, which would keep the turn from being read when it opens next.
+    fn unread(&self, turn: u64, read: u64, epoch: u64, why: ui_state::Unread) {
+        let reading = self.inner.reading();
+        if reading.get(&turn) == Some(&read) {
+            self.inner.apply(Msg::TurnUnread { turn, epoch, why });
+        }
+        drop(reading);
+    }
+
+    /// The reader closed a turn: a read of it stops after the page in
+    /// flight, and a turn whose read failed is tried again when it opens
+    /// next. Its items stay while the turn is in the window.
+    pub fn close_turn(&self, turn: u64) {
+        let mut reading = self.inner.reading();
+        reading.remove(&turn);
+        self.inner.apply(Msg::TurnClosed { turn });
+        drop(reading);
     }
 
     /// Sends an input, under a fresh id when it has none. The optimistic
@@ -1151,6 +1333,11 @@ impl DriverTrace<SessionState, Msg> {
     }
 }
 
+/// `n`, or less when only `room` more fit under the window's cap.
+fn within(n: u32, room: Option<usize>) -> u32 {
+    room.map_or(n, |room| n.min(u32::try_from(room).unwrap_or(u32::MAX)))
+}
+
 pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -1228,9 +1415,7 @@ async fn pump(inner: Arc<Inner>, stream: Option<EventStream<SessionEvent>>, ende
             }
             match inner.subscribe().await {
                 Ok(opened) => {
-                    inner.note(DriverEvent::Subscribed {
-                        tail: inner.tail.load(Ordering::Acquire),
-                    });
+                    inner.note(inner.subscribed());
                     inner.apply(Msg::Connection(Connection::Live));
                     stream = Some(opened);
                 }

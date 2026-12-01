@@ -19,10 +19,10 @@ use wire::inventory_service_server::InventoryService;
 use wire::session_service_server::SessionService;
 use wire::{
     ErrorCode, GetBlobRequest, GetBlobResponse, GetDraftRequest, GetDraftResponse, GetItemRequest,
-    GetItemResponse, HostEntry, ListItemsRequest, ListItemsResponse, ResolveAgentRequest,
-    ResolveAgentResponse, ResolveHostRequest, ResolveHostResponse, SubscribeInventoryRequest,
-    SubscribeInventoryResponse, SubscribeSessionRequest, SubscribeSessionResponse,
-    UpdateDraftRequest, UpdateDraftResponse,
+    GetItemResponse, HostEntry, ListEntriesRequest, ListEntriesResponse, ListItemsRequest,
+    ListItemsResponse, ResolveAgentRequest, ResolveAgentResponse, ResolveHostRequest,
+    ResolveHostResponse, SubscribeInventoryRequest, SubscribeInventoryResponse,
+    SubscribeSessionRequest, SubscribeSessionResponse, UpdateDraftRequest, UpdateDraftResponse,
 };
 
 use crate::api::Entry;
@@ -184,6 +184,20 @@ impl SessionService for Local {
             Some((Ok(response), subscription))
         });
         Ok(Response::new(Box::pin(stream)))
+    }
+
+    async fn list_entries(
+        &self,
+        request: Request<ListEntriesRequest>,
+    ) -> Result<Response<ListEntriesResponse>, Status> {
+        let runtime = self
+            .reading(&request, &request.get_ref().agent_id, CHATS)
+            .await?;
+        runtime
+            .list_entries(&request.into_inner())
+            .await
+            .map(Response::new)
+            .map_err(|error| status(error.to_wire()))
     }
 
     async fn list_items(

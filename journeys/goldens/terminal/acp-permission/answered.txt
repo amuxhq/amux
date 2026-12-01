@@ -8,24 +8,24 @@
 
 
 
+
+
+
+
     Apply the migrations.                                                                            hh:mm
 
 
-  ▸ Ran 1 command
+    Worked for <t> ›
 
     The migration ran.
-
-    Worked <t>
 
 
     Clean the build folder.                                                                          hh:mm
 
 
-  ▸ Denied 1 step
+    Worked for <t> ›
 
     I left the build folder alone.
-
-    Worked <t>
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message gatekeeper                                                                                   │

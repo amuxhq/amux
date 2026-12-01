@@ -14,6 +14,7 @@ use ui_state::{
 use wire::{Agent, Filing, HostEntry, Kind, Lifecycle, RouteKind, Said, Wants, trusted};
 
 use crate::repository::Repository;
+use crate::rows::RowKind;
 use crate::subagents::GroupState;
 use crate::text::{within, without_direction_controls};
 
@@ -227,7 +228,10 @@ fn said(state: &SessionState) -> Option<Said> {
 /// command runs, and the newest item alone would say only "Working".
 pub(crate) fn activity(state: &SessionState, now_ms: i64) -> Option<Activity> {
     let activity = state.activity(now_ms)?;
-    if activity.kind != ActivityKind::Working {
+    if !matches!(
+        activity.kind,
+        ActivityKind::Working | ActivityKind::Background { .. }
+    ) {
         return Some(activity);
     }
     let running = state
@@ -240,13 +244,12 @@ pub(crate) fn activity(state: &SessionState, now_ms: i64) -> Option<Activity> {
                 ItemClass::Prompt
                     | ItemClass::Steer
                     | ItemClass::AgentMessage
-                    | ItemClass::Turn
                     | ItemClass::Boundary
             )
         })
         .find(|held| {
             matches!(&held.class, ItemClass::Tool(tool)
-                if tool.in_flight && !tool.subagent && !tool.child && !tool.hidden)
+                if tool.in_flight && !tool.subagent && !tool.hidden)
         });
     Some(match running {
         Some(held) => Activity {
@@ -262,14 +265,27 @@ pub(crate) fn activity(state: &SessionState, now_ms: i64) -> Option<Activity> {
 }
 
 /// The subject of the step a running activity names: its row's, or for a
-/// call announced before its row landed, the tool's name. A path in the
-/// agent's folder is named from it, as on the step's row.
+/// call announced before its row landed, the tool's name. A command the
+/// agent described is named by what it said it is for, as its row reads;
+/// a path in the agent's folder is named from it, as on the step's row.
 fn step_subject(state: &SessionState, activity: &Activity) -> Option<String> {
     let ActivityKind::Running { key } = &activity.kind else {
         return None;
     };
     let subject = match state.transcript().get(key) {
-        Some(held) => within(&state.agent().cwd, &crate::rows::subject_of(held)),
+        Some(held) => match crate::rows::kind_of(state, held).0 {
+            RowKind::Command { description, .. } | RowKind::Background { description, .. }
+                if !description.trim().is_empty() =>
+            {
+                description
+                    .trim()
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned()
+            }
+            _ => within(&state.agent().cwd, &crate::rows::subject_of(held)),
+        },
         None => state
             .agent_state()
             .running_calls
@@ -328,7 +344,7 @@ fn second_line(
             .filter(|said| !said.is_empty())
     };
     if attention == Attention::Exited {
-        return match ui_state::exit_cause(agent) {
+        return match ui_state::exit_cause(fleet.host(&agent.host_id), agent) {
             cause @ ExitCause::Failed(_) => SecondLine::Exited(cause),
             cause => recorded().map_or(SecondLine::Exited(cause), SecondLine::LastSaid),
         };
@@ -399,7 +415,8 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> FleetCard {
         provider_name: ui_state::provider_name(fleet.host(&agent.host_id), agent),
         attachable: ui_state::offered_capabilities(fleet.host(&agent.host_id), agent).attachable,
         attention,
-        exit_cause: (attention == Attention::Exited).then(|| ui_state::exit_cause(agent)),
+        exit_cause: (attention == Attention::Exited)
+            .then(|| ui_state::exit_cause(fleet.host(&agent.host_id), agent)),
         branch: agent.git().and_then(|git| git.branch.clone()),
         cwd: agent.cwd.clone(),
         repository: Repository::of_checkout(
@@ -476,8 +493,13 @@ pub fn matches(fleet: &FleetState, agent: &Agent, needle: &str) -> bool {
     // The cause as the row words it, so the filter finds what it shows.
     // Only an exited row shows one: a live row can briefly hold the cause
     // its journal ended with, until the daemon marks it exited.
-    let cause = (agent.lifecycle() == Lifecycle::Exited)
-        .then(|| ui_state::exit_words(agent.exit_cause() as i32, agent.exit_detail()));
+    let cause = (agent.lifecycle() == Lifecycle::Exited).then(|| {
+        ui_state::exit_words(
+            &ui_state::provider_name(fleet.host(&agent.host_id), agent),
+            agent.exit_cause() as i32,
+            agent.exit_detail(),
+        )
+    });
     [
         Some(agent.name.as_str()),
         agent.title(),

@@ -1,0 +1,37 @@
+== feed, folded
+     2 cd65cd37-e718-42a9-88f5-9cb1ffa0d373 Prompt { text: [Text("Launch the `outer` subagent and wait for it. When it has reported, reply with exactly what it said.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ›
+     4 stream:9450040c-6f2f-4aa6-9f8b-a36d5972519b Prose { text: [Text("The `outer` subagent is running in the background. I'll reply with its report once it finishes.")], streaming: false, working_note: false }
+     5 notification:5e935b1f-1f8d-43ee-88ed-b0fb0207fd32 Task { description: "Run outer subagent", state: Succeeded, result: "OUTER ALPHA", exit_code: None }
+     5 turn-line:2 ── Worked for 10s ›
+     6 stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7 Prose { text: [Text("OUTER ALPHA")], streaming: false, working_note: false }
+== feed, every turn open
+     2 cd65cd37-e718-42a9-88f5-9cb1ffa0d373 Prompt { text: [Text("Launch the `outer` subagent and wait for it. When it has reported, reply with exactly what it said.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ⌄
+     3 toolu_01Eg8rr4FVAEoB3eHY6GGFKi [opens=sub-ff9065c1] Subagent { description: "Run outer subagent", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(47) }
+     4 stream:9450040c-6f2f-4aa6-9f8b-a36d5972519b Prose { text: [Text("The `outer` subagent is running in the background. I'll reply with its report once it finishes.")], streaming: false, working_note: false }
+     5 notification:5e935b1f-1f8d-43ee-88ed-b0fb0207fd32 Task { description: "Run outer subagent", state: Succeeded, result: "OUTER ALPHA", exit_code: None }
+     5 turn-line:2 ── Worked for 10s ⌄
+     6 stream:de88e9ff-2798-4a0a-afe1-12e18fc4d7f7 Prose { text: [Text("OUTER ALPHA")], streaming: false, working_note: false }
+== feed of sub-ff9065c1, folded
+     1 617b4f8f-b873-468d-8a3e-bd507f29aa10 Prompt { text: [Text("Delegate to the inner subagent and report its answer.")], steered: false }
+     1 turn-line:1 ── Worked for 7s ›
+     4 msg_011Ch5eRkHJTCNWnG8Qs6fNg:1 Prose { text: [Text("The inner subagent is still running in the background, so I don't have its answer yet. I'll reply with OUTER followed by its word once it finishes.")], streaming: false, working_note: false }
+     5 msg_011Ch5eRzWKMjQzYhnby7nU7:0 Prose { text: [Text("OUTER ALPHA")], streaming: false, working_note: false }
+== feed of sub-ff9065c1, every turn open
+     1 617b4f8f-b873-468d-8a3e-bd507f29aa10 Prompt { text: [Text("Delegate to the inner subagent and report its answer.")], steered: false }
+     1 turn-line:1 ── Worked for 7s ⌄
+     2 toolu_01EQrtY2sxm9tUwe937bLkw4 [opens=sub-c4fe8dc9] Subagent { description: "Ask inner subagent for word", continued: false, background: true, state: Succeeded, answer: "ALPHA", duration_ms: Some(3335) }
+     3 msg_011Ch5eRkHJTCNWnG8Qs6fNg:0 Thinking { text: "", open: false, duration_ms: Some(2000) }
+     4 msg_011Ch5eRkHJTCNWnG8Qs6fNg:1 Prose { text: [Text("The inner subagent is still running in the background, so I don't have its answer yet. I'll reply with OUTER followed by its word once it finishes.")], streaming: false, working_note: false }
+     5 msg_011Ch5eRzWKMjQzYhnby7nU7:0 Prose { text: [Text("OUTER ALPHA")], streaming: false, working_note: false }
+== feed of sub-c4fe8dc9, folded
+     1 f1a39b99-20c2-480f-b413-c4002b04f63c Prompt { text: [Text("Please read the file a.txt and report back the word it contains. Reply with the word only. The file is located in <MACHINE_PATH> (use the absolute path to a.txt in that directory).")], steered: false }
+     1 turn-line:1 ── Worked for 3s ›
+     4 msg_011Ch5eRrR9pTmjuViLvmQLH:1 Prose { text: [Text("ALPHA")], streaming: false, working_note: false }
+== feed of sub-c4fe8dc9, every turn open
+     1 f1a39b99-20c2-480f-b413-c4002b04f63c Prompt { text: [Text("Please read the file a.txt and report back the word it contains. Reply with the word only. The file is located in <MACHINE_PATH> (use the absolute path to a.txt in that directory).")], steered: false }
+     1 turn-line:1 ── Worked for 3s ⌄
+     2 toolu_01UricQWi7EEBcsMdqdXbyjv Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_01UricQWi7EEBcsMdqdXbyjv..toolu_01UricQWi7EEBcsMdqdXbyjv x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] folded[1 reads]
+     3 msg_011Ch5eRrR9pTmjuViLvmQLH:0 Thinking { text: "", open: false, duration_ms: Some(1877) }
+     4 msg_011Ch5eRrR9pTmjuViLvmQLH:1 Prose { text: [Text("ALPHA")], streaming: false, working_note: false }

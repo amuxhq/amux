@@ -4,7 +4,7 @@
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
 use prost::Message;
-use ui_state::{InputOutcome, ItemClass, Msg, Outcome, RunIndex, SessionState, Transcript};
+use ui_state::{InputOutcome, Msg, Outcome, RunIndex, SessionState, Transcript};
 use wire::{
     Agent, ClaudeAsk, CodexAsk, Input, Item, Kind, Lifecycle, Phase, QueuedInput,
     SendInputResponse, SessionEvent, Snapshot, ToolClass, ToolState, session_event,
@@ -15,6 +15,15 @@ pub const KINDS: [Kind; 3] = [Kind::ClaudePty, Kind::ClaudeSdk, Kind::Codex];
 /// The window's cap in cases about something else: more rows than any of
 /// them delivers.
 pub const CAP: usize = 200;
+/// Items as a page of outline entries, each entry an item.
+pub fn item_entries(items: Vec<wire::Item>) -> Vec<wire::Entry> {
+    items
+        .into_iter()
+        .map(|item| wire::Entry {
+            of: Some(wire::entry::Of::Item(item)),
+        })
+        .collect()
+}
 
 pub fn agent(kind: Kind) -> Agent {
     Agent {
@@ -57,7 +66,6 @@ pub enum Body {
         explore: bool,
         subagent: bool,
     },
-    Turn,
     Retry {
         attempt: u32,
         max: u32,
@@ -103,7 +111,6 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
                     explore,
                     subagent,
                 } => pty::Kind::Tool(tool(name, state, explore, subagent)),
-                Body::Turn => pty::Kind::Turn(wire::Turn::default()),
                 Body::Retry { attempt, max } => pty::Kind::ApiError(retry(attempt, max)),
                 Body::Compacting => pty::Kind::Compaction(wire::Compaction::default()),
             };
@@ -120,7 +127,6 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
                     explore,
                     subagent,
                 } => sdk::Kind::Tool(tool(name, state, explore, subagent)),
-                Body::Turn => sdk::Kind::Turn(wire::Turn::default()),
                 Body::Retry { attempt, max } => sdk::Kind::ApiError(retry(attempt, max)),
                 Body::Compacting => sdk::Kind::Status(wire::ClaudeStatus {
                     status: wire::SdkStatus::Compacting as i32,
@@ -158,7 +164,6 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
                         ..wire::Work::default()
                     })
                 }
-                Body::Turn => codex::Kind::Turn(wire::Turn::default()),
                 Body::Retry { attempt, max } => codex::Kind::Error(retry(attempt, max)),
                 // Codex has no compacting status item; a boundary stands in.
                 Body::Compacting => codex::Kind::Boundary(wire::Boundary::default()),
@@ -229,10 +234,6 @@ pub fn grep(kind: Kind, order: u64, revision: u64) -> Item {
 
 pub fn thinking(kind: Kind, order: u64, revision: u64) -> Item {
     item(kind, order, revision, "", Body::Thinking { complete: true })
-}
-
-pub fn turn(kind: Kind, order: u64, revision: u64) -> Item {
-    item(kind, order, revision, "", Body::Turn)
 }
 
 pub fn command(kind: Kind, order: u64, revision: u64, state: ToolState) -> Item {
@@ -384,13 +385,158 @@ pub fn lagged() -> Msg {
     event(session_event::Of::Lagged(wire::Lagged {}))
 }
 
+/// An item stamped with the turn it was first written in.
+pub fn of_turn(mut item: Item, turn: u64) -> Item {
+    item.turn = turn;
+    item
+}
+
+/// A turn's record. `orders` is the span of its items, None before it has
+/// any; `ended` its end time with its outcome, None while it runs.
+pub struct Record {
+    pub id: u64,
+    pub revision: u64,
+    pub orders: Option<(u64, u64)>,
+    pub started: i64,
+    pub ended: Option<(i64, wire::TurnOutcome)>,
+    pub opened_by: Vec<&'static str>,
+    pub steers: Vec<&'static str>,
+    pub answer: Vec<&'static str>,
+    pub detail: &'static str,
+}
+
+impl Record {
+    /// A turn that opened at `started` with nothing more said of it.
+    pub fn open(id: u64, revision: u64, started: i64) -> Record {
+        Record {
+            id,
+            revision,
+            orders: None,
+            started,
+            ended: None,
+            opened_by: vec![],
+            steers: vec![],
+            answer: vec![],
+            detail: "",
+        }
+    }
+
+    /// A turn whose items took `first..=last`, ended completed at `ended`,
+    /// opened by `opener` and answered by `answer`.
+    pub fn done(
+        id: u64,
+        revision: u64,
+        (first, last): (u64, u64),
+        opener: &'static str,
+        answer: &'static str,
+    ) -> Record {
+        Record {
+            id,
+            revision,
+            orders: Some((first, last)),
+            started: 1_000 * first as i64,
+            ended: Some((1_000 * last as i64, wire::TurnOutcome::Completed)),
+            opened_by: vec![opener],
+            steers: vec![],
+            answer: vec![answer],
+            detail: "",
+        }
+    }
+
+    pub fn wire(&self) -> wire::Turn {
+        let (first_order, last_order) = self.orders.unwrap_or_default();
+        wire::Turn {
+            id: self.id,
+            revision: self.revision,
+            first_order,
+            last_order,
+            started_at_ms: self.started,
+            ended_at_ms: self.ended.map(|(at, _)| at),
+            outcome: self.ended.map_or(0, |(_, outcome)| outcome as i32),
+            opened_by: self.opened_by.iter().map(|key| key.to_string()).collect(),
+            steers: self.steers.iter().map(|key| key.to_string()).collect(),
+            answer: self.answer.iter().map(|key| key.to_string()).collect(),
+            body: if self.detail.is_empty() {
+                Vec::new()
+            } else {
+                wire::TurnBody {
+                    detail: self.detail.into(),
+                    duration_ms: None,
+                }
+                .encode_to_vec()
+            },
+        }
+    }
+}
+
+/// A turn event: its record and, for a finished turn, the items it draws.
+pub fn ev_turn(record: &Record, shown: Vec<Item>) -> Msg {
+    event(session_event::Of::Turn(wire::TurnEntry {
+        turn: Some(record.wire()),
+        shown,
+    }))
+}
+
+/// A turn as an outline page carries it.
+pub fn turn_entry(record: &Record, shown: Vec<Item>) -> wire::Entry {
+    wire::Entry {
+        of: Some(wire::entry::Of::Turn(wire::TurnEntry {
+            turn: Some(record.wire()),
+            shown,
+        })),
+    }
+}
+
+/// An item as an outline page carries it.
+pub fn item_entry(item: Item) -> wire::Entry {
+    wire::Entry {
+        of: Some(wire::entry::Of::Item(item)),
+    }
+}
+
+/// An outline page requested now, under the state's current epoch.
+pub fn apply_entries(
+    state: &mut SessionState,
+    entries: Vec<wire::Entry>,
+    exhausted: bool,
+) -> Outcome {
+    let epoch = state.epoch();
+    apply_block(
+        state,
+        Msg::Entries {
+            entries,
+            exhausted,
+            epoch,
+        },
+    )
+}
+
+/// A page of one turn's items read now, under the state's current epoch.
+pub fn apply_turn_items(
+    state: &mut SessionState,
+    turn: u64,
+    items: Vec<Item>,
+    done: bool,
+) -> Outcome {
+    let epoch = state.epoch();
+    apply_block(
+        state,
+        Msg::TurnItems {
+            turn,
+            items,
+            done,
+            epoch,
+        },
+    )
+}
+
 /// A page requested now, under the state's current epoch.
 pub fn apply_page(state: &mut SessionState, items: Vec<Item>, exhausted: bool) -> Outcome {
     let epoch = state.epoch();
     apply_checked(
         state,
-        Msg::Page {
-            items,
+        Msg::Entries {
+            entries: item_entries(items),
             exhausted,
             epoch,
         },
@@ -484,11 +630,11 @@ pub fn projection(transcript: &Transcript) -> Vec<(String, String)> {
     transcript
         .iter()
         .map(|held| {
-            // A step reads differently once its turn has ended.
-            let ended = matches!(held.class, ItemClass::Tool(_))
-                && transcript.turn_ended_after(held.item.order);
+            // A row reads differently once its turn's record is held, by
+            // whether it ended.
+            let record = transcript.turn(held.item.turn).map(|turn| turn.finished());
             let row = format!(
-                "{:?}|{:?}|{ended}",
+                "{:?}|{:?}|{record:?}",
                 held,
                 transcript.run_at(held.item.order)
             );

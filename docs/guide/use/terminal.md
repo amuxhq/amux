@@ -38,7 +38,8 @@ in four sections:
 Each row shows the agent's name, its branch, which agent it is (Claude or
 Codex), its folder and, when it isn't this device, its device. The line under
 the name says what's going on: the question it's asking, the step it's
-running, what it last said, or why it can't carry on. A stopped or settled
+running (a command by what Claude says it's for, when it says), what it last
+said, or why it can't carry on. A stopped or settled
 agent keeps the last thing it said there, unless it failed, when the line
 says why. A filled `●` means it's
 working, and a blue `●` means it needs you. Agents are ordered by when they
@@ -167,12 +168,35 @@ folder so you can decide what to do with it. In a terminal that can draw images,
 such as Ghostty, kitty or iTerm2, an image also shows a thumbnail, including
 inside tmux, where amux turns on `allow-passthrough` for its own pane.
 
+Each finished turn folds to your message, any messages you sent while it
+worked, one line saying how it went, and the agent's last reply. The line reads
+`Worked for 1m 31s ›` for a turn that ran to its end, `Stopped after 40s ›` for
+one you stopped, `Failed after 3s ›` in red for one that failed, with why under
+the reply, and `Ended after 3m ›` for one cut short when the agent's program
+exited. Click the line, or focus it with the leader and `k` or `j` and press
+Enter (with nothing typed in the message box), to open the turn: what the agent said along the way and the steps it
+took appear between the line and the reply, which moves down to make room
+while the line stays where it is. Click it again to fold it. A turn from
+another device that's away can't be opened until the device is back, and its
+line says so.
+
+Open a chat while the agent is partway through a long turn and it starts at
+your message and the agent's latest work, with `Earlier work ›` between them
+standing for everything it did before. Click it, or focus it and press Enter,
+to read that work in place under it; nothing else on screen moves. Click it
+again to fold it away.
+
 The agent's tool steps fold into one line between its replies, such as
 `▸ Read 4 files, edited 2 files, ran 3 commands`. Click it to see each step,
-and click a step to see its output or its diff. While the agent works, you see
-the step it's on now under a line of what it has done so far. When Claude says
-what a command is for, the step reads as Claude's words, with the command
-itself faint underneath.
+and click a step to see how it ended: the last lines of a command's output, or
+an edit's diff. While the agent works, you see the step it's on now under a
+line of what it has done so far. When Claude says what a command is for, the
+step reads as Claude's words, with the command itself faint underneath.
+
+Work the agent leaves running in the background, such as a long build, is
+counted on the line above the message box while it runs, such as
+`1 background job · ctrl+o`. When it finishes, the agent usually starts a
+turn of its own to report on it.
 
 ### Subagents
 

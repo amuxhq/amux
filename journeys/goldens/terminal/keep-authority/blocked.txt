@@ -23,9 +23,9 @@
     Are you there?                                                                                   hh:mm
 
 
-    Only this account reaches me.
+    Worked for <t> ›
 
-    Worked <t>
+    Only this account reaches me.
 
   ╭─ desk is away · this device is signed out ─────────────────────────────────────────────────────────────╮
   │ › Still there?                                                                                         │

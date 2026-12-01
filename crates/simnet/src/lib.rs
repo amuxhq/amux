@@ -269,11 +269,11 @@ impl SimNet {
                 })
                 .collect();
             let h = sim.net.add_host(&host.name, ids[at], trusted);
-            if let Some(k) = host.tail_rows {
+            if let Some(k) = host.tail_entries {
                 sim.net.configure(
                     h,
                     daemon_core::Settings {
-                        tail_rows: k,
+                        tail_entries: k,
                         ..daemon_core::Settings::default()
                     },
                 );
@@ -1092,7 +1092,7 @@ impl World for SimNet {
         agent: &str,
         before_order: Option<u64>,
         limit: u32,
-    ) -> Result<wire::ListItemsResponse, NetError> {
+    ) -> Result<wire::ListEntriesResponse, NetError> {
         let id = self.agent_named(agent)?.id;
         let h = self.host_index(host)?;
         let mut sim = self.sim();
@@ -1102,7 +1102,7 @@ impl World for SimNet {
         }
         let call = sim.net.client_call(
             h,
-            ClientRequest::ListItems(wire::ListItemsRequest {
+            ClientRequest::ListEntries(wire::ListEntriesRequest {
                 agent_id: id.as_bytes().to_vec(),
                 before_order,
                 page_size: limit,
@@ -1113,7 +1113,7 @@ impl World for SimNet {
             let Some(answered) = sim.net.client(h, call) else {
                 return Ok(Err(daemon_core::payload::Status::Ok));
             };
-            if let Some(Response::Fetched(page)) = answered.responses().next() {
+            if let Some(Response::Entries(page)) = answered.responses().next() {
                 return Ok(Ok(page.clone()));
             }
             match answered.ended() {

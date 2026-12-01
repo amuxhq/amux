@@ -53,8 +53,7 @@ final class CaughtUpSession: OpenChat, @unchecked Sendable {
     func replyInstead(_ ask: String, text: String, soFar: [QuestionResponse]) async -> ActOutcome? { nil }
     func toggleRun(_ member: String) {}
     func toggleGroup(_ member: String) {}
-    func foldTurns(_ on: Bool) {}
-    func toggleTurn(_ end: String) {}
+    func toggleTurn(_ turn: UInt64) {}
     func answerForm(_ ask: String, values: [FormValue]) async -> ActOutcome? { nil }
     func withdraw(_ input: [UInt8]) async -> ActOutcome? { nil }
     func sendNow(_ input: [UInt8]) async -> ActOutcome? { nil }
@@ -65,7 +64,7 @@ final class CaughtUpSession: OpenChat, @unchecked Sendable {
     func stopJob(_ key: String) async -> ActOutcome? { nil }
     func change(_ setting: SettingChange) async -> ActOutcome? { nil }
     func resume(with draft: Draft) async -> ActOutcome? { nil }
-    func pageOlder(_ rows: UInt32) async -> PageOutcome? { nil }
+    func pageOlder() async -> PageOutcome? { nil }
     func attachmentRefusal(name: String, mime: String, size: Int) -> String? { nil }
     func putBlob(_ data: Data, name: String, mime: String) async -> Result<BlobRef, RuntimeFailure> {
         .failure(RuntimeFailure("no"))

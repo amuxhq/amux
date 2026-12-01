@@ -59,12 +59,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wire::{
     ApiError, BackgroundJob, CodexSnapshot, ExitCause, IncarnationEnd, KindInput, NativeStart,
-    Refusal, Snapshot, codex_input,
+    Refusal, Snapshot, TurnOutcome, codex_input,
 };
 
 use super::facts::{error_kind, error_message};
 use super::{Request, State, Streamed, WorkState, item_body};
-use crate::{Channel, Effect, Emit, Fact, ItemDraft, serde_pb};
+use crate::{Channel, Effect, Emit, Fact, ItemDraft, RunEnd, serde_pb};
 
 /// What the interpreter keeps of one child thread, from the first word of
 /// it until its end.
@@ -109,6 +109,10 @@ pub(super) struct Child {
     /// the background: it ends so once they have.
     #[serde(with = "serde_pb::opt_msg")]
     pub(super) over: Option<IncarnationEnd>,
+    /// That turn's outcome, as a `TurnOutcome`: the outcome of the run it
+    /// ends.
+    #[serde(default)]
+    pub(super) over_outcome: i32,
     /// What it said it works on, with amux's `status` tool on its thread.
     pub(super) working_on: Option<String>,
     /// The line its row quotes from its newest answer.
@@ -149,22 +153,24 @@ pub(super) struct ThreadItems {
 }
 
 /// How a child's turn ends it: completed is finished; interrupted, by the
-/// person here or by another client, is stopped; one that failed finished
-/// in Codex's words.
-fn child_end(turn: &codex_protocol::Turn) -> IncarnationEnd {
-    match (turn.status.as_str(), &turn.error) {
-        ("interrupted", _) => IncarnationEnd {
-            cause: ExitCause::Stopped as i32,
-            detail: None,
+/// person here or by another client, is stopped; one that failed finished,
+/// its turn failed in Codex's words.
+fn child_end(turn: &codex_protocol::Turn) -> RunEnd {
+    let (cause, outcome, detail) = match (turn.status.as_str(), &turn.error) {
+        ("interrupted", _) => (ExitCause::Stopped, TurnOutcome::Stopped, None),
+        (_, Some(error)) => (
+            ExitCause::Finished,
+            TurnOutcome::Failed,
+            Some(error_message(error)),
+        ),
+        _ => (ExitCause::Finished, TurnOutcome::Completed, None),
+    };
+    RunEnd {
+        end: IncarnationEnd {
+            cause: cause as i32,
+            detail,
         },
-        (_, Some(error)) => IncarnationEnd {
-            cause: ExitCause::Finished as i32,
-            detail: Some(error_message(error)),
-        },
-        _ => IncarnationEnd {
-            cause: ExitCause::Finished as i32,
-            detail: None,
-        },
+        outcome,
     }
 }
 
@@ -245,7 +251,7 @@ impl State {
                 state.emit_item(
                     emit,
                     ItemDraft {
-                        key,
+                        key: key.clone(),
                         text,
                         body: item_body(wire::codex_item::Kind::Prompt(wire::Prompt::default())),
                         complete: true,
@@ -253,6 +259,7 @@ impl State {
                     },
                 )
             });
+            self.shared.subagent(emit, thread).opened_by(&key);
             self.settle_child(emit, thread);
         }
         for line in held {
@@ -639,7 +646,8 @@ impl State {
         });
         if let Some(child) = self.children.get_mut(thread) {
             child.turn = None;
-            child.over = Some(end);
+            child.over = Some(end.end);
+            child.over_outcome = end.outcome as i32;
         }
     }
 
@@ -663,6 +671,10 @@ impl State {
         let Some(end) = child.over.clone() else {
             return;
         };
+        let end = RunEnd {
+            end,
+            outcome: TurnOutcome::try_from(child.over_outcome).unwrap_or_default(),
+        };
         // Stopped with nothing left running, it ends before its command
         // list answers: its parent is told now, as that answer would have.
         if let Some(child) = self.children.get_mut(thread)
@@ -677,7 +689,7 @@ impl State {
     /// The child's subagent ends for `end`: what it holds open is closed as
     /// it stands, its last snapshot lists nothing running, and the end is
     /// its part's last word.
-    fn end_child(&mut self, emit: &mut Emit, thread: &str, end: IncarnationEnd) {
+    fn end_child(&mut self, emit: &mut Emit, thread: &str, end: RunEnd) {
         self.begin_child(emit, thread);
         // What its held start held may have ended it already.
         if !self.child_running(thread) {
@@ -714,7 +726,7 @@ impl State {
             .cloned()
             .collect();
         for thread in live {
-            self.end_child(emit, &thread, end.clone());
+            self.end_child(emit, &thread, RunEnd::with_host(end.clone()));
         }
     }
 
@@ -746,10 +758,10 @@ impl State {
             self.end_child(
                 &mut gone,
                 thread,
-                IncarnationEnd {
+                RunEnd::with_host(IncarnationEnd {
                     cause: ExitCause::EndedUnexpectedly as i32,
                     detail: None,
-                },
+                }),
             );
         }
         self.children.clear();

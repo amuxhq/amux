@@ -79,15 +79,23 @@ pub(crate) fn terminal_line(line: &str) -> String {
     screen.into_iter().collect()
 }
 
-/// Command output as a terminal shows it, line by line.
-pub(crate) fn terminal_text(text: &str) -> String {
-    if !text.contains(['\u{1b}', '\r', '\u{9b}']) {
-        return text.to_owned();
+/// Command output as a terminal shows it, line by line: the text itself,
+/// uncopied, when nothing in it moves the cursor or styles it, which is
+/// most output. Rows are built again on every change to a chat, so this
+/// runs over every step's output each time and must cost a scan at most.
+pub(crate) fn terminal_text(text: &str) -> std::borrow::Cow<'_, str> {
+    // The bytes alone decide it: ESC and CR are single bytes, and C1's CSI
+    // (U+009B) is the only text here that begins with 0xC2 0x9B.
+    let marked = text.bytes().any(|byte| byte == 0x1b || byte == b'\r') || text.contains('\u{9b}');
+    if !marked {
+        return std::borrow::Cow::Borrowed(text);
     }
-    text.split('\n')
-        .map(terminal_line)
-        .collect::<Vec<_>>()
-        .join("\n")
+    std::borrow::Cow::Owned(
+        text.split('\n')
+            .map(terminal_line)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
 }
 
 #[cfg(test)]

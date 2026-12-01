@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 use uuid::Uuid;
 use wire::{
     Accepted, AgentHello, CtlFrame, Envelope, Input, InventoryEvent, Item, Nudge, Phase,
-    QueuedInput, Rejected, SendInputResponse, SessionEvent, Snapshot, Step, TurnEnd, Verdict,
+    QueuedInput, Rejected, SendInputResponse, SessionEvent, Snapshot, Step, TurnReport, Verdict,
     ctl_frame, send_input_response, session_event,
 };
 
@@ -580,14 +580,21 @@ async fn answer_input(
     }
 }
 
-/// A step that ends a turn whose last message is the item `key`, marked as
-/// the incarnation's last, as a one-shot agent's final turn is.
+/// A step that ends a turn whose answer is the item `key`, marked as the
+/// incarnation's last, as a one-shot agent's final turn is: the turn's end
+/// record, whose answer the parent's report reads, and the turn end.
 pub fn turn_end(turn_id: u64, key: &str) -> Step {
     Step {
-        turn_end: Some(TurnEnd {
-            turn_id,
-            last_message_key: key.to_owned(),
+        turns: vec![wire::Turn {
+            id: turn_id,
+            started_at_ms: 4_000,
+            ended_at_ms: Some(4_000),
             outcome: wire::TurnOutcome::Completed as i32,
+            answer: vec![key.to_owned()],
+            ..Default::default()
+        }],
+        report: Some(TurnReport {
+            turn_id,
             last: true,
         }),
         ..snapshot(Phase::Idle, &[], 4_000)
@@ -678,6 +685,7 @@ pub fn describe(event: &SessionEvent) -> String {
         session_event::Of::Reset(_) => "reset".to_owned(),
         session_event::Of::Detached(_) => "detached".to_owned(),
         session_event::Of::Opening(o) => format!("opening g{}", o.generation),
+        session_event::Of::Turn(t) => format!("turn {}", t.turn.as_ref().map_or(0, |t| t.id)),
     }
 }
 

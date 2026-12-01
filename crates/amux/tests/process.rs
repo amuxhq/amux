@@ -13,14 +13,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::Duration;
 
-use futures_util::StreamExt as _;
 use patience::{PATIENCE, holds_for, until, until_within};
 use provider_fakes::{SCRIPT_ENV, Script, Step, dispatch};
 use tokio::io::AsyncBufReadExt as _;
 use tokio::process::{Child, Command};
 use tonic::transport::{Channel, Endpoint};
 use wire::installation_service_client::InstallationServiceClient;
-use wire::session_event;
+
+use crate::support::chat;
 /// How long agents outlive their daemon. Long enough to restart a daemon
 /// under them in a test, short enough to wait out when a test wants them
 /// gone.
@@ -274,42 +274,6 @@ async fn channel(path: &Path) -> std::io::Result<Channel> {
         .map_err(std::io::Error::other)
 }
 
-/// An agent's chat as a client opening it reads it: every item's key and
-/// text, in order, read to CaughtUp.
-async fn chat(client: &client::Client, agent: &[u8]) -> Vec<(String, String)> {
-    let mut stream = client
-        .sessions()
-        .subscribe(agent, 1000)
-        .await
-        .expect("the chat opens");
-    let mut items: BTreeMap<u64, (String, String)> = BTreeMap::new();
-    let mut order: BTreeMap<String, u64> = BTreeMap::new();
-    while let Some(event) = tokio::time::timeout(PATIENCE, stream.next())
-        .await
-        .expect("the chat catches up")
-    {
-        match event.expect("the chat streams").of {
-            Some(session_event::Of::Item(item)) => {
-                if let Some(old) = order.insert(item.key.clone(), item.order) {
-                    items.remove(&old);
-                }
-                items.insert(item.order, (item.key, item.text));
-            }
-            Some(session_event::Of::Append(append)) => {
-                if let Some(entry) = order
-                    .get(&append.key)
-                    .and_then(|order| items.get_mut(order))
-                {
-                    entry.1.push_str(&append.text);
-                }
-            }
-            Some(session_event::Of::CaughtUp(_)) => break,
-            _ => {}
-        }
-    }
-    items.into_values().collect()
-}
-
 fn texts(chat: &[(String, String)]) -> Vec<&str> {
     chat.iter().map(|(_, text)| text.as_str()).collect()
 }
@@ -326,7 +290,7 @@ fn turns_journaled(dir: &Path) -> usize {
             batch
                 .frames
                 .iter()
-                .filter(|(_, step)| step.turn_end.is_some())
+                .filter(|(_, step)| step.report.is_some())
                 .count()
         })
         .unwrap_or(0)

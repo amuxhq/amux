@@ -21,22 +21,24 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FrontHand
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
@@ -51,6 +53,8 @@ import sh.amux.values.OpenedAgent
 import sh.amux.values.Row
 import sh.amux.values.RowKind
 import sh.amux.values.SubagentGroup
+import sh.amux.values.TurnEnding
+import sh.amux.values.TurnLine
 import sh.amux.words.AgentStanding
 import sh.amux.words.ChatWords
 import sh.amux.words.RailJoin
@@ -64,15 +68,17 @@ internal fun RunHeaderLine(
     rail: RailJoin,
     onToggleRun: () -> Unit,
 ) {
+    // Laid out as every step is, glyph leading and disclosure trailing, so
+    // the column of glyphs down a turn stays one column, as on the Mac and
+    // the iPhone.
     GridRow(
         kindTag = "run",
-        glyph = if (open) Icons.Outlined.ExpandMore else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+        glyph = Icons.Outlined.Layers,
         rail = rail,
         verb = words,
         quiet = true,
         opens = true,
         open = open,
-        trailingChevron = false,
         onClick = onToggleRun,
         modifier = Modifier.testTag(ChatRowTags.RUN_HEADER),
     )
@@ -123,15 +129,13 @@ internal fun CommandRowView(
         kind.durationMs?.let { add(ChatWords.duration(it)) }
     }
     val said = ChatWords.described(kind.description)
-    val hasOutput = kind.outputHead.isNotEmpty() || kind.outputTail.isNotEmpty() || kind.moreLines > 0L
-    val shownOutput = remember(kind.outputHead, kind.outputTail, expanded) {
-        if (expanded) {
-            if (kind.outputTail.isNotEmpty()) kind.outputHead + kind.outputTail else kind.outputHead
-        } else {
-            kind.outputHead.take(RowGridMetrics.COMMAND_OUTPUT_HEAD_LINES)
-        }
-    }
-    val remainingLines = if (expanded) 0L else kind.moreLines
+    // A step's row draws none of its output, as the terminal's does; opened,
+    // it shows how the command ended: the output's last lines, the rest
+    // counted above them.
+    val hasOutput = kind.outputLines > 0 || kind.outputTrimmed
+    val shownOutput = if (expanded) kind.outputTail else emptyList()
+    val earlierLines = if (expanded) (kind.outputLines - kind.outputTail.size).coerceAtLeast(0) else 0
+    val trimmed = expanded && kind.outputTrimmed
 
     if (said != null) {
         val extraState = ChatWords.describedState(kind.state, decided = row.decision != null).orEmpty()
@@ -147,8 +151,8 @@ internal fun CommandRowView(
             note = ChatWords.commandLine(kind.command),
             quote = denialNote,
             output = shownOutput,
-            outputTrimmed = kind.outputTrimmed,
-            moreLines = remainingLines,
+            outputTrimmed = trimmed,
+            earlierLines = earlierLines,
             opens = hasOutput,
             open = expanded,
             onClick = onToggleExpand,
@@ -173,8 +177,8 @@ internal fun CommandRowView(
             meta = RowMeta(ChatWords.meta(metaParts, row, verbPhase = kind.state, note = false)),
             quote = denialNote,
             output = shownOutput,
-            outputTrimmed = kind.outputTrimmed,
-            moreLines = remainingLines,
+            outputTrimmed = trimmed,
+            earlierLines = earlierLines,
             opens = hasOutput,
             open = expanded,
             onClick = onToggleExpand,
@@ -218,7 +222,7 @@ internal fun FileChangeRowView(
                 accented = isAccented(row, state),
                 failed = state == CallPhase.Failed,
                 unresolvedFailure = unresolvedFailure,
-                rail = if (isLast) rail else RailJoin(continues = true, nested = rail.nested),
+                rail = if (isLast) rail else RailJoin(continues = true),
                 verb = verb,
                 subject = subject,
                 subjectEmphasis = verb.isEmpty(),
@@ -445,7 +449,7 @@ private fun SubagentAnswerToggleBlock(
                 width = AmuxTheme.metrics.hairline,
             )
             .padding(
-                start = RowGridMetrics.NestedIndent + if (rail.nested) RowGridMetrics.NestedIndent else 0.dp,
+                start = RowGridMetrics.NestedIndent,
                 bottom = if (rail.continues) RowGridMetrics.InRunBottom else RowGridMetrics.AfterRunBottom,
             )
             .clip(RoundedCornerShape(Space.s))
@@ -472,4 +476,116 @@ private fun SubagentAnswerToggleBlock(
             modifier = Modifier.size(IconSize.Inline),
         )
     }
+}
+
+/**
+ * A finished turn's line, folded to "Worked for 1m 31s ›" with only what
+ * opened the turn above it and its final message below; tapped, its work
+ * draws between the two. While that work is read the line says so, and when
+ * the agent's computer is out of reach it says that instead and stays folded.
+ */
+@Composable
+internal fun TurnLineView(
+    line: TurnLine,
+    host: String,
+    onToggle: () -> Unit,
+) {
+    val colors = AmuxTheme.colors
+    TurnDisclosure(
+        words = ChatWords.turnLine(line),
+        ink = if (line.outcome == TurnEnding.Failed) colors.removed else colors.inkMuted,
+        open = line.open,
+        state = ChatWords.turnLineState(line, host),
+        tag = ChatRowTags.TURN_LINE,
+        onToggle = onToggle,
+    )
+}
+
+/**
+ * The running turn's earlier work, in a chat opened while the turn ran:
+ * "Earlier work ›" between what opened the turn and its newest items.
+ * Tapped, that work is read in under it, the row saying so as a turn's line
+ * does, and nothing above or below it moves.
+ */
+@Composable
+internal fun EarlierWorkView(
+    row: RowKind.EarlierWork,
+    host: String,
+    onToggle: () -> Unit,
+) {
+    TurnDisclosure(
+        words = ChatWords.EARLIER_WORK,
+        ink = AmuxTheme.colors.inkMuted,
+        open = row.open,
+        state = ChatWords.earlierWorkState(row, host),
+        tag = ChatRowTags.EARLIER_WORK,
+        onToggle = onToggle,
+    )
+}
+
+/** A row that opens a turn's work in place: its words, a chevron, and why the work isn't drawn yet. */
+@Composable
+private fun TurnDisclosure(
+    words: String,
+    ink: Color,
+    open: Boolean,
+    state: String?,
+    tag: String,
+    onToggle: () -> Unit,
+) {
+    val colors = AmuxTheme.colors
+    val typography = AmuxTheme.typography
+    val clickLabel = stringResource(if (open) R.string.chat_row_collapse else R.string.chat_row_expand)
+    val stateWord = stringResource(if (open) R.string.state_expanded else R.string.state_collapsed)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = ThumbTarget.MinSize)
+            .clip(RoundedCornerShape(Space.s))
+            .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onToggle)
+            .semantics(mergeDescendants = true) { stateDescription = stateWord }
+            .padding(bottom = Space.xs)
+            .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.xxs),
+    ) {
+        Text(
+            text = words,
+            style = typography.detail,
+            color = ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Icon(
+            imageVector = if (open) Icons.Outlined.ExpandMore else Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+            contentDescription = null,
+            tint = ink,
+            modifier = Modifier.size(IconSize.Small),
+        )
+        if (state != null) {
+            Text(
+                text = stringResource(R.string.chat_row_turn_state, state),
+                style = typography.caption,
+                color = colors.inkFaint,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * The words a finished turn ended with, under its final message: why it
+ * failed, or that the provider exited under it.
+ */
+@Composable
+internal fun TurnNote(line: TurnLine) {
+    val colors = AmuxTheme.colors
+    Text(
+        text = line.detail,
+        style = AmuxTheme.typography.detail,
+        color = if (line.outcome == TurnEnding.Failed) colors.removed else colors.inkMuted,
+        modifier = Modifier
+            .padding(bottom = RowGridMetrics.ProseBottom)
+            .testTag(ChatRowTags.TURN_NOTE),
+    )
 }

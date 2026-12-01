@@ -1,31 +1,31 @@
 
-  keeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work ·…  stopped · while amux was stopped │ 1 │ [Diff] │ [Home]
+  keeper │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk  ended while amux was stopped │ 1 │ [Diff] │ [Home]
 
 
     Remember this recovery turn.                                                                     hh:mm
 
 
-    The recovery state is safely stored.
+    Worked for <t> ›
 
-    Worked <t>
+    The recovery state is safely stored.
 
 
     Carry on.                                                                                        hh:mm
 
 
-    A second turn arrived while you were away.
+    Worked for <t> ›
 
-    Worked <t>
+    A second turn arrived while you were away.
 
 
     Keep this draft through the outage.                                                              hh:mm
 
 
+    Worked for <t> ›
+
     Back after the restart.
 
-    Worked <t>
-
-  stopped · while amux was stopped ─────────────────────────────────────────────────────────────────────────
+  ended while amux was stopped ─────────────────────────────────────────────────────────────────────────────
 
   ╭─ Enter resumes ────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message keeper                                                                                       │

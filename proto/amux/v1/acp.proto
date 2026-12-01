@@ -23,7 +23,6 @@ message AcpItem {
     // The agent's reasoning, streamed; the text is the envelope's.
     Thinking thought = 3;
     AcpTool tool = 4;
-    Turn turn = 5;
     // A queued prompt sent into the running turn, which the agent folded
     // into it; the text is the envelope's.
     Steer steer = 6;

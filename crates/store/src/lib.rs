@@ -13,7 +13,13 @@
 //! the work, with one conformance suite holding it to its answers.
 
 use prost::Message as _;
-pub use wire::{Append, Attachment, Item, Snapshot, Step};
+pub use wire::{Append, Attachment, Item, Snapshot, Step, Turn};
+
+/// The most bytes a page of entries or items, or an opening's tail, holds
+/// before it ends early: one long answer must not make a page a relay
+/// chokes on. A page always holds at least one entry or item, however
+/// large.
+pub const PAGE_BYTES: usize = 256 * 1024;
 
 mod rows;
 mod schema;
@@ -213,12 +219,14 @@ impl AgentRow {
 
 /// One committed or absorbed record, as it is broadcast after the
 /// transaction: items with their order and revision, appends with the base
-/// revision a client must hold to apply them.
+/// revision a client must hold to apply them, turn records with the orders
+/// of their first and newest item.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Record {
     Item(Item),
     Append(Append),
     Snapshot(Snapshot),
+    Turn(Turn),
 }
 
 impl Record {
@@ -227,7 +235,111 @@ impl Record {
             Self::Item(item) => item.revision,
             Self::Append(append) => append.revision,
             Self::Snapshot(snapshot) => snapshot.revision,
+            Self::Turn(turn) => turn.revision,
         }
+    }
+}
+
+/// One entry of a chat's outline: a loose item, or a turn. An outline
+/// pages a chat by entries, so a turn of any length is one entry; the
+/// running turn's items are read with the turn, never paged as entries.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Entry {
+    Item(Item),
+    Turn(TurnEntry),
+}
+
+/// A turn as an outline carries it: a finished turn with the items a folded
+/// turn draws, each in full and once, its openers, steers and answer in that
+/// order; or the running turn's record with what opened and steered it so
+/// far, its newest items following it as items of their own (see
+/// [`Cut`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TurnEntry {
+    pub turn: Turn,
+    pub shown: Vec<Item>,
+}
+
+impl Entry {
+    /// Where it sits in the chat: its item's order, or its turn's first
+    /// item's (zero for a turn with no items yet).
+    pub fn order(&self) -> u64 {
+        match self {
+            Self::Item(item) => item.order,
+            Self::Turn(entry) => entry.turn.first_order,
+        }
+    }
+
+    /// The revision of its newest write: an item's, or its turn record's.
+    pub fn revision(&self) -> u64 {
+        match self {
+            Self::Item(item) => item.revision,
+            Self::Turn(entry) => entry.turn.revision,
+        }
+    }
+
+    /// The bytes it takes on the wire, about: what a page's byte budget
+    /// counts.
+    pub fn encoded_len(&self) -> usize {
+        match self {
+            Self::Item(item) => item.encoded_len(),
+            Self::Turn(entry) => {
+                entry.turn.encoded_len() + entry.shown.iter().map(Item::encoded_len).sum::<usize>()
+            }
+        }
+    }
+
+    pub fn into_wire(self) -> wire::Entry {
+        wire::Entry {
+            of: Some(match self {
+                Self::Item(item) => wire::entry::Of::Item(item),
+                Self::Turn(entry) => wire::entry::Of::Turn(entry.into_wire()),
+            }),
+        }
+    }
+
+    /// The entry a wire entry carries; none for one that carries nothing
+    /// this build reads.
+    pub fn from_wire(entry: wire::Entry) -> Option<Self> {
+        match entry.of? {
+            wire::entry::Of::Item(item) => Some(Self::Item(item)),
+            wire::entry::Of::Turn(entry) => TurnEntry::from_wire(entry).map(Self::Turn),
+        }
+    }
+}
+
+impl TurnEntry {
+    pub fn into_wire(self) -> wire::TurnEntry {
+        wire::TurnEntry {
+            turn: Some(self.turn),
+            shown: self.shown,
+        }
+    }
+
+    pub fn from_wire(entry: wire::TurnEntry) -> Option<Self> {
+        Some(Self {
+            turn: entry.turn?,
+            shown: entry.shown,
+        })
+    }
+
+    /// The keys of the items a folded turn draws, each once, in the order
+    /// it draws them: openers, steers, then the answer. While the turn runs
+    /// its record names no answer, so these are what opened and steered it
+    /// so far: what draws above its earlier work.
+    pub fn shown_keys(turn: &Turn) -> Vec<&str> {
+        let mut keys: Vec<&str> = Vec::new();
+        for key in turn
+            .opened_by
+            .iter()
+            .chain(&turn.steers)
+            .chain(&turn.answer)
+        {
+            if !keys.contains(&key.as_str()) {
+                keys.push(key);
+            }
+        }
+        keys
     }
 }
 
@@ -263,6 +375,36 @@ pub struct Committed {
     /// provider said is lost; the daemon judges the interpreter that wrote
     /// them.
     pub after_end: Vec<AgentKey>,
+    /// What the frames did against the rules a turn keeps, the committing
+    /// agent's and its subagents', in journal order. Each is filed as the
+    /// rule says rather than refused, so nothing the provider said is lost;
+    /// the daemon judges the interpreter that wrote it.
+    pub turn_violations: Vec<TurnViolation>,
+}
+
+/// A record that broke a rule a turn keeps: a finished turn never changes,
+/// and only an agent's newest turn is unfinished. Every one is an
+/// interpreter's bug.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnViolation {
+    /// The agent whose row the record was filed under.
+    pub agent: AgentKey,
+    /// The turn whose rule it broke.
+    pub turn: u64,
+    pub broke: TurnBreak,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TurnBreak {
+    /// A new key stamped with a turn that had already ended. It is filed
+    /// loose, between turns, so the ended turn's span stays its own.
+    NewKeyAfterEnd { key: String },
+    /// A held item of a turn that had already ended was revised or appended
+    /// to. The change is committed.
+    ChangedAfterEnd { key: String },
+    /// A newer turn's record came while this one was unfinished: the store
+    /// ended it, outcome unspecified, at its newest item's time.
+    EndedByNewer { newer: u64 },
 }
 
 /// A change a commit found in a provider subagent's life. A start on a row
@@ -278,33 +420,66 @@ pub enum SubagentChange {
 
 /// The one write primitive for replica rows. Built per call and consumed at
 /// once, so the snapshot a reset carries is not worth boxing.
+///
+/// A copy keeps the items it is sent. What it holds of a finished turn is
+/// always in its final state: an item it heard while the turn ran and that
+/// may have changed since goes when the turn's end cannot vouch for it. The
+/// turn is whole when it holds every item of it (its end came after each
+/// one, or a fetch brought the rest), and otherwise outline (its record and
+/// the items a folded turn draws, and any a fetch has brought so far).
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Absorb {
     /// Records that join the block above its newest row. `live` is false
     /// during a catch-up, which leaves the source cursor alone; live
-    /// records advance it to their revision.
-    Delta { events: Vec<Record>, live: bool },
+    /// records advance it to their revision. `shown` are the items the
+    /// ended turns among them draw folded, as their events carry them:
+    /// kept wherever their orders fall, without moving the block, so a
+    /// copy that joined a turn late still folds it with its opener.
+    Delta {
+        events: Vec<Record>,
+        shown: Vec<Item>,
+        live: bool,
+    },
+    /// An outline's catch-up, not live: loose items and the unfinished
+    /// turn's as items, every other turn revised since as its entry. A turn
+    /// that ended since brought only the items it draws, and the copy keeps
+    /// those alone: any other it held of it may have changed after the copy
+    /// last heard.
+    Outline { entries: Vec<Entry> },
     /// Forget the block: the tail replaces it and complete_from_order moves
     /// to the tail's oldest order. Rows below stay stored for Get but no
-    /// longer count, unless `generation` is not the one the block was
+    /// longer count, except the items of turns not held finished, which may
+    /// have changed since, unless `generation` is not the one the block was
     /// taken under: then every held row goes, because the origin numbers
     /// orders and revisions afresh after an unclean reboot and nothing
-    /// held compares with the tail.
+    /// held compares with the tail. `turns` are the turns of an outline's
+    /// tail, each an entry of it, the running one with what opened and
+    /// steered it: the block counts from the oldest entry, a turn's first
+    /// order among them, so a running turn the tail carries only the newest
+    /// items of is held as its outline is, its earlier work at the origin.
     Reset {
         tail: Vec<Item>,
+        turns: Vec<TurnEntry>,
         snapshot: Snapshot,
         generation: u64,
     },
-    /// An origin page for orders below `before_order`. Stored only when it
-    /// joins the block, that is when `before_order` is the block's
-    /// boundary; otherwise it is served to its requester and dropped,
-    /// because only a source starts a block.
-    Page {
+    /// An origin page of outline entries wholly below `before_order`,
+    /// newest first. Stored only when it joins the block, where
+    /// `before_order` meets it: anywhere from the first order of a finished
+    /// turn reaching across the item floor up to that floor. Otherwise it
+    /// is served to its requester and dropped, because only a source starts
+    /// a block. Each turn ended there keeps the items it brought, as
+    /// [`Absorb::Outline`] does.
+    Entries {
         before_order: u64,
-        items: Vec<Item>,
+        entries: Vec<Entry>,
         exhausted: bool,
     },
+    /// A page of one finished turn's items, fetched from the origin, in
+    /// their final state: kept with the turn, which is whole once every
+    /// item of it is held.
+    TurnItems { items: Vec<Item> },
     /// The origin's replay is complete through this revision.
     CaughtUp(u64),
 }
@@ -328,15 +503,18 @@ pub enum Marker {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cut {
     pub snapshot: Option<Snapshot>,
-    /// The newest rows of the block, oldest first.
-    pub held: Vec<Item>,
+    /// The newest entries of the block, oldest first. The running turn is
+    /// the newest of them and one entry however long it has run: its
+    /// record with what opened and steered it, then its newest items (at
+    /// most [`wire::RUNNING_TURN_TAIL`]), each an `Entry::Item`.
+    pub held: Vec<Entry>,
     pub marker: Option<Marker>,
 }
 
 /// How a page ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageEnd {
-    /// The limit was reached; ask again below the oldest item.
+    /// The limit was reached; ask again below the oldest entry.
     More,
     /// No older history exists anywhere.
     Exhausted,
@@ -344,11 +522,22 @@ pub enum PageEnd {
     Boundary,
 }
 
+/// A page of outline entries.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Page {
+pub struct EntryPage {
     /// Newest first.
-    pub items: Vec<Item>,
+    pub entries: Vec<Entry>,
     pub end: PageEnd,
+}
+
+/// A page of one turn's items.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TurnItems {
+    /// Oldest first.
+    pub items: Vec<Item>,
+    /// No item of the turn is held above this page: for a finished turn held
+    /// whole, its last item is in it.
+    pub done: bool,
 }
 
 /// The outbox row that carries a child's report to its parent: a turn of
@@ -423,6 +612,36 @@ pub(crate) fn encode_attachments(attachments: &[Attachment]) -> Vec<u8> {
             .expect("a Vec grows to fit");
     }
     bytes
+}
+
+/// Encodes a list of item keys for a turn's column: each length-delimited,
+/// as attachments are. An empty list is NULL.
+pub(crate) fn encode_keys(keys: &[String]) -> Option<Vec<u8>> {
+    if keys.is_empty() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    for key in keys {
+        prost::encoding::encode_varint(key.len() as u64, &mut bytes);
+        bytes.extend_from_slice(key.as_bytes());
+    }
+    Some(bytes)
+}
+
+pub(crate) fn decode_keys(mut bytes: &[u8]) -> Result<Vec<String>, StoreError> {
+    let corrupt = |error: String| StoreError::Corrupt(error);
+    let mut keys = Vec::new();
+    while !bytes.is_empty() {
+        let len = prost::encoding::decode_varint(&mut bytes)
+            .map_err(|error| corrupt(error.to_string()))? as usize;
+        if len > bytes.len() {
+            return Err(corrupt("a turn's key list ends inside a key".into()));
+        }
+        let (key, rest) = bytes.split_at(len);
+        keys.push(String::from_utf8(key.to_vec()).map_err(|error| corrupt(error.to_string()))?);
+        bytes = rest;
+    }
+    Ok(keys)
 }
 
 pub(crate) fn decode_attachments(mut bytes: &[u8]) -> Result<Vec<Attachment>, StoreError> {

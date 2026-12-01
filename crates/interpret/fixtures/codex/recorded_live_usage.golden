@@ -26,24 +26,25 @@ effect log "Codex deprecation notice: Full-history hydration is deprecated for p
 ## 21 recorded 20: input 0xf296e02e1eb24445a68239dcefabea46
 effect reply 0xf296e02e1eb24445a68239dcefabea46 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"f296e02e1eb24445a68239dcefabea46\",\"input\":[{\"text\":\"Reply with the single word pong and nothing else.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a191d0-1be9-7fd1-91be-c4b81382bfa0\"}}"
-item prompt:f296e02e1eb24445a68239dcefabea46 prompt final input=0xf296e02e1eb24445a68239dcefabea46 at=1793447697450 text="Reply with the single word pong and nothing else."
+item prompt:f296e02e1eb24445a68239dcefabea46 prompt final input=0xf296e02e1eb24445a68239dcefabea46 at=1793447697450 text="Reply with the single word pong and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447697450 conversation=01a191d0-1be9-7fd1-91be-c4b81382bfa0 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING]
+turn 1 open at=1793447697450 opened_by=[prompt:f296e02e1eb24445a68239dcefabea46]
 ## 28 recorded 27: fact Rpc method=account/updated
 snapshot WORKING queue=[] working_on=- at=1793447697633 conversation=01a191d0-1be9-7fd1-91be-c4b81382bfa0 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING]
 ## 30 recorded 29: fact Rpc method=mcpServer/startupStatus/updated
 snapshot WORKING queue=[] working_on=- at=1793447698183 conversation=01a191d0-1be9-7fd1-91be-c4b81382bfa0 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 37 recorded 36: fact Rpc method=item/started
-item msg_0276983fdcdfa7ad016ae5d7147c4c8191bfe9a826a9dcd1a2 message open at=1793447700496 text=""
+item msg_0276983fdcdfa7ad016ae5d7147c4c8191bfe9a826a9dcd1a2 message open at=1793447700496 text="" turn=1
 ## 38 recorded 37: fact Rpc method=item/agentMessage/delta
 append msg_0276983fdcdfa7ad016ae5d7147c4c8191bfe9a826a9dcd1a2 "pong"
 ## 40 recorded 39: fact Rpc method=item/completed
-item msg_0276983fdcdfa7ad016ae5d7147c4c8191bfe9a826a9dcd1a2 message final at=1793447700496 text="pong"
+item msg_0276983fdcdfa7ad016ae5d7147c4c8191bfe9a826a9dcd1a2 message final at=1793447700496 text="pong" turn=1
 ## 42 recorded 41: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447700566 conversation=01a191d0-1be9-7fd1-91be-c4b81382bfa0 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15519/475000 plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 43 recorded 42: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1793447700566 conversation=01a191d0-1be9-7fd1-91be-c4b81382bfa0 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15519/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 46 recorded 45: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447700569 text="" #1 TURN_OUTCOME_COMPLETED started=1793447697455
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793447700569 conversation=01a191d0-1be9-7fd1-91be-c4b81382bfa0 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15519/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-turn_end 1 last=msg_0276983fdcdfa7ad016ae5d7147c4c8191bfe9a826a9dcd1a2
+turn 1 ended completed at=1793447700569 started=1793447697450 opened_by=[prompt:f296e02e1eb24445a68239dcefabea46] steers=[] answer=[msg_0276983fdcdfa7ad016ae5d7147c4c8191bfe9a826a9dcd1a2] measured=3114
+report 1

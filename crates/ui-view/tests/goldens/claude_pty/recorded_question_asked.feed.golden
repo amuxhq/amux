@@ -1,0 +1,9 @@
+== feed, folded
+     2 fda75653-3ce5-4c7c-8ab2-d6db8158decb Prompt { text: [Text("Use AskUserQuestion to ask exactly one single-select question with header Color, question 'Which color do you prefer?', and options Red and Blue. Then repeat my answer.")], steered: false }
+     2 turn-line:1 ── Worked for 2s ›
+     4 stream:caa8ac92-c273-47be-85bf-24ac9dabc07c Prose { text: [Text("You prefer **Blue**.")], streaming: false, working_note: false }
+== feed, every turn open
+     2 fda75653-3ce5-4c7c-8ab2-d6db8158decb Prompt { text: [Text("Use AskUserQuestion to ask exactly one single-select question with header Color, question 'Which color do you prefer?', and options Red and Blue. Then repeat my answer.")], steered: false }
+     2 turn-line:1 ── Worked for 2s ⌄
+     3 toolu_01GJtuEUcGE4C2x6rxm8S2Vp [Answered: Color = Blue skipped=0] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "Choose red.", preview: "", recommended: false, label_runs: ["Red"], description_runs: …
+     4 stream:caa8ac92-c273-47be-85bf-24ac9dabc07c Prose { text: [Text("You prefer **Blue**.")], streaming: false, working_note: false }

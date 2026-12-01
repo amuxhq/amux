@@ -53,7 +53,6 @@ fn config(dir: &std::path::Path) -> StartConfig {
         relay_tcp: None,
         relay_quic: None,
         relay_root: None,
-        tail: 50,
         telemetry: true,
         auto_reports: false,
     }
@@ -152,7 +151,7 @@ async fn converse(app: &AppRuntime, net: &Net) {
         app.fleet_card(&agent).is_some()
     })
     .await;
-    let chat = app.open_chat(&agent, 50, false).await.unwrap();
+    let chat = app.open_chat(&agent).await.unwrap();
     let says = |wanted: &str| {
         let keys = chat.keys();
         chat.rows_for(&keys)
@@ -384,7 +383,7 @@ async fn a_phone_pairs_by_pin_and_reads_the_desks_agents_from_its_own_rows() {
     // Leaving the foreground closes every session, the open chat's
     // included; returning reopens each, and the chat carries on.
     let agent = worker_key(&net);
-    let chat = app.open_chat(&agent, 50, false).await.unwrap();
+    let chat = app.open_chat(&agent).await.unwrap();
     let session = app.fleet().session(&agent).expect("the worker's session");
     app.set_foreground(false);
     assert!(session.suspended());
@@ -982,7 +981,7 @@ fn app_card_idle(app: &AppRuntime, agent: &AgentKey) -> bool {
 /// reachable the desk is now, and every row of its chat.
 async fn shown(app: &AppRuntime, agent: &AgentKey) -> (FleetCard, Vec<String>) {
     let card = app.fleet_card(agent).expect("the worker's fleet card");
-    let chat = app.open_chat(agent, 50, false).await.unwrap();
+    let chat = app.open_chat(agent).await.unwrap();
     let rows = || {
         let keys = chat.keys();
         chat.rows_for(&keys)
@@ -991,12 +990,19 @@ async fn shown(app: &AppRuntime, agent: &AgentKey) -> (FleetCard, Vec<String>) {
             .collect::<Vec<_>>()
     };
     // The chat's rows stream apart from the card: the answering turn's
-    // end can follow the card going idle.
+    // end can follow the card going idle, and until it lands the turn
+    // draws as running, with no line.
     eventually(app, "the chat's rows from the store", || {
-        let rows = rows();
-        rows.iter()
-            .position(|row| row.contains("answered from the phone"))
-            .is_some_and(|answer| rows[answer..].iter().any(|row| row.starts_with("TurnEnd")))
+        matches!(chat.frame().phase, ui_state::PhaseView::Idle)
+            && !chat
+                .session()
+                .state()
+                .transcript()
+                .entries()
+                .any(|entry| matches!(entry, ui_state::Entry::Running { .. }))
+            && rows()
+                .iter()
+                .any(|row| row.contains("answered from the phone"))
     })
     .await;
     (card, rows())

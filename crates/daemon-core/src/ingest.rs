@@ -196,7 +196,7 @@ impl Daemon {
             report.turn_ends = batch
                 .frames
                 .iter()
-                .filter(|(_, step)| step.turn_end.is_some())
+                .filter(|(_, step)| step.report.is_some())
                 .count() as u32;
             report.picked = batch
                 .frames
@@ -244,19 +244,13 @@ impl Daemon {
             for (owner, records) in agents {
                 let mut moved = false;
                 for record in records {
-                    let of = match record {
-                        Record::Item(item) => session_event::Of::Item(item),
-                        Record::Append(append) => session_event::Of::Append(append),
-                        Record::Snapshot(snapshot) => {
-                            moved = true;
-                            session_event::Of::Snapshot(snapshot)
-                        }
-                    };
+                    // Phase, working_on, since-when and git ride the
+                    // inventory row.
+                    moved |= matches!(record, Record::Snapshot(_));
+                    let of = self.record_event(&owner, record)?;
                     self.publish_session(&owner, Arc::new(event(of)), out);
                 }
                 if moved {
-                    // Phase, working_on, since-when and git ride the
-                    // inventory row.
                     self.publish_row(&owner, out)?;
                     envelope = true;
                 }
@@ -288,10 +282,18 @@ impl Daemon {
                 tracing::warn!(%error, "publishing an agent's review failed");
             }
             self.touched.after_end.extend(committed.after_end);
+            self.touched
+                .turn_violations
+                .extend(committed.turn_violations);
             self.subagents_committed(&key, &made, committed.changes, out)?;
-            // A message waiting for its acceptance item is answered after
-            // the subscribers were told of the item.
-            self.lane_committed(agent, out);
+            // A message waiting for its acceptance is answered after the
+            // subscribers were told of what the batch committed.
+            let accepted: Vec<Vec<u8>> = batch
+                .frames
+                .iter()
+                .flat_map(|(_, step)| step.accepted.iter().cloned())
+                .collect();
+            self.lane_committed(agent, &accepted, out);
         }
         if at_end && self.journals.caught_up_due.remove(&agent) {
             self.announce_caught_up(&key, out)?;
@@ -346,6 +348,63 @@ impl Daemon {
             }
         }
         Ok(batch)
+    }
+
+    /// A turn record with the items it draws above its work, each in full:
+    /// a finished turn's openers, steers and answer, so a reader that
+    /// joined while it ran folds it with no fetch; the running turn's
+    /// openers and steers, as a tail carries it to a reader who holds none
+    /// of it.
+    pub(crate) fn turn_event(
+        &self,
+        owner: &AgentKey,
+        turn: wire::Turn,
+    ) -> Result<session_event::Of, store::StoreError> {
+        let mut shown = Vec::new();
+        for key in store::TurnEntry::shown_keys(&turn) {
+            shown.extend(self.store.get(owner, key)?);
+        }
+        Ok(session_event::Of::Turn(wire::TurnEntry {
+            turn: Some(turn),
+            shown,
+        }))
+    }
+
+    /// A committed or absorbed record as the agent's streams carry it. A
+    /// turn that has ended carries the items its fold draws; one still
+    /// running carries none, since a stream that hears its record hears
+    /// each of its items as an item of its own, after it.
+    pub(crate) fn record_event(
+        &self,
+        owner: &AgentKey,
+        record: Record,
+    ) -> Result<session_event::Of, store::StoreError> {
+        Ok(match record {
+            Record::Item(item) => session_event::Of::Item(item),
+            Record::Append(append) => session_event::Of::Append(append),
+            Record::Snapshot(snapshot) => session_event::Of::Snapshot(snapshot),
+            Record::Turn(turn) if turn.ended_at_ms.is_none() => {
+                session_event::Of::Turn(wire::TurnEntry {
+                    turn: Some(turn),
+                    shown: Vec::new(),
+                })
+            }
+            Record::Turn(turn) => self.turn_event(owner, turn)?,
+        })
+    }
+
+    /// Tells each turn's agent's streams of the turn, as a commit tells
+    /// them of the records it made.
+    pub(crate) fn publish_turns(
+        &mut self,
+        turns: Vec<(AgentKey, wire::Turn)>,
+        out: &mut Vec<Output>,
+    ) -> Result<(), store::StoreError> {
+        for (owner, turn) in turns {
+            let of = self.turn_event(&owner, turn)?;
+            self.publish_session(&owner, Arc::new(event(of)), out);
+        }
+        Ok(())
     }
 
     /// Sets the agent's CaughtUp marker and answers it to the agent's
@@ -473,6 +532,25 @@ mod tests {
                 } if *call == to => Some(match &event.of {
                     Some(session_event::Of::Item(item)) => item.key.clone(),
                     Some(session_event::Of::CaughtUp(c)) => format!("caught_up r{}", c.revision),
+                    Some(session_event::Of::Turn(entry)) => {
+                        let turn = entry.turn.as_ref().expect("a turn event carries its turn");
+                        let shown: Vec<&str> =
+                            entry.shown.iter().map(|item| item.key.as_str()).collect();
+                        match turn.ended_at_ms {
+                            None if shown.is_empty() => format!("turn {} open", turn.id),
+                            None => format!("turn {} open [{}]", turn.id, shown.join(" ")),
+                            Some(_) => {
+                                format!(
+                                    "turn {} {} [{}]",
+                                    turn.id,
+                                    wire::TurnOutcome::try_from(turn.outcome)
+                                        .unwrap_or_default()
+                                        .as_str_name(),
+                                    shown.join(" ")
+                                )
+                            }
+                        }
+                    }
                     other => format!("{other:?}"),
                 }),
                 _ => None,
@@ -661,7 +739,7 @@ mod tests {
     fn a_turn_end_runs_a_drain_pass_once_the_sweep_is_done() {
         let mut rig = rig();
         let mut ended = item(0);
-        ended.turn_end = Some(wire::TurnEnd::default());
+        ended.report = Some(wire::TurnReport::default());
         rig.journal
             .append(&ended)
             .expect("the journal takes a step");
@@ -682,7 +760,7 @@ mod tests {
         assert_eq!(drained(&step(&mut rig.daemon, Input::Swept)), vec![1]);
 
         let mut again = item(1);
-        again.turn_end = Some(wire::TurnEnd::default());
+        again.report = Some(wire::TurnReport::default());
         rig.journal
             .append(&again)
             .expect("the journal takes a step");
@@ -884,5 +962,535 @@ mod tests {
         let during = step(&mut rig.daemon, Input::Nudge { agent: AGENT });
         assert_eq!(answered(&during, call), vec!["k002"]);
         assert_eq!(dumps_in(&during), Vec::<&crate::DumpReason>::new());
+    }
+
+    fn stamped(key: &str, turn: u64, at_ms: i64) -> Item {
+        Item {
+            key: key.into(),
+            text: format!("text of {key}"),
+            at_ms,
+            turn,
+            ..Item::default()
+        }
+    }
+
+    fn opened(id: u64, at_ms: i64) -> wire::Turn {
+        wire::Turn {
+            id,
+            started_at_ms: at_ms,
+            ..wire::Turn::default()
+        }
+    }
+
+    fn ended(id: u64, at_ms: i64, opened_by: &[&str], answer: &[&str]) -> wire::Turn {
+        wire::Turn {
+            ended_at_ms: Some(at_ms),
+            outcome: wire::TurnOutcome::Completed as i32,
+            opened_by: opened_by.iter().map(|key| (*key).into()).collect(),
+            answer: answer.iter().map(|key| (*key).into()).collect(),
+            ..opened(id, 1_000)
+        }
+    }
+
+    /// Each record reaches the agent's streams in the order the commit made
+    /// it: a turn's open before its first item, its end after its last with
+    /// the items a folded turn draws, and the next turn's open after that
+    /// end and before anything of it.
+    #[test]
+    fn turn_records_fan_out_as_turn_events_in_commit_order() {
+        let mut rig = rig();
+        let call = CallId(1);
+        subscribed(&mut rig.daemon, call);
+        step(&mut rig.daemon, Input::AgentHello { agent: AGENT });
+        for frame in [
+            Step {
+                items: vec![stamped("p1", 1, 1_000)],
+                turns: vec![opened(1, 1_000)],
+                ..Step::default()
+            },
+            Step {
+                items: vec![
+                    stamped("work", 1, 1_100),
+                    stamped("a1", 1, 1_200),
+                    stamped("p2", 2, 1_300),
+                ],
+                turns: vec![ended(1, 1_200, &["p1"], &["a1"]), opened(2, 1_300)],
+                ..Step::default()
+            },
+        ] {
+            rig.journal
+                .append(&frame)
+                .expect("the journal takes a step");
+        }
+        let out = step(&mut rig.daemon, Input::Nudge { agent: AGENT });
+        assert_eq!(
+            answered(&out, call),
+            [
+                "turn 1 open",
+                "p1",
+                "work",
+                "a1",
+                "turn 1 TURN_OUTCOME_COMPLETED [p1 a1]",
+                "turn 2 open",
+                "p2",
+                "caught_up r7",
+            ]
+        );
+        assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
+    }
+
+    /// A process killed in a turn never lets its interpreter say the
+    /// provider exited: the daemon, marking the agent ended with its own
+    /// cause, ends the turn in the same write and tells its streams.
+    #[test]
+    fn a_killed_incarnations_open_turn_ends_exited() {
+        let mut rig = rig();
+        let call = CallId(1);
+        subscribed(&mut rig.daemon, call);
+        step(&mut rig.daemon, Input::AgentHello { agent: AGENT });
+        rig.journal
+            .append(&Step {
+                items: vec![stamped("p1", 1, 1_000), stamped("run", 1, 4_000)],
+                turns: vec![opened(1, 1_000)],
+                ..Step::default()
+            })
+            .expect("the journal takes a step");
+        step(&mut rig.daemon, Input::Nudge { agent: AGENT });
+
+        let out = step(
+            &mut rig.daemon,
+            Input::ControlClosed {
+                agent: AGENT,
+                ended: crate::Ended::Exited,
+            },
+        );
+        assert_eq!(answered(&out, call), ["turn 1 TURN_OUTCOME_EXITED []"]);
+        let key = AgentKey::new(OWN, AGENT.0);
+        let row = rig.daemon.store.agent(&key).unwrap().unwrap();
+        assert_eq!(
+            (row.lifecycle, row.exit_cause),
+            (
+                wire::Lifecycle::Exited as i32,
+                wire::ExitCause::EndedUnexpectedly as i32
+            )
+        );
+        let turn = rig.daemon.store.turn(&key, 1).unwrap().unwrap();
+        assert_eq!(turn.outcome, wire::TurnOutcome::Exited as i32);
+        assert_eq!(turn.ended_at_ms, Some(4_000), "ended at its newest item");
+        assert_eq!(
+            turn.revision,
+            row.next_revision - 1,
+            "the end takes the agent's next revision"
+        );
+        assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
+    }
+
+    /// A process killed while its agent streams leaves rows half written:
+    /// the daemon ends the turn as it finds the process gone. Resumed, the
+    /// next incarnation first closes what the last one left (agent-core's
+    /// start replays the provider's exit before it reincarnates): it says
+    /// the turn's end again and finalizes the streaming reply and the open
+    /// ask, beside a loose boundary row. The turn was announced finished, so
+    /// none of that changes it, and none of it is an interpreter's bug.
+    #[test]
+    fn a_resumed_incarnations_recovery_leaves_the_turn_the_kill_ended() {
+        let mut rig = rig();
+        let call = CallId(1);
+        subscribed(&mut rig.daemon, call);
+        step(&mut rig.daemon, Input::AgentHello { agent: AGENT });
+        let prompt = Item {
+            input_id: b"first".to_vec(),
+            ..stamped("p1", 1, 1_000)
+        };
+        rig.journal
+            .append(&Step {
+                items: vec![prompt, stamped("ask", 1, 2_000), stamped("reply", 1, 3_000)],
+                appends: vec![wire::Append {
+                    key: "reply".into(),
+                    text: " and the".into(),
+                    ..wire::Append::default()
+                }],
+                // The running record names its prompt, as the interpreter
+                // writes it.
+                turns: vec![wire::Turn {
+                    opened_by: vec!["p1".into()],
+                    ..opened(1, 1_000)
+                }],
+                ..Step::default()
+            })
+            .expect("the journal takes a step");
+        step(&mut rig.daemon, Input::Nudge { agent: AGENT });
+        let out = step(
+            &mut rig.daemon,
+            Input::ControlClosed {
+                agent: AGENT,
+                ended: crate::Ended::Exited,
+            },
+        );
+        assert_eq!(answered(&out, call), ["turn 1 TURN_OUTCOME_EXITED [p1]"]);
+        let key = AgentKey::new(OWN, AGENT.0);
+        let killed = rig.daemon.store.turn(&key, 1).unwrap().unwrap();
+        let reply = rig.daemon.store.get(&key, "reply").unwrap().unwrap();
+
+        // Resumed: the row is live in its next incarnation.
+        let mut row = rig.daemon.store.agent(&key).unwrap().unwrap();
+        row.lifecycle = wire::Lifecycle::Live as i32;
+        row.incarnation += 1;
+        rig.daemon.store.put_agent(&row).unwrap();
+        step(&mut rig.daemon, Input::AgentHello { agent: AGENT });
+        let mut finished = stamped("reply", 1, 3_500);
+        finished.text = "text of reply and the rest".into();
+        let mut dismissed = stamped("ask", 1, 3_500);
+        dismissed.text = "dismissed".into();
+        rig.journal
+            .append(&Step {
+                items: vec![dismissed, finished, stamped("boundary", 0, 3_500)],
+                appends: vec![wire::Append {
+                    key: "reply".into(),
+                    text: " rest".into(),
+                    ..wire::Append::default()
+                }],
+                turns: vec![wire::Turn {
+                    outcome: wire::TurnOutcome::Exited as i32,
+                    ..ended(1, 3_500, &["p1"], &[])
+                }],
+                ..Step::default()
+            })
+            .expect("the journal takes the recovery step");
+        rig.journal
+            .append(&Step {
+                items: vec![stamped("p2", 2, 4_000)],
+                turns: vec![opened(2, 4_000)],
+                ..Step::default()
+            })
+            .expect("the journal takes the resume");
+        let out = step(&mut rig.daemon, Input::Nudge { agent: AGENT });
+
+        assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
+        assert!(
+            !answered(&out, call)
+                .iter()
+                .any(|told| told == "reply" || told == "ask" || told.starts_with("turn 1")),
+            "nothing of the ended turn is told again: {:?}",
+            answered(&out, call)
+        );
+        assert_eq!(rig.daemon.store.turn(&key, 1).unwrap().unwrap(), killed);
+        assert_eq!(rig.daemon.store.get(&key, "reply").unwrap().unwrap(), reply);
+        let boundary = rig.daemon.store.get(&key, "boundary").unwrap().unwrap();
+        assert_eq!(boundary.turn, 0, "the boundary row is loose");
+        assert_eq!(rig.daemon.store.get(&key, "p2").unwrap().unwrap().turn, 2);
+    }
+
+    /// An item stamped with a turn that has ended is filed loose, and the
+    /// interpreter that wrote it is reported with a dump.
+    #[test]
+    fn an_item_after_its_turns_end_asks_for_a_dump_naming_it() {
+        let mut rig = rig();
+        rig.journal
+            .append(&Step {
+                items: vec![stamped("p1", 1, 1_000)],
+                turns: vec![ended(1, 1_000, &["p1"], &[])],
+                ..Step::default()
+            })
+            .expect("the journal takes a step");
+        let out = step(&mut rig.daemon, Input::Nudge { agent: AGENT });
+        assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
+        rig.journal
+            .append(&Step {
+                items: vec![stamped("late", 1, 2_000)],
+                ..Step::default()
+            })
+            .expect("the journal takes a step");
+        let out = step(&mut rig.daemon, Input::Nudge { agent: AGENT });
+        let dumps = dumps_in(&out);
+        let [crate::DumpReason::Violation(violation)] = dumps[..] else {
+            panic!("one dump for the violation: {dumps:?}");
+        };
+        assert_eq!(violation.invariant, crate::NEW_ITEM_IN_ENDED_TURN);
+        assert!(violation.detail.contains("late"), "{violation}");
+    }
+
+    /// A client's stream opened by `tail` entries.
+    fn subscribed_by(daemon: &mut Daemon, call: CallId, tail: u32) -> Vec<Output> {
+        step(
+            daemon,
+            Input::ClientCall {
+                call,
+                request: ClientRequest::SubscribeSession {
+                    agent_id: AGENT.0.to_vec(),
+                    tail,
+                },
+            },
+        )
+    }
+
+    /// What `answered` says, the opening's frame named rather than spelled.
+    fn told(out: &[Output], to: CallId) -> Vec<String> {
+        answered(out, to)
+            .into_iter()
+            .map(|told| match told {
+                told if told.starts_with("Some(Opening(") => "opening".into(),
+                told if told.starts_with("Some(Snapshot(") => "snapshot".into(),
+                told => told,
+            })
+            .collect()
+    }
+
+    /// Commits each frame, in order, as one ingest.
+    fn ingested(rig: &mut Rig, frames: Vec<Step>) -> Vec<Output> {
+        step(&mut rig.daemon, Input::AgentHello { agent: AGENT });
+        for frame in frames {
+            rig.journal
+                .append(&frame)
+                .expect("the journal takes a step");
+        }
+        step(&mut rig.daemon, Input::Nudge { agent: AGENT })
+    }
+
+    /// A loose row, two finished turns and a running one, with a snapshot.
+    fn three_turns() -> Vec<Step> {
+        vec![
+            Step {
+                items: vec![stamped("hello", 0, 900)],
+                snapshot: Some(wire::Snapshot {
+                    kind: wire::Kind::Codex as i32,
+                    body: vec![7],
+                    ..wire::Snapshot::default()
+                }),
+                ..Step::default()
+            },
+            Step {
+                items: vec![stamped("p1", 1, 1_000), stamped("w1", 1, 1_100)],
+                turns: vec![opened(1, 1_000)],
+                ..Step::default()
+            },
+            Step {
+                items: vec![stamped("a1", 1, 1_200)],
+                turns: vec![ended(1, 1_200, &["p1"], &["a1"])],
+                ..Step::default()
+            },
+            Step {
+                items: vec![stamped("p2", 2, 1_300), stamped("a2", 2, 1_400)],
+                turns: vec![opened(2, 1_300)],
+                ..Step::default()
+            },
+            Step {
+                turns: vec![wire::Turn {
+                    started_at_ms: 1_300,
+                    ..ended(2, 1_400, &["p2"], &["a2"])
+                }],
+                ..Step::default()
+            },
+            Step {
+                items: vec![stamped("p3", 3, 1_500), stamped("w3", 3, 1_600)],
+                turns: vec![opened(3, 1_500)],
+                ..Step::default()
+            },
+        ]
+    }
+
+    /// An opening is the snapshot, then the newest entries oldest
+    /// first: a finished turn as one event with the items it draws, a loose
+    /// row as itself, and the running turn as one entry, its record before
+    /// its newest items.
+    #[test]
+    fn an_opening_is_the_snapshot_then_the_newest_entries() {
+        let mut rig = rig();
+        let out = ingested(&mut rig, three_turns());
+        assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
+        let opened = subscribed_by(&mut rig.daemon, CallId(1), 2);
+        assert_eq!(
+            told(&opened, CallId(1)),
+            [
+                "opening",
+                "snapshot",
+                "turn 2 TURN_OUTCOME_COMPLETED [p2 a2]",
+                "turn 3 open",
+                "p3",
+                "w3",
+                "caught_up r14",
+            ]
+        );
+        let whole = subscribed_by(&mut rig.daemon, CallId(2), 48);
+        assert_eq!(
+            told(&whole, CallId(2)),
+            [
+                "opening",
+                "snapshot",
+                "hello",
+                "turn 1 TURN_OUTCOME_COMPLETED [p1 a1]",
+                "turn 2 TURN_OUTCOME_COMPLETED [p2 a2]",
+                "turn 3 open",
+                "p3",
+                "w3",
+                "caught_up r14",
+            ]
+        );
+    }
+
+    /// A chat opened mid-way through a long running turn gets it as one
+    /// entry: its record with the prompt that opened it, then its newest
+    /// items and nothing older of it. Paging older from there reads the
+    /// finished turns before it, never its earlier work.
+    #[test]
+    fn an_opening_mid_way_through_a_long_turn_carries_its_prompt_and_newest_items() {
+        let mut rig = rig();
+        let mut frames = vec![
+            Step {
+                items: vec![stamped("p1", 1, 1_000), stamped("a1", 1, 1_100)],
+                turns: vec![ended(1, 1_100, &["p1"], &["a1"])],
+                ..Step::default()
+            },
+            Step {
+                items: vec![stamped("p2", 2, 2_000)],
+                turns: vec![wire::Turn {
+                    opened_by: vec!["p2".into()],
+                    ..opened(2, 2_000)
+                }],
+                ..Step::default()
+            },
+        ];
+        for batch in 0..10 {
+            frames.push(Step {
+                items: (0..30)
+                    .map(|n| stamped(&format!("w{}", batch * 30 + n), 2, 2_001))
+                    .collect(),
+                ..Step::default()
+            });
+        }
+        let out = ingested(&mut rig, frames);
+        assert_eq!(dumps_in(&out), Vec::<&crate::DumpReason>::new());
+
+        let opened = told(&subscribed_by(&mut rig.daemon, CallId(1), 24), CallId(1));
+        let newest: Vec<String> = (276..300).map(|n| format!("w{n}")).collect();
+        assert_eq!(
+            opened[..4],
+            [
+                "opening",
+                "snapshot",
+                "turn 1 TURN_OUTCOME_COMPLETED [p1 a1]",
+                "turn 2 open [p2]"
+            ]
+        );
+        assert_eq!(opened[4..opened.len() - 1], newest[..]);
+        assert_eq!(opened.len(), 5 + wire::RUNNING_TURN_TAIL as usize);
+
+        // Older than anything it holds: the finished turn, and nothing of
+        // the running one's earlier work.
+        let page = |daemon: &mut Daemon, call, before_order| {
+            let out = step(
+                daemon,
+                Input::ClientCall {
+                    call,
+                    request: ClientRequest::ListEntries(wire::ListEntriesRequest {
+                        agent_id: AGENT.0.to_vec(),
+                        before_order,
+                        page_size: 24,
+                    }),
+                },
+            );
+            out.into_iter()
+                .find_map(|output| match output {
+                    Output::Answer {
+                        response: Response::Entries(page),
+                        ..
+                    } => Some(page),
+                    _ => None,
+                })
+                .expect("the page is answered")
+        };
+        let below_the_prompt = page(&mut rig.daemon, CallId(2), Some(3));
+        let below_the_newest = page(&mut rig.daemon, CallId(3), Some(279));
+        for older in [below_the_prompt, below_the_newest] {
+            let kinds: Vec<String> = older
+                .entries
+                .iter()
+                .map(|entry| match &entry.of {
+                    Some(wire::entry::Of::Turn(entry)) => {
+                        format!("turn {}", entry.turn.as_ref().unwrap().id)
+                    }
+                    Some(wire::entry::Of::Item(item)) => item.key.clone(),
+                    None => "nothing".into(),
+                })
+                .collect();
+            assert_eq!(kinds, ["turn 1"]);
+            assert!(older.exhausted);
+        }
+    }
+
+    /// A stream hears each turn open and end as the
+    /// commit makes them, and the running turn's items as they land.
+    #[test]
+    fn a_turn_event_announces_each_turn_open_and_end() {
+        let mut rig = rig();
+        subscribed_by(&mut rig.daemon, CallId(1), 48);
+        let out = ingested(&mut rig, three_turns());
+        let told = told(&out, CallId(1));
+        let turns: Vec<&str> = told
+            .iter()
+            .map(String::as_str)
+            .filter(|told| told.starts_with("turn "))
+            .collect();
+        assert_eq!(
+            turns,
+            [
+                "turn 1 open",
+                "turn 1 TURN_OUTCOME_COMPLETED [p1 a1]",
+                "turn 2 open",
+                "turn 2 TURN_OUTCOME_COMPLETED [p2 a2]",
+                "turn 3 open",
+            ],
+            "{told:?}"
+        );
+        assert!(told.contains(&"w3".to_owned()), "{told:?}");
+    }
+
+    /// A turn's ending event carries in full the items its fold draws (its
+    /// openers, steers and answer), and none of its work.
+    #[test]
+    fn the_ending_turn_event_carries_its_shown_items() {
+        let mut rig = rig();
+        subscribed_by(&mut rig.daemon, CallId(1), 48);
+        let out = ingested(
+            &mut rig,
+            vec![
+                Step {
+                    items: vec![stamped("p1", 1, 1_000), stamped("w1", 1, 1_100)],
+                    turns: vec![opened(1, 1_000)],
+                    ..Step::default()
+                },
+                Step {
+                    items: vec![stamped("s1", 1, 1_150), stamped("a1", 1, 1_200)],
+                    turns: vec![wire::Turn {
+                        steers: vec!["s1".into()],
+                        ..ended(1, 1_200, &["p1"], &["a1"])
+                    }],
+                    ..Step::default()
+                },
+            ],
+        );
+        let key = AgentKey::new(OWN, AGENT.0);
+        let entry = out
+            .iter()
+            .find_map(|output| match output {
+                Output::Answer {
+                    call: CallId(1),
+                    response: Response::Session(event),
+                } => match &event.of {
+                    Some(session_event::Of::Turn(entry))
+                        if entry.turn.as_ref().is_some_and(|t| t.ended_at_ms.is_some()) =>
+                    {
+                        Some(entry.clone())
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("the turn's end is told: {out:?}"));
+        let stored: Vec<Item> = ["p1", "s1", "a1"]
+            .iter()
+            .map(|key_of| rig.daemon.store.get(&key, key_of).unwrap().unwrap())
+            .collect();
+        assert_eq!(entry.shown, stored);
     }
 }

@@ -51,8 +51,8 @@ pub use status::NotSent;
 use tonic::Status;
 use tonic::body::Body;
 use tonic::codegen::{StdError, http};
-pub use transport::Conn;
 use transport::{Address, Memory, Socket, Transport};
+pub use transport::{Conn, received_bytes};
 use uuid::Uuid;
 use wire::ErrorCode;
 

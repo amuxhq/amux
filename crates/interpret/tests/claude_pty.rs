@@ -426,7 +426,8 @@ fn failed_report(id: &[u8]) -> Event {
 /// transcript shows the words alone.
 #[test]
 fn a_failed_report_is_worded_for_the_parents_provider() {
-    let (mut state, _) = ClaudePty::initial(&wire::AgentSpec::default());
+    // Idle, so Claude takes it at once and its row is drawn with it.
+    let (mut state, _) = started_claude();
     let stepped = ClaudePty::step(&mut state, failed_report(b"env-failed"));
     let injected = stepped.effects.iter().find_map(|effect| match effect {
         Effect::Inject { text, .. } => Some(text.clone()),
@@ -440,6 +441,83 @@ fn a_failed_report_is_worded_for_the_parents_provider() {
         stepped.step.items[0].text,
         "the provider exited: exit code 1"
     );
+}
+
+/// An agent message Claude cannot take as it arrives (still starting, or
+/// busy) is handed to its socket at once, but its row waits until Claude
+/// shows it to the model: drawn then, it is the first item and the named
+/// opener of the turn Claude runs for it, not a loose row above that turn.
+#[test]
+fn an_agent_message_claude_takes_later_opens_the_turn_it_is_shown_in() {
+    let (mut state, _) = ClaudePty::initial(&wire::AgentSpec::default());
+    let envelope = wire::Envelope {
+        id: b"env-1".to_vec(),
+        body: Some(wire::envelope::Body::Message(wire::MessageBody {
+            text: "look at the diff".to_owned(),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    let arrived = ClaudePty::step(&mut state, Event::AgentMessage(envelope));
+    assert!(
+        arrived
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Inject { .. })),
+        "handed to Claude's socket at once"
+    );
+    assert!(arrived.step.items.is_empty(), "{:?}", arrived.step.items);
+    assert!(arrived.step.turns.is_empty());
+    assert_eq!(
+        arrived.step.accepted,
+        [b"env-1".to_vec()],
+        "accepted as it arrives, though its row waits"
+    );
+
+    let shown = ClaudePty::step(
+        &mut state,
+        transcript_row(serde_json::json!({
+            "type": "user",
+            "uuid": "u1",
+            "isMeta": true,
+            "origin": {"kind": "peer"},
+            "sessionId": "s1",
+            "timestamp": "2027-01-15T08:00:00.000Z",
+            "message": {
+                "role": "user",
+                "content": "Another Claude session sent a message:\nlook at the diff\n\nThis came from another Claude session \u{2014} not typed by your user.",
+            },
+        })),
+    );
+    let stamps: Vec<(&str, u64)> = shown
+        .step
+        .items
+        .iter()
+        .map(|item| (item.key.as_str(), item.turn))
+        .collect();
+    assert_eq!(stamps, [("agent-message:656e762d31", 1)]);
+    assert_eq!(shown.step.turns.len(), 1, "{:?}", shown.step.turns);
+    assert_eq!(shown.step.turns[0].id, 1);
+    assert!(state.shared().pending_messages().is_empty());
+    let ended = ClaudePty::step(
+        &mut state,
+        transcript_row(serde_json::json!({
+            "type": "system",
+            "subtype": "turn_duration",
+            "uuid": "d1",
+            "durationMs": 5,
+            "sessionId": "s1",
+            "timestamp": "2027-01-15T08:00:00.010Z",
+        })),
+    );
+    let record = ended
+        .step
+        .turns
+        .iter()
+        .find(|turn| turn.ended_at_ms.is_some())
+        .expect("the turn ends");
+    assert_eq!(record.opened_by, ["agent-message:656e762d31"]);
+    assert!(ended.broken.is_none(), "{:?}", ended.broken);
 }
 
 // --- plan approval choices: Yes, Yes and switch to a named permission, Keep
@@ -2521,7 +2599,7 @@ fn auto_modes_refusal_of_a_subagents_call_is_drawn_in_its_chat() {
 
 /// Every call row of the agent's own, by key, in one step: its state and
 /// what it handed back.
-fn own_calls(step: &wire::Step) -> Vec<(String, wire::ToolState, String)> {
+pub(crate) fn own_calls(step: &wire::Step) -> Vec<(String, wire::ToolState, String)> {
     use prost::Message as _;
     step.items
         .iter()
@@ -2536,23 +2614,51 @@ fn own_calls(step: &wire::Step) -> Vec<(String, wire::ToolState, String)> {
         .collect()
 }
 
+/// Each turn's end record in `frames`, by turn id, with the index of the
+/// frame that carried it.
+pub(crate) fn turn_ends(
+    frames: &[interpret::Replayed],
+) -> std::collections::BTreeMap<u64, (usize, wire::Turn)> {
+    let mut ends = std::collections::BTreeMap::new();
+    for (index, frame) in frames.iter().enumerate() {
+        for turn in &frame.step.turns {
+            if turn.ended_at_ms.is_some() {
+                ends.insert(turn.id, (index, turn.clone()));
+            }
+        }
+    }
+    ends
+}
+
 /// A SendMessage that resumes a subagent in the background is that
-/// subagent's continued call: Claude's result says only that it resumed
-/// (`{"success":true,"message":"Resuming agent …"}`, for the model), so the
-/// row runs on with no answer until the subagent's end, and then hands
-/// back what the subagent said.
+/// subagent's continued call, and it finishes as launched: Claude's result
+/// says only that it resumed (`{"success":true,"message":"Resuming agent
+/// …"}`, for the model), and the call is final when its turn ends, though
+/// the subagent runs on. What the subagent said is read from Claude's
+/// notification at its end.
 #[test]
-fn a_continuation_hands_back_the_subagents_reply_not_claudes_json() {
+fn the_call_that_launched_background_work_is_final_when_its_turn_ends() {
     const CALL: &str = "toolu_01FToX5ZAtVt7pWXpZtBpjTu";
     let frames =
         interpret::replay::<ClaudePty>(&fixtures().join("recorded_subagent_continued.json"))
             .unwrap();
-    let rows: Vec<(wire::ToolState, String)> = frames
-        .iter()
-        .flat_map(|frame| own_calls(&frame.step))
-        .filter(|(key, _, _)| key == CALL)
-        .map(|(_, state, answer)| (state, answer))
-        .collect();
+    let ends = turn_ends(&frames);
+    let mut rows = Vec::new();
+    for (index, frame) in frames.iter().enumerate() {
+        for item in frame.step.items.iter().filter(|item| item.key == CALL) {
+            let (ended, _) = ends[&item.turn];
+            assert!(
+                index <= ended,
+                "{CALL} written at frame {index}, after its turn's end at {ended}"
+            );
+        }
+        rows.extend(
+            own_calls(&frame.step)
+                .into_iter()
+                .filter(|(key, _, _)| key == CALL)
+                .map(|(_, state, answer)| (state, answer)),
+        );
+    }
     assert!(
         rows.iter()
             .all(|(_, answer)| !answer.contains("Resuming agent")),
@@ -2560,26 +2666,71 @@ fn a_continuation_hands_back_the_subagents_reply_not_claudes_json() {
     );
     assert_eq!(
         rows.last(),
-        Some(&(wire::ToolState::Succeeded, "FOUR FIVE SIX".to_owned())),
-        "{rows:#?}"
-    );
-    // Between Claude's result and the subagent's end it runs, with nothing
-    // to hand back yet.
-    assert_eq!(
-        rows[rows.len() - 2],
-        (wire::ToolState::Running, String::new()),
+        Some(&(wire::ToolState::Succeeded, String::new())),
         "{rows:#?}"
     );
 }
 
+/// The background notification items of `steps`, the agent's own: each
+/// one's key, turn, state and text.
+pub(crate) fn notifications<'a>(
+    steps: impl IntoIterator<Item = &'a wire::Step>,
+) -> Vec<(String, u64, wire::TaskState, String)> {
+    use prost::Message as _;
+    steps
+        .into_iter()
+        .flat_map(|step| &step.items)
+        .filter_map(
+            |item| match wire::ClaudeItem::decode(&item.body[..]).ok()?.kind? {
+                wire::claude_item::Kind::Task(task) => {
+                    Some((item.key.clone(), item.turn, task.state(), item.text.clone()))
+                }
+                _ => None,
+            },
+        )
+        .collect()
+}
+
+/// Claude answers a background subagent's end with a turn of its own,
+/// begun by its notification: the notification is an item of its own,
+/// carrying what the subagent said, and it is that turn's first item and
+/// what the turn's record names as its opener.
+#[test]
+fn a_background_jobs_notification_opens_the_next_turn_as_its_first_item() {
+    let frames =
+        interpret::replay::<ClaudePty>(&fixtures().join("recorded_subagent_continued.json"))
+            .unwrap();
+    let ends = turn_ends(&frames);
+    let notified = notifications(frames.iter().map(|frame| &frame.step));
+    let said: Vec<&str> = notified
+        .iter()
+        .map(|(_, _, _, text)| text.as_str())
+        .collect();
+    assert_eq!(said, ["ONE TWO THREE", "FOUR FIVE SIX"], "{notified:#?}");
+    for (key, turn, state, _) in &notified {
+        assert_eq!(*state, wire::TaskState::Completed, "{key}");
+        let (_, record) = &ends[turn];
+        assert_eq!(
+            record.opened_by.first(),
+            Some(key),
+            "turn {turn}: {record:?}"
+        );
+        let first = frames
+            .iter()
+            .flat_map(|frame| &frame.step.items)
+            .find(|item| item.turn == *turn)
+            .map(|item| item.key.as_str());
+        assert_eq!(first, Some(key.as_str()), "turn {turn}");
+    }
+}
+
 /// A continued subagent's end can be read before the parent's transcript
 /// row with Claude's result of the SendMessage that resumed it, its file
-/// read to its end by then or not yet. The call then ends as that run did,
-/// with what its notice says, not as the run before it did, and does not
-/// wait for a notice already read: here the first run answered "ONE TWO
-/// THREE" and the continuation failed without a word.
+/// read to its end by then or not yet. Either way the call finishes as
+/// launched, and how the run went is its notification's: here the first
+/// run answered "ONE TWO THREE" and the continuation failed without a word.
 #[test]
-fn a_continuation_that_failed_before_its_result_is_read_hands_back_its_failure() {
+fn a_continuation_that_failed_before_its_result_is_read_says_so_in_its_notification() {
     const SEND: &str = "toolu_send";
     let with = |extra: serde_json::Value| {
         let mut value = serde_json::json!({
@@ -2647,6 +2798,7 @@ fn a_continuation_that_failed_before_its_result_is_read_hands_back_its_failure()
             (None, Some(drained()))
         };
         let mut rows = Vec::new();
+        let mut notified = Vec::new();
         for event in [
         with(
             serde_json::json!({"hook_event_name": "SubagentStart", "agent_id": "a1", "agent_type": "counter"}),
@@ -2710,34 +2862,53 @@ fn a_continuation_that_failed_before_its_result_is_read_hands_back_its_failure()
                 .filter(|(key, _, _)| key == SEND)
                 .map(|(_, state, answer)| (state, answer)),
         );
+        notified.extend(
+            notifications([&stepped.step])
+            .into_iter()
+            .map(|(_, _, state, text)| (state, text)),
+        );
     }
         assert_eq!(
             rows.last(),
-            Some(&(wire::ToolState::Failed, "API Error: overloaded".to_owned())),
+            Some(&(wire::ToolState::Succeeded, String::new())),
             "drained before the result: {drained_first}; {rows:#?}"
+        );
+        assert_eq!(
+            notified,
+            [
+                (wire::TaskState::Completed, "ONE TWO THREE".to_owned()),
+                (wire::TaskState::Failed, "API Error: overloaded".to_owned()),
+            ],
+            "drained before the result: {drained_first}"
         );
     }
 }
 
 /// What the checkpoint holds of subagents: the records of those running,
-/// and how each finished one's last run ended while a SendMessage waits.
+/// and the finished ones a SendMessage that continued them still waits on.
 fn subagents_held(state: &interpret::claude_pty::State) -> (Vec<String>, Vec<String>) {
     let state = serde_json::to_value(state).unwrap();
-    let keys = |field: &str| {
-        state[field]
-            .as_object()
-            .map(|held| held.keys().cloned().collect())
-            .unwrap_or_default()
-    };
-    (keys("subagents"), keys("ended_runs"))
+    let running = state["subagents"]
+        .as_object()
+        .map(|held| held.keys().cloned().collect())
+        .unwrap_or_default();
+    let ended = state["ended_continued"]
+        .as_array()
+        .map(|held| {
+            held.iter()
+                .filter_map(|id| id.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    (running, ended)
 }
 
 /// Nothing of a finished subagent stays in the checkpoint. Its parent's
 /// model continuing it with SendMessage starts it again as the same agent,
 /// under the SendMessage call in the agent's chat, which opens its chat.
 /// The notice of the continued run can be read before Claude's result of
-/// that call: how the run ended is kept only until that result settles the
-/// call, which hands it back.
+/// that call: the subagent's id is kept only until that result settles the
+/// call, as launched.
 #[test]
 fn a_continuation_after_its_record_is_gone_links_and_lets_go_once_settled() {
     const SEND: &str = "toolu_send";
@@ -2892,7 +3063,7 @@ fn a_continuation_after_its_record_is_gone_links_and_lets_go_once_settled() {
     assert_eq!(
         subagents_held(&state),
         (vec![], vec!["a1".to_owned()]),
-        "only how the run ended, while the SendMessage waits"
+        "only its id, while the SendMessage waits"
     );
     let resumed = serde_json::json!({
         "success": true, "message": "Resuming agent a1", "resumedAgentId": "a1",
@@ -2903,8 +3074,8 @@ fn a_continuation_after_its_record_is_gone_links_and_lets_go_once_settled() {
     );
     let row = send_row(&settled).expect("the SendMessage settles");
     assert_eq!(
-        (row.state(), row.outcome_text.as_str()),
-        (wire::ToolState::Succeeded, "FOUR FIVE SIX")
+        (row.state(), row.outcome_text.as_str(), row.child_agent_id),
+        (wire::ToolState::Succeeded, "", child)
     );
     assert_eq!(subagents_held(&state), (vec![], vec![]));
 }

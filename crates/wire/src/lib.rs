@@ -135,7 +135,7 @@ pub mod amux {
         #![allow(dead_code, clippy::enum_variant_names, clippy::large_enum_variant)]
         include!("generated/amux.experimental.rs");
 
-        pub use crate::entry::{Entry, Map};
+        pub use crate::experimental_entry::{Entry, Map};
 
         /// The workspaces experiment's entry on an agent's row:
         /// `Agent.experimental["workspaces/1"]`.
@@ -183,8 +183,8 @@ mod authority;
 mod caller_header;
 mod capabilities;
 pub mod codex;
-mod entry;
 mod error;
+mod experimental_entry;
 mod host_name;
 pub mod permissions;
 #[cfg(test)]
@@ -215,6 +215,21 @@ pub const ATTACHMENT_SIZE_LIMIT: usize = 64 * 1024 * 1024;
 /// around it (a `PutBlobRequest`'s agent id, name and mime type), so a file
 /// at the attachment limit still fits in one message.
 pub const CHANNEL_MESSAGE_SIZE_LIMIT: usize = ATTACHMENT_SIZE_LIMIT + 1024 * 1024;
+
+/// How many of the running turn's newest items a chat's opening by outline
+/// entries carries, the running turn being one entry of it: about a
+/// screen of steps anywhere. Its earlier work is read only when the reader
+/// asks for it, and a client that closes that work again keeps this many.
+pub const RUNNING_TURN_TAIL: u32 = 24;
+
+impl Step {
+    /// The record of the turn this step reports ended: an interpreter
+    /// writes the end record and the report in the same step.
+    pub fn reported(&self) -> Option<&Turn> {
+        let report = self.report.as_ref()?;
+        self.turns.iter().find(|turn| turn.id == report.turn_id)
+    }
+}
 
 /// The request header a client of a profile socket names itself in, for
 /// the usage counts only: `terminal`, `mac`, `phone` or `browser`. It is
@@ -901,8 +916,8 @@ mod tests {
     /// The types code encodes on its own rather than inside another
     /// message or a call: frames on an agent's sockets, the journal's
     /// steps, the spec an agent starts from, the link's framing, the error
-    /// reason, and each provider's item, input and snapshot bodies, which
-    /// travel as bytes.
+    /// reason, each provider's item, input and snapshot bodies, and a turn
+    /// record's body, which travel as bytes.
     const ENCODED_ON_THEIR_OWN: &[&str] = &[
         "AgentSpec",
         "CtlFrame",
@@ -924,6 +939,7 @@ mod tests {
         "AcpItem",
         "AcpInput",
         "AcpSnapshot",
+        "TurnBody",
     ];
 
     /// Every message, nested ones included, and every enum, by full name.

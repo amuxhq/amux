@@ -11,7 +11,7 @@ use ui_state::{AgentKey, FleetMsg, FleetState, InputOutcome, Msg, SessionState};
 use ui_view::{AskBody, CardState, ask_card, queue_rows};
 use wire::{Item, Kind, Phase, SessionEvent, ToolClass, ToolState, session_event};
 
-use crate::chat::layout::{Anchor, PAGE};
+use crate::chat::layout::Anchor;
 use crate::chat::{ChatEffect, ChatView};
 use crate::clipboard::ClipboardContent;
 use crate::fixtures::{self, caught_up, draw, text};
@@ -29,6 +29,16 @@ mod round2;
 mod selection;
 mod subagents;
 mod text_layout;
+
+/// Items as a page of outline entries, each entry an item.
+fn item_entries(items: Vec<Item>) -> Vec<wire::Entry> {
+    items
+        .into_iter()
+        .map(|item| wire::Entry {
+            of: Some(wire::entry::Of::Item(item)),
+        })
+        .collect()
+}
 
 fn theme() -> Theme {
     Theme::default()
@@ -143,7 +153,7 @@ fn replies(from: u64, to: u64) -> Vec<Item> {
     (from..=to).map(|order| item(order, None)).collect()
 }
 
-fn feed(view: &mut ChatView, state: &SessionState) -> (String, Option<u32>) {
+fn feed(view: &mut ChatView, state: &SessionState) -> (String, bool) {
     let (buffer, page) = draw(view, state, 0, W, H, theme());
     (text(&buffer), page)
 }
@@ -157,7 +167,7 @@ fn the_feed_follows_the_newest_row() {
     let (screen, page) = feed(&mut view, &state);
     assert!(screen.contains("reply number 60"), "{screen}");
     assert!(!screen.contains("reply number 1\n"), "{screen}");
-    assert_eq!(page, None, "order one is held: nothing older to fetch");
+    assert!(!page, "order one is held: nothing older to fetch");
 }
 
 #[test]
@@ -167,38 +177,17 @@ fn fewer_than_a_page_of_held_rows_above_the_screen_asks_for_an_older_page() {
     assert!(state.transcript().has_older());
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     let (_, page) = feed(&mut view, &state);
-    assert_eq!(page, Some(PAGE));
+    assert!(page);
     // Once asked, it waits for the window to grow before asking again.
     view.page_sent(&state);
     let (_, page) = feed(&mut view, &state);
-    assert_eq!(page, None);
+    assert!(!page);
 
     // A page's worth above the screen: no fetch.
     let state = chat(replies(51, 200));
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     let (_, page) = feed(&mut view, &state);
-    assert_eq!(page, None);
-}
-
-#[test]
-fn an_open_collapsed_run_at_the_top_asks_for_a_larger_page() {
-    // A run of 300 reads from the oldest held row, then two replies: the
-    // reads paged in while the reader was in history, where the window
-    // keeps every row it pages.
-    let mut state = chat(replies(401, 402));
-    state.update(Msg::Following(false));
-    let epoch = state.epoch();
-    state.update(Msg::Page {
-        items: (101..=400)
-            .map(|order| item(order, Some(&format!("src/file{order}.rs"))))
-            .collect(),
-        exhausted: false,
-        epoch,
-    });
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
-    let (screen, page) = feed(&mut view, &state);
-    assert!(screen.contains("Read 300+ files"), "{screen}");
-    assert_eq!(page, Some(300), "the run's count, under the cap");
+    assert!(!page);
 }
 
 #[test]
@@ -266,11 +255,11 @@ fn a_following_chat_under_live_rows_issues_no_page() {
     let mut state = chat(replies(961, 1000));
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     let (_, page) = feed(&mut view, &state);
-    assert_eq!(page, Some(PAGE));
+    assert!(page);
     view.page_sent(&state);
     let epoch = state.epoch();
-    state.update(Msg::Page {
-        items: replies(921, 960),
+    state.update(Msg::Entries {
+        entries: item_entries(replies(921, 960)),
         exhausted: false,
         epoch,
     });
@@ -283,7 +272,7 @@ fn a_following_chat_under_live_rows_issues_no_page() {
         let row = item(order, read.then_some("src/lib.rs"));
         state.update(event(session_event::Of::Item(row)));
         let (_, page) = feed(&mut view, &state);
-        assert_eq!(page, None, "a page asked while following at {order}");
+        assert!(!page, "a page asked while following at {order}");
         assert!(state.transcript().len() <= crate::chat::layout::CAP as usize);
     }
     assert_eq!(state.transcript().head(), Some(1600));
@@ -1417,7 +1406,10 @@ fn an_empty_caught_up_chat_is_not_away_by_a_lagging_fleet() {
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     view.reach = ui_view::Reach::Offline(ui_view::Offline::Plain);
     let screen = text(&draw(&mut view, &state, 0, W, H, theme()).0);
-    assert!(screen.contains("Nothing here yet."), "{screen}");
+    assert!(
+        screen.contains("Nothing here yet. Write to the agent below to start."),
+        "{screen}"
+    );
     assert!(!screen.contains("device is away"), "{screen}");
 
     state.update(event(session_event::Of::Detached(wire::Detached {})));
@@ -2340,13 +2332,11 @@ fn call_row(kind: ui_view::RowKind) -> ui_view::Row {
         at_ms: 0,
         kind,
         run: None,
-        collapsed: false,
+        placement: ui_view::Placement::Own,
         decision: None,
         attention: false,
-        parent: None,
         opens: None,
         group: None,
-        turn: None,
     }
 }
 
@@ -2361,10 +2351,9 @@ fn a_trimmed_commands_output_says_its_start_was_dropped() {
             description: String::new(),
             state: CallPhase::Running,
             exit_code: None,
-            output_head: vec!["test b ... ok".into()],
-            more_lines: 0,
             output_trimmed,
             output_tail: vec!["test b ... ok".into()],
+            output_lines: 0,
             duration_ms: None,
         })
     };
@@ -2383,10 +2372,9 @@ fn a_call_row_leads_with_what_happened_to_it() {
             description: String::new(),
             state,
             exit_code: None,
-            output_head: vec![],
-            more_lines: 0,
             output_trimmed: false,
             output_tail: vec![],
+            output_lines: 0,
             duration_ms: None,
         })
     };
@@ -2499,11 +2487,8 @@ fn an_agent_that_exited_while_the_daemon_was_away_says_exited_once() {
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
-    assert!(
-        screen.contains("stopped · while amux was stopped"),
-        "{screen}"
-    );
-    assert!(!screen.contains("stopped · exited"), "{screen}");
+    assert!(screen.contains("ended while amux was stopped"), "{screen}");
+    assert!(!screen.contains("stopped · "), "{screen}");
 
     let mut fleet = FleetState::new();
     inventory(&mut fleet, host(b"host", "desk", Reads::Online));
@@ -2523,8 +2508,8 @@ fn an_agent_that_exited_while_the_daemon_was_away_says_exited_once() {
         .take(2)
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(rows.contains("while amux was stopped"), "{screen}");
-    assert!(!rows.contains("stopped · exited"), "{screen}");
+    assert!(rows.contains("ended while amux was stopped"), "{screen}");
+    assert!(!rows.contains("stopped · "), "{screen}");
 }
 
 /// A settled agent's chat says settled, which is what the person did; one
@@ -2554,7 +2539,9 @@ fn a_settled_agents_chat_says_settled_unless_it_failed() {
     state.update(Msg::Entry(settled));
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
-    assert!(screen.contains("stopped · could not start"), "{screen}");
+    // Nobody stopped it: it could not start.
+    assert!(screen.contains("could not start"), "{screen}");
+    assert!(!screen.contains("stopped"), "{screen}");
 }
 
 /// Thinking is never drawn, with or without a measured time.
@@ -3978,10 +3965,12 @@ fn an_opened_run_stays_open_as_its_older_steps_page_in() {
     assert!(screen.contains("src/file59.rs"), "{screen}");
 
     let epoch = state.epoch();
-    state.update(Msg::Page {
-        items: (21..=40)
-            .map(|order| item(order, Some(&format!("src/file{order}.rs"))))
-            .collect(),
+    state.update(Msg::Entries {
+        entries: item_entries(
+            (21..=40)
+                .map(|order| item(order, Some(&format!("src/file{order}.rs"))))
+                .collect(),
+        ),
         exhausted: false,
         epoch,
     });
@@ -4029,22 +4018,13 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
         .encode_to_vec();
         item
     };
-    let turn_end = |order: u64| {
-        let mut item = item(order, None);
-        item.text = String::new();
-        item.body = wire::ClaudeItem {
-            kind: Some(K::Turn(wire::Turn::default())),
-        }
-        .encode_to_vec();
-        item
-    };
     let mut items = replies(1, 1);
     items.push(command(2, "just lint", 1));
     items.push(command(3, "just lint", 0));
     items.push(command(4, "just docs-check", 1));
     items.push(item(5, Some("docs/a.md")));
     items.extend(replies(6, 6));
-    let mut state = chat(items);
+    let state = chat(items.clone());
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("▸ Read 1 file, ran 3 commands"), "{screen}");
@@ -4053,7 +4033,17 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
         "until the turn ends the agent may fix it\n{screen}"
     );
 
-    state.update(event(session_event::Of::Item(turn_end(7))));
+    // The turn ended there: opened, its folded run keeps the failure.
+    let state = turned_chat(vec![Turned::new(1, items, wire::TurnOutcome::Completed)]);
+    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let (screen, _) = feed(&mut view, &state);
+    click(&mut view, &state, &screen, "Worked for");
+    // The line holds its place; at the bottom the whole turn shows.
+    view.key(
+        &state,
+        KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL),
+        theme(),
+    );
     let (screen, _) = feed(&mut view, &state);
     assert!(
         screen.contains("✗ Ran just docs-check · exit 1"),
@@ -4064,102 +4054,557 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
     assert!(failure < row_of(&screen, "3 commands"), "{screen}");
 }
 
-/// `<leader> t` switches a chat's tool steps round from collapse through
-/// show all and hide: show all lists every step with no fold line, and
-/// hide leaves only the agent's text and a failure its turn left
-/// unresolved.
-#[test]
-fn tool_steps_switch_between_collapse_show_all_and_hide() {
-    use wire::claude_item::Kind as K;
+/// Items filed under turn `turn`, and the turn's record as the daemon
+/// commits it when it ends: `opened_by`, `steers` and `answer` name items
+/// by order.
+struct Turned {
+    turn: u64,
+    items: Vec<Item>,
+    outcome: wire::TurnOutcome,
+    detail: &'static str,
+    ran_ms: i64,
+    opened_by: Vec<u64>,
+    steers: Vec<u64>,
+    answer: Vec<u64>,
+    /// Its work came live and is held; otherwise only what its fold
+    /// shows is, as when the chat opened after it ended.
+    held: bool,
+}
 
-    use crate::chat::ToolSteps;
-    let command = |order: u64, line: &str, exit: i32| {
-        let mut item = item(order, Some("unused"));
-        item.body = wire::ClaudeItem {
-            kind: Some(K::Tool(wire::ClaudeToolCall {
-                name: "Bash".into(),
-                state: ToolState::Succeeded as i32,
-                class: ToolClass::Consequential as i32,
-                input: Some(interpret::tool_input(
-                    "Bash",
-                    "",
-                    &serde_json::json!({ "command": line }),
-                    "",
-                )),
-                exit_code: Some(exit),
-                ..Default::default()
-            })),
+impl Turned {
+    fn new(turn: u64, items: Vec<Item>, outcome: wire::TurnOutcome) -> Turned {
+        let first = items.first().map_or(0, |item| item.order);
+        let last = items.last().map_or(0, |item| item.order);
+        Turned {
+            turn,
+            items,
+            outcome,
+            detail: "",
+            ran_ms: 91_000,
+            opened_by: vec![first],
+            steers: Vec::new(),
+            answer: vec![last],
+            held: true,
         }
-        .encode_to_vec();
-        item
-    };
-    let mut items = replies(1, 1);
-    items.push(command(2, "just lint", 1));
-    items.push(command(3, "just lint", 0));
-    items.push(command(4, "just docs-check", 1));
-    items.push(item(5, Some("docs/a.md")));
-    items.extend(replies(6, 6));
-    let mut turn_end = item(7, None);
-    turn_end.text = String::new();
-    turn_end.body = wire::ClaudeItem {
-        kind: Some(K::Turn(wire::Turn::default())),
     }
-    .encode_to_vec();
-    items.push(turn_end);
-    // A second turn still at it: five reads, no text after them yet.
-    items.extend(replies(8, 8));
-    items.extend((9..=13).map(|order| item(order, Some(&format!("src/file{order}.rs")))));
-    let state = chat(items);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
-    assert_eq!(view.tools, ToolSteps::Collapse);
-    let (screen, _) = feed(&mut view, &state);
-    assert!(screen.contains("▸ Read 1 file, ran 3 commands"), "{screen}");
-    assert!(
-        screen.contains("✗ Ran just docs-check · exit 1"),
-        "{screen}"
-    );
-    assert!(!screen.contains("just lint"), "{screen}");
-    // Under way, only its newest step shows, under what the rest did.
-    assert!(screen.contains("▸ Read 4 files"), "{screen}");
-    assert!(!screen.contains("src/file12.rs"), "{screen}");
-    assert!(screen.contains("src/file13.rs"), "{screen}");
+}
 
-    assert_eq!(view.switch_tools(), ToolSteps::ShowAll);
-    let (screen, _) = feed(&mut view, &state);
-    assert!(!screen.contains("ran 3 commands"), "{screen}");
-    assert!(!screen.contains("Read 4 files"), "{screen}");
-    for words in ["just lint", "just docs-check", "docs/a.md"] {
-        assert!(screen.contains(words), "{words}:\n{screen}");
+/// A live chat of finished turns, each committed as the daemon commits it:
+/// its items, then its record with the items its fold draws.
+fn turned_chat(turns: Vec<Turned>) -> SessionState {
+    let mut state = chat(Vec::new());
+    for turned in turns {
+        let first = turned.items.first().map_or(0, |item| item.order);
+        let last = turned.items.last().map_or(0, |item| item.order);
+        let started = first as i64 * 1_000;
+        if turned.held {
+            state.update(event(session_event::Of::Turn(wire::TurnEntry {
+                turn: Some(wire::Turn {
+                    id: turned.turn,
+                    revision: 1,
+                    started_at_ms: started,
+                    ..wire::Turn::default()
+                }),
+                shown: Vec::new(),
+            })));
+            for mut item in turned.items.clone() {
+                item.turn = turned.turn;
+                state.update(event(session_event::Of::Item(item)));
+            }
+        }
+        let keys = |orders: &[u64]| orders.iter().map(|order| format!("k{order}")).collect();
+        let record = wire::Turn {
+            id: turned.turn,
+            revision: 2,
+            first_order: first,
+            last_order: last,
+            started_at_ms: started,
+            ended_at_ms: Some(started + turned.ran_ms),
+            outcome: turned.outcome as i32,
+            opened_by: keys(&turned.opened_by),
+            steers: keys(&turned.steers),
+            answer: keys(&turned.answer),
+            body: if turned.detail.is_empty() {
+                Vec::new()
+            } else {
+                wire::TurnBody {
+                    detail: turned.detail.into(),
+                    duration_ms: None,
+                }
+                .encode_to_vec()
+            },
+        };
+        let shown = turned
+            .items
+            .iter()
+            .filter(|item| {
+                let order = &item.order;
+                turned.opened_by.contains(order)
+                    || turned.steers.contains(order)
+                    || turned.answer.contains(order)
+            })
+            .map(|item| Item {
+                turn: turned.turn,
+                ..item.clone()
+            })
+            .collect();
+        state.update(event(session_event::Of::Turn(wire::TurnEntry {
+            turn: Some(record),
+            shown,
+        })));
     }
-    for order in 9..=13 {
-        assert!(screen.contains(&format!("src/file{order}.rs")), "{screen}");
-    }
+    state
+}
 
-    assert_eq!(view.switch_tools(), ToolSteps::Hide);
-    let (screen, _) = feed(&mut view, &state);
-    assert!(
-        screen.contains("✗ Ran just docs-check · exit 1"),
-        "{screen}"
-    );
-    for words in [
-        "just lint",
-        "docs/a.md",
-        "ran 3 commands",
-        "Read 4 files",
-        "src/file",
-    ] {
-        assert!(!screen.contains(words), "{words}:\n{screen}");
-    }
-    for order in [1, 6, 8] {
-        assert!(
-            screen.contains(&format!("reply number {order}")),
-            "{screen}"
+/// The opened line stays on its screen row: its work goes in between it
+/// and its answer as each page lands, and closing collapses the work into
+/// it. Following the newest row with the screen full, and in a chat too
+/// short to fill it.
+#[test]
+fn an_opened_turns_line_holds_its_row_through_every_page_and_the_close() {
+    for earlier in [5, 0] {
+        let mut turns: Vec<Turned> = (0..earlier)
+            .map(|at| {
+                let from = at * 4 + 1;
+                let mut items = vec![prompt_item(from, &format!("prompt {at}"))];
+                items.extend(replies(from + 1, from + 3));
+                Turned::new(at + 1, items, wire::TurnOutcome::Completed)
+            })
+            .collect();
+        let from = earlier * 4 + 1;
+        let mut work = vec![prompt_item(from, "the last prompt")];
+        work.extend(replies(from + 1, from + 2));
+        work.push(item(from + 3, Some("src/journal.rs")));
+        work.push(item(from + 4, Some("src/writer.rs")));
+        work.extend(replies(from + 5, from + 8));
+        let opened = earlier + 1;
+        turns.push(Turned {
+            ran_ms: 5_000,
+            held: false,
+            ..Turned::new(opened, work.clone(), wire::TurnOutcome::Completed)
+        });
+        let mut state = turned_chat(turns);
+        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let (screen, _) = feed(&mut view, &state);
+        let first_work = format!("reply number {}", from + 1);
+        assert!(!screen.contains(&first_work), "{screen}");
+        let row = row_of(&screen, "Worked for 5s ›");
+        let held = |screen: &str, what: &str| {
+            assert_eq!(
+                row_of(screen, "Worked for 5s ⌄"),
+                row,
+                "{what}, with {earlier} turns before:\n{screen}"
+            );
+        };
+
+        let effects = click(&mut view, &state, &screen, "Worked for 5s");
+        assert_eq!(effects, vec![ChatEffect::OpenTurn(opened)]);
+        let (screen, _) = feed(&mut view, &state);
+        held(&screen, "opened");
+        assert!(screen.contains("loading"), "{screen}");
+
+        let page = |state: &mut SessionState, items: &[Item], done: bool| {
+            let epoch = state.epoch();
+            state.update(Msg::TurnItems {
+                turn: opened,
+                items: items
+                    .iter()
+                    .map(|item| Item {
+                        turn: opened,
+                        ..item.clone()
+                    })
+                    .collect(),
+                done,
+                epoch,
+            });
+        };
+        page(&mut state, &work[..3], false);
+        let (screen, _) = feed(&mut view, &state);
+        held(&screen, "its first page landed");
+        assert!(row < row_of(&screen, &first_work), "{screen}");
+        page(&mut state, &work[3..], true);
+        let (screen, _) = feed(&mut view, &state);
+        held(&screen, "its last page landed");
+        assert!(!screen.contains("loading"), "{screen}");
+
+        let effects = click(&mut view, &state, &screen, "Worked for 5s");
+        assert_eq!(effects, vec![ChatEffect::CloseTurn(opened)]);
+        let (screen, _) = feed(&mut view, &state);
+        assert_eq!(
+            row_of(&screen, "Worked for 5s ›"),
+            row,
+            "closed, with {earlier} turns before:\n{screen}"
         );
     }
+}
 
-    assert_eq!(view.switch_tools(), ToolSteps::Collapse);
+/// A chat opened mid-way through a running turn draws the turn's prompt,
+/// one "Earlier work" row and its newest items. Opened by a click, Enter or
+/// the leader's o, the row holds its screen row while the earlier work
+/// lands under it a page at a time, above the newest items, and closing
+/// collapses the work back into it. With the screen full, and in a chat
+/// too short to fill it.
+#[test]
+fn the_earlier_work_row_holds_its_row_through_every_page_and_the_close() {
+    const TALL: u16 = 64;
+    for earlier in [5, 0] {
+        let turns: Vec<Turned> = (0..earlier)
+            .map(|at| {
+                let from = at * 4 + 1;
+                let mut items = vec![prompt_item(from, &format!("prompt {at}"))];
+                items.extend(replies(from + 1, from + 3));
+                Turned::new(at + 1, items, wire::TurnOutcome::Completed)
+            })
+            .collect();
+        let mut state = turned_chat(turns);
+        // The running turn: its prompt, then work the opening left out,
+        // then its newest items.
+        let from = earlier * 4 + 1;
+        let running = earlier + 1;
+        let mut work = replies(from + 1, from + 2);
+        work.push(item(from + 3, Some("src/journal.rs")));
+        work.push(item(from + 4, Some("src/writer.rs")));
+        work.extend(replies(from + 5, from + 6));
+        // As an opening sends it: the newest items, a tail's worth.
+        let last = from + 6 + u64::from(wire::RUNNING_TURN_TAIL);
+        let newest = replies(from + 7, last);
+        let prompt = Item {
+            turn: running,
+            ..prompt_item(from, "the running prompt")
+        };
+        state.update(event(session_event::Of::Turn(wire::TurnEntry {
+            turn: Some(wire::Turn {
+                id: running,
+                revision: last,
+                first_order: from,
+                last_order: last,
+                started_at_ms: from as i64 * 1_000,
+                opened_by: vec![prompt.key.clone()],
+                ..wire::Turn::default()
+            }),
+            shown: vec![prompt],
+        })));
+        for item in &newest {
+            state.update(event(session_event::Of::Item(Item {
+                turn: running,
+                ..item.clone()
+            })));
+        }
+        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        // Tall enough for the row to show above a tail of newest items.
+        let feed = |view: &mut ChatView, state: &SessionState| {
+            text(&draw(view, state, 0, W, TALL, theme()).0)
+        };
+        let screen = feed(&mut view, &state);
+        let first_work = format!("reply number {}", from + 1);
+        let newest_work = format!("reply number {}", from + 7);
+        let shows = |screen: &str, words: &str| screen.lines().any(|line| line.trim() == words);
+        assert!(!shows(&screen, &first_work), "{screen}");
+        assert!(
+            row_of(&screen, "the running prompt") < row_of(&screen, "Earlier work ›")
+                && row_of(&screen, "Earlier work ›") < row_of(&screen, &newest_work),
+            "{screen}"
+        );
+        let row = row_of(&screen, "Earlier work ›");
+        let held = |screen: &str, what: &str| {
+            assert_eq!(
+                row_of(screen, "Earlier work ⌄"),
+                row,
+                "{what}, with {earlier} turns before:\n{screen}"
+            );
+        };
+
+        // Enter on the focused row and the leader's o open it as a click
+        // does.
+        let id = ui_view::earlier_work_id(running);
+        view.focus = Some(id.clone());
+        let effects = view.key(&state, key(KeyCode::Enter), theme());
+        assert_eq!(effects, vec![ChatEffect::OpenTurn(running)]);
+        let effects = view.toggle_expanded(&state);
+        assert_eq!(effects, vec![ChatEffect::CloseTurn(running)]);
+        state.update(Msg::TurnClosed { turn: running });
+        view.focus = None;
+        let screen = feed(&mut view, &state);
+        assert_eq!(row_of(&screen, "Earlier work ›"), row, "{screen}");
+
+        let effects = click(&mut view, &state, &screen, "Earlier work");
+        assert_eq!(effects, vec![ChatEffect::OpenTurn(running)]);
+        let screen = feed(&mut view, &state);
+        held(&screen, "opened");
+        assert!(screen.contains("loading"), "{screen}");
+
+        let page = |state: &mut SessionState, items: &[Item], done: bool| {
+            let epoch = state.epoch();
+            state.update(Msg::TurnItems {
+                turn: running,
+                items: items
+                    .iter()
+                    .map(|item| Item {
+                        turn: running,
+                        ..item.clone()
+                    })
+                    .collect(),
+                done,
+                epoch,
+            });
+        };
+        page(&mut state, &work[..3], false);
+        let screen = feed(&mut view, &state);
+        held(&screen, "its first page landed");
+        assert!(row < row_of(&screen, &first_work), "{screen}");
+        page(&mut state, &work[3..], true);
+        let screen = feed(&mut view, &state);
+        held(&screen, "its last page landed");
+        assert!(!screen.contains("loading"), "{screen}");
+
+        let effects = click(&mut view, &state, &screen, "Earlier work");
+        assert_eq!(effects, vec![ChatEffect::CloseTurn(running)]);
+        state.update(Msg::TurnClosed { turn: running });
+        let screen = feed(&mut view, &state);
+        assert_eq!(
+            row_of(&screen, "Earlier work ›"),
+            row,
+            "closed, with {earlier} turns before:\n{screen}"
+        );
+    }
+}
+
+/// The running turn's earlier work, opened and read whole, then dropped by
+/// a reconnect whose re-tail does not meet it (no Reset, so the chat's
+/// epoch stays): the next frame asks for it to be read again, rather than
+/// leaving the row on "loading" until the reader closes and opens it.
+#[test]
+fn an_open_earlier_work_dropped_by_a_reconnect_is_read_again() {
+    let mut state = turned_chat(Vec::new());
+    let running = 1;
+    let tail = u64::from(wire::RUNNING_TURN_TAIL);
+    let record = |revision: u64, last: u64| {
+        event(session_event::Of::Turn(wire::TurnEntry {
+            turn: Some(wire::Turn {
+                id: running,
+                revision,
+                first_order: 1,
+                last_order: last,
+                started_at_ms: 1_000,
+                opened_by: vec!["k1".into()],
+                ..wire::Turn::default()
+            }),
+            shown: vec![Item {
+                turn: running,
+                ..prompt_item(1, "the running prompt")
+            }],
+        }))
+    };
+    let newest = |state: &mut SessionState, from: u64| {
+        for item in replies(from, from + tail - 1) {
+            state.update(event(session_event::Of::Item(Item {
+                turn: running,
+                ..item
+            })));
+        }
+    };
+    // Opened on the turn past its first six items of work.
+    state.update(record(1, 7 + tail - 1));
+    newest(&mut state, 8);
+    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    // Tall enough for the row to show above a tail of newest items.
+    let feed =
+        |view: &mut ChatView, state: &SessionState| text(&draw(view, state, 0, W, 64, theme()).0);
+    let screen = feed(&mut view, &state);
+    let effects = click(&mut view, &state, &screen, "Earlier work");
+    assert_eq!(effects, vec![ChatEffect::OpenTurn(running)]);
+    let epoch = state.epoch();
+    state.update(Msg::TurnItems {
+        turn: running,
+        items: replies(2, 7)
+            .into_iter()
+            .map(|item| Item {
+                turn: running,
+                ..item
+            })
+            .collect(),
+        done: true,
+        epoch,
+    });
+    feed(&mut view, &state);
+    assert_eq!(view.owed_reads(), Vec::<u64>::new());
+
+    // The stream drops and comes back far past what the window holds.
+    state.update(Msg::Connection(ui_state::Connection::Reconnecting));
+    state.update(record(2, 100 + tail - 1));
+    newest(&mut state, 100);
+    state.update(event(session_event::Of::CaughtUp(wire::CaughtUp {
+        revision: 2,
+    })));
+    assert_eq!(state.epoch(), epoch, "no Reset swapped the transcript");
+    let screen = feed(&mut view, &state);
+    assert!(screen.contains("loading"), "{screen}");
+    assert_eq!(view.owed_reads(), vec![running]);
+}
+
+/// A finished turn folds to its prompt, its line and its answer; Enter on
+/// its focused line opens it, its work drawn between the line and the
+/// answer with its reads folded to a run's line, and closes it again; a
+/// click on the line does the same.
+#[test]
+fn a_finished_turn_folds_and_opens_on_enter() {
+    let mut work = vec![prompt_item(1, "How does the journal rotate?")];
+    work.extend(replies(2, 2));
+    work.push(item(3, Some("src/journal.rs")));
+    work.push(item(4, Some("src/writer.rs")));
+    work.extend(replies(5, 5));
+    let state = turned_chat(vec![Turned::new(1, work, wire::TurnOutcome::Completed)]);
+    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     let (screen, _) = feed(&mut view, &state);
-    assert!(screen.contains("▸ Read 1 file, ran 3 commands"), "{screen}");
+    assert!(screen.contains("How does the journal rotate?"), "{screen}");
+    assert!(screen.contains("Worked for 1m 31s ›"), "{screen}");
+    assert!(screen.contains("reply number 5"), "{screen}");
+    assert!(!screen.contains("reply number 2"), "{screen}");
+    assert!(!screen.contains("Read 2 files"), "{screen}");
+    assert!(
+        row_of(&screen, "How does the journal") < row_of(&screen, "Worked for")
+            && row_of(&screen, "Worked for") < row_of(&screen, "reply number 5"),
+        "{screen}"
+    );
+
+    view.focus = Some("turn-line:1".into());
+    let effects = view.key(&state, key(KeyCode::Enter), theme());
+    assert_eq!(effects, vec![ChatEffect::OpenTurn(1)]);
+    // The line holds its place, the answer pushed below the screen; at the
+    // bottom the whole turn shows.
+    let (screen, _) = feed(&mut view, &state);
+    assert!(!screen.contains("reply number 5"), "{screen}");
+    view.key(
+        &state,
+        KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL),
+        theme(),
+    );
+    let (screen, _) = feed(&mut view, &state);
+    assert!(screen.contains("Worked for 1m 31s ⌄"), "{screen}");
+    assert!(screen.contains("▸ Read 2 files"), "{screen}");
+    assert!(
+        row_of(&screen, "Worked for") < row_of(&screen, "reply number 2")
+            && row_of(&screen, "reply number 2") < row_of(&screen, "Read 2 files")
+            && row_of(&screen, "Read 2 files") < row_of(&screen, "reply number 5"),
+        "{screen}"
+    );
+    let effects = view.key(&state, key(KeyCode::Enter), theme());
+    assert_eq!(effects, vec![ChatEffect::CloseTurn(1)]);
+    let (screen, _) = feed(&mut view, &state);
+    assert!(!screen.contains("reply number 2"), "{screen}");
+
+    view.focus = None;
+    let (screen, _) = feed(&mut view, &state);
+    let effects = click(&mut view, &state, &screen, "Worked for");
+    assert_eq!(effects, vec![ChatEffect::OpenTurn(1)]);
+    let (screen, _) = feed(&mut view, &state);
+    assert!(screen.contains("reply number 2"), "{screen}");
+}
+
+/// From the chat's oldest row, the focus walks up from the newest row on
+/// screen to the first turn's line, and Enter opens that turn.
+#[test]
+fn the_first_turn_opens_from_the_top_by_the_keys() {
+    use wire::TurnOutcome as O;
+    let turns = (0..4)
+        .map(|at| {
+            let from = at * 3 + 1;
+            let mut items = vec![prompt_item(from, &format!("prompt {at}"))];
+            items.extend(replies(from + 1, from + 2));
+            Turned::new(at + 1, items, O::Completed)
+        })
+        .collect();
+    let state = turned_chat(turns);
+    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    feed(&mut view, &state);
+    view.key(
+        &state,
+        KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL),
+        theme(),
+    );
+    let (screen, _) = feed(&mut view, &state);
+    assert!(screen.contains("prompt 0"), "{screen}");
+    let mut steps = 0;
+    while view.focus.as_deref() != Some("turn-line:1") {
+        view.move_focus(&state, true, theme());
+        feed(&mut view, &state);
+        steps += 1;
+        assert!(steps < 20, "{:?}", view.focus);
+    }
+    let effects = view.key(&state, key(KeyCode::Enter), theme());
+    assert_eq!(effects, vec![ChatEffect::OpenTurn(1)]);
+}
+
+/// Each way a turn ends has its line: worked, stopped, failed with its
+/// words under its answer, and ended, with the provider's exit under it or
+/// nothing more to say.
+#[test]
+fn the_turn_line_says_how_each_turn_ended() {
+    use wire::TurnOutcome as O;
+    let turn = |id: u64, from: u64, outcome, ran_ms, detail, answered: bool| {
+        let mut items = vec![prompt_item(from, &format!("prompt {id}"))];
+        if answered {
+            items.extend(replies(from + 1, from + 1));
+        }
+        let mut turned = Turned::new(id, items, outcome);
+        turned.ran_ms = ran_ms;
+        turned.detail = detail;
+        if !answered {
+            turned.answer.clear();
+        }
+        turned
+    };
+    let state = turned_chat(vec![
+        turn(1, 1, O::Completed, 91_000, "", true),
+        turn(2, 3, O::Interrupted, 40_000, "", true),
+        turn(3, 5, O::Failed, 3_000, "Invalid API key", true),
+        turn(4, 7, O::Exited, 180_000, "exit code 1", true),
+        turn(5, 9, O::Unspecified, 2_000, "", false),
+    ]);
+    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let screen = text(&draw(&mut view, &state, 0, W, 60, theme()).0);
+    for words in [
+        "Worked for 1m 31s ›",
+        "Stopped after 40s ›",
+        "Failed after 3s ›",
+        "Ended after 3m ›",
+        "Ended after 2s ›",
+    ] {
+        assert!(screen.contains(words), "{words}:\n{screen}");
+    }
+    // A failure's and an exit's words sit under the turn's final message.
+    assert!(
+        row_of(&screen, "Failed after") < row_of(&screen, "reply number 6")
+            && row_of(&screen, "reply number 6") < row_of(&screen, "Invalid API key"),
+        "{screen}"
+    );
+    assert!(
+        row_of(&screen, "reply number 8") < row_of(&screen, "Claude exited: exit code 1"),
+        "{screen}"
+    );
+}
+
+/// A failed turn that ran steps and never answered keeps its words under
+/// its line when opened, rather than under its last step, which then
+/// follows the line.
+#[test]
+fn a_failed_turn_with_no_answer_keeps_its_words_under_its_line_when_opened() {
+    let mut items = vec![prompt_item(1, "go")];
+    items.push(item(2, Some("src/a.rs")));
+    items.push(item(3, Some("src/b.rs")));
+    let mut turned = Turned::new(1, items, wire::TurnOutcome::Failed);
+    turned.detail = "Invalid API key";
+    turned.answer.clear();
+    let state = turned_chat(vec![turned]);
+    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    view.fold.turns.insert(1);
+    let screen = text(&draw(&mut view, &state, 0, W, 40, theme()).0);
+    assert!(screen.contains("Read 2 files"), "{screen}");
+    assert!(
+        row_of(&screen, "Failed after") < row_of(&screen, "Invalid API key")
+            && row_of(&screen, "Invalid API key") < row_of(&screen, "Read 2 files"),
+        "{screen}"
+    );
 }
 
 /// A command Claude described reads as its description, the command faint
@@ -4217,15 +4662,16 @@ fn a_described_command_reads_as_its_description_over_the_command() {
         Some(1),
     ));
     items.extend(replies(5, 5));
-    let mut turn_end = item(6, None);
-    turn_end.text = String::new();
-    turn_end.body = wire::ClaudeItem {
-        kind: Some(K::Turn(wire::Turn::default())),
-    }
-    .encode_to_vec();
-    items.push(turn_end);
-    let state = chat(items);
+    let state = turned_chat(vec![Turned::new(1, items, wire::TurnOutcome::Completed)]);
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let (screen, _) = feed(&mut view, &state);
+    click(&mut view, &state, &screen, "Worked for");
+    // The line holds its place; at the bottom the whole turn shows.
+    view.key(
+        &state,
+        KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL),
+        theme(),
+    );
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("▸ Read 2 files, ran 1 command"), "{screen}");
     assert!(
@@ -4235,46 +4681,46 @@ fn a_described_command_reads_as_its_description_over_the_command() {
     assert!(screen.contains("$ timeout 900 just premerge"), "{screen}");
 }
 
-/// How a chat draws its tool steps is kept for that chat between runs;
-/// another chat keeps collapsing them.
+/// A layout file written when a chat could show or hide its tool steps
+/// still loads, its choice ignored, and saving it again drops the field.
 #[test]
-fn a_chats_tool_steps_choice_is_kept_for_that_chat() {
-    use crate::chat::ToolSteps;
+fn an_old_layout_files_tool_steps_are_ignored() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("layout.json");
+    std::fs::write(
+        &path,
+        r#"{"overview": true, "chats": {"01": {"folds": ["usage"], "tools": "hide", "changed_ms": 5}}}"#,
+    )
+    .unwrap();
     let mut layout = crate::app::Layout::load(Some(&path));
-    assert!(layout.set_tools(b"one", ToolSteps::Hide));
-    assert!(!layout.set_tools(b"one", ToolSteps::Hide));
+    assert!(layout.overview);
+    assert_eq!(layout.chats["01"].folds, ["usage"]);
     layout.save(Some(&path));
-
-    let mut layout = crate::app::Layout::load(Some(&path));
-    assert_eq!(layout.tools_of(b"one"), ToolSteps::Hide);
-    assert_eq!(layout.tools_of(b"two"), ToolSteps::Collapse);
-    // Back to the default, the chat is no longer named.
-    assert!(layout.set_tools(b"one", ToolSteps::Collapse));
-    assert!(layout.chats.is_empty());
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(!saved.contains("tools"), "{saved}");
 }
 
 /// The layout keeps only the most recently changed chats: an agent deleted
 /// elsewhere is never named to this client, so age bounds the file.
 #[test]
 fn the_layout_keeps_the_most_recently_changed_chats() {
-    use crate::chat::ToolSteps;
+    use crate::chat::pane::Section;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("layout.json");
     let mut layout = crate::app::Layout::default();
+    let folded: HashSet<Section> = [Section::Usage].into_iter().collect();
     for n in 0..crate::app::CHATS_KEPT + 5 {
         let id = (n as u32).to_be_bytes();
-        assert!(layout.set_tools(&id, ToolSteps::Hide));
+        assert!(layout.set_folds(&id, &folded));
         let key: String = id.iter().map(|b| format!("{b:02x}")).collect();
         layout.chats.get_mut(&key).unwrap().changed_ms = n as i64;
     }
     layout.save(Some(&path));
     let layout = crate::app::Layout::load(Some(&path));
     assert_eq!(layout.chats.len(), crate::app::CHATS_KEPT);
-    assert_eq!(layout.tools_of(&0u32.to_be_bytes()), ToolSteps::Collapse);
+    assert!(layout.folds_of(&0u32.to_be_bytes()).is_empty());
     let newest = (crate::app::CHATS_KEPT as u32 + 4).to_be_bytes();
-    assert_eq!(layout.tools_of(&newest), ToolSteps::Hide);
+    assert_eq!(layout.folds_of(&newest), folded);
     let leftovers = std::fs::read_dir(dir.path()).unwrap().count();
     assert_eq!(leftovers, 1, "no temporary file is left beside it");
 }
@@ -4697,6 +5143,10 @@ fn the_prompt_of_the_turn_at_the_top_is_pinned_under_the_header() {
     items.extend(replies(2, 30));
     items.push(prompt_item(31, "second question"));
     items.extend(replies(32, 60));
+    // Each item carries its turn, as the interpreters file them.
+    for item in &mut items {
+        item.turn = if item.order < 31 { 1 } else { 2 };
+    }
     let state = chat(items);
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     let pinned = |view: &mut ChatView, state: &SessionState| {
@@ -5169,15 +5619,12 @@ fn an_asked_steps_run_keeps_its_line_above_the_box() {
     let (state, at) =
         crate::fixtures::frame_where(Kind::Codex, "recorded_approval_scopes", |state| {
             ui_view::ask_card(state).is_some_and(|card| {
-                let open = HashSet::new();
-                ui_view::chat_rows_for(
-                    state,
-                    std::slice::from_ref(&card.item_key),
-                    ui_view::ToolRows::Collapse { open: &open },
-                )
-                .pop()
-                .and_then(|row| row.run)
-                .is_some_and(|run| run.live && run.hidden.is_some())
+                ui_view::feed(state, &ui_view::FoldState::default())
+                    .rows
+                    .into_iter()
+                    .find(|row| row.id == card.item_key)
+                    .and_then(|row| row.run)
+                    .is_some_and(|run| run.live && run.hidden.is_some())
             })
         });
     let mut view = ChatView::new(b"agent".to_vec(), at, false);
@@ -5193,4 +5640,60 @@ fn an_asked_steps_run_keeps_its_line_above_the_box() {
             .any(|line| line.trim_start().starts_with("▸ ")),
         "{screen}"
     );
+}
+
+/// The pinned prompt is drawn over the feed's first two lines, so it never
+/// takes a steer's or a turn line's place there: at the bottom of a chat of
+/// short folded turns, every height shows each landmark the feed holds.
+#[test]
+fn the_pinned_prompt_never_hides_a_steer_or_a_turns_line() {
+    use wire::TurnOutcome as O;
+    let mut failed = Turned::new(1, vec![prompt_item(1, "Publish the notes.")], O::Failed);
+    failed.detail = "Invalid API key";
+    failed.answer.clear();
+    let mut steered = Turned::new(
+        2,
+        vec![
+            prompt_item(2, "Draft the release notes."),
+            prompt_item(3, "Mention the store reset too."),
+            item(4, None),
+        ],
+        O::Completed,
+    );
+    steered.steers = vec![3];
+    let mut last = vec![prompt_item(5, "Start the nightly build.")];
+    last.extend(replies(6, 6));
+    let state = turned_chat(vec![failed, steered, Turned::new(3, last, O::Completed)]);
+    // The feed's lines: under the blank line, the header and a blank line,
+    // down to the composer's box.
+    let feed_of = |height: u16| {
+        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let screen = text(&draw(&mut view, &state, 0, W, height, theme()).0);
+        let lines: Vec<String> = screen.lines().map(str::to_owned).collect();
+        let composer = lines
+            .iter()
+            .position(|line| line.contains('╭'))
+            .expect(&screen);
+        lines[3..composer].to_vec()
+    };
+    let whole = feed_of(60);
+    assert!(whole.iter().any(|line| line.contains("Publish the notes.")));
+    for height in 12..40 {
+        let feed = feed_of(height);
+        let held = &whole[whole.len() - feed.len()..];
+        for landmark in [
+            "Failed after",
+            "Invalid API key",
+            "Mention the store reset too.",
+            "Worked for",
+        ] {
+            let count = |lines: &[String]| lines.iter().filter(|l| l.contains(landmark)).count();
+            assert_eq!(
+                count(&feed),
+                count(held),
+                "{landmark} at height {height}:\n{}",
+                feed.join("\n")
+            );
+        }
+    }
 }

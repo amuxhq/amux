@@ -12,20 +12,20 @@
 
 
 
+
+
+
+
     Run the soak.                                                                                    hh:mm
 
 
-    Starting the long run.
 
-  ▸ Ran 1 command
+    Also log the peak.                                                                               hh:mm
 
 
-    Also log the peak.                                                                     steered · hh:mm
-
+    Worked for <t> ›
 
     The run finished.
-
-    Worked <t>
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message worker                                                                                       │

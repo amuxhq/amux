@@ -193,40 +193,84 @@ pub fn says(chat: &[(String, String)], text: &str, n: usize) -> Result<(), Strin
         .ok_or_else(|| format!("{found} items say {text:?}; chat: {chat:?}"))
 }
 
-/// An agent's chat as a client opening it reads it: every item's key and
-/// text, in order, read to CaughtUp.
+/// An agent's chat read whole: every item's key and text, in order. The
+/// opening and older pages give the outline, and each turn in it is opened
+/// for the work a folded turn does not carry.
 pub async fn chat(client: &client::Client, agent: &[u8]) -> Vec<(String, String)> {
-    let mut stream = client
-        .sessions()
+    let sessions = client.sessions();
+    let mut stream = sessions
         .subscribe(agent, 1000)
         .await
         .expect("the chat opens");
-    let mut items: BTreeMap<u64, (String, String)> = BTreeMap::new();
-    let mut order: BTreeMap<String, u64> = BTreeMap::new();
+    let mut items: BTreeMap<String, wire::Item> = BTreeMap::new();
+    let mut turns = std::collections::BTreeSet::new();
+    let keep = |items: &mut BTreeMap<String, wire::Item>, item: wire::Item| {
+        items.insert(item.key.clone(), item);
+    };
     while let Some(event) = tokio::time::timeout(PATIENCE, stream.next())
         .await
         .expect("the chat catches up")
     {
         match event.expect("the chat streams").of {
-            Some(session_event::Of::Item(item)) => {
-                if let Some(old) = order.insert(item.key.clone(), item.order) {
-                    items.remove(&old);
-                }
-                items.insert(item.order, (item.key, item.text));
+            Some(session_event::Of::Item(item)) => keep(&mut items, item),
+            Some(session_event::Of::Turn(turn)) => {
+                turns.insert(turn.turn.as_ref().map_or(0, |record| record.id));
             }
             Some(session_event::Of::Append(append)) => {
-                if let Some(entry) = order
-                    .get(&append.key)
-                    .and_then(|order| items.get_mut(order))
-                {
-                    entry.1.push_str(&append.text);
+                if let Some(item) = items.get_mut(&append.key) {
+                    item.text.push_str(&append.text);
                 }
             }
             Some(session_event::Of::CaughtUp(_)) => break,
             _ => {}
         }
     }
-    items.into_values().collect()
+    let mut before = None;
+    loop {
+        let page = sessions
+            .list_entries(agent, before, 500)
+            .await
+            .expect("older entries");
+        for entry in page.entries {
+            match entry.of {
+                Some(wire::entry::Of::Item(item)) => {
+                    before = Some(item.order);
+                    keep(&mut items, item);
+                }
+                Some(wire::entry::Of::Turn(turn)) => {
+                    let record = turn.turn.unwrap_or_default();
+                    before = Some(record.first_order);
+                    turns.insert(record.id);
+                }
+                None => {}
+            }
+        }
+        if page.exhausted || before.is_none() {
+            break;
+        }
+    }
+    for turn in turns.into_iter().filter(|turn| *turn != 0) {
+        let mut after = 0;
+        loop {
+            let page = sessions
+                .list_items(agent, turn, after, 500)
+                .await
+                .expect("the turn opens");
+            for item in page.items {
+                after = item.order;
+                keep(&mut items, item);
+            }
+            if page.done {
+                break;
+            }
+        }
+    }
+    let mut items: Vec<wire::Item> = items.into_values().collect();
+    items.sort_by_key(|item| item.order);
+    items
+        .into_iter()
+        .map(|item| (item.key, item.text))
+        .collect()
 }
 
 pub fn texts(chat: &[(String, String)]) -> Vec<&str> {
@@ -245,7 +289,7 @@ pub fn turns_journaled(dir: &Path) -> usize {
             batch
                 .frames
                 .iter()
-                .filter(|(_, step)| step.turn_end.is_some())
+                .filter(|(_, step)| step.report.is_some())
                 .count()
         })
         .unwrap_or(0)

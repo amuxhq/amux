@@ -23,9 +23,9 @@
     Say hello.                                                                                       hh:mm
 
 
-    Hello from Helper.
+    Worked for <t> ›
 
-    Worked <t>
+    Hello from Helper.
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message helper                                                                                       │

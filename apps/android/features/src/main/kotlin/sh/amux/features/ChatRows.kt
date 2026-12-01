@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -49,7 +50,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.HorizontalAlignmentLine
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import kotlin.math.max
+import kotlin.math.min
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -82,16 +91,17 @@ import sh.amux.values.FileRow
 import sh.amux.values.GroupState
 import sh.amux.values.NoticeSeverity
 import sh.amux.values.OpenedAgent
+import sh.amux.values.Placement
 import sh.amux.values.Row
 import sh.amux.values.RowKind
 import sh.amux.values.Markdown
 import sh.amux.values.ProsePart
 import sh.amux.values.SendState
+import sh.amux.values.TurnLine
 import sh.amux.words.AgentStanding
 import sh.amux.words.ChatWords
 import sh.amux.words.OpenableLink
 import sh.amux.words.RailJoin
-import sh.amux.words.RunPlacement
 import sh.amux.words.subagentGroupParts
 
 /**
@@ -102,6 +112,7 @@ object ChatRowTags {
     fun kind(kind: String): String = "chat.row.kind.$kind"
 
     const val RUN_HEADER: String = "chat.row.run"
+    const val DISCLOSURE: String = "chat.row.disclosure"
     const val SUBAGENT_GROUP: String = "chat.row.subagent-group"
     const val SUBAGENT_OPEN_AGENT: String = "chat.row.subagent.open"
     const val SUBAGENT_TOGGLE_ANSWER: String = "chat.row.subagent.expand"
@@ -111,8 +122,10 @@ object ChatRowTags {
     const val ATTACHMENT_CHIP: String = "chat.attachment"
     const val ATTACHMENT_REMOVE: String = "chat.attachment.remove"
     const val COMMAND_OUTPUT_TRIMMED: String = "chat.row.command.trimmed"
-    const val COMMAND_MORE_LINES: String = "chat.row.command.more"
-    const val TURN_END: String = "chat.row.turn-end"
+    const val COMMAND_EARLIER_LINES: String = "chat.row.command.earlier"
+    const val TURN_LINE: String = "chat.row.turn-line"
+    const val EARLIER_WORK: String = "chat.row.earlier-work"
+    const val TURN_NOTE: String = "chat.row.turn-detail"
     const val COMPACTION: String = "chat.row.compaction"
     const val BOUNDARY: String = "chat.row.boundary"
     const val ERROR: String = "chat.row.error"
@@ -127,6 +140,7 @@ data class ChatRowCallbacks(
     val onToggleExpand: (rowId: String) -> Unit = {},
     val onToggleRun: (rowId: String) -> Unit = {},
     val onToggleGroup: (rowId: String) -> Unit = {},
+    val onToggleTurn: (turn: Long) -> Unit = {},
     val onOpenAgent: (AgentKey) -> Unit = {},
     val onOpenImage: (hash: List<Int>, label: String) -> Unit = { _, _ -> },
     val onOpenAttachment: (AttachmentView) -> Unit = {},
@@ -148,73 +162,77 @@ internal object RowGridMetrics {
     val RailGap: Dp = 2.dp
     val ProseBottom: Dp = 12.dp
     const val THUMBNAIL_SIZE_LIMIT: Long = 16L * 1024L * 1024L
-    const val COMMAND_OUTPUT_HEAD_LINES: Int = 3
 }
 
 /**
- * Renders one chat [Row] according to the shared chat vocabulary.
- *
- * Returns early when [shown] is false (defaults to `!row.collapsed`) or
- * [Row.kind] is [RowKind.Hidden]. Callers that evaluate subagent-parent
- * expansion (via `ChatRowSource.shows`) pass `shown = true` so expanded
- * child steps render.
+ * Renders one row of the chat's feed according to the shared chat
+ * vocabulary, placed in its run as [Row.placement] says. [note] is a finished
+ * turn's closing words when they draw under this row.
  */
 @Composable
 fun ChatRowView(
     row: Row,
     modifier: Modifier = Modifier,
     expanded: Boolean = false,
-    shown: Boolean = !row.collapsed,
     rail: RailJoin = RailJoin.NONE,
-    placement: RunPlacement = RunPlacement.Own,
+    note: TurnLine? = null,
+    host: String = "",
     openedAgents: Map<List<Int>, OpenedAgent> = emptyMap(),
     opened: OpenedAgent? = row.opens?.let { openedAgents[it] },
     groupState: GroupState? = null,
     imageBytes: (BlobRef) -> ByteArray? = { null },
     callbacks: ChatRowCallbacks = ChatRowCallbacks(),
+    roomAbove: Dp = 0.dp,
 ) {
-    if (!shown || row.kind is RowKind.Hidden) return
-
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .testTag(ChatRowTags.row(row.id)),
     ) {
-        val group = row.group
-        if (group != null && row.id == group.first) {
-            if (group.open) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    SubagentGroupLine(
-                        row = row,
-                        group = group,
-                        groupState = groupState,
-                        rail = RailJoin(continues = true, nested = rail.nested),
-                        onToggleGroup = { callbacks.onToggleGroup(row.id) },
-                    )
-                    ChatRowKindView(
-                        row = row,
-                        expanded = expanded,
-                        rail = rail,
-                        opened = opened,
-                        unresolvedFailure = false,
-                        imageBytes = imageBytes,
-                        callbacks = callbacks,
-                    )
-                }
-            } else {
+        CompositionLocalProvider(LocalRoomAbove provides roomAbove) {
+            PlacedRow(
+                row = row,
+                expanded = expanded,
+                rail = rail,
+                host = host,
+                opened = opened,
+                groupState = groupState,
+                imageBytes = imageBytes,
+                callbacks = callbacks,
+            )
+        }
+        if (note != null) {
+            TurnNote(note)
+        }
+    }
+}
+
+@Composable
+private fun PlacedRow(
+    row: Row,
+    expanded: Boolean,
+    rail: RailJoin,
+    host: String,
+    opened: OpenedAgent?,
+    groupState: GroupState?,
+    imageBytes: (BlobRef) -> ByteArray?,
+    callbacks: ChatRowCallbacks,
+) {
+    val group = row.group
+    if (group != null && row.id == group.first) {
+        if (group.open) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 SubagentGroupLine(
                     row = row,
                     group = group,
                     groupState = groupState,
-                    rail = rail,
+                    rail = RailJoin(continues = true),
                     onToggleGroup = { callbacks.onToggleGroup(row.id) },
                 )
-            }
-        } else {
-            when (placement) {
-                RunPlacement.Own -> {
+                UnderTheLineAbove {
                     ChatRowKindView(
                         row = row,
+                        host = host,
                         expanded = expanded,
                         rail = rail,
                         opened = opened,
@@ -223,16 +241,42 @@ fun ChatRowView(
                         callbacks = callbacks,
                     )
                 }
-                is RunPlacement.Step -> {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        RunHeaderLine(
-                            words = placement.header.words,
-                            open = placement.header.open,
-                            rail = RailJoin(continues = true, nested = rail.nested),
-                            onToggleRun = { callbacks.onToggleRun(row.id) },
-                        )
+            }
+        } else {
+            SubagentGroupLine(
+                row = row,
+                group = group,
+                groupState = groupState,
+                rail = rail,
+                onToggleGroup = { callbacks.onToggleGroup(row.id) },
+            )
+        }
+    } else {
+        when (val placement = row.placement) {
+            Placement.Own -> {
+                ChatRowKindView(
+                    row = row,
+                    host = host,
+                    expanded = expanded,
+                    rail = rail,
+                    opened = opened,
+                    unresolvedFailure = false,
+                    imageBytes = imageBytes,
+                    callbacks = callbacks,
+                )
+            }
+            is Placement.Under -> {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    RunHeaderLine(
+                        words = ChatWords.run(row.run, counts = placement.counts),
+                        open = placement.open,
+                        rail = RailJoin(continues = true),
+                        onToggleRun = { callbacks.onToggleRun(row.id) },
+                    )
+                    UnderTheLineAbove {
                         ChatRowKindView(
                             row = row,
+                            host = host,
                             expanded = expanded,
                             rail = rail,
                             opened = opened,
@@ -242,18 +286,21 @@ fun ChatRowView(
                         )
                     }
                 }
-                is RunPlacement.Folded -> {
-                    val unresolved = row.run?.unresolvedFailure == true
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        RunHeaderLine(
-                            words = placement.words,
-                            open = false,
-                            rail = if (unresolved) RailJoin(continues = true, nested = rail.nested) else rail,
-                            onToggleRun = { callbacks.onToggleRun(row.id) },
-                        )
-                        if (unresolved) {
+            }
+            is Placement.Folded -> {
+                val unresolved = row.run?.unresolvedFailure == true
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    RunHeaderLine(
+                        words = ChatWords.run(row.run, counts = placement.counts),
+                        open = false,
+                        rail = if (unresolved) RailJoin(continues = true) else rail,
+                        onToggleRun = { callbacks.onToggleRun(row.id) },
+                    )
+                    if (unresolved) {
+                        UnderTheLineAbove {
                             ChatRowKindView(
                                 row = row,
+                                host = host,
                                 expanded = expanded,
                                 rail = rail,
                                 opened = opened,
@@ -264,20 +311,27 @@ fun ChatRowView(
                         }
                     }
                 }
-                RunPlacement.Failed -> {
-                    ChatRowKindView(
-                        row = row,
-                        expanded = expanded,
-                        rail = rail,
-                        opened = opened,
-                        unresolvedFailure = true,
-                        imageBytes = imageBytes,
-                        callbacks = callbacks,
-                    )
-                }
+            }
+            Placement.Kept -> {
+                ChatRowKindView(
+                    row = row,
+                    host = host,
+                    expanded = expanded,
+                    rail = rail,
+                    opened = opened,
+                    unresolvedFailure = true,
+                    imageBytes = imageBytes,
+                    callbacks = callbacks,
+                )
             }
         }
     }
+}
+
+/** A row drawn under a line of its own item, whose target that line is. */
+@Composable
+private fun UnderTheLineAbove(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalRoomAbove provides 0.dp, content = content)
 }
 
 @Composable
@@ -285,6 +339,7 @@ private fun ChatRowKindView(
     row: Row,
     expanded: Boolean,
     rail: RailJoin,
+    host: String,
     opened: OpenedAgent?,
     unresolvedFailure: Boolean,
     imageBytes: (BlobRef) -> ByteArray?,
@@ -435,6 +490,31 @@ private fun ChatRowKindView(
                 onOpenAgent = callbacks.onOpenAgent,
             )
         }
+        // The notification that background work ended, often what opens a
+        // turn: how the work ended and what it was for, its words opened.
+        is RowKind.Task -> {
+            // One line, as the terminal says it: "Background task finished:
+            // Run the nightly build". Its glyph is the gear the Mac and the
+            // iPhone draw as two, Material having no pair.
+            val subject = ChatWords.firstLine(kind.description)
+            val verb = ChatWords.task(kind.state)
+            GridRow(
+                kindTag = "task",
+                glyph = Icons.Outlined.Settings,
+                failed = kind.state == CallPhase.Failed,
+                rail = rail,
+                verb = if (subject.isEmpty()) verb else "$verb: $subject",
+                meta = RowMeta(
+                    kind.exitCode?.takeIf { kind.state == CallPhase.Failed }
+                        ?.let { stringResource(R.string.chat_row_command_exit, it) }
+                        .orEmpty(),
+                ),
+                detail = if (expanded && kind.result.isNotEmpty()) kind.result else null,
+                opens = kind.result.isNotEmpty(),
+                open = expanded,
+                onClick = { callbacks.onToggleExpand(row.id) },
+            )
+        }
         is RowKind.Background -> {
             val said = ChatWords.described(kind.description)
             val metaText = when {
@@ -551,26 +631,11 @@ private fun ChatRowKindView(
                 onCopyCode = callbacks.onCopyCode,
             )
         }
-        is RowKind.TurnEnd -> {
-            val colors = AmuxTheme.colors
-            val text = ChatWords.turnEnd(durationMs = kind.durationMs, failed = kind.failed)
-            Text(
-                text = text,
-                style = AmuxTheme.typography.caption,
-                color = if (kind.failed) colors.removed else colors.inkFaint,
-                modifier = Modifier
-                    .padding(bottom = RowGridMetrics.AfterRunBottom)
-                    .testTag(ChatRowTags.TURN_END),
-            )
+        is RowKind.TurnLine -> {
+            TurnLineView(line = kind.value, host = host, onToggle = { callbacks.onToggleTurn(kind.value.turn) })
         }
-        RowKind.Stopped -> {
-            GridRow(
-                kindTag = "stopped",
-                glyph = Icons.Outlined.Stop,
-                rail = rail,
-                verb = stringResource(R.string.chat_row_stopped),
-                quiet = true,
-            )
+        is RowKind.EarlierWork -> {
+            EarlierWorkView(row = kind, host = host, onToggle = { callbacks.onToggleTurn(kind.turn) })
         }
         is RowKind.Compaction -> {
             FeedRuleRow(
@@ -655,6 +720,7 @@ private fun ChatRowKindView(
                 modifier = Modifier.testTag(ChatRowTags.UNRECOGNIZED),
             )
         }
+        // The feed leaves out a row with nothing to draw.
         RowKind.Hidden -> Unit
     }
 }
@@ -1003,12 +1069,11 @@ internal fun isAccented(row: Row, phase: CallPhase): Boolean =
 
 /**
  * Draws a run's rail: a hairline down the glyph column at the row's outer
- * start edge, from under the row's glyph ([fromGlyph]) or its top, to its bottom,
- * where the next step's glyph cell begins.
+ * start edge, from under the row's glyph ([fromGlyph]) or its top, to its
+ * bottom, where the next step's glyph cell begins.
  *
  * Apply it before any start padding: drawn after one, the line would be
- * measured from the indented edge and a nested step's rail would jog
- * sideways onto its own glyph instead of carrying its parent's on.
+ * measured from the indented edge and jog sideways off the glyph column.
  */
 internal fun Modifier.runRail(
     continues: Boolean,
@@ -1036,7 +1101,7 @@ internal fun Modifier.runRail(
 
 /** Where a run's rail runs, measured from a row's outer top-start corner. */
 internal object RunRail {
-    /** The glyph column's centre: the same for every step, nested or not. */
+    /** The glyph column's centre: the same for every step. */
     val x: Dp = RowGridMetrics.GlyphCell / 2
 
     /** Just under the glyph cell, clear of the glyph drawn in it. */
@@ -1062,13 +1127,12 @@ internal fun GridRow(
     quote: String? = null,
     output: List<String> = emptyList(),
     outputTrimmed: Boolean = false,
-    moreLines: Long = 0L,
+    earlierLines: Int = 0,
     detail: String? = null,
     detailMono: Boolean = true,
     detailMaxLines: Int = Int.MAX_VALUE,
     opens: Boolean = false,
     open: Boolean = false,
-    trailingChevron: Boolean = true,
     pushes: Boolean = false,
     actionDescription: String? = null,
     onClick: () -> Unit = {},
@@ -1091,18 +1155,15 @@ internal fun GridRow(
     val hairlineColor = colors.hairline
     val hairlinePx = metrics.hairline
 
+    val gapBelow = if (rail.continues) RowGridMetrics.InRunBottom else RowGridMetrics.AfterRunBottom
     val railModifier = Modifier
         .fillMaxWidth()
         .runRail(
             continues = rail.continues,
-            // A step set in under its parent carries the parent's rail past
-            // its own glyph, so the line starts at the row's top.
-            fromGlyph = !rail.nested,
+            fromGlyph = true,
             color = hairlineColor,
             width = hairlinePx,
         )
-        .padding(start = if (rail.nested) RowGridMetrics.NestedIndent else 0.dp)
-    val gapBelow = if (rail.continues) RowGridMetrics.InRunBottom else RowGridMetrics.AfterRunBottom
 
     // TalkBack hears a step as one stop: its own words, read in the order
     // they are drawn (what it did, to what, its facts, note and quote), then
@@ -1119,29 +1180,12 @@ internal fun GridRow(
         null
     }
 
-    // A step that opens takes the gap under it into its target, so the
-    // target reaches 48 dp while adding as little as it can to the run's
-    // rhythm, and ends where the next step's begins.
-    val interactiveModifier = if (opens) {
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = ThumbTarget.MinSize)
-            .clip(RoundedCornerShape(Space.s))
-            .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
-            .semantics(mergeDescendants = true) {
-                if (stateWord != null) stateDescription = stateWord
-            }
-            .padding(bottom = gapBelow)
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {}
-            .padding(bottom = gapBelow)
-    }
-
-    Box(modifier = modifier.then(railModifier).testTag(ChatRowTags.kind(kindTag))) {
+    val roomAbove = LocalRoomAbove.current
+    // The rail is drawn on the step's own line, not on the space its target
+    // may leave above it, so it starts under the glyph wherever that sits.
+    val stepLine: @Composable () -> Unit = {
         Row(
-            modifier = interactiveModifier,
+            modifier = railModifier.padding(bottom = gapBelow),
             horizontalArrangement = Arrangement.spacedBy(RowGridMetrics.GlyphGap),
             verticalAlignment = Alignment.Top,
         ) {
@@ -1198,7 +1242,7 @@ internal fun GridRow(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    if (opens && trailingChevron) {
+                    if (opens) {
                         Icon(
                             imageVector = when {
                                 pushes -> Icons.AutoMirrored.Outlined.KeyboardArrowRight
@@ -1207,7 +1251,7 @@ internal fun GridRow(
                             },
                             contentDescription = null,
                             tint = colors.inkFaint,
-                            modifier = Modifier.size(IconSize.Small),
+                            modifier = Modifier.size(IconSize.Small).testTag(ChatRowTags.DISCLOSURE),
                         )
                     }
                 }
@@ -1230,7 +1274,9 @@ internal fun GridRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (output.isNotEmpty() || outputTrimmed || moreLines > 0L) {
+                // How the step ended: its output's last lines, what came
+                // before them counted above them.
+                if (output.isNotEmpty() || outputTrimmed || earlierLines > 0) {
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         if (outputTrimmed) {
                             Text(
@@ -1240,26 +1286,23 @@ internal fun GridRow(
                                 modifier = Modifier.testTag(ChatRowTags.COMMAND_OUTPUT_TRIMMED),
                             )
                         }
+                        if (earlierLines > 0) {
+                            Text(
+                                text = if (earlierLines == 1) {
+                                    stringResource(R.string.chat_row_command_earlier_one)
+                                } else {
+                                    stringResource(R.string.chat_row_command_earlier_many, earlierLines)
+                                },
+                                style = typography.monoSmall,
+                                color = colors.inkFaint,
+                                modifier = Modifier.testTag(ChatRowTags.COMMAND_EARLIER_LINES),
+                            )
+                        }
                         output.forEach { line ->
                             Text(
                                 text = line,
                                 style = typography.monoSmall,
-                                color = colors.inkMuted,
-                                maxLines = if (open) Int.MAX_VALUE else 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (moreLines > 0L) {
-                            val moreText = if (moreLines == 1L) {
-                                stringResource(R.string.chat_row_command_more_one)
-                            } else {
-                                stringResource(R.string.chat_row_command_more_many, moreLines)
-                            }
-                            Text(
-                                text = moreText,
-                                style = typography.monoSmall,
-                                color = colors.inkFaint,
-                                modifier = Modifier.testTag(ChatRowTags.COMMAND_MORE_LINES),
+                                color = if (failed) colors.removed else colors.inkMuted,
                             )
                         }
                     }
@@ -1278,5 +1321,62 @@ internal fun GridRow(
                 below?.invoke()
             }
         }
+    }
+
+    Box(modifier = modifier.fillMaxWidth().testTag(ChatRowTags.kind(kindTag))) {
+        if (opens) {
+            ReachingTarget(
+                roomAbove = roomAbove,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Space.s))
+                    .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
+                    .semantics(mergeDescendants = true) {
+                        if (stateWord != null) stateDescription = stateWord
+                    },
+                content = stepLine,
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) { stepLine() }
+        }
+    }
+}
+
+/**
+ * How far a row's tap target may reach above the row: the space under the
+ * row above that nothing there answers a tap in, as under a message. Zero
+ * under anything that is a target itself, since two targets may not overlap.
+ */
+internal val LocalRoomAbove = staticCompositionLocalOf { 0.dp }
+
+/** Where a target's own row starts within the 48 dp the target spans. */
+private val TargetRowTop = HorizontalAlignmentLine(::min)
+
+/**
+ * A tap target at least [ThumbTarget.MinSize] tall for a row that may be
+ * shorter. A one-line step that opens then spaces the chat as any other row
+ * does: its target first reaches up into [roomAbove], and only what that
+ * leaves short of 48 dp is laid out, above the row, so the gap under the row
+ * stays the one every row has. The accessibility audit and TalkBack see the
+ * whole target; Compose hit-tests a child drawn past its parent's edge, so a
+ * tap in the reach lands here.
+ */
+@Composable
+private fun ReachingTarget(roomAbove: Dp, modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(
+        content = content,
+        modifier = Modifier
+            .layout { measurable, constraints ->
+                val target = measurable.measure(constraints.copy(minHeight = 0))
+                val spare = target[TargetRowTop].takeUnless { it == AlignmentLine.Unspecified } ?: 0
+                val reach = min(spare, roomAbove.roundToPx())
+                layout(target.width, target.height - reach) { target.place(0, -reach) }
+            }
+            .then(modifier),
+    ) { measurables, constraints ->
+        val row = measurables.single().measure(constraints.copy(minHeight = 0))
+        val height = max(row.height, ThumbTarget.MinSize.roundToPx())
+        val top = height - row.height
+        layout(row.width, height, mapOf(TargetRowTop to top)) { row.place(0, top) }
     }
 }

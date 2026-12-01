@@ -8,15 +8,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use store::{AgentKey, AgentRow, Marker, PageEnd};
+use store::{AgentKey, AgentRow, Entry, Marker, PAGE_BYTES, PageEnd};
 use wire::{
-    Agent, AgentRef, CaughtUp, GetItemRequest, InventoryEvent, Lagged, ListItemsRequest,
-    ListItemsResponse, SessionEvent, Snapshot, inventory_event, session_event,
+    Agent, AgentRef, CaughtUp, GetItemRequest, InventoryEvent, Lagged, ListEntriesRequest,
+    ListEntriesResponse, ListItemsRequest, ListItemsResponse, SessionEvent, Snapshot,
+    inventory_event, session_event,
 };
 
 use crate::ids::{CallId, JobId};
 use crate::io::Output;
 use crate::payload::{CallError, ClientRequest, Opening, Response, Status};
+use crate::peers::Asked;
 use crate::{Daemon, Pending};
 
 /// The most items one Fetch returns, whatever the limit asked for.
@@ -61,8 +63,9 @@ enum OpenCall {
     Session(Key),
     /// A SubscribeInventory stream, `only` one host's when it names one.
     Inventory { only: Option<Vec<u8>> },
-    /// A ListItems waiting on the agent's origin.
-    ListItems,
+    /// A page (of entries or one turn's items) waiting on the agent's
+    /// origin.
+    Page,
 }
 
 impl Answers {
@@ -106,8 +109,9 @@ impl Daemon {
     ) {
         let answered = match request {
             ClientRequest::SubscribeSession { agent_id, tail } => {
-                self.subscribe_session(call, &agent_id, Opening::Tail(tail), out)
+                self.subscribe_session(call, &agent_id, Opening::Tail { tail }, out)
             }
+            ClientRequest::ListEntries(request) => self.list_entries(call, &request, out),
             ClientRequest::ListItems(request) => self.list_items(call, &request, out),
             ClientRequest::GetItem(request) => self.get_item(call, &request, out),
             ClientRequest::SubscribeInventory => self.subscribe_inventory(call, None, out),
@@ -236,11 +240,13 @@ impl Daemon {
         } else {
             row.source_generation
         };
+        let agent = &row.agent;
         let (reset, rows, cut) = match from {
             // A client's tail never exceeds what a replica keeps.
-            Opening::Tail(tail) => {
-                let mut cut = store.cut(&row.agent, tail.min(self.settings.tail_rows))?;
-                (false, std::mem::take(&mut cut.held), cut)
+            Opening::Tail { tail } => {
+                let mut cut = store.cut(agent, tail.min(self.settings.tail_entries), PAGE_BYTES)?;
+                let held = std::mem::take(&mut cut.held);
+                (false, entry_events(held), cut)
             }
             Opening::After {
                 revision,
@@ -251,16 +257,14 @@ impl Daemon {
                 // origin may have minted again for different content, so
                 // it is answered as a cursor too far behind is: with a
                 // fresh tail.
-                let delta = if held == generation {
-                    store.after(&row.agent, revision, cap)?
-                } else {
-                    None
-                };
-                match delta {
-                    Some(delta) => (false, delta, store.cut(&row.agent, 0)?),
-                    None => {
-                        let mut cut = store.cut(&row.agent, cap)?;
-                        (true, std::mem::take(&mut cut.held), cut)
+                let current = held == generation;
+                match current.then(|| store.after(agent, revision, cap)) {
+                    Some(Ok(Some(delta))) => (false, entry_events(delta), store.cut(agent, 0, 0)?),
+                    Some(Err(error)) => return Err(error.into()),
+                    Some(Ok(None)) | None => {
+                        let mut cut = store.cut(agent, cap, PAGE_BYTES)?;
+                        let held = std::mem::take(&mut cut.held);
+                        (true, entry_events(held), cut)
                     }
                 }
             }
@@ -289,8 +293,8 @@ impl Daemon {
             ..Snapshot::default()
         });
         answer(session_event::Of::Snapshot(snapshot));
-        for item in rows {
-            answer(session_event::Of::Item(item));
+        for of in rows {
+            answer(of);
         }
         let marker = match cut.marker {
             // A replica nobody follows is served as it stands, stale and
@@ -346,10 +350,12 @@ impl Daemon {
         Ok(())
     }
 
-    /// A page of older items by order, newest first. Held rows answer it;
-    /// below a replica's block the history is at the origin, which is asked
-    /// and whose answer extends the block where it joins it. An origin that
-    /// cannot be asked is an error, never an empty page.
+    /// One turn's items, oldest first: what opening a turn, or the running
+    /// turn's earlier work, reads. Own rows and a turn a copy holds whole
+    /// answer from the store; a turn a copy holds as its outline (the
+    /// running one too, when the copy opened on it after it began), or
+    /// does not hold, is asked of its origin, and its answer kept, which an
+    /// origin out of reach fails rather than answering with the outline.
     pub(crate) fn list_items(
         &mut self,
         call: CallId,
@@ -361,32 +367,91 @@ impl Daemon {
             .store
             .agent_by_id(&request.agent_id)?
             .ok_or(CallError::NoAgent)?;
-        let page = self.store.page(&row.agent, request.before_order, limit)?;
         let own = row.agent.host == self.store.own_host();
-        if own || page.end != PageEnd::Boundary || page.items.len() >= limit as usize {
+        let whole = self.store.turn_whole(&row.agent, request.turn)? == Some(true);
+        if own || whole {
+            let page = self
+                .store
+                .turn_items(
+                    &row.agent,
+                    request.turn,
+                    request.after_order,
+                    limit,
+                    PAGE_BYTES,
+                )?
+                .ok_or(CallError::NoTurn(request.turn))?;
             answered(
                 call,
                 Response::Fetched(ListItemsResponse {
-                    exhausted: page.end == PageEnd::Exhausted,
                     items: page.items,
+                    done: page.done,
                 }),
                 out,
             );
             return Ok(());
         }
-        // Below the block: the origin's page starts where the held rows
-        // stop, or where the request asked if that is lower still.
+        let asked = Asked::TurnItems {
+            turn: request.turn,
+            after_order: request.after_order,
+            page_size: limit,
+        };
+        match self.ask_page(call, &row.agent, asked, limit, out) {
+            Ok(()) => {
+                self.answers.open.insert(call, OpenCall::Page);
+                Ok(())
+            }
+            Err(_) => Err(CallError::OriginUnreachable),
+        }
+    }
+
+    /// A page of older outline entries, newest first. Held entries answer
+    /// it; below a replica's block the history is at the origin, which is
+    /// asked and whose answer extends the block where it joins it. An
+    /// origin that cannot be asked is an error, never an empty page.
+    pub(crate) fn list_entries(
+        &mut self,
+        call: CallId,
+        request: &ListEntriesRequest,
+        out: &mut Vec<Output>,
+    ) -> Result<(), CallError> {
+        let limit = request.page_size.min(MAX_PAGE);
+        let row = self
+            .store
+            .agent_by_id(&request.agent_id)?
+            .ok_or(CallError::NoAgent)?;
+        let page = self
+            .store
+            .entries(&row.agent, request.before_order, limit, PAGE_BYTES)?;
+        let own = row.agent.host == self.store.own_host();
+        let held: Vec<wire::Entry> = page.entries.into_iter().map(Entry::into_wire).collect();
+        if own || page.end != PageEnd::Boundary || held.len() >= limit as usize {
+            answered(
+                call,
+                Response::Entries(ListEntriesResponse {
+                    entries: held,
+                    exhausted: page.end == PageEnd::Exhausted,
+                }),
+                out,
+            );
+            return Ok(());
+        }
         let before_order = match (row.complete_from_order, request.before_order) {
             (Some(floor), Some(before)) => Some(floor.min(before)),
             (Some(floor), None) => Some(floor),
             (None, before) => before,
         };
-        let rest = limit - page.items.len() as u32;
-        match self.ask_page(call, &row.agent, before_order, page.items, rest, out) {
+        let rest = limit - held.len() as u32;
+        match self.ask_page(
+            call,
+            &row.agent,
+            Asked::Entries { before_order, held },
+            rest,
+            out,
+        ) {
             Ok(()) => {
-                self.answers.open.insert(call, OpenCall::ListItems);
+                self.answers.open.insert(call, OpenCall::Page);
             }
-            Err(held) => crate::sources::answer_page(call, held, None, out),
+            Err(asked) => crate::sources::answer_page(call, asked, None, out),
         }
         Ok(())
     }
@@ -422,7 +487,7 @@ impl Daemon {
             Some(OpenCall::Inventory { .. }) => {
                 Response::Inventory(Arc::new(inventory(inventory_event::Of::Lagged(Lagged {}))))
             }
-            Some(OpenCall::ListItems) | None => return,
+            Some(OpenCall::Page) | None => return,
         };
         self.answers.release(call);
         answered(call, response, out);
@@ -523,12 +588,25 @@ impl Daemon {
     }
 }
 
+/// An outline's entries as a stream carries them: an item as itself, a
+/// turn as its event, a finished one with the items it draws folded.
+fn entry_events(entries: Vec<Entry>) -> Vec<session_event::Of> {
+    entries
+        .into_iter()
+        .map(|entry| match entry {
+            Entry::Item(item) => session_event::Of::Item(item),
+            Entry::Turn(entry) => session_event::Of::Turn(entry.into_wire()),
+        })
+        .collect()
+}
+
 /// The revision of the agent's history an event carries, if it carries one.
 fn revision(event: &SessionEvent) -> Option<u64> {
     match event.of.as_ref()? {
         session_event::Of::Item(item) => Some(item.revision),
         session_event::Of::Append(append) => Some(append.revision),
         session_event::Of::Snapshot(snapshot) => Some(snapshot.revision),
+        session_event::Of::Turn(entry) => entry.turn.as_ref().map(|turn| turn.revision),
         session_event::Of::CaughtUp(caught_up) => Some(caught_up.revision),
         _ => None,
     }

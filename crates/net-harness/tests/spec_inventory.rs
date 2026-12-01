@@ -393,7 +393,7 @@ async fn a_generation_change_resets_one_hosts_replicas_and_nothing_else() {
         let runtime = net.runtime("laptop").unwrap();
         let key = net.agent("other").unwrap().key();
         runtime
-            .read_store(move |store| store.cut(&key, u32::MAX).unwrap().held)
+            .read_store(move |store| store.last_n(&key, u32::MAX).unwrap())
             .await
             .unwrap()
     };
@@ -445,7 +445,7 @@ async fn a_generation_change_resets_one_hosts_replicas_and_nothing_else() {
     assert_eq!(
         net.runtime("laptop")
             .unwrap()
-            .read_store(move |store| store.cut(&key, u32::MAX).unwrap().held)
+            .read_store(move |store| store.last_n(&key, u32::MAX).unwrap())
             .await
             .unwrap(),
         other_rows,
@@ -734,9 +734,26 @@ async fn origin_rewind() {
             .any(|event| matches!(event.of, Some(session_event::Of::Snapshot(_)))),
         "the rebuilt block leads with a Snapshot: {transcript}"
     );
+    // The kept row is the newest; the agent's death ended its turn, so it
+    // is that turn's work, which the fresh tail carries as the turn's entry.
+    let kept = events[..before]
+        .iter()
+        .find_map(|event| match &event.of {
+            Some(session_event::Of::Item(item)) if item.text.contains("working on it") => {
+                Some(item.order)
+            }
+            _ => None,
+        })
+        .expect("the agent said it was working");
     assert!(
-        rebuilt.iter().any(|event| matches!(&event.of,
-            Some(session_event::Of::Item(item)) if item.text.contains("working on it"))),
+        rebuilt.iter().any(|event| match &event.of {
+            Some(session_event::Of::Item(item)) => item.order == kept,
+            Some(session_event::Of::Turn(entry)) => entry
+                .turn
+                .as_ref()
+                .is_some_and(|turn| (turn.first_order..=turn.last_order).contains(&kept)),
+            _ => false,
+        }),
         "the fresh tail carries the rows the journal kept: {transcript}"
     );
     net.shutdown().await.unwrap();

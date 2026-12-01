@@ -6,6 +6,8 @@
   composer Send activity=Some(Subagents { count: 1 }) queue=[] underway=[] refused=[]
   agents [sub-c7bc14b0 "Run toucher subagent" Working] groups []
   [sub-c7bc14b0] composer Native { stop: Unavailable } activity=Some(Working) phase=Working
+## 48 recorded 46: fact Transcript type=user uuid=9951828f-756a-4dbf-8ba1-f583b1820e13
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 ## 63 recorded 61: fact Hook hook_event_name=PermissionRequest
   agents [sub-c7bc14b0 "Run toucher subagent" NeedsYou] groups []
   [sub-c7bc14b0]  ask ask:1 -> "" 1/1 Open
@@ -32,13 +34,13 @@
 ## 104 recorded 102: fact Transcript type=system subtype=turn_duration uuid=257f7be4-5784-418d-bb54-38701bb67291
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 226f8ce8-6c73-4d3a-9edc-e968e85d438f Prompt { text: [Text("Launch the `toucher` subagent and wait for it. When it has reported, reply with exactly what it said.")], steered: false }
-     3 toolu_01U1ghx1wqq2KycPjx9ZhiAa [opens=sub-c7bc14b0] Subagent { description: "Run toucher subagent", continued: false, state: Succeeded, answer: "DONE", duration_ms: Some(4185) }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4200), outcome: Completed, detail: "", answer: Some("stream:a445b10a-72e8-484d-8717-f05d0421825f"), open: true, loading: false, unreachable: false, failed: false })
+     3 toolu_01U1ghx1wqq2KycPjx9ZhiAa [opens=sub-c7bc14b0] Subagent { description: "Run toucher subagent", continued: false, background: true, state: Succeeded, answer: "", duration_ms: Some(47) }
      4 stream:a445b10a-72e8-484d-8717-f05d0421825f Prose { text: [Text("The `toucher` subagent is running in the background. I'll reply with its exact report once it finishes.")], streaming: false, working_note: false }
-     5 turn:1 TurnEnd { duration_ms: Some(4200), failed: false }
+     5 notification:586fab8a-ec55-4666-a8c3-056d1e502f3e Task { description: "Run toucher subagent", state: Succeeded, result: "DONE", exit_code: None }
+     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(8026), outcome: Completed, detail: "", answer: Some("stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556"), open: true, loading: false, unreachable: false, failed: false })
      6 stream:38c1b4ef-4e1e-41a0-b1bd-1ae71a500556 Prose { text: [Text("DONE")], streaming: false, working_note: false }
-     7 turn:2 TurnEnd { duration_ms: Some(8026), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 37085, window_tokens: None, percent: None, near_full: false }) sign-in None
 == settings
@@ -56,7 +58,8 @@
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 00f1373e-6f3e-45d1-aaa0-3531934951dd Prompt { text: [Text("Run your single command and report its result.")], steered: false }
-     2 toolu_01DUTwXcG93nCqtpjah9JknP Command { command: "touch sub-asked.txt", description: "Create empty file sub-asked.txt in current directory", state: Succeeded, exit_code: None, output_head: ["(Bash completed with no output)"], more_lines: 0, output_trimmed: false, output_tail: ["(Bash completed with no output)"], duration_ms: Some(309) } run[toolu_01DUTwXcG93nCqtpjah9JknP..toolu_01DUTwXcG93nC…
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(4260), outcome: Completed, detail: "", answer: Some("msg_011Ch5duXdxNeywf1cTjEP2t:1"), open: true, loading: false, unreachable: false, failed: false })
+     2 toolu_01DUTwXcG93nCqtpjah9JknP Command { command: "touch sub-asked.txt", description: "Create empty file sub-asked.txt in current directory", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["(Bash completed with no output)"], output_lines: 1, duration_ms: Some(309) } run[toolu_01DUTwXcG93nCqtpjah9JknP..toolu_01DUTwXcG93nCqtpjah9JknP x1 recent=0 RunCounts { commands: 1,…
      3 msg_011Ch5duXdxNeywf1cTjEP2t:0 Thinking { text: "", open: false, duration_ms: Some(2352) }
      4 msg_011Ch5duXdxNeywf1cTjEP2t:1 Prose { text: [Text("DONE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }

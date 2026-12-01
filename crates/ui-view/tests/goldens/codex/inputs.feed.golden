@@ -1,0 +1,24 @@
+== feed, folded
+     2 prompt:7031 Prompt { text: [Text("Start.")], steered: false }
+     3 steer:7331 Prompt { text: [Text("Use the staging config.")], steered: false }
+     2 turn-line:1 ── Stopped after 0ms ›
+     4 prompt:7033 Prompt { text: [Text("Next.")], steered: false }
+     4 turn-line:2 ── Failed after 0ms › [model gpt-5.6 is not available]
+     6 prompt:7034 Prompt { text: [Text("Try again.")], steered: false }
+     6 turn-line:3 ── Stopped after 0ms ›
+     7 prompt:7035 Prompt { text: [Text("/compact")], steered: false }
+     7 turn-line:4 ── Worked for 0ms ›
+    11 agent-message:6539 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "" }
+== feed, every turn open
+     2 prompt:7031 Prompt { text: [Text("Start.")], steered: false }
+     2 turn-line:1 ── Stopped after 0ms ⌄
+     3 steer:7331 Prompt { text: [Text("Use the staging config.")], steered: true }
+     4 prompt:7033 Prompt { text: [Text("Next.")], steered: false }
+     4 turn-line:2 ── Failed after 0ms ⌄ [model gpt-5.6 is not available]
+     5 error:rpc:amux-4 Error { error_kind: "request", message: "model gpt-5.6 is not available", attempts: 0, gave_up: true } attention
+     6 prompt:7034 Prompt { text: [Text("Try again.")], steered: false }
+     6 turn-line:3 ── Stopped after 0ms ⌄
+     7 prompt:7035 Prompt { text: [Text("/compact")], steered: false }
+     7 turn-line:4 ── Worked for 0ms ⌄
+     8 cc-1 Compaction { tokens_before: None, tokens_after: None, automatic: false, idle: false }
+    11 agent-message:6539 AgentMessage { from: "lead", kind: Message, text: [Text("Status?")], to: "", sent: Unspecified, rejection: "" }

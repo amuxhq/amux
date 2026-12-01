@@ -20,13 +20,22 @@
 //! goes with its parent.
 //! Replica rows are a cache, so
 //! agents nobody is following lose all their rows, least recently used
-//! first, keeping only their agents row, and the rest keep their newest rows
-//! as one contiguous block.
+//! first, keeping only their agents row; the rest first have their old
+//! finished turns trimmed to their outline (the items a folded turn draws),
+//! and only then keep their newest entries as one contiguous block.
+//!
+//! History is weighed and cut in entries: a loose item, or a turn with every
+//! item of it held here, the running turn included. A cut never splits a
+//! turn, and a turn row goes with the last of its items; the bytes counted
+//! are its items' and its row's. The entries counted start where an
+//! outline's block does, so a finished turn reaching across a copy's item
+//! floor is one of them, held as it is, never rows left below the block.
 
 use std::collections::{HashMap, HashSet};
 
-use crate::rows::{self, BLOCK, EVICTED, Rows};
-use crate::{AgentKey, AgentRow, StoreError};
+use crate::rows::{self, BLOCK, EVICTED, Rows, WeighedTurn};
+use crate::sqlite::entries_floor;
+use crate::{AgentKey, AgentRow, StoreError, TurnEntry};
 
 /// What a sweep did, in order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -51,6 +60,14 @@ pub enum SweepStep {
         rows: u64,
         bytes: u64,
         from_order: u64,
+    },
+    /// A replica's finished turn trimmed to its outline: its items but those
+    /// a folded turn draws removed. Opening it again asks its origin.
+    Outlined {
+        agent: AgentKey,
+        turn: u64,
+        rows: u64,
+        bytes: u64,
     },
     /// Every candidate is at its protected rows and the pool is still over:
     /// from here the budget is soft.
@@ -208,6 +225,9 @@ fn empty_subagent(
     };
     let from_order = top + 1;
     tables.remove_items(&row.agent)?;
+    // Its turns go with their items: one continued opens a turn of a
+    // higher id, its interpreter's counter never going back.
+    tables.remove_turns(&row.agent)?;
     let mut row = row.clone();
     row.complete_from_order = Some(from_order);
     row.exhausted = true;
@@ -221,9 +241,63 @@ fn empty_subagent(
     Ok(pool.saturating_sub(bytes))
 }
 
-/// Trims the largest candidate with rows above its floor, a round at a
-/// time, until the pool fits or every candidate is at its floor. With no
-/// chunk a round trims the agent straight down to its floor.
+/// A stretch of history retention keeps or removes whole: a loose item, or
+/// every item of a turn held here.
+struct Unit {
+    /// Where it starts: the item's order, or the turn's first item's.
+    first: u64,
+    /// Where it ends: the item's order, or the turn's last item's, which a
+    /// turn held as its outline need not hold. A cut past it takes the
+    /// turn's record too.
+    last: u64,
+    /// Its items' bytes, and its turn row's.
+    bytes: u64,
+    items: u64,
+    /// 0 for a loose item.
+    turn: u64,
+    /// A finished turn held whole: one a replica may trim to its outline.
+    whole: bool,
+}
+
+/// The agent's held history from `floor` up as units, oldest first.
+fn units(tables: &Rows<'_>, agent: &AgentKey, floor: u64) -> Result<Vec<Unit>, StoreError> {
+    let turns: HashMap<u64, WeighedTurn> = tables
+        .turns_weighed(agent)?
+        .into_iter()
+        .map(|turn| (turn.id, turn))
+        .collect();
+    let mut units: Vec<Unit> = Vec::new();
+    for (order, bytes, turn) in tables.items_weighed(agent, floor)? {
+        match units.last_mut() {
+            Some(unit) if turn != 0 && unit.turn == turn => {
+                unit.bytes += bytes;
+                unit.items += 1;
+                unit.last = unit.last.max(order);
+            }
+            _ => {
+                let held = turns.get(&turn).filter(|_| turn != 0);
+                units.push(Unit {
+                    first: match held {
+                        Some(held) if held.first != 0 => held.first.min(order),
+                        _ => order,
+                    },
+                    last: held.map_or(order, |held| held.last.max(order)),
+                    bytes: bytes + held.map_or(0, |held| held.bytes),
+                    items: 1,
+                    turn,
+                    whole: held.is_some_and(|held| held.ended && held.whole),
+                });
+            }
+        }
+    }
+    Ok(units)
+}
+
+/// Trims the largest candidate with entries above its floor, a round at a
+/// time, until the pool fits or every candidate is at its floor: its
+/// newest `floor_k` entries. With no chunk a round trims the agent straight
+/// down to its floor. A round removes whole entries only, and moves the
+/// block to the next one's first order.
 #[allow(clippy::too_many_arguments)]
 fn trim_rounds(
     tables: &Rows<'_>,
@@ -235,50 +309,106 @@ fn trim_rounds(
     own: bool,
     sweep: &mut Sweep,
 ) -> Result<u64, StoreError> {
+    let floor_k = floor_k as usize;
+    let mut at_floor: HashSet<&AgentKey> = HashSet::new();
     while pool > budget {
-        let mut largest: Option<(u64, &AgentKey, u64)> = None;
-        for agent in candidates {
+        let mut largest: Option<(u64, &AgentKey)> = None;
+        for agent in candidates.iter().filter(|agent| !at_floor.contains(agent)) {
             let (bytes, rows) = tables.agent_bytes(agent)?;
-            if rows > u64::from(floor_k) && largest.is_none_or(|(size, ..)| bytes > size) {
-                largest = Some((bytes, agent, rows));
+            if rows > floor_k as u64 && largest.is_none_or(|(size, _)| bytes > size) {
+                largest = Some((bytes, agent));
             }
         }
-        let Some((_, agent, rows)) = largest else {
+        let Some((_, agent)) = largest else {
             sweep.steps.push(SweepStep::Floor);
             break;
         };
-        let spare = rows - u64::from(floor_k);
-        let oldest = tables.oldest_items(agent, spare.min(u64::from(u32::MAX)) as u32)?;
+        let mut row = tables.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
+        let floor = entries_floor(tables, agent, &row, own)?.unwrap_or(0);
+        let units = units(tables, agent, floor)?;
+        if units.len() <= floor_k {
+            at_floor.insert(agent);
+            continue;
+        }
+        let spare = units.len() - floor_k;
+        let mut removed = 0;
         let mut removed_rows = 0;
-        let mut removed_bytes = 0;
-        for (_, bytes) in &oldest {
-            removed_rows += 1;
-            removed_bytes += bytes;
-            if chunk.is_some_and(|chunk| removed_bytes >= chunk) {
+        let mut weighed = 0;
+        for unit in &units[..spare] {
+            removed += 1;
+            removed_rows += unit.items;
+            weighed += unit.bytes;
+            if chunk.is_some_and(|chunk| weighed >= chunk) {
                 break;
             }
         }
-        let from_order = match oldest.get(removed_rows as usize) {
-            Some((order, _)) => *order,
-            None => tables
-                .oldest_items(agent, removed_rows as u32 + 1)?
-                .last()
-                .map_or(0, |(order, _)| *order),
+        // The block starts at the oldest entry kept, or with none kept past
+        // the newest removed.
+        let from_order = match units.get(removed) {
+            Some(kept) => kept.first,
+            None => units[removed - 1].last + 1,
         };
         tables.remove_items_below(agent, from_order)?;
-        let mut row = tables.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
+        tables.remove_turns_below(agent, from_order)?;
         row.complete_from_order = Some(from_order);
         // Own history below the boundary is gone for good; a replica's is
         // still at the origin.
         row.exhausted = own;
         tables.upsert_agent(&row, &rows::update_of(BLOCK))?;
-        pool = pool.saturating_sub(removed_bytes);
+        let after = tables.pool_bytes(own)?;
         sweep.steps.push(SweepStep::Trimmed {
             agent: agent.clone(),
             rows: removed_rows,
-            bytes: removed_bytes,
+            bytes: pool.saturating_sub(after),
             from_order,
         });
+        pool = after;
+    }
+    Ok(pool)
+}
+
+/// Trims sourced replicas' old finished turns held whole to their outline,
+/// the largest agent first and its oldest turn first, until the pool fits:
+/// what a copy keeps of a turn nobody opened lately is what a folded turn
+/// draws, and the rest is at the origin. The newest `floor_k` entries are
+/// left whole, as a reader most likely opens them.
+fn outline_rounds(
+    tables: &Rows<'_>,
+    candidates: &[AgentKey],
+    budget: u64,
+    mut pool: u64,
+    floor_k: u32,
+    sweep: &mut Sweep,
+) -> Result<u64, StoreError> {
+    let mut by_size = Vec::new();
+    for agent in candidates {
+        by_size.push((tables.agent_bytes(agent)?.0, agent));
+    }
+    by_size.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+    for (_, agent) in by_size {
+        let row = tables.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
+        let Some(floor) = entries_floor(tables, agent, &row, false)? else {
+            continue;
+        };
+        let units = units(tables, agent, floor)?;
+        let old = units.len().saturating_sub(floor_k as usize);
+        for unit in units[..old].iter().filter(|unit| unit.whole) {
+            if pool <= budget {
+                return Ok(pool);
+            }
+            let Some(turn) = tables.turn(agent, unit.turn)? else {
+                continue;
+            };
+            let rows = tables.keep_of_turn(agent, turn.id, &TurnEntry::shown_keys(&turn))?;
+            let after = tables.pool_bytes(false)?;
+            sweep.steps.push(SweepStep::Outlined {
+                agent: agent.clone(),
+                turn: unit.turn,
+                rows,
+                bytes: pool.saturating_sub(after),
+            });
+            pool = after;
+        }
     }
     Ok(pool)
 }
@@ -289,6 +419,7 @@ fn trim_rounds(
 /// the origin stops listing the agent or its host rewinds.
 fn evict_replica(tables: &Rows<'_>, row: &AgentRow) -> Result<(), StoreError> {
     tables.remove_items(&row.agent)?;
+    tables.remove_turns(&row.agent)?;
     let mut row = row.clone();
     row.complete_from_order = None;
     row.exhausted = false;
@@ -360,19 +491,22 @@ pub(crate) fn sweep_replicas(
         // the rounds then trim is the block alone, and its boundary can
         // only move up to a row inside it: counting a stale row as the
         // block's oldest would leave the boundary claiming contiguity over
-        // the hole between it and the block.
+        // the hole between it and the block. A finished turn reaching
+        // across the floor is the block's, as an outline counts it: its
+        // items below the floor stay.
         for agent in &candidates {
             if pool <= budget {
                 break;
             }
             let row = tables.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
-            let floor = match row.complete_from_order {
+            let floor = match entries_floor(tables, agent, &row, false)? {
                 Some(floor) => floor,
                 // No block yet: nothing held is part of one.
                 None => tables.max_position(agent)?.map_or(0, |order| order + 1),
             };
             let (before_bytes, before_rows) = tables.agent_bytes(agent)?;
             tables.remove_items_below(agent, floor)?;
+            tables.remove_turns_below(agent, floor)?;
             let (after_bytes, after_rows) = tables.agent_bytes(agent)?;
             if before_rows > after_rows {
                 let bytes = before_bytes - after_bytes;
@@ -385,16 +519,21 @@ pub(crate) fn sweep_replicas(
                 });
             }
         }
-        pool = trim_rounds(
-            tables,
-            &candidates,
-            budget,
-            pool,
-            None,
-            floor_k,
-            false,
-            &mut sweep,
-        )?;
+        if pool > budget {
+            pool = outline_rounds(tables, &candidates, budget, pool, floor_k, &mut sweep)?;
+        }
+        if pool > budget {
+            pool = trim_rounds(
+                tables,
+                &candidates,
+                budget,
+                pool,
+                None,
+                floor_k,
+                false,
+                &mut sweep,
+            )?;
+        }
     }
     sweep.pool_after = pool;
     Ok(sweep)

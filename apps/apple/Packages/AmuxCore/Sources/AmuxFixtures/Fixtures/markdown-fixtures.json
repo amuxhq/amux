@@ -315,6 +315,481 @@
       ]
     },
     {
+      "source": "How does the journal rotate its files?",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "How does the journal rotate its files?",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "I'll start at the journal crate's entry point.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "I'll start at the journal crate's entry point.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Rotation lives in the writer; reading that next.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Rotation lives in the writer; reading that next.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Run the store's checks.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Run the store's checks.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "The store's 48 tests pass, the lint is clean and the working tree has no changes.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "The store's 48 tests pass, the lint is clean and the working tree has no changes.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Draft the release notes for 0.11.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Draft the release notes for 0.11.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Mention the store reset too.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Mention the store reset too.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Reading what changed since 0.10.2.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Reading what changed since 0.10.2.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Drafted the notes: folded turns, paging by entries, and the store reset each get a paragraph.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Soak the relay for an hour.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Soak the relay for an hour.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Publish the notes.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Publish the notes.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Start the nightly build in the background.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Start the nightly build in the background.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "The nightly build is running in the background; I'll say when it finishes.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "The nightly build is running in the background; I'll say when it finishes.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "The nightly build finished: all 214 tests passed.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "The nightly build finished: all 214 tests passed.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Tidy the stale fixtures.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Tidy the stale fixtures.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Looking for fixtures nothing reads.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Looking for fixtures nothing reads.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Read every crate's README and check their links.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Read every crate's README and check their links.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Starting with the journal and the store.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Starting with the journal and the store.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Now the views every client shares.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Now the views every client shares.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Next, the daemon and what it runs.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Next, the daemon and what it runs.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Then the clients.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Then the clients.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "The test harnesses come last.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "The test harnesses come last.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "And the odds and ends.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "And the odds and ends.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "source": "Every README is read; checking their links now.",
+      "blocks": [
+        {
+          "Paragraph": {
+            "text": [
+              {
+                "text": "Every README is read; checking their links now.",
+                "strong": false,
+                "emphasis": false,
+                "strikethrough": false,
+                "code": false,
+                "link": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "source": "Collapse the pairing errors onto one string.",
       "blocks": [
         {

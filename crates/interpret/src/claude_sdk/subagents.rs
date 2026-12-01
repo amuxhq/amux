@@ -56,11 +56,11 @@ use wire::{
     BackgroundJob, KindInput, NativeStart, Refusal, ToolState, child_input, claude_sdk_input,
 };
 
-use super::{Request, State, Sub, TaskProgress};
-use crate::Emit;
+use super::{Request, State, Sub};
 use crate::claude_subagent::{
-    Conversation, call_state, end_cause, launched_in_background, returned_status,
+    Conversation, call_state, launched_in_background, returned_status, run_end,
 };
+use crate::{Emit, RunEnd};
 
 /// Claude's task type for a subagent its Agent tool started.
 const AGENT_TASK: &str = "local_agent";
@@ -380,7 +380,7 @@ impl State {
         else {
             return;
         };
-        let end = end_cause(returned_status(is_error, output), &said);
+        let end = run_end(returned_status(is_error, output), &said);
         self.end_subagent(emit, &child, end);
     }
 
@@ -559,21 +559,23 @@ impl State {
     }
 
     /// A subagent's call of the agent's own runs in the background: its
-    /// result only says it launched, and the row stays running until the
-    /// subagent's end.
+    /// row says so. Its result only says it launched, and finishes it as
+    /// launched; the subagent's end is its notification's.
     pub(super) fn backgrounded(&mut self, emit: &mut Emit, call: &str) {
-        let Some(tool) = self.tools.get_mut(call) else {
+        let Some(tool) = self.tools.get_mut(call).filter(|tool| !tool.background) else {
             return;
         };
         tool.background = true;
-        tool.of.task = Some(TaskProgress { finished: false });
-        tool.state = ToolState::Running as i32;
-        tool.ended_at_ms = None;
         self.emit_tool(emit, call);
     }
 
     /// A `task_notification` for a subagent: it ended. False for any other
-    /// task.
+    /// task. A call of a subagent's own chat that launched it in the
+    /// background ends with it; one of the agent's own finished as
+    /// launched with its turn, and the notification is an item of its own
+    /// in the agent's chat, with what the subagent reported. One the agent
+    /// waits on in the foreground has no notification item: its call's
+    /// result carries what it said.
     pub(super) fn task_notified(
         &mut self,
         emit: &mut Emit,
@@ -584,9 +586,10 @@ impl State {
         };
         let now = self.shared.now_ms();
         let (first, running, nested) = (sub.call.clone(), sub.running, sub.parent.is_some());
+        let title = sub.title.clone();
         let state = call_state(&task.status);
-        // The calls waiting on it end with it: the one that started it and
-        // the one that last continued it.
+        // The nested calls waiting on it end with it: the one that started
+        // it and the one that last continued it.
         let mut calls = vec![first];
         if let Some(call) = task
             .tool_use_id
@@ -595,39 +598,25 @@ impl State {
         {
             calls.push(call);
         }
+        // A call of the agent's own that waits on the subagent in the
+        // foreground hands its answer back with its result.
+        let foreground = calls.iter().any(|call| {
+            self.tools
+                .get(call)
+                .is_some_and(|tool| !tool.background && tool.state == ToolState::Running as i32)
+        });
         for call in calls {
-            match self.holder(&call) {
-                Some(None) => {
-                    let Some(tool) = self
-                        .tools
-                        .get_mut(&call)
-                        .filter(|tool| tool.of.task.as_ref().is_some_and(|task| !task.finished))
-                    else {
-                        continue;
-                    };
-                    tool.of.task = Some(TaskProgress { finished: true });
-                    if tool.background {
-                        tool.state = state as i32;
-                        tool.ended_at_ms.get_or_insert(now);
-                        if !task.summary.is_empty() {
-                            tool.outcome_text.clone_from(&task.summary);
-                        }
-                    }
-                    self.emit_tool(emit, &call);
-                }
-                Some(Some(holder)) => {
-                    if let Some(holding) = self.subagents.get_mut(&holder) {
-                        let mut view = self.shared.subagent(emit, &holder);
-                        holding.conversation.finish_launched(
-                            &mut view,
-                            &call,
-                            state,
-                            Some(&task.summary),
-                            now,
-                        );
-                    }
-                }
-                None => {}
+            if let Some(Some(holder)) = self.holder(&call)
+                && let Some(holding) = self.subagents.get_mut(&holder)
+            {
+                let mut view = self.shared.subagent(emit, &holder);
+                holding.conversation.finish_launched(
+                    &mut view,
+                    &call,
+                    state,
+                    Some(&task.summary),
+                    now,
+                );
             }
         }
         if let Some(jobs) = self.jobs.ended(&task.task_id) {
@@ -638,7 +627,7 @@ impl State {
         // A subagent of an earlier process ended with that process; Claude
         // resumed reports it only so the model knows.
         if running {
-            let end = end_cause(&task.status, &task.summary);
+            let end = run_end(&task.status, &task.summary);
             self.end_subagent(emit, &task.task_id, end);
             // Claude answers the notice with a turn of its own, there at
             // once when the agent is idle: the agent works from this step,
@@ -648,6 +637,24 @@ impl State {
             if !nested {
                 self.shared.turn_started();
             }
+        }
+        if !nested && !foreground {
+            let notified = wire::ClaudeTask {
+                task_id: task.task_id.clone(),
+                description: title,
+                state: crate::claude_common::notified_state(&task.status) as i32,
+                tool_count: task.usage.as_ref().map_or(0, |usage| usage.tool_uses),
+                tokens: task.usage.as_ref().map_or(0, |usage| usage.total_tokens),
+                ..Default::default()
+            };
+            crate::claude_common::write_notification(
+                &mut self.shared,
+                emit,
+                &task.uuid,
+                notified,
+                &task.summary,
+                Some(now),
+            );
         }
         true
     }
@@ -728,10 +735,10 @@ impl State {
         true
     }
 
-    /// The subagent `child` ended, for `end`'s cause: its asks close
+    /// The subagent `child` ended as `end` says: its asks close
     /// unanswered, a call still running ends cancelled, its last snapshot
     /// lists nothing, and its part ends.
-    pub(super) fn end_subagent(&mut self, emit: &mut Emit, child: &str, end: wire::IncarnationEnd) {
+    pub(super) fn end_subagent(&mut self, emit: &mut Emit, child: &str, end: RunEnd) {
         if !self.shared.subagent_running(child) {
             if let Some(sub) = self.subagents.get_mut(child) {
                 sub.running = false;
@@ -778,7 +785,7 @@ impl State {
             .map(|(child, _)| child.clone())
             .collect();
         for child in running {
-            self.end_subagent(emit, &child, end.clone());
+            self.end_subagent(emit, &child, RunEnd::with_host(end.clone()));
         }
         self.owned_tasks.clear();
     }

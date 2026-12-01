@@ -7,15 +7,16 @@ use std::collections::BTreeMap;
 
 use wire::Rejected;
 use wire::dump::{
-    ClientBlob, ClientBlobState, ClientCatalogue, ClientConnection, ClientInput, ClientInputState,
-    ClientPage, ClientSent, ClientSession, ClientSessionMsg, ClientTranscript, client_sent,
+    ClientBlob, ClientBlobState, ClientCatalogue, ClientConnection, ClientEntries, ClientInput,
+    ClientInputState, ClientSent, ClientSession, ClientSessionMsg, ClientTranscript, ClientTurn,
+    ClientTurnAsked, ClientTurnItems, ClientTurnUnread, ClientUnread, client_sent,
     client_session_msg,
 };
 
 use super::{Arrivals, Msg, SessionState};
 use crate::body::AgentState;
 use crate::inputs::{InputOutcome, InputState, InputWhat, Inputs, Refusal, SentInput};
-use crate::transcript::{Held, Transcript};
+use crate::transcript::{Held, HeldTurn, Transcript, Unread};
 use crate::{BlobStatus, Connection};
 
 impl SessionState {
@@ -58,6 +59,7 @@ impl SessionState {
             arrivals_moved_on: self.arrivals.moved_on,
             arrivals_changes: self.arrivals.changes,
             reload_owed: self.reload_owed,
+            arrival_turns: self.arrivals.turns.values().cloned().collect(),
         }
     }
 
@@ -74,7 +76,19 @@ impl SessionState {
         };
         let restore = |held: Option<ClientTranscript>| {
             let held = held.unwrap_or_default();
-            Transcript::restore(kind, held.items, held.exhausted)
+            let turns = held
+                .turns
+                .into_iter()
+                .filter_map(|turn| {
+                    Some(HeldTurn {
+                        unread: from_unread(turn.unread()),
+                        kept: turn.kept,
+                        asked: turn.asked,
+                        record: turn.record?,
+                    })
+                })
+                .collect();
+            Transcript::restore(kind, held.items, turns, held.gap_revisions, held.exhausted)
         };
         let mut arrivals = Arrivals {
             moved_on: session.arrivals_moved_on,
@@ -84,6 +98,11 @@ impl SessionState {
         for item in session.arrivals {
             arrivals.by_key.insert(item.key.clone(), item.order);
             arrivals.rows.insert(item.order, Held::new(kind, item));
+        }
+        for entry in session.arrival_turns {
+            if let Some(id) = entry.turn.as_ref().map(|turn| turn.id) {
+                arrivals.turns.insert(id, entry);
+            }
         }
         let inputs = session
             .inputs
@@ -120,6 +139,7 @@ impl SessionState {
             following: session.following,
             arrivals,
             reload_owed: session.reload_owed,
+            revision: super::Revision::next(),
         };
         restored.offer();
         Ok(restored)
@@ -132,15 +152,36 @@ impl Msg {
         use client_session_msg::Of;
         let of = match self {
             Msg::Event(event) => Of::Event(event.clone()),
-            Msg::Page {
-                items,
+            Msg::Entries {
+                entries,
                 exhausted,
                 epoch,
-            } => Of::Page(ClientPage {
-                items: items.clone(),
+            } => Of::Entries(ClientEntries {
+                entries: entries.clone(),
                 exhausted: *exhausted,
                 epoch: *epoch,
             }),
+            Msg::TurnItems {
+                turn,
+                items,
+                done,
+                epoch,
+            } => Of::TurnItems(ClientTurnItems {
+                turn: *turn,
+                items: items.clone(),
+                done: *done,
+                epoch: *epoch,
+            }),
+            Msg::TurnAsked { turn, epoch } => Of::TurnAsked(ClientTurnAsked {
+                turn: *turn,
+                epoch: *epoch,
+            }),
+            Msg::TurnUnread { turn, epoch, why } => Of::TurnUnread(ClientTurnUnread {
+                turn: *turn,
+                epoch: *epoch,
+                why: unread(Some(*why)) as i32,
+            }),
+            Msg::TurnClosed { turn } => Of::TurnClosed(*turn),
             Msg::Connection(state) => Of::Connection(connection(*state) as i32),
             Msg::Send(input) => Of::Send(input.clone()),
             Msg::Sent(id, outcome) => Of::Sent(ClientSent {
@@ -175,11 +216,40 @@ impl Msg {
         use client_session_msg::Of;
         Ok(match msg.of.ok_or("a message of no kind")? {
             Of::Event(event) => Msg::Event(event),
-            Of::Page(page) => Msg::Page {
-                items: page.items,
+            // A dump written by a build that paged by items carries its
+            // pages this way; merged as entries of items, they merge alike.
+            Of::Page(page) => Msg::Entries {
+                entries: page
+                    .items
+                    .into_iter()
+                    .map(|item| wire::Entry {
+                        of: Some(wire::entry::Of::Item(item)),
+                    })
+                    .collect(),
                 exhausted: page.exhausted,
                 epoch: page.epoch,
             },
+            Of::Entries(page) => Msg::Entries {
+                entries: page.entries,
+                exhausted: page.exhausted,
+                epoch: page.epoch,
+            },
+            Of::TurnItems(page) => Msg::TurnItems {
+                turn: page.turn,
+                items: page.items,
+                done: page.done,
+                epoch: page.epoch,
+            },
+            Of::TurnAsked(asked) => Msg::TurnAsked {
+                turn: asked.turn,
+                epoch: asked.epoch,
+            },
+            Of::TurnUnread(held) => Msg::TurnUnread {
+                turn: held.turn,
+                epoch: held.epoch,
+                why: from_unread(held.why()).ok_or("an unread turn with no reason")?,
+            },
+            Of::TurnClosed(turn) => Msg::TurnClosed { turn },
             Of::Connection(state) => Msg::Connection(from_connection(state)),
             Of::Send(input) => Msg::Send(input),
             Of::Sent(sent) => Msg::Sent(
@@ -214,6 +284,32 @@ fn transcript(transcript: &Transcript) -> ClientTranscript {
     ClientTranscript {
         items: transcript.iter().map(|held| held.item.clone()).collect(),
         exhausted: transcript.exhausted(),
+        turns: transcript
+            .turns()
+            .map(|turn| ClientTurn {
+                record: Some(turn.record.clone()),
+                unread: unread(turn.unread) as i32,
+                kept: turn.kept,
+                asked: turn.asked,
+            })
+            .collect(),
+        gap_revisions: transcript.gap_revisions().cloned().collect(),
+    }
+}
+
+fn unread(why: Option<Unread>) -> ClientUnread {
+    match why {
+        None => ClientUnread::None,
+        Some(Unread::Unreachable) => ClientUnread::Unreachable,
+        Some(Unread::Failed) => ClientUnread::Failed,
+    }
+}
+
+fn from_unread(why: ClientUnread) -> Option<Unread> {
+    match why {
+        ClientUnread::None => None,
+        ClientUnread::Unreachable => Some(Unread::Unreachable),
+        ClientUnread::Failed => Some(Unread::Failed),
     }
 }
 

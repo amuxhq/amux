@@ -1,0 +1,8 @@
+== feed, folded
+     4 boundary:4 Boundary { kind: Cleared, cause: "" }
+     7 u1 Prompt { text: [Text("after the restart")], steered: false }
+     7 turn-line:1 ── Worked for 10ms ›
+== feed, every turn open
+     4 boundary:4 Boundary { kind: Cleared, cause: "" }
+     7 u1 Prompt { text: [Text("after the restart")], steered: false }
+     7 turn-line:1 ── Worked for 10ms ⌄

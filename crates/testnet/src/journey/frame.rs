@@ -407,7 +407,8 @@ pub(crate) fn respell(
 }
 
 /// A duration measured on the run's own clock (`380ms`, `1.2s`, `1m 4s`)
-/// after a space and before ` · ` or the line's end, as character indices.
+/// after a space and before ` · `, a turn line's ` ›` or ` ⌄`, or the
+/// line's end, as character indices.
 fn durations(chars: &[char]) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut i = 1;
@@ -416,7 +417,10 @@ fn durations(chars: &[char]) -> Vec<(usize, usize)> {
             && let Some(len) = duration_at(&chars[i..])
         {
             let end = i + len;
-            let closes = end == chars.len() || chars[end..].starts_with(&[' ', '·', ' ']);
+            let closes = end == chars.len()
+                || chars[end..].starts_with(&[' ', '·', ' '])
+                || chars[end..].starts_with(&[' ', '›'])
+                || chars[end..].starts_with(&[' ', '⌄']);
             if closes {
                 found.push((i, end));
                 i = end;
@@ -596,6 +600,19 @@ mod tests {
             rows.insert(styles[0].concat());
         }
         assert_eq!(rows.len(), 1, "{rows:?}");
+    }
+
+    #[test]
+    fn a_turn_lines_duration_is_masked_before_its_chevron() {
+        for (duration, chevron) in [("1s", "›"), ("1m 31s", "⌄")] {
+            let text = format!("    Worked for {duration} {chevron}");
+            let (texts, _) = mask_durations(vec![text.clone()], vec![cells(&text, 30, "a")]);
+            assert_eq!(
+                texts,
+                [format!("    Worked for <t> {chevron}")],
+                "{duration}"
+            );
+        }
     }
 
     #[test]

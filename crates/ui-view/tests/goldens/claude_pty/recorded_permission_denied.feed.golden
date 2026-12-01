@@ -1,0 +1,9 @@
+== feed, folded
+     2 844c4a52-4583-45a3-ac0d-e20f60f4f598 Prompt { text: [Text("Use the Bash tool to run exactly: printf denied > denied.txt. Then stop.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ›
+     6 stream:055eb7be-2af1-4eae-ae0c-ac9ba21f6af3 Prose { text: [Text("I didn't create `denied.txt`. The write command was rejected, and you asked for a read-only command instead. I ran `pwd`, which printed `<MACHINE_PATH>, and I've stopped there.")], streaming: false, working_note: false }
+== feed, every turn open
+     2 844c4a52-4583-45a3-ac0d-e20f60f4f598 Prompt { text: [Text("Use the Bash tool to run exactly: printf denied > denied.txt. Then stop.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ⌄
+     5 toolu_013G77wfLGrC8pVcEgYow1jp Command { command: "pwd", description: "Print the current working directory", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["<MACHINE_PATH>"], output_lines: 1, duration_ms: Some(257) } run[toolu_0194mxpNygZJxCovWPkqucvj..toolu_013G77wfLGrC8pVcEgYow1jp x2 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetche…
+     6 stream:055eb7be-2af1-4eae-ae0c-ac9ba21f6af3 Prose { text: [Text("I didn't create `denied.txt`. The write command was rejected, and you asked for a read-only command instead. I ran `pwd`, which printed `<MACHINE_PATH>, and I've stopped there.")], streaming: false, working_note: false }

@@ -20,8 +20,9 @@ import "amux/v1/session.proto";
 //
 // Each of a node's local reads has its feed here: the inventory from
 // FollowAgents, a conversation from FollowSession, older pages from
-// FetchItems and files from FetchBlob. FollowAgents and FollowSession are the
-// only calls that may go out on a link before its handshake finishes.
+// FetchEntries and FetchItems and files from FetchBlob. FollowAgents and
+// FollowSession are the only calls that may go out on a link before its
+// handshake finishes.
 
 service PeerService {
   // This host's own entry and its own agents, never what it knows of
@@ -30,7 +31,11 @@ service PeerService {
   // One of this host's conversations, from a tail or from the cursor the
   // caller's copy holds.
   rpc FollowSession(FollowSessionRequest) returns (stream FollowSessionResponse);
-  // Older items of one of this host's conversations, a page at a time.
+  // Older outline entries of one of this host's conversations, a page at a
+  // time, as SessionService.ListEntries.
+  rpc FetchEntries(FetchEntriesRequest) returns (FetchEntriesResponse);
+  // One turn of one of this host's conversations, a page at a time, as
+  // SessionService.ListItems.
   rpc FetchItems(FetchItemsRequest) returns (FetchItemsResponse);
   // A file in one of this host's agents' directories; never one this host
   // holds as a copy of another's.
@@ -51,7 +56,7 @@ message FollowAgentsResponse {
 message FollowSessionRequest {
   bytes agent_id = 1;
   oneof from {
-    // The newest rows, for a copy that holds no cursor yet.
+    // The newest outline entries, for a copy that holds no cursor yet.
     uint32 tail = 2;
     // From the cursor the copy holds.
     After after = 3;
@@ -62,17 +67,33 @@ message FollowSessionResponse {
   SessionEvent event = 1;
 }
 
-message FetchItemsRequest {
+message FetchEntriesRequest {
   bytes agent_id = 1;
-  // Items before this order; absent, the newest.
+  // Entries wholly below this order; absent, from the newest.
   optional uint64 before_order = 2;
   uint32 page_size = 3;
 }
 
-// By order, newest first; exhausted means no older history exists.
+// Newest first; exhausted means nothing older exists.
+message FetchEntriesResponse {
+  repeated Entry entries = 1;
+  bool exhausted = 2;
+}
+
+// A page of one turn's items. A turn this host holds no record of is
+// NOT_FOUND.
+message FetchItemsRequest {
+  bytes agent_id = 1;
+  uint64 turn = 2;
+  // Items above this order; zero, from the turn's first.
+  uint64 after_order = 3;
+  uint32 page_size = 4;
+}
+
+// Oldest first; done means the turn's last item is in the page.
 message FetchItemsResponse {
   repeated Item items = 1;
-  bool exhausted = 2;
+  bool done = 2;
 }
 
 message FetchBlobRequest {

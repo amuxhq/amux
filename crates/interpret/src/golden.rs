@@ -43,11 +43,17 @@
 //! of a step prints after the agent's own, each line under `agent
 //! sub-<first eight hex digits of its id>`.
 //!
+//! Each item line ends with the turn it was written in (`turn=3`) when it
+//! was written in one, and each turn record the step carries prints on a
+//! line of its own (`turn 3 open …`, `turn 3 ended completed …`).
+//!
 //! Besides the golden and the expectations, every run checks the invariants
 //! ([`check_invariants`]) and the checkpoint property: resuming from a
 //! checkpoint taken after any prefix of the events and running the rest
 //! yields the same items and final snapshot as the uninterrupted run, and a
 //! resume re-emits only known keys at their current content.
+
+mod turns;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
@@ -63,6 +69,7 @@ use wire::{
     session_event,
 };
 
+pub use self::turns::TurnCoverage;
 use crate::serde_pb::{from_hex, to_hex};
 use crate::{
     Channel, Checkpoint, Effect, Event, Fact, Interpreter, decode_checkpoint, encode_checkpoint,
@@ -84,6 +91,9 @@ pub struct EndRules {
     /// The fixture ends mid-stream on purpose (a recording cut short).
     #[serde(default)]
     pub streams_may_remain: bool,
+    /// The fixture ends with a turn still running on purpose.
+    #[serde(default)]
+    pub turn_may_remain: bool,
 }
 
 /// An authored input, in the vocabulary fixtures write. Each kind maps it
@@ -225,7 +235,9 @@ struct Expect {
     /// working_on in the newest snapshot; null for none.
     #[serde(default, deserialize_with = "present")]
     working_on: Option<Value>,
-    /// false, or {"turn_id": n, "last_message_key": "k"}.
+    /// false, or {"turn_id": n, "last_message_key": "k"}: the turn this
+    /// event's step reports ended, and the newest key of its record's
+    /// answer ("" for none).
     turn_end: Option<Value>,
     /// Item keys this event emitted, in order.
     items: Option<Vec<String>>,
@@ -321,7 +333,9 @@ impl GoldenReport {
 pub struct Committer {
     pub revision: u64,
     next_order: u64,
-    orders: HashMap<String, u64>,
+    /// Each key's order and the turn it was first written in, both kept
+    /// from its first commit.
+    orders: HashMap<String, (u64, u64)>,
     revisions: HashMap<String, u64>,
 }
 
@@ -349,13 +363,14 @@ impl Committer {
         let mut out = Vec::new();
         for item in items {
             self.revision += 1;
-            let order = *self.orders.entry(item.key.clone()).or_insert_with(|| {
+            let (order, turn) = *self.orders.entry(item.key.clone()).or_insert_with(|| {
                 self.next_order += 1;
-                self.next_order
+                (self.next_order, item.turn)
             });
             self.revisions.insert(item.key.clone(), self.revision);
             let mut item = item.clone();
             item.order = order;
+            item.turn = turn;
             item.revision = self.revision;
             out.push(event(session_event::Of::Item(item)));
         }
@@ -500,6 +515,23 @@ pub fn run_until<I: Interpreter>(
         }
     }
     Ok(None)
+}
+
+/// Runs one fixture through interpreter `I` and reads its turns: what they
+/// are made of, and every turn invariant the run broke.
+pub fn turn_coverage<I: Interpreter>(fixture: &Path) -> Result<TurnCoverage, String> {
+    let text =
+        std::fs::read_to_string(fixture).map_err(|error| format!("read fixture: {error}"))?;
+    let parsed: Fixture =
+        serde_json::from_str(&text).map_err(|error| format!("parse fixture: {error}"))?;
+    let script = script::<I>(fixture, &parsed)?;
+    let frames = execute::<I>(&spec::<I>(&parsed.spec), &script, None)?;
+    let steps: Vec<&Step> = frames.iter().map(|frame| &frame.step).collect();
+    Ok(turns::check_turns::<I>(
+        &steps,
+        |index| format!("frame {index} ({})", frames[index].label),
+        &parsed.end,
+    ))
 }
 
 /// Runs one fixture through interpreter `I` and checks its golden, its
@@ -1564,6 +1596,9 @@ pub fn check_invariants<I: Interpreter>(steps: &[Step], end: &EndRules) -> Vec<S
             }
         }
     }
+    let steps: Vec<&Step> = steps.iter().collect();
+    violations
+        .extend(turns::check_turns::<I>(&steps, |index| format!("frame {index}"), end).violations);
     violations
 }
 
@@ -1909,9 +1944,20 @@ fn check_expectations<I: Interpreter>(frames: &[Frame], script: &[Scripted]) -> 
             );
         }
         if let Some(turn_end) = &expect.turn_end {
-            let got = frame.step.turn_end.as_ref().map_or(Value::Bool(false), |end| {
-                serde_json::json!({ "turn_id": end.turn_id, "last_message_key": end.last_message_key })
-            });
+            let got = frame
+                .step
+                .report
+                .as_ref()
+                .map_or(Value::Bool(false), |report| {
+                    let answer = frame
+                        .step
+                        .turns
+                        .iter()
+                        .find(|turn| turn.id == report.turn_id)
+                        .and_then(|turn| turn.answer.last())
+                        .map_or("", String::as_str);
+                    serde_json::json!({ "turn_id": report.turn_id, "last_message_key": answer })
+                });
             fail("turn_end", turn_end.to_string(), got.to_string());
         }
         if let Some(items) = &expect.items {
@@ -2009,7 +2055,7 @@ pub fn render_steps<'a, I: Interpreter>(
 pub fn render_item<I: Interpreter>(item: &Item) -> String {
     let view = I::describe_item(&item.body);
     format!(
-        "item {} {} {}{} at={} text={}{}{}",
+        "item {} {} {}{} at={} text={}{}{}{}",
         item.key,
         view.arm,
         if view.complete { "final" } else { "open" },
@@ -2029,6 +2075,53 @@ pub fn render_item<I: Interpreter>(item: &Item) -> String {
             String::new()
         } else {
             format!(" {}", view.text)
+        },
+        if item.turn == 0 {
+            String::new()
+        } else {
+            format!(" turn={}", item.turn)
+        }
+    )
+}
+
+/// A turn record as an emission golden prints it, from `turn <id>` on:
+/// when it opened and, while it runs, what opened and steered it so far;
+/// for its end how and when it ended, what opened it, its steers, its
+/// answer, the failure's or the exit's words and how long the provider
+/// measured it to work.
+fn render_turn(turn: &wire::Turn) -> String {
+    let keys = |keys: &[String]| format!("[{}]", keys.join(","));
+    let Some(ended_at_ms) = turn.ended_at_ms else {
+        let mut open = format!("turn {} open at={}", turn.id, turn.started_at_ms);
+        if !turn.opened_by.is_empty() {
+            open.push_str(&format!(" opened_by={}", keys(&turn.opened_by)));
+        }
+        if !turn.steers.is_empty() {
+            open.push_str(&format!(" steers={}", keys(&turn.steers)));
+        }
+        return open;
+    };
+    let outcome = wire::TurnOutcome::try_from(turn.outcome).map_or("?".to_owned(), |outcome| {
+        outcome
+            .as_str_name()
+            .trim_start_matches("TURN_OUTCOME_")
+            .to_lowercase()
+    });
+    let body = wire::TurnBody::decode(turn.body.as_slice()).unwrap_or_default();
+    format!(
+        "turn {} ended {outcome} at={ended_at_ms} started={} opened_by={} steers={} answer={}{}{}",
+        turn.id,
+        turn.started_at_ms,
+        keys(&turn.opened_by),
+        keys(&turn.steers),
+        keys(&turn.answer),
+        body.duration_ms
+            .map(|ms| format!(" measured={ms}"))
+            .unwrap_or_default(),
+        if body.detail.is_empty() {
+            String::new()
+        } else {
+            format!(" detail={}", Value::String(body.detail))
         }
     )
 }
@@ -2037,8 +2130,10 @@ fn is_silent(step: &Step) -> bool {
     step.items.is_empty()
         && step.appends.is_empty()
         && step.snapshot.is_none()
-        && step.turn_end.is_none()
+        && step.report.is_none()
         && step.agents.is_empty()
+        && step.turns.is_empty()
+        && step.accepted.is_empty()
 }
 
 /// What a rendering carries from frame to frame: repository facts and the
@@ -2093,17 +2188,23 @@ fn render_frame<'a, I: Interpreter>(
                 .join(",")
         );
     }
-    if let Some(end) = &step.turn_end {
+    if !step.accepted.is_empty() {
         let _ = writeln!(
             out,
-            "turn_end {} last={}",
-            end.turn_id,
-            if end.last_message_key.is_empty() {
-                "-"
-            } else {
-                &end.last_message_key
-            }
+            "accepted [{}]",
+            step.accepted
+                .iter()
+                .map(|id| display_id(id))
+                .collect::<Vec<_>>()
+                .join(",")
         );
+    }
+    for turn in &step.turns {
+        let _ = writeln!(out, "{}", render_turn(turn));
+    }
+    if let Some(report) = &step.report {
+        let last = if report.last { " last" } else { "" };
+        let _ = writeln!(out, "report {}{last}", report.turn_id);
     }
     if let Some(end) = &step.incarnation_end {
         let _ = writeln!(out, "incarnation_end {}", incarnation_end(end));
@@ -2154,6 +2255,9 @@ fn render_agent_part<'a, I: Interpreter>(
         &part.appends,
         part.snapshot.as_ref(),
     );
+    for turn in &part.turns {
+        let _ = writeln!(out, "{prefix}{}", render_turn(turn));
+    }
     if let Some(end) = &part.end {
         let _ = writeln!(out, "{prefix}end {}", incarnation_end(end));
     }

@@ -1184,6 +1184,10 @@ impl Install {
                             let mut log = log.lock().unwrap();
                             match event.of {
                                 Some(session_event::Of::Item(item)) => log.item(item),
+                                Some(session_event::Of::Turn(entry)) => {
+                                    entry.shown.into_iter().for_each(|item| log.item(item));
+                                    log.turn(entry.turn.unwrap_or_default());
+                                }
                                 Some(session_event::Of::Snapshot(snapshot)) => {
                                     log.snapshots.push(snapshot)
                                 }
@@ -1225,6 +1229,9 @@ impl Install {
             }
             for item in frame.step.items {
                 log.item(item);
+            }
+            for turn in frame.step.turns {
+                log.turn(turn);
             }
             if let Some(snapshot) = frame.step.snapshot {
                 let ready = snapshot.phase() == Phase::Idle;
@@ -1534,7 +1541,7 @@ impl Install {
         let deadline = tokio::time::Instant::now() + TURN;
         loop {
             let live = follow.snapshot();
-            if !live.turns(self.kind).is_empty() {
+            if !live.turns().is_empty() {
                 break;
             }
             for ask in live.state(self.kind).asks {
@@ -1555,7 +1562,7 @@ impl Install {
                 live.shape(self.kind).items
             ));
         }
-        expect_outcome(live.turns(self.kind)[0], wire::TurnOutcome::Completed)?;
+        expect_outcome(live.turns()[0], wire::TurnOutcome::Completed)?;
         if !effect.exists() {
             return Err(format!("allowed, but {} does not exist", effect.display()));
         }
@@ -1742,6 +1749,8 @@ fn seed_codex_home(root: &Path) -> Result<PathBuf, String> {
 #[derive(Clone, Default)]
 struct Log {
     items: BTreeMap<String, (u64, Item)>,
+    /// Each turn's newest record, by id.
+    turns: BTreeMap<u64, wire::Turn>,
     snapshots: Vec<Snapshot>,
     /// The last catalogue a replay wrote.
     catalogue: Option<wire::Catalogue>,
@@ -1758,6 +1767,10 @@ impl Log {
             None => item.order,
         };
         self.items.insert(item.key.clone(), (order, item));
+    }
+
+    fn turn(&mut self, turn: wire::Turn) {
+        self.turns.insert(turn.id, turn);
     }
 
     fn ordered(&self) -> Vec<&Item> {
@@ -1806,24 +1819,44 @@ impl Log {
             .skip(mark)
             .map(|item| item.key.clone())
             .collect();
+        let items: BTreeMap<String, (u64, Item)> = self
+            .items
+            .iter()
+            .filter(|(key, _)| keep.contains(*key))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        let turns = self
+            .turns
+            .iter()
+            .filter(|(id, _)| items.values().any(|(_, item)| item.turn == **id))
+            .map(|(id, turn)| (*id, turn.clone()))
+            .collect();
         Log {
-            items: self
-                .items
-                .iter()
-                .filter(|(key, _)| keep.contains(*key))
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect(),
+            items,
+            turns,
             snapshots: self.snapshots[before.snapshots.len().min(self.snapshots.len())..].to_vec(),
             catalogue: None,
         }
     }
 
-    fn turns(&self, kind: Kind) -> Vec<wire::TurnOutcome> {
-        self.ordered()
-            .into_iter()
-            .filter_map(|item| turn(kind, item))
-            .map(|turn| turn.outcome())
+    /// How each turn that ended ended, oldest first, as its record says.
+    fn turns(&self) -> Vec<wire::TurnOutcome> {
+        self.turns
+            .values()
+            .filter(|turn| turn.ended_at_ms.is_some())
+            .map(wire::Turn::outcome)
             .collect()
+    }
+
+    /// How the turn ended whose last item is `ordered[at]`, once its
+    /// record says it ended: a turn's end reads after its work.
+    fn ended_at(&self, ordered: &[&Item], at: usize) -> Option<wire::TurnOutcome> {
+        let turn = ordered[at].turn;
+        let last = ordered[at + 1..].iter().all(|later| later.turn != turn);
+        self.turns
+            .get(&turn)
+            .filter(|record| last && turn != 0 && record.ended_at_ms.is_some())
+            .map(wire::Turn::outcome)
     }
 
     /// A complete answer item: the provider said something back.
@@ -1837,12 +1870,19 @@ impl Log {
     }
 
     fn shape(&self, kind: Kind) -> Shape {
+        let ordered = self.ordered();
         let mut items = Vec::new();
-        for item in self.ordered() {
-            if let Some(token) = item_token(kind, item)
-                && items.last() != Some(&token)
-            {
-                items.push(token);
+        for (at, item) in ordered.iter().enumerate() {
+            let tokens =
+                item_token(kind, item)
+                    .into_iter()
+                    .chain(self.ended_at(&ordered, at).map(|outcome| {
+                        format!("turn {}", short(outcome.as_str_name(), "TURN_OUTCOME_"))
+                    }));
+            for token in tokens {
+                if items.last() != Some(&token) {
+                    items.push(token);
+                }
             }
         }
         // Every agent begins starting; a client that subscribes after the
@@ -1977,12 +2017,6 @@ fn item_token(kind: Kind, item: &Item) -> Option<String> {
             short(boundary.kind().as_str_name(), "BOUNDARY_KIND_")
         ));
     }
-    if let Some(turn) = turn(kind, item) {
-        return Some(format!(
-            "turn {}",
-            short(turn.outcome().as_str_name(), "TURN_OUTCOME_")
-        ));
-    }
     let tool = |state: i32, decision: Option<&wire::ToolDecision>| {
         let state = wire::ToolState::try_from(state).unwrap_or_default();
         let mut token = format!("tool {}", short(state.as_str_name(), "TOOL_STATE_"));
@@ -2041,15 +2075,6 @@ fn boundary(kind: Kind, item: &Item) -> Option<wire::Boundary> {
     match ItemBody::decode(kind, &item.body) {
         ItemBody::Claude(Claude::Boundary(boundary))
         | ItemBody::Codex(Codex::Boundary(boundary)) => Some(boundary),
-        _ => None,
-    }
-}
-
-fn turn(kind: Kind, item: &Item) -> Option<wire::Turn> {
-    use wire::claude_item::Kind as Claude;
-    use wire::codex_item::Kind as Codex;
-    match ItemBody::decode(kind, &item.body) {
-        ItemBody::Claude(Claude::Turn(turn)) | ItemBody::Codex(Codex::Turn(turn)) => Some(turn),
         _ => None,
     }
 }
@@ -2167,10 +2192,9 @@ impl Follow {
 
     /// Waits for the `n`th turn to end and returns how it ended.
     async fn turn_end(&self, n: usize) -> Result<wire::TurnOutcome, String> {
-        let kind = self.kind;
-        self.until(TURN, "the turn to end", |log| log.turns(kind).len() >= n)
+        self.until(TURN, "the turn to end", |log| log.turns().len() >= n)
             .await?;
-        Ok(self.snapshot().turns(kind)[n - 1])
+        Ok(self.snapshot().turns()[n - 1])
     }
 }
 

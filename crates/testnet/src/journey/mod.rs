@@ -8,6 +8,8 @@
 
 mod accessibility;
 mod android;
+mod android_bench;
+mod apple_bench;
 mod common;
 mod device;
 mod driver;
@@ -16,9 +18,11 @@ mod perf;
 mod phone;
 mod phone_acp;
 mod phone_stories;
+mod phone_turns;
 mod terminal;
 mod terminal_acp;
 mod terminal_stories;
+mod terminal_turns;
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -56,9 +60,32 @@ enum Suite {
     /// The Android app on the pinned emulator: the named stories, or every
     /// one written for Android, one after another.
     Android { stories: Vec<String> },
+    /// The Android app's chat benchmarks on the pinned emulator
+    /// (docs/PERFORMANCE.md, "The chat benchmarks"): medians of `runs`
+    /// runs, written to `out`.
+    AndroidBench {
+        #[arg(long, default_value_t = 3)]
+        runs: usize,
+        #[arg(long, default_value = "target/bench/android.json")]
+        out: PathBuf,
+    },
     /// Every control on the app's live pages audited by a UI test for a
     /// name VoiceOver can read and at least 44 pt to hit.
     Accessibility,
+    /// The Mac app's chat benchmarks (docs/PERFORMANCE.md, "The chat
+    /// benchmarks"): the bench bundle, run once per run against a served
+    /// host holding the benchmark chats; medians of `runs` runs, written to
+    /// target/bench/mac.json.
+    BenchMac {
+        #[arg(long, default_value_t = 3)]
+        runs: usize,
+    },
+    /// The iPhone app's chat benchmarks on the leased golden simulator,
+    /// written to target/bench/phone.json.
+    BenchPhone {
+        #[arg(long, default_value_t = 3)]
+        runs: usize,
+    },
     /// The optimised app measured on the enrolled Mac's simulator against
     /// the served performance network; budgets and drift per
     /// docs/PERFORMANCE.md.
@@ -124,7 +151,10 @@ pub fn main(arguments: Vec<String>) -> ExitCode {
         Suite::Terminal { story } => terminal_stories::run(&story),
         Suite::Phone { native, stories } => phone_stories::run(native, stories),
         Suite::Android { stories } => android::run(stories),
+        Suite::AndroidBench { runs, out } => android_bench::run(runs, out),
         Suite::Accessibility => accessibility::run(),
+        Suite::BenchMac { runs } => apple_bench::mac::run(runs),
+        Suite::BenchPhone { runs } => apple_bench::phone::run(runs),
         Suite::Perf {
             describe,
             only,

@@ -42,8 +42,9 @@ interface ChatSource {
     suspend fun answerForm(ask: String, values: List<FormValue>): ActOutcome?
     fun toggleRun(member: String)
     fun toggleGroup(member: String)
-    fun foldTurns(on: Boolean)
-    fun toggleTurn(end: String)
+
+    /** Opens or closes a finished turn by its id: its line reads open, its work draws under it. */
+    fun toggleTurn(turn: Long)
     suspend fun withdraw(inputId: List<Int>): ActOutcome?
     fun draftOf(inputId: List<Int>): Draft?
     suspend fun sendNow(inputId: List<Int>): ActOutcome?
@@ -53,7 +54,9 @@ interface ChatSource {
     suspend fun stopJob(key: String): ActOutcome?
     suspend fun changeSetting(setting: SettingChange): ActOutcome?
     suspend fun resume(draft: Draft): ActOutcome?
-    suspend fun pageOlder(rows: Int): PageOutcome?
+    
+    /** Reads older history below the held window; how much is the runtime's to say. */
+    suspend fun pageOlder(): PageOutcome?
     suspend fun putBlob(data: ByteArray, name: String, mime: String): Result<BlobRef>
     fun blob(hash: List<Int>): ByteArray?
     fun blobFailed(hash: List<Int>): Boolean = false
@@ -191,12 +194,8 @@ class Chat internal constructor(
         withOpen(Unit) { live -> NativeBridge.sessionToggleGroup(live, member) }
     }
 
-    override fun foldTurns(on: Boolean) {
-        withOpen(Unit) { live -> NativeBridge.sessionFoldTurns(live, on) }
-    }
-
-    override fun toggleTurn(end: String) {
-        withOpen(Unit) { live -> NativeBridge.sessionToggleTurn(live, end) }
+    override fun toggleTurn(turn: Long) {
+        withOpen(Unit) { live -> NativeBridge.sessionToggleTurn(live, turn) }
     }
 
     override suspend fun send(draft: Draft): Result<SendOutcome> {
@@ -256,7 +255,7 @@ class Chat internal constructor(
 
     override suspend fun resume(draft: Draft): ActOutcome? = valueAct(ChatAct.Resume(draft))
 
-    override suspend fun pageOlder(rows: Int): PageOutcome? = valueAct(ChatAct.PageOlder(rows))
+    override suspend fun pageOlder(): PageOutcome? = valueAct(ChatAct.PageOlder)
 
     override suspend fun openOverview(comparison: Comparison): Result<Overview> {
         val compJson = AmuxJson.json.encodeToString(comparison)

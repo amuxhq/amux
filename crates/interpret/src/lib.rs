@@ -37,9 +37,10 @@ pub mod testkind;
 
 pub use claude_common::{FileStep, HOOK_ANSWER_FIELD, NOTEBOOK_OLD_SOURCE, file_step, tool_input};
 pub use golden::{
-    Committer, EndRules, FixtureInput, FixtureScript, GoldenReport, Replayed, UPDATE_GOLDENS_ENV,
-    acp_input, check_invariants, claude_pty_input, claude_sdk_input, codex_input, fixture_script,
-    render_item, render_steps, replay, run_golden, run_until,
+    Committer, EndRules, FixtureInput, FixtureScript, GoldenReport, Replayed, TurnCoverage,
+    UPDATE_GOLDENS_ENV, acp_input, check_invariants, claude_pty_input, claude_sdk_input,
+    codex_input, fixture_script, render_item, render_steps, replay, run_golden, run_until,
+    turn_coverage,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -50,7 +51,7 @@ pub use shared::{
     is_attach_tool, is_send_tool, is_status_tool, output_cut, person, sent_message,
     status_working_on, without_terminal_codes,
 };
-pub use subagent::{Subagent, subagent_id};
+pub use subagent::{RunEnd, Subagent, subagent_id};
 use wire::{AgentSpec, Envelope, Input, SendInputResponse, Step};
 
 /// One interpreter per agent kind.

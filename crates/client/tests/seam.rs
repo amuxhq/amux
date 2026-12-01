@@ -111,11 +111,17 @@ async fn the_socket_and_in_memory_clients_answer_alike() {
                 .unwrap()
                 .unwrap()
                 .unwrap();
-            if let Some(session_event::Of::Item(item)) = event.of
-                && item.text.contains("hello")
-            {
-                key = Some(item.key);
-            }
+            // The reply arrives as itself while the turn runs, or as the
+            // answer its finished turn's entry draws.
+            let items = match event.of {
+                Some(session_event::Of::Item(item)) => vec![item],
+                Some(session_event::Of::Turn(turn)) => turn.shown,
+                _ => Vec::new(),
+            };
+            key = key.or(items
+                .into_iter()
+                .find(|item| item.text.contains("hello"))
+                .map(|item| item.key));
         }
         let item = client
             .sessions()
@@ -125,11 +131,16 @@ async fn the_socket_and_in_memory_clients_answer_alike() {
         assert!(item.text.contains("hello"), "{name}");
         let page = client
             .sessions()
-            .list_items(&worker, None, 100)
+            .list_entries(&worker, None, 100)
             .await
             .unwrap();
         assert!(page.exhausted, "{name}");
-        assert!(page.items.iter().any(|held| held.key == item.key), "{name}");
+        let held = page.entries.iter().any(|entry| match &entry.of {
+            Some(wire::entry::Of::Item(held)) => held.key == item.key,
+            Some(wire::entry::Of::Turn(turn)) => turn.shown.iter().any(|held| held.key == item.key),
+            None => false,
+        });
+        assert!(held, "{name}");
 
         // A file goes in at the agent's host and comes back out of this
         // node's copy.

@@ -3,7 +3,7 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use store::{Absorb, AgentKey, AgentRow, BlockOrders, CommitClock, Marker, Record, Sqlite};
+use store::{Absorb, AgentKey, AgentRow, BlockOrders, CommitClock, Entry, Marker, Record, Sqlite};
 use wire::{Item, Phase, Snapshot, Step};
 
 const ORIGIN: &[u8] = b"origin-host";
@@ -64,6 +64,7 @@ fn replica() -> Sqlite {
 /// snapshot, under `generation`.
 fn reset_from(origin: &Sqlite, order: u64, generation: u64) -> Absorb {
     Absorb::Reset {
+        turns: Vec::new(),
         tail: origin.suffix_from(&agent(), order).unwrap(),
         snapshot: origin.agent(&agent()).unwrap().unwrap().snapshot.unwrap(),
         generation,
@@ -193,13 +194,29 @@ fn a_replica_block_reads_through_the_views() {
         .commit(&agent, &[(2, step(&["e"], Phase::NeedsYou))], CLOCK)
         .unwrap();
     assert!(!replica.current_with(&agent, &origin).unwrap());
-    let missing = origin.after(&agent, 5, 10).unwrap().unwrap();
-    let mut events: Vec<Record> = missing.into_iter().map(Record::Item).collect();
+    // Loose rows: each entry is a row.
+    let mut events: Vec<Record> = origin
+        .after(&agent, 5, 10)
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .map(|entry| match entry {
+            Entry::Item(item) => Record::Item(item),
+            Entry::Turn(entry) => Record::Turn(entry.turn),
+        })
+        .collect();
     events.push(Record::Snapshot(
         origin.agent(&agent).unwrap().unwrap().snapshot.unwrap(),
     ));
     replica
-        .absorb(&agent, Absorb::Delta { events, live: true })
+        .absorb(
+            &agent,
+            Absorb::Delta {
+                shown: Vec::new(),
+                events,
+                live: true,
+            },
+        )
         .unwrap();
     assert!(replica.current_with(&agent, &origin).unwrap());
     assert_eq!(replica.source_cursor(&agent).unwrap(), 7);
@@ -208,13 +225,16 @@ fn a_replica_block_reads_through_the_views() {
     assert_eq!(orders(&origin.suffix_from(&agent, 4).unwrap()), [4, 5]);
 
     // A page that joins the boundary moves the block down to the oldest.
-    let older = origin.page(&agent, Some(3), 10).unwrap().items;
+    let older = origin
+        .entries(&agent, Some(3), 10, usize::MAX)
+        .unwrap()
+        .entries;
     replica
         .absorb(
             &agent,
-            Absorb::Page {
+            Absorb::Entries {
                 before_order: 3,
-                items: older,
+                entries: older,
                 exhausted: true,
             },
         )

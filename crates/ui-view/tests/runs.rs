@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use prost::Message;
 use ui_state::{Key, Msg, SessionState};
-use ui_view::{Row, Run, RunCounts, ToolRows, keep_open_runs, run_is_open, toggle_run};
+use ui_view::{Row, Run, RunCounts, keep_open_runs, run_is_open, toggle_run};
 use wire::{Item, Kind, Phase, SessionEvent, ToolClass, ToolState, session_event};
 
 pub(crate) fn event(of: session_event::Of) -> Msg {
@@ -26,6 +26,8 @@ pub(crate) enum It {
     Running(&'static str),
     Edit(&'static str),
     Subagent(&'static str),
+    /// Not an item: the turn the items before it make ends here, as its
+    /// record says.
     Turn,
 }
 
@@ -114,7 +116,7 @@ pub(crate) fn item(order: u64, it: &It) -> Item {
             ),
             "",
         ),
-        It::Turn => (K::Turn(wire::Turn::default()), ""),
+        It::Turn => panic!("a turn's end is its record, not an item"),
     };
     Item {
         key: format!("k{order}"),
@@ -149,8 +151,28 @@ pub(crate) fn session_from(first: u64, cap: usize, items: &[It]) -> SessionState
     state.update(event(
         session_event::Of::Snapshot(wire::Snapshot::default()),
     ));
-    for (i, it) in items.iter().enumerate() {
-        state.update(event(session_event::Of::Item(item(first + i as u64, it))));
+    // Every item is the one turn's; It::Turn ends it.
+    let mut order = first;
+    for it in items {
+        if matches!(it, It::Turn) {
+            state.update(event(session_event::Of::Turn(wire::TurnEntry {
+                turn: Some(wire::Turn {
+                    id: 1,
+                    first_order: first,
+                    last_order: order - 1,
+                    started_at_ms: first as i64 * 1_000,
+                    ended_at_ms: Some(order as i64 * 1_000),
+                    outcome: wire::TurnOutcome::Completed as i32,
+                    ..wire::Turn::default()
+                }),
+                shown: Vec::new(),
+            })));
+            continue;
+        }
+        let mut item = item(order, it);
+        item.turn = 1;
+        state.update(event(session_event::Of::Item(item)));
+        order += 1;
     }
     state.update(event(session_event::Of::CaughtUp(wire::CaughtUp {
         revision: 0,
@@ -158,12 +180,13 @@ pub(crate) fn session_from(first: u64, cap: usize, items: &[It]) -> SessionState
     state
 }
 
-fn rows(state: &SessionState, tools: ToolRows) -> Vec<Row> {
-    crate::support::all_rows(state, tools)
+/// The rows the feed draws with the runs `open` holds a step of opened.
+fn rows(state: &SessionState, open: &HashSet<Key>) -> Vec<Row> {
+    crate::support::rows_with(state, open)
 }
 
 fn run_at(state: &SessionState, order: u64) -> Option<Run> {
-    rows(state, ToolRows::ShowAll)
+    crate::support::all_rows(state)
         .into_iter()
         .find(|row| row.order == order)
         .and_then(|row| row.run)
@@ -173,11 +196,12 @@ fn at(state: &SessionState, order: u64) -> Run {
     run_at(state, order).unwrap_or_else(|| panic!("no run at {order}"))
 }
 
-/// The orders that draw under `tools`.
-fn shown(state: &SessionState, tools: ToolRows) -> Vec<u64> {
-    rows(state, tools)
+/// The orders of the items that draw with the runs `open` holds a step of
+/// opened: a turn's line is no item's.
+fn shown(state: &SessionState, open: &HashSet<Key>) -> Vec<u64> {
+    rows(state, open)
         .into_iter()
-        .filter(|row| !row.collapsed)
+        .filter(|row| !matches!(row.kind, ui_view::RowKind::TurnLine(_)))
         .map(|row| row.order)
         .collect()
 }
@@ -220,8 +244,8 @@ fn text_splits_a_turn_into_runs_stated_on_every_row() {
     let counts = second.counts.unwrap();
     assert_eq!((counts.edits, counts.commands), (1, 1));
 
-    // Text, prompts and turn ends are in no run.
-    for order in [1, 5, 8, 9] {
+    // Text and prompts are in no run.
+    for order in [1, 5, 8] {
         assert_eq!(run_at(&state, order), None, "order {order}");
     }
 }
@@ -250,7 +274,7 @@ fn a_run_at_the_head_is_live_and_shows_its_newest_step_under_what_the_rest_did()
     );
     let none = HashSet::new();
     assert_eq!(
-        shown(&state, ToolRows::Collapse { open: &none }),
+        shown(&state, &none),
         vec![1, 2, 7],
         "only the newest step shows while it runs"
     );
@@ -277,7 +301,7 @@ fn a_live_run_shows_every_step_still_running() {
     ]);
     let none = HashSet::new();
     assert_eq!(
-        shown(&state, ToolRows::Collapse { open: &none }),
+        shown(&state, &none),
         vec![1, 2, 4, 5],
         "calls running side by side all show, and the newest"
     );
@@ -345,31 +369,10 @@ fn a_folded_run_keeps_its_newest_step_and_a_failure_left_unresolved() {
     assert!(at(&state, 3).unresolved_failure);
     assert!(!at(&state, 2).unresolved_failure);
     let none = HashSet::new();
-    assert_eq!(
-        shown(&state, ToolRows::Collapse { open: &none }),
-        vec![1, 3, 4, 5, 6]
-    );
+    assert_eq!(shown(&state, &none), vec![1, 3, 4, 5]);
     // Opened by any step of it, every step shows.
     let open: HashSet<Key> = ["k3".to_owned()].into();
-    assert_eq!(
-        shown(&state, ToolRows::Collapse { open: &open }),
-        vec![1, 2, 3, 4, 5, 6]
-    );
-    // Hidden, only the failure stays.
-    assert_eq!(shown(&state, ToolRows::Hide), vec![1, 3, 5, 6]);
-    assert_eq!(shown(&state, ToolRows::ShowAll), vec![1, 2, 3, 4, 5, 6]);
-}
-
-#[test]
-fn hidden_steps_include_a_subagent_call() {
-    let state = session(&[
-        It::Prompt("look"),
-        It::Read("a.rs"),
-        It::Subagent("survey the docs"),
-        It::Say("done"),
-        It::Turn,
-    ]);
-    assert_eq!(shown(&state, ToolRows::Hide), vec![1, 4, 5]);
+    assert_eq!(shown(&state, &open), vec![1, 2, 3, 4, 5]);
 }
 
 #[test]
@@ -411,7 +414,7 @@ fn a_failure_redone_in_the_turn_is_resolved_and_one_left_is_not() {
 
 /// The held orders that draw with the runs `open` holds opened.
 fn shown_open(state: &SessionState, open: &HashSet<Key>) -> Vec<u64> {
-    shown(state, ToolRows::Collapse { open })
+    shown(state, open)
 }
 
 #[test]
@@ -427,28 +430,30 @@ fn an_opened_run_stays_open_as_older_steps_page_in_below_it() {
         ["k59".to_owned()].into(),
         "opening holds the newest step"
     );
-    assert_eq!(shown_open(&state, &open), (50..=61).collect::<Vec<_>>());
+    assert_eq!(shown_open(&state, &open), (50..=60).collect::<Vec<_>>());
 
     // Older steps of the same run page in below: its oldest step moves,
     // and the run stays open with every step drawn.
     let epoch = state.epoch();
-    state.update(Msg::Page {
-        items: (40..50)
-            .rev()
-            .map(|order| item(order, &It::Read("b.rs")))
-            .collect(),
+    state.update(Msg::Entries {
+        entries: crate::support::item_entries(
+            (40..50)
+                .rev()
+                .map(|order| item(order, &It::Read("b.rs")))
+                .collect(),
+        ),
         exhausted: false,
         epoch,
     });
     let run = at(&state, 59);
     assert_eq!((run.first.as_str(), run.steps), ("k40", 20));
     assert!(run_is_open(&state, 45, &open));
-    assert_eq!(shown_open(&state, &open), (40..=61).collect::<Vec<_>>());
+    assert_eq!(shown_open(&state, &open), (40..=60).collect::<Vec<_>>());
 
     // Closing forgets the hold, whichever step it is closed from.
     toggle_run(&state, &"k40".to_owned(), &mut open);
     assert!(open.is_empty());
-    assert_eq!(shown_open(&state, &open), vec![59, 60, 61]);
+    assert_eq!(shown_open(&state, &open), vec![59, 60]);
 }
 
 /// Every row of a run says whether the reader opened it, so a client
@@ -464,7 +469,7 @@ fn each_row_of_a_run_says_whether_it_is_open() {
         It::Turn,
     ]);
     let opened = |open: &HashSet<Key>| -> Vec<(u64, bool)> {
-        rows(&state, ToolRows::Collapse { open })
+        rows(&state, open)
             .into_iter()
             .filter_map(|row| Some((row.order, row.run?.open)))
             .collect()
@@ -473,12 +478,6 @@ fn each_row_of_a_run_says_whether_it_is_open() {
     assert!(opened(&open).iter().all(|(_, open)| !open));
     toggle_run(&state, &"k2".to_owned(), &mut open);
     assert_eq!(opened(&open), vec![(2, true), (3, true), (5, false)]);
-    assert!(
-        rows(&state, ToolRows::ShowAll)
-            .iter()
-            .all(|row| row.run.as_ref().is_none_or(|run| !run.open)),
-        "a view that does not fold opens nothing"
-    );
 }
 
 #[test]
@@ -515,7 +514,7 @@ fn a_command_carries_what_the_agent_said_it_is_for() {
         It::Described("just premerge", "Run the quick checks"),
         It::Run("just lint", 0),
     ]);
-    let descriptions: Vec<String> = rows(&state, ToolRows::ShowAll)
+    let descriptions: Vec<String> = crate::support::all_rows(&state)
         .into_iter()
         .filter_map(|row| match row.kind {
             ui_view::RowKind::Command { description, .. } => Some(description),
@@ -539,7 +538,7 @@ fn a_continuation_after_a_restart_draws_as_its_line_not_as_a_prompt() {
     }
     .encode_to_vec();
     state.update(event(session_event::Of::Item(continued)));
-    let kinds: Vec<ui_view::RowKind> = rows(&state, ToolRows::ShowAll)
+    let kinds: Vec<ui_view::RowKind> = crate::support::all_rows(&state)
         .into_iter()
         .map(|row| row.kind)
         .collect();

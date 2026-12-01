@@ -17,16 +17,14 @@
 ## 120 recorded 119: fact Rpc "{\"id\":\"amux-prompt-70312d35\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"c…
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 prompt:70312d33 Prompt { text: [Text("Write a 500-word story about a lighthouse keeper. Do not use any tools.")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(2009), outcome: Stopped, detail: "", answer: Some("message:2"), open: true, loading: false, unreachable: false, failed: false })
      3 thought:1 Thinking { text: "I'm beginning to write a 500-word story about a lighthouse keeper. The user has explicitly forbidden the use of any tools.", open: false, duration_ms: Some(2006) }
      4 message:2 Prose { text: [Text("Mara kept the light")], streaming: false, working_note: false }
-     5 turn:1 Stopped
-     6 prompt:70312d35 Prompt { text: [Text("Reply with exactly the word: after")], steered: false }
-     7 thought:3 Thinking { text: "The reply will be exactly the word \"after\".", open: false, duration_ms: Some(1363) }
-     8 message:4 Prose { text: [Text("after")], streaming: false, working_note: false }
-     9 turn:2 TurnEnd { duration_ms: Some(2169), failed: false }
-    10 boundary:2 Hidden collapsed
+     5 prompt:70312d35 Prompt { text: [Text("Reply with exactly the word: after")], steered: false }
+     5 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(2169), outcome: Completed, detail: "", answer: Some("message:4"), open: true, loading: false, unreachable: false, failed: false })
+     6 thought:3 Thinking { text: "The reply will be exactly the word \"after\".", open: false, duration_ms: Some(1363) }
+     7 message:4 Prose { text: [Text("after")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 21219, window_tokens: Some(256000), percent: Some(8), near_full: false }) sign-in None
 == settings

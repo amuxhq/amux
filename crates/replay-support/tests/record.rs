@@ -307,8 +307,9 @@ fn marked_history() -> ClientSessionHistory {
         kind: kind as i32,
         body: wire::ClaudeItem { kind: Some(body) }.encode_to_vec(),
         at_ms: order as i64,
+        turn: 0,
     };
-    let items = vec![
+    let items = [
         item("prompt", 1, Claude::Prompt(Default::default())),
         item(
             "tool",
@@ -491,8 +492,13 @@ fn marked_history() -> ClientSessionHistory {
             hash: hash("image"),
             status: ui_state::BlobStatus::Failed(marked()),
         },
-        Msg::Page {
-            items: items.clone(),
+        Msg::Entries {
+            entries: items
+                .iter()
+                .map(|item| wire::Entry {
+                    of: Some(wire::entry::Of::Item(item.clone())),
+                })
+                .collect(),
             exhausted: true,
             epoch: 0,
         },
@@ -604,8 +610,7 @@ fn rows_of(kind: Kind, bodies: Vec<Vec<u8>>) -> ClientSessionHistory {
 }
 
 /// The conclusions no recorded session draws on yet, each in a row of its
-/// own: a subagent's own step and Claude's task-list bookkeeping, which a
-/// run passes through, a subagent still running, Codex's open reasoning
+/// own: Claude's task-list bookkeeping, which a run passes through, a subagent still running, Codex's open reasoning
 /// and its running safety check, which the activity line names.
 #[test]
 fn every_conclusion_the_model_draws_from_a_body_survives_the_record() {
@@ -622,12 +627,6 @@ fn every_conclusion_the_model_draws_from_a_body_survives_the_record() {
                 finished: false,
                 ..Default::default()
             }),
-            ..Default::default()
-        }),
-        tool(wire::ClaudeToolCall {
-            name: "Read".into(),
-            state: running,
-            parent_key: "row1".into(),
             ..Default::default()
         }),
         tool(wire::ClaudeToolCall {

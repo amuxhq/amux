@@ -4,27 +4,27 @@ chat.feed |  |  | 0,118,411,674
 chat.row.<id> |  |  | 16,130,379,52
 chat.row.kind.prompt |  |  | 16,130,379,40
 markdown.root | Remember this recovery turn. |  | 163,140,218,20
-chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,182,379,32
-chat.row.kind.prose |  |  | 16,182,379,20
-markdown.root | The recovery state is safely stored. |  | 16,182,379,20
-chat.row.turn:1 | Worked for <t> |  | 16,214,379,30
-chat.row.turn-end | <volatile>
-chat.row.<id> |  |  | 16,244,379,52
-chat.row.kind.prompt |  |  | 16,244,379,40
-markdown.root | Carry on. |  | 315,254,66,20
-chat.row.msg_fake<run>0000000000000004:0 |  |  | 16,296,379,32
-chat.row.kind.prose |  |  | 16,296,379,20
-markdown.root | A second turn arrived while you were away. |  | 16,296,379,20
-chat.row.turn:2 | Worked for <t> |  | 16,328,379,30
-chat.row.turn-end | <volatile>
-chat.row.<id> |  |  | 16,358,379,52
-chat.row.kind.prompt |  |  | 16,358,379,40
-markdown.root | Pick up where we left off. |  | 200,368,181,20
-chat.row.msg_fake<run>0000000000000006:0 |  |  | 16,410,379,32
-chat.row.kind.prose |  |  | 16,410,379,20
-markdown.root | Back after the restart. |  | 16,410,379,20
-chat.row.turn:3 | Worked for <t> |  | 16,442,379,30
-chat.row.turn-end | <volatile>
+chat.row.turn-line:1 | Worked for <t> |  | 16,182,379,48
+chat.row.turn-line | <volatile>
+chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,230,379,32
+chat.row.kind.prose |  |  | 16,230,379,20
+markdown.root | The recovery state is safely stored. |  | 16,230,379,20
+chat.row.<id> |  |  | 16,262,379,52
+chat.row.kind.prompt |  |  | 16,262,379,40
+markdown.root | Carry on. |  | 315,272,66,20
+chat.row.turn-line:2 | Worked for <t> |  | 16,314,379,48
+chat.row.turn-line | <volatile>
+chat.row.msg_fake<run>0000000000000004:0 |  |  | 16,362,379,32
+chat.row.kind.prose |  |  | 16,362,379,20
+markdown.root | A second turn arrived while you were away. |  | 16,362,379,20
+chat.row.<id> |  |  | 16,394,379,52
+chat.row.kind.prompt |  |  | 16,394,379,40
+markdown.root | Pick up where we left off. |  | 200,404,181,20
+chat.row.turn-line:3 | Worked for <t> |  | 16,446,379,48
+chat.row.turn-line | <volatile>
+chat.row.msg_fake<run>0000000000000006:0 |  |  | 16,494,379,32
+chat.row.kind.prose |  |  | 16,494,379,20
+markdown.root | Back after the restart. |  | 16,494,379,20
 chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Send |  | 12,796,387,94
 chat.field | Reply |  | 28,796,355,36
 chat.attach | Attach |  | 21,837,48,48

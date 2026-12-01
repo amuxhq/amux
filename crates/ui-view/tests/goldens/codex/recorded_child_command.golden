@@ -23,13 +23,11 @@
 ## 127 recorded 126: fact Rpc method=turn/completed
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 prompt:e4e518e1de164f0faba65cc184811b8e Prompt { text: [Text("Call your spawn_agent tool directly, without reading any file or using any skill, to start exactly one agent whose task is: run the shell command `echo CHILD_RAN` once with your shell tool and reply with its output. Then wait for it to finish and reply with what it answered.")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(16777), outcome: Completed, detail: "", answer: Some("msg_0b34e19d51c38077016afaf2a6b88c87d290964f5926746bba"), open: true, loading: false, unreachable: false, failed: false })
      3 msg_0b34e19d51c38077016afaf29be97887d292e92176b259fcca Prose { text: [Text("I’ll start one agent to run the command once, then relay its answer.")], streaming: false, working_note: true }
-     4 call_01f1dbc10efd4198a593581cd0c17030 [opens=sub-5f0f220f] Subagent { description: "", continued: false, state: Succeeded, answer: "", duration_ms: None }
-     5 call_abc1628352ff475a8ac2ec417005e9d9 Hidden collapsed
+     4 call_01f1dbc10efd4198a593581cd0c17030 [opens=sub-5f0f220f] Subagent { description: "", continued: false, background: false, state: Succeeded, answer: "", duration_ms: None }
      6 msg_0b34e19d51c38077016afaf2a6b88c87d290964f5926746bba Prose { text: [Text("CHILD_RAN")], streaming: false, working_note: false }
-     7 turn:1 TurnEnd { duration_ms: Some(16777), failed: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 15651, window_tokens: Some(475000), percent: Some(3), near_full: false }) sign-in None
 == settings
@@ -78,7 +76,8 @@
 == agent sub-5f0f220f "Aquinas" started by host/call_01f1dbc10efd4198a593581cd0c17030
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
-     1 exec-204204d2-dfae-4d78-8481-ac73bbcff7dc Command { command: "echo CHILD_RAN", description: "", state: Succeeded, exit_code: Some(0), output_head: ["CHILD_RAN"], more_lines: 0, output_trimmed: false, output_tail: ["CHILD_RAN"], duration_ms: Some(0) } run[exec-204204d2-dfae-4d78-8481-ac73bbcff7dc..exec-204204d2-dfae-4d78-8481-ac73bbcff7dc x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0…
+     1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(6911), outcome: Completed, detail: "", answer: Some("msg_07daab1413ee2798016afaf2a3aecc87d29370c1700252a13b"), open: true, loading: false, unreachable: false, failed: false })
+     1 exec-204204d2-dfae-4d78-8481-ac73bbcff7dc Command { command: "echo CHILD_RAN", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: ["CHILD_RAN"], output_lines: 1, duration_ms: Some(0) } run[exec-204204d2-dfae-4d78-8481-ac73bbcff7dc..exec-204204d2-dfae-4d78-8481-ac73bbcff7dc x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, f…
      2 msg_07daab1413ee2798016afaf2a3aecc87d29370c1700252a13b Prose { text: [Text("CHILD_RAN")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0

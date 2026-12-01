@@ -28,12 +28,13 @@ effect log "Codex deprecation notice: Full-history hydration is deprecated for p
 ## 26 recorded 25: input 0xd2edc92f5cb24cbab209977cba9726b3
 effect reply 0xd2edc92f5cb24cbab209977cba9726b3 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"d2edc92f5cb24cbab209977cba9726b3\",\"input\":[{\"text\":\"Use apply_patch to rename old.txt to moved.txt and change its one line from old to moved, in one Update File hunk with a Move to line. Do not use shell commands. Then reply DONE.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"01a19208-95ea-7381-ad8d-d24558085ec6\"}}"
-item prompt:d2edc92f5cb24cbab209977cba9726b3 prompt final input=0xd2edc92f5cb24cbab209977cba9726b3 at=1793451400279 text="Use apply_patch to rename old.txt to moved.txt and change its one line from old to moved, in one Update File hunk with a Move to line. Do not use shell commands. Then reply DONE."
+item prompt:d2edc92f5cb24cbab209977cba9726b3 prompt final input=0xd2edc92f5cb24cbab209977cba9726b3 at=1793451400279 text="Use apply_patch to rename old.txt to moved.txt and change its one line from old to moved, in one Update File hunk with a Move to line. Do not use shell commands. Then reply DONE." turn=1
 snapshot WORKING queue=[] working_on=- at=1793451400279 conversation=01a19208-95ea-7381-ad8d-d24558085ec6 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
+turn 1 open at=1793451400279 opened_by=[prompt:d2edc92f5cb24cbab209977cba9726b3]
 ## 33 recorded 32: fact Rpc method=mcpServer/startupStatus/updated
 snapshot WORKING queue=[] working_on=- at=1793451400698 conversation=01a19208-95ea-7381-ad8d-d24558085ec6 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 39 recorded 38: fact Rpc method=item/started
-item msg_01a63f92e9d504d1016ae5e58ab5308191aeb3ba23b1005948 working_note open at=1793451402739 text=""
+item msg_01a63f92e9d504d1016ae5e58ab5308191aeb3ba23b1005948 working_note open at=1793451402739 text="" turn=1
 ## 41 recorded 40: fact Rpc method=item/agentMessage/delta
 append msg_01a63f92e9d504d1016ae5e58ab5308191aeb3ba23b1005948 "I"
 ## 42 recorded 41: fact Rpc method=item/agentMessage/delta
@@ -71,33 +72,33 @@ append msg_01a63f92e9d504d1016ae5e58ab5308191aeb3ba23b1005948 " line"
 ## 67 recorded 66: fact Rpc method=item/agentMessage/delta
 append msg_01a63f92e9d504d1016ae5e58ab5308191aeb3ba23b1005948 "."
 ## 69 recorded 68: fact Rpc method=item/completed
-item msg_01a63f92e9d504d1016ae5e58ab5308191aeb3ba23b1005948 working_note final at=1793451402739 text="I’ll use one `Update File` patch to move the file and change its line."
+item msg_01a63f92e9d504d1016ae5e58ab5308191aeb3ba23b1005948 working_note final at=1793451402739 text="I’ll use one `Update File` patch to move the file and change its line." turn=1
 ## 71 recorded 70: fact Rpc method=item/started
-item exec-1e3f28fd-b1f5-4724-9cd6-347b69ad0eed work open at=1793451404172 text="" file_change [FILE_CHANGE_KIND_UPDATE <MACHINE_PATH> -> <MACHINE_PATH> patch="@@ -1 +1 @@\n-old\n+moved\n\n\nMoved to: /<MA…"] TOOL_STATE_RUNNING
+item exec-1e3f28fd-b1f5-4724-9cd6-347b69ad0eed work open at=1793451404172 text="" file_change [FILE_CHANGE_KIND_UPDATE <MACHINE_PATH> -> <MACHINE_PATH> patch="@@ -1 +1 @@\n-old\n+moved\n\n\nMoved to: /<MA…"] TOOL_STATE_RUNNING turn=1
 ## 73 recorded 72: fact Rpc method=item/fileChange/requestApproval
 snapshot NEEDS_YOU queue=[] working_on=- at=1793451404172 conversation=01a19208-95ea-7381-ad8d-d24558085ec6 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[0→exec-1e3f28fd-b1f5-4724-9cd6-347b69ad0eed file_change files=1 reason="" decisions=[APPROVE,APPROVE_SESSION,DENY,ABORT]] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 notice ask 0 change "<MACHINE_PATH>" files=1 created=Some(false) why="" more=0
 ## 75 recorded 74: input stdin-9
 effect write "{\"id\":0,\"result\":{\"decision\":\"accept\"}}"
 effect reply stdin-9 accepted
-item exec-1e3f28fd-b1f5-4724-9cd6-347b69ad0eed work open at=1793451404172 text="" file_change [FILE_CHANGE_KIND_UPDATE <MACHINE_PATH> -> <MACHINE_PATH> patch="@@ -1 +1 @@\n-old\n+moved\n\n\nMoved to: /<MA…"] TOOL_STATE_RUNNING decision=DECISION_OUTCOME_ALLOWED
+item exec-1e3f28fd-b1f5-4724-9cd6-347b69ad0eed work open at=1793451404172 text="" file_change [FILE_CHANGE_KIND_UPDATE <MACHINE_PATH> -> <MACHINE_PATH> patch="@@ -1 +1 @@\n-old\n+moved\n\n\nMoved to: /<MA…"] TOOL_STATE_RUNNING decision=DECISION_OUTCOME_ALLOWED turn=1
 snapshot WORKING queue=[] working_on=- at=1793451404188 conversation=01a19208-95ea-7381-ad8d-d24558085ec6 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 79 recorded 78: fact Rpc method=item/completed
-item exec-1e3f28fd-b1f5-4724-9cd6-347b69ad0eed work final at=1793451404172 text="" file_change [FILE_CHANGE_KIND_UPDATE <MACHINE_PATH> -> <MACHINE_PATH> line=1 patch="@@ -1 +1 @@\n-old\n+moved\n\n\nMoved to: /<MA…"] TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED ended=1793451404257
+item exec-1e3f28fd-b1f5-4724-9cd6-347b69ad0eed work final at=1793451404172 text="" file_change [FILE_CHANGE_KIND_UPDATE <MACHINE_PATH> -> <MACHINE_PATH> line=1 patch="@@ -1 +1 @@\n-old\n+moved\n\n\nMoved to: /<MA…"] TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED ended=1793451404257 turn=1
 ## 82 recorded 81: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793451404266 conversation=01a19208-95ea-7381-ad8d-d24558085ec6 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15469/475000 plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 84 recorded 83: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1793451404267 conversation=01a19208-95ea-7381-ad8d-d24558085ec6 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15469/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 87 recorded 86: fact Rpc method=item/started
-item msg_01a63f92e9d504d1016ae5e58e5c7c8191b7ddcdeba979cb36 message open at=1793451406441 text=""
+item msg_01a63f92e9d504d1016ae5e58e5c7c8191b7ddcdeba979cb36 message open at=1793451406441 text="" turn=1
 ## 89 recorded 88: fact Rpc method=item/agentMessage/delta
 append msg_01a63f92e9d504d1016ae5e58e5c7c8191b7ddcdeba979cb36 "DONE"
 ## 91 recorded 90: fact Rpc method=item/completed
-item msg_01a63f92e9d504d1016ae5e58e5c7c8191b7ddcdeba979cb36 message final at=1793451406441 text="DONE"
+item msg_01a63f92e9d504d1016ae5e58e5c7c8191b7ddcdeba979cb36 message final at=1793451406441 text="DONE" turn=1
 ## 93 recorded 92: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793451406726 conversation=01a19208-95ea-7381-ad8d-d24558085ec6 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15498/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 99 recorded 98: fact Rpc method=turn/completed
-item turn:1 turn final at=1793451406730 text="" #1 TURN_OUTCOME_COMPLETED started=1793451400296
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1793451406730 conversation=01a19208-95ea-7381-ad8d-d24558085ec6 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15498/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
-turn_end 1 last=msg_01a63f92e9d504d1016ae5e58e5c7c8191b7ddcdeba979cb36
+turn 1 ended completed at=1793451406730 started=1793451400279 opened_by=[prompt:d2edc92f5cb24cbab209977cba9726b3] steers=[] answer=[msg_01a63f92e9d504d1016ae5e58e5c7c8191b7ddcdeba979cb36] measured=6434
+report 1

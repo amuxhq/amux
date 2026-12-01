@@ -22,22 +22,23 @@ snapshot IDLE queue=[] working_on=- at=1001 conversation=ses_e059cbffeffemYAWJBX
 ## 9 recorded 8: input p1-2
 effect reply p1-2 accepted
 effect write "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: one\",\"type\":\"text\"}],\"sessionId\":\"ses_e059cbffeffemYAWJBXwlZylHW\"}}"
-item prompt:70312d32 prompt final input=p1-2 at=1001 text="Reply with exactly the word: one"
+item prompt:70312d32 prompt final input=p1-2 at=1001 text="Reply with exactly the word: one" turn=1
 snapshot WORKING queue=[] working_on=- at=1001 conversation=ses_e059cbffeffemYAWJBXwlZylHW model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
+turn 1 open at=1001 opened_by=[prompt:70312d32]
 ## 10 recorded 9: fact Rpc method=session/update
 effect catalogue eb9b5e76 models=[opencode/beam-free{low/high/max/default},opencode/big-pickle{low/high/max/default},opencode/deepseek-v4.1-flash-free{low/high/max/default},opencode/flint-40b-free{low/high/max/default},opencode/hy4-flash-free{low/high/max/default},opencode/iceman-free{low/high/max/default},opencode/longcat-2.5-free{low/high/max/default},opencode/mimo-v2.6-flash-free{low/high/max/default},opencode/nemotron-3.5-lightning-free{low/high/max/default},opencode/nemotron-3.5-super-vl-free{low/high/max/default},opencode/tidepool-alpha-free{low/high/max/default}] commands=23 permissions=[] modes=[build,plan]
 snapshot catalogue eb9b5e76
 snapshot WORKING queue=[] working_on=- at=1001 conversation=ses_e059cbffeffemYAWJBXwlZylHW model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 12 recorded 11: fact Rpc method=session/update
-item message:1 message open at=2558 text="one"
+item message:1 message open at=2558 text="one" turn=1
 ## 14 recorded 13: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=2563 conversation=ses_e059cbffeffemYAWJBXwlZylHW model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12897/200000 plan=? usage=in:?/out:?/thought:?/total:? cost=0USD
 ## 15 recorded 14: fact Rpc "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
-item message:1 message final at=2558 text="one"
-item turn:1 turn final at=2563 text="" #1 TURN_OUTCOME_COMPLETED started=1001
+item message:1 message final at=2558 text="one" turn=1
 snapshot said "one"
 snapshot IDLE queue=[] working_on=- at=2563 conversation=ses_e059cbffeffemYAWJBXwlZylHW model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12897/200000 plan=? usage=in:11105/out:3/thought:?/total:12900 cost=0USD
-turn_end 1 last=message:1
+turn 1 ended completed at=2563 started=1001 opened_by=[prompt:70312d32] steers=[] answer=[message:1]
+report 1
 ## 18 recorded 17: provider_exit Some(0)
 item boundary:2 boundary final at=4569 text="" BOUNDARY_KIND_EXITED cause=QUIT
 snapshot IDLE queue=[] working_on=- at=4569 conversation=ses_e059cbffeffemYAWJBXwlZylHW model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=[] asks=[] context=12897/200000 plan=? usage=in:11105/out:3/thought:?/total:12900 cost=0USD

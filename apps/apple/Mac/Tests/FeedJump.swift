@@ -52,11 +52,11 @@ final class FeedJump: XCTestCase {
 
         // Rows arriving, and a row growing, while the reader follows: the
         // list moves itself and keeps the bottom.
-        model.apply(Self.arrival((121...124).map(Self.row)))
+        model.apply(Self.arrival((121...124).map(Self.row), after: "m120"))
         try await settle()
         XCTAssertTrue(chat.following)
         XCTAssertLessThanOrEqual(feed.aboveBottom, 0.5, "arrivals keep the bottom")
-        model.apply(Self.arrival([Self.row(125, words: 60)]))
+        model.apply(Self.arrival([Self.row(125, words: 60)], after: "m124"))
         try await settle()
         XCTAssertLessThanOrEqual(feed.aboveBottom, 0.5, "a tall arrival keeps the bottom")
 
@@ -89,6 +89,65 @@ final class FeedJump: XCTestCase {
         XCTAssertTrue(chat.following, "the person bringing the bottom back follows at once")
     }
 
+    func testAClickedTurnLineStaysWhereItIsThroughOpeningEachPageAndClosing() async throws {
+        try await assertHeldThroughOpeningEachPageAndClosing("turn-line:1") {
+            Self.turnLine("turn-line:1", open: $0, loading: $1)
+        }
+    }
+
+    func testClickedEarlierWorkStaysWhereItIsThroughOpeningEachPageAndClosing() async throws {
+        try await assertHeldThroughOpeningEachPageAndClosing("earlier-work:1") {
+            Self.earlierWork("earlier-work:1", open: $0, loading: $1)
+        }
+    }
+
+    /// The person clicks a turn's folded row (a finished turn's line, or a
+    /// running turn's earlier work) near the bottom of a chat they follow.
+    /// Its work goes in below the row, page by page, then comes out again;
+    /// the row never moves on screen, nor do the rows above it, and what
+    /// came after it is pushed down.
+    private func assertHeldThroughOpeningEachPageAndClosing(
+        _ line: String, fold: (_ open: Bool, _ loading: Bool) -> Row
+    ) async throws {
+        let rows = (1...40).map(Self.row) + [fold(false, false)] + (61...64).map(Self.row)
+        let model = ChatModel(source: Held(rows: rows), loadingHintAfter: .zero)
+        let chat = MacChat(model: model, host: "this Mac")
+        let feed = ChatFeedView()
+        let stage = Stage(ChatPane(chat: chat, row: nil, feed: feed), size: CGSize(width: 900, height: 640))
+        self.stage = stage
+        stage.window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+        stage.window.orderBack(nil)
+        try await until("the feed opens at its newest row") { feed.documentView!.frame.height > 1_000 }
+        try await settle()
+        XCTAssertTrue(chat.following)
+        let lineTop = try XCTUnwrap(feed.top(of: line))
+        XCTAssertTrue((0..<640).contains(lineTop), "the row is on screen")
+        let aboveTop = try XCTUnwrap(feed.top(of: "m40"))
+        let answerTop = try XCTUnwrap(feed.top(of: "m61"))
+        let turn = try XCTUnwrap(model.cell(for: line).row?.foldedTurn, "the row folds a turn")
+
+        chat.toggleTurn(turn, at: line)
+        let first = (41...50).map(Self.row)
+        model.apply(Self.splice([fold(true, true)] + first, inserted: first, after: line))
+        try await settle()
+        XCTAssertEqual(feed.top(of: line) ?? .nan, lineTop, accuracy: 0.5, "opening moved the row")
+        XCTAssertEqual(feed.top(of: "m40") ?? .nan, aboveTop, accuracy: 0.5, "opening moved the row above")
+        XCTAssertGreaterThan(feed.top(of: "m61") ?? .nan, answerTop, "what came after is pushed down")
+
+        let second = (51...60).map(Self.row)
+        model.apply(Self.splice([fold(true, false)] + second, inserted: second, after: "m50"))
+        try await settle()
+        XCTAssertEqual(model.ids.firstIndex(of: "m60").map { $0 + 1 }, model.ids.firstIndex(of: "m61"))
+        XCTAssertEqual(feed.top(of: line) ?? .nan, lineTop, accuracy: 0.5, "a later page moved the row")
+        XCTAssertEqual(feed.top(of: "m40") ?? .nan, aboveTop, accuracy: 0.5, "a later page moved the row above")
+
+        chat.toggleTurn(turn, at: line)
+        model.apply(Self.splice([fold(false, false)], removed: (first + second).map(\.id), after: line))
+        try await settle()
+        XCTAssertEqual(feed.top(of: line) ?? .nan, lineTop, accuracy: 0.5, "closing moved the row")
+        XCTAssertEqual(feed.top(of: "m40") ?? .nan, aboveTop, accuracy: 0.5, "closing moved the row above")
+    }
+
     // MARK: - Helpers
 
     private static let slack: CGFloat = 24
@@ -117,13 +176,46 @@ final class FeedJump: XCTestCase {
         return Row(
             id: "m\(n)", order: UInt64(n), atMs: 0,
             kind: .prose(text: [.text(Markdown(words: text))], streaming: false, workingNote: false),
-            collapsed: false, attention: false, decision: nil, group: nil, opens: nil, parent: nil, run: nil, turn: nil)
+            placement: .own, attention: false, decision: nil, group: nil, opens: nil, run: nil)
     }
 
-    private static func arrival(_ rows: [Row]) -> ChatDelta {
+    /// A finished turn's line.
+    private static func turnLine(_ id: String, open: Bool = false, loading: Bool = false) -> Row {
+        Row(
+            id: id, order: 41, atMs: 0,
+            kind: .turnLine(TurnLine(
+                turn: 1, outcome: .completed, detail: "", open: open, loading: loading, unreachable: false,
+                failed: false, answer: nil, durationMs: 91_000)),
+            placement: .own, attention: false, decision: nil, group: nil, opens: nil,
+            run: nil)
+    }
+
+    /// A running turn's earlier work, folded to its row.
+    private static func earlierWork(_ id: String, open: Bool = false, loading: Bool = false) -> Row {
+        Row(
+            id: id, order: 41, atMs: 0,
+            kind: .earlierWork(turn: 1, open: open, loading: loading, unreachable: false, failed: false),
+            placement: .own, attention: false, decision: nil, group: nil, opens: nil,
+            run: nil)
+    }
+
+    /// The feed's rows changing in the middle: `rows` handed over, and
+    /// `removed` going and `inserted` landing after `after`.
+    private static func splice(
+        _ rows: [Row], inserted: [Row] = [], removed: [String] = [], after: String?
+    ) -> ChatDelta {
         ChatDelta(
             chat: 1, rows: rows, agents: nil, ask: nil, frame: nil, keptDraft: nil,
-            keys: .edges(above: rows.map(\.id), below: [], dropped: 0), overview: nil, review: nil, settings: nil)
+            keys: .splices([Splice(removed: removed, inserted: inserted.map(\.id), after: after)]), overview: nil,
+            review: nil, settings: nil)
+    }
+
+    /// Rows arriving after the newest, `after`, as a feed's splice.
+    private static func arrival(_ rows: [Row], after: String?) -> ChatDelta {
+        ChatDelta(
+            chat: 1, rows: rows, agents: nil, ask: nil, frame: nil, keptDraft: nil,
+            keys: .splices([Splice(removed: [], inserted: rows.map(\.id), after: after)]), overview: nil,
+            review: nil, settings: nil)
     }
 }
 
@@ -159,8 +251,7 @@ private final class Held: ChatSource, @unchecked Sendable {
     func replyInstead(_ ask: String, text: String, soFar: [QuestionResponse]) async -> ActOutcome? { nil }
     func toggleRun(_ member: String) {}
     func toggleGroup(_ member: String) {}
-    func foldTurns(_ on: Bool) {}
-    func toggleTurn(_ end: String) {}
+    func toggleTurn(_ turn: UInt64) {}
     func answerForm(_ ask: String, values: [FormValue]) async -> ActOutcome? { nil }
     func withdraw(_ input: [UInt8]) async -> ActOutcome? { nil }
     func draft(of input: [UInt8]) -> Draft? { nil }
@@ -171,7 +262,7 @@ private final class Held: ChatSource, @unchecked Sendable {
     func stopJob(_ key: String) async -> ActOutcome? { nil }
     func change(_ setting: SettingChange) async -> ActOutcome? { nil }
     func resume(with draft: Draft) async -> ActOutcome? { nil }
-    func pageOlder(_ rows: UInt32) async -> PageOutcome? { nil }
+    func pageOlder() async -> PageOutcome? { nil }
     func attachmentRefusal(name: String, mime: String, size: Int) -> String? { nil }
     func putBlob(_ data: Data, name: String, mime: String) async -> Result<BlobRef, RuntimeFailure> {
         .failure(RuntimeFailure("held"))

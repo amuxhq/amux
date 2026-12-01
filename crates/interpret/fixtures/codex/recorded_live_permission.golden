@@ -28,8 +28,9 @@ effect reply stdin-8-permission accepted
 ## 23 recorded 22: input 0x72ba50cf8e92456bacbd5f182c798ebc
 effect reply 0x72ba50cf8e92456bacbd5f182c798ebc accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"approvalPolicy\":\"on-request\",\"approvalsReviewer\":\"user\",\"clientUserMessageId\":\"72ba50cf8e92456bacbd5f182c798ebc\",\"input\":[{\"text\":\"Reply with the single word pong and nothing else. Do not plan anything.\",\"text_elements\":[],\"type\":\"text\"}],\"sandboxPolicy\":{\"type\":\"readOnly\"},\"threadId\":\"01a191d0-28f9-7212-a48e-3d3518822d53\"}}"
-item prompt:72ba50cf8e92456bacbd5f182c798ebc prompt final input=0x72ba50cf8e92456bacbd5f182c798ebc at=1793447700787 text="Reply with the single word pong and nothing else. Do not plan anything."
+item prompt:72ba50cf8e92456bacbd5f182c798ebc prompt final input=0x72ba50cf8e92456bacbd5f182c798ebc at=1793447700787 text="Reply with the single word pong and nothing else. Do not plan anything." turn=1
 snapshot WORKING queue=[] working_on=- at=1793447700787 conversation=01a191d0-28f9-7212-a48e-3d3518822d53 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING]
+turn 1 open at=1793447700787 opened_by=[prompt:72ba50cf8e92456bacbd5f182c798ebc]
 ## 25 recorded 24: fact Rpc method=thread/settings/updated
 snapshot settings model=gpt-6.1-sol effort=? permission=read-only mode=default
 snapshot WORKING queue=[] working_on=- at=1793447700790 conversation=01a191d0-28f9-7212-a48e-3d3518822d53 model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING]
@@ -38,17 +39,17 @@ snapshot WORKING queue=[] working_on=- at=1793447700957 conversation=01a191d0-28
 ## 34 recorded 33: fact Rpc method=mcpServer/startupStatus/updated
 snapshot WORKING queue=[] working_on=- at=1793447701587 conversation=01a191d0-28f9-7212-a48e-3d3518822d53 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 41 recorded 40: fact Rpc method=item/started
-item msg_0eed4395a94f6ae2016ae5d717ade081919433dda4920ac219 message open at=1793447703689 text=""
+item msg_0eed4395a94f6ae2016ae5d717ade081919433dda4920ac219 message open at=1793447703689 text="" turn=1
 ## 43 recorded 42: fact Rpc method=item/agentMessage/delta
 append msg_0eed4395a94f6ae2016ae5d717ade081919433dda4920ac219 "pong"
 ## 45 recorded 44: fact Rpc method=item/completed
-item msg_0eed4395a94f6ae2016ae5d717ade081919433dda4920ac219 message final at=1793447703689 text="pong"
+item msg_0eed4395a94f6ae2016ae5d717ade081919433dda4920ac219 message final at=1793447703689 text="pong" turn=1
 ## 47 recorded 46: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1793447703783 conversation=01a191d0-28f9-7212-a48e-3d3518822d53 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15311/475000 plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 49 recorded 48: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1793447703784 conversation=01a191d0-28f9-7212-a48e-3d3518822d53 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15311/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
 ## 52 recorded 51: fact Rpc method=turn/completed
-item turn:1 turn final at=1793447703788 text="" #1 TURN_OUTCOME_COMPLETED started=1793447700794
 snapshot said "pong"
 snapshot IDLE queue=[] working_on=- at=1793447703788 conversation=01a191d0-28f9-7212-a48e-3d3518822d53 model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15311/475000 plan=? usage=ok 7d:3%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY]
-turn_end 1 last=msg_0eed4395a94f6ae2016ae5d717ade081919433dda4920ac219
+turn 1 ended completed at=1793447703788 started=1793447700787 opened_by=[prompt:72ba50cf8e92456bacbd5f182c798ebc] steers=[] answer=[msg_0eed4395a94f6ae2016ae5d717ade081919433dda4920ac219] measured=2994
+report 1

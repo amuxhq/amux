@@ -1,0 +1,7 @@
+== feed, folded
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("one")], steered: false }
+     2 turn-line:1 ── Failed after 10ms ›
+== feed, every turn open
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("one")], steered: false }
+     2 turn-line:1 ── Failed after 10ms ⌄
+     3 e1 Error { error_kind: "rate_limit", message: "API Error: 429 rate limited", attempts: 0, gave_up: true } attention

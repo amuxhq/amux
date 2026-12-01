@@ -475,9 +475,16 @@ pub(crate) fn message_kind(msg: &Msg) -> String {
             Some(Of::Reset(reset)) => format!("Reset generation {}", reset.generation),
             Some(Of::Detached(_)) => "Detached".to_owned(),
             Some(Of::Opening(opening)) => format!("Opening generation {}", opening.generation),
+            Some(Of::Turn(entry)) => {
+                format!("Turn {}", entry.turn.as_ref().map_or(0, |turn| turn.id))
+            }
             None => "an empty event".to_owned(),
         },
-        Msg::Page { items, .. } => format!("Page of {}", items.len()),
+        Msg::Entries { entries, .. } => format!("Entries page of {}", entries.len()),
+        Msg::TurnItems { turn, items, .. } => format!("Turn {turn}'s items, {}", items.len()),
+        Msg::TurnAsked { turn, .. } => format!("Turn {turn}'s items asked for"),
+        Msg::TurnUnread { turn, why, .. } => format!("Turn {turn} unread: {why:?}"),
+        Msg::TurnClosed { turn } => format!("Turn {turn} closed"),
         Msg::Connection(connection) => format!("Connection {connection:?}"),
         Msg::Send(_) => "Send".to_owned(),
         Msg::Sent(..) => "Sent".to_owned(),

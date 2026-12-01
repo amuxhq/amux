@@ -17,16 +17,15 @@
 ## 105 recorded 103: fact Transcript type=system subtype=turn_duration uuid=3db9c7e6-c688-41e7-939d-5b551857e4e2
   composer Send activity=None queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 724c96f8-7f43-4196-bb9a-ad73fbc675ec Prompt { text: [Text("Use Bash to run exactly: python3 -c 'import time; time.sleep(15)'; echo S1. Then use Bash to run exactly: python3 -c 'import time; time.sleep(5)'; echo S2. Then reply exactly DONE plus any extra words the user asked for.")], steered: false }
-     3 toolu_0114UaPgea2NVsciuNrx2WbU Command { command: "python3 -c 'import time; time.sleep(15)'; echo S1", description: "Sleep 15 seconds then echo S1", state: Succeeded, exit_code: None, output_head: ["S1"], more_lines: 0, output_trimmed: false, output_tail: ["S1"], duration_ms: Some(15303) } run[toolu_0114UaPgea2NVsciuNrx2WbU..toolu_0114UaPgea2NVsciuNrx2WbU x1 recent=0 RunCounts { commands: 1, …
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(22930), outcome: Completed, detail: "", answer: Some("stream:18653f27-4494-4bc6-9ea9-0a69498ef676"), open: true, loading: false, unreachable: false, failed: false })
+     3 toolu_0114UaPgea2NVsciuNrx2WbU Command { command: "python3 -c 'import time; time.sleep(15)'; echo S1", description: "Sleep 15 seconds then echo S1", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["S1"], output_lines: 1, duration_ms: Some(15303) } run[toolu_0114UaPgea2NVsciuNrx2WbU..toolu_0114UaPgea2NVsciuNrx2WbU x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0,…
      4 0a18d26c-96b8-4a19-affb-bbe635d6b4f3 Prompt { text: [Text("Also append the word BANANA.")], steered: true }
-     5 toolu_01T5ttnKnFBMN8hbJGd6HqMb Command { command: "python3 -c 'import time; time.sleep(5)'; echo S2", description: "Sleep 5 seconds then echo S2", state: Succeeded, exit_code: None, output_head: ["S2"], more_lines: 0, output_trimmed: false, output_tail: ["S2"], duration_ms: Some(5142) } run[toolu_01T5ttnKnFBMN8hbJGd6HqMb..toolu_01T5ttnKnFBMN8hbJGd6HqMb x1 recent=0 RunCounts { commands: 1, edi…
+     5 toolu_01T5ttnKnFBMN8hbJGd6HqMb Command { command: "python3 -c 'import time; time.sleep(5)'; echo S2", description: "Sleep 5 seconds then echo S2", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["S2"], output_lines: 1, duration_ms: Some(5142) } run[toolu_01T5ttnKnFBMN8hbJGd6HqMb..toolu_01T5ttnKnFBMN8hbJGd6HqMb x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, se…
      6 stream:18653f27-4494-4bc6-9ea9-0a69498ef676 Prose { text: [Text("DONE BANANA")], streaming: false, working_note: false }
-     7 turn:1 TurnEnd { duration_ms: Some(22930), failed: false }
-     8 7bd5e562-dc5b-4e64-b0b5-296b8d5c5d6a Prompt { text: [Text("Then reply with exactly LATER.")], steered: false }
-     9 stream:d593a1c4-0275-414d-b04b-9dbf69f6a050 Prose { text: [Text("LATER")], streaming: false, working_note: false }
-    10 turn:2 TurnEnd { duration_ms: Some(910), failed: false }
+     7 7bd5e562-dc5b-4e64-b0b5-296b8d5c5d6a Prompt { text: [Text("Then reply with exactly LATER.")], steered: false }
+     7 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(910), outcome: Completed, detail: "", answer: Some("stream:d593a1c4-0275-414d-b04b-9dbf69f6a050"), open: true, loading: false, unreachable: false, failed: false })
+     8 stream:d593a1c4-0275-414d-b04b-9dbf69f6a050 Prose { text: [Text("LATER")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context Some(ContextView { used_tokens: 36083, window_tokens: None, percent: None, near_full: false }) sign-in None
 == settings

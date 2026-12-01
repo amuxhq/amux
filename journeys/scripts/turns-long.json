@@ -1,0 +1,435 @@
+{
+  "steps": [
+    {
+      "text": {
+        "chunks": [
+          "Starting with the journal and the store."
+        ]
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/journal/README.md"
+        },
+        "outcome": {
+          "output": "# journal\n\nWhat the journal crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/store/README.md"
+        },
+        "outcome": {
+          "output": "# store\n\nWhat the store crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/wire/README.md"
+        },
+        "outcome": {
+          "output": "# wire\n\nWhat the wire crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/interpret/README.md"
+        },
+        "outcome": {
+          "output": "# interpret\n\nWhat the interpret crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/settings/README.md"
+        },
+        "outcome": {
+          "output": "# settings\n\nWhat the settings crate is for."
+        }
+      }
+    },
+    {
+      "text": {
+        "chunks": [
+          "Now the views every client shares."
+        ]
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/ui-state/README.md"
+        },
+        "outcome": {
+          "output": "# ui-state\n\nWhat the ui-state crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/ui-view/README.md"
+        },
+        "outcome": {
+          "output": "# ui-view\n\nWhat the ui-view crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/ui-runtime/README.md"
+        },
+        "outcome": {
+          "output": "# ui-runtime\n\nWhat the ui-runtime crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/app-runtime/README.md"
+        },
+        "outcome": {
+          "output": "# app-runtime\n\nWhat the app-runtime crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/app-ffi/README.md"
+        },
+        "outcome": {
+          "output": "# app-ffi\n\nWhat the app-ffi crate is for."
+        }
+      }
+    },
+    {
+      "text": {
+        "chunks": [
+          "Next, the daemon and what it runs."
+        ]
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/daemon-core/README.md"
+        },
+        "outcome": {
+          "output": "# daemon-core\n\nWhat the daemon-core crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/node/README.md"
+        },
+        "outcome": {
+          "output": "# node\n\nWhat the node crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/relay/README.md"
+        },
+        "outcome": {
+          "output": "# relay\n\nWhat the relay crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/supervise/README.md"
+        },
+        "outcome": {
+          "output": "# supervise\n\nWhat the supervise crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/provider-fakes/README.md"
+        },
+        "outcome": {
+          "output": "# provider-fakes\n\nWhat the provider-fakes crate is for."
+        }
+      }
+    },
+    {
+      "text": {
+        "chunks": [
+          "Then the clients."
+        ]
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/tui/README.md"
+        },
+        "outcome": {
+          "output": "# tui\n\nWhat the tui crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/shot/README.md"
+        },
+        "outcome": {
+          "output": "# shot\n\nWhat the shot crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/app-jni/README.md"
+        },
+        "outcome": {
+          "output": "# app-jni\n\nWhat the app-jni crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/ios-tools/README.md"
+        },
+        "outcome": {
+          "output": "# ios-tools\n\nWhat the ios-tools crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/browser/README.md"
+        },
+        "outcome": {
+          "output": "# browser\n\nWhat the browser crate is for."
+        }
+      }
+    },
+    {
+      "text": {
+        "chunks": [
+          "The test harnesses come last."
+        ]
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/testnet/README.md"
+        },
+        "outcome": {
+          "output": "# testnet\n\nWhat the testnet crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/net-harness/README.md"
+        },
+        "outcome": {
+          "output": "# net-harness\n\nWhat the net-harness crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/models/README.md"
+        },
+        "outcome": {
+          "output": "# models\n\nWhat the models crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/fixtures/README.md"
+        },
+        "outcome": {
+          "output": "# fixtures\n\nWhat the fixtures crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/bench/README.md"
+        },
+        "outcome": {
+          "output": "# bench\n\nWhat the bench crate is for."
+        }
+      }
+    },
+    {
+      "text": {
+        "chunks": [
+          "And the odds and ends."
+        ]
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/credentials/README.md"
+        },
+        "outcome": {
+          "output": "# credentials\n\nWhat the credentials crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/telemetry/README.md"
+        },
+        "outcome": {
+          "output": "# telemetry\n\nWhat the telemetry crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/platform/README.md"
+        },
+        "outcome": {
+          "output": "# platform\n\nWhat the platform crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/dump/README.md"
+        },
+        "outcome": {
+          "output": "# dump\n\nWhat the dump crate is for."
+        }
+      }
+    },
+    {
+      "tool": {
+        "name": "Read",
+        "class": "exploration",
+        "input": {
+          "file_path": "crates/repro/README.md"
+        },
+        "outcome": {
+          "output": "# repro\n\nWhat the repro crate is for."
+        }
+      }
+    },
+    {
+      "text": {
+        "chunks": [
+          "Every README is read; checking their links now."
+        ]
+      }
+    },
+    {
+      "tool": {
+        "name": "Bash",
+        "class": "consequential",
+        "input": {
+          "command": "scripts/check-links crates/*/README.md",
+          "description": "Check every README's links"
+        },
+        "outcome": {
+          "output": "30 files, 412 links, none broken"
+        },
+        "wait_for": "survey-done"
+      }
+    },
+    {
+      "text": {
+        "chunks": [
+          "Thirty READMEs, every link sound; three say too little about what their crate is for."
+        ]
+      }
+    },
+    "turn_end"
+  ]
+}

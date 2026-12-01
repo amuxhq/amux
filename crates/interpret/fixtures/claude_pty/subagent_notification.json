@@ -1,5 +1,5 @@
 {
-  "about": "A subagent Claude runs in the background. Its launch returns at once; the Agent row stays running across the turn's end and completes with the task notification's result. The subagent's calls and its ask, which hooks carrying its agent id name, are its own, in its own chat, not the agent's. The notification is Claude's own message to the model: it is never a prompt item, and neither a prompt awaiting its reflection nor a steered entry is taken by it.",
+  "about": "A subagent Claude runs in the background. Its launch returns at once and the Agent row finishes as launched, final with its turn; the task notification is an item of its own with the result, the first of the turn Claude runs for it. The subagent's calls and its ask, which hooks carrying its agent id name, are its own, in its own chat, not the agent's. The notification is Claude's own message to the model: it is never a prompt item, and neither a prompt awaiting its reflection nor a steered entry is taken by it.",
   "spec": {
     "created_at_ms": 1800000000000
   },
@@ -165,7 +165,7 @@
           "toolu_agent"
         ]
       },
-      "note": "the launch returns at once: the row stays running, in the background"
+      "note": "the launch returns at once: the row finishes as launched, the subagent running on in the background"
     },
     {
       "fact": {
@@ -334,13 +334,14 @@
       },
       "expect": {
         "items": [
-          "toolu_agent"
+          "notification:n1"
         ],
         "phase": "WORKING",
         "effects": [
           "drain subagent ag1 until \"A command-line multiplexer for agents.\""
         ]
-      }
+      },
+      "note": "the notification opens the turn Claude runs for it, as its first item; the Agent row stays as its turn left it"
     },
     {
       "fact": {
@@ -461,8 +462,11 @@
         "queue": [
           "p3(steered)"
         ],
-        "silent": true
-      }
+        "items": [
+          "notification:n2"
+        ]
+      },
+      "note": "a notification is an item of its own whatever its call: here one no longer drawn"
     },
     {
       "fact": {

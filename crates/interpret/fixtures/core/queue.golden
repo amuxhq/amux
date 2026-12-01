@@ -6,17 +6,20 @@ effect reply early accepted
 ## 3 fact {"channel":"stream","json":{"type":"ready"}}
 effect write "{\"text\":\"before the provider is up\",\"type\":\"user\"}"
 snapshot WORKING queue=[] working_on=- at=1100 conversation=? model_name=? sign_in=? background=? asks=[]
+turn 1 open at=1100
 ## 4 fact {"channel":"stream","json":{"id":"u1","text":"before the provider is up","type":"user"}}
-item u1 prompt final input=early at=1100 text="before the provider is up"
+item u1 prompt final input=early at=1100 text="before the provider is up" turn=1
+turn 1 open at=1100 opened_by=[u1]
 ## 5 fact {"channel":"stream","json":{"type":"turn_end"}}
-item turn:1 turn final at=1100 text="" #1 started=1100
 snapshot IDLE queue=[] working_on=- at=1100 conversation=? model_name=? sign_in=? background=? asks=[]
-turn_end 1 last=-
+turn 1 ended completed at=1100 started=1100 opened_by=[u1] steers=[] answer=[]
+report 1
 ## 6 tick 2000
 ## 7 input {"id":"p1","prompt":{"text":"first"}}
 effect reply p1 accepted
 effect write "{\"text\":\"first\",\"type\":\"user\"}"
 snapshot WORKING queue=[] working_on=- at=2000 conversation=? model_name=? sign_in=? background=? asks=[]
+turn 2 open at=2000
 ## 8 input {"id":"p2","prompt":{"text":"from the phone"}}
 effect reply p2 queued
 snapshot WORKING queue=[p2] working_on=- at=2000 conversation=? model_name=? sign_in=? background=? asks=[]
@@ -29,25 +32,28 @@ snapshot WORKING queue=[p2] working_on=- at=2000 conversation=? model_name=? sig
 ## 11 input {"id":"w2","withdraw":{"target":"p3"}}
 effect reply w2 rejected:NOT_QUEUED
 ## 12 fact {"channel":"stream","json":{"id":"u2","text":"first","type":"user"}}
-item u2 prompt final input=p1 at=2000 text="first"
+item u2 prompt final input=p1 at=2000 text="first" turn=2
+turn 2 open at=2000 opened_by=[u2]
 ## 13 fact {"channel":"stream","json":{"delta":"done","id":"m1","type":"text"}}
-item m1 message open at=2000 text="done"
+item m1 message open at=2000 text="done" turn=2
 ## 14 fact {"channel":"stream","json":{"id":"m1","type":"text_done"}}
-item m1 message final at=2000 text="done"
+item m1 message final at=2000 text="done" turn=2
 ## 15 tick 3000
 ## 16 fact {"channel":"stream","json":{"type":"turn_end"}}
 effect write "{\"text\":\"from the phone\",\"type\":\"user\"}"
-item turn:2 turn final at=3000 text="" #2 started=2000
 snapshot WORKING queue=[] working_on=- at=3000 conversation=? model_name=? sign_in=? background=? asks=[]
-turn_end 2 last=m1
+turn 2 ended completed at=3000 started=2000 opened_by=[u2] steers=[] answer=[m1]
+turn 3 open at=3000
+report 2
 ## 17 input {"id":"w3","withdraw":{"target":"p2"}}
 effect reply w3 rejected:NOT_QUEUED
 ## 18 fact {"channel":"stream","json":{"id":"u3","text":"from the phone","type":"user"}}
-item u3 prompt final input=p2 at=3000 text="from the phone"
+item u3 prompt final input=p2 at=3000 text="from the phone" turn=3
+turn 3 open at=3000 opened_by=[u3]
 ## 19 fact {"channel":"stream","json":{"type":"turn_end"}}
-item turn:3 turn final at=3000 text="" #3 started=3000
 snapshot said "done"
 snapshot IDLE queue=[] working_on=- at=3000 conversation=? model_name=? sign_in=? background=? asks=[]
-turn_end 3 last=-
+turn 3 ended completed at=3000 started=3000 opened_by=[u3] steers=[] answer=[]
+report 3
 ## 20 input {"id":"x1","raw":{"hex":""}}
 effect reply x1 rejected:UNSUPPORTED

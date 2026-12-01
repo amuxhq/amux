@@ -14,24 +14,21 @@ use net_harness::{
     AgentDecl, FakeKind, Faults, HostDecl, JournalCut, Net, NetError, PATIENCE, Stuck, Topology,
     TopologyError, UdpGate, holds_for, until, until_within,
 };
-use prost::Message as _;
 use provider_fakes::script::Step;
 use serde_json::Value;
 use store::{Absorb, AgentRow};
-use wire::{ClaudeItem, SessionEvent, claude_item, session_event};
+use wire::{SessionEvent, session_event};
 
 use crate::support::{gate, says, text};
 
-/// Whether a claude_sdk agent's turn-end row has been seen: the last row
-/// its turn writes, so its journal is settled once this shows.
+/// Whether a turn's end record has been seen: the last thing its turn
+/// writes, so the agent's journal is settled once this shows.
 fn turn_ended(events: &[SessionEvent]) -> bool {
     events.iter().any(|event| match &event.of {
-        Some(session_event::Of::Item(item)) if item.kind == wire::Kind::ClaudeSdk as i32 => {
-            matches!(
-                ClaudeItem::decode(item.body.as_slice()).map(|item| item.kind),
-                Ok(Some(claude_item::Kind::Turn(_)))
-            )
-        }
+        Some(session_event::Of::Turn(entry)) => entry
+            .turn
+            .as_ref()
+            .is_some_and(|turn| turn.ended_at_ms.is_some()),
         _ => false,
     })
 }
@@ -366,11 +363,16 @@ async fn the_block_invariant_holds_at_the_origin_and_catches_a_replica_with_a_ho
     let (origin, snapshot) = {
         let runtime = net.runtime("desk").unwrap();
         let key = key.clone();
-        let cut = runtime
-            .read_store(move |store| store.cut(&key, 50).unwrap())
+        runtime
+            .read_store(move |store| {
+                let snapshot = store.agent(&key).unwrap().and_then(|row| row.snapshot);
+                (
+                    store.last_n(&key, 50).unwrap(),
+                    snapshot.unwrap_or_default(),
+                )
+            })
             .await
-            .unwrap();
-        (cut.held, cut.snapshot.unwrap_or_default())
+            .unwrap()
     };
     assert!(origin.len() >= 3, "{origin:#?}");
     let mut holed = origin.clone();
@@ -391,6 +393,7 @@ async fn the_block_invariant_holds_at_the_origin_and_catches_a_replica_with_a_ho
             .absorb(
                 &key,
                 Absorb::Reset {
+                    turns: Vec::new(),
                     tail: holed,
                     snapshot,
                     generation: 1,

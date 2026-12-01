@@ -8,25 +8,25 @@
 
 
 
+
+
     Look over the journal module.                                                                    hh:mm
 
 
+    Worked for <t> ›
+
     The journal module keeps one file per agent and rotates it at 64 MB. Retention, redraws, migrations and
     fixtures each need a closer look.
-
-    Worked <t>
 
 
     Survey the four areas in parallel.                                                               hh:mm
 
 
+    Worked for <t> ⌄
+
   ▸ 4 subagents · 3 done · 1 stopped
 
-    Three of the four reported: redraws come from the tick and inventory events, settled journals stay 30
-    days, and one fixture is stale. The migrations survey was stopped.
-
-    Worked <t>
-
+                                          ↓ Jump to Bottom  ctrl+end
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message lead                                                                                         │
   ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯

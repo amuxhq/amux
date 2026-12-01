@@ -4,13 +4,11 @@ chat.feed |  |  | 0,118,411,674
 chat.row.<id> |  |  | 16,130,379,52
 chat.row.kind.prompt |  |  | 16,130,379,40
 markdown.root | Check the deployment once. |  | 171,140,210,20
-chat.row.toolu_fake<run>0000000000000003 |  |  | 16,182,379,48
-chat.row.run | Ran 1 command |  | 16,182,379,48
+chat.row.turn-line:1 | Worked for <t> |  | 16,182,379,48
+chat.row.turn-line | <volatile>
 chat.row.stream:<id> |  |  | 16,230,379,32
 chat.row.kind.prose |  |  | 16,230,379,20
 markdown.root | The deploy check passed. |  | 16,230,379,20
-chat.row.turn:1 | Worked for <t> |  | 16,262,379,30
-chat.row.turn-end | <volatile>
 chat.composer | Reply, Attach, Chat Settings, Fake 1 · medium, Dictate, Send |  | 12,796,387,94
 chat.field | Reply |  | 28,796,355,36
 chat.attach | Attach |  | 21,837,48,48

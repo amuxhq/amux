@@ -4,10 +4,10 @@ chat.feed |  |  | 0,118,411,490
 chat.row.prompt:<id> |  |  | 16,130,379,52
 chat.row.kind.prompt |  |  | 16,130,379,40
 markdown.root | Check the relay's error rate. |  | 182,140,199,20
-chat.row.exec-<run>0000000000000003 |  |  | 16,182,379,48
-chat.row.run | Used 1 tool |  | 16,182,379,48
-chat.row.ask:1 |  |  | 16,230,379,48
-chat.row.kind.link | Link from, grafana |  | 16,230,379,48
+chat.row.exec-<run>0000000000000003 |  |  | 16,182,379,36
+chat.row.run | Used 1 tool |  | 16,182,379,36
+chat.row.ask:1 |  |  | 16,218,379,48
+chat.row.kind.link | Link from, grafana |  | 16,218,379,48
 ask | grafana wants you to open a link, More, Grafana needs you to sign in before I can read its dashboards., Open Link, I’m done, Decline |  | 12,612,387,278
 ask.more | More |  | 345,618,48,48
 ask.subject | https://grafana.example.com/login |  | 40,727,331,18

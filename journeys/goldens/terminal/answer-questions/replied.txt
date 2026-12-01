@@ -4,6 +4,8 @@
     Add a settings screen.                                                                           hh:mm
 
 
+    Worked for <t> ⌄
+
   │ Answered 2 of 3 questions
   │ How should the settings screen be laid out?
   │   → Stacked
@@ -14,18 +16,16 @@
 
     Thanks, I'll build it that way.
 
-    Worked <t>
-
 
     Pick the palette too.                                                                            hh:mm
 
+
+    Worked for <t> ⌄
 
   │ Replied instead of a question
   │ “Let me see both palettes on the desk first.”
 
     I'll leave the palette for later.
-
-    Worked <t>
 
   ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Message asker                                                                                        │

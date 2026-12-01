@@ -94,27 +94,26 @@ changed, the frame, the head ask, the overview and the settings. Rust keeps
 what it last handed over, so nothing is read back or compared on the main
 thread. A chat is a `ChatModel` over an open `Chat`:
 
-- It holds the chat's row keys, oldest first, as the deltas move them: the
-  session's window. Keys never move, and the list changes only at its two
-  edges: newer keys above the newest it holds, older ones below its oldest
-  when the reader scrolls up, and while the reader follows, the oldest keys
-  the window drops as it trims to its cap of 200 rows.
+- It holds the feed's row ids, oldest first, as the deltas move them. An id
+  never changes and rows never trade places, so every move is a splice:
+  newer rows at the bottom, older ones at the top when the reader scrolls
+  up, the oldest the window drops as it trims to its cap of 200 entries
+  while the reader follows, and a turn's work going in under its line or
+  out again as it opens and folds.
 - `following` is told to the session whenever it changes: leaving the newest
   row, and returning to it by reaching the bottom, New activity, or a send.
   In history the session holds arrivals apart from the window, and New
   activity shows from the frame's `arrivalsHeld`; the return releases them,
   or reloads the newest rows when more arrived than the window holds.
-- The list draws a bounded run of those keys, at most 240, because every
-  change places each drawn row again. While the reader follows, the run is
-  the newest rows, which the cap keeps under 240; in history the window
-  grows by pages, and reaching either end of the run takes in 80 held rows
-  beyond it without a fetch, letting as many go at the far end, still held.
-  A page is asked for only when fewer than a page of held rows are left
-  above the run, one per arrival at the top. New activity, a send and a
-  Reset draw the newest run again.
-- Each row is a `RowCell`, read by key when it is first drawn. A delta hands
-  over the row of every key it held that changed, so one changed item
-  redraws one cell; a new row is read as it is drawn.
+- The list lays out only the rows near the screen, so the whole sequence is
+  its data and nothing bounds what it draws. A page of older entries is
+  asked for when one of the 20 oldest rows comes on screen and the reader
+  is in history or the whole chat fits the screen
+  (`FeedFollowing.asksOlder`); the runtime picks the page's size. New
+  activity, a send and a Reset show the newest rows again.
+- Each row is a `RowCell`. A delta hands over the row of every id a splice
+  inserts and of every id it held that changed, so one changed item redraws
+  one cell.
   Opening or closing a run is handed over the same way, by the next delta.
 - The whole list is handed over again only when a delta reloads it, which is
   what a Reset's swap and the reload of a head that moved on do: the rows on
@@ -180,7 +179,7 @@ thread. A chat is a `ChatModel` over an open `Chat`:
   whose row opens an agent or heads a group are re-stamped.
 - Calls the shared view folds into a `group` draw one row at the group's
   first call, "4 subagents" with what they come to ("2 running · 1 waiting
-  on you · 1 done"); the others arrive `collapsed`. A tap on that row asks
+  on you · 1 done"); the feed leaves the others out. A tap on that row asks
   the session to open or close the group (`toggleGroup`), which comes back
   in the next delta as a run's does; a tap on a call that opens an agent
   pushes that agent's chat. The two gestures never share a target.
@@ -931,7 +930,14 @@ feed), measures a row with one hidden hosting view
 when it first comes within a screen of view (as if photographed, so a row
 that loads anything on a background task is measured at its final
 shape), and forgets a height only when the model says that row was read
-again, the width changes or the environment does. The list reports no safe
+again, its rail's join to the row below or the closing words under it
+change, the width changes or the environment does. Rows are measured one
+at a time, nearest the reader first, the rows below each moved by what
+it measured: at the estimate far more rows stand within a screen than fit
+once measured, and a finished turn's answer is a tall row. The heights
+stay with the chat's model (`MeasuredRows`, holding only rows the chat
+still holds), so opening the chat again measures only the rows that
+changed since. The list reports no safe
 area to its cells: it runs under the status bar, the header and the home
 indicator, and a hosted cell passing under them took their insets as
 padding and drew taller than it was placed, over the row below. UIKit's self-sizing was

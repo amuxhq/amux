@@ -10,33 +10,36 @@ snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name=
 ## 2 input {"id":"p1","prompt":{"text":"Count to ten slowly."}}
 effect reply p1 accepted
 effect write "{\"id\":\"amux-1\",\"method\":\"turn/start\",\"params\":{\"clientUserMessageId\":\"7031\",\"input\":[{\"text\":\"Count to ten slowly.\",\"text_elements\":[],\"type\":\"text\"}],\"threadId\":\"t1\"}}"
-item prompt:7031 prompt final input=p1 at=1800000000000 text="Count to ten slowly."
+item prompt:7031 prompt final input=p1 at=1800000000000 text="Count to ten slowly." turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
+turn 1 open at=1800000000000 opened_by=[prompt:7031]
 ## 3 fact {"channel":"rpc","json":{"id":"amux-1","result":{"turn":{"id":"turn-1","status":"inProgress"}}}}
 ## 4 fact {"channel":"rpc","json":{"method":"turn/started","params":{"threadId":"t1","turn":{"id":"turn-1","status":"inProgress"}}}}
 ## 5 tick 1800000001000
 ## 6 agent_message {"envelope":"e1","from":"reviewer","text":"Also say DONE at the end."}
 effect write "{\"id\":\"amux-2\",\"method\":\"thread/inject_items\",\"params\":{\"items\":[{\"content\":[{\"text\":\"[message from agent reviewer]\\nAlso say DONE at the end.\",\"type\":\"input_text\"}],\"role\":\"user\",\"type\":\"message\"}],\"threadId\":\"t1\"}}"
 effect reply e1 accepted
-item agent-message:6531 agent_message final input=e1 at=1800000001000 text="Also say DONE at the end."
+item agent-message:6531 agent_message final input=e1 at=1800000001000 text="Also say DONE at the end." turn=1
 pending [e1]
+accepted [e1]
+turn 1 open at=1800000000000 opened_by=[prompt:7031] steers=[agent-message:6531]
 ## 7 fact {"channel":"rpc","json":{"id":"amux-2","result":{}}}
 pending []
 ## 8 fact {"channel":"rpc","json":{"method":"item/started","params":{"item":{"id":"msg-1","phase":"final_answer","text":"","type":"agentMessage"},"startedAtMs":null,"threadId":"t1","turnId":"turn-1"}}}
-item msg-1 message open at=1800000001000 text=""
+item msg-1 message open at=1800000001000 text="" turn=1
 ## 9 fact {"channel":"rpc","json":{"method":"item/agentMessage/delta","params":{"delta":"1 2 3 4 5 6 7 8 9 10","itemId":"msg-1","threadId":"t1","turnId":"turn-1"}}}
 append msg-1 "1 2 3 4 5 6 7 8 9 10"
 ## 10 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"id":"msg-1","phase":"final_answer","text":"1 2 3 4 5 6 7 8 9 10","type":"agentMessage"},"threadId":"t1","turnId":"turn-1"}}}
-item msg-1 message final at=1800000001000 text="1 2 3 4 5 6 7 8 9 10"
+item msg-1 message final at=1800000001000 text="1 2 3 4 5 6 7 8 9 10" turn=1
 ## 11 fact {"channel":"rpc","json":{"method":"item/started","params":{"item":{"id":"msg-2","phase":"final_answer","text":"","type":"agentMessage"},"startedAtMs":null,"threadId":"t1","turnId":"turn-1"}}}
-item msg-2 message open at=1800000001000 text=""
+item msg-2 message open at=1800000001000 text="" turn=1
 ## 12 fact {"channel":"rpc","json":{"method":"item/agentMessage/delta","params":{"delta":"DONE","itemId":"msg-2","threadId":"t1","turnId":"turn-1"}}}
 append msg-2 "DONE"
 ## 13 fact {"channel":"rpc","json":{"method":"item/completed","params":{"item":{"id":"msg-2","phase":"final_answer","text":"DONE","type":"agentMessage"},"threadId":"t1","turnId":"turn-1"}}}
-item msg-2 message final at=1800000001000 text="DONE"
+item msg-2 message final at=1800000001000 text="DONE" turn=1
 ## 14 tick 1800000002000
 ## 15 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-1","status":"completed"}}}}
-item turn:1 turn final at=1800000002000 text="" #1 TURN_OUTCOME_COMPLETED started=1800000000000
 snapshot said "DONE"
 snapshot IDLE queue=[] working_on=- at=1800000002000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
-turn_end 1 last=msg-2
+turn 1 ended completed at=1800000002000 started=1800000000000 opened_by=[prompt:7031] steers=[agent-message:6531] answer=[msg-1,msg-2]
+report 1

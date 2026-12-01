@@ -16,10 +16,14 @@ import SwiftUI
 /// chevron and opens in place.
 public struct ChatRowView: View {
     @Environment(\.design) private var design
+    /// The agent's host, which a turn line names when its work cannot be
+    /// read.
+    @Environment(\.chatHost) private var host
     let row: Row
     let expanded: Bool
     let rail: RailJoin
-    let placement: RunPlacement
+    /// The finished turn whose closing words draw under this row.
+    let closing: TurnLine?
     /// The agent this row's call opens, as the fleet has it: nil when the
     /// row opens none or the fleet does not hold it yet.
     let opened: OpenedAgent?
@@ -28,30 +32,37 @@ public struct ChatRowView: View {
     let toggle: () -> Void
     let toggleRun: () -> Void
     let toggleGroup: () -> Void
+    let toggleTurn: () -> Void
     let openAgent: (AgentKey) -> Void
 
     public init(
-        row: Row, expanded: Bool, rail: RailJoin = .none, placement: RunPlacement = .own,
+        row: Row, expanded: Bool, rail: RailJoin = .none, closing: TurnLine? = nil,
         opened: OpenedAgent? = nil, groupState: GroupState? = nil,
         toggle: @escaping () -> Void = {},
         toggleRun: @escaping () -> Void = {},
         toggleGroup: @escaping () -> Void = {},
+        toggleTurn: @escaping () -> Void = {},
         openAgent: @escaping (AgentKey) -> Void = { _ in }
     ) {
         self.row = row
         self.expanded = expanded
         self.rail = rail
-        self.placement = placement
+        self.closing = closing
         self.opened = opened
         self.groupState = groupState
         self.toggle = toggle
         self.toggleRun = toggleRun
         self.toggleGroup = toggleGroup
+        self.toggleTurn = toggleTurn
         self.openAgent = openAgent
     }
 
     public var body: some View {
-        content.frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 6) {
+            content
+            if let closing { TurnClosingWords(line: closing) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -62,7 +73,7 @@ public struct ChatRowView: View {
             // calls, each drawn as itself.
             if group.open {
                 VStack(alignment: .leading, spacing: 0) {
-                    groupLine(group, rail: RailJoin(continues: true, nested: rail.nested))
+                    groupLine(group, rail: RailJoin(continues: true))
                     kindView
                 }
             } else {
@@ -73,31 +84,36 @@ public struct ChatRowView: View {
         }
     }
 
+    /// The row where the feed placed it in its run.
     @ViewBuilder
     private var placed: some View {
-        switch placement {
+        switch row.placement {
         case .own:
             kindView
-        case .step(let header):
+        case .under(let counts, let open):
             VStack(alignment: .leading, spacing: 0) {
-                runLine(header.words, open: header.open, rail: RailJoin(continues: true, nested: rail.nested))
+                runLine(runWords(counts), open: open, rail: RailJoin(continues: true))
                 kindView
             }
-        case .folded(let words):
+        case .folded(let counts):
             VStack(alignment: .leading, spacing: 0) {
                 runLine(
-                    words, open: false,
-                    rail: row.run?.unresolvedFailure == true
-                        ? RailJoin(continues: true, nested: rail.nested) : rail)
+                    runWords(counts), open: false,
+                    rail: row.run?.unresolvedFailure == true ? RailJoin(continues: true) : rail)
                 // The run's newest step failed and nothing fixed it: it
                 // stays in view under the line, where it ran.
                 if row.run?.unresolvedFailure == true {
                     kindView.environment(\.unresolvedFailure, true)
                 }
             }
-        case .failed:
+        case .kept:
             kindView.environment(\.unresolvedFailure, true)
         }
+    }
+
+    /// "Read 4 files, ran 3 commands": what a run's steps did.
+    private func runWords(_ counts: RunCounts) -> String {
+        row.run.map { ChatWords.run($0, counts: counts) } ?? ""
     }
 
     /// "4 subagents · 2 running · 1 waiting on you": a group's one line,
@@ -148,11 +164,13 @@ public struct ChatRowView: View {
     }
 
     /// A run's one line: folded to what its steps did, or the line above an
-    /// open or live run's steps that folds it again.
+    /// open or live run's steps that folds it again. It is laid out as every
+    /// step is, glyph leading and disclosure trailing, so the column of
+    /// glyphs down a turn stays one column, as on the Mac.
     private func runLine(_ words: String, open: Bool, rail: RailJoin) -> some View {
         GridRow(
-            kind: "run", glyph: open ? "chevron.down" : "chevron.right", rail: rail, verb: words,
-            quiet: true, opens: true, open: open, trailingChevron: false, toggle: toggleRun)
+            kind: "run", glyph: "square.stack.3d.up", rail: rail, verb: words,
+            quiet: true, opens: true, open: open, toggle: toggleRun)
     }
 
     @ViewBuilder
@@ -221,9 +239,14 @@ public struct ChatRowView: View {
         case .fileChange(let files, let state):
             fileChange(files, state)
         case .command(
-            let command, let description, let state, let outputHead, let moreLines, let outputTrimmed, _,
+            let command, let description, let state, let outputTrimmed, let outputTail, let outputLines,
             let durationMs, let exitCode):
+            // As the terminal draws a step: no output in the list. Opened,
+            // it shows how it ended: the output's last lines, the rest
+            // counted above them.
             let meta = commandMeta(state, exitCode: exitCode, durationMs: durationMs)
+            let tail = expanded
+                ? StepTail(lines: outputTail, total: Int(outputLines), trimmed: outputTrimmed) : nil
             if let said = ChatWords.described(description) {
                 // The agent said what it is for: its words lead, the command
                 // faint under them, and the meta says where it stands.
@@ -234,7 +257,8 @@ public struct ChatRowView: View {
                         meta + [ChatWords.describedState(state, decided: row.decision != nil) ?? ""], row,
                         note: false)),
                     note: ChatWords.commandLine(command), spokenNote: ChatWords.firstLine(command),
-                    quote: denialNote, output: outputHead, trimmed: outputTrimmed, more: moreLines)
+                    quote: denialNote, tail: tail,
+                    opens: !outputTail.isEmpty, open: expanded, toggle: toggle)
             } else {
                 let verb = ChatWords.verb(
                     state, row, wants: String(localized: "Wants to run"),
@@ -244,7 +268,8 @@ public struct ChatRowView: View {
                     accented: accented(state), failed: state == .failed, rail: rail, verb: verb,
                     subject: ChatWords.firstLine(command),
                     meta: RowMeta(ChatWords.meta(meta, row, verbPhase: state, note: false)),
-                    quote: denialNote, output: outputHead, trimmed: outputTrimmed, more: moreLines)
+                    quote: denialNote, tail: tail,
+                    opens: !outputTail.isEmpty, open: expanded, toggle: toggle)
             }
         case .explore(let verb, let subject, let state, let result):
             // It opens what it found, which is kept even when the step failed.
@@ -256,8 +281,18 @@ public struct ChatRowView: View {
                 truncation: .head, quote: denialNote,
                 detail: expanded && !result.isEmpty ? result : nil,
                 opens: !result.isEmpty, open: expanded, toggle: toggle)
-        case .subagent(let description, let continued, let state, let answer, let durationMs):
+        case .subagent(let description, let continued, _, let state, let answer, let durationMs):
             subagent(description, continued: continued, state: state, answer: answer, durationMs: durationMs)
+        case .task(let description, let state, let result, let exitCode):
+            // A background job's end, which opens to its output's last lines.
+            // The filled pair: the outlined one's fine teeth read fainter
+            // than the other rows' glyphs in the same ink, in dark most of all.
+            GridRow(
+                kind: "task", glyph: glyph(state, "gearshape.2.fill"), failed: state == .failed, rail: rail,
+                verb: ChatWords.backgroundTask(state, description),
+                meta: RowMeta(state == .failed ? exitCode.map { String(localized: "exit \($0)") } ?? "" : ""),
+                detail: expanded && !result.isEmpty ? result : nil,
+                opens: !result.isEmpty, open: expanded, toggle: toggle)
         case .background(let command, let description, let running, _):
             let said = ChatWords.described(description)
             GridRow(
@@ -291,15 +326,12 @@ public struct ChatRowView: View {
                 opens: !output.isEmpty, open: expanded, toggle: toggle)
         case .ask(let ask):
             AskRowView(ask: ask, rail: rail, expanded: expanded, toggle: toggle)
-        case .turnEnd(let failed, let durationMs):
-            Footer(
-                kind: "turn-end",
-                text: ChatWords.turnEnd(durationMs: durationMs, failed: failed),
-                failed: failed)
-        case .stopped:
-            GridRow(
-                kind: "stopped", glyph: "stop", rail: rail,
-                verb: String(localized: "You stopped it"), quiet: true)
+        case .turnLine(let line):
+            TurnLineRow(line: line, host: host, toggle: toggleTurn)
+        case .earlierWork(_, let open, let loading, let unreachable, let failed):
+            EarlierWorkRow(
+                open: open, loading: loading, unreachable: unreachable, failed: failed, host: host,
+                toggle: toggleTurn)
         case .compaction(let automatic, let idle, let after, let before):
             FeedRule(
                 kind: "compaction",
@@ -352,6 +384,7 @@ public struct ChatRowView: View {
                 kind: "unrecognized", glyph: "questionmark.square.dashed", rail: rail,
                 verb: String(localized: "Unreadable"), subject: what,
                 note: summary.isEmpty ? nil : ChatWords.firstLine(summary))
+        // The feed leaves out a row with nothing to draw.
         case .hidden:
             EmptyView()
         }
@@ -384,7 +417,7 @@ public struct ChatRowView: View {
                 GridRow(
                     kind: "file-change", glyph: glyph(state, words.glyph),
                     accented: accented(state), failed: state == .failed,
-                    rail: last ? rail : RailJoin(continues: true, nested: rail.nested),
+                    rail: last ? rail : RailJoin(continues: true),
                     verb: words.verb, subject: words.subject,
                     subjectFace: words.verb.isEmpty ? .path : .mono,
                     meta: words.meta.then(extra), truncation: .head,
@@ -556,7 +589,8 @@ struct RowMeta: Equatable {
 /// The one row primitive: a glyph cell on the rail, then one line — the
 /// verb in the text face, the subject in mono, the meta on the trailing edge
 /// — then whatever the row says underneath: a one-line note, the person's
-/// words in quotes, a command's output head, or the detail it opens to.
+/// words in quotes, or the detail it opens to (for a command, how its output
+/// ended).
 struct GridRow: View {
     @Environment(\.design) private var design
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -583,10 +617,8 @@ struct GridRow: View {
     /// that describe it is said without its prompt sign.
     var spokenNote: String?
     var quote: String?
-    var output: [String] = []
-    /// The output's start was dropped to keep it bounded.
-    var trimmed = false
-    var more: UInt = 0
+    /// An opened command's output, its last lines.
+    var tail: StepTail?
     var detail: String?
     var detailFace = DetailFace.mono
     /// How many lines of the detail show; all of it when nil.
@@ -594,9 +626,6 @@ struct GridRow: View {
     var below: AnyView?
     var opens = false
     var open = false
-    /// Whether an opening row says so at its trailing edge; a run's line
-    /// says it with its own mark instead.
-    var trailingChevron = true
     /// The row opens another page, the chat of the agent it names, rather
     /// than its own detail: its trailing mark points onward.
     var pushes = false
@@ -625,7 +654,6 @@ struct GridRow: View {
             value: value ?? (opens ? (open ? "open" : "folded") : nil))
         .reclaimingThumbTarget(y: opens ? GridRow.reach : 0)
         .padding(.bottom, rail.continues ? RowGrid.inRun : RowGrid.afterRun)
-        .padding(.leading, rail.nested ? RowGrid.text : 0)
         .background(alignment: .topLeading) { railLine }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -633,14 +661,12 @@ struct GridRow: View {
     private static let reach: CGFloat = 12
 
     /// The hairline from under this row's glyph to the top of the next row's.
-    /// A step set in under its parent carries the parent's rail past its
-    /// own glyph instead.
     @ViewBuilder private var railLine: some View {
         if rail.continues {
             GeometryReader { geometry in
                 Path { path in
                     let x = RowGrid.cell / 2
-                    path.move(to: CGPoint(x: x, y: rail.nested ? 0 : RowGrid.cell - 2))
+                    path.move(to: CGPoint(x: x, y: RowGrid.cell - 2))
                     path.addLine(to: CGPoint(x: x, y: geometry.size.height))
                 }
                 .stroke(design.hairline.color, lineWidth: design.metrics.hairline)
@@ -659,7 +685,9 @@ struct GridRow: View {
                     if typeSize.isAccessibilitySize {
                         stacked
                     } else {
-                        RowLine {
+                        // A chevron after the line keeps the gap to it, so the
+                        // line needs no clear space of its own there.
+                        RowLine(trailing: opens ? 0 : RowLine.clearance) {
                             if !verb.isEmpty { verbText.lineLimit(1).rowLine(.verb) }
                             if !subject.isEmpty {
                                 subjectText
@@ -670,7 +698,7 @@ struct GridRow: View {
                             if !meta.isEmpty { metaText.lineLimit(1).rowLine(.meta) }
                         }
                     }
-                    if opens && trailingChevron {
+                    if opens {
                         Image(systemName: pushes ? "chevron.right" : open ? "chevron.up" : "chevron.down")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(design.inkFaint.color)
@@ -740,24 +768,23 @@ struct GridRow: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        if !output.isEmpty {
+        if let tail {
             VStack(alignment: .leading, spacing: 1) {
-                if trimmed {
-                    Text(String(localized: "··· earlier output trimmed"))
+                if tail.trimmed {
+                    Text(String(localized: "… earlier output trimmed"))
                         .designFont(.monoSmall, design)
                         .foregroundStyle(design.inkFaint.color)
                 }
-                ForEach(Array(output.enumerated()), id: \.offset) { _, line in
-                    Text(line)
-                        .designFont(.monoSmall, design)
-                        .foregroundStyle(design.inkMuted.color)
-                        .lineLimit(1)
-                }
-                if more > 0 {
-                    Text(String(localized: "··· \(more) more lines"))
+                if tail.earlier > 0 {
+                    Text(ChatWords.earlierLines(tail.earlier))
                         .designFont(.monoSmall, design)
                         .foregroundStyle(design.inkFaint.color)
                 }
+                Text(tail.lines.joined(separator: "\n"))
+                    .designFont(.monoSmall, design)
+                    .foregroundStyle(failed ? design.removed.color : design.inkMuted.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
         }
         if let detail {
@@ -797,7 +824,13 @@ struct RowLine: Layout {
     /// The clear space between the subject and the meta.
     private let gap: CGFloat = 16
     /// What a line with nothing on its trailing edge keeps there anyway.
-    private let trailing: CGFloat = 8
+    static let clearance: CGFloat = 8
+    /// What this line keeps clear at its trailing edge when it has no meta.
+    private let trailing: CGFloat
+
+    init(trailing: CGFloat = RowLine.clearance) {
+        self.trailing = trailing
+    }
 
     static func split(
         content: CGFloat, subject: CGFloat, meta: CGFloat
@@ -1341,24 +1374,141 @@ private struct FeedRule: View {
     }
 }
 
-/// A quiet line under the last reply, on the reply's own left edge: it
-/// speaks for the whole turn, not for one row of its runs.
-private struct Footer: View {
-    @Environment(\.design) private var design
-    let kind: String
-    let text: String
-    var failed = false
+/// An opened command's output as the terminal shows a step's end: its last
+/// lines, with how many came before them.
+struct StepTail: Equatable {
+    let lines: [String]
+    /// The output's lines in all, of which `lines` are the last.
+    let total: Int
+    /// The output's start was dropped where it was recorded.
+    let trimmed: Bool
+
+    var earlier: Int { max(0, total - lines.count) }
+}
+
+/// A finished turn's line, between what opened it and its answer: "Worked
+/// for 1m 31s ›" over a hairline, as Codex folds a turn. A tap opens the
+/// turn's work under it, and closes it again; while the work loads, or when
+/// its device cannot be reached, it says so beside the words. A failed
+/// turn's line takes the removed ink, and the failure's words follow it.
+struct TurnLineRow: View {
+    let line: TurnLine
+    let host: String
+    let toggle: () -> Void
 
     var body: some View {
-        // Named on the text itself, so the surface a check masks as volatile
-        // (a duration) is where the glyphs are drawn: the negative padding
-        // below pulls them above the padded frame.
-        Text(text)
-            .designFont(.caption, design)
-            .foregroundStyle(failed ? design.removed.color : design.inkFaint.color)
-            .identified("chat.row.\(kind)", label: text)
-            .padding(.top, -4)
-            .padding(.bottom, RowGrid.afterRun)
+        FoldLineRow(
+            words: ChatWords.turnLine(line), failed: line.outcome == .failed, open: line.open,
+            state: ChatWords.turnLineState(line, host: host),
+            value: FoldLineRow.value(
+                open: line.open, loading: line.loading, unreachable: line.unreachable, failed: line.failed),
+            // Named by its turn, so a reader can open one turn among
+            // several; its words, which carry a measured duration, under one
+            // name for every line, which a compared screenshot masks.
+            identifier: "chat.row.turn-line:\(line.turn)", wordsIdentifier: "chat.row.turn-line",
+            hint: line.open ? String(localized: "Hides the turn’s work") : String(localized: "Shows the turn’s work"),
+            toggle: toggle)
+    }
+}
+
+/// The running turn's earlier work, folded to one line between what opened
+/// the turn and its newest steps ("Earlier work ›"): a tap draws the rest
+/// of the turn under it, and folds it again.
+struct EarlierWorkRow: View {
+    let open: Bool
+    let loading: Bool
+    let unreachable: Bool
+    let failed: Bool
+    let host: String
+    let toggle: () -> Void
+
+    var body: some View {
+        FoldLineRow(
+            words: ChatWords.earlierWork, failed: false, open: open,
+            state: ChatWords.readingState(unreachable: unreachable, failed: failed, loading: loading, host: host),
+            value: FoldLineRow.value(open: open, loading: loading, unreachable: unreachable, failed: failed),
+            identifier: "chat.row.earlier-work", wordsIdentifier: nil,
+            hint: open ? String(localized: "Hides the earlier work") : String(localized: "Shows the earlier work"),
+            toggle: toggle)
+    }
+}
+
+/// A line over a hairline that folds work away under it, with a chevron
+/// that turns as it opens and what keeps it from opening beside it.
+struct FoldLineRow: View {
+    @Environment(\.design) private var design
+    let words: String
+    /// Drawn in the failure's ink.
+    let failed: Bool
+    let open: Bool
+    let state: String?
+    let value: String
+    let identifier: String
+    /// The name the words are reported under on their own, when they are.
+    let wordsIdentifier: String?
+    let hint: String
+    let toggle: () -> Void
+
+    static func value(open: Bool, loading: Bool, unreachable: Bool, failed: Bool) -> String {
+        unreachable ? "unreachable" : failed ? "failed" : loading ? "loading" : open ? "open" : "folded"
+    }
+
+    var body: some View {
+        // The rule runs under the line, as the Mac draws it, closing what
+        // the turn's opener began before its answer.
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: toggle) {
+                HStack(spacing: 6) {
+                    Text(words)
+                        .designFont(.detail, design)
+                        .foregroundStyle(failed ? design.removed.color : design.inkMuted.color)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(design.inkFaint.color)
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    if let state {
+                        Text(state)
+                            .designFont(.caption, design)
+                            .foregroundStyle(design.inkFaint.color)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                // Across the row, so where it is reported doesn't move with
+                // how wide the duration in the words is.
+                .reported(wordsIdentifier ?? "", enabled: wordsIdentifier != nil)
+            }
+            .buttonStyle(.amuxRow)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(hint)
+            .identified(
+                identifier, label: [words, state ?? ""].filter { !$0.isEmpty }.joined(separator: ", "), value: value)
+            Rectangle().fill(design.hairline.color)
+                .frame(maxWidth: .infinity)
+                .frame(height: design.metrics.hairline)
+                .accessibilityHidden(true)
+        }
+        .padding(.bottom, RowGrid.afterRun)
+    }
+}
+
+/// A finished turn's closing words, a failure's or a provider's exit,
+/// under its final message, or under its line when it left none.
+struct TurnClosingWords: View {
+    @Environment(\.design) private var design
+    let line: TurnLine
+
+    var body: some View {
+        Text(line.detail)
+            .designFont(.detail, design)
+            .foregroundStyle(line.outcome == .failed ? design.removed.color : design.inkMuted.color)
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+            .padding(.bottom, 6)
+            .identified("chat.row.turn-detail", label: line.detail)
     }
 }
 
@@ -1582,4 +1732,6 @@ extension EnvironmentValues {
     /// The step drawn is a failure its turn left unfixed, kept in view by a
     /// folded run: its mark and verb take the removed ink.
     @Entry var unresolvedFailure = false
+    /// The chat's agent's host, as its rows name it.
+    @Entry var chatHost = ""
 }

@@ -91,8 +91,9 @@ struct Queued {
     /// The host's uuid, when it sent one; lifecycle frames need it.
     uuid: Option<String>,
     message: Value,
-    /// A turn Claude starts by itself on a background subagent's
-    /// notification: no message of the host's, so none is replayed.
+    /// A turn Claude starts by itself on a background subagent's or
+    /// command's notification: no message of the host's, so none is
+    /// replayed.
     notification: bool,
 }
 
@@ -979,7 +980,10 @@ impl Engine {
     }
 
     /// End every background command whose gate is open: the job list
-    /// loses it, its task completes, and Claude says how it ended.
+    /// loses it, its task completes, and Claude says how it ended. One that
+    /// ends while no turn runs starts Claude's follow-up turn on its
+    /// notification, as Claude answers it, which plays the script's next
+    /// steps; one that ends mid-turn is read by that turn.
     async fn finish_jobs(&mut self) {
         let (done, running): (Vec<Job>, Vec<Job>) = std::mem::take(&mut self.jobs)
             .into_iter()
@@ -1000,6 +1004,10 @@ impl Engine {
                 "uuid": uuid(),
             });
             self.send(updated).await;
+            let summary = format!(
+                "Background command \"{}\" completed (exit code 0)",
+                job.description
+            );
             let notified = json!({
                 "type": "system",
                 "subtype": "task_notification",
@@ -1008,14 +1016,18 @@ impl Engine {
                 "tool_use_id": job.call,
                 "status": "completed",
                 "output_file": format!("/tmp/claude/tasks/{}.output", job.task),
-                "summary": format!(
-                    "Background command \"{}\" completed (exit code 0)",
-                    job.description
-                ),
+                "summary": summary,
                 "session_id": self.session,
                 "uuid": uuid(),
             });
             self.send(notified).await;
+            if !self.busy {
+                self.queue.push_back(Queued {
+                    uuid: None,
+                    message: json!({ "role": "user", "content": summary }),
+                    notification: true,
+                });
+            }
         }
     }
 

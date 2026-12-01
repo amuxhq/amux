@@ -18,6 +18,7 @@ questions, send it the next prompt, or start new agents there.
 | **Device** | Where your agents run: a desktop, a laptop or a server with amux on it. Your phone pairs with your devices to reach them. |
 | **Agent** | One coding agent, Claude Code or Codex. Each runs in its own process on one device, in the project folder you chose. |
 | **Chat** | An agent's conversation, drawn the same way in every app. |
+| **Turn** | One stretch of an agent's work, from the message that starts it to the agent's reply. A finished turn folds to your message, one line saying how it went and the reply; open the line to see everything the agent did. |
 | **Fleet** | Every agent you can see, on this device and on the devices you've paired with, grouped by device, with any subagents an agent started beneath it. |
 | **Profile** | One identity for amux on a device, with its own key, its own paired devices and its own agents. |
 | **Pairing** | The one-time step that makes two devices, or a phone and a device, trust each other. |

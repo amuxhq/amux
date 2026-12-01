@@ -21,12 +21,11 @@
 ## 11 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-1","status":"interrupted"}}}}
   composer Send activity=Some(Working) queue=[] underway=[] refused=[]
 == chat
-     1 boundary:1 Hidden collapsed
      2 prompt:7031 Prompt { text: [Text("Deploy it.")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(0), outcome: Completed, detail: "", answer: Some("ask:10"), open: true, loading: false, unreachable: false, failed: false })
      3 ask:9 [Answered: Env = production note="after the freeze"; Window = (skipped); Tag = "v2.3" note="cut it from main" skipped=1] Ask(Questions { questions: [QuestionView { header: "Env", question: "Which environment?", header_runs: ["Env"], question_runs: ["Which environment?"], multi_select: false, options: [OptionView { label: "staging", description: "Safe first.", preview: "", recommended: t…
      4 ask:10 [Replied: Env = staging; Window = (skipped); Tag = (skipped) skipped=2 reply="Hold the deploy until Monday."] Ask(Questions { questions: [QuestionView { header: "Env", question: "Which environment?", header_runs: ["Env"], question_runs: ["Which environment?"], multi_select: false, options: [OptionView { label: "staging", description: "Safe first.", preview: "", recommended: true, label…
-     5 turn:1 TurnEnd { duration_ms: Some(0), failed: false }
-     6 prompt:6132 Prompt { text: [Text("Hold the deploy until Monday.")], steered: false }
+     5 prompt:6132 Prompt { text: [Text("Hold the deploy until Monday.")], steered: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
 == context None sign-in None
 == settings

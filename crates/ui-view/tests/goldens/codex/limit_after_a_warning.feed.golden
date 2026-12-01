@@ -1,0 +1,7 @@
+== feed, folded
+     2 prompt:7031 Prompt { text: [Text("go 1")], steered: false }
+     2 turn-line:1 ── Failed after 0ms › [refused]
+== feed, every turn open
+     2 prompt:7031 Prompt { text: [Text("go 1")], steered: false }
+     2 turn-line:1 ── Failed after 0ms ⌄ [refused]
+     3 error:turn-1 Error { error_kind: "usageLimitExceeded", message: "refused", attempts: 0, gave_up: true } attention

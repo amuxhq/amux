@@ -1,7 +1,7 @@
 //! The unary calls a daemon makes of a paired daemon for itself, on that
 //! host's peer service: a page of history older than its copy of an agent
-//! holds, a child's report to its parent there, and a file one of that
-//! host's agents sent in a message. The follows are streams, opened by the
+//! holds, or of a turn it holds as its outline; a child's report to its
+//! parent there; and a file one of that host's agents sent in a message. The follows are streams, opened by the
 //! driver's origin tasks.
 //!
 //! None carries a caller header: the caller is this daemon, as the link's
@@ -11,7 +11,7 @@
 
 use daemon_core::payload::{Answer, PeerFailure, PeerReply, PeerRequest};
 use tonic::{Code, Status};
-use wire::{ErrorCode, FetchBlobRequest, FetchItemsRequest};
+use wire::{ErrorCode, FetchBlobRequest, FetchEntriesRequest, FetchItemsRequest};
 
 use crate::HostId;
 use crate::blobs::BlobError;
@@ -35,7 +35,8 @@ impl ProfileRuntime {
                     .peer
                     .fetch_items(FetchItemsRequest {
                         agent_id: request.agent_id,
-                        before_order: request.before_order,
+                        turn: request.turn,
+                        after_order: request.after_order,
                         page_size: request.page_size,
                     })
                     .await
@@ -43,6 +44,21 @@ impl ProfileRuntime {
                         let page = page.into_inner();
                         PeerReply::Fetched(wire::ListItemsResponse {
                             items: page.items,
+                            done: page.done,
+                        })
+                    }),
+                PeerRequest::ListEntries(request) => client
+                    .peer
+                    .fetch_entries(FetchEntriesRequest {
+                        agent_id: request.agent_id,
+                        before_order: request.before_order,
+                        page_size: request.page_size,
+                    })
+                    .await
+                    .map(|page| {
+                        let page = page.into_inner();
+                        PeerReply::Entries(wire::ListEntriesResponse {
+                            entries: page.entries,
                             exhausted: page.exhausted,
                         })
                     }),

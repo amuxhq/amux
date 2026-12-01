@@ -1,0 +1,11 @@
+== feed, folded
+     2 prompt:7031 Prompt { text: [Text("Deploy it.")], steered: false }
+     2 turn-line:1 ── Worked for 0ms ›
+     4 ask:10 [Replied: Env = staging; Window = (skipped); Tag = (skipped) skipped=2 reply="Hold the deploy until Monday."] Ask(Questions { questions: [QuestionView { header: "Env", question: "Which environment?", header_runs: ["Env"], question_runs: ["Which environment?"], multi_select: false, options: [OptionView { label: "staging", description: "Safe first.", preview: "", recommended: true, label…
+     5 prompt:6132 Prompt { text: [Text("Hold the deploy until Monday.")], steered: false }
+== feed, every turn open
+     2 prompt:7031 Prompt { text: [Text("Deploy it.")], steered: false }
+     2 turn-line:1 ── Worked for 0ms ⌄
+     3 ask:9 [Answered: Env = production note="after the freeze"; Window = (skipped); Tag = "v2.3" note="cut it from main" skipped=1] Ask(Questions { questions: [QuestionView { header: "Env", question: "Which environment?", header_runs: ["Env"], question_runs: ["Which environment?"], multi_select: false, options: [OptionView { label: "staging", description: "Safe first.", preview: "", recommended: t…
+     4 ask:10 [Replied: Env = staging; Window = (skipped); Tag = (skipped) skipped=2 reply="Hold the deploy until Monday."] Ask(Questions { questions: [QuestionView { header: "Env", question: "Which environment?", header_runs: ["Env"], question_runs: ["Which environment?"], multi_select: false, options: [OptionView { label: "staging", description: "Safe first.", preview: "", recommended: true, label…
+     5 prompt:6132 Prompt { text: [Text("Hold the deploy until Monday.")], steered: false }

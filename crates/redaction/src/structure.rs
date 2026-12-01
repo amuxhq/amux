@@ -99,11 +99,15 @@ const TEXT: &[(&str, Text)] = &[
     ("key", Text::Kept),
     ("item_key", Text::Kept),
     ("ask_key", Text::Kept),
-    ("parent_key", Text::Kept),
     ("call_key", Text::Kept),
     // A provider's id for a subagent, from which its agent id is derived.
     ("provider_child_id", Text::Kept),
-    ("last_message_key", Text::Kept),
+    // A turn's record names its items by key: a replay that blanked them
+    // would fold the turn from nothing, and a report of it would carry no
+    // words.
+    ("Turn.opened_by", Text::Kept),
+    ("Turn.steers", Text::Kept),
+    ("Turn.answer", Text::Kept),
     ("check", Text::Kept),
     // The network's addresses, which the core parses and dials.
     ("addr", Text::Kept),
@@ -138,6 +142,9 @@ const TEXT: &[(&str, Text)] = &[
 /// message, which is walked.
 const BYTES_KEPT: &[&str] = &[
     "id",
+    // The envelope ids of the agent messages a step accepted, which the
+    // core matches its messaging lanes by.
+    "accepted",
     "agent",
     "agent_ids",
     "dst",
@@ -368,6 +375,14 @@ mod tests {
         assert_eq!(aliases.text("Item", "text", "a zebra"), "\0".repeat(7));
         assert_eq!(aliases.text("Item", "text", "  \n"), "  \n");
         assert_eq!(aliases.text("Item", "key", "toolu_1"), "toolu_1");
+        for field in ["opened_by", "steers", "answer"] {
+            assert_eq!(aliases.text("Turn", field, "toolu_1"), "toolu_1", "{field}");
+        }
+        assert_eq!(
+            aliases.text("Ask", "answer", "zebra"),
+            "\0".repeat(5),
+            "only a turn's answer is a list of keys"
+        );
         assert_eq!(
             aliases.text("Error", "message", "Zebra failed"),
             "\0".repeat(12)

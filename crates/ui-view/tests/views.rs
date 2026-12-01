@@ -187,35 +187,33 @@ fn caught_up() -> Msg {
 
 fn page(state: &mut SessionState, items: Vec<Item>, exhausted: bool) {
     let epoch = state.epoch();
-    state.update(Msg::Page {
-        items,
+    state.update(Msg::Entries {
+        entries: crate::support::item_entries(items),
         exhausted,
         epoch,
     });
 }
 
-use crate::support::{agent, all_rows};
+use crate::support::{agent, all_rows, rows_with};
 
-/// The rows of the held items whose orders fall in `orders`.
+/// The rows the feed draws for the held items whose orders fall in
+/// `orders`, with the runs `open` holds a step of opened.
 fn rows_in(
     state: &SessionState,
     orders: std::ops::RangeInclusive<u64>,
-    tools: ToolRows,
+    open: &HashSet<Key>,
 ) -> Vec<Row> {
-    let keys: Vec<Key> = state
-        .transcript()
-        .range(orders)
-        .map(|held| held.item.key.clone())
-        .collect();
-    chat_rows_for(state, &keys, tools)
+    rows_with(state, open)
+        .into_iter()
+        .filter(|row| orders.contains(&row.order))
+        .collect()
 }
 
 /// One step of the walk: an item at the head, a revision of a held order or a
-/// page of older reads, then the rows picked to ask for by key.
+/// page of older reads.
 #[derive(Clone, Debug)]
 struct Step {
     arrival: Arrival,
-    picks: Vec<bool>,
 }
 
 #[derive(Clone, Debug)]
@@ -232,7 +230,7 @@ fn step() -> impl Strategy<Value = Step> {
         1 => (any::<Index>(), tool).prop_map(|(at, tool)| Arrival::Revise(at, tool)),
         1 => prop::bool::weighted(1.0 / 7.0).prop_map(|exhausted| Arrival::Page { exhausted }),
     ];
-    (arrival, vec(any::<bool>(), 0..=128)).prop_map(|(arrival, picks)| Step { arrival, picks })
+    arrival.prop_map(|arrival| Step { arrival })
 }
 
 /// The configuration the walk runs under: a fixed seed, so a run repeats
@@ -258,7 +256,7 @@ proptest! {
     /// A walk of live items, revisions and pages; after every step the row
     /// invariants hold.
     #[test]
-    fn row_ids_never_move_and_rows_by_keys_equal_the_whole_chats(
+    fn row_ids_never_move(
         kind in prop::sample::select(KINDS.to_vec()),
         steps in vec(step(), 0..=58),
     ) {
@@ -268,16 +266,15 @@ proptest! {
         let mut head = start;
         state.update(event(session_event::Of::Item(read(kind, head, 1))));
         state.update(caught_up());
-        let open = HashSet::new();
-        let opts = ToolRows::Collapse { open: &open };
+        // Every run open, so every item's row draws.
         for (revision, step) in (2..).zip(steps) {
-            let before: Vec<Key> = all_rows(&state, opts)
+            let before: Vec<Key> = all_rows(&state)
                 .into_iter()
                 .map(|row| row.id)
                 .collect();
             let (order, tool) = match step.arrival {
                 Arrival::Page { exhausted } => {
-                    let oldest = state.oldest_order().unwrap();
+                    let oldest = state.oldest_entry().unwrap();
                     if oldest > 1 {
                         let items = (oldest.saturating_sub(3).max(1)..oldest)
                             .rev()
@@ -305,34 +302,22 @@ proptest! {
                     kind, order, revision, tool,
                 ))));
             }
-            let rows = all_rows(&state, opts);
+            let rows = all_rows(&state);
             let after: Vec<Key> = rows.iter().map(|row| row.id.clone()).collect();
-            // Ids keep their relative order; new ids arrive only at the edges.
+            // Ids keep their relative order, and new ids arrive only at the
+            // edges. A row may stop drawing (a read the agent repeats).
             let kept: Vec<&Key> = after.iter().filter(|id| before.contains(id)).collect();
-            prop_assert_eq!(kept, before.iter().collect::<Vec<_>>());
-            if let (Some(first), Some(last)) = (before.first(), before.last()) {
-                let lo = after.iter().position(|id| id == first).unwrap();
-                let hi = after.iter().position(|id| id == last).unwrap();
+            let still: Vec<&Key> = before.iter().filter(|id| after.contains(id)).collect();
+            prop_assert_eq!(&kept, &still);
+            if let (Some(first), Some(last)) = (still.first(), still.last()) {
+                let lo = after.iter().position(|id| id == *first).unwrap();
+                let hi = after.iter().position(|id| id == *last).unwrap();
                 prop_assert_eq!(
                     hi - lo + 1,
-                    before.len(),
+                    still.len(),
                     "nothing inserted between held rows"
                 );
             }
-            // Rows for some keys are the same rows as for every key.
-            let keys: Vec<Key> = after
-                .iter()
-                .zip(step.picks.iter().chain(std::iter::repeat(&false)))
-                .filter(|(_, picked)| **picked)
-                .map(|(key, _)| key.clone())
-                .collect();
-            let by_keys = chat_rows_for(&state, &keys, opts);
-            let of_all: Vec<Row> = rows
-                .iter()
-                .filter(|row| keys.contains(&row.id))
-                .cloned()
-                .collect();
-            prop_assert_eq!(by_keys, of_all);
             // open_below only for the oldest run, and only while older
             // history exists.
             let transcript = state.transcript();
@@ -367,30 +352,26 @@ fn a_folded_run_draws_at_its_newest_step_and_opens_by_any_step() {
         }
         state.update(event(session_event::Of::Item(item(kind, 9, 9, None))));
         let none = HashSet::new();
-        let opts = ToolRows::Collapse { open: &none };
-        let rows = rows_in(&state, 2..=5, opts);
+        let rows = rows_in(&state, 1..=9, &none);
         let orders: Vec<u64> = rows.iter().map(|row| row.order).collect();
-        assert_eq!(orders, vec![2, 3, 4, 5], "a range is its own rows");
-        let rows = rows_in(&state, 1..=9, opts);
+        assert_eq!(
+            orders,
+            vec![1, 2, 3, 8, 9],
+            "the run draws at its newest step"
+        );
         let last = rows.iter().find(|row| row.order == 8).unwrap();
         let run = last.run.as_ref().unwrap();
-        assert!(run.is_last() && !last.collapsed);
+        assert!(run.is_last());
         assert_eq!((run.first.as_str(), run.steps), ("k4", 5));
         // Every step reads the same file, which counts once.
         assert_eq!(run.counts.as_ref().unwrap().reads, 1);
-        assert!(rows[3..7].iter().all(|row| row.collapsed));
         // Opened by one of its steps.
         let open: HashSet<Key> = ["k6".to_owned()].into();
-        let opts = ToolRows::Collapse { open: &open };
-        assert!(
-            rows_in(&state, 4..=8, opts)
-                .iter()
-                .all(|row| !row.collapsed)
-        );
-        let hidden = rows_in(&state, 1..=9, ToolRows::Hide);
-        assert!(hidden.iter().filter(|row| row.collapsed).count() == 5);
-        let shown = rows_in(&state, 1..=9, ToolRows::ShowAll);
-        assert!(shown.iter().all(|row| !row.collapsed));
+        let orders: Vec<u64> = rows_in(&state, 4..=8, &open)
+            .iter()
+            .map(|row| row.order)
+            .collect();
+        assert_eq!(orders, vec![4, 5, 6, 7, 8]);
     }
 }
 
@@ -438,7 +419,7 @@ fn attachments_keep_their_positions() {
         prompt.text = "\u{FFFC}first".into();
         prompt.attachments = vec![image.clone()];
         state.update(event(session_event::Of::Item(prompt)));
-        let rows = all_rows(&state, ToolRows::ShowAll);
+        let rows = all_rows(&state);
         assert_eq!(
             rows[0].kind,
             RowKind::Prompt {
@@ -2546,7 +2527,7 @@ fn an_agent_message_carries_its_attachments_as_chips() {
         wire::ClaudeSnapshot::default(),
         vec![message],
     );
-    let rows = all_rows(&state, ToolRows::ShowAll);
+    let rows = all_rows(&state);
     let RowKind::AgentMessage { text, from, .. } = &rows[0].kind else {
         panic!("{:?}", rows[0].kind);
     };
@@ -2765,13 +2746,13 @@ fn each_row_says_what_its_state_calls_for() {
     );
     assert_eq!(
         said["crashed-said"],
-        SecondLine::Exited(ExitCause::Failed("the provider exited: exit code 1".into()))
+        SecondLine::Exited(ExitCause::Failed("Claude exited: exit code 1".into()))
     );
     assert_eq!(said["finished"], SecondLine::Exited(ExitCause::Finished));
     assert_eq!(said["stopped"], SecondLine::Exited(ExitCause::Ended));
     assert_eq!(
         said["crashed"],
-        SecondLine::Exited(ExitCause::Failed("the provider exited: exit code 1".into()))
+        SecondLine::Exited(ExitCause::Failed("Claude exited: exit code 1".into()))
     );
     assert_eq!(said["newer"], SecondLine::Exited(ExitCause::Ended));
     assert_eq!(said["newer-value"], SecondLine::Exited(ExitCause::Ended));
@@ -3364,8 +3345,7 @@ fn a_codex_command_that_dropped_output_is_marked_trimmed() {
     state.update(event(session_event::Of::Item(command(1, 4096))));
     state.update(event(session_event::Of::Item(command(2, 0))));
     state.update(caught_up());
-    let opts = ToolRows::ShowAll;
-    let trimmed: Vec<bool> = all_rows(&state, opts)
+    let trimmed: Vec<bool> = all_rows(&state)
         .into_iter()
         .filter_map(|row| match row.kind {
             RowKind::Command { output_trimmed, .. } => Some(output_trimmed),
@@ -3773,7 +3753,7 @@ fn a_file_step_inside_the_agents_folder_is_named_relative_to_it() {
         ToolState::Succeeded,
     ))));
     state.update(caught_up());
-    let paths: Vec<String> = all_rows(&state, ToolRows::ShowAll)
+    let paths: Vec<String> = all_rows(&state)
         .into_iter()
         .filter_map(|row| match row.kind {
             RowKind::FileChange { files, .. } => Some(files[0].path.clone()),
@@ -3814,7 +3794,7 @@ fn an_exited_agents_unfinished_step_is_not_drawn_running() {
         "python3 -c 'import time; time.sleep(40)'",
     ))));
     state.update(caught_up());
-    let phases: Vec<CallPhase> = all_rows(&state, ToolRows::ShowAll)
+    let phases: Vec<CallPhase> = all_rows(&state)
         .iter()
         .filter_map(Row::call_phase)
         .collect();
@@ -3867,7 +3847,7 @@ fn an_explore_step_keeps_its_failure_reason_and_its_result() {
     state.update(event(session_event::Of::Item(search)));
     state.update(event(session_event::Of::Item(fetch)));
     state.update(caught_up());
-    let rows = format!("{:?}", all_rows(&state, ToolRows::ShowAll));
+    let rows = format!("{:?}", all_rows(&state));
     for outcome in ["No such tool available", "Received 577 bytes"] {
         assert!(
             rows.contains(outcome),
@@ -3897,10 +3877,10 @@ fn command_output_keeps_no_colour_codes_and_loses_no_words_after_a_return() {
     item.body = body.encode_to_vec();
     state.update(event(session_event::Of::Item(item)));
     state.update(caught_up());
-    let output: Vec<String> = all_rows(&state, ToolRows::ShowAll)
+    let output: Vec<String> = all_rows(&state)
         .into_iter()
         .filter_map(|row| match row.kind {
-            RowKind::Command { output_head, .. } => Some(output_head),
+            RowKind::Command { output_tail, .. } => Some(output_tail),
             _ => None,
         })
         .flatten()
@@ -3967,7 +3947,7 @@ fn a_patch_that_failed_does_not_say_it_created_its_file() {
         }),
     );
     let state = codex_session(Phase::Idle, vec![patch]);
-    let rows: Vec<String> = all_rows(&state, ToolRows::ShowAll)
+    let rows: Vec<String> = all_rows(&state)
         .into_iter()
         .filter(|row| matches!(row.kind, RowKind::FileChange { .. }))
         .map(|row| format!("{:?}", row.kind))
@@ -4024,58 +4004,6 @@ fn direction_controls_in_names_are_not_drawn_as_direction_changes() {
     assert!(
         !bidi(&said) && !names.iter().any(|name| bidi(name)),
         "a direction control is drawn as one: row line {said:?}, names {names:?}"
-    );
-}
-
-/// "Reply instead" on a Codex question ends the turn so the words can go
-/// as the next prompt; nobody stopped the agent, so the chat does not say
-/// "You stopped it" there.
-#[test]
-fn a_turn_ended_by_reply_instead_is_not_drawn_as_stopped() {
-    let question = codex_item(
-        1,
-        wire::codex_item::Kind::Ask(wire::AskItem {
-            ask: Some(wire::ask_item::Ask::Question(wire::QuestionAsk {
-                questions: vec![wire::Question {
-                    header: "Colour".into(),
-                    question: "Which colour?".into(),
-                    options: vec![
-                        wire::QuestionOption {
-                            label: "Red".into(),
-                            ..Default::default()
-                        },
-                        wire::QuestionOption {
-                            label: "Blue".into(),
-                            ..Default::default()
-                        },
-                    ],
-                    ..Default::default()
-                }],
-                ..Default::default()
-            })),
-            closed: Some(wire::AskClosed {
-                outcome: wire::AskOutcome::Replied as i32,
-                reply: "green".into(),
-                ..Default::default()
-            }),
-        }),
-    );
-    let turn = codex_item(
-        2,
-        wire::codex_item::Kind::Turn(wire::Turn {
-            turn_id: 1,
-            outcome: wire::TurnOutcome::Interrupted as i32,
-            started_at_ms: 500,
-        }),
-    );
-    let state = codex_session(Phase::Working, vec![question, turn]);
-    let kinds: Vec<String> = all_rows(&state, ToolRows::ShowAll)
-        .into_iter()
-        .map(|row| format!("{:?}", row.kind))
-        .collect();
-    assert!(
-        !kinds.iter().any(|kind| kind == "Stopped"),
-        "the reply instead reads as the person stopping the agent: {kinds:?}"
     );
 }
 
@@ -4374,7 +4302,7 @@ fn a_steps_time_leaves_out_the_wait_for_approval() {
         state.update(event(session_event::Of::Item(item)));
     }
     state.update(caught_up());
-    let times: Vec<Option<i64>> = all_rows(&state, ToolRows::ShowAll)
+    let times: Vec<Option<i64>> = all_rows(&state)
         .into_iter()
         .filter_map(|row| match row.kind {
             RowKind::Command { duration_ms, .. } => Some(duration_ms),
@@ -4688,7 +4616,7 @@ fn an_older_steps_image_still_draws() {
     }
     read.body = body.encode_to_vec();
     page(&mut state, vec![read], true);
-    let rows = all_rows(&state, ToolRows::ShowAll);
+    let rows = all_rows(&state);
     assert!(
         matches!(&rows[0].kind, RowKind::Image { image: Some(drawn), .. } if *drawn == image),
         "{:?}",

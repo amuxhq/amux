@@ -73,7 +73,9 @@ public enum ChatWords {
 
     /// "Read 3 files, edited 2 files, ran 4 commands": what a run's steps
     /// did, in the terminal's words and order, with "+" on each count when
-    /// the run continues below what this phone holds.
+    /// the run continues below what this phone holds, and with no numbers
+    /// ("Read files, ran commands") when the running turn's unread earlier
+    /// work cuts it, since nothing says how many of its steps sit there.
     public static func run(_ run: Run, counts: RunCounts?) -> String {
         let plus = run.openBelow ? "+" : ""
         let counts = counts ?? RunCounts(
@@ -82,10 +84,13 @@ public enum ChatWords {
         // "1+ files": a count that is a floor may be more than one.
         func part(_ count: UInt32, _ verb: String, _ one: String, _ many: String) -> String? {
             guard count > 0 else { return nil }
+            if run.gapBelow { return "\(verb) \(many)" }
             let noun = count == 1 && !run.openBelow ? one : many
             return "\(verb) \(count)\(plus) \(noun)"
         }
-        let searches = counts.searches == 1 && !run.openBelow
+        let searches = run.gapBelow
+            ? (counts.searches > 0 ? "searched" : nil)
+            : counts.searches == 1 && !run.openBelow
             ? "searched once" : part(counts.searches, "searched", "time", "times")
         let parts: [String] = [
             part(counts.reads, "read", "file", "files"),
@@ -285,12 +290,58 @@ public enum ChatWords {
         return words
     }
 
-    /// "Worked 1m 42s".
-    public static func turnEnd(durationMs: Int64?, failed: Bool) -> String {
-        var words = [durationMs.map { String(localized: "Worked for \(duration($0))") }
-            ?? String(localized: "Turn ended")]
-        if failed { words.append(String(localized: "failed")) }
-        return words.joined(separator: " · ")
+    /// A finished turn's line, as it ended: "Worked for 1m 31s", "Stopped
+    /// after 40s", "Failed after 40s", or "Ended after 3m" when the
+    /// provider exited under it or the store closed it.
+    public static func turnLine(_ line: TurnLine) -> String {
+        guard let ms = line.durationMs else {
+            return switch line.outcome {
+            case .completed: String(localized: "Worked")
+            case .stopped: String(localized: "Stopped")
+            case .failed: String(localized: "Failed")
+            case .exited, .ended: String(localized: "Ended")
+            }
+        }
+        let took = duration(ms)
+        return switch line.outcome {
+        case .completed: String(localized: "Worked for \(took)")
+        case .stopped: String(localized: "Stopped after \(took)")
+        case .failed: String(localized: "Failed after \(took)")
+        case .exited, .ended: String(localized: "Ended after \(took)")
+        }
+    }
+
+    /// What the line says beside its words while the reader's opening of it
+    /// is under way or cannot be: its work loading, its device out of
+    /// reach, or its work not to be read. Nil otherwise.
+    public static func turnLineState(_ line: TurnLine, host: String) -> String? {
+        readingState(unreachable: line.unreachable, failed: line.failed, loading: line.loading, host: host)
+    }
+
+    /// What a fold of work (a finished turn's line, the running turn's
+    /// earlier work) says while opening it is under way or cannot be.
+    public static func readingState(unreachable: Bool, failed: Bool, loading: Bool, host: String) -> String? {
+        if unreachable { return String(localized: "Can’t reach \(host)") }
+        if failed { return String(localized: "Couldn’t load this turn") }
+        if loading { return String(localized: "Loading…") }
+        return nil
+    }
+
+    /// The running turn's work before its newest steps, folded to one line.
+    public static var earlierWork: String { String(localized: "Earlier work") }
+
+    /// How a job the agent left in the background ended, as its own row
+    /// says when the provider reports it: "Background task finished: Run
+    /// the nightly build".
+    public static func backgroundTask(_ state: CallPhase, _ description: String) -> String {
+        let what = firstLine(description)
+        let ended = switch state {
+        case .failed: String(localized: "Background task failed")
+        case .cancelled, .denied: String(localized: "Background task stopped")
+        case .asking, .pending, .running: String(localized: "Background task running")
+        case .succeeded: String(localized: "Background task finished")
+        }
+        return what.isEmpty ? ended : String(localized: "\(ended): \(what)")
     }
 
     public static func thinking(open: Bool, durationMs: Int64?) -> String {
@@ -454,6 +505,10 @@ public enum ChatWords {
             return (count == 1
                 ? String(localized: "1 subagent working")
                 : String(localized: "\(count) subagents working"), nil, nil)
+        case .background(let jobs):
+            return (jobs == 1
+                ? String(localized: "1 background job running")
+                : String(localized: "\(jobs) background jobs running"), nil, nil)
         case .compacting: return (String(localized: "Compacting"), nil, nil)
         case .safetyCheck: return (String(localized: "Running safety checks"), nil, nil)
         case .retrying(let attempt, let most, let retryAt):
@@ -482,13 +537,13 @@ public enum ChatWords {
     /// row leads with it; one it did not is named by the command itself.
     public static func subject(of row: Row) -> Subject? {
         switch row.kind {
-        case .command(let command, let description, _, _, _, _, _, _, _):
+        case .command(let command, let description, _, _, _, _, _, _):
             described(description).map { Subject($0, code: false) } ?? Subject(firstLine(command), code: true)
         case .explore(_, let subject, _, _): Subject(subject, code: true)
         case .toolCall(let server, let tool, _, _, _): Subject(server.isEmpty ? tool : "\(server) · \(tool)", code: true)
         case .child(_, let name, _, _, _, _): name.isEmpty ? nil : Subject(name, code: false)
         case .fileChange(let files, _): files.first.map { Subject($0.path, code: true) }
-        case .subagent(let description, _, _, _, _): Subject(firstLine(description), code: false)
+        case .subagent(let description, _, _, _, _, _): Subject(firstLine(description), code: false)
         default: nil
         }
     }
@@ -832,6 +887,15 @@ public enum ChatWords {
         return String(localized: "\(tokens(context.usedTokens)) of \(tokens(window)) tokens")
     }
 
+    /// "… 1,204 earlier lines": above the tail of a step's output, opened,
+    /// what of it is not shown. The list never shows output; the opened
+    /// step shows how it ended.
+    public static func earlierLines(_ count: Int) -> String {
+        count == 1
+            ? String(localized: "… 1 earlier line")
+            : String(localized: "… \(count.formatted()) earlier lines")
+    }
+
     /// "2 in background": the dock's row for what still runs after a turn.
     public static func inBackground(_ count: Int) -> String {
         String(localized: "\(count) in background")
@@ -885,7 +949,8 @@ public enum ChatWords {
             switch card.exitCause ?? .ended {
             case .finished: return String(localized: "finished")
             case .ended: return String(localized: "stopped")
-            case .failed(let cause): return String(localized: "stopped · \(cause)")
+            // Nobody stopped it: the cause names what ended it.
+            case .failed(let cause): return cause
             }
         }
     }
@@ -938,10 +1003,12 @@ public enum ChatWords {
     /// The exited agent's head in the composer. An agent the person
     /// settled is said to be settled, which is what they did: that its
     /// process is not running follows. Why it failed outranks both, since
-    /// that is the one thing the person could not have known.
+    /// that is the one thing the person could not have known, in words
+    /// that name what ended it ("Claude exited: exit code 1"), since nobody
+    /// stopped it.
     public static func exited(_ cause: ExitCause, settled: Bool = false) -> String {
         switch cause {
-        case .failed(let cause): String(localized: "Stopped · \(cause)")
+        case .failed(let cause): cause.prefix(1).uppercased() + cause.dropFirst()
         case _ where settled: String(localized: "Settled")
         case .finished: String(localized: "Finished")
         case .ended: String(localized: "Stopped")

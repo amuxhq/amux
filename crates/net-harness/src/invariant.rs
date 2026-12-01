@@ -1,11 +1,13 @@
 //! The replica block invariant: a host's rows for another host's agent are
-//! empty, or one contiguous block that ends at the origin's newest row.
+//! empty, or one contiguous block that ends at the origin's newest row. A
+//! finished turn a copy holds as its outline counts as contiguous with only
+//! the items its fold draws, and its record must be the origin's.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use store::{AgentKey, PageEnd};
-use wire::Item;
+use store::{AgentKey, TurnEntry};
+use wire::{Item, Turn};
 
 /// How a replica's rows broke the invariant, with both sides for the
 /// failure report.
@@ -19,28 +21,85 @@ pub struct BlockViolation {
 
 /// Every row of an agent's block in `store`, oldest first.
 pub fn block(store: &store::Sqlite, agent: &AgentKey) -> Result<Vec<Item>, String> {
-    let mut items = Vec::new();
     // A host that has never heard of the agent holds no rows for it.
     if store
         .agent(agent)
         .map_err(|error| error.to_string())?
         .is_none()
     {
-        return Ok(items);
+        return Ok(Vec::new());
     }
-    let mut before = None;
-    loop {
-        let page = store
-            .page(agent, before, 256)
+    store
+        .last_n(agent, u32::MAX)
+        .map_err(|error| error.to_string())
+}
+
+/// The record of each turn the block's items belong to, and whether the
+/// store holds it whole. A turn the store has no record of is left out:
+/// its items are compared as items.
+pub fn turns(
+    store: &store::Sqlite,
+    agent: &AgentKey,
+    block: &[Item],
+) -> Result<BTreeMap<u64, (Turn, bool)>, String> {
+    let mut turns = BTreeMap::new();
+    for id in block.iter().map(|item| item.turn).filter(|id| *id != 0) {
+        if turns.contains_key(&id) {
+            continue;
+        }
+        let turn = store.turn(agent, id).map_err(|error| error.to_string())?;
+        let whole = store
+            .turn_whole(agent, id)
             .map_err(|error| error.to_string())?;
-        before = page.items.last().map(|item| item.order);
-        items.extend(page.items);
-        if page.end != PageEnd::More || before.is_none() {
-            break;
+        if let (Some(turn), Some(whole)) = (turn, whole) {
+            turns.insert(id, (turn, whole));
         }
     }
-    items.reverse();
-    Ok(items)
+    Ok(turns)
+}
+
+/// The origin's rows as a copy holding `replica_turns` should hold them:
+/// of a finished turn it holds as its outline, only the items the turn's
+/// fold draws. An unfinished turn has no outline: a copy that joined it
+/// midway holds it from where it joined, as it holds any block.
+pub fn as_copied(origin: &[Item], replica_turns: &BTreeMap<u64, (Turn, bool)>) -> Vec<Item> {
+    origin
+        .iter()
+        .filter(|item| match replica_turns.get(&item.turn) {
+            Some((turn, false)) if turn.ended_at_ms.is_some() => {
+                TurnEntry::shown_keys(turn).contains(&item.key.as_str())
+            }
+            _ => true,
+        })
+        .cloned()
+        .collect()
+}
+
+/// Checks that each turn a copy holds has the origin's record. An
+/// unfinished turn's last order moves with each item the origin files in
+/// it, under the same revision, so only its other fields are compared.
+pub fn check_turns(
+    replica: &BTreeMap<u64, (Turn, bool)>,
+    origin: &BTreeMap<u64, (Turn, bool)>,
+) -> Result<(), BlockViolation> {
+    let compared = |turn: &Turn| match turn.ended_at_ms {
+        Some(_) => turn.clone(),
+        None => Turn {
+            last_order: 0,
+            ..turn.clone()
+        },
+    };
+    for (id, (turn, _)) in replica {
+        let theirs = origin.get(id).map(|(turn, _)| compared(turn));
+        if theirs.as_ref() != Some(&compared(turn)) {
+            return Err(BlockViolation {
+                problem: format!("turn {id} differs from the origin's"),
+                replica: format!("{turn:?}"),
+                origin: format!("{theirs:?}"),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Checks `replica` against `origin`, both oldest first, at a settled

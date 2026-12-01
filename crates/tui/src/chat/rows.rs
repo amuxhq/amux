@@ -44,6 +44,9 @@ pub struct RowFacts {
     /// The folded group of subagents this row draws for, with where its
     /// agents stand; or, on an open group's first call, the line above it.
     pub group: Option<GroupLine>,
+    /// The agent's device by name, for a turn's line to say which is away;
+    /// None where the chat does not name it.
+    pub host: Option<String>,
 }
 
 /// The line a group of subagents draws at its first call.
@@ -61,12 +64,13 @@ impl Default for RowFacts {
             thumbnails: false,
             opened: None,
             group: None,
+            host: None,
         }
     }
 }
 
 /// The lines one row draws at `width`, its trailing blank separator
-/// included. A row the view marks collapsed draws nothing.
+/// included.
 pub fn row_lines(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Line<'static>> {
     let mut lines = body(row, state, width, theme);
     if lines.is_empty() {
@@ -436,9 +440,6 @@ pub(crate) fn explore_verb(verb: ExploreVerb) -> &'static str {
 }
 
 fn body(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Line<'static>> {
-    if row.collapsed {
-        return Vec::new();
-    }
     let open = state.expanded;
     match &row.kind {
         // The feed draws the person's and the agent's words, the steps,
@@ -453,10 +454,11 @@ fn body(row: &Row, state: RowState, width: usize, theme: Theme) -> Vec<Line<'sta
         | RowKind::Explore { .. }
         | RowKind::Subagent { .. }
         | RowKind::Background { .. }
+        | RowKind::Task { .. }
         | RowKind::Image { .. }
         | RowKind::Ask(_)
-        | RowKind::TurnEnd { .. }
-        | RowKind::Stopped => Vec::new(),
+        | RowKind::TurnLine(_)
+        | RowKind::EarlierWork { .. } => Vec::new(),
         RowKind::SlashOutput {
             command,
             args,

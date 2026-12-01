@@ -14,6 +14,8 @@
     <string name="chat_row_show_answer">Show Answer</string>
     <string name="chat_row_hide_answer">Hide Answer</string>
     <string name="chat_row_steered">steered</string>
+    <!-- A finished turn's line: its words, then why its work is not drawn yet. -->
+    <string name="chat_row_turn_state">· %1$s</string>
     <string name="chat_row_failed">failed</string>
     <string name="chat_row_running">running</string>
     <string name="chat_row_finished">finished</string>
@@ -40,8 +42,8 @@
     <string name="chat_row_command_ran">Ran</string>
     <string name="chat_row_command_exit">exit %1$d</string>
     <string name="chat_row_command_trimmed">··· earlier output trimmed</string>
-    <string name="chat_row_command_more_one">··· 1 more line</string>
-    <string name="chat_row_command_more_many">··· %1$d more lines</string>
+    <string name="chat_row_command_earlier_one">··· 1 earlier line</string>
+    <string name="chat_row_command_earlier_many">··· %1$d earlier lines</string>
     <string name="chat_row_child_could_not_start">Could not start</string>
     <string name="chat_row_child_could_not_stop">Could not stop</string>
     <string name="chat_row_child_wants_start">Wants to start</string>

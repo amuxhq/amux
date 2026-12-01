@@ -83,16 +83,9 @@ struct Client {
     message: bool,
 }
 
-type Tool = crate::claude_common::Tool<Call>;
-
-/// What the stream says of a call beside what is drawn.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-struct Call {
-    /// The task this call started and Claude reports on: a subagent, or a
-    /// shell in the background. The call stays open until the task ends,
-    /// since its own result only says the task was launched.
-    task: Option<TaskProgress>,
-}
+/// A call as its stream frames report it: headless Claude keeps nothing
+/// beside what is drawn.
+type Tool = crate::claude_common::Tool<()>;
 
 /// One subagent Claude's Agent tool started, by Claude's id for it (its
 /// task id, the `agent_id` on its frames and asks). Kept after it ends:
@@ -151,12 +144,6 @@ enum Request {
     Title,
 }
 
-/// Whether a call's task ended.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct TaskProgress {
-    finished: bool,
-}
-
 /// A shell call whose input Claude is still writing: its id and the
 /// input's JSON as far as it has arrived.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -178,6 +165,10 @@ struct TaskState {
     tokens: u64,
     /// A shell Claude runs as a task: a background job, never a subagent.
     shell: bool,
+    /// It runs in the background, past the call that started it: its
+    /// notification is an item of its own.
+    #[serde(default)]
+    background: bool,
 }
 
 /// Everything the Claude SDK interpreter holds; its checkpoint.
@@ -629,7 +620,9 @@ impl State {
             attachments: item.attachments.clone(),
             via: Carrier::Stdin,
         });
+        let key = item.key.clone();
         self.shared.item(emit, item);
+        crate::claude_common::input_written(&mut self.shared, &key);
         self.shared.accept(emit, &envelope.id, true);
     }
 
@@ -912,20 +905,43 @@ impl State {
     }
 
     /// The boundary Claude's init will fill in, written now so a prompt
-    /// that goes in first is drawn below it.
+    /// that goes in first is drawn below it. It is between turns: the
+    /// prompt's turn may have begun already, with the prompt its first item.
     fn boundary_above_prompt(&mut self, emit: &mut Emit) {
         if self.early_boundary.is_none()
             && let Some(kind) = self.coming_boundary()
         {
-            self.early_boundary = Some(self.boundary(emit, kind, wire::IncarnationEnd::default()));
+            self.next_boundary += 1;
+            let key = format!("boundary:{}", self.next_boundary);
+            self.early_boundary_at(emit, key.clone(), kind);
+            self.early_boundary = Some(key);
         }
     }
 
+    /// The boundary drawn above a prompt that went in before Claude's
+    /// init, under `key`, at `kind`: between turns, where it was first
+    /// written, also when the init fills it in.
+    pub(super) fn early_boundary_at(
+        &mut self,
+        emit: &mut Emit,
+        key: String,
+        kind: wire::BoundaryKind,
+    ) {
+        let draft = ItemDraft {
+            turn: Some(0),
+            ..boundary_item(key, kind, wire::IncarnationEnd::default())
+        };
+        self.shared.item(emit, draft);
+    }
+
+    /// A prompt's item, the first of the turn it opens when its turn has
+    /// begun; one drawn while Claude starts is drawn before its turn.
     fn prompt_row(&mut self, emit: &mut Emit, entry: wire::QueuedInput) {
+        let key = client_uuid(&entry.input_id);
         self.shared.item(
             emit,
             ItemDraft {
-                key: client_uuid(&entry.input_id),
+                key: key.clone(),
                 text: entry.text,
                 attachments: entry.attachments,
                 body: item_body(claude_item::Kind::Prompt(
@@ -936,6 +952,7 @@ impl State {
                 ..Default::default()
             },
         );
+        crate::claude_common::input_written(&mut self.shared, &key);
     }
 
     /// An answer through amux, to the agent's own ask or, with `who`, to one

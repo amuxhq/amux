@@ -1698,18 +1698,27 @@ impl State {
             return;
         };
         self.close_stream(emit);
-        self.emit_item(
-            emit,
-            ItemDraft {
-                key: super::prompt_key(&entry.input_id),
-                text: entry.text,
-                attachments: entry.attachments,
-                input_id: entry.input_id,
-                body: item_body(acp_item::Kind::Steer(wire::Steer {})),
-                complete: true,
-                ..Default::default()
-            },
-        );
+        // An agent message sent into the turn draws as the message it is.
+        let key = match self.message_row(emit, &entry.input_id) {
+            Some(key) => key,
+            None => {
+                let key = super::prompt_key(&entry.input_id);
+                self.emit_item(
+                    emit,
+                    ItemDraft {
+                        key: key.clone(),
+                        text: entry.text,
+                        attachments: entry.attachments,
+                        input_id: entry.input_id,
+                        body: item_body(acp_item::Kind::Steer(wire::Steer {})),
+                        complete: true,
+                        ..Default::default()
+                    },
+                );
+                key
+            }
+        };
+        self.shared.steered(&key);
     }
 
     fn read_usage(&mut self, result: &Result<Value, RpcError>) {
@@ -1752,6 +1761,8 @@ impl State {
         self.close_stream(emit);
         self.cancelled = false;
         let ended = |kind, words: &str| (kind, words.to_owned());
+        // Why it failed, in the agent's words, for the turn's record.
+        let mut detail = None;
         let (outcome, notice) = match result {
             Ok(result) => match serde_json::from_value::<PromptResponse>(result) {
                 Ok(answer) => match answer.stop_reason {
@@ -1788,6 +1799,7 @@ impl State {
                 }
             },
             Err(error) => {
+                detail = Some(error.message.clone());
                 if error.code == acp_protocol::error_code::AUTH_REQUIRED {
                     self.sign_in = Some(signed(wire::SignInState::SignedOut));
                     self.shared.stopped_by(crate::notice::signed_out());
@@ -1827,28 +1839,7 @@ impl State {
         self.settle_tools(emit);
         self.step_tools.clear();
         self.shared.steers_lost();
-        if let Some(ended) = self.shared.turn_ended(emit, outcome) {
-            // As the turn's end records it: a stopped agent's turn ends
-            // stopped, however the agent words it.
-            let outcome = emit
-                .step
-                .turn_end
-                .as_ref()
-                .map_or(outcome as i32, |end| end.outcome);
-            self.emit_item(
-                emit,
-                ItemDraft {
-                    key: format!("turn:{}", ended.id),
-                    body: item_body(acp_item::Kind::Turn(wire::Turn {
-                        turn_id: ended.id,
-                        outcome,
-                        started_at_ms: ended.started_at_ms,
-                    })),
-                    complete: true,
-                    ..Default::default()
-                },
-            );
-        }
+        self.shared.turn_ended(emit, outcome, detail);
     }
 }
 

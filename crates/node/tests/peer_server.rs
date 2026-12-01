@@ -15,9 +15,9 @@ use tonic::metadata::MetadataValue;
 use tonic::transport::Channel;
 use tonic::{Code, Request};
 use wire::{
-    DeliverReportRequest, FetchBlobRequest, FetchItemsRequest, FollowAgentsRequest,
-    FollowSessionRequest, InventoryEvent, Phase, PutBlobRequest, follow_session_request,
-    inventory_event, session_event,
+    DeliverReportRequest, FetchBlobRequest, FetchEntriesRequest, FetchItemsRequest,
+    FollowAgentsRequest, FollowSessionRequest, InventoryEvent, Phase, PutBlobRequest,
+    follow_session_request, inventory_event, session_event,
 };
 
 use crate::support;
@@ -165,8 +165,18 @@ fn tail(agent: &SyntheticAgent, rows: u32) -> FollowSessionRequest {
     }
 }
 
+/// A page of the agent's first turn.
 fn page(agent: &SyntheticAgent) -> FetchItemsRequest {
     FetchItemsRequest {
+        agent_id: agent.id.as_bytes().to_vec(),
+        turn: 1,
+        after_order: 0,
+        page_size: 10,
+    }
+}
+
+fn entries(agent: &SyntheticAgent) -> FetchEntriesRequest {
+    FetchEntriesRequest {
         agent_id: agent.id.as_bytes().to_vec(),
         before_order: None,
         page_size: 10,
@@ -320,7 +330,8 @@ async fn a_replicas_agent_is_not_found_on_any_read_and_its_file_is_not_given() {
         .await
         .expect("the laptop holds the replica's copy");
 
-    // The laptop's own agent: a tail, a cursor, a page and its file.
+    // The laptop's own agent: a tail, a cursor, a page of entries, a turn
+    // it never had and its file.
     let mut opened = peer
         .follow_session(tail(&pair.notes, 10))
         .await
@@ -338,12 +349,26 @@ async fn a_replicas_agent_is_not_found_on_any_read_and_its_file_is_not_given() {
     })
     .await
     .expect("a copy follows from its cursor");
-    let items = peer
-        .fetch_items(page(&pair.notes))
+    let outline = peer
+        .fetch_entries(entries(&pair.notes))
         .await
         .unwrap()
         .into_inner();
-    assert!(items.items.iter().any(|item| item.key == "n1"), "{items:?}");
+    assert!(
+        outline.entries.iter().any(|entry| matches!(
+            &entry.of,
+            Some(wire::entry::Of::Item(item)) if item.key == "n1"
+        )),
+        "{outline:?}"
+    );
+    let no_turn = peer
+        .fetch_items(FetchItemsRequest {
+            turn: 7,
+            ..page(&pair.notes)
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(no_turn.code(), Code::NotFound, "a turn it never had");
     let read = peer
         .fetch_blob(blob(&pair.notes, &own_blob.hash))
         .await
@@ -358,6 +383,10 @@ async fn a_replicas_agent_is_not_found_on_any_read_and_its_file_is_not_given() {
             peer.follow_session(tail(&pair.coder, 10)).await.err(),
         ),
         ("ListItems", peer.fetch_items(page(&pair.coder)).await.err()),
+        (
+            "FetchEntries",
+            peer.fetch_entries(entries(&pair.coder)).await.err(),
+        ),
         (
             "GetBlob",
             peer.fetch_blob(blob(&pair.coder, &desk_blob.hash))
@@ -586,7 +615,8 @@ async fn the_local_services_are_not_served_on_a_link() {
                     .list_items(carried_or(
                         wire::ListItemsRequest {
                             agent_id: notes.clone(),
-                            before_order: None,
+                            turn: 1,
+                            after_order: 0,
                             page_size: 10,
                         },
                         header,

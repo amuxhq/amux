@@ -1,0 +1,11 @@
+== feed, folded
+     2 b742743f-0409-4471-a489-c5afda64769e Prompt { text: [Text("Call the mcp__external__ask_the_operator tool with word set to ALBATROSS, then reply with exactly what it returned.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ›
+    10 msg_011CgZkQv9Sg8WFQWrmoLWAA:0 Prose { text: [Text("elicitation decline")], streaming: false, working_note: false }
+== feed, every turn open
+     2 b742743f-0409-4471-a489-c5afda64769e Prompt { text: [Text("Call the mcp__external__ask_the_operator tool with word set to ALBATROSS, then reply with exactly what it returned.")], steered: false }
+     2 turn-line:1 ── Worked for 3s ⌄
+     4 msg_011CgZkQk9gNRy6sAGU1v6Kx:0 Thinking { text: "", open: false, duration_ms: Some(919) }
+     7 toolu_016pZBLH3jCUq3rgKZxAArtR ToolCall { server: "external", tool: "ask_the_operator", fact: "ALBATROSS", state: Succeeded, result: "elicitation decline" } run[toolu_01CbaWDAuMPFJfgysPp443hc..toolu_016pZBLH3jCUq3rgKZxAArtR x2 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 1, denied: 0 }] folded[1 searches, 1 other]
+     8 ask:bc321f69-9489-4958-86d8-efb7f385aa6e Ask(Form { server: "external", message: "Confirm the word ALBATROSS.", fields: [], resolution: Declined })
+    10 msg_011CgZkQv9Sg8WFQWrmoLWAA:0 Prose { text: [Text("elicitation decline")], streaming: false, working_note: false }

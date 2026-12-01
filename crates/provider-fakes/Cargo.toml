@@ -12,7 +12,6 @@ acp-protocol.workspace = true
 jiff = { workspace = true }
 claude-protocol.workspace = true
 codex-protocol.workspace = true
-futures-util = { workspace = true }
 libc = { workspace = true }
 os = { workspace = true, features = ["async", "testing"] }
 provider-script = { workspace = true }
@@ -22,7 +21,6 @@ serde_json = { workspace = true, features = ["raw_value"] }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
-tokio-tungstenite = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(windows)'.dependencies]

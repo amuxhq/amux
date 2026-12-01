@@ -82,7 +82,7 @@ takes seconds shares a job.
 | macOS journeys | `macos-26`, the same | `just test //crates/testnet:terminal-journeys`: the terminal journeys, which take the whole worker |
 
 Every suite runs on Windows. A test is compiled out there only when it tests
-a feature Windows leaves out by choice (terminal Claude and raw attach, the
+a feature Windows leaves out by choice (terminal Claude, the
 wt backend, the browser's native host, SSH with a Windows machine at the far
 end, Arm64 releases, the terminal client beyond its small fixes; see
 [Windows, as a stated cost](ARCHITECTURE.md#windows-as-a-stated-cost)), and
@@ -90,8 +90,8 @@ its gate names that feature; one that fails there while its fix is made
 stays compiled and is ignored with what fails, which `platform-check`
 counts ([Holding a test back on
 Windows](TESTING.md#holding-a-test-back-on-windows)). The largest group is
-terminal Claude's: the agent's terminal cases (in its `attach`, `dump`,
-`providers`, `tools` and `lifecycle` suites), provider-fakes' `pty` suite,
+terminal Claude's: the agent's terminal cases (in its `dump`, `providers`,
+`tools` and `lifecycle` suites), provider-fakes' `pty` suite,
 the terminal modules of its `conformance` and `scripted` suites, and the
 terminal client's `served` suite, whose hosts run terminal Claude. The
 Windows job runs the agent's test of that refusal instead, and every

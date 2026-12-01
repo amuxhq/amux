@@ -1170,10 +1170,6 @@ pub struct AgentCapabilities {
     /// brought back (a SwitchBack input): terminal Claude's.
     #[prost(bool, tag = "2")]
     pub switches_back: bool,
-    /// The agent runs with a terminal interface of its own, which a client on
-    /// its host can attach to.
-    #[prost(bool, tag = "3")]
-    pub attachable: bool,
     /// A later process of its program reopens its conversation, so the agent
     /// can be suspended and resumed once it has exited. An agent with no
     /// conversation yet is true, since a later process starts its first. One
@@ -2601,9 +2597,6 @@ pub struct ToolDecision {
     pub outcome: i32,
     #[prost(string, tag = "2")]
     pub note: ::prost::alloc::string::String,
-    /// Answered in the provider's own interface rather than through amux.
-    #[prost(bool, tag = "3")]
-    pub elsewhere: bool,
     /// What an allowance granted beyond this one call. Absent when it allowed
     /// the call alone, and when the provider did not say which choice was
     /// made: Claude's own terminal does not report it.
@@ -3448,7 +3441,7 @@ impl ::prost::Name for AnsweredQuestion {
     }
 }
 /// The provider is asking something this build cannot read; the only way out
-/// here is to stop the agent or attach a terminal.
+/// here is to stop the agent.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct UnanswerableAsk {
     #[prost(string, tag = "1")]
@@ -7652,12 +7645,6 @@ pub struct ResumeAgentRequest {
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(message, optional, tag = "2")]
     pub initial_prompt: ::core::option::Option<PromptSubmission>,
-    /// Resume it only if it is suspended (live with no process), as when a
-    /// client acts on a row it holds that may be out of date: an agent stopped
-    /// since is refused with FAILED_PRECONDITION rather than started again.
-    /// Unset, any agent that is not running is resumed.
-    #[prost(bool, tag = "3")]
-    pub if_suspended: bool,
 }
 impl ::prost::Name for ResumeAgentRequest {
     const NAME: &'static str = "ResumeAgentRequest";
@@ -10750,9 +10737,7 @@ pub struct Settings {
     /// an agent works.
     #[prost(bool, tag = "3")]
     pub keep_awake: bool,
-    #[prost(enumeration = "ChatIn", tag = "4")]
-    pub chat_in: i32,
-    /// Which Claude a new agent runs; KIND_UNSPECIFIED follows chat_in. The
+    /// Which Claude a new agent runs; KIND_UNSPECIFIED is headless Claude. The
     /// person's setting: the kind it resolves to is what the host's entry
     /// lists as the Claude provider's ProviderDescriptor.kind, which is what
     /// clients start Claude agents with.
@@ -10830,8 +10815,6 @@ pub struct UpdateSettingsRequest {
     pub start_at_login: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "3")]
     pub keep_awake: ::core::option::Option<bool>,
-    #[prost(enumeration = "ChatIn", optional, tag = "4")]
-    pub chat_in: ::core::option::Option<i32>,
     #[prost(enumeration = "Kind", optional, tag = "5")]
     pub claude_kind: ::core::option::Option<i32>,
     #[prost(bool, optional, tag = "6")]
@@ -11551,38 +11534,6 @@ impl ::prost::Name for AnswerSignInResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AnswerSignInResponse".into()
-    }
-}
-/// Where the terminal client chats with agents.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum ChatIn {
-    Unspecified = 0,
-    /// amux's own chat.
-    Amux = 1,
-    /// Each agent's own interface.
-    Native = 2,
-}
-impl ChatIn {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "CHAT_IN_UNSPECIFIED",
-            Self::Amux => "CHAT_IN_AMUX",
-            Self::Native => "CHAT_IN_NATIVE",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "CHAT_IN_UNSPECIFIED" => Some(Self::Unspecified),
-            "CHAT_IN_AMUX" => Some(Self::Amux),
-            "CHAT_IN_NATIVE" => Some(Self::Native),
-            _ => None,
-        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -16964,95 +16915,6 @@ impl ::prost::Name for Verdict {
         "type.googleapis.com/amux.v1.Verdict".into()
     }
 }
-/// pty.sock frames, framed as on ctl.sock. Raw attach is local only: a
-/// terminal client on the agent's machine finds pty.sock by path and is
-/// attached for as long as it holds the connection. EOF from the agent means
-/// the view ended (the agent exited, or a Codex view's process did).
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PtyFrame {
-    #[prost(oneof = "pty_frame::Of", tags = "1, 2, 3, 4, 5, 6, 7")]
-    pub of: ::core::option::Option<pty_frame::Of>,
-}
-/// Nested message and enum types in `PtyFrame`.
-pub mod pty_frame {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum Of {
-        /// Agent to client, first frame.
-        #[prost(message, tag = "1")]
-        Hello(super::PtyHello),
-        /// Agent to client, files mode: the terminal log now ends at this
-        /// position.
-        #[prost(uint64, tag = "2")]
-        Written(u64),
-        /// Agent to client, stream mode: what the view's terminal drew.
-        #[prost(bytes, tag = "3")]
-        Output(::prost::alloc::vec::Vec<u8>),
-        /// Client to agent: bytes for the terminal, as typed.
-        #[prost(bytes, tag = "4")]
-        Keys(::prost::alloc::vec::Vec<u8>),
-        /// Client to agent.
-        #[prost(message, tag = "5")]
-        Resize(super::PtyResize),
-        /// Agent to client, last frame: why the connection ends.
-        #[prost(string, tag = "6")]
-        Closed(::prost::alloc::string::String),
-        /// Client to agent: whether this client's terminal shows the agent's
-        /// screen now. A client shows it from the hello until it says false, as
-        /// a terminal client does when it leaves the screen for its fleet with
-        /// the connection kept, and true again when it comes back.
-        #[prost(bool, tag = "7")]
-        Shown(bool),
-    }
-}
-impl ::prost::Name for PtyFrame {
-    const NAME: &'static str = "PtyFrame";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PtyFrame".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PtyFrame".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PtyHello {
-    #[prost(enumeration = "PtyMode", tag = "1")]
-    pub mode: i32,
-    /// Files mode: the oldest byte the pty/ files still hold, where a client
-    /// rebuilding the screen starts reading.
-    #[prost(uint64, tag = "2")]
-    pub start: u64,
-    /// Files mode: where the terminal log ends now.
-    #[prost(uint64, tag = "3")]
-    pub written: u64,
-}
-impl ::prost::Name for PtyHello {
-    const NAME: &'static str = "PtyHello";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PtyHello".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PtyHello".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PtyResize {
-    #[prost(uint32, tag = "1")]
-    pub rows: u32,
-    #[prost(uint32, tag = "2")]
-    pub cols: u32,
-}
-impl ::prost::Name for PtyResize {
-    const NAME: &'static str = "PtyResize";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PtyResize".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PtyResize".into()
-    }
-}
 /// What an agent's tool server asks its own agent process, on
 /// private/agent.sock in the agent directory. One connection carries one ask
 /// and its answer, each framed as on ctl.sock.
@@ -17115,39 +16977,6 @@ impl ::prost::Name for AgentAnswer {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AgentAnswer".into()
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum PtyMode {
-    Unspecified = 0,
-    /// Terminal Claude: the one terminal's bytes are the pty/ files; the
-    /// client reads them by position and the agent says how far they go.
-    Files = 1,
-    /// Codex: each connection is its own `codex resume` on the agent's thread,
-    /// its bytes streamed and never retained.
-    Stream = 2,
-}
-impl PtyMode {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "PTY_MODE_UNSPECIFIED",
-            Self::Files => "PTY_MODE_FILES",
-            Self::Stream => "PTY_MODE_STREAM",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "PTY_MODE_UNSPECIFIED" => Some(Self::Unspecified),
-            "PTY_MODE_FILES" => Some(Self::Files),
-            "PTY_MODE_STREAM" => Some(Self::Stream),
-            _ => None,
-        }
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]

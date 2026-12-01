@@ -38,7 +38,6 @@ impl ToolDecisionState {
         wire::ToolDecision {
             outcome: self.outcome,
             note: self.note.clone(),
-            elsewhere: false,
             granted: self.grant.clone().map(wire::tool_decision::Granted::Claude),
         }
     }

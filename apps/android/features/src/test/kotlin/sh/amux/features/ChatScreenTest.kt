@@ -158,7 +158,6 @@ class ChatScreenTest {
         kind = Kind.ClaudeSdk,
         provider = "claude",
         providerName = "Claude",
-        attachable = false,
         attention = attention,
         cwd = "/Users/ada/source/amux",
         phaseSinceMs = 1_000L,

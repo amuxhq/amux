@@ -3,8 +3,6 @@
 
 use std::io;
 use std::path::Path;
-use std::pin::Pin;
-use std::task::{Context, Poll};
 use std::time::Duration;
 
 use windows_sys::Win32::System::Console::{
@@ -62,52 +60,9 @@ pub(super) fn own_session(_cmd: &mut std::process::Command) {}
 fn unsupported() -> io::Error {
     io::Error::new(
         io::ErrorKind::Unsupported,
-        "the fakes serve Unix-domain sockets only for what Windows leaves out: \
-         attach, and terminal Claude's messaging",
+        "the fakes serve a Unix-domain socket only for what Windows leaves out: \
+         terminal Claude's messaging",
     )
-}
-
-/// No value: no socket is ever bound or connected.
-pub enum Stream {}
-
-impl tokio::io::AsyncRead for Stream {
-    fn poll_read(
-        self: Pin<&mut Self>,
-        _: &mut Context<'_>,
-        _: &mut tokio::io::ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        match *self {}
-    }
-}
-
-impl tokio::io::AsyncWrite for Stream {
-    fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, _: &[u8]) -> Poll<io::Result<usize>> {
-        match *self {}
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        match *self {}
-    }
-
-    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        match *self {}
-    }
-}
-
-pub(super) enum Listener {}
-
-impl Listener {
-    pub(super) fn bind(_: &Path) -> io::Result<Self> {
-        Err(unsupported())
-    }
-
-    pub(super) async fn accept(&self) -> io::Result<Stream> {
-        match *self {}
-    }
-}
-
-pub(super) async fn connect(_: &Path) -> io::Result<Stream> {
-    Err(unsupported())
 }
 
 /// No value: no socket is ever bound.

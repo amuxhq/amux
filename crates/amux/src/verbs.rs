@@ -7,7 +7,6 @@ use std::path::PathBuf;
 
 use anyhow::{Result, anyhow, bail};
 use futures_util::StreamExt as _;
-use settings::ChatInSetting;
 use uuid::Uuid;
 use wire::{
     Agent, ClaudePtyInput, ClaudeSdkInput, CodexInput, CreateAgentRequest, DumpRequest, Filing,
@@ -71,7 +70,7 @@ fn short_id(id: &[u8]) -> String {
 }
 
 /// The agent a person chose, as the listing says it: its provider id, the
-/// word `amux new` takes, whichever interface it runs for.
+/// word `amux new` takes, whichever kind it runs as.
 fn agent_word(agent: &Agent) -> &str {
     match agent.provider.as_str() {
         "" => "unknown",
@@ -238,25 +237,6 @@ fn listed_state(agent: &Agent, hosts: &[HostEntry], host_name: &str) -> String {
     }
 }
 
-/// What `--in` takes: the interface an agent is chatted with in, by the
-/// words `ui.chat_in` is set with. The command line's own type, so the
-/// settings crate, which the phone's bridge links too, carries no argument
-/// parser.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
-pub enum Interface {
-    Amux,
-    Native,
-}
-
-impl From<Interface> for ChatInSetting {
-    fn from(interface: Interface) -> Self {
-        match interface {
-            Interface::Amux => ChatInSetting::Amux,
-            Interface::Native => ChatInSetting::Native,
-        }
-    }
-}
-
 /// The agents a person chooses between: Claude, Codex, or another agent
 /// the host offers, by its id (`antigravity`, `opencode`, `grok`, or one
 /// added to the host's config).
@@ -283,18 +263,13 @@ impl std::str::FromStr for CliAgent {
 }
 
 /// What a new agent runs on. Claude runs as its host publishes, the kind
-/// every client starts there; an interface named for this one agent
-/// (`--in`) chooses for it instead: headless for amux's chat, in a terminal
-/// for its own. Codex is the same agent for both, and so is every other
-/// agent, which has amux's chat alone.
-fn kind_for(agent: &CliAgent, named: Option<ChatInSetting>, published: Kind) -> Kind {
-    match (agent, named, published) {
-        (CliAgent::Codex, ..) => Kind::Codex,
-        (CliAgent::Other(_), ..) => Kind::Acp,
-        (CliAgent::Claude, Some(ChatInSetting::Amux), _) => Kind::ClaudeSdk,
-        (CliAgent::Claude, Some(ChatInSetting::Native), _) => Kind::ClaudePty,
-        (CliAgent::Claude, None, kind @ (Kind::ClaudeSdk | Kind::ClaudePty)) => kind,
-        (CliAgent::Claude, None, _) => Kind::ClaudeSdk,
+/// every client starts there; Codex and every other agent have one kind.
+fn kind_for(agent: &CliAgent, published: Kind) -> Kind {
+    match (agent, published) {
+        (CliAgent::Codex, _) => Kind::Codex,
+        (CliAgent::Other(_), _) => Kind::Acp,
+        (CliAgent::Claude, kind @ (Kind::ClaudeSdk | Kind::ClaudePty)) => kind,
+        (CliAgent::Claude, _) => Kind::ClaudeSdk,
     }
 }
 
@@ -345,7 +320,6 @@ pub fn prompt(kind: i32, text: &str) -> Input {
 
 pub struct Create {
     pub agent: CliAgent,
-    pub interface: Option<ChatInSetting>,
     pub name: Option<String>,
     pub cwd: Option<PathBuf>,
     /// In a new worktree of the cwd's repository, named after the agent.
@@ -426,16 +400,14 @@ pub async fn create(client: &Client, host: &[u8], create: Create) -> Result<()> 
         create.mode.clone(),
     )?;
     let published = match create.agent {
-        CliAgent::Claude if create.interface.is_none() => {
-            published_claude_kind(client, host).await?
-        }
+        CliAgent::Claude => published_claude_kind(client, host).await?,
         _ => Kind::Unspecified,
     };
     if !create.args.is_empty() && !matches!(create.agent, CliAgent::Claude) {
         bail!("only Claude takes extra arguments");
     }
     let kind = match &create.agent {
-        CliAgent::Claude => match kind_for(&create.agent, create.interface, published) {
+        CliAgent::Claude => match kind_for(&create.agent, published) {
             Kind::ClaudePty => Kind::ClaudePty,
             _ => Kind::ClaudeSdk,
         },
@@ -549,7 +521,7 @@ pub async fn resume(client: &Client, reference: &str, text: Option<&str>) -> Res
     let agent = resolve(client, reference).await?;
     let resumed = client
         .agent(&agent)
-        .resume(text.map(submission), false)
+        .resume(text.map(submission))
         .await
         .map_err(crate::refused)?;
     println!("Resumed {}: {}", resumed.name, state(&resumed));
@@ -687,27 +659,14 @@ mod tests {
         );
     }
 
-    /// Claude runs as its host publishes unless the command names the
-    /// interface for this one agent.
+    /// Claude runs as its host publishes.
     #[test]
     fn a_new_claude_runs_the_kind_its_host_publishes() {
-        use ChatInSetting::{Amux, Native};
         let claude = &CliAgent::Claude;
-        assert_eq!(kind_for(claude, None, Kind::ClaudePty), Kind::ClaudePty);
-        assert_eq!(kind_for(claude, None, Kind::ClaudeSdk), Kind::ClaudeSdk);
-        assert_eq!(kind_for(claude, None, Kind::Unspecified), Kind::ClaudeSdk);
-        assert_eq!(
-            kind_for(claude, Some(Native), Kind::ClaudeSdk),
-            Kind::ClaudePty
-        );
-        assert_eq!(
-            kind_for(claude, Some(Amux), Kind::ClaudePty),
-            Kind::ClaudeSdk
-        );
-        assert_eq!(
-            kind_for(&CliAgent::Codex, None, Kind::ClaudePty),
-            Kind::Codex
-        );
+        assert_eq!(kind_for(claude, Kind::ClaudePty), Kind::ClaudePty);
+        assert_eq!(kind_for(claude, Kind::ClaudeSdk), Kind::ClaudeSdk);
+        assert_eq!(kind_for(claude, Kind::Unspecified), Kind::ClaudeSdk);
+        assert_eq!(kind_for(&CliAgent::Codex, Kind::ClaudePty), Kind::Codex);
     }
 
     /// An agent whose host is out of reach reads as its host away, as the

@@ -270,24 +270,24 @@ class ChatWordsTest {
         assertEquals("Running", words(CallPhase.Running, row(RowKind.Hidden)))
         assertEquals("Ran", words(CallPhase.Succeeded, row(RowKind.Hidden)))
         assertEquals("Cancelled", words(CallPhase.Cancelled, row(RowKind.Hidden)))
-        val denied = Decision(outcome = DecisionView.Denied, elsewhere = false, granted = null, note = "Use cargo clean")
+        val denied = Decision(outcome = DecisionView.Denied, granted = null, note = "Use cargo clean")
         assertEquals("Denied", words(CallPhase.Denied, row(RowKind.Hidden, decision = denied)))
-        val allowed = Decision(outcome = DecisionView.Allowed, elsewhere = false, granted = PermissionGrant.Session, note = null)
+        val allowed = Decision(outcome = DecisionView.Allowed, granted = PermissionGrant.Session, note = null)
         assertEquals("Allowed", words(CallPhase.Succeeded, row(RowKind.Hidden, decision = allowed)))
         assertEquals("Running", words(CallPhase.Running, row(RowKind.Hidden, decision = allowed)))
         assertEquals("Ran", words(CallPhase.Failed, row(RowKind.Hidden, decision = allowed)))
-        val autoApproved = Decision(outcome = DecisionView.AutoApproved, elsewhere = false)
+        val autoApproved = Decision(outcome = DecisionView.AutoApproved)
         assertEquals("Auto-approved", words(CallPhase.Succeeded, row(RowKind.Hidden, decision = autoApproved)))
     }
 
     @Test
     fun aVerbThatNamesTheOutcomeLeavesItOutOfTheMeta() {
-        val allowed = Decision(outcome = DecisionView.Allowed, elsewhere = false, granted = PermissionGrant.Session, note = null)
+        val allowed = Decision(outcome = DecisionView.Allowed, granted = PermissionGrant.Session, note = null)
         assertEquals(
             "12s · this session",
             ChatWords.meta(listOf("12s"), row(RowKind.Hidden, decision = allowed), verbPhase = CallPhase.Succeeded),
         )
-        val denied = Decision(outcome = DecisionView.Denied, elsewhere = false, granted = null, note = "Use cargo clean")
+        val denied = Decision(outcome = DecisionView.Denied, granted = null, note = "Use cargo clean")
         assertEquals(
             "",
             ChatWords.meta(emptyList(), row(RowKind.Hidden, decision = denied), verbPhase = CallPhase.Denied, note = false),
@@ -308,25 +308,22 @@ class ChatWordsTest {
 
     @Test
     fun aDecisionIsMetaWithScopeNoteAndWhereItWasAnswered() {
-        val allowed = Decision(outcome = DecisionView.Allowed, elsewhere = false, granted = PermissionGrant.Session, note = null)
+        val allowed = Decision(outcome = DecisionView.Allowed, granted = PermissionGrant.Session, note = null)
         assertEquals(
             "12s · allowed · this session",
             ChatWords.meta(listOf("12s"), row(RowKind.Hidden, decision = allowed)),
         )
-        val denied = Decision(outcome = DecisionView.Denied, elsewhere = false, granted = null, note = "Use cargo clean\nplease")
+        val denied = Decision(outcome = DecisionView.Denied, granted = null, note = "Use cargo clean\nplease")
         assertEquals(
             "\u201CUse cargo clean\u201D",
             ChatWords.meta(emptyList(), row(RowKind.Hidden, decision = denied), verbPhase = CallPhase.Denied),
         )
-        val elsewhere = Decision(outcome = DecisionView.Allowed, elsewhere = true, granted = null, note = null)
-        assertEquals("allowed · in the terminal", ChatWords.decision(elsewhere))
     }
 
     @Test
     fun aDecidedPermissionSaysWhatWasGranted() {
         val always = Decision(
             outcome = DecisionView.Allowed,
-            elsewhere = false,
             granted = PermissionGrant.Claude(
                 subjects = listOf("cargo test"),
                 directories = emptyList(),
@@ -339,7 +336,6 @@ class ChatWordsTest {
         assertEquals("allowed · always cargo test in this project", ChatWords.decision(always))
         val switched = Decision(
             outcome = DecisionView.Allowed,
-            elsewhere = false,
             granted = PermissionGrant.Claude(
                 subjects = emptyList(),
                 directories = emptyList(),
@@ -352,14 +348,12 @@ class ChatWordsTest {
         assertEquals("allowed · switched to Accept edits", ChatWords.decision(switched))
         val prefix = Decision(
             outcome = DecisionView.Allowed,
-            elsewhere = false,
             granted = PermissionGrant.CommandPrefix(words = listOf("curl", "-s")),
             note = null,
         )
         assertEquals("allowed · commands starting with curl -s", ChatWords.decision(prefix))
         val hosts = Decision(
             outcome = DecisionView.Allowed,
-            elsewhere = false,
             granted = PermissionGrant.NetworkHosts(hosts = listOf("example.com")),
             note = null,
         )
@@ -1019,7 +1013,6 @@ class ChatWordsTest {
             kind = Kind.Codex,
             provider = "codex",
             providerName = "Codex",
-            attachable = false,
             attention = Attention.Working,
             cwd = "~/src",
             phaseSinceMs = 0L,

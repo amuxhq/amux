@@ -376,7 +376,6 @@ async fn act(host: &Host, who: Who, act: Act, target: uuid::Uuid) -> Result<(), 
             .resume_agent(wire::ResumeAgentRequest {
                 agent_id,
                 initial_prompt: None,
-                if_suspended: true,
             })
             .await
             .map(drop),

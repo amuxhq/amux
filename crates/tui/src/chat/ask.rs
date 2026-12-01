@@ -31,8 +31,6 @@ pub enum AskAction {
     /// The answer was not confirmed: send it again, or forget it.
     Resend,
     Discard,
-    /// Hand the terminal to the agent's own interface.
-    Attach,
     /// Open a link in the person's browser; the ask stays.
     OpenUrl(String),
 }
@@ -93,9 +91,6 @@ pub struct AskUi {
     noting: bool,
     /// The terminal's rows, so a question's preview leaves the feed room.
     room: usize,
-    /// The agent's own terminal can be attached, for what this client
-    /// cannot answer.
-    attach: bool,
     /// Why the open form field's value was refused, until it changes.
     invalid: Option<FieldProblem>,
     /// Per question, what was typed in its field but not answered with:
@@ -584,7 +579,9 @@ impl AskUi {
                 return self.question_key_boxed(card, &questions, key);
             }
             AskBody::Link { .. } => return self.link_key(card, key),
-            AskBody::Unanswerable { .. } => return self.unanswerable_key(key),
+            // What this client cannot answer takes no key: only Ctrl+X
+            // ends it.
+            AskBody::Unanswerable { .. } => return AskAction::None,
             _ => {}
         }
         let count = box_choices(card).len();
@@ -644,13 +641,7 @@ impl AskUi {
                 return self.question_click(card, &questions, spot);
             }
             AskBody::Link { .. } => return self.link_click(card, spot),
-            AskBody::Unanswerable { .. } => {
-                return if self.attach && matches!(spot, BoxSpot::Choice(0)) {
-                    AskAction::Attach
-                } else {
-                    AskAction::None
-                };
-            }
+            AskBody::Unanswerable { .. } => return AskAction::None,
             _ => {}
         }
         match spot {
@@ -1716,9 +1707,6 @@ impl AskUi {
                 };
                 return Some(keys(&[("enter", enter), STOP, more]));
             }
-            AskBody::Unanswerable { .. } if self.attach => {
-                return Some(keys(&[("enter", "open the terminal"), STOP]));
-            }
             AskBody::Unanswerable { .. } => return Some(keys(&[STOP])),
             _ => return None,
         };
@@ -2448,9 +2436,8 @@ impl AskUi {
     }
 
     /// How many rows the terminal has, so previews leave the feed room.
-    pub fn set_room(&mut self, rows: usize, attach: bool) {
+    pub fn set_room(&mut self, rows: usize) {
         self.room = rows;
-        self.attach = attach;
     }
 
     /// A question's rows at `width`: its options (with their descriptions
@@ -3068,15 +3055,6 @@ impl AskUi {
         out
     }
 
-    /// What this client cannot answer: Enter opens the agent's own
-    /// terminal where that is possible; otherwise only Ctrl+X ends it.
-    fn unanswerable_key(&mut self, key: KeyEvent) -> AskAction {
-        if self.attach && key.code == KeyCode::Enter {
-            return AskAction::Attach;
-        }
-        AskAction::None
-    }
-
     fn unanswerable_lines(&self, reason: &str, width: usize, theme: Theme) -> BoxLines {
         let mut out = BoxLines {
             lines: Vec::new(),
@@ -3096,15 +3074,6 @@ impl AskUi {
             let mut line = Line::default();
             push(&mut line, part, theme.muted(), width);
             out.lines.push(line);
-        }
-        if self.attach {
-            out.lines.push(Line::default());
-            let mut row = Line::default();
-            push(&mut row, "› ", theme.attention(), width);
-            push(&mut row, "Open Claude's terminal", theme.bright(), width);
-            out.spots
-                .push((out.lines.len(), (0, width), BoxSpot::Choice(0)));
-            out.lines.push(row);
         }
         out
     }

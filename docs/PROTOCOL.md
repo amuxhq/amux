@@ -863,10 +863,8 @@ successor that bound the path since keeps it. A connection is ended by
 closing it, both halves at once, since shutting down a pipe's write half
 does nothing on Windows.
 
-An agent's `ctl.sock` and `pty.sock` are not part of this surface. The daemon
-dials `ctl.sock` to hand the agent its inputs, and a terminal on the same
-machine dials `pty.sock` directly for the raw screen; neither crosses a link,
-and a remote host has no raw terminal attach.
+An agent's `ctl.sock` is not part of this surface. The daemon dials it to
+hand the agent its inputs, and it never crosses a link.
 
 On a phone the same daemon runs in the app's process (`crates/app-embedded`).
 It serves no sockets: the app calls the profile `Registry`, each profile's

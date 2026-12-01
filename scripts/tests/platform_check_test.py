@@ -332,7 +332,7 @@ class PlatformCheckTest(unittest.TestCase):
                 separator
             }
             fn capabilities() -> Capabilities {
-                Capabilities { windows: cfg!(windows), attachable: !cfg!(windows) }
+                Capabilities { windows: cfg!(windows), resumable: !cfg!(windows) }
             }
             fn managed() -> Option<&'static str> {
                 let platform = if cfg!(target_os = "macos") {

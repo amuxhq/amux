@@ -16,6 +16,7 @@ TEST_DEPS = [
     "//third-party/rust:rcgen",
     "//third-party/rust:ring",
     "//third-party/rust:tempfile",
+    "//third-party/rust:vt100",
 ] + select({"DEFAULT": ["//third-party/rust:libc"], "prelude//os:windows": [], "prelude//os:none": []})
 
 amux_rust_binary(

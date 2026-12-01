@@ -1,6 +1,5 @@
-//! Frames on ctl.sock and pty.sock: a varint length prefix and a protobuf
-//! message ([`CtlFrame`], `PtyFrame`), the same framing the journal uses for
-//! steps.
+//! Frames on ctl.sock: a varint length prefix and a protobuf message
+//! ([`CtlFrame`]), the same framing the journal uses for steps.
 
 use std::io;
 

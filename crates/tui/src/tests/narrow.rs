@@ -30,7 +30,7 @@ fn agent_reply(order: u64, words: &str) -> Item {
 #[test]
 fn the_review_pages_key_line_keeps_its_way_out_at_80_columns() {
     let state = chat(replies(1, 3));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     open_review(&mut view);
     let (buffer, _) = draw(&mut view, &state, 0, NARROW, SHORT, theme());
     let screen = text(&buffer);
@@ -112,7 +112,6 @@ fn a_step_after_always_allow_keeps_its_command_at_80_columns() {
             destination: Scope::Project,
         }),
         note: None,
-        elsewhere: false,
     });
     let lines = crate::chat::feed::row_lines(
         &row,
@@ -184,7 +183,7 @@ fn the_overview_wraps_the_chat_rather_than_hide_its_words() {
     let said = "I'll create all three files in a single patch; the read-only sandbox \
                 should prompt for your approval before anything is written.";
     let state = chat(vec![agent_reply(1, said)]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.pane_open = true;
     let (buffer, _) = draw(&mut view, &state, 0, NARROW, SHORT, theme());
     let screen = text(&buffer);

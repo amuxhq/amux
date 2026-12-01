@@ -914,14 +914,13 @@ mod tests {
     }
 
     /// The types code encodes on its own rather than inside another
-    /// message or a call: frames on an agent's sockets, the journal's
+    /// message or a call: frames on an agent's socket, the journal's
     /// steps, the spec an agent starts from, the link's framing, the error
     /// reason, each provider's item, input and snapshot bodies, and a turn
     /// record's body, which travel as bytes.
     const ENCODED_ON_THEIR_OWN: &[&str] = &[
         "AgentSpec",
         "CtlFrame",
-        "PtyFrame",
         "AgentAsk",
         "AgentAnswer",
         "ProviderOffer",

@@ -1064,7 +1064,6 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
     .expect("the desk lists the fake agent");
     assert_eq!(offered.name, "Fake ACP Agent");
     assert!(offered.capabilities.resumable, "{offered:?}");
-    assert!(!offered.capabilities.attachable, "{offered:?}");
     let ids: Vec<_> = runtime
         .hosts()
         .into_iter()
@@ -1110,7 +1109,6 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
     assert_eq!(frame.provider.provider, net_harness::FAKE_ACP_AGENT);
     assert_eq!(frame.provider.name, "Fake ACP Agent");
     assert!(frame.capabilities.resumable, "{:?}", frame.capabilities);
-    assert!(!frame.capabilities.attachable, "{:?}", frame.capabilities);
 
     // What it does not take is refused before anything is stored, in words
     // naming the file and the agent, as is anything over the hosts' limit.

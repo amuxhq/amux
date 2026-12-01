@@ -444,7 +444,7 @@ pub(crate) fn describe_tool(tool: &ClaudeToolCall) -> String {
     }
     if let Some(decision) = &tool.decision {
         text.push_str(&format!(
-            " decision={}{}{}{}",
+            " decision={}{}{}",
             DecisionOutcome::try_from(decision.outcome)
                 .map_or("?", |outcome| outcome.as_str_name()),
             describe_grant(decision.granted.as_ref()),
@@ -453,7 +453,6 @@ pub(crate) fn describe_tool(tool: &ClaudeToolCall) -> String {
             } else {
                 format!(" note={}", Value::String(decision.note.clone()))
             },
-            if decision.elsewhere { " elsewhere" } else { "" }
         ));
     }
     if let Some(started) = tool.started_at_ms {

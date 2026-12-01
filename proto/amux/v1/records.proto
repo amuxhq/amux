@@ -364,9 +364,6 @@ message AgentCapabilities {
   // The agent's own view can go to another of its conversations, and be
   // brought back (a SwitchBack input): terminal Claude's.
   bool switches_back = 2;
-  // The agent runs with a terminal interface of its own, which a client on
-  // its host can attach to.
-  bool attachable = 3;
   // A later process of its program reopens its conversation, so the agent
   // can be suspended and resumed once it has exited. An agent with no
   // conversation yet is true, since a later process starts its first. One

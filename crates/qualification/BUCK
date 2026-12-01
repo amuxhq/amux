@@ -9,13 +9,12 @@ TEST_DEPS = [
     "//crates/interpret:interpret",
     "//crates/os:os",
     "//crates/ui-state:ui-state",
-    "//third-party/rust:bytes",
+    "//third-party/rust:futures-util",
     "//third-party/rust:hyper-util",
     "//third-party/rust:prost",
     "//third-party/rust:tempfile",
     "//third-party/rust:tower",
     "//third-party/rust:unicode-width",
-    "//third-party/rust:vt100",
 ]
 
 amux_rust_library(

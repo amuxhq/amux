@@ -5,11 +5,7 @@
 //!
 //! These live beside the wire rather than in each interpreter because a
 //! host's daemon says them for the providers it offers, and the daemon
-//! links no interpreter. They depend on the platform of the host the agent
-//! runs on (Codex's terminal does), which each caller passes: the agent and
-//! its host pass their own ([`Platform::here`]), and a client describing
-//! another host's agent passes that host's, never the platform it was built
-//! for itself.
+//! links no interpreter.
 
 use crate::{AgentCapabilities, Kind, Platform, SettingChange, SettingControl};
 
@@ -23,7 +19,6 @@ impl AgentCapabilities {
         Self {
             stops_job: false,
             switches_back: true,
-            attachable: true,
             resumable: true,
             sends_now: true,
             images: true,
@@ -47,7 +42,6 @@ impl AgentCapabilities {
         Self {
             stops_job: true,
             switches_back: false,
-            attachable: false,
             resumable: true,
             sends_now: true,
             images: true,
@@ -64,18 +58,12 @@ impl AgentCapabilities {
         }
     }
 
-    /// Codex's app server on a host running `platform`. It steers a running
-    /// turn and stops one job, and its own terminal interface attaches to
-    /// the same thread, except on Windows, where the app server runs on
-    /// stdio with room for amux alone. It refuses a slash command it does
-    /// not list.
-    ///
-    /// A platform nobody said reads as not Windows: attachable.
-    pub fn codex(platform: Platform) -> Self {
+    /// Codex's app server. It steers a running turn and stops one job, and
+    /// refuses a slash command it does not list.
+    pub fn codex() -> Self {
         Self {
             stops_job: true,
             switches_back: false,
-            attachable: platform != Platform::Windows,
             resumable: true,
             sends_now: true,
             images: true,
@@ -96,15 +84,13 @@ impl AgentCapabilities {
     /// prompt capabilities take them, and `sends_now` only for an agent
     /// known to fold a prompt into its running turn. Files always go, as a
     /// reference in the prompt's text and embedded where the agent takes
-    /// that. ACP has no input that stops one job, no terminal of its own
-    /// for amux to attach, and a prompt's slash command is the agent's to
-    /// read. It forks only where its `initialize` answer offered
+    /// that. ACP has no input that stops one job, and a prompt's slash
+    /// command is the agent's to read. It forks only where its `initialize` answer offered
     /// `session/fork`, which the caller says by setting `forks`.
     pub fn acp(resumable: bool, images: bool, sends_now: bool) -> Self {
         Self {
             stops_job: false,
             switches_back: false,
-            attachable: false,
             resumable,
             sends_now,
             images,
@@ -202,28 +188,6 @@ mod tests {
         let unknown = AgentCapabilities::acp(false, false, false);
         assert!(!unknown.resumable && !unknown.images && !unknown.sends_now && !unknown.forks);
         assert!(unknown.files && unknown.passes_unknown_commands);
-    }
-
-    /// What a reader says of a host's Codex depends on that host's
-    /// platform and nothing of the reader's: a client built for macOS,
-    /// describing a Windows host, says its Codex has no terminal to attach
-    /// (it runs on stdio there), and the same call says a Mac's has one.
-    #[test]
-    fn codex_attaches_on_every_host_but_windows_whoever_reads() {
-        let attachable = |platform| AgentCapabilities::codex(platform).attachable;
-        assert!(!attachable(Platform::Windows));
-        assert!(attachable(Platform::Macos));
-        assert!(attachable(Platform::Linux));
-        // A platform nobody said reads as not Windows.
-        assert!(attachable(Platform::Unspecified));
-        // Nothing else of Codex's depends on where it runs.
-        assert_eq!(
-            AgentCapabilities {
-                attachable: true,
-                ..AgentCapabilities::codex(Platform::Windows)
-            },
-            AgentCapabilities::codex(Platform::Macos)
-        );
     }
 
     /// Terminal Claude is hosted everywhere but Windows; the others

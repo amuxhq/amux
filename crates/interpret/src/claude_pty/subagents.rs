@@ -982,7 +982,7 @@ impl State {
             .collect();
         for key in asked {
             if self.wire_ask(&key).is_some() {
-                self.close(emit, &key, Decision::elsewhere(outcome));
+                self.close(emit, &key, Decision::of(outcome));
             }
         }
         self.call_returned(emit, Some(child), id, is_error, output, result);

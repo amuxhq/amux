@@ -46,9 +46,9 @@ and left out. Only fixes that cost nothing were made:
 
 The rest stays as crossterm does it on Windows: mouse capture and the keyboard modes are console calls, not escape
 sequences, and there is no kitty keyboard protocol, so Ctrl+Enter and Shift+Enter arrive as Enter (the hints say
-so). Raw attach and terminal Claude are not on Windows at all. For maintainers: the tests that pin the exact bytes of
+so). Terminal Claude is not hosted on Windows. For maintainers: the tests that pin the exact bytes of
 entering and restoring the terminal are Unix-only, gated `out of scope on Windows: tui`, because crossterm writes
-none of those bytes on Windows, and the restore bytes are written only by the Unix signal handler and raw attach.
+none of those bytes on Windows, and the restore bytes are written only by the Unix signal handler.
 
 The client redraws only when something changed: a key, a change from the fleet or the open chat, or a finished
 task. It ticks on a clock only while something on screen moves with time: every 250 ms while the open agent is
@@ -157,37 +157,28 @@ right of the top line.
 
 ### A new agent
 
-`n`, `+ New Agent`, or the leader then `n` from a chat start a new agent. What opens depends on where the person
-chats with their agents, the installation's `ui.chat_in`:
-
-- **In amux** (`amux`, the default): the composer, first. Type what the new agent should work on and Enter starts
-  it and opens its chat (Ctrl+Enter starts it and stays home). The composer's bottom edge is the settings:
-  `+ Name │ Claude · Opus (high) · ask │ ~/source/amux │ laptop`, that is the name (named automatically
-  unless given one), the agent with its model, effort and permission (and Codex's mode when it is not the default),
-  the folder and the host. `ctrl+s` then a letter opens one in a small panel rising from its place on the edge: `n`
-  name, `m` model, `e` effort, `p` permission and mode, `d` folder, `h` host, `a` agent (every agent the host offers, by name: Claude, Codex and the ACP agents set up there); clicking an item
-  does the same. The models, efforts, permissions and modes are what the chosen host says that agent offers there,
-  asked of the host before any agent runs on it; until it answers a model can be typed by name. Another model starts
-  at its own default effort, and a permission it does not take gives way to the normal one. An agent the host
-  says is signed out reads `Codex (not signed in)` on the edge, and in the agent panel with its host's words for
-  signing in (`not signed in · Run codex login.`). Long lists filter as you type; the folder's panel lists the
-  host's folders as its entry says them (repositories, then where its agents and Claude Code and Codex ran lately), and takes a typed path; hosts that are away cannot be picked. Shift+Tab steps Codex's or an ACP agent's mode,
-  or Claude's permissions that still ask, as in a chat; an ACP agent starts on its own mode until one is picked.
-  `p` opens one panel for the permission and the mode, a headed section for each the agent offers (both for
-  Claude, Codex and Antigravity; the modes alone for OpenCode and Grok, whose modes are not permissions), and the
-  key line names it `p permission` where there is a permission section and `p mode` where there are only modes. A permission picked while the
-  agent is to plan, where plan shares the permission's cycle (Claude, Antigravity), starts it not planning. Once the host
-  has said, a setting it offers nothing for is left out of the letters and opens nothing: no model list for an ACP
-  agent before its first conversation on that host, which starts on its own model, and no Shift+Tab in the key line
-  for an agent with nothing to step, such as Grok.
-  Each agent is created as the kind its host runs it as: Claude headless or in its terminal as the host says, Codex
-  on its app server, an ACP agent over ACP.
-- **In each agent's own interface** (`native`): a small window over home with the name, the agent (every agent
-  the host offers, marked `not signed in` where the host says so; one with no terminal of its own opens in its chat), the folder and the host, and no prompt or model,
-  which the agent's own terminal sets. Enter moves from row to row and starts the agent from the last; ←/→ change
-  a choice. Started on this machine, the terminal is
-  handed straight to the new agent (see [raw attach](#raw-attach)); started on another machine its chat opens
-  instead, and says why.
+`n`, `+ New Agent`, or the leader then `n` from a chat start a new agent, with the composer first. Type what the new
+agent should work on and Enter starts it and opens its chat (Ctrl+Enter starts it and stays home). The composer's bottom edge is the settings:
+`+ Name │ Claude · Opus (high) · ask │ ~/source/amux │ laptop`, that is the name (named automatically
+unless given one), the agent with its model, effort and permission (and Codex's mode when it is not the default),
+the folder and the host. `ctrl+s` then a letter opens one in a small panel rising from its place on the edge: `n`
+name, `m` model, `e` effort, `p` permission and mode, `d` folder, `h` host, `a` agent (every agent the host offers, by name: Claude, Codex and the ACP agents set up there); clicking an item
+does the same. The models, efforts, permissions and modes are what the chosen host says that agent offers there,
+asked of the host before any agent runs on it; until it answers a model can be typed by name. Another model starts
+at its own default effort, and a permission it does not take gives way to the normal one. An agent the host
+says is signed out reads `Codex (not signed in)` on the edge, and in the agent panel with its host's words for
+signing in (`not signed in · Run codex login.`). Long lists filter as you type; the folder's panel lists the
+host's folders as its entry says them (repositories, then where its agents and Claude Code and Codex ran lately), and takes a typed path; hosts that are away cannot be picked. Shift+Tab steps Codex's or an ACP agent's mode,
+or Claude's permissions that still ask, as in a chat; an ACP agent starts on its own mode until one is picked.
+`p` opens one panel for the permission and the mode, a headed section for each the agent offers (both for
+Claude, Codex and Antigravity; the modes alone for OpenCode and Grok, whose modes are not permissions), and the
+key line names it `p permission` where there is a permission section and `p mode` where there are only modes. A permission picked while the
+agent is to plan, where plan shares the permission's cycle (Claude, Antigravity), starts it not planning. Once the host
+has said, a setting it offers nothing for is left out of the letters and opens nothing: no model list for an ACP
+agent before its first conversation on that host, which starts on its own model, and no Shift+Tab in the key line
+for an agent with nothing to step, such as Grok.
+Each agent is created as the kind its host runs it as: Claude headless or in its terminal as the host says, Codex
+on its app server, an ACP agent over ACP.
 
 A new agent always shows the values it will start with, as the host's catalogue names them: `new_agent.claude`,
 `new_agent.codex` and `new_agent.<id>` for an ACP agent hold a person's remembered model and effort (never a mode), and whatever they do not set is what the provider's own
@@ -404,8 +395,7 @@ about stays in the feed above. A typed answer or note shows its own line breaks,
 - **Wider access** (Codex): what it wants and why, `Allow for this turn`, `Allow for this session`, `No`.
 - **An ACP agent's permission**: the command, edit or tool, then exactly the choices the agent sent, in its
   order: `Yes`, any it names itself (`Always allow`), and `No`, where Tab adds what to do instead.
-- **What this client cannot answer** (an ask from an agent this build cannot read): the reason, and `Open Claude's
-  terminal` where that terminal can be attached here.
+- **What this client cannot answer** (an ask from an agent this build cannot read): the reason.
 
 When the agent's account needs signing in again, a notice above the composer says so with the provider's message,
 where to do it in its host's words (`Run claude and sign in with /login on desk`; an agent's backticked
@@ -481,8 +471,7 @@ lists what the report holds.
 
 `,` on home, or the leader then `,`, opens the settings screen: this machine's name, starting amux at login (where
 a supervisor can), keeping the machine awake while plugged in, the repositories (Enter on `+ Add a folder…` types one,
-`x` removes the highlighted one), where you chat with agents (`amux's chat` or each agent's own interface),
-usage counts, automatic reports, and the account: who is signed in and on which plan, Enter to sign out, or to
+`x` removes the highlighted one), usage counts, automatic reports, and the account: who is signed in and on which plan, Enter to sign out, or to
 sign in through the browser as on [setting up](#setting-up). These are the daemon's settings for the profile, so
 the phone and every terminal see a change at once; Enter or Space changes the highlighted one, and Esc, `q` or
 `,` goes back.
@@ -512,7 +501,6 @@ so one file serves an older or newer amux; a known key with a bad value is still
 [ui]
 theme = "terminal"    # terminal, dark or light
 color = "auto"        # auto, truecolor or ansi
-chat_in = "amux"      # amux, or native: chat in each agent's own interface, Claude Code's or Codex's
 
 [keybinds]
 leader = "ctrl+a"     # ctrl+<a-z>
@@ -537,7 +525,7 @@ to the shipped dark palette when the terminal does not answer; `dark` and `light
 
 Keys come in three layers. **amux** keys are about amux itself (home, a new agent, hosts, reporting, leaving): on
 home they are bare letters, and in a chat the leader then a letter, mostly the same one (`<leader> s` goes home,
-while `s` on home stops an agent). **This chat** keys act on the open chat (review, attach, focus rows), also under
+while `s` on home stops an agent). **This chat** keys act on the open chat (review, focus rows), also under
 the leader. **Local** keys belong to whatever has focus (an ask, a panel, the overview, home's list, a window) and
 never leak out of it. Control chords are kept for speed and habit only: Ctrl+X stops the turn, Shift+Tab steps the mode or permission, Ctrl+C
 clears the field, Ctrl+O opens the overview, Ctrl+S opens the settings letters. Esc backs out one level and never
@@ -559,7 +547,6 @@ stops the agent or answers an ask; clearing a field and stopping the agent are n
 | ↑ ↓ or `k` `j` | Move the highlight |
 | Home End or `g` `G` | First or last |
 | Enter | Open the chat; on a section heading, fold or unfold it |
-| `a` or Ctrl+Enter | Attach to the agent's own terminal (agents on this machine only); the key line offers it only for an agent that has one |
 | `/` | Filter by name, folder or host |
 | → ← or Space | Show or hide a family's agents |
 | `n` | A new agent |
@@ -665,51 +652,10 @@ clicked.
 | `<leader> d` | Leave for the shell; agents keep running |
 | `<leader> ?` | Every key |
 | `<leader> r` | Review the agent's changes |
-| `<leader> a` | Attach to the agent's own terminal, when it has one on this machine (the panel lists it only then: an ACP agent, headless Claude, a subagent or an agent on another device has none) |
 | `<leader> k`, `<leader> j` | Focus an older or newer row |
 | `<leader> o` | Open or close the focused row, run, turn or group of subagents |
 | `<leader> enter` | Open the chat of the agent the focused row started; on a folded group, open the group |
 | `<leader> y` | Copy the focused row |
-
-During raw attach the leader is read out of the bytes you type: `<leader> d` detaches to the shell, `<leader> s`
-returns home over the attached agent, and a leader followed by any other key goes to the agent exactly as typed.
-The leader is recognised both as its control byte and in the form terminals send when an agent has switched on the
-kitty keyboard protocol.
-
-## Raw attach
-
-Raw attach hands the terminal to an agent's own interface: terminal Claude's own screen, or a Codex terminal view of
-the agent's thread. It is reached with `amux attach <agent>` where `ui.chat_in` is `native` (or with `--in native`),
-with `a` or Ctrl+Enter on home, with the leader then `a` in a chat, by starting an agent for someone who chats in each
-agent's own interface, or from an ask this client cannot answer. Where `ui.chat_in` is `amux`, `amux attach <agent>`
-opens the terminal client on the agent's chat instead.
-
-Terminal bytes never travel over the wire. The client finds the agent's directory by convention,
-`<profile directory>/agents/<agent id>/`, and connects straight to its `pty.sock`; the daemon is not involved.
-[AGENT_PROCESS.md](AGENT_PROCESS.md) describes the socket, including how terminal Claude's screen is replayed to a
-late attacher and how each Codex attach gets its own view of the thread. Three refusals come before any socket is
-tried. Where the agent's own interface is only the configured preference, `amux attach` opens its chat in the
-terminal client instead; where it was asked for with `--in native`, the refusal is the answer:
-
-- **An agent on another host.** Its terminal is on another machine. The refusal points at
-  `amux attach <agent> --in amux`; home shows the same notice.
-- **A stopped agent.** It has no process and so no terminal; the refusal says it is stopped and how to resume it.
-- **Claude started for amux's chat** (headless Claude, as every agent the phone starts is). It has no Claude Code
-  interface; the refusal points at its chat.
-
-While attached, typing and resizes go to the agent. How it ends:
-
-| Ending | `amux attach` | From the terminal client |
-|---|---|---|
-| `<leader> d` | Prints `[detached from <name>]` and returns to the shell | Leaves the client for the shell |
-| `<leader> s` | Opens home over the attached agent | Returns home |
-| The agent ends the connection | Prints `[<name>: <why>]` or `[<name> ended]` and returns to the shell | Leaves the client for the shell |
-
-Only `<leader> s` comes back home. Leaving for home keeps the connection and a model of the agent's screen, so
-attaching to the same agent again repaints it where it was rather than starting over; picking another agent opens
-a second connection. The agent is drawn on the terminal's alternate screen, so leaving gives the shell its own
-screen back rather than the agent's last frame. The terminal is restored whichever way attach ends, including the
-modes the agent's interface switched on.
 
 ## Command-line verbs
 
@@ -720,9 +666,9 @@ these; the entries amux and service managers run are hidden from it and listed a
 | Verb | What it does |
 |---|---|
 | `amux` | Opens the terminal client. |
-| `amux attach <agent>` | Opens the agent's chat in this terminal, in the interface `ui.chat_in` names, or the one `--in amux\|native` asks for; see [raw attach](#raw-attach). |
+| `amux attach <agent>` | Opens the terminal client on the agent's chat. |
 | `amux ls` | Lists the agents with children beneath their parent: name, short id, agent and state. |
-| `amux new <agent>` | Starts an agent (`claude`, `codex` or an ACP agent's id) in the current directory (`--cwd` for another), for the interface `ui.chat_in` names or `--in amux\|native`: Claude runs headless for amux's chat and in a terminal for its own. `--name`, `--model`, `--effort`, `--permission`, `--mode` and `--prompt` for its first prompt, the permission and mode each by the provider's own value; the model and effort come from `new_agent` otherwise and the permission and mode from the provider, except in the agent's own interface, which sets its own. `--mode plan` starts it planning, with `--permission` the one it goes back to; `--permission plan` (or OpenCode's `build`) is refused, saying to use `--mode`. Extra arguments for Claude go after `--`. |
+| `amux new <agent>` | Starts an agent (`claude`, `codex` or an ACP agent's id) in the current directory (`--cwd` for another), Claude as its host runs it. `--name`, `--model`, `--effort`, `--permission`, `--mode` and `--prompt` for its first prompt, the permission and mode each by the provider's own value; the model and effort come from `new_agent` otherwise and the permission and mode from the provider. `--mode plan` starts it planning, with `--permission` the one it goes back to; `--permission plan` (or OpenCode's `build`) is refused, saying to use `--mode`. Extra arguments for Claude go after `--`. |
 | `amux send <agent> <text…>` | Sends a prompt and prints whether the agent took it, and if not, why in a sentence. |
 | `amux settle <agent>` | Files the agent as done with, stopping it now when live, and every descendant is settled with it on its own host: its turn is cancelled the provider's own way (a question waiting on you is dismissed) and it exits, to be resumed later. |
 | `amux resume <agent> [text…]` | Starts a stopped agent again, with an optional first prompt. |
@@ -738,7 +684,7 @@ these; the entries amux and service managers run are hidden from it and listed a
 | `amux status` | Says whether amux is running and under what, its version and this command's, how updates arrive, whether it starts at login, each profile's account and relay link, telemetry, and the config file's path. Starts nothing; exits 0 when the daemon answers and 3 when it does not. |
 | `amux uninstall` | Stops this machine's running agents (asking first on a terminal; `--yes` without one), removes this installation's login item, stops amux, and deletes `~/.amux/bin/amux` and the PATH lines the install script added; with `--delete-data`, the installation's root and config file too. An installation named by `--config` keeps the installed binary, which serves the default one. |
 | `amux update` | Asks the supervisor to install the channel's release now and says whether it started; `--retry` installs it even if it was rolled back here. |
-| `amux config get\|set\|unset <key>` | Reads a setting (its default when the file does not set it), sets one, or removes one so its default applies. A key is dotted (`ui.chat_in`, `new_agent.claude.model`); a value is read as TOML where it is one and as a string otherwise. A write changes that key alone, comments and layout kept, and only when the file still reads after it; a running amux takes it up within seconds, and `start_at_login` writes or removes the login item at once. An unknown key is answered with the everyday settings; the deployment ones (`supervisor`, `updates`, `releases_url`, `discovery.scope`, `root`, `agent.*`) are still accepted. |
+| `amux config get\|set\|unset <key>` | Reads a setting (its default when the file does not set it), sets one, or removes one so its default applies. A key is dotted (`ui.theme`, `new_agent.claude.model`); a value is read as TOML where it is one and as a string otherwise. A write changes that key alone, comments and layout kept, and only when the file still reads after it; a running amux takes it up within seconds, and `start_at_login` writes or removes the login item at once. An unknown key is answered with the everyday settings; the deployment ones (`supervisor`, `updates`, `releases_url`, `discovery.scope`, `root`, `agent.*`) are still accepted. |
 | `amux config edit\|path` | Opens the config file in `$VISUAL` or `$EDITOR` and checks it after, or prints where it is. |
 | `amux server start` | Starts amux detached from the terminal: the supervisor where the install has one, the daemon otherwise. |
 | `amux server stop` | Stops amux cleanly, the supervisor first where one runs; agents keep running. |
@@ -775,7 +721,7 @@ only with all of its callers:
 | Against served hosts: drafts across leaving a chat and the client closing, chats on agents a far host deleted or stopped linking | `crates/tui/tests/served.rs` | `just test-tui` |
 | PNG renderings of the components | [`crates/shot`](../crates/shot/README.md) | `just shot -- render --out DIR` |
 | The storybook: exactly the terminal stories of `tests/stories.json`, in its order, each drawing at every size in both palettes | `crates/shot/src/stories.rs` | `just test-crate shot` |
-| Raw attach, the CLI and the binary against real daemons | `crates/amux/tests/` | `just test-crate amux` |
+| The CLI and the binary against real daemons | `crates/amux/tests/` | `just test-crate amux` |
 | Journeys through the real terminal client: deciding asks and plans, the queue, sending, the composer's states, starting and managing agents, attachments and review, reaching hosts, recovering, reporting a problem, a first run set up from pairing to the first agent | `journeys/`, `crates/testnet/src/journey` | `just journey terminal <name>` |
 
 [TESTING.md](TESTING.md) says how each is run.

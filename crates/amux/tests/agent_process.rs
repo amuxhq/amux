@@ -1,12 +1,11 @@
 //! The agent process as the daemon runs it: the real amux binary's
 //! `amux internal agent <dir>` in its own process group, hosting a fake provider,
 //! with the binary itself at the install path for hooks and tools. The test
-//! stands in for the daemon on ctl.sock and for terminal clients on
-//! pty.sock, and reads what the agent journaled from its directory.
+//! stands in for the daemon on ctl.sock, and reads what the agent journaled
+//! from its directory.
 //!
 //! For each kind: the agent survives its daemon closing ctl.sock mid-turn
-//! and finishes the turn; it serves two attached terminals at once; a
-//! redialling daemon finds it caught up and stops it; it resumes from a
+//! and finishes the turn; a redialling daemon finds it caught up and stops it; it resumes from a
 //! new spec as the same agent on the same provider session; and killed by
 //! process group it leaves nothing running and a directory the next
 //! incarnation starts from.
@@ -14,7 +13,6 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use agent::attach::Attached;
 use agent::local_socket::{self, LocalStream};
 use os::process::Background;
 use patience::{PATIENCE, until};
@@ -23,7 +21,7 @@ use provider_fakes::{SCRIPT_ENV, Script, Step};
 use tokio::io::{ReadHalf, WriteHalf};
 use wire::{
     AgentHello, AgentSpec, ClaudeItem, ClaudePtyInput, ClaudeSdkInput, CodexInput, CodexItem,
-    CtlFrame, EffectiveConfig, Input, Kind, Phase, PromptInput, PtyMode, Stop, claude_item,
+    CtlFrame, EffectiveConfig, Input, Kind, Phase, PromptInput, Stop, claude_item,
     claude_pty_input, claude_sdk_input, codex_input, codex_item, ctl_frame, send_input_response,
 };
 
@@ -368,33 +366,6 @@ fn text(chunk: &str) -> Step {
     }
 }
 
-/// Reads an attached terminal until it has drawn `text`.
-async fn drawn(attached: &mut Attached, text: &str) {
-    let mut seen = String::new();
-    let waited = tokio::time::timeout(PATIENCE, async {
-        while !seen.contains(text) {
-            match attached.next().await.expect("the terminal reads") {
-                Some(bytes) => seen.push_str(&String::from_utf8_lossy(&bytes)),
-                None => panic!("the connection ended before {text:?}; drawn:\n{seen}"),
-            }
-        }
-    })
-    .await;
-    assert!(
-        waited.is_ok(),
-        "timed out waiting for {text:?}; drawn:\n{seen}"
-    );
-}
-
-/// Reads an attached terminal until the agent ends the connection.
-async fn ended(attached: &mut Attached) {
-    tokio::time::timeout(PATIENCE, async {
-        while attached.next().await.expect("the terminal reads").is_some() {}
-    })
-    .await
-    .expect("the connection ends");
-}
-
 async fn life_of_an_agent(kind: Kind) {
     let agent = Fixture::new(kind);
     agent.spec(
@@ -435,46 +406,10 @@ async fn life_of_an_agent(kind: Kind) {
         "the agent outlives its daemon"
     );
 
-    // Two terminals attach at once.
-    let mut terminals = Vec::new();
-    match kind {
-        Kind::ClaudePty => {
-            for _ in 0..2 {
-                let mut attached = Attached::connect(&agent.dir).await.unwrap();
-                assert_eq!(attached.mode(), PtyMode::Files);
-                drawn(&mut attached, "finished with no daemon").await;
-                terminals.push(attached);
-            }
-            terminals[1].resize(33, 111).await.unwrap();
-            for attached in &mut terminals {
-                drawn(attached, "size 33x111").await;
-            }
-        }
-        #[cfg(not(windows))] // out of scope on Windows: attach
-        Kind::Codex => {
-            let thread = agent.provider_session();
-            for _ in 0..2 {
-                let mut attached = Attached::connect(&agent.dir).await.unwrap();
-                assert_eq!(attached.mode(), PtyMode::Stream);
-                drawn(&mut attached, &format!("fake codex resume {thread}")).await;
-                terminals.push(attached);
-            }
-        }
-        Kind::ClaudeSdk => assert!(
-            !agent.dir.join(agent::PTY_SOCK).exists(),
-            "headless Claude has no terminal to attach to"
-        ),
-        // Codex on Windows, whose attach is out of scope there.
-        _ => {}
-    }
-
     // A daemon dialling back in finds it caught up, and stops it.
     let mut daemon = agent.dial().await;
     daemon.stop().await;
     assert!(exits(&mut process).await.success());
-    for attached in &mut terminals {
-        ended(attached).await;
-    }
     agent.assert_released();
     assert!(!agent.dir.join(agent::CTL_SOCK).exists());
     let session = agent.provider_session();
@@ -524,17 +459,6 @@ async fn life_of_an_agent(kind: Kind) {
     .await
     .unwrap();
     agent.assert_released();
-
-    // The killed Codex server's socket is left where the next one listens:
-    // Codex serves one for attach, and speaks over stdio without it.
-    #[cfg(not(windows))] // out of scope on Windows: attach
-    if kind == Kind::Codex {
-        let codex_socket = agent.dir.join(agent::PRIVATE).join("codex.sock");
-        assert!(
-            std::fs::symlink_metadata(&codex_socket).is_ok(),
-            "the killed server left its socket"
-        );
-    }
 
     // The next incarnation records the end the killed one never wrote.
     agent.spec(3, "third", vec![]);

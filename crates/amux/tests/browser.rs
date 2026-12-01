@@ -158,7 +158,7 @@ async fn the_extension_sends_a_page_review_through_the_bridge() {
     let work = desk.work.to_string_lossy().into_owned();
     let created = desk
         .run(&[
-            "new", "claude", "--in", "amux", "--name", "site", "--cwd", &work, "--prompt", "start",
+            "new", "claude", "--name", "site", "--cwd", &work, "--prompt", "start",
         ])
         .await;
     let agent = created_id(&created);

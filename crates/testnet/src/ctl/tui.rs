@@ -37,8 +37,7 @@ pub enum TuiCommand {
         /// A terminal's colours instead of --theme: a JSON file of
         /// `background`, `foreground` and the sixteen `ansi` slots, as
         /// "#rrggbb". The pane answers colour queries with them, the
-        /// client takes its palette from them (`theme: terminal`), and a
-        /// pane attached from this one has them too.
+        /// client takes its palette from them (`theme: terminal`).
         #[arg(long, conflicts_with = "theme")]
         palette: Option<PathBuf>,
         /// The pane's name; the host's name (then host-2, ...) by default.
@@ -106,11 +105,6 @@ pub enum TuiCommand {
     },
     /// Resize the pane's terminal to COLSxROWS.
     Resize { pane: String, size: String },
-    /// Open the agent's native view (Claude's own interface for terminal
-    /// Claude, Codex's own for Codex) with `amux attach` in a new pane,
-    /// sized like PANE, against the host the agent runs on. Prints the new
-    /// pane's name. Detach with C-a d.
-    Attach { pane: String, agent: String },
     /// Watch a pane and use the client in it from this terminal, as a
     /// person at it would. Detach with tmux's C-b d; the pane stays open.
     Watch { pane: String },
@@ -263,7 +257,7 @@ struct Pane {
     /// The terminal's own colours, when it was given some.
     #[serde(default)]
     palette: Option<Palette>,
-    /// What runs in it: the client, or an agent's native view.
+    /// What runs in it.
     what: String,
 }
 
@@ -470,7 +464,6 @@ pub(crate) fn run(folder: &Folder, command: TuiCommand) -> Result<Outcome, Strin
                 json!({"cols": cols, "rows": rows}),
             ))
         }
-        TuiCommand::Attach { pane, agent } => attach(folder, &pane, &agent),
         TuiCommand::Watch { pane } => {
             known(folder, &pane)?;
             let status = tmux_command(folder)?
@@ -693,75 +686,6 @@ fn start_pane(
         ],
     );
     Ok(())
-}
-
-fn attach(folder: &Folder, pane: &str, agent: &str) -> Result<Outcome, String> {
-    let from = known(folder, pane)?;
-    let status = folder.status()?;
-    // The host the agent runs on: attaching through a host that only holds
-    // a copy of it is refused.
-    let fleet = folder.call(json!({"Inventory": {"host": from.host}}))?;
-    let listed = fleet["agents"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|listed| listed["name"] == agent || listed["id"] == agent)
-        .cloned()
-        .ok_or_else(|| format!("{} lists no agent {agent:?}", from.host))?;
-    let owner = status["hosts"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|host| host["host_id"] == listed["host_id"])
-        .cloned()
-        .ok_or_else(|| format!("{agent} runs on a host outside this net"))?;
-    let owner_name = owner["name"].as_str().unwrap_or("?").to_owned();
-    let size = tmux(
-        folder,
-        &[
-            "display-message",
-            "-p",
-            "-t",
-            pane,
-            "#{pane_width}x#{pane_height}",
-        ],
-    )?;
-    let (cols, rows) = self::size(size.trim())?;
-    let name = fresh_name(folder, &format!("{pane}-attach"));
-    let command = client_command(&[
-        binary("amux").to_string_lossy().as_ref(),
-        "--config",
-        owner["config"].as_str().unwrap_or_default(),
-        "attach",
-        listed["id"].as_str().unwrap_or(agent),
-    ]);
-    let work = PathBuf::from(owner["dir"].as_str().unwrap_or_default()).join("work");
-    start_pane(
-        folder,
-        &name,
-        cols,
-        rows,
-        &work,
-        &command,
-        from.palette.as_ref(),
-    )?;
-    let mut all = panes(folder);
-    all.insert(
-        name.clone(),
-        Pane {
-            host: owner_name.clone(),
-            theme: from.theme,
-            palette: from.palette.clone(),
-            what: format!("amux attach {agent}"),
-        },
-    );
-    save_panes(folder, &all)?;
-    Ok(Outcome::new(
-        format!(
-            "pane {name}: {agent}'s native view on {owner_name}, {cols}x{rows} (detach with C-a d)"
-        ),
-        json!({"pane": name}),
-    ))
 }
 
 fn clip(folder: &Folder, pane: &str, file: &Path, image: bool) -> Result<Outcome, String> {

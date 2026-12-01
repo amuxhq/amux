@@ -175,23 +175,20 @@ enum ComponentCatalog {
             row("command-denied", r("x3", 13, .command(
                 command: "rm -rf target", description: "", state: .denied, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: nil,
                 exitCode: nil),
-                decision: Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean instead"))),
+                decision: Decision(outcome: .denied, granted: nil, note: "Use cargo clean instead"))),
             row("command-allowed", r("x4", 14, .command(
                 command: "cargo test -p amux-ui", description: "", state: .succeeded, outputTrimmed: false, outputTail: [], outputLines: 0,
                 durationMs: 12_000, exitCode: 0),
-                decision: Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil))),
+                decision: Decision(outcome: .allowed, granted: .session, note: nil))),
             row("command-allowed-always", r("x8", 14, .command(
                 command: "cargo test -p amux-ui", description: "", state: .succeeded, outputTrimmed: false, outputTail: [], outputLines: 0,
                 durationMs: 12_000, exitCode: 0),
-                decision: Decision(outcome: .allowed, elsewhere: false, granted: .claude(
+                decision: Decision(outcome: .allowed, granted: .claude(
                     subjects: ["cargo test"], directories: [], mode: "", modeName: "", destination: .project), note: nil))),
             row("command-allowed-prefix", r("x9", 14, .command(
                 command: "curl -s localhost:8080/health", description: "", state: .succeeded, outputTrimmed: false, outputTail: [], outputLines: 0,
                 durationMs: 300, exitCode: 0),
-                decision: Decision(outcome: .allowed, elsewhere: false, granted: .commandPrefix(words: ["curl", "-s"]), note: nil))),
-            row("command-elsewhere", r("x5", 15, .toolCall(
-                server: "github", tool: "create_issue", fact: "", state: .succeeded, result: ""),
-                decision: Decision(outcome: .allowed, elsewhere: true, granted: nil, note: nil))),
+                decision: Decision(outcome: .allowed, granted: .commandPrefix(words: ["curl", "-s"]), note: nil))),
             row("command-asking", r("x6", 16, .command(
                 command: "cargo test -p amux-ui", description: "", state: .asking, outputTrimmed: false, outputTail: [], outputLines: 0,
                 durationMs: nil, exitCode: nil), attention: true)),
@@ -1662,10 +1659,10 @@ enum CatalogFixtures {
             r("c10", 10, command("cargo check -p amux-ui", .succeeded, ms: 3_900)),
             r("c11", 11, .fileChange(files: [FileRow(path: "crates/amux-ui/tests/spec/pairing_copy.rs", change: .created(lines: 38), added: 38, removed: 0, line: nil)], state: .succeeded)),
             r("c12", 12, command("cargo test -p amux-ui", .succeeded, ms: 12_000),
-              decision: Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil)),
+              decision: Decision(outcome: .allowed, granted: .session, note: nil)),
             r("c13", 13, command("cargo clippy -p amux-ui", .failed, exit: 1, ms: 6_100, output: ["warning: unused import: `PinError`"], lines: 13)),
             r("c14", 14, command("rm -rf target", .denied, exit: nil),
-              decision: Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean instead")),
+              decision: Decision(outcome: .denied, granted: nil, note: "Use cargo clean instead")),
         ], failed: ["c13"]) + [
             r("c15", 15, .prose(text: [.fixture("Done. The three arms are one now, and the new test asserts on the single string. Clippy still flags an unused import I left for you to decide on.")], streaming: false, workingNote: false)),
         ]
@@ -1702,18 +1699,18 @@ enum CatalogFixtures {
 
     static let docsSweep = FleetCard(
         agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 5, count: 16)),
-        name: "docs-sweep", handle: "docs-sweep", kind: .claudeSdk, provider: "claude", providerName: "Claude", attachable: false, attention: .exited, cwd: "", phaseSinceMs: 0,
+        name: "docs-sweep", handle: "docs-sweep", kind: .claudeSdk, provider: "claude", providerName: "Claude", attention: .exited, cwd: "", phaseSinceMs: 0,
         host: "Studio", hostReach: .online(.direct), children: 0, familyAttention: .exited,
         members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: .finished, repository: nil)
 
     static let family = FamilyHeader(
         children: [
             FleetCard(agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 3, count: 16)),
-                      name: "worker-2", handle: "worker-2", kind: .claudeSdk, provider: "claude", providerName: "Claude", attachable: false, attention: .needsYou, cwd: "", phaseSinceMs: 0,
+                      name: "worker-2", handle: "worker-2", kind: .claudeSdk, provider: "claude", providerName: "Claude", attention: .needsYou, cwd: "", phaseSinceMs: 0,
                       host: "Laptop", hostReach: .online(.direct), children: 0, familyAttention: .needsYou,
                       members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil, repository: nil),
             FleetCard(agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 4, count: 16)),
-                      name: "worker-3", handle: "worker-3", kind: .codex, provider: "codex", providerName: "Codex", attachable: true, attention: .working, cwd: "", phaseSinceMs: 0,
+                      name: "worker-3", handle: "worker-3", kind: .codex, provider: "codex", providerName: "Codex", attention: .working, cwd: "", phaseSinceMs: 0,
                       host: "Studio", hostReach: .online(.direct), children: 0, familyAttention: .working,
                       members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil, repository: nil),
         ],
@@ -1842,7 +1839,7 @@ extension CatalogFixtures {
 
     static func capabilities(acp: Bool, images: Bool = true) -> Capabilities {
         Capabilities(
-            stopsJob: !acp, switchesBack: false, attachable: false, resumable: true, sendsNow: !acp,
+            stopsJob: !acp, switchesBack: false, resumable: true, sendsNow: !acp,
             images: images, files: true, passesUnknownCommands: true)
     }
 
@@ -2487,7 +2484,7 @@ extension CatalogFixtures {
         children: [], attention: .working, needYou: 0,
         parent: FleetCard(
             agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 2, count: 16)),
-            name: "pairing-audit", handle: "pairing-audit", kind: .claudeSdk, provider: "claude", providerName: "Claude", attachable: false, attention: .working,
+            name: "pairing-audit", handle: "pairing-audit", kind: .claudeSdk, provider: "claude", providerName: "Claude", attention: .working,
             cwd: "/Users/ada/src/amux", phaseSinceMs: 0, host: "Studio", hostReach: .online(.direct),
             children: 4, familyAttention: .needsYou, members: 5, descendants: 4, backgroundJobs: 0,
             closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil,

@@ -1057,7 +1057,7 @@ impl Session {
 
     /// Resumes an exited agent with no first message.
     pub async fn resume(&self) -> Result<Agent, RpcError> {
-        let agent = self.inner.agent.resume(None, false).await?;
+        let agent = self.inner.agent.resume(None).await?;
         self.inner.apply(Msg::Entry(agent.clone()));
         Ok(agent)
     }
@@ -1074,7 +1074,7 @@ impl Session {
         if let Some(sending) = inputs::submitted(self.kind(), &draft) {
             self.inner.apply(Msg::Send(sending));
         }
-        match self.inner.agent.resume(Some(draft), false).await {
+        match self.inner.agent.resume(Some(draft)).await {
             Ok(agent) => {
                 self.inner.apply(Msg::Entry(agent.clone()));
                 let accepted = SendInputResponse {

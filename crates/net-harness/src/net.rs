@@ -1344,7 +1344,7 @@ impl Net {
         });
         let person = self.person(&agent.host).await?;
         let launching = self.launching(&host, Some((agent.kind, &script, agent.provider)))?;
-        let resumed = person.agent(&agent).resume(submission, false).await;
+        let resumed = person.agent(&agent).resume(submission).await;
         self.launched(&host, launching);
         Ok(resumed?)
     }

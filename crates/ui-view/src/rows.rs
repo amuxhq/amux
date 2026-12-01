@@ -581,7 +581,7 @@ pub enum FileChangeView {
 }
 
 /// A permission decision: allowed or denied, with what it granted and a
-/// note when the provider says them, and where it was answered.
+/// note when the provider says them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct Decision {
@@ -589,8 +589,6 @@ pub struct Decision {
     /// What an allowance granted beyond this one call.
     pub granted: Option<PermissionGrant>,
     pub note: Option<String>,
-    /// Answered in the provider's own interface.
-    pub elsewhere: bool,
 }
 
 /// What a permission allowed from then on.
@@ -791,7 +789,6 @@ fn decision_view(
         outcome,
         granted,
         note: text(&decision.note),
-        elsewhere: decision.elsewhere,
     })
 }
 

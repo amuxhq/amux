@@ -243,15 +243,15 @@ async fn an_experiment_switched_takes_effect_at_the_next_start() {
 }
 
 /// A change made to the file beside the daemon, as `amux config` makes one,
-/// is in force within moments: setting the interface moves the Claude kind
-/// that follows it.
+/// is in force within moments: setting the Claude kind moves the one the
+/// host publishes.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_to_the_file_beside_the_daemon_is_applied() {
     let desk = Install::new();
     let (daemon, file) = desk_with_file(&desk, "").await;
     let runtime = runtime(&daemon, &desk);
-    std::fs::write(&file, "[ui]\nchat_in = \"native\"\n").unwrap();
-    until("the native interface's Claude to be published", || {
+    std::fs::write(&file, "[new_agent.claude]\nkind = \"terminal\"\n").unwrap();
+    until("terminal Claude to be published", || {
         let kind = runtime
             .host_entry()
             .provider("claude")

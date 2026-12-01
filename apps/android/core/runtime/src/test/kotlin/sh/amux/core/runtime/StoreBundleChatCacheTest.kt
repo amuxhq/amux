@@ -103,7 +103,6 @@ class StoreBundleChatCacheTest {
         capabilities = Capabilities(
             stopsJob = true,
             switchesBack = false,
-            attachable = false,
             resumable = true,
             sendsNow = true,
             images = true,

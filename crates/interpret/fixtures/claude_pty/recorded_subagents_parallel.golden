@@ -135,10 +135,10 @@ agent sub-724016b2 item toolu_01TGnuCGHJg4CGJULoencBWo tool final at=17948319911
 agent sub-724016b2 snapshot NEEDS_YOU queue=[] working_on=- at=1794831991062 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[ask:1->toolu_01TGnuCGHJg4CGJULoencBWo permission:Bash/session <MACHINE_PATH>/session mode=acceptEdits] context=? tasks=? active=[] usage=? servers=[]
 agent sub-724016b2 notice ask ask:1 run "touch c-read.txt" why="Create c-read.txt in the working directory" more=0
 ## 168 recorded 166: fact Hook hook_event_name=PostToolUse tool_use_id=toolu_01TGnuCGHJg4CGJULoencBWo
-agent sub-724016b2 item toolu_01TGnuCGHJg4CGJULoencBWo tool final at=1794831991113 text="" Bash TOOL_STATE_RUNNING decision=DECISION_OUTCOME_ALLOWED elsewhere input=shell:"touch c-read.txt" turn=1
+agent sub-724016b2 item toolu_01TGnuCGHJg4CGJULoencBWo tool final at=1794831991113 text="" Bash TOOL_STATE_RUNNING decision=DECISION_OUTCOME_ALLOWED input=shell:"touch c-read.txt" turn=1
 agent sub-724016b2 snapshot WORKING queue=[] working_on=- at=1794831991092 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 170 recorded 168: fact SubagentTranscript type=user uuid=66faa75e-34f6-47bd-91a2-2b398242d712
-agent sub-724016b2 item toolu_01TGnuCGHJg4CGJULoencBWo tool final at=1794831991113 text="" Bash TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED elsewhere ended=1794831991271 input=shell:"touch c-read.txt" out="(Bash completed with no output)" turn=1
+agent sub-724016b2 item toolu_01TGnuCGHJg4CGJULoencBWo tool final at=1794831991113 text="" Bash TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED ended=1794831991271 input=shell:"touch c-read.txt" out="(Bash completed with no output)" turn=1
 ## 176 recorded 174: fact SubagentTranscript type=assistant uuid=fbae83fb-7e86-4334-bce6-3c6d4ddf6c18
 agent sub-724016b2 item msg_011Ch6c22Q2DQqqANETHW7Rc:0 message final at=1794831992599 text="CHARLIE" turn=1
 ## 179 recorded 177: fact Transcript type=queue-operation

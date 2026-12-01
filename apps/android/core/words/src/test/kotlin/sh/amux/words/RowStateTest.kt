@@ -40,7 +40,6 @@ class RowStateTest {
             kind = kind,
             provider = if (kind == Kind.Codex) "codex" else "claude",
             providerName = if (kind == Kind.Codex) "Codex" else "Claude",
-            attachable = false,
             attention = attention,
             cwd = "~/src/amux",
             phaseSinceMs = phaseSinceMs,

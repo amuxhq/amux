@@ -23,9 +23,10 @@ doctest = false
 
 [dependencies]
 proptest = { workspace = true }
+vt100 = { workspace = true }
 
 [package.metadata.cargo-shear]
-ignored = ["proptest"]
+ignored = ["proptest", "vt100"]
 
 [lints]
 workspace = true

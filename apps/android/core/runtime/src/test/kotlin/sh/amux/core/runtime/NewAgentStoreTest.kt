@@ -173,7 +173,6 @@ class NewAgentStoreTest {
         capabilities = Capabilities(
             stopsJob = true,
             switchesBack = false,
-            attachable = false,
             resumable = true,
             sendsNow = true,
             images = true,
@@ -197,7 +196,6 @@ class NewAgentStoreTest {
             kind = kind,
             provider = if (kind == Kind.Codex) "codex" else "claude",
             providerName = if (kind == Kind.Codex) "Codex" else "Claude",
-            attachable = false,
             attention = Attention.Idle,
             cwd = cwd,
             phaseSinceMs = phaseSinceMs,

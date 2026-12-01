@@ -6,8 +6,9 @@ TEST_DEPS = [
     "//crates/source-tree:source-tree",
     "//crates/patience:patience",
     "//crates/provider-fakes:provider-fakes",
+    "//third-party/rust:futures-util",
     "//third-party/rust:tempfile",
-] + select({"DEFAULT": [], "prelude//os:windows": ["//third-party/rust:futures-util"], "prelude//os:none": ["//third-party/rust:futures-util"]})
+]
 
 amux_rust_library(
     deps = DEPS,

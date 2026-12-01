@@ -60,11 +60,7 @@
 //!   item waits for it, so it sits below the call and the rows before it.
 //!   An interrupt through amux closes it cancelled, cancelling it on the
 //!   hook too; that call's result, a row from a later assistant message,
-//!   and the facts that close every ask close it dismissed. Someone
-//!   watching Claude's own terminal must see the dialog, so while a
-//!   terminal client shows its screen the hook is let go at once, and one
-//!   that comes to it lets go of the hook that waits: Claude draws its dialog, and
-//!   the ask says it is answered there. Its item keeps what was asked.
+//!   and the facts that close every ask close it dismissed.
 //! - A reply's batches open a message item keyed by the hook's message id,
 //!   which is not the row's. Claude writes rows in the order it draws
 //!   replies, so the next text row takes over the oldest reply not yet
@@ -209,9 +205,6 @@ pub(crate) enum AgentFact {
     /// Claude's first screen is its folder-trust dialog; sent before
     /// [`AgentFact::Ready`].
     TrustDialog,
-    /// Whether a terminal client shows Claude's own terminal: sent when
-    /// the first comes to it and when the last leaves it.
-    Watched { watched: bool },
     /// The agent launched Claude without amux's tool server, which an
     /// organization's managed MCP config forbids. Headless Claude's
     /// interpreter reads this one too.
@@ -249,12 +242,6 @@ pub fn ready_fact() -> Vec<u8> {
 /// The fact that Claude's first screen is its folder-trust dialog.
 pub fn trust_dialog_fact() -> Vec<u8> {
     AgentFact::TrustDialog.encode()
-}
-
-/// The fact that some terminal client shows Claude's own terminal, or
-/// that none any longer does.
-pub fn watched_fact(watched: bool) -> Vec<u8> {
-    AgentFact::Watched { watched }.encode()
 }
 
 /// The fact, for either Claude kind, that Claude was launched without
@@ -375,7 +362,6 @@ struct Decision {
     #[serde(with = "serde_pb::opt_msg")]
     grant: Option<ClaudeGrant>,
     note: String,
-    elsewhere: bool,
     /// How a plan ask closed, which its plan carries instead.
     verdict: Option<Verdict>,
     /// How a question closed, which its item carries instead.
@@ -408,14 +394,11 @@ impl Decision {
         }
     }
 
-    fn elsewhere(outcome: DecisionOutcome) -> Self {
+    /// Reached with this outcome and nothing more said: no grant, no note.
+    fn of(outcome: DecisionOutcome) -> Self {
         Self {
             outcome: outcome as i32,
-            grant: None,
-            note: String::new(),
-            elsewhere: true,
-            verdict: None,
-            record: None,
+            ..Self::unknown()
         }
     }
 
@@ -424,7 +407,6 @@ impl Decision {
             outcome: DecisionOutcome::Unknown as i32,
             grant: None,
             note: String::new(),
-            elsewhere: false,
             verdict: None,
             record: None,
         }
@@ -479,7 +461,6 @@ impl Decision {
         ToolDecision {
             outcome: self.outcome,
             note: self.note.clone(),
-            elsewhere: self.elsewhere,
             granted: self.grant.clone().map(tool_decision::Granted::Claude),
         }
     }
@@ -510,11 +491,6 @@ struct AskMeta {
     /// process gave it; None once answered or released, and for a payload
     /// that came without one.
     hook: Option<u64>,
-    /// A form or link left to Claude's own dialog, as the tool server
-    /// asked it: the open ask only says it is answered in the terminal,
-    /// and its item keeps what was asked.
-    #[serde(with = "serde_pb::opt_msg")]
-    asked: Option<ClaudeAsk>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -526,10 +502,9 @@ enum AskShape {
     Trust,
 }
 
-/// An ask whose hook cannot be answered: it was left to Claude's own
-/// dialog, or its payload named no hook.
+/// An ask whose hook cannot be answered: its payload named no hook.
 fn no_hook_for_answer() -> wire::Rejected {
-    crate::reply::unsupported_saying("Claude's terminal is asking this; answer it there")
+    crate::reply::unsupported_saying("Claude gave no way to answer this")
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -659,9 +634,6 @@ pub struct State {
     /// The step of a `!command` typed in Claude's own view, until its
     /// output row.
     bang: Option<String>,
-    /// A terminal client shows Claude's own terminal, so a tool server's
-    /// form is left to Claude's dialog.
-    watched: bool,
     /// The question of the running turn the person replied to instead of
     /// answering, by its item's key. Claude interrupts the turn for the
     /// reply, which it takes as the next prompt: the turn ends completed,
@@ -767,7 +739,6 @@ impl State {
             held_displays: Vec::new(),
             refused: BTreeMap::new(),
             bang: None,
-            watched: false,
             replied: None,
             rows_read: Default::default(),
         }
@@ -1030,7 +1001,7 @@ impl State {
         if left_plan && let Some(key) = self.plan_ask() {
             let decision = Decision {
                 verdict: Some(Verdict::approved_for(Some(permission), &back)),
-                ..Decision::elsewhere(DecisionOutcome::Allowed)
+                ..Decision::of(DecisionOutcome::Allowed)
             };
             self.close(emit, &key, decision);
         }
@@ -1143,62 +1114,10 @@ impl State {
     fn close_ask_item(&mut self, emit: &mut Emit, ask_key: &str, closed: AskClosed) {
         self.release(emit, ask_key);
         if let Some(ask) = self.wire_ask(ask_key) {
-            let ask = self.as_asked(ask);
             self.emit_closed_ask_item(emit, ask_key, ask, closed);
             self.take_ask(emit, ask_key);
         }
         self.asks.remove(ask_key);
-    }
-
-    /// An open ask as its item records it: what the tool server asked,
-    /// for one left to Claude's dialog.
-    fn as_asked(&self, ask: ClaudeAsk) -> ClaudeAsk {
-        match self.asks.get(&ask.key).and_then(|meta| meta.asked.as_ref()) {
-            Some(asked) => ClaudeAsk {
-                body: asked.body.clone(),
-                ..ask
-            },
-            None => ask,
-        }
-    }
-
-    /// Leaves a tool server's form or link to Claude's own dialog for
-    /// someone at its terminal: the hook is let go, so Claude draws it,
-    /// and the open ask says where it is answered.
-    pub(super) fn leave_to_terminal(&mut self, emit: &mut Emit, ask_key: &str) {
-        let Some(meta) = self.asks.get(ask_key) else {
-            return;
-        };
-        if meta.hook.is_none() || meta.asked.is_some() {
-            return;
-        }
-        let Some(open) = self.wire_ask(ask_key) else {
-            return;
-        };
-        let reason = match &open.body {
-            Some(wire::claude_ask::Body::Link(link)) => format!(
-                "{} is showing a link in Claude's terminal; open it there, or stop the agent.",
-                link.server
-            ),
-            Some(wire::claude_ask::Body::Form(form)) => format!(
-                "{} is showing a form in Claude's terminal; answer it there, or stop the agent.",
-                form.server
-            ),
-            _ => return,
-        };
-        self.release(emit, ask_key);
-        self.put_ask(
-            emit,
-            ClaudeAsk {
-                body: Some(wire::claude_ask::Body::Unanswerable(
-                    wire::UnanswerableAsk { reason },
-                )),
-                ..open.clone()
-            },
-        );
-        if let Some(meta) = self.asks.get_mut(ask_key) {
-            meta.asked = Some(open);
-        }
     }
 
     /// An ask closed before the row it waited for lands now, under its
@@ -1270,7 +1189,6 @@ impl State {
                 ..open
             };
             self.put_ask(emit, ask.clone());
-            let ask = self.as_asked(ask);
             self.emit_ask_item(emit, &ask, None);
         }
     }
@@ -1294,7 +1212,7 @@ impl State {
                     |meta| matches!(&meta.shape, AskShape::Answer(shape) if !shape.is_dialog()),
                 )
             {
-                self.close(emit, &key, Decision::elsewhere(outcome));
+                self.close(emit, &key, Decision::of(outcome));
             }
         }
     }
@@ -1828,10 +1746,6 @@ impl Interpreter for ClaudePty {
         // The new process runs none of the last one's subagents, and follows
         // a file again only once Claude names it again.
         state.forget_subagents();
-        // The new process counts its own terminal clients, each of which
-        // says so again: one attached when the last process ended never
-        // said it left.
-        state.watched = false;
         state.resume()
     }
 

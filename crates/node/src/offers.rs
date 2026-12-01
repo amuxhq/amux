@@ -350,7 +350,7 @@ impl Offers {
                         capabilities: Some(match kind {
                             wire::Kind::ClaudePty => AgentCapabilities::claude_pty(),
                             wire::Kind::ClaudeSdk => AgentCapabilities::claude_sdk(),
-                            _ => AgentCapabilities::codex(wire::Platform::here()),
+                            _ => AgentCapabilities::codex(),
                         }),
                     })
                     .collect(),

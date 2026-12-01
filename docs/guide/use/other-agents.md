@@ -47,8 +47,7 @@ never a permission, so `--permission plan` is refused. Leave them out and
 the agent starts with its own settings. A model or effort you change in its chat
 becomes what that agent starts with next time on that device, kept under its
 id (`amux config unset new_agent.opencode.model` forgets it); a mode never
-sticks. These agents have no interface of their
-own, so `amux attach` opens them in amux's chat.
+sticks.
 
 ## Add your own agent
 

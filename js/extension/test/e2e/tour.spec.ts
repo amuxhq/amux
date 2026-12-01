@@ -50,8 +50,8 @@ test.beforeAll(async () => {
   mkdirSync(out, { recursive: true });
   desk = makeDesk();
   amux(desk, "server", "start");
-  amux(desk, "new", "claude", "--in", "amux", "--name", "site", "--cwd", join(desk.root, "work"), "--prompt", "start");
-  amux(desk, "new", "claude", "--in", "amux", "--name", "docs", "--cwd", join(desk.root, "work"), "--prompt", "start");
+  amux(desk, "new", "claude", "--name", "site", "--cwd", join(desk.root, "work"), "--prompt", "start");
+  amux(desk, "new", "claude", "--name", "docs", "--cwd", join(desk.root, "work"), "--prompt", "start");
   const served = await serve((path) => (path.startsWith("/faq") ? FAQ : path.startsWith("/doc") ? DOC : PAGE));
   server = served.server;
   origin = served.origin;

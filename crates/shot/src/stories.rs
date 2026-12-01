@@ -27,7 +27,6 @@ use interpret::{Committer, Replayed, replay};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use serde::Deserialize;
-use settings::ChatInSetting;
 use tui::Theme;
 use tui::chat::ChatView;
 use tui::chat::review::Page as ReviewPage;
@@ -223,12 +222,6 @@ pub fn all() -> Vec<Story> {
             home.key(KeyCode::Char('a'));
             Scene::Home(Box::new(home))
         }),
-        story("new-agent.terminal", || {
-            let mut home = tui::vocabulary::authored_home();
-            home.home.place.chat_in = ChatInSetting::Native;
-            home.key(KeyCode::Char('n'));
-            Scene::Home(Box::new(home))
-        }),
         // Chats.
         story("chat.loading", loading),
         story("chat.working", || {
@@ -384,7 +377,7 @@ fn loading() -> Scene {
     let mut state = SessionState::new(agent(Kind::ClaudeSdk), tui::chat::layout::CAP as usize);
     state.update(Msg::Connection(Connection::Live));
     Scene::Chat(Box::new(ChatScene {
-        view: ChatView::new(b"agent".to_vec(), opened, false),
+        view: ChatView::new(b"agent".to_vec(), opened),
         state,
         now: opened + 1_000,
     }))
@@ -428,7 +421,7 @@ fn recorded(kind: Kind, fixture: &str, pick: Pick) -> ChatScene {
         .cloned()
         .unwrap_or_else(|| panic!("{fixture}: no frame shows what its story names"));
     ChatScene {
-        view: ChatView::new(b"agent".to_vec(), now, false),
+        view: ChatView::new(b"agent".to_vec(), now),
         state,
         now,
     }
@@ -465,7 +458,7 @@ fn acp_ended() -> Scene {
     state.update(Msg::Entry(exited));
     assert_eq!(state.composer(), ui_state::Composer::Ended);
     let mut scene = ChatScene {
-        view: ChatView::new(b"agent".to_vec(), now, false),
+        view: ChatView::new(b"agent".to_vec(), now),
         state,
         now,
     };
@@ -622,7 +615,7 @@ fn subagents(sub: Option<usize>) -> Scene {
         Some(n) => subs[n].clone(),
         None => parent,
     };
-    let mut view = ChatView::new(state.agent().agent_id.clone(), now, false);
+    let mut view = ChatView::new(state.agent().agent_id.clone(), now);
     view.agents = ui_view::chat_agents(&state, &fleet);
     Scene::Chat(Box::new(ChatScene { view, state, now }))
 }

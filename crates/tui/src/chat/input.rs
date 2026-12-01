@@ -292,7 +292,6 @@ impl ChatView {
     ) -> Vec<ChatEffect> {
         match action {
             AskAction::None => vec![],
-            AskAction::Attach => vec![ChatEffect::RawAttach],
             AskAction::OpenUrl(url) => vec![ChatEffect::OpenUrl(url)],
             AskAction::Answer(input) => {
                 // The plan was read from its top; once it is answered, the

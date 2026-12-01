@@ -7,12 +7,10 @@
 //! initialization and capabilities, one response, one native decision,
 //! interrupt and resume; a plan decided, questions skipped and replied to
 //! instead (asks.rs); usage windows read, and what the agent and the host
-//! offer (offers.rs). Codex adds a permission change, a mode change and
-//! attach: its own app co-driving the agent beside amux's client, captured
-//! terminal by terminal (attach.rs). Each kind's corpus scenarios follow
-//! (corpus.rs for both Claude kinds, codex_corpus.rs), and terminal Claude
-//! adds its own (pty.rs) and asks answered in its own attached terminal
-//! (terminal.rs). A scenario asserts protocol structure
+//! offer (offers.rs). Codex adds a permission change and a mode change.
+//! Each kind's corpus scenarios follow (corpus.rs for both Claude kinds,
+//! codex_corpus.rs), and terminal Claude adds its own (pty.rs). A scenario
+//! asserts protocol structure
 //! and real effects, never generated prose: the item classes, asks,
 //! decisions, phase changes and turn ends the interpreter records have the
 //! shape it records for the matching probe recording, replayed from the
@@ -29,7 +27,6 @@
 //! target reports not_run for each one and starts nothing.
 
 mod asks;
-mod attach;
 mod capture;
 mod codex_corpus;
 mod codex_subagents;
@@ -38,7 +35,6 @@ mod offers;
 mod pty;
 mod pty_subagents;
 mod subagents;
-mod terminal;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -80,15 +76,6 @@ const SCENARIO: Duration = Duration::from_secs(600);
 const VERB: Duration = Duration::from_secs(60);
 /// The stack the run's thread has: Linux's default main thread's.
 const RUN_STACK: usize = 8 << 20;
-/// Whether an agent's Codex listens on a socket another client can join:
-/// Codex's own app attached (attach.rs), or the second client that stops a
-/// child (codex_subagents/stop.rs). A Windows host runs Codex over stdio.
-// out of scope on Windows: attach.
-const CODEX_SOCKET: bool = cfg!(unix);
-/// Why a scenario that needs Codex's socket did not run.
-const NO_CODEX_SOCKET: &str = "it needs Codex's socket, which a Windows host doesn't open \
-     (attach is out of scope on Windows)";
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scenario {
     Initialize,
@@ -103,7 +90,6 @@ pub enum Scenario {
     HostCatalogue,
     Permission,
     Mode,
-    Attach,
     MultiTurn,
     Compacted,
     Cleared,
@@ -151,9 +137,6 @@ pub enum Scenario {
     ApiError,
     PermissionScoped,
     PermissionDenied,
-    TerminalAllow,
-    TerminalEscape,
-    TerminalQuestion,
     SubagentsParallel,
     SubagentNested,
     SubagentAsk,
@@ -164,7 +147,6 @@ pub enum Scenario {
     SubagentElicitation,
     ChildCommand,
     ChildApproval,
-    ChildStop,
     ChildContinued,
     ChildResume,
     ChildTools,
@@ -180,7 +162,7 @@ pub enum Scenario {
 }
 
 /// Every scenario, in the order a run takes them.
-pub const SCENARIOS: [Scenario; 86] = [
+pub const SCENARIOS: [Scenario; 81] = [
     Scenario::Initialize,
     Scenario::Respond,
     Scenario::Decide,
@@ -193,7 +175,6 @@ pub const SCENARIOS: [Scenario; 86] = [
     Scenario::HostCatalogue,
     Scenario::Permission,
     Scenario::Mode,
-    Scenario::Attach,
     Scenario::MultiTurn,
     Scenario::Compacted,
     Scenario::Cleared,
@@ -241,9 +222,6 @@ pub const SCENARIOS: [Scenario; 86] = [
     Scenario::ApiError,
     Scenario::PermissionScoped,
     Scenario::PermissionDenied,
-    Scenario::TerminalAllow,
-    Scenario::TerminalEscape,
-    Scenario::TerminalQuestion,
     Scenario::SubagentsParallel,
     Scenario::SubagentNested,
     Scenario::SubagentAsk,
@@ -254,7 +232,6 @@ pub const SCENARIOS: [Scenario; 86] = [
     Scenario::SubagentElicitation,
     Scenario::ChildCommand,
     Scenario::ChildApproval,
-    Scenario::ChildStop,
     Scenario::ChildContinued,
     Scenario::ChildResume,
     Scenario::ChildTools,
@@ -284,7 +261,6 @@ impl Scenario {
             Scenario::HostCatalogue => "host_catalogue",
             Scenario::Permission => "permission",
             Scenario::Mode => "mode",
-            Scenario::Attach => "attach",
             Scenario::MultiTurn => "multi_turn",
             Scenario::Compacted => "compacted",
             Scenario::Cleared => "cleared",
@@ -332,9 +308,6 @@ impl Scenario {
             Scenario::ApiError => "api_error",
             Scenario::PermissionScoped => "permission_scoped",
             Scenario::PermissionDenied => "permission_denied",
-            Scenario::TerminalAllow => "terminal_allow",
-            Scenario::TerminalEscape => "terminal_escape",
-            Scenario::TerminalQuestion => "terminal_question",
             Scenario::SubagentsParallel => "subagents_parallel",
             Scenario::SubagentNested => "subagent_nested",
             Scenario::SubagentAsk => "subagent_ask",
@@ -345,7 +318,6 @@ impl Scenario {
             Scenario::SubagentElicitation => "subagent_elicitation",
             Scenario::ChildCommand => "child_command",
             Scenario::ChildApproval => "child_approval",
-            Scenario::ChildStop => "child_stop",
             Scenario::ChildContinued => "child_continued",
             Scenario::ChildResume => "child_resume",
             Scenario::ChildTools => "child_tools",
@@ -371,9 +343,9 @@ impl Scenario {
     /// reports no usage or tool-server health and takes no permission,
     /// model or effort from amux, and its capture cannot show how amux
     /// answered a tool server's form on its hook (authored fixtures cover
-    /// that); only Codex has amux-set permissions and modes and an app of
-    /// its own to attach; the rest record each kind's corpus (corpus.rs for
-    /// both Claude kinds, pty.rs and terminal.rs for terminal Claude alone,
+    /// that); only Codex has amux-set permissions and modes; the rest record
+    /// each kind's corpus (corpus.rs for both Claude kinds, pty.rs for
+    /// terminal Claude alone,
     /// codex_corpus.rs for Codex), a failing command, an image and a
     /// message sent into the running turn on every kind. A sent review is
     /// recorded where the corpora that the strict decode tests read are
@@ -424,13 +396,9 @@ impl Scenario {
             | Scenario::LongPrompt
             | Scenario::ApiError
             | Scenario::PermissionScoped
-            | Scenario::PermissionDenied
-            | Scenario::TerminalAllow
-            | Scenario::TerminalEscape
-            | Scenario::TerminalQuestion => kind == Kind::ClaudePty,
+            | Scenario::PermissionDenied => kind == Kind::ClaudePty,
             Scenario::Permission
             | Scenario::Mode
-            | Scenario::Attach
             | Scenario::ApprovalDeny
             | Scenario::InjectIdle
             | Scenario::InjectDrain
@@ -452,7 +420,6 @@ impl Scenario {
             | Scenario::ApprovalScopes
             | Scenario::ChildCommand
             | Scenario::ChildApproval
-            | Scenario::ChildStop
             | Scenario::ChildContinued
             | Scenario::ChildResume
             | Scenario::ChildTools => kind == Kind::Codex,
@@ -646,12 +613,6 @@ pub fn main(driver: Driver) -> ExitCode {
     report
         .results
         .sort_by_key(|(scenario, _)| driver.scenarios().iter().position(|s| s == scenario));
-    // The attach capture carries its verdict beside it.
-    if let Some((_, verdict)) = report.results.iter().find(|(scenario, verdict)| {
-        *scenario == Scenario::Attach && !matches!(verdict, Verdict::NotRun(_))
-    }) {
-        attach::write_verdict(verdict);
-    }
     report.print();
     if report.failed() {
         ExitCode::FAILURE
@@ -874,11 +835,17 @@ impl Install {
         let config = path.join("config.toml");
         let socket = path.join("data").join("amux.sock");
         std::fs::create_dir_all(path.join("project")).map_err(|error| error.to_string())?;
+        // Which Claude a new agent runs is the host's to say.
+        let claude_kind = match driver.kind {
+            Kind::ClaudePty => "terminal",
+            _ => "sdk",
+        };
         std::fs::write(
             &config,
             format!(
                 "root = {:?}\nhost_name = \"live\"\nsupervisor = false\n\
-                 [agent]\ngrace_secs = 10\ndrain_secs = 5\n[discovery]\nscope = \"amux-live-{}\"\n",
+                 [agent]\ngrace_secs = 10\ndrain_secs = 5\n[discovery]\nscope = \"amux-live-{}\"\n\
+                 [new_agent.claude]\nkind = \"{claude_kind}\"\n",
                 path.join("data").display().to_string(),
                 uuid::Uuid::new_v4().simple(),
             ),
@@ -1035,8 +1002,8 @@ impl Install {
         self.create_with(scenario, &[]).await
     }
 
-    /// `amux new` with more of the provider's own arguments. Claude runs in
-    /// a terminal for its own interface and headless for amux's.
+    /// `amux new` with more of the provider's own arguments. Which Claude
+    /// runs is the host's config's (`new_agent.claude.kind`).
     async fn create_with(&self, scenario: Scenario, extra: &[&str]) -> Result<Vec<u8>, String> {
         self.create_as(scenario, CLAUDE_MODEL, &[], extra).await
     }
@@ -1051,9 +1018,8 @@ impl Install {
     ) -> Result<Vec<u8>, String> {
         let cwd = self.project(scenario)?.to_string_lossy().into_owned();
         let agent: &[&str] = match self.kind {
-            Kind::ClaudePty => &["claude", "--in", "native"],
             Kind::Codex => &["codex"],
-            _ => &["claude", "--in", "amux"],
+            _ => &["claude"],
         };
         let mut args = vec!["new"];
         args.extend(agent);
@@ -1360,8 +1326,6 @@ impl Install {
             Scenario::HostCatalogue => self.host_catalogue().await,
             Scenario::Permission => self.permission().await,
             Scenario::Mode => self.mode().await,
-            Scenario::Attach if !CODEX_SOCKET => Ok(Verdict::NotRun(NO_CODEX_SOCKET.into())),
-            Scenario::Attach => self.attach().await,
             Scenario::MultiTurn => self.multi_turn().await,
             Scenario::Compacted => self.compacted().await,
             Scenario::Cleared => self.cleared().await,
@@ -1417,9 +1381,6 @@ impl Install {
             Scenario::ApiError => self.api_error().await,
             Scenario::PermissionScoped => self.permission_scoped().await,
             Scenario::PermissionDenied => self.permission_denied().await,
-            Scenario::TerminalAllow => self.terminal_allow().await,
-            Scenario::TerminalEscape => self.terminal_escape().await,
-            Scenario::TerminalQuestion => self.terminal_question().await,
             Scenario::SubagentsParallel => self.subagents_parallel().await,
             Scenario::SubagentNested => self.subagent_nested().await,
             Scenario::SubagentAsk => self.subagent_ask().await,
@@ -1430,11 +1391,6 @@ impl Install {
             Scenario::SubagentElicitation => self.subagent_elicitation().await,
             Scenario::ChildCommand => self.child_command().await,
             Scenario::ChildApproval => self.child_approval().await,
-            // out of scope on Windows: attach (codex_subagents/stop.rs).
-            #[cfg(unix)]
-            Scenario::ChildStop => self.child_stop().await,
-            #[allow(unreachable_patterns)]
-            Scenario::ChildStop => Ok(Verdict::NotRun(NO_CODEX_SOCKET.into())),
             Scenario::ChildContinued => self.child_continued().await,
             Scenario::ChildResume => self.child_resume().await,
             Scenario::ChildTools => self.child_tools().await,

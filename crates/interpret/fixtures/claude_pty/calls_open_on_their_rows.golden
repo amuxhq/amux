@@ -51,10 +51,10 @@ snapshot NEEDS_YOU queue=[] working_on=- at=1800000007000 conversation=s1 model_
 notice ask ask:1 change "notes.md" files=1 created=None why="" more=0
 ## 22 fact {"channel":"transcript","json":{"message":{"content":[{"content":"File created successfully at: notes.md","is_error":false,"tool_use_id":"t3","type":"tool_result"}],"role":"user"},"sessionId":"s1","timestamp":"2027-01-15T08:00:07.050Z","toolUseResult":{"content":"x","filePath":"notes.md","type":"create"},"type":"user","uuid":"r3"}}
 effect hook 1 released
-item t3 tool final at=1800000007000 text="" Write TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED elsewhere ended=1800000007050 created input=write:"notes.md" out="File created successfully at: notes.md" turn=1
+item t3 tool final at=1800000007000 text="" Write TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED ended=1800000007050 created input=write:"notes.md" out="File created successfully at: notes.md" turn=1
 snapshot WORKING queue=[] working_on=- at=1800000007000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 23 fact {"channel":"hook","json":{"duration_ms":40,"hook_event_name":"PostToolUse","tool_input":{"content":"x","file_path":"notes.md"},"tool_name":"Write","tool_response":{"type":"create"},"tool_use_id":"t3"}}
-item t3 tool final at=1800000007000 text="" Write TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED elsewhere started=1800000007000 ended=1800000007050 created input=write:"notes.md" out="File created successfully at: notes.md" turn=1
+item t3 tool final at=1800000007000 text="" Write TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED started=1800000007000 ended=1800000007050 created input=write:"notes.md" out="File created successfully at: notes.md" turn=1
 ## 24 fact {"channel":"hook","json":{"background_tasks":[],"hook_event_name":"Stop"}}
 snapshot WORKING queue=[] working_on=- at=1800000007000 conversation=s1 model_name="Opus 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 25 fact {"channel":"transcript","json":{"message":{"content":[{"text":"Done.","type":"text"}],"id":"m4","model":"claude-opus-5-5","role":"assistant"},"sessionId":"s1","timestamp":"2027-01-15T08:00:07.200Z","type":"assistant","uuid":"a5"}}

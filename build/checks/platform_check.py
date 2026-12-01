@@ -134,11 +134,11 @@ HOMES = (
 )
 
 # What Windows leaves out by choice, as words an `out of scope on
-# Windows:` comment names one by: terminal Claude (claude_pty), raw attach,
-# the wt workspace backend, the browser extension's native host, SSH with a
+# Windows:` comment names one by: terminal Claude (claude_pty), the wt
+# workspace backend, the browser extension's native host, SSH with a
 # Windows far end, Arm64 release artifacts, the terminal client.
 FEATURES = re.compile(
-    r"\b(claude_pty|terminal claude|attach|wt|browser|native host|ssh|arm64|tui)\b",
+    r"\b(claude_pty|terminal claude|wt|browser|native host|ssh|arm64|tui)\b",
     re.IGNORECASE,
 )
 MARKER = re.compile(r"out of scope on Windows:\s*(.*)")

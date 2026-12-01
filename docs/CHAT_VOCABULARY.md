@@ -230,7 +230,7 @@ sends its ticks and the typed words together; a single choice is one or the othe
 | `Form { server, message, fields }` | `Submit` and `Decline`. The view reads the tool server's schema once into fields in the order it writes them, each text, a number, a toggle, one choice or several picks, with its title, whether it is required, the limits the schema sets and what it starts holding: the schema's default, else nothing entered or chosen and a toggle off. The client draws native controls and holds what is entered as a `FormValue` per field; `form_problems` says what keeps each field back and `form_answer` builds the Submit. An untouched toggle is sent off, and a required one is answered by it; text is sent without its surrounding spaces, and a whole number as a whole number. |
 | `Link { server, message, url }` | `OpenLink` and `Decline`. |
 | `Access { reason, read, write, network, hosts }` | `GrantForTurn`, `GrantForSession` and `Deny` (Codex). A grant covers everything the agent asked for; the row records what was granted and for how long. |
-| `Unanswerable { reason }` | None: the provider showed something this build cannot read. The only ways out are Stop and, where the agent's own terminal is on this machine, attaching to it. No interpreter in this build raises one; clients keep drawing it for agents that do. |
+| `Unanswerable { reason }` | None: the provider showed something this build cannot read. The only way out is Stop. No interpreter in this build raises one; clients keep drawing it for agents that do. |
 
 A plan's title is its first line when that line is a `#` heading, past any blank lines, unless the heading only
 says "plan"; the body is the rest. While the first line is still arriving there is no title yet, so a heading
@@ -294,9 +294,8 @@ Once settled, an ask leaves one of two things behind, because rows are one per i
 
 - **A permission decision is meta on the tool call's own row**, since the ask pointed at that item. `Row.decision`
   is a `Decision` with its `DecisionView` (`Allowed`, `Denied`, `AutoApproved`, or `Dismissed` when a fact closed
-  it without saying how), the `scope` and the `note` when the provider says them, and `elsewhere` when it was
-  answered in the provider's own interface. When the scope cannot be recovered (terminal Claude), it is left off
-  rather than guessed.
+  it without saying how), the `scope` and the `note` when the provider says them. When the scope cannot be
+  recovered (terminal Claude), it is left off rather than guessed.
 - **An ask that is the work is its own row**, `RowKind::Ask(AskRow)`, which resolves in place: `Question`
   (Claude's question tool: its questions, then each `AnswerView` with the picks, what was typed and whether it was
   hidden, whether it was skipped, and the note), `Questions` (Codex and Grok), `Plan` with its title, body, `PlanVerdict`, the permission an approval switched to (`mode`, `mode_name`) and send-back note, `Form` with the

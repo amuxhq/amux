@@ -144,7 +144,7 @@ Under `cargo nextest run` the same switch is the environment: `TESTNET_MODE=simu
 ## Holding a test back on Windows
 
 A test runs on every desktop platform. Windows leaves out a short list of features by choice: terminal Claude
-(`claude_pty`) and raw attach, the wt workspace backend, the browser extension's native host, SSH with a Windows
+(`claude_pty`), the wt workspace backend, the browser extension's native host, SSH with a Windows
 machine at the far end, Arm64 release artifacts, and the terminal client beyond its free fixes. A test of one of
 those may be compiled out on Windows, and its gate says which:
 
@@ -300,7 +300,6 @@ just android accessibility                 # Android Robolectric Compose semanti
 just android scope-audit                   # Android Release APK debug-surface and SQLite linkage audit
 just android journey                       # Android stories on amux-android-1; `<story>` for one
 just live claude_sdk all                   # live compatibility for one kind (qualification)
-just live codex attach                     # Codex's own app co-driving a fresh agent; capture in target/live/codex-attach
 just perf                                  # performance qualification (see Performance)
 just coverage                              # every workspace test with line coverage per crate
 just flaky <target> <test> 200             # one test 200 times in a row, stopping at its first failure

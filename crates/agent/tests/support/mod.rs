@@ -439,7 +439,7 @@ impl Agent {
     }
 
     /// Waits until what the agent journaled satisfies `done`. A timeout
-    /// shows the journal, the provider's log and the terminal.
+    /// shows the journal and the provider's log.
     pub async fn wait(&self, what: &str, done: impl Fn(&Log) -> bool) {
         let waited = until(what, || {
             std::future::ready(done(&self.log()).then_some(()).ok_or("not yet"))
@@ -447,10 +447,9 @@ impl Agent {
         .await;
         if let Err(stuck) = waited {
             panic!(
-                "{stuck}\njournal: {:#?}\nprovider log:\n{}\nterminal:\n{:?}",
+                "{stuck}\njournal: {:#?}\nprovider log:\n{}",
                 self.log().sequence(),
                 self.provider_log(),
-                self.terminal_bytes(),
             );
         }
     }
@@ -528,7 +527,7 @@ impl Agent {
         );
     }
 
-    /// Everything the provider wrote to its terminal.
+    /// The kind the agent runs.
     pub fn kind(&self) -> Kind {
         self.kind
     }
@@ -538,15 +537,6 @@ impl Agent {
     pub fn provider_log(&self) -> String {
         std::fs::read_to_string(self.dir.join(agent::PRIVATE).join("provider.log"))
             .unwrap_or_default()
-    }
-
-    pub fn terminal_bytes(&self) -> String {
-        let pty = self.dir.join(agent::PTY);
-        let mut bytes = Vec::new();
-        for start in journal::segments(&pty).unwrap_or_default() {
-            bytes.extend(std::fs::read(journal::segment_path(&pty, start)).unwrap());
-        }
-        String::from_utf8_lossy(&bytes).into_owned()
     }
 }
 

@@ -42,11 +42,6 @@ uuid = { workspace = true, features = ["v4"] }
 wire = { workspace = true, features = ["grpc"] }
 zstd = { workspace = true }
 
-[target.'cfg(unix)'.dependencies]
-# Codex's app-server socket speaks WebSocket.
-futures-util = { workspace = true }
-tokio-tungstenite = { workspace = true }
-
 [dev-dependencies]
 source-tree = { workspace = true }
 futures-util = { workspace = true }

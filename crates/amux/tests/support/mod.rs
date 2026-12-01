@@ -3,7 +3,7 @@
 //! client socket.
 
 pub mod desk;
-#[cfg(not(windows))] // out of scope on Windows: attach
+#[cfg(not(windows))] // out of scope on Windows: the TUI driven through a pty
 pub mod term;
 
 use std::collections::BTreeMap;

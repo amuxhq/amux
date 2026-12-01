@@ -130,8 +130,6 @@ pub enum ChatEffect {
         mime: String,
         bytes: Vec<u8>,
     },
-    /// Hand the terminal to the agent's own interface.
-    RawAttach,
     /// Open the working tree's diff on the review page.
     Review,
     /// The review page, at this changed file.
@@ -335,8 +333,6 @@ pub struct ChatView {
     /// the chip waits for the row to move past it, so the same drafts are
     /// not sent twice while the host marks them.
     review_sent: Option<u64>,
-    /// Whether the agent's own interface can be attached from here.
-    pub attach: bool,
     /// How this machine reaches the agent's host, kept current by the app
     /// from the fleet.
     pub reach: Reach,
@@ -489,7 +485,7 @@ pub struct ChatView {
 }
 
 impl ChatView {
-    pub fn new(agent_id: Vec<u8>, now_ms: i64, attach: bool) -> ChatView {
+    pub fn new(agent_id: Vec<u8>, now_ms: i64) -> ChatView {
         ChatView {
             agent_id,
             anchor: Anchor::Bottom,
@@ -511,7 +507,6 @@ impl ChatView {
             discard_ask: None,
             chip_spot: None,
             review_sent: None,
-            attach,
             // Nothing is known against the host until the app reads the
             // fleet, before the chat is first drawn.
             reach: Reach::Online(wire::RouteKind::Unspecified),

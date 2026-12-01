@@ -10,19 +10,19 @@ final class NewAgentTests: XCTestCase {
         HostProvider(
             provider: "claude", name: "Claude", signInHint: "Run claude and sign in with /login.", version: "",
             capabilities: Capabilities(
-                stopsJob: true, switchesBack: false, attachable: false, resumable: true, sendsNow: true,
+                stopsJob: true, switchesBack: false, resumable: true, sendsNow: true,
                 images: true, files: true, passesUnknownCommands: true),
             signedIn: true),
         HostProvider(
             provider: "codex", name: "Codex", signInHint: "Run codex login.", version: "",
             capabilities: Capabilities(
-                stopsJob: true, switchesBack: false, attachable: true, resumable: true, sendsNow: true,
+                stopsJob: true, switchesBack: false, resumable: true, sendsNow: true,
                 images: true, files: true, passesUnknownCommands: false),
             signedIn: true),
         HostProvider(
             provider: "grok", name: "Grok", signInHint: "Sign in with Grok", version: "1.0.50",
             capabilities: Capabilities(
-                stopsJob: false, switchesBack: false, attachable: false, resumable: true, sendsNow: false,
+                stopsJob: false, switchesBack: false, resumable: true, sendsNow: false,
                 images: false, files: true, passesUnknownCommands: true),
             signedIn: false),
     ]

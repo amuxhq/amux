@@ -187,8 +187,6 @@ enum ToolClass {
 message ToolDecision {
   DecisionOutcome outcome = 1;
   string note = 2;
-  // Answered in the provider's own interface rather than through amux.
-  bool elsewhere = 3;
   // What an allowance granted beyond this one call. Absent when it allowed
   // the call alone, and when the provider did not say which choice was
   // made: Claude's own terminal does not report it.
@@ -621,7 +619,7 @@ message AnsweredQuestion {
 }
 
 // The provider is asking something this build cannot read; the only way out
-// here is to stop the agent or attach a terminal.
+// here is to stop the agent.
 message UnanswerableAsk {
   string reason = 1;
 }

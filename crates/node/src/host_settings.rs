@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::time::SystemTime;
 
 use settings::edit::Change;
-use settings::{ChatInSetting, ClaudeKindSetting, ConfigError, InstallationConfig};
+use settings::{ClaudeKindSetting, ConfigError, InstallationConfig};
 use wire::{ErrorCode, UpdateSettingsRequest};
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -359,10 +359,6 @@ pub(crate) fn to_wire(
         host_name: host_name.to_owned(),
         start_at_login: supervised.then_some(config.start_at_login),
         keep_awake: config.keep_awake,
-        chat_in: match config.ui.chat_in {
-            ChatInSetting::Amux => wire::ChatIn::Amux,
-            ChatInSetting::Native => wire::ChatIn::Native,
-        } as i32,
         claude_kind: match config.new_agent.claude_kind {
             None => wire::Kind::Unspecified,
             Some(ClaudeKindSetting::Sdk) => wire::Kind::ClaudeSdk,
@@ -409,14 +405,6 @@ fn changes(
     if let Some(on) = request.keep_awake {
         changes.push(("keep_awake", Some(on.into())));
     }
-    if let Some(chat_in) = request.chat_in {
-        let word = match wire::ChatIn::try_from(chat_in) {
-            Ok(wire::ChatIn::Amux) => "amux",
-            Ok(wire::ChatIn::Native) => "native",
-            _ => return Err(SettingsError::Invalid("chat_in names no interface".into())),
-        };
-        changes.push(("ui.chat_in", Some(word.into())));
-    }
     if let Some(kind) = request.claude_kind {
         let word = match wire::Kind::try_from(kind) {
             Ok(wire::Kind::Unspecified) => None,
@@ -424,7 +412,7 @@ fn changes(
             Ok(wire::Kind::ClaudePty) => Some("terminal"),
             _ => {
                 return Err(SettingsError::Invalid(
-                    "claude_kind is a Claude kind, or unspecified to follow chat_in".into(),
+                    "claude_kind is a Claude kind, or unspecified for headless Claude".into(),
                 ));
             }
         };
@@ -963,7 +951,7 @@ mod tests {
         let config = settings
             .update(&UpdateSettingsRequest {
                 telemetry: Some(false),
-                chat_in: Some(wire::ChatIn::Native as i32),
+                claude_kind: Some(wire::Kind::ClaudePty as i32),
                 ..request()
             })
             .unwrap();

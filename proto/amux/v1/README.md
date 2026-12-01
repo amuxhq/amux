@@ -26,7 +26,7 @@ application channels on separate native streams.
 | `records.proto` | The kind-neutral session records, and what an agent can do (`AgentCapabilities`) |
 | `chat.proto` | What the kinds share inside a body |
 | `claude.proto`, `codex.proto`, `acp.proto` | The per-kind bodies: terminal and headless Claude, Codex, and every agent that speaks the Agent Client Protocol |
-| `agent_process.proto` | The agent process's spec, its `ctl.sock` and `pty.sock` frames, and what its tool server asks it on `private/agent.sock` |
+| `agent_process.proto` | The agent process's spec, its `ctl.sock` frames, and what its tool server asks it on `private/agent.sock` |
 | `link.proto` | Host-to-host link control |
 | `dump.proto` | The diagnostic dump |
 | `error.proto` | `ErrorReason`, the amux reasons a `google.rpc.ErrorInfo` names |

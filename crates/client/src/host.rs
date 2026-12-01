@@ -154,16 +154,14 @@ impl Agent {
     }
 
     /// Spawns the agent again, its first prompt `initial_prompt` when one
-    /// is given; with `if_suspended`, only if it is live with no process.
+    /// is given.
     pub async fn resume(
         &self,
         initial_prompt: Option<PromptSubmission>,
-        if_suspended: bool,
     ) -> Result<wire::Agent, RpcError> {
         let request = wire::ResumeAgentRequest {
             agent_id: self.id_owned(),
             initial_prompt,
-            if_suspended,
         };
         held(
             self.agents()?

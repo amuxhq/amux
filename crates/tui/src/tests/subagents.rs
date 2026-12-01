@@ -43,11 +43,11 @@ fn finished() -> Family {
 }
 
 fn parent_view(family: &Family) -> ChatView {
-    ChatView::new(b"agent".to_vec(), family.at, false)
+    ChatView::new(b"agent".to_vec(), family.at)
 }
 
 fn sub_view(family: &Family, n: usize) -> ChatView {
-    ChatView::new(family.sub(n).row.agent_id.clone(), family.at, false)
+    ChatView::new(family.sub(n).row.agent_id.clone(), family.at)
 }
 
 /// The subagent's own job as its snapshot lists it, stopping or refused.
@@ -395,9 +395,9 @@ fn a_terminal_claude_subagent_offers_no_stop() {
 }
 
 /// Home lists subagents under their host by their titles, with no folder
-/// of their own, and offers them no terminal and no delete.
+/// of their own, and offers them no delete.
 #[test]
-fn home_lists_subagents_under_their_host_without_a_terminal_or_delete() {
+fn home_lists_subagents_under_their_host_without_a_delete() {
     let family = running();
     let mut home = crate::home::Home::default();
     let host = ui_state::agent_key(&family.state.agent().clone());
@@ -414,9 +414,6 @@ fn home_lists_subagents_under_their_host_without_a_terminal_or_delete() {
     }
     let red = ui_state::agent_key(&family.sub(0).row);
     home.select(red.clone());
-    let screen = fleet_screen(&mut home, fleet);
-    assert!(!screen.contains("a attach"), "{screen}");
-    assert!(home.key(fleet, key(KeyCode::Char('a'))).is_empty());
 
     // Settled, it is not deleted on its own.
     let mut fleet = fleet.clone();
@@ -427,22 +424,6 @@ fn home_lists_subagents_under_their_host_without_a_terminal_or_delete() {
     assert!(home.key(&fleet, key(KeyCode::Char('x'))).is_empty());
     let screen = fleet_screen(&mut home, &fleet);
     assert!(!screen.contains("Delete"), "{screen}");
-
-    let config = crate::TuiConfig {
-        working_dir: ".".into(),
-        leader: 'a',
-        theme: theme(),
-        initial_chat: None,
-        version: "0.7.0".into(),
-        local_host: b"host".to_vec(),
-        layout: None,
-        chat_in: settings::ChatInSetting::Amux,
-        system_clipboard: false,
-    };
-    assert_eq!(
-        crate::app::terminal_refusal(&ui_state::FleetState::new(), &row, &config),
-        Some("a subagent has no terminal of its own".to_owned())
-    );
 }
 
 /// With the mouse, a click on the group's line opens it and a click on one

@@ -71,7 +71,6 @@ class FleetStoreTest {
             kind = Kind.ClaudeSdk,
             provider = "claude",
             providerName = "Claude",
-            attachable = false,
             attention = Attention.Working,
             cwd = "/repo",
             phaseSinceMs = phaseSinceMs,

@@ -2,9 +2,7 @@
 //! agent processes on the fake providers, observed through a client
 //! service the way a terminal subscribes. Drafts across leaving a chat and
 //! the client closing, and chats on agents a far host deleted or stopped
-//! linking. The agents are headless Claude, which every platform hosts;
-//! only raw attach's case needs terminal Claude, which Windows does not
-//! host (see docs/ARCHITECTURE.md, "Windows, as a stated cost").
+//! linking. The agents are headless Claude, which every platform hosts.
 
 use std::time::Duration;
 
@@ -102,7 +100,6 @@ async fn a_draft_left_in_a_chat_is_in_its_composer_when_the_chat_opens_again() {
         version: String::new(),
         local_host: net.host("desk").unwrap().host_id.as_bytes().to_vec(),
         layout: None,
-        chat_in: settings::ChatInSetting::Amux,
         system_clipboard: false,
     };
     let mut app = tui::App::new(client, fleet, config);
@@ -173,7 +170,6 @@ async fn desk_of(names: &[&str]) -> (Net, client::Client, tui::TuiConfig) {
         version: String::new(),
         local_host: net.host("desk").unwrap().host_id.as_bytes().to_vec(),
         layout: None,
-        chat_in: settings::ChatInSetting::Amux,
         system_clipboard: false,
     };
     let node = node(&net, "desk");
@@ -546,62 +542,8 @@ fn screen_text(buffer: &Buffer) -> String {
         .join("\n")
 }
 
-/// Raw attach asked for from inside a chat on another host's agent says
-/// why in words that fit the chat: the notice was home's ("enter opens
-/// its chat"), and in the chat Enter sends the draft.
-#[cfg(not(windows))] // out of scope on Windows: raw attach, on a terminal Claude (claude_pty) agent
-#[tokio::test(flavor = "multi_thread")]
-async fn raw_attach_from_a_far_agents_chat_does_not_say_enter_opens_its_chat() {
-    let net = Net::start(
-        topology().agent(
-            AgentDecl::new("far", "desk")
-                .kind(FakeKind::ClaudePty)
-                .steps(vec![text("Ready."), Step::TurnEnd])
-                .prompt("go"),
-        ),
-    )
-    .await
-    .unwrap();
-    net.settle("far").await.unwrap();
-    let far = net.agent("far").unwrap().id;
-    let config = tui::TuiConfig {
-        working_dir: "/".into(),
-        leader: 'a',
-        theme: theme(),
-        initial_chat: None,
-        version: String::new(),
-        local_host: net.host("laptop").unwrap().host_id.as_bytes().to_vec(),
-        layout: None,
-        chat_in: settings::ChatInSetting::Amux,
-        system_clipboard: false,
-    };
-    let mut app = app_listing(node(&net, "laptop"), config, &[far.as_bytes()]).await;
-    open_chat(&mut app, far.as_bytes()).await;
-    app.key(crossterm::event::KeyEvent::new(
-        crossterm::event::KeyCode::Char('a'),
-        crossterm::event::KeyModifiers::CONTROL,
-    ));
-    press(&mut app, crossterm::event::KeyCode::Char('a'));
-    let mut terminal = Terminal::new(TestBackend::new(140, 30)).unwrap();
-    terminal.draw(|frame| app.draw(frame)).unwrap();
-    let screen = screen_text(terminal.backend().buffer());
-    assert!(
-        screen.contains("another device"),
-        "the chat says the terminal is elsewhere:\n{screen}"
-    );
-    assert!(
-        !screen.contains("enter opens its chat"),
-        "inside far's chat the notice says Enter opens the chat:\n{screen}"
-    );
-    drop(app);
-    tokio::time::timeout(Duration::from_secs(60), net.shutdown())
-        .await
-        .expect("the net shuts down")
-        .unwrap();
-}
-
-/// desk's client with `name`'s chat open, `name` a terminal-less agent on
-/// laptop, the two linked.
+/// desk's client with `name`'s chat open, `name` a headless Claude agent
+/// on laptop, the two linked.
 async fn far_chat(name: &str) -> (Net, tui::App) {
     let net = Net::start(
         topology().agent(
@@ -623,7 +565,6 @@ async fn far_chat(name: &str) -> (Net, tui::App) {
         version: String::new(),
         local_host: net.host("desk").unwrap().host_id.as_bytes().to_vec(),
         layout: None,
-        chat_in: settings::ChatInSetting::Amux,
         system_clipboard: false,
     };
     let mut app = app_listing(node(&net, "desk"), config, &[id.as_bytes()]).await;
@@ -934,7 +875,6 @@ async fn a_new_agent_on_another_host_and_its_first_message_are_addressed_to_that
         version: String::new(),
         local_host: net.host("laptop").unwrap().host_id.as_bytes().to_vec(),
         layout: None,
-        chat_in: settings::ChatInSetting::Amux,
         system_clipboard: false,
     };
     let mut app = app_seeing(laptop, config, desk.as_bytes()).await;
@@ -1011,7 +951,6 @@ async fn a_message_typed_to_a_suspended_agent_wakes_it_and_never_reads_stopped()
         version: String::new(),
         local_host: net.host("desk").unwrap().host_id.as_bytes().to_vec(),
         layout: None,
-        chat_in: settings::ChatInSetting::Amux,
         system_clipboard: false,
     };
     let mut app = app_listing(node(&net, "desk"), config, &[id.as_bytes()]).await;
@@ -1177,7 +1116,6 @@ async fn review_from_the_laptop_with(reviews: bool) -> (Net, tui::App, std::path
         version: String::new(),
         local_host: net.host("laptop").unwrap().host_id.as_bytes().to_vec(),
         layout: None,
-        chat_in: settings::ChatInSetting::Amux,
         system_clipboard: false,
     };
     let mut app = app_listing(node(&net, "laptop"), config, &[id.as_bytes()]).await;

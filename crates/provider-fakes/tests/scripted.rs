@@ -276,8 +276,8 @@ async fn stdio(scenario: &Scenario) -> Result<(), String> {
     let process = first_process(scenario);
     let dir = tempfile::tempdir().unwrap();
     let (path, gate) = script(scenario, dir.path());
-    // A Codex recording was taken over its socket; the run speaks to the
-    // fake over stdio.
+    // A Codex recording taken on a Unix socket names it; the run speaks to
+    // the fake over stdio, as hosts do.
     let mut argv = process.argv.clone();
     if let Some(at) = argv.iter().position(|arg| arg == "--listen") {
         argv[at + 1] = "stdio://".into();

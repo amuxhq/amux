@@ -52,7 +52,6 @@ const STORIES: &[(&str, Tell)] = &[
     ("send-while-away", send_while_away),
     ("send-may-not-have-arrived", send_may_not_have_arrived),
     ("composer-limits", composer_limits),
-    ("new-agent-terminal", new_agent_terminal),
     ("new-agent-worktree", new_agent_worktree),
     ("report-a-problem", report_a_problem),
     ("first-run", first_run),
@@ -1686,103 +1685,6 @@ fn composer_limits(journey: &mut TerminalJourney) -> Proved {
         "refused its credential, Claude's chat put a sign-in notice over a composer that still sends, naming the host to sign in on",
         "signed in again, a message sent from that composer was answered and the answer took the notice away",
         "the desk holds each prompt once",
-        "the client exited 0",
-    ]))
-}
-
-fn new_agent_terminal(journey: &mut TerminalJourney) -> Proved {
-    // Each machine runs its new Claude agents in the interface its own
-    // owner chats in, so the desk is set to the native one too.
-    journey.configure("laptop", "[ui]\nchat_in = \"native\"")?;
-    journey.configure("desk", "[ui]\nchat_in = \"native\"")?;
-    let before = ids(&journey.inventory("laptop", Some("inventory-before"))?);
-    let pane = journey.launch("terminal", "laptop", &[])?;
-    journey.wait(&pane, at_home, "home")?;
-    // On this machine, Start hands the terminal to the new agent.
-    journey.keys(&pane, &["n"])?;
-    journey.wait_terms(&pane, &["New Agent", "named automatically", "[Start]"])?;
-    journey.type_text(&pane, "release-notes")?;
-    journey.wait_terms(&pane, &["Name      release-notes"])?;
-    journey.frame(&pane, "form")?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &["enter start"])?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &["Claude Code (scripted)"])?;
-    journey.type_text(&pane, "Write the notes.")?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &["Ready to write the release notes."])?;
-    journey.keys(&pane, &["C-a", "s"])?;
-    journey.wait(
-        &pane,
-        |frame| at_home(frame) && agent_row(frame, "release-notes").is_some(),
-        "home with release-notes",
-    )?;
-    let made = journey.wait_inventory(
-        "laptop",
-        |agents| agents.iter().any(|agent| agent["name"] == "release-notes"),
-        "created-here",
-    )?;
-    let local = named(&made, "release-notes")?;
-    let local_id = text(&local["id"]);
-    if before.contains(&local_id) || local["host_id"] != journey.host_id("laptop") {
-        return Err(format!("the laptop lists {local}"));
-    }
-    let typed = journey.wait_chat(
-        "laptop",
-        &local_id,
-        |chat| prompts(chat, "Write the notes.").len() == 1,
-        "typed-there",
-    )?;
-    reflected_once(&typed, "Write the notes.")?;
-
-    // On another machine there is no terminal to hand over: its chat opens.
-    journey.keys(&pane, &["n"])?;
-    journey.wait_terms(&pane, &["New Agent"])?;
-    journey.type_text(&pane, "desk-notes")?;
-    journey.keys(&pane, &["Down", "Down", "Down"])?;
-    journey.wait_terms(&pane, &["←→ choose"])?;
-    // The cabin's providers are signed out: asked what it offers, the
-    // cabin says so, and the form names it on each agent.
-    journey.keys(&pane, &["Left", "Left"])?;
-    journey.wait_terms(&pane, &["Claude · not signed in", "Codex · not signed in"])?;
-    journey.frame(&pane, "signed-out-form")?;
-    journey.keys(&pane, &["Right"])?;
-    journey.wait(
-        &pane,
-        |frame| !frame.contains("not signed in"),
-        "the desk's signed-in agents",
-    )?;
-    journey.frame(&pane, "remote-form")?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait(
-        &pane,
-        |frame| {
-            // The chat is there before its model is.
-            chat_of(frame).as_deref() == Some("desk-notes")
-                && frame.contains("its terminal is on another device")
-                && frame.contains("Fake 1")
-        },
-        "desk-notes' chat",
-    )?;
-    journey.frame(&pane, "remote-chat")?;
-    let remote = journey.wait_inventory(
-        "desk",
-        |agents| agents.iter().any(|agent| agent["name"] == "desk-notes"),
-        "created-there",
-    )?;
-    let there = named(&remote, "desk-notes")?;
-    if there["host_id"] != journey.host_id("desk") {
-        return Err(format!(
-            "desk-notes runs on {}, not the desk",
-            there["host_id"]
-        ));
-    }
-    journey.quit_client(&pane)?;
-    Ok(lines(&[
-        "for someone who chats in each agent's own terminal, n opened the New Agent form",
-        "Start on this machine handed the terminal to the new Claude; what was typed there reached it once; leader s came back home",
-        "on the cabin, whose providers are signed out, the form said so on Claude and Codex; on the desk it did not",
-        "Start on the desk created the agent there and opened its chat, saying its terminal is on another machine",
         "the client exited 0",
     ]))
 }

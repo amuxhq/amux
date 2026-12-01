@@ -124,8 +124,7 @@ a field for free text.
 
 A prompt or answer sent to another device's agent is counted once, by the
 device that runs the agent, as its `from` and `remote_host` say; the
-device or phone where you sent it does not count it too. Prompts typed straight into an agent's own terminal never pass
-through amux's client, so they show up only in `turns_24h`. SSH pairing is
+device or phone where you sent it does not count it too. SSH pairing is
 counted once amux on this device trusts the other one; an SSH exchange that
 fails before that is not counted.
 

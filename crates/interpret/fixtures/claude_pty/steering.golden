@@ -117,7 +117,7 @@ notice ask ask:1 run "make test" why="" more=0
 effect reply n6 rejected:UNSUPPORTED
 ## 39 fact {"channel":"transcript","json":{"message":{"content":[{"content":"tests ran","tool_use_id":"toolu_2","type":"tool_result"}],"role":"user"},"sessionId":"s1","timestamp":"2027-01-15T08:00:00.185Z","type":"user","uuid":"u7"}}
 effect hook 1 released
-item toolu_2 tool final at=1800000000180 text="" Bash TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED elsewhere ended=1800000000185 input=shell:"make test" out="tests ran" turn=4
+item toolu_2 tool final at=1800000000180 text="" Bash TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED ended=1800000000185 input=shell:"make test" out="tests ran" turn=4
 snapshot WORKING queue=[p5] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 40 input {"id":"n7","send_now":{"target":"p5"}}
 effect reply n7 accepted

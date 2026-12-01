@@ -233,7 +233,6 @@ internal object StoryFleet {
             kind = kind,
             provider = FixtureProviders.of(kind).first.provider,
             providerName = FixtureProviders.of(kind).first.name,
-            attachable = FixtureProviders.of(kind).second.attachable,
             attention = attention,
             cwd = if (native) "" else "/Users/ada/src/$name",
             phaseSinceMs = NOW_MS - minutes * MINUTE_MS,

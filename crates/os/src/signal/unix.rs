@@ -117,20 +117,6 @@ pub(super) async fn terminated() -> io::Result<Stop> {
 
 pub(super) fn finished() {}
 
-/// SIGWINCH, through tokio.
-#[derive(Debug)]
-pub(super) struct Resizes(tokio::signal::unix::Signal);
-
-impl Resizes {
-    pub(super) fn listen() -> io::Result<Resizes> {
-        signal(SignalKind::window_change()).map(Resizes)
-    }
-
-    pub(super) async fn recv(&mut self) -> Option<()> {
-        self.0.recv().await
-    }
-}
-
 #[cfg(any(test, feature = "testing"))]
 pub(super) fn deliver(event: super::testing::Event) -> io::Result<bool> {
     use super::testing::Event;

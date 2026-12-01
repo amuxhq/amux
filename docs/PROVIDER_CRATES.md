@@ -14,7 +14,7 @@ to them.
 |---|---|---|---|---|
 | Protocol crate | [`claude-protocol`](../crates/claude-protocol/src/lib.rs) | [`codex-protocol`](../crates/codex-protocol/src/lib.rs) | [`acp-protocol`](../crates/acp-protocol/src/lib.rs) | Every message in both directions, as types, with a decoder and an encoder. Nothing else. |
 | Interpreter module | [`interpret::claude_pty`](../crates/interpret/src/claude_pty/mod.rs) and [`interpret::claude_sdk`](../crates/interpret/src/claude_sdk/mod.rs) | [`interpret::codex`](../crates/interpret/src/codex/mod.rs) | [`interpret::acp`](../crates/interpret/src/acp/mod.rs) | Deciding what to send and what what was received means. |
-| Agent host module | [`agent::claude`](../crates/agent/src/claude.rs) | [`agent::codex`](../crates/agent/src/codex.rs) | [`agent::acp`](../crates/agent/src/acp.rs) | Starting the provider and carrying its bytes: launch arguments, the process, the terminal, sockets, the transcript file, the hook command. |
+| Agent host module | [`agent::claude`](../crates/agent/src/claude.rs) | [`agent::provider`](../crates/agent/src/provider.rs) | [`agent::acp`](../crates/agent/src/acp.rs) | Starting the provider and carrying its bytes: launch arguments, the process, the terminal, sockets, the transcript file, the hook command. |
 
 ## Protocol
 
@@ -80,11 +80,11 @@ takes every message type from its protocol crate.
   session files, and probes its version. The rest of the agent process
   uses it for terminal Claude, and hosts the terminal and follows the
   transcript itself.
-- `agent::codex` starts `codex app-server` listening on a socket in the
-  agent's folder (stdio on Windows) and carries whole messages to and from
-  it as bytes; the agent process and its interpreter build and read them
-  with `codex-protocol`. The agent process uses it for every Codex agent
-  and for the catalogue probe.
+- `agent::provider` starts `codex app-server` on its stdin and stdout and
+  carries whole messages to and from it as bytes, one per line; the agent
+  process and its interpreter build and read them with `codex-protocol`.
+  The agent process uses it for every Codex agent and for the catalogue
+  probe.
 - `agent::acp` runs an ACP agent's command over its stdin and stdout (the
   start itself, shared by every platform, is in `agent::provider`) and
   builds the requests of its handshake: `initialize`, then a new, resumed or

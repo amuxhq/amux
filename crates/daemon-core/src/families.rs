@@ -2660,9 +2660,7 @@ mod tests {
             row.snapshot = Some(wire::Snapshot {
                 kind: wire::Kind::Codex as i32,
                 status: wire::AgentStatus::in_phase(phase),
-                capabilities: Some(Box::new(wire::AgentCapabilities::codex(
-                    wire::Platform::here(),
-                ))),
+                capabilities: Some(Box::new(wire::AgentCapabilities::codex())),
                 ..wire::Snapshot::default()
             });
             self.daemon.store.put_agent(&row).unwrap();

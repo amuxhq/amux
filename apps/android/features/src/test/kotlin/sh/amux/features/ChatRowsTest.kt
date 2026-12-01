@@ -241,7 +241,6 @@ class ChatRowsTest {
             ),
             decision = Decision(
                 outcome = DecisionView.Allowed,
-                elsewhere = false,
                 granted = PermissionGrant.Session,
             ),
         )

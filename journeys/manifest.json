@@ -136,13 +136,6 @@
       "claim": "At a usage limit the composer names the window and when it resets, and a prompt still goes and is answered. Refused its credential, headless Claude's chat puts a sign-in notice, naming the host to sign in on, over a composer that still sends; signed in again, a message sent from it is answered and the answer takes the notice away. The host holds each prompt once."
     },
     {
-      "id": "new-agent-terminal",
-      "stage": 17,
-      "clients": ["terminal"],
-      "topology": "journeys/topologies/terminal-flows.json",
-      "claim": "For someone who chats in each agent's own terminal, a new agent starts from a form. Started on this machine, the terminal is handed to the new Claude and what is typed there reaches it once, and the leader's s comes back home; started on another machine, the agent runs there and its chat opens, saying its terminal is elsewhere. On a host whose providers are signed out, the form says so on each agent."
-    },
-    {
       "id": "new-agent-worktree",
       "stage": 17,
       "clients": ["terminal"],

@@ -32,8 +32,6 @@ pub struct FleetCard {
     /// What people call its provider: the name its host gives it, else its
     /// id ("Claude", "OpenCode", the name a person gave their own agent).
     pub provider_name: String,
-    /// Its provider has a terminal of its own the agent can be opened in.
-    pub attachable: bool,
     pub attention: Attention,
     /// How it ended, once it has.
     pub exit_cause: Option<ExitCause>,
@@ -413,7 +411,6 @@ fn card(fleet: &FleetState, local_host: &[u8], agent: &Agent) -> FleetCard {
         kind: agent.kind(),
         provider: agent.provider.clone(),
         provider_name: ui_state::provider_name(fleet.host(&agent.host_id), agent),
-        attachable: ui_state::offered_capabilities(fleet.host(&agent.host_id), agent).attachable,
         attention,
         exit_cause: (attention == Attention::Exited)
             .then(|| ui_state::exit_cause(fleet.host(&agent.host_id), agent)),

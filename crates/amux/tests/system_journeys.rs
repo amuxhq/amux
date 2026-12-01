@@ -13,8 +13,8 @@ use support::{
 
 use crate::support;
 
-/// An agent of each kind (three; two on Windows, which runs no terminal
-/// Claude) is mid-turn when amux is killed. They
+/// A headless Claude agent and a Codex one are mid-turn when amux is
+/// killed. They
 /// finish their turns with nobody reading, outlive their grace and exit.
 /// amux comes back under its supervisor, a newer build is installed and
 /// activated, and every finished turn is in the store; resuming the exited
@@ -41,18 +41,11 @@ async fn survive_daemon() {
 
     desk.run(&["server", "start"]).await;
     let mut agents: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
-    for (name, agent, interface) in [
-        #[cfg(not(windows))] // out of scope on Windows: terminal Claude
-        ("terminal", "claude", "native"),
-        ("headless", "claude", "amux"),
-        ("codex", "codex", "amux"),
-    ] {
+    for (name, agent) in [("headless", "claude"), ("codex", "codex")] {
         let created = desk
             .run(&[
                 "new",
                 agent,
-                "--in",
-                interface,
                 "--name",
                 name,
                 "--cwd",

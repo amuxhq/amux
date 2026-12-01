@@ -260,7 +260,7 @@ enum StoryFleet {
         FleetRow(
             card: FleetCard(
                 agent: key(index, on: host), name: name, handle: handle ?? name, kind: kind, provider: kind == .codex ? "codex" : "claude", providerName: kind == .codex ? "Codex" : "Claude",
-                attachable: kind == .codex || kind == .claudePty, attention: attention,
+                attention: attention,
                 cwd: native ? "" : "/Users/ada/src/\(name)", phaseSinceMs: ms(minutesAgo: minutes),
                 host: host.name, hostReach: reach, children: children, familyAttention: attention,
                 members: children + 1, descendants: children, backgroundJobs: 0, closeHeld: false, filing: filing,

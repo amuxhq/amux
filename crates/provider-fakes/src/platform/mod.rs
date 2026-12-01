@@ -1,13 +1,12 @@
 //! What the fakes ask of the operating system and nothing else does: the
-//! terminal a terminal fake draws in, the Unix-domain sockets Codex's
-//! attach and terminal Claude's messaging are served on, and the session a
-//! scripted tool shell leads. One API with an implementation per OS
-//! (`unix.rs`, `windows.rs`), so the rest of the crate writes no `cfg`.
+//! terminal a terminal fake draws in, the Unix-domain socket terminal
+//! Claude's messaging is served on, and the session a scripted tool shell
+//! leads. One API with an implementation per OS (`unix.rs`, `windows.rs`),
+//! so the rest of the crate writes no `cfg`.
 //!
-//! Windows leaves attach and terminal Claude out, and amux hosts Codex
-//! there over stdio, so the sockets there are none: binding or connecting
-//! one is [`std::io::ErrorKind::Unsupported`], and their stream types have
-//! no values.
+//! Windows leaves terminal Claude out, so the socket there is none: binding
+//! one is [`std::io::ErrorKind::Unsupported`], and its stream type has no
+//! values.
 
 use std::io;
 use std::path::Path;
@@ -51,32 +50,6 @@ pub fn own_session(cmd: &mut std::process::Command) {
     imp::own_session(cmd);
 }
 
-/// Whether this OS has the Unix-domain sockets below.
-pub const UNIX_SOCKETS: bool = cfg!(unix);
-
-/// A connection on a Unix-domain socket, tokio's: `AsyncRead`,
-/// `AsyncWrite`, `Unpin` and `Send`. Windows: none is ever made.
-pub type SocketStream = imp::Stream;
-
-/// A Unix-domain socket listening at a path, for tokio.
-pub struct SocketListener(imp::Listener);
-
-impl SocketListener {
-    /// Binds `path`, which must not exist. Windows: `Unsupported`.
-    pub fn bind(path: &Path) -> io::Result<Self> {
-        imp::Listener::bind(path).map(Self)
-    }
-
-    pub async fn accept(&self) -> io::Result<SocketStream> {
-        self.0.accept().await
-    }
-}
-
-/// Connects to the Unix-domain socket at `path`. Windows: `Unsupported`.
-pub async fn connect(path: &Path) -> io::Result<SocketStream> {
-    imp::connect(path).await
-}
-
 /// A connection on a Unix-domain socket, blocking: `Read` and `Send`.
 /// Windows: none is ever made.
 pub type BlockingStream = imp::BlockingStream;
@@ -100,39 +73,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_socket_binds_and_connects_where_there_are_sockets() {
+    fn a_socket_binds_where_there_are_sockets() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("fake.sock");
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        match BlockingListener::bind(&path) {
-            Ok(listener) => serve_one(listener, &runtime, &path),
+        let bound = BlockingListener::bind(&path);
+        // Unix binds; Windows has no such socket.
+        let unix = cfg!(unix);
+        match bound {
+            Ok(_) => assert!(unix),
             Err(error) => {
-                if UNIX_SOCKETS {
-                    panic!("binding {}: {error}", path.display());
-                }
+                assert!(!unix, "binding {}: {error}", path.display());
                 assert_eq!(error.kind(), io::ErrorKind::Unsupported);
-                let connected = runtime.block_on(connect(&path)).map(drop);
-                assert_eq!(
-                    connected.err().map(|error| error.kind()),
-                    Some(io::ErrorKind::Unsupported)
-                );
-                assert_eq!(
-                    SocketListener::bind(&path).err().map(|error| error.kind()),
-                    Some(io::ErrorKind::Unsupported)
-                );
             }
         }
-    }
-
-    /// A client connected to `listener` and accepted. Windows never calls
-    /// it: its listener has no value.
-    #[allow(unreachable_code, unused_variables)]
-    fn serve_one(listener: BlockingListener, runtime: &tokio::runtime::Runtime, path: &Path) {
-        let accepted = std::thread::spawn(move || listener.accept().map(drop));
-        runtime.block_on(connect(path)).unwrap();
-        accepted.join().unwrap().unwrap();
     }
 }

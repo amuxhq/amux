@@ -8,7 +8,6 @@
 //! one, the far host of an SSH pairing, a service unit, a browser's host
 //! manifest — so it changes only with all of its callers.
 
-mod attach;
 mod browser;
 mod browser_host;
 mod config;
@@ -63,19 +62,11 @@ struct Cli {
 enum Command {
     /// Open an agent's chat in this terminal.
     ///
-    /// It opens in the interface `ui.chat_in` names: amux's chat, or the
-    /// agent's own (Claude Code's or Codex's) where it has one here. An agent
-    /// with no interface of its own on this device, such as one on another
-    /// device or one started from the phone, opens in amux's chat.
-    ///
-    /// In an agent's own interface, <leader> d leaves it for the shell and
-    /// <leader> s opens the fleet over it.
+    /// The terminal client opens on the agent's chat, wherever the agent
+    /// runs; <leader> s goes to the fleet and <leader> d quits to the shell.
     Attach {
         /// The agent's name or id.
         agent: String,
-        /// Open it in this interface instead of the configured one.
-        #[arg(long = "in", value_name = "INTERFACE")]
-        interface: Option<verbs::Interface>,
     },
     /// List the agents, children beneath their parent.
     Ls,
@@ -98,9 +89,6 @@ enum Command {
         /// agent is deleted.
         #[arg(long)]
         worktree: bool,
-        /// Chat with it in this interface instead of the configured one.
-        #[arg(long = "in", value_name = "INTERFACE")]
-        interface: Option<verbs::Interface>,
         /// Its model; the device's default otherwise.
         #[arg(long)]
         model: Option<String>,
@@ -518,9 +506,7 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                     ProfileCommand::Rm { profile } => profiles::delete(&mut door, &profile).await,
                 }
             }
-            Command::Attach { agent, interface } => {
-                ui::attach(&config, profile, &agent, interface.map(Into::into)).await
-            }
+            Command::Attach { agent } => ui::attach(&config, profile, &agent).await,
             Command::Pair {
                 target,
                 qr,
@@ -608,7 +594,6 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                         name,
                         cwd,
                         worktree,
-                        interface,
                         model,
                         effort,
                         permission,
@@ -622,7 +607,6 @@ fn run(command: Command, config_path: Option<PathBuf>, profile: Option<String>) 
                             &selected.id,
                             verbs::Create {
                                 agent,
-                                interface: interface.map(Into::into),
                                 name,
                                 cwd,
                                 worktree,

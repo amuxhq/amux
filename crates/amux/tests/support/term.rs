@@ -19,18 +19,6 @@ pub struct Term {
 }
 
 impl Term {
-    /// `amux attach <agent> --in native` from the desk's own binary: the
-    /// agent's own interface, whatever the desk's config prefers.
-    pub fn attach(desk: &Desk, agent: &str, rows: u16, cols: u16) -> Term {
-        Term::run(
-            desk,
-            &desk.amux_path(),
-            &["attach", agent, "--in", "native"],
-            rows,
-            cols,
-        )
-    }
-
     /// `binary args…` against the desk's install, in a terminal of its own.
     pub fn run(desk: &Desk, binary: &Path, args: &[&str], rows: u16, cols: u16) -> Term {
         let path = desk.path();
@@ -59,8 +47,9 @@ impl Term {
 
     /// Answers the queries a terminal answers: the cursor position, which
     /// the fleet's terminal library asks when it starts, and the device
-    /// attributes terminal Claude asks when it starts. Answers are typed
-    /// into amux, as a terminal types them.
+    /// attributes the client asks after its colour queries, to know the
+    /// terminal has answered them all. Answers are typed into amux, as a
+    /// terminal types them.
     async fn answer(&self, bytes: &[u8]) {
         if bytes.windows(4).any(|window| window == b"\x1b[6n") {
             let (row, col) = self.screen.screen().cursor_position();
@@ -114,11 +103,6 @@ impl Term {
         );
     }
 
-    /// Reads until the terminal has been written `text`.
-    pub async fn drawn(&mut self, text: &str) {
-        self.until(text, |term| term.said().contains(text)).await;
-    }
-
     /// Reads until the screen shows `text` now.
     pub async fn shows(&mut self, text: &str) {
         self.until(text, |term| term.contents().contains(text))
@@ -131,14 +115,6 @@ impl Term {
             .write(keys)
             .await
             .expect("typing reaches amux");
-    }
-
-    pub fn resize(&mut self, rows: u16, cols: u16) {
-        self.screen.set_size(rows, cols);
-        self.process
-            .handle
-            .resize(PtySize { rows, cols })
-            .expect("the terminal resizes");
     }
 
     /// Waits for amux to exit, reading what it says on the way out.

@@ -342,8 +342,6 @@ async fn a_daemon_killed_mid_turn_loses_nothing() {
             .ok(&[
                 "new",
                 "claude",
-                "--in",
-                "amux",
                 "--name",
                 "sdk",
                 "--cwd",
@@ -554,9 +552,7 @@ async fn the_cli_verbs_work_against_a_started_daemon() {
 
     let helper = created_id(
         &install
-            .ok(&[
-                "new", "claude", "--in", "amux", "--name", "helper", "--cwd", &work,
-            ])
+            .ok(&["new", "claude", "--name", "helper", "--cwd", &work])
             .await,
     );
     let client = install.client().await;
@@ -637,9 +633,7 @@ async fn uninstall_stops_agents_and_the_daemon_and_deletes_the_installation() {
     install.run_daemon().await;
     created_id(
         &install
-            .ok(&[
-                "new", "claude", "--in", "amux", "--name", "busy", "--cwd", &work,
-            ])
+            .ok(&["new", "claude", "--name", "busy", "--cwd", &work])
             .await,
     );
 
@@ -774,8 +768,6 @@ async fn switching_an_experiment_restarts_the_daemon_in_place_once() {
             .ok(&[
                 "new",
                 "claude",
-                "--in",
-                "amux",
                 "--name",
                 "sdk",
                 "--cwd",

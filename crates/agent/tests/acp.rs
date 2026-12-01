@@ -99,7 +99,6 @@ async fn an_acp_agent_handshakes_and_runs_a_turn() {
         agent.log().snapshot_envelope().conversation.as_deref(),
         Some(session.as_str())
     );
-    assert!(!agent.dir.join(agent::PTY_SOCK).exists());
     assert!(
         !agent
             .dir

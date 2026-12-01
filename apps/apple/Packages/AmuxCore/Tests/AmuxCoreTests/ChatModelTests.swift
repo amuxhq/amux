@@ -427,7 +427,7 @@ private func frame(
         agent: AgentKey(host: [1], agent: [2]), name: "a",
         provider: ProviderLabel(provider: "claude", name: "Claude"),
         capabilities: Capabilities(
-            stopsJob: true, switchesBack: false, attachable: false, resumable: true, sendsNow: true, images: true,
+            stopsJob: true, switchesBack: false, resumable: true, sendsNow: true, images: true,
             files: true, passesUnknownCommands: true), phase: phase,
         composer: ComposerView(mode: mode, switchedAway: false, activity: nil), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live, caughtUp: caughtUp,
         hasOlder: hasOlder, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil, context: nil, ended: nil, git: nil,

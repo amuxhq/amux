@@ -20,8 +20,7 @@ On Windows the terminal app isn't supported: use the desktop app there. It
 still opens, but Windows' console has no bracketed paste, so a pasted
 message with several lines is sent at its first line break, and Ctrl+Enter
 and Shift+Enter arrive as Enter. The commands at the end of this page work
-on Windows as they do elsewhere, apart from `amux attach`, which opens the
-same terminal chat.
+on Windows as they do elsewhere.
 
 ## Home
 
@@ -234,7 +233,6 @@ and pause, and the keys it offers appear above the key line.
 | Ctrl+A, then `s` | Back to home |
 | Ctrl+A, then `n` | A new agent in the same folder, on the same device |
 | Ctrl+A, then `r` | Review the agent's changes |
-| Ctrl+A, then `a` | Switch to the agent's own interface, for an agent on this device |
 | Ctrl+A, then `x` | Settle the agent and go home, asking first if that would cut work short or end a conversation that can't be resumed |
 | Ctrl+A, then `o` | Open or close the focused line: a step, a run of steps, or a group of subagents |
 | Ctrl+A, then Enter | Open the chat of the subagent the focused line started |
@@ -312,22 +310,6 @@ pushed yet: its commits since the upstream, and its uncommitted changes. The
 count is of the agent's whole folder, so agents sharing one checkout count
 the same changes: it updates when any of them finishes a turn.
 
-## Chatting in each agent's own interface
-
-If you'd rather use Claude Code's or Codex's own screen, tell amux:
-
-```sh
-amux config set ui.chat_in native
-```
-
-New agents then start in their own interface, and opening one hands your
-terminal to it. Inside it, Ctrl+A then `d` leaves for the shell, and Ctrl+A then
-`s` brings home up over it. Everything else you type goes to the agent.
-
-An agent's own interface only opens on the device it runs on. Agents on your
-other devices, and agents started from your phone, open in amux's chat
-wherever you are.
-
 ## Settings
 
 Press `,` on home for settings:
@@ -336,7 +318,6 @@ Press `,` on home for settings:
 - whether amux starts when you log in
 - whether amux keeps this device awake while it's plugged in
 - your repositories, the folders offered first when you start an agent
-- where you chat with agents
 - whether selecting text copies it; turned off, press **C** to copy
 - usage counts and automatic reports ([What amux sends](../understand/what-amux-sends.md))
 - your account: who's signed in, and on which plan

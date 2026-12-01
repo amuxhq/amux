@@ -25,7 +25,7 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`records.proto`](../proto/amux/v1/records.proto) | The kind-neutral records: `Step`, `Item`, `Append`, `Snapshot` and the `AgentStatus` the row repeats, `AgentSettings`, `AgentCapabilities`, sign-in and background jobs, `Kind`, `ExitCause`, agent messages, attachments, blobs, and the streams' `CaughtUp` and `Lagged` |
 | [`chat.proto`](../proto/amux/v1/chat.proto) | What the kinds share inside a body: item bodies, snapshot pieces, asks, input and answer pieces, the catalogue |
 | [`claude.proto`](../proto/amux/v1/claude.proto), [`codex.proto`](../proto/amux/v1/codex.proto), [`acp.proto`](../proto/amux/v1/acp.proto) | The per-kind item, snapshot and input bodies |
-| [`agent_process.proto`](../proto/amux/v1/agent_process.proto) | The agent spec and what seeds its queue, the `ctl.sock` and `pty.sock` frames, and what an agent's tool server asks its agent process on `private/agent.sock` |
+| [`agent_process.proto`](../proto/amux/v1/agent_process.proto) | The agent spec and what seeds its queue, the `ctl.sock` frames, and what an agent's tool server asks its agent process on `private/agent.sock` |
 | [`error.proto`](../proto/amux/v1/error.proto) | `ErrorReason`, the amux reasons an error's `google.rpc.ErrorInfo` names |
 | [`link.proto`](../proto/amux/v1/link.proto), [`pairing_service.proto`](../proto/amux/v1/pairing_service.proto) | Host-to-host link control, and pairing |
 | [`installation_service.proto`](../proto/amux/v1/installation_service.proto) | `InstallationService`: the installation and its profiles |
@@ -226,7 +226,7 @@ it and answers from its copy, so the caller's call is never passed on.
 | `CreateAgent` | `Agent` | Spawn, optionally with a first prompt (see [Creating and resuming](#creating-and-resuming)). Names are unique on a host, counting exited agents: a given name another agent on the host holds gets the next free suffix (`worker-2`), and the returned `Agent` says the name it got. Without a name the daemon gives a word pair (`quiet-otter`) that no other agent on the host and no branch in the folder's repository has. With `new_workspace` the agent's host first makes a worktree on a branch named after the agent, and the agent starts there; under the workspaces experiment it answers with the row first and makes the workspace after ([new workspaces](PROTOCOL.md#new-workspaces)) |
 | `RenameAgent` | `Agent` | A name outside the rule (lowercase letters, digits and hyphens, starting with a letter or digit, at most 64), or one Windows reads as a device's (`con`, `nul`, `aux`, `prn`, `com0`–`com9`, `lpt0`–`lpt9`, refused by every host so a name works on every one), is refused `INVALID_ARGUMENT`, as it is for `CreateAgent`; a name another agent on the host holds, exited ones included, is refused `ALREADY_EXISTS` saying so. The agent's branch keeps the name it was made with |
 | `SetFiling` | `Agent` | Files the agent open, pinned or closed, apart from its lifecycle ([filing](PROTOCOL.md#filing)). Closing ends a live agent now: its running turn is cancelled the provider's own way and it exits, resumable, answered once it has ended. There is no "stop when done". The terminal, the phone and an agent's stop tool all close; the interrupt input is what ends only the turn. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). Pinning is refused for an agent with a parent |
-| `ResumeAgent` | `Agent` | Start the agent's directory again, optionally with a first prompt; with `if_suspended`, only if it is live with no process, so a client acting on a row that may be out of date never starts an agent stopped since |
+| `ResumeAgent` | `Agent` | Start the agent's directory again, optionally with a first prompt |
 | `DeleteAgent` | nothing | Stops the agent if live and removes it for good. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). `discard_workspace_changes` agrees to lose the uncommitted changes of a workspace the delete removes ([new workspaces](PROTOCOL.md#new-workspaces)); unset, they are kept |
 | `PreviewDelete` | what the delete would take | Whether deleting the agent now removes its workspace, the branch checked out there, how many commits only that branch holds (by the rule the removal applies: zero is when the branch goes with the workspace), and the uncommitted work's totals. Changes nothing; who may ask is who may delete. Every client's delete warning is this answer |
 | `SendInput` | a verdict | The interpreter's verdict on one input |
@@ -300,8 +300,7 @@ message AgentSettings {
 }
 
 message PromptSubmission { bytes input_id = 1; PromptInput prompt = 2; bool continued = 3; }
-message ResumeAgentRequest { bytes agent_id = 1; optional PromptSubmission initial_prompt = 2;
-                             bool if_suspended = 3; }
+message ResumeAgentRequest { bytes agent_id = 1; optional PromptSubmission initial_prompt = 2; }
 ```
 
 A create names no host: it is made on the host it is addressed to, so a
@@ -563,17 +562,14 @@ kind or provider id. The interpreter fills them on the agent's snapshot, from
 what the agent's program said; a host fills them for each kind of each `ProviderOnHost` it
 lists, for an agent of that kind started there now, and a client reads the
 ones for an agent's own kind until its first snapshot says its own. Both are
-said on the agent's own host, for that host's platform (Codex attaches
-everywhere but Windows), so a client never works them out from its own: a
-Mac shows a Windows host's Codex as not attachable because that host said
-so. False and unspecified are the safe
+said on the agent's own host, for that host's platform, so a client never
+works them out from its own. False and unspecified are the safe
 reading of each: a client that leaves a control out loses only that control.
 
 | Field | Means | Terminal Claude | Headless Claude | Codex | An ACP agent |
 | --- | --- | --- | --- | --- | --- |
 | `stops_job` | one background job can be stopped (`StopJob`) | no | yes | yes | no |
 | `switches_back` | its own view can go to another conversation and back (`SwitchBack`) | yes | no | no | no |
-| `attachable` | it has a terminal of its own a client on its host can attach to | yes | no | yes, but not on Windows | no |
 | `resumable` | a later process reopens its conversation, so it can suspend and be resumed after it exits | yes | yes | yes | when its `initialize` offered `session/resume` or `session/load`; unknown is no |
 | `sends_now` | a queued prompt can go into the running turn (`SendQueuedNow`) | yes | yes | yes | only an agent known to fold a prompt into its turn (Antigravity) |
 | `images` | a prompt may carry images | yes | yes | yes | when its prompt capabilities take them |
@@ -838,10 +834,8 @@ effort, permission or mode setting, and for terminal Claude its
 permission-mode cycle, the one keystroke a remote client sends, and
 `SwitchBack`, which returns Claude's own view to this agent's conversation
 after it switched to another (refused as unsupported until terminal Claude
-notices such a switch). Raw terminal
-bytes never cross the wire; anything else in Claude's terminal is typed at the
-machine, and a dialog amux cannot answer is left by stopping the agent or
-attaching there. The shared pieces (`PromptInput`, `WithdrawQueued`,
+notices such a switch). No terminal bytes cross the wire, and a dialog amux
+cannot answer is left by stopping the agent. The shared pieces (`PromptInput`, `WithdrawQueued`,
 `SendQueuedNow`, `Interrupt`, `Clear`, `SetModel`, `SetEffort`) and the
 answer pieces are in `chat.proto`; each kind's input
 oneof, with its own settings and its answer message (`ClaudeAnswer`,
@@ -933,7 +927,7 @@ agent may have received it. A resend is a fresh input with a fresh id. The
 state machine is `SessionState` in
 [`crates/ui-state/src/session.rs`](../crates/ui-state/src/session.rs).
 
-The queue lives in the interpreter, not in the provider. A second client's
+The queue lives in the interpreter, not in the provider. Another client's
 prompt lands in the same queue, and every client sees it in the snapshot. It
 holds what waits behind something: a new agent's first prompt, with nothing
 ahead of it, is accepted unqueued and is in the transcript while the provider

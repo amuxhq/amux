@@ -280,12 +280,10 @@ impl AgentService for Agents {
             .heard_from(own.id, &caller)
             .await
             .map_err(|error| status(error.to_wire()))?;
-        let resumed = if request.if_suspended {
-            runtime.wake(own.id, bootstrap).await
-        } else {
-            runtime.resume(own.id, bootstrap).await
-        }
-        .map_err(|error| status(error.to_wire()))?;
+        let resumed = runtime
+            .resume(own.id, bootstrap)
+            .await
+            .map_err(|error| status(error.to_wire()))?;
         record_input(&runtime, &caller, first, Some(false));
         Ok(Response::new(ResumeAgentResponse {
             agent: Some(resumed),

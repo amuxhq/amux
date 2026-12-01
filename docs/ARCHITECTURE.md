@@ -42,7 +42,8 @@ What the design holds itself to:
 Out of scope: the few things Windows leaves out (listed
 [below](#windows-as-a-stated-cost)), semantic search, the daemon scheduling
 or chaining agents (coordination is the agents' own job, through their
-tools, or the person's), and remote raw terminals: a remote agent is a chat.
+tools, or the person's), and a provider's own terminal interface: every
+agent is a chat.
 
 ## Vocabulary
 
@@ -68,7 +69,7 @@ tools, or the person's), and remote raw terminals: a remote agent is a chat.
 
 ## The mental model
 
-![Structured data only ever flows agent → journal → daemon → client. Raw terminal bytes take a separate local-only path that bypasses the daemon entirely. Blue marks files whose deletion the daemon owns.](figures/mental-model.svg)
+![Structured data only ever flows agent → journal → daemon → client. Blue marks files whose deletion the daemon owns.](figures/mental-model.svg)
 
 Structured data moves one way. An agent process appends records to its
 journal; the daemon ingests them into its profile's store and fans each
@@ -76,11 +77,6 @@ committed record out to the clients subscribed to that agent; a client
 reduces the records into its model and draws views of it. Nothing flows
 back along that path except inputs, which the daemon forwards to the agent
 over its control socket and the interpreter answers with a verdict.
-
-Raw terminal bytes take a second path that never touches the daemon. The
-agent writes them to `pty/` in its directory and serves `pty.sock`; a
-terminal client on the same machine derives the directory by convention and
-connects directly (`amux attach`). No terminal byte crosses the network.
 
 There are two reduce loops with one contract between them. The interpreter
 reduces provider facts into records. The UI reduces records into a model.
@@ -300,12 +296,10 @@ agents/<agent_id>/            the agent's UUID; ours, never the provider's
   spec.1, spec.2 …            one AgentSpec per incarnation, written by the daemon before that spawn, never rewritten
   lock                        held by the agent process for its life; the kernel releases it on death; holds its pid
   ctl.sock                    the agent listens; the daemon is its only client
-  pty.sock                    the agent listens; local terminal clients connect (terminal Claude and Codex only)
   tools.sock                  the daemon listens; the agent's tool server and, for a spawn, the agent process are its only clients
   agent.log, agent.log.1      the agent process's stderr, and the part before its last move (1 MiB each)
   journal/0000000000          length-prefixed protobuf steps; the file name is the global offset of its first byte
   journal/0001048576          the next segment (1 MiB by default)
-  pty/0000000000              raw terminal bytes, named the same way (terminal Claude only; the newest four kept)
   blobs/<sha256>              bytes the agent references, and what it offers as an encoded Catalogue the snapshot names, each named by its hash
   review/objects/             the reviews experiment's snapshots of the working tree, as git objects kept out of the repository
   review/indexes/<commit>     a git index of each snapshot the review keeps, which the diff command a sent review names reads
@@ -317,7 +311,6 @@ agents/<agent_id>/            the agent's UUID; ours, never the provider's
     agent.sock                the agent listens; its tool server asks it here, for a child
     hooks.sock                terminal Claude's hook command connects here
     messaging.sock            terminal Claude's messaging socket
-    codex.sock                Codex's app server, for Codex agents; removed when the agent exits
 ```
 
 A Unix socket's path must be short, and a socket under a deep root is often
@@ -333,10 +326,9 @@ the agent's directory.
 |---|---|---|---|---|
 | the directory, `spec.<n>` | daemon | daemon, one file per incarnation | agent at start | daemon, on delete, a parent's delete, or retention; never on exit, because resume uses the directory again |
 | `lock` | daemon | the agent, its pid, as it takes the lock; emptied as it lets go | held by the agent; the daemon try-locks it to probe liveness; `agent_dir::lock_holder` reads the pid of a holder, believed only when that process also serves `private/agent.sock` | with the directory |
-| `ctl.sock`, `pty.sock` | agent | — | the daemon dials `ctl.sock`; terminal clients dial `pty.sock` | agent, at exit |
+| `ctl.sock` | agent | — | the daemon dials it | agent, at exit |
 | `tools.sock` | daemon | — | the agent's tool server; the agent process, for a spawn | daemon, when the agent exits; bound again at resume |
 | `journal/*` | agent | agent | daemon, from its cursor | daemon: segments wholly below a cursor that has reached the drive, keeping the newest two for debug bundles |
-| `pty/*` | agent | agent | terminal clients, by position | agent, oldest first |
 | `blobs/*` | agent or daemon | the agent for what the model attaches and for its catalogue, before the step whose snapshot names it; the daemon for what a person attaches; temp file then rename, so two writers are safe | the provider by path; the daemon to serve `GetBlob` | with the directory |
 | `private/*` | agent | agent | agent, and its part of a debug bundle | with the directory |
 | `review/*` | daemon | daemon, while the reviews experiment is on | git, with the store as an alternate object directory: the daemon, and the agent running the command its sent review names | daemon: with the directory, when the review is started over, and at the next profile open with the experiment off; never in a debug bundle |
@@ -617,17 +609,16 @@ of what differs.
 
 **Left out by choice**, each a module or test gated whole and saying so:
 
-- **Terminal Claude and raw attach.** An agent of kind `claude_pty` there
-  ends before spawning anything, with the cause "terminal Claude is not
-  hosted on Windows in this build; headless Claude and Codex are". ConPTY
-  (which [`pty-host`](../crates/pty-host/src/lib.rs) still builds on,
-  through `portable-pty`) re-renders the child's output in its own escape
+- **Terminal Claude.** An agent of kind `claude_pty` there ends before
+  spawning anything, with the cause "terminal Claude is not hosted on
+  Windows in this build; headless Claude and Codex are". ConPTY (which
+  [`pty-host`](../crates/pty-host/src/lib.rs) still builds on, through
+  `portable-pty`) re-renders the child's output in its own escape
   sequences, so the byte-exact conformance the terminal interpreter is held
   to against Unix recordings cannot hold; Claude's messaging socket is
   Unix-only; and the fake terminal Claude's raw console mode is Unix-only.
-  Codex's app server runs on stdio there rather than on a socket other
-  clients join, so nothing attaches to it. Headless Claude and Codex talk
-  over stdio and are hosted on Windows as everywhere else.
+  Headless Claude and Codex talk over stdio and are hosted on Windows as
+  everywhere else.
 - **The wt workspace backend.**
 - **The browser extension's native host.**
 - **SSH with a Windows machine at the far end.** A Windows host dials out
@@ -693,7 +684,7 @@ code may live in, so callers write no `cfg`:
   end when their input closes, which is the ask; after the deadline the
   job's members are killed
   ([the agent process](AGENT_PROCESS.md#one-decision-one-way-out)).
-- **Local sockets.** `ctl.sock`, `pty.sock`, `tools.sock`, `agent.sock`,
+- **Local sockets.** `ctl.sock`, `tools.sock`, `agent.sock`,
   `hooks.sock`, the profile socket, the front door and `supervisor.sock`
   are named pipes. Each bind makes a fresh pipe and writes its name into
   the file at the socket's path, because a pipe lives on while any
@@ -765,7 +756,7 @@ every message a provider sends or is sent.
 | [`settings`](../crates/settings/src/lib.rs) | Installation, profile and UI settings, and where their files live. |
 | [`redaction`](../crates/redaction/src/lib.rs) | The structural redactor for free text and JSON in reports, logs and captures. |
 | [`log-file`](../crates/log-file/src/lib.rs) | The capped log file every process writes, rotated to one `.1`, and the tail a dump reads. |
-| [`os`](../crates/os/src/lib.rs) | The operating-system primitives several crates share, each one API with an implementation per OS, so callers write no `cfg`: starting a process in the background (no window, detached, breaking away from the starter's job), handle hygiene at start, an agent's `Family` (a Job Object on Windows; process groups, the tether and the census on Unix), a `ProcessRef` that a reused pid can't fool, handing files to a successor, `signal::terminated` (the OS asking a process to stop, a session's end included), the user's own PATH an uninstall takes amux's folder off (`paths::remove_from_user_path`), the system's version and the computer's name (`system::version`, `system::computer_name`), the wake descriptor an app's run loop watches (`wake::Descriptor`), and the smaller facts a caller would otherwise write `cfg` for: the signal mask a launcher left (`process::unblock_signals`), reaping what an exec'd image inherits (`process::reap_inherited`), a pipe as async streams, a terminal's resizes (`signal::Resizes`), a file's identity and execute bit, signing a changed program again and clearing a download's quarantine (macOS), a path from the bytes a program printed, and the login shell. Its `testing` feature adds what only tests use: in-process stop events and `testing::faults`, the filesystem faults a test injects. Depends only on `libc` and `windows-sys`, plus tokio behind its `async` feature, and builds for every target, iOS and Android too. Agent-dir, agent, pty-host, node, amux, analytics, app-embedded, installer, log-file, git-facts, settings, tui, the launcher and test crates may depend on it; no core, nor wire, interpret, the UI library, client or browser-core. Desktop-platform conditionals (`cfg(unix)`, `cfg(windows)`, a desktop `target_os`, `libc::`, `windows_sys::`) live only here and in the few other homes named for platform code, which `just platform-check` holds ([holding a test back on Windows](TESTING.md#holding-a-test-back-on-windows)). |
+| [`os`](../crates/os/src/lib.rs) | The operating-system primitives several crates share, each one API with an implementation per OS, so callers write no `cfg`: starting a process in the background (no window, detached, breaking away from the starter's job), handle hygiene at start, an agent's `Family` (a Job Object on Windows; process groups, the tether and the census on Unix), a `ProcessRef` that a reused pid can't fool, handing files to a successor, `signal::terminated` (the OS asking a process to stop, a session's end included), the user's own PATH an uninstall takes amux's folder off (`paths::remove_from_user_path`), the system's version and the computer's name (`system::version`, `system::computer_name`), the wake descriptor an app's run loop watches (`wake::Descriptor`), and the smaller facts a caller would otherwise write `cfg` for: the signal mask a launcher left (`process::unblock_signals`), reaping what an exec'd image inherits (`process::reap_inherited`), a pipe as async streams, a file's identity and execute bit, signing a changed program again and clearing a download's quarantine (macOS), a path from the bytes a program printed, and the login shell. Its `testing` feature adds what only tests use: in-process stop events and `testing::faults`, the filesystem faults a test injects. Depends only on `libc` and `windows-sys`, plus tokio behind its `async` feature, and builds for every target, iOS and Android too. Agent-dir, agent, pty-host, node, amux, analytics, app-embedded, installer, log-file, git-facts, settings, tui, the launcher and test crates may depend on it; no core, nor wire, interpret, the UI library, client or browser-core. Desktop-platform conditionals (`cfg(unix)`, `cfg(windows)`, a desktop `target_os`, `libc::`, `windows_sys::`) live only here and in the few other homes named for platform code, which `just platform-check` holds ([holding a test back on Windows](TESTING.md#holding-a-test-back-on-windows)). |
 | [`release`](../crates/release/src/lib.rs) | A release channel's signed manifest: signing, verification and the build a host installs, shared by the daemon, the installer and the release tool; the keys a build trusts and the target it was built for; and the version stamp in a built binary, with re-stamping a copy ([`version_stamp`](../crates/release/src/version_stamp.rs)). |
 | [`exe-resource`](../crates/exe-resource/src/lib.rs) | What each Windows program amux ships is linked with besides its code: the application manifest (`asInvoker`, Windows 10 and 11, long paths, UTF-8) and VERSIONINFO with its crate's version, written as a `.res` file the linker takes. The programs' build scripts call it under Cargo and its binary runs as Buck2's resource step (`windows_resource` in `build/rust.bzl`), so both builds embed the same bytes; it also reads them back out of a built program, for the test that checks they are there. |
 | [`installer`](../crates/installer/src/lib.rs) | What every client calls first: finds amux at the front door, downloads the channel's build and checks it against the signed manifest when it is missing, and starts it. Does not link the daemon. |
@@ -779,7 +770,7 @@ every message a provider sends or is sent.
 | [`agent-dir`](../crates/agent-dir/src/lib.rs) | The directory contract: names, the lock, local sockets, control-socket framing and the clock both sides' deadlines run on. |
 | [`journal`](../crates/journal/src/lib.rs) | Append-only journal segments: writer, reader and reclaiming. |
 | [`interpret`](../crates/interpret/src/lib.rs) | The per-kind interpreters (`claude_pty`, `claude_sdk`, `codex`), their shared core, the agent's record, the structure walker a report's core record is written with, and the golden harness. See [interpreters](INTERPRETERS.md). |
-| [`agent`](../crates/agent/src/lib.rs) | The agent process (`amux internal agent <dir>`) and the tool server (`amux internal mcp <dir>`), with each provider's host in a module of its own: [`claude`](../crates/agent/src/claude.rs) (launch settings, hook forwarding, the messaging socket, session files and the version probe) and [`codex`](../crates/agent/src/codex.rs) (Codex's app server started on a socket other clients can join, its messages carried as bytes). |
+| [`agent`](../crates/agent/src/lib.rs) | The agent process (`amux internal agent <dir>`) and the tool server (`amux internal mcp <dir>`), with Claude's host in a module of its own, [`claude`](../crates/agent/src/claude.rs) (launch settings, hook forwarding, the messaging socket, session files and the version probe). Headless Claude, Codex's app server and ACP agents all speak over the child's stdio. |
 | [`git-facts`](../crates/git-facts/src/lib.rs) | An agent folder's branch, base branch, change totals and changed files, and the commits a branch holds alone, read by running git under one pinned configuration; shared by the agent process and the daemon. Also the reviews experiment's snapshots of a working tree, kept in a store outside the repository, and the comparisons between them (see [reviews](REVIEWS.md)). |
 | [`claude-protocol`](../crates/claude-protocol/src/lib.rs) | Claude Code's headless stream, transcript rows and hook payloads as types, with a tolerant decoder. See [provider crates](PROVIDER_CRATES.md). |
 | [`codex-protocol`](../crates/codex-protocol/src/lib.rs) | Codex's app-server messages as types, with a tolerant decoder. |

@@ -134,8 +134,6 @@ async fn install_start_log_on_update_twice_and_uninstall_showing_no_window() {
         .run(&[
             "new",
             "claude",
-            "--in",
-            "amux",
             "--name",
             "worker",
             "--cwd",

@@ -793,23 +793,6 @@ fn a_turn_cancels_the_timer_and_its_end_arms_it_afresh() {
     assert!(!closes(&out) && run.agent.exiting().is_none(), "{out:?}");
 }
 
-#[test]
-fn a_terminal_client_attached_keeps_the_agent_awake() {
-    let mut run = idle_suspending();
-    let out = run.on(Input::Attached { clients: 1 });
-    assert_eq!(suspension_timer(&out), Some(None));
-    assert_eq!(
-        suspension_timer(&run.on(Input::Attached { clients: 2 })),
-        None
-    );
-    assert_eq!(
-        suspension_timer(&run.on(Input::Attached { clients: 1 })),
-        None
-    );
-    let out = run.on(Input::Attached { clients: 0 });
-    assert_eq!(suspension_timer(&out), Some(Some(run.now_ms + AFTER_MS)));
-}
-
 /// A background job, the turn the provider owes for its end, a wake-up
 /// and a grant for the session each keep the agent from suspending.
 #[test]

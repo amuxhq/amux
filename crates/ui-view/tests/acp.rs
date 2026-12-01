@@ -226,7 +226,6 @@ fn the_provider_is_named_and_signed_in_to_as_its_host_says() {
     let card = fleet_card(&fleet, b"host", b"agent").expect("a card");
     assert_eq!(card.provider, "opencode");
     assert_eq!(card.provider_name, "OpenCode");
-    assert!(!card.attachable);
     assert!(matches(&fleet, &row(wire::Lifecycle::Live), "opencode"));
 }
 

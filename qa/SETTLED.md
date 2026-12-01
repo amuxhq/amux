@@ -36,7 +36,7 @@ you are testing still behaves otherwise, that difference is a finding.
 - amux presents agents its own way, on purpose. It folds tool calls into
   short rows, uses its own words, layout, ask cards and keys, and does not
   copy Claude's or Codex's own interface. A difference in presentation from
-  the agent's native view is not a finding. A difference in substance is:
+  how Claude Code or Codex draw the same thing is not a finding. A difference in substance is:
   something missing, a different answer, a choice amux does not offer, a
   state that disagrees.
 - An agent's prose is drawn as markdown, so `&amp;` shows as `&`. Single line

@@ -2617,18 +2617,6 @@
         }
       }
     },
-    "command-elsewhere" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "command-elsewhere"
-          }
-        }
-      }
-    },
     "command-failed" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
@@ -4905,18 +4893,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "x4"
-          }
-        }
-      }
-    },
-    "x5" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "x5"
           }
         }
       }

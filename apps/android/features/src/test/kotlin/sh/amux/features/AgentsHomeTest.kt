@@ -87,7 +87,6 @@ class AgentsHomeTest {
             kind = Kind.ClaudeSdk,
             provider = "claude",
             providerName = "Claude",
-            attachable = false,
             attention = attention,
             cwd = "/Users/ada/source/amux",
             phaseSinceMs = nowMs - 120_000L,

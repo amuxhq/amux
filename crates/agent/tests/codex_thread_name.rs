@@ -1,5 +1,5 @@
-//! A Codex thread carries the agent's name: Codex's own app shows the name
-//! amux does.
+//! A Codex thread carries the agent's name: Codex's desktop app shows the
+//! name amux does, read from disk.
 
 use agent::ExitCause;
 use support::*;

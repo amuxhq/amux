@@ -82,22 +82,22 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         case .codex:
             (ProviderLabel(provider: "codex", name: "Codex"),
              Capabilities(
-                stopsJob: true, switchesBack: false, attachable: true, resumable: true, sendsNow: true,
+                stopsJob: true, switchesBack: false, resumable: true, sendsNow: true,
                 images: true, files: true, passesUnknownCommands: false))
         case .acp:
             (ProviderLabel(provider: "opencode", name: "OpenCode"),
              Capabilities(
-                stopsJob: false, switchesBack: false, attachable: false, resumable: true, sendsNow: false,
+                stopsJob: false, switchesBack: false, resumable: true, sendsNow: false,
                 images: true, files: true, passesUnknownCommands: true))
         case .claudePty:
             (ProviderLabel(provider: "claude", name: "Claude"),
              Capabilities(
-                stopsJob: false, switchesBack: true, attachable: true, resumable: true, sendsNow: true,
+                stopsJob: false, switchesBack: true, resumable: true, sendsNow: true,
                 images: true, files: true, passesUnknownCommands: true))
         case .claudeSdk, .unspecified:
             (ProviderLabel(provider: "claude", name: "Claude"),
              Capabilities(
-                stopsJob: true, switchesBack: false, attachable: false, resumable: true, sendsNow: true,
+                stopsJob: true, switchesBack: false, resumable: true, sendsNow: true,
                 images: true, files: true, passesUnknownCommands: true))
         }
     }

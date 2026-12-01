@@ -164,7 +164,7 @@ public enum Stories {
         FleetCard(
             agent: AgentKey(host: host == machine ? Array(repeating: 1, count: 16) : elsewhere, agent: Array(repeating: number, count: 16)),
             name: name, handle: name, kind: (["claude": .claudeSdk, "codex": .codex] as [String: Kind])[agent.provider] ?? .acp,
-            provider: agent.provider, providerName: agent.name, attachable: agent.capabilities.attachable,
+            provider: agent.provider, providerName: agent.name,
             attention: attention, cwd: home(cwd),
             phaseSinceMs: Int64(Date.now.timeIntervalSince1970 * 1000) - ago * 1000,
             host: host, hostReach: reach, children: children, familyAttention: attention,
@@ -1465,12 +1465,12 @@ extension Capabilities {
     /// What headless Claude, Codex and an ACP agent that reopens its
     /// conversations can do, for the stories.
     static let claude = Capabilities(
-        stopsJob: true, switchesBack: false, attachable: false, resumable: true, sendsNow: true, images: true,
+        stopsJob: true, switchesBack: false, resumable: true, sendsNow: true, images: true,
         files: true, passesUnknownCommands: true)
     static let codex = Capabilities(
-        stopsJob: true, switchesBack: false, attachable: true, resumable: true, sendsNow: true, images: true,
+        stopsJob: true, switchesBack: false, resumable: true, sendsNow: true, images: true,
         files: true, passesUnknownCommands: false)
     static let acp = Capabilities(
-        stopsJob: false, switchesBack: false, attachable: false, resumable: true, sendsNow: false, images: true,
+        stopsJob: false, switchesBack: false, resumable: true, sendsNow: false, images: true,
         files: true, passesUnknownCommands: true)
 }

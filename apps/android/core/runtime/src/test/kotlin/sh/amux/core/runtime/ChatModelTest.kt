@@ -665,7 +665,6 @@ class ChatModelTest {
         capabilities = Capabilities(
             stopsJob = true,
             switchesBack = kind == Kind.ClaudePty,
-            attachable = kind != Kind.ClaudeSdk,
             resumable = true,
             sendsNow = true,
             images = true,

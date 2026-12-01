@@ -3093,7 +3093,7 @@ fn fixed_capabilities(kind: wire::Kind) -> Option<wire::AgentCapabilities> {
     match kind {
         wire::Kind::ClaudePty => Some(wire::AgentCapabilities::claude_pty()),
         wire::Kind::ClaudeSdk => Some(wire::AgentCapabilities::claude_sdk()),
-        wire::Kind::Codex => Some(wire::AgentCapabilities::codex(wire::Platform::here())),
+        wire::Kind::Codex => Some(wire::AgentCapabilities::codex()),
         wire::Kind::Acp | wire::Kind::Unspecified => None,
     }
 }

@@ -45,7 +45,7 @@ item stream:a445b10a-72e8-484d-8717-f05d0421825f message open at=1794787840846 t
 ## 70 recorded 68: fact Hook hook_event_name=Stop
 snapshot WORKING queue=[] working_on=- at=1794787840846 conversation=5b75ebef-f349-424a-84c4-a069db75643c model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=35996/? tasks=? active=[] usage=? servers=[]
 ## 72 recorded 70: fact Hook hook_event_name=PostToolUse tool_use_id=toolu_01DUTwXcG93nCqtpjah9JknP
-agent sub-c7bc14b0 item toolu_01DUTwXcG93nCqtpjah9JknP tool final at=1794787840842 text="" Bash TOOL_STATE_RUNNING decision=DECISION_OUTCOME_ALLOWED elsewhere input=shell:"touch sub-asked.txt" turn=1
+agent sub-c7bc14b0 item toolu_01DUTwXcG93nCqtpjah9JknP tool final at=1794787840842 text="" Bash TOOL_STATE_RUNNING decision=DECISION_OUTCOME_ALLOWED input=shell:"touch sub-asked.txt" turn=1
 agent sub-c7bc14b0 snapshot WORKING queue=[] working_on=- at=1794787840926 conversation=? model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 75 recorded 73: fact Transcript type=assistant uuid=e3090cd6-7ab1-477e-abf5-49564f7553af
 item stream:a445b10a-72e8-484d-8717-f05d0421825f message final at=1794787841043 text="The `toucher` subagent is running in the background. I'll reply with its exact report once it finishes." turn=1
@@ -56,7 +56,7 @@ snapshot IDLE queue=[] working_on=- at=1794787840936 conversation=5b75ebef-f349-
 turn 1 ended completed at=1794787840936 started=1794787836899 opened_by=[226f8ce8-6c73-4d3a-9edc-e968e85d438f] steers=[] answer=[stream:a445b10a-72e8-484d-8717-f05d0421825f] measured=4200
 report 1
 ## 79 recorded 77: fact SubagentTranscript type=user uuid=8e6bec41-195a-4122-8756-1c4cadf436b0
-agent sub-c7bc14b0 item toolu_01DUTwXcG93nCqtpjah9JknP tool final at=1794787840842 text="" Bash TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED elsewhere ended=1794787841151 input=shell:"touch sub-asked.txt" out="(Bash completed with no output)" turn=1
+agent sub-c7bc14b0 item toolu_01DUTwXcG93nCqtpjah9JknP tool final at=1794787840842 text="" Bash TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED ended=1794787841151 input=shell:"touch sub-asked.txt" out="(Bash completed with no output)" turn=1
 ## 89 recorded 87: fact Transcript type=queue-operation
 effect drain subagent aec59f8070eabeb38 until "DONE"
 snapshot WORKING queue=[] working_on=- at=1794787843106 conversation=5b75ebef-f349-424a-84c4-a069db75643c model_name="Haiku 5.5" sign_in=? background=[] asks=[] context=36515/? tasks=? active=[] usage=? servers=[]

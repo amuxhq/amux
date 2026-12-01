@@ -177,15 +177,6 @@ impl State {
             AgentFact::Ready if self.trust_ask().is_some() => return,
             AgentFact::Ready => return self.shared.provider_started(),
             AgentFact::TrustDialog => return self.trust_dialog(emit),
-            AgentFact::Watched { watched } => {
-                self.watched = watched;
-                if watched {
-                    for (key, _) in self.dialog_asks() {
-                        self.leave_to_terminal(emit, &key);
-                    }
-                }
-                return;
-            }
             AgentFact::ToolsWithheld => {
                 self.provider.tools_withheld = true;
                 return;
@@ -507,7 +498,7 @@ impl State {
                 if let Some(key) = answered
                     && self.wire_ask(&key).is_some()
                 {
-                    self.close(emit, &key, Decision::elsewhere(DecisionOutcome::Allowed));
+                    self.close(emit, &key, Decision::of(DecisionOutcome::Allowed));
                 }
             }
             _ => {}
@@ -657,7 +648,6 @@ impl State {
             closed: None,
             agent: agent.clone(),
             hook: hook_number(&request.extensions),
-            asked: None,
         });
         self.put_ask(
             emit,
@@ -703,7 +693,6 @@ impl State {
             closed: None,
             agent: None,
             hook: None,
-            asked: None,
         });
         let option = |label: &str, description: &str| wire::QuestionOption {
             label: label.to_owned(),
@@ -736,8 +725,7 @@ impl State {
     /// A tool server asks the person to fill in a form or open a link,
     /// while one of its calls runs. Claude shows nothing while its hook
     /// waits, so the ask is answered through amux; its own item records
-    /// it, as headless Claude's does. With a terminal client attached, it
-    /// is left to Claude's dialog at once.
+    /// it, as headless Claude's does.
     fn elicitation(&mut self, emit: &mut Emit, elicitation: &Elicitation) {
         let server = elicitation.mcp_server_name.clone();
         let message = elicitation.message.clone();
@@ -787,7 +775,6 @@ impl State {
                 closed: None,
                 agent: Some(child),
                 hook: hook_number(&elicitation.extensions),
-                asked: None,
             });
             let ask = ClaudeAsk {
                 item_key: ask_item::key(&key),
@@ -797,9 +784,6 @@ impl State {
             };
             self.put_ask(emit, ask.clone());
             self.emit_ask_item(emit, &ask, None);
-            if self.watched {
-                self.leave_to_terminal(emit, &ask.key);
-            }
             return;
         }
         // A tool server asks while one of its calls runs; that call's
@@ -829,7 +813,6 @@ impl State {
             closed: None,
             agent: None,
             hook: hook_number(&elicitation.extensions),
-            asked: None,
         });
         let ask = ClaudeAsk {
             item_key: if awaits_row {
@@ -844,9 +827,6 @@ impl State {
         self.shared.open_ask(ask.clone());
         if !awaits_row {
             self.emit_ask_item(emit, &ask, None);
-        }
-        if self.watched {
-            self.leave_to_terminal(emit, &ask.key);
         }
     }
 
@@ -1146,7 +1126,7 @@ impl State {
         if let Some(decision) = &mut tool.decision
             && decision.outcome == DecisionOutcome::Unknown as i32
         {
-            *decision = Decision::elsewhere(outcome).to_wire();
+            *decision = Decision::of(outcome).to_wire();
             decision.note = note.clone();
         }
         let denied = tool
@@ -1185,7 +1165,7 @@ impl State {
             if meta.is_some_and(|meta| meta.agent.is_none())
                 && meta.and_then(|meta| meta.call.as_deref()) == Some(id.as_str())
             {
-                let mut decision = Decision::elsewhere(outcome);
+                let mut decision = Decision::of(outcome);
                 decision.note = note.clone();
                 self.close(emit, &key, decision);
             }

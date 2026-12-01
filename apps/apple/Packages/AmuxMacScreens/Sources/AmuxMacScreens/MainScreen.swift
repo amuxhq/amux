@@ -107,12 +107,6 @@ public struct MainActions {
     public var dismissProblem: @MainActor () -> Void
     /// Takes the line saying why an agent opened away.
     public var dismissNote: @MainActor () -> Void
-    /// The agent's own interface in Terminal.
-    public var openTerminal: @MainActor (AgentKey) -> Void
-    /// Whether the agent runs on this Mac: `amux attach` opens an agent's
-    /// own interface only on the machine it runs on, so Terminal is offered
-    /// for no agent elsewhere.
-    public var runsHere: @MainActor (AgentKey) -> Bool
     /// Whether the agent's folder is on this Mac, for Show in Finder.
     public var reveals: @MainActor (AgentKey) -> Bool
     /// The agent's folder in Finder.
@@ -133,8 +127,6 @@ public struct MainActions {
         deleteWarning: @escaping DeleteWarningAsk = { _ in .failure(DeleteUnasked()) },
         dismissProblem: @escaping @MainActor () -> Void = {},
         dismissNote: @escaping @MainActor () -> Void = {},
-        openTerminal: @escaping @MainActor (AgentKey) -> Void = { _ in },
-        runsHere: @escaping @MainActor (AgentKey) -> Bool = { _ in true },
         reveals: @escaping @MainActor (AgentKey) -> Bool = { _ in false },
         reveal: @escaping @MainActor (AgentKey) -> Void = { _ in },
         unpair: @escaping @MainActor ([UInt8]) -> Void = { _ in }
@@ -151,8 +143,6 @@ public struct MainActions {
         self.deleteWarning = deleteWarning
         self.dismissProblem = dismissProblem
         self.dismissNote = dismissNote
-        self.openTerminal = openTerminal
-        self.runsHere = runsHere
         self.reveals = reveals
         self.reveal = reveal
         self.unpair = unpair
@@ -305,8 +295,8 @@ public struct MainScreen<Detail: View, Inspector: View>: View {
 
     private func exists(_ agent: AgentKey) -> Bool { content.row(agent) != nil }
 
-    /// The open agent, when it has a folder and terminal of its own: a
-    /// provider subagent has neither.
+    /// The open agent, when it has a folder of its own: a provider subagent
+    /// has none.
     private var ownAgent: AgentKey? {
         guard place.surface == .agents, let agent = place.agent, content.row(agent)?.native != true else { return nil }
         return agent
@@ -687,19 +677,11 @@ struct AgentMenu: View {
 
     var body: some View {
         let agent = row.card.agent
-        // Only an agent with a terminal interface of its own has one to
-        // attach to, and only on the machine it runs on.
-        let terminal = !row.native && row.card.attachable && actions.runsHere(agent)
-        let finder = actions.reveals(agent)
-        if terminal {
-            Button("Open in Terminal") { actions.openTerminal(agent) }
-                .keyboardShortcut(menuBar ? KeyboardShortcut("t", modifiers: [.shift, .command]) : nil)
-        }
-        if finder {
+        if actions.reveals(agent) {
             Button("Show in Finder") { actions.reveal(agent) }
                 .keyboardShortcut(menuBar ? KeyboardShortcut("r", modifiers: [.option, .command]) : nil)
+            Divider()
         }
-        if terminal || finder { Divider() }
         if row.pinned {
             Button("Unpin") { actions.act(.unfile, agent) }
         } else if row.pinnable {
@@ -749,9 +731,6 @@ public struct AgentCommandItems: View {
         if let commands, let row = commands.row {
             AgentMenu(row: row, actions: commands.actions, edits: commands.edits, menuBar: true)
         } else {
-            Button("Open in Terminal") {}
-                .keyboardShortcut("t", modifiers: [.shift, .command])
-                .disabled(true)
             Button("Show in Finder") {}
                 .keyboardShortcut("r", modifiers: [.option, .command])
                 .disabled(true)

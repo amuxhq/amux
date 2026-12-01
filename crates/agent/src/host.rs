@@ -1,7 +1,6 @@
-//! The agent process's driver: the provider child, its terminal or
-//! app-server socket, the hooks socket, the control socket, the socket
-//! its tool server asks on, attach serving and the journal writer around
-//! the agent core.
+//! The agent process's driver: the provider child, the hooks socket, the
+//! control socket, the socket its tool server asks on and the journal
+//! writer around the agent core.
 //!
 //! Everything the process hears becomes an [`Input`] to
 //! [`agent_core::Agent`], stepped with the clock as of that moment, and
@@ -11,11 +10,9 @@
 //! lifecycle decides (grace, drain, stop and the one-shot exit) is the
 //! core's; see its crate.
 //!
-//! Some of what the process does is not the agent's state and never meets
-//! the core: raw terminal bytes go to the terminal log, keys and sizes an
-//! attached terminal sends go straight to the provider, and the messaging
-//! credentials terminal Claude's hooks report go to the provider that uses
-//! them.
+//! One thing the process does is not the agent's state and never meets the
+//! core: the messaging credentials terminal Claude's hooks report go to the
+//! provider that uses them.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -28,22 +25,18 @@ use core_ring::{DumpLimit, Ring};
 use interpret::Interpreter;
 use interpret::ring::Entry;
 use tokio::io::AsyncReadExt;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 use wire::{AgentSpec, CtlFrame, ctl_frame};
 
 use crate::clock::Clock;
-use crate::dir::{self, PtyLog};
 use crate::hook_answers::HookAnswers;
 use crate::local_socket::{LocalListener, LocalStream};
 use crate::provider::{Provider, ProviderEvent};
-use crate::{AgentError, ExitCause, attach, ctl, spawns};
+use crate::{AgentError, ExitCause, ctl, dir, spawns};
 
 /// The facts ring's size across its two segments, when the spec leaves it
 /// unset.
 const DEFAULT_RING_BYTES: u64 = 4 * 1024 * 1024;
-/// Terminal log segments: enough to rebuild a screen.
-const PTY_SEGMENT_BYTES: u64 = 256 * 1024;
-const PTY_SEGMENTS_KEPT: usize = 4;
 
 /// How the agent's stderr names a dump its core asked for.
 pub const AGENT_CORE_DUMP: &str = "the agent core: ";
@@ -65,9 +58,6 @@ pub(crate) struct Driver<I: Interpreter> {
     agent: Agent<I>,
     journal: journal::Writer,
     ring: Ring<Entry>,
-    pty_log: Option<PtyLog>,
-    /// Where the terminal log ends, for attached terminal clients.
-    written: Option<watch::Sender<u64>>,
     provider: Option<Provider>,
     /// What the provider is started into, and ended with.
     family: crate::Family,
@@ -88,8 +78,6 @@ pub(crate) struct Driver<I: Interpreter> {
     building: usize,
     /// Terminal Claude's hooks waiting on the interpreter's decision.
     hook_answers: HookAnswers,
-    /// Terminal clients showing Claude's own terminal.
-    watchers: usize,
 }
 
 /// The agent's own record already has a dump's shape on disk (the facts
@@ -158,8 +146,6 @@ struct Channels {
     connections: mpsc::Receiver<LocalStream>,
     frames: mpsc::UnboundedReceiver<(ConnId, Option<CtlFrame>)>,
     frames_tx: mpsc::UnboundedSender<(ConnId, Option<CtlFrame>)>,
-    /// What attached terminal clients type and their sizes.
-    control: mpsc::UnboundedReceiver<attach::Control>,
     /// Jobs' results.
     jobs: mpsc::UnboundedReceiver<(JobId, JobResult)>,
     /// Records built for dumps' asks.
@@ -180,20 +166,9 @@ pub(crate) async fn run<I: Interpreter>(
 ) -> Result<ExitCause, AgentError> {
     let config = spec.config.clone().unwrap_or_default();
     let terminal = spec.kind() == wire::Kind::ClaudePty;
-    // Codex's own app attaches where its server has a socket to share.
-    let codex_view = spec.kind() == wire::Kind::Codex
-        && matches!(
-            crate::provider::codex_listen(&dir),
-            Ok(crate::codex::Listen::Unix(_))
-        );
 
     // Listen first, so a daemon can dial in as soon as the process exists.
     let ctl = LocalListener::bind(&dir.join(dir::CTL_SOCK)).map_err(AgentError::Socket)?;
-    let pty = if terminal || codex_view {
-        Some(LocalListener::bind(&dir.join(dir::PTY_SOCK)).map_err(AgentError::Socket)?)
-    } else {
-        None
-    };
     let hooks = if terminal {
         Some(
             LocalListener::bind(&dir.join(dir::PRIVATE).join(dir::HOOKS_SOCK))
@@ -208,7 +183,6 @@ pub(crate) async fn run<I: Interpreter>(
     let (provider_tx, provider_rx) = mpsc::channel(256);
     let (connections_tx, connections_rx) = mpsc::channel(4);
     let (frames_tx, frames_rx) = mpsc::unbounded_channel();
-    let (control_tx, control_rx) = mpsc::unbounded_channel();
     let (jobs_tx, jobs_rx) = mpsc::unbounded_channel();
     let (records_tx, records_rx) = mpsc::unbounded_channel();
     let (spawns_tx, spawns_rx) = mpsc::unbounded_channel();
@@ -233,31 +207,6 @@ pub(crate) async fn run<I: Interpreter>(
 
     let journal = journal::Writer::open(dir.join(dir::JOURNAL), segment_bytes)
         .map_err(AgentError::Journal)?;
-    let pty_log = if terminal {
-        Some(
-            PtyLog::open(dir.join(dir::PTY), PTY_SEGMENT_BYTES, PTY_SEGMENTS_KEPT)
-                .map_err(AgentError::Journal)?,
-        )
-    } else {
-        None
-    };
-    // Terminal clients can connect as soon as the socket exists; they are
-    // served once the terminal log they read is open.
-    let written = pty_log.as_ref().map(|log| watch::channel(log.offset()).0);
-    if let Some(pty) = pty {
-        let how = match &written {
-            Some(written) => attach::Serve::Files {
-                pty: dir.join(dir::PTY),
-                written: written.subscribe(),
-                control: control_tx,
-            },
-            None => attach::Serve::Stream {
-                spec: Arc::new(spec.clone()),
-                dir: dir.clone(),
-            },
-        };
-        tasks.push(tokio::spawn(attach::serve(pty, how)));
-    }
     let facts = dir.join(dir::PRIVATE).join(dir::FACTS);
     let mut first = Vec::new();
     let agent = Agent::<I>::start(
@@ -283,8 +232,6 @@ pub(crate) async fn run<I: Interpreter>(
         agent,
         journal,
         ring,
-        pty_log,
-        written,
         provider: None,
         family,
         daemon: None,
@@ -297,7 +244,6 @@ pub(crate) async fn run<I: Interpreter>(
         records: records_tx,
         building: 0,
         hook_answers,
-        watchers: 0,
     };
     // An incarnation that cannot write its first steps does not start.
     driver
@@ -311,7 +257,6 @@ pub(crate) async fn run<I: Interpreter>(
         connections: connections_rx,
         frames: frames_rx,
         frames_tx,
-        control: control_rx,
         jobs: jobs_rx,
         records: records_rx,
         spawns: spawns_rx,
@@ -412,7 +357,6 @@ impl<I: Interpreter> Driver<I> {
                         }
                     }
                 }
-                Some(control) = channels.control.recv() => self.on_control(control).await,
                 Some((job, result)) = channels.jobs.recv() => {
                     self.feed(Input::JobDone { job, result }).await;
                 }
@@ -486,17 +430,6 @@ impl<I: Interpreter> Driver<I> {
 
     async fn on_provider(&mut self, event: ProviderEvent) {
         match event {
-            ProviderEvent::Output(bytes) => {
-                if let Some(log) = &mut self.pty_log {
-                    if let Err(error) = log.append(&bytes) {
-                        self.feed(write_failed(error.to_string())).await;
-                        return;
-                    }
-                    if let Some(written) = &self.written {
-                        written.send_replace(log.offset());
-                    }
-                }
-            }
             ProviderEvent::Fact(fact) => self.feed(Input::Provider(fact)).await,
             ProviderEvent::Messaging(messaging) => {
                 if let Some(provider) = &mut self.provider {
@@ -515,53 +448,6 @@ impl<I: Interpreter> Driver<I> {
                 self.feed(Input::ProviderUnstarted { why }).await;
             }
         }
-    }
-
-    /// What an attached terminal client does. The interpreter hears when
-    /// the first comes to Claude's screen and when the last leaves it: a
-    /// tool server's form is then left to Claude's own dialog, for the
-    /// person looking at it. The core hears every count: an agent someone
-    /// is watching does not suspend.
-    async fn on_control(&mut self, control: attach::Control) {
-        match control {
-            attach::Control::Joined => {
-                self.watchers += 1;
-                if self.watchers == 1 {
-                    self.feed_watched(true).await;
-                }
-                self.feed_attached().await;
-            }
-            attach::Control::Left => {
-                self.watchers = self.watchers.saturating_sub(1);
-                if self.watchers == 0 {
-                    self.feed_watched(false).await;
-                }
-                self.feed_attached().await;
-            }
-            attach::Control::Keys(keys) => {
-                if let Some(provider) = &self.provider {
-                    provider.type_raw(keys);
-                }
-            }
-            attach::Control::Resize { rows, cols } => {
-                if let Some(provider) = &self.provider {
-                    provider.resize(rows, cols);
-                }
-            }
-        }
-    }
-
-    async fn feed_attached(&mut self) {
-        let clients = u32::try_from(self.watchers).unwrap_or(u32::MAX);
-        self.feed(Input::Attached { clients }).await;
-    }
-
-    async fn feed_watched(&mut self, watched: bool) {
-        self.feed(Input::Provider(interpret::Fact {
-            channel: interpret::Channel::Agent,
-            payload: interpret::claude_pty::watched_fact(watched),
-        }))
-        .await;
     }
 
     /// Before a provider's exit is recorded, everything it said first:
@@ -1126,8 +1012,6 @@ mod tests {
             agent,
             journal,
             ring,
-            pty_log: None,
-            written: None,
             provider: None,
             family: crate::Family::uncontained(),
             daemon: Some(connected),
@@ -1140,7 +1024,6 @@ mod tests {
             records,
             building: 0,
             hook_answers: HookAnswers::default(),
-            watchers: 0,
         };
         Fixture {
             _dir: dir,

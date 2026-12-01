@@ -111,16 +111,11 @@ fn serve_meta_tool(log: &Path) {
 /// Join one live qualification capture to the live corpus as
 /// `crates/interpret/fixtures/codex/live/<name>`. The capture is a folder
 /// the live lane wrote: the scenario's app-server processes' `io.jsonl` and
-/// `spawn.jsonl`, each line naming the process it came from and the client
-/// it went to or came from.
-/// Only amux's lines join: what Codex's own app, attached beside it, caused
-/// reaches amux as what Codex tells it, and the app's own requests are not
-/// amux's to answer. It is sanitized as a recording is, the process names
-/// are dropped, and its manifest records the Codex version and the model
-/// the capture shows.
+/// `spawn.jsonl`, each line naming the process it came from. It is
+/// sanitized as a recording is, the process names are dropped, and its
+/// manifest records the Codex version and the model the capture shows.
 fn join(capture: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let (spawns, mut events) = live::read_capture(capture)?;
-    events.retain(|event| event.transport_id.as_deref() == Some(AMUX));
+    let (spawns, events) = live::read_capture(capture)?;
     let rules = Redaction {
         home: owner_home(),
         extra_paths: live::live_scratch(&spawns),

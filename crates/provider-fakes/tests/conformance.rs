@@ -179,9 +179,7 @@ mod claude_pty {
 }
 
 /// Codex's corpus: captures from live runs, driven by amux's own
-/// interpreter. They were recorded over Codex's socket, which amux uses only
-/// on Unix; on Windows each plays over stdio, as a Windows host speaks to
-/// Codex.
+/// interpreter, each played over stdio as hosts speak to Codex.
 mod codex {
     use super::*;
 
@@ -190,7 +188,6 @@ mod codex {
         approval_allow => "approval_allow",
         approval_deny => "approval_deny",
         approval_scopes => "approval_scopes",
-        attach => "attach",
         automatic_review => "automatic_review",
         background_terminal => "background_terminal",
         child_approval => "child_approval",

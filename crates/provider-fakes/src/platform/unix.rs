@@ -1,5 +1,5 @@
 //! Unix: termios and `TIOCGWINSZ` for the terminal, SIGWINCH for its
-//! resizes, Unix-domain sockets, and `setsid`.
+//! resizes, a Unix-domain socket, and `setsid`.
 
 use std::io;
 use std::os::unix::process::CommandExt as _;
@@ -61,24 +61,6 @@ pub(super) fn own_session(cmd: &mut std::process::Command) {
             Ok(())
         });
     }
-}
-
-pub type Stream = tokio::net::UnixStream;
-
-pub(super) struct Listener(tokio::net::UnixListener);
-
-impl Listener {
-    pub(super) fn bind(path: &Path) -> io::Result<Self> {
-        tokio::net::UnixListener::bind(path).map(Self)
-    }
-
-    pub(super) async fn accept(&self) -> io::Result<Stream> {
-        self.0.accept().await.map(|(stream, _)| stream)
-    }
-}
-
-pub(super) async fn connect(path: &Path) -> io::Result<Stream> {
-    tokio::net::UnixStream::connect(path).await
 }
 
 pub type BlockingStream = std::os::unix::net::UnixStream;

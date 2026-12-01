@@ -1,15 +1,13 @@
 //! The agent process: `amux internal agent <dir>` hosts one provider for one agent.
 //!
 //! It takes `<dir>/lock` for its lifetime, reads the newest `spec.<n>`,
-//! listens on `ctl.sock` and `private/agent.sock` (and `pty.sock` and
-//! `private/hooks.sock` for the kinds that have them; an ACP agent has
-//! neither), starts the provider
-//! child and runs the kind's interpreter, writing every step to `journal/`
-//! and raw terminal bytes to `pty/`. The daemon dials `ctl.sock`, gets a
-//! Hello and then a Nudge whenever the journal grows, and sends inputs and
-//! stops, each input answered with the interpreter's verdict. The agent
-//! dials the daemon for one thing, on `tools.sock`: a child its own tool
-//! server asked it for on `private/agent.sock`.
+//! listens on `ctl.sock` and `private/agent.sock` (and `private/hooks.sock`
+//! for terminal Claude), starts the provider child and runs the kind's
+//! interpreter, writing every step to `journal/`. The daemon dials
+//! `ctl.sock`, gets a Hello and then a Nudge whenever the journal grows,
+//! and sends inputs and stops, each input answered with the interpreter's
+//! verdict. The agent dials the daemon for one thing, on `tools.sock`: a
+//! child its own tool server asked it for on `private/agent.sock`.
 //!
 //! The lifecycle rules (grace, drain, stop modes, the one-shot exit) are the
 //! agent core's (the `agent-core` crate); the host module drives it. The
@@ -18,10 +16,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 mod acp;
-pub mod attach;
 pub mod catalogue;
 pub mod claude;
-pub mod codex;
 mod dir;
 mod dump;
 mod family;
@@ -52,7 +48,7 @@ use interpret::claude_pty::ClaudePty;
 use interpret::claude_sdk::ClaudeSdk;
 use interpret::codex::Codex;
 
-pub use crate::dir::{BLOBS, CTL_SOCK, HOOKS_SOCK, JOURNAL, LOCK, PRIVATE, PTY, PTY_SOCK};
+pub use crate::dir::{BLOBS, CTL_SOCK, HOOKS_SOCK, JOURNAL, LOCK, PRIVATE};
 pub use crate::dump::RECORD;
 pub use crate::tools::{
     NOT_RUNNING, NOT_TAKING_SPAWNS, RETRY_WINDOW, TOOLS_SOCK, ToolsError, serve_tools,
@@ -105,7 +101,6 @@ pub async fn run_cutting_segments_at(
     os::fs::create_private_dir(&dir.join(dir::PRIVATE)).map_err(AgentError::Dir)?;
     let clock: Arc<dyn Clock> = Arc::new(clock);
     let trimming = tokio::spawn(trim_logs(dir.clone()));
-    let codex_sock = dir.join(dir::PRIVATE).join(dir::CODEX_SOCK);
     let ended = match wire::Kind::try_from(spec.kind) {
         Ok(wire::Kind::ClaudeSdk) => {
             host::run::<ClaudeSdk>(dir, spec, clock, segment_bytes, family).await
@@ -118,8 +113,6 @@ pub async fn run_cutting_segments_at(
         Ok(wire::Kind::Unspecified) | Err(_) => Err(AgentError::UnknownKind(spec.kind)),
     };
     trimming.abort();
-    // Codex binds its socket itself and leaves it behind when it exits.
-    let _ = std::fs::remove_file(codex_sock);
     ended
 }
 

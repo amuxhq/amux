@@ -300,9 +300,8 @@ object ChatWords {
     }
 
     /**
-     * A permission decision as meta: allowed or denied, its scope, the note,
-     * and where it was answered. The outcome word is left off when the verb
-     * already says it.
+     * A permission decision as meta: allowed or denied, its scope and the
+     * note. The outcome word is left off when the verb already says it.
      */
     fun decision(
         decision: Decision,
@@ -323,9 +322,6 @@ object ChatWords {
         decision.granted?.let { parts.add(grant(it)) }
         if (note) {
             decision.note?.let { parts.add("\u201C${firstLine(it)}\u201D") }
-        }
-        if (decision.elsewhere) {
-            parts.add("in the terminal")
         }
         return parts.joinToString(" · ")
     }

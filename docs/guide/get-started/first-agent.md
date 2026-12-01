@@ -86,14 +86,6 @@ would cut work short, or if the agent can't be resumed, since settling then
 ends its conversation for good. **x** on a settled agent deletes it, after asking. A
 settled agent can be resumed later with `amux resume <name>`. `amux ls` lists your agents from the command line.
 
-## Prefer Claude Code's own interface?
-
-amux shows every agent in its own chat by default. If you'd rather work in
-Claude Code's or Codex's own terminal interface, change **where you chat with
-agents** in Settings (**,** on the home screen). New agents on this device
-then open in their own interface, and **a** on the home screen attaches to
-one. The phone, and other devices, still show those agents in amux's chat.
-
 ## Next
 
 - [Connect your phone](connect-your-phone.md), if you skipped it while

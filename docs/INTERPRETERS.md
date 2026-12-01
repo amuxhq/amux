@@ -790,7 +790,7 @@ Hooks carry only what the transcript never does:
 | `SessionStart` | Names the session and the transcript path, and the interpreter asks the agent to follow that file. It marks the session boundary (started, resumed, cleared or compacted), and it means input is live. A `resume` of a session that is not the agent's means Claude's own view switched to another conversation: the snapshot says so (`switched_away`), prompts are refused, the other session's hooks are ignored, and switching back types `/resume <the agent's session>`. A clear is the agent's own conversation starting afresh. |
 | `PermissionRequest` | Opens the permission card: an ask carrying the hook's tool, input and scope suggestions (or a question or plan ask for `AskUserQuestion` and `ExitPlanMode`), answered on the hook itself (see [asks and answers](#asks-and-answers)). The hook names no tool-use id; the call the `PreToolUse` before it announced is the one it gates. Claude writes a gated call's row only once the call is decided, so the card points at no row until that call's row lands. |
 | `PermissionDenied` | Auto mode refused a call without asking anyone: the call's row reads denied, with the reason, whichever side of the row the hook lands. |
-| `Elicitation` | A tool server asks for a form or a link while one of its calls runs. Claude waits on the hook before drawing its own dialog, so the ask, a form or link with an item of its own, is answered on the hook. Someone at Claude's own terminal must see the dialog: while a terminal client shows Claude's screen, the hook is let go as it arrives, and one that comes to the screen lets go of the hook that waits. Claude then draws its dialog, and the open ask is an unanswerable one saying it is answered there, while its item keeps the form or link. It closes cancelled on an interrupt through amux (which cancels it on the hook too), and dismissed, releasing the hook, on that call's result, a row from a later assistant message, or any fact that closes every ask. |
+| `Elicitation` | A tool server asks for a form or a link while one of its calls runs. Claude waits on the hook before drawing its own dialog, so the ask, a form or link with an item of its own, is answered on the hook. It closes cancelled on an interrupt through amux (which cancels it on the hook too), and dismissed, releasing the hook, on that call's result, a row from a later assistant message, or any fact that closes every ask. |
 | `MessageDisplay` | A batch of finished lines of the reply Claude is drawing. The first opens a message item keyed `stream:<message id>`, later ones append to it, and the reply's transcript row takes the item over, whole. The hook's message id is not the row's, but Claude writes rows in the order it draws replies, so the oldest reply not yet written is the next text row's; a row that lands before its reply's first batch keeps its own key, and the late batch draws nothing. Hooks and rows travel apart, so a reply's last batch can come after the row that ended its turn, even after the next prompt began; every hook names the prompt its turn answers, and a batch for a prompt whose turn is over draws nothing. A reply's first batch can also come before the row of the prompt it answers: a turn's batches wait from its prompt's `UserPromptSubmit` until a user row of that prompt lands, so the reply is drawn below the prompt. Likewise a reply can open after a call's `PostToolUse` but before the call's row is read (a gated call's row is written only once it is decided): a new reply's batches wait until the row of every call whose `PostToolUse` came first lands, so the reply is drawn below the call. A reply cut short with no row ends as drawn when the turn ends. |
 | `PostModelSwitch` | The model Claude switched to, as when plan mode moves to a bigger model, shown until the next assistant row names the model it ran. |
 | `Stop` | Lists the background jobs still running (see [background jobs](#background-jobs)), clears the running marks, and closes every ask still open with its outcome unknown, drawn dismissed until the call's result says how it went. A subagent's asks are its own and stay open. It does **not** end the turn. |
@@ -903,11 +903,10 @@ Claude's own and have not changed across the versions amux hosts. Send now
 types the prompt's keys while the turn runs, which Claude takes at the
 turn's next tool boundary (the `steer_folded` recording).
 
-A person at Claude's own terminal may answer an ask there before amux does.
-The live lane covers that by attaching Claude's terminal and typing Claude's
-own keys into it: 1 on a permission, Escape on one, a digit on a question
-(the `terminal_allow`, `terminal_escape` and `terminal_question`
-recordings).
+An ask answered in Claude's own terminal before amux does is covered by
+recordings of Claude's own keys typed into it: 1 on a permission, Escape on
+one, a digit on a question (the `terminal_allow`, `terminal_escape` and
+`terminal_question` recordings).
 
 ## Headless Claude
 
@@ -1070,20 +1069,15 @@ answer.
   `ephemeral`, read-only `thread/start` with every tool off, and one
   `turn/start` with an `outputSchema`, on Codex's small title model where
   `model/list` offers it. Everything the hidden thread says stops at the
-  interpreter. A `thread/name/updated` that is neither the agent's name nor
-  its title is a person renaming the thread in Codex.
-- **A fresh thread on disk.** Codex's own app resumes a thread from what
-  is on disk (it asks for the thread without its turns and pages them), and
-  Codex writes a thread there at its first turn or when it is named
-  (codex-cli 0.161 onwards). The name the interpreter gives the thread is
-  what lets the app attach before the first turn; a thread nobody named
-  waits for its first turn. Nothing reads a thread back with its turns
+  interpreter.
+- **The thread on disk.** Codex writes a thread to disk at its first turn
+  or when it is named (codex-cli 0.161 onwards), and Codex's own app lists
+  threads from there, so a thread amux named shows in the app under that
+  name before its first turn. Nothing reads a thread back with its turns
   (`thread/read` with `includeTurns`): Codex answers that with a
   `deprecationNotice` and pages history with `thread/turns/list` instead.
-  Earlier builds read every new thread so (id `amux-persist`, which Codex
-  0.160 needed, since naming wrote nothing then); an answer to a request of
-  the interpreter's own it no longer tracks, as their recordings hold, is
-  ignored.
+  An answer to a request the interpreter does not track (`amux-persist`, in
+  older recordings) is ignored.
 - **Usage.** `account/rateLimits/updated` gives up to two windows, each
   described only by its length: 300 minutes is the five-hour limit, 10080
   the weekly one, and any other length is carried as it is. A window is
@@ -1161,19 +1155,10 @@ answer.
   fails or Codex exits, so it never lands on a later turn.
 - **Model, effort, approval.** These inputs are accepted at once and ride on
   the next `turn/start` as overrides.
-- **Other clients.** The agent is one client of its Codex server, and
-  Codex's own app can be another; nothing is locked, and the interpreter
-  believes what Codex reports whoever caused it. A user message whose id is
-  not amux's is another client's: the first in a turn is drawn as a prompt,
-  later ones as steers. Their turns, interrupts and settings changes arrive
-  as the same notifications amux's own do and change the snapshot the same
-  way. An approval Codex resolves (`serverRequest/resolved`) without amux's
-  answer was answered elsewhere: its decision is marked so and reads
-  allowed or denied by how the command then ends; one resolved because amux
-  interrupted the turn is dismissed. The live recording `attach` holds a
-  real session with Codex's own app attached: the app's prompt and the
-  approval it led to, answered from amux. A recording keeps amux's own
-  lines only, which is all the interpreter reads.
+- **Asks Codex resolves itself.** The agent is the only client of its
+  Codex server, which runs on the agent's stdio. An approval Codex resolves
+  (`serverRequest/resolved`) without amux's answer, as when amux interrupts
+  the turn, closes as dismissed.
 - **Child threads.** Codex's `spawn_agent` runs a subagent in a child
   thread on the agent's own server; each child thread is a [provider
   subagent](#provider-subagents) whose id is derived from its thread id
@@ -1516,9 +1501,9 @@ The messages themselves are in the protocol crates, described with these in
 | Where | What it holds | Who uses it |
 |---|---|---|
 | [`agent::claude`](../crates/agent/src/claude.rs) | Hosting Claude Code: hook forwarding over the hook socket (`hooks`), launch settings and the environment scrub (`launch`), the messaging socket client (`messaging`), session files (`history`) and version probing (`version`) | The agent process (hooks, launch, messaging, version, session files) and `amux internal hook claude` |
-| [`agent::codex`](../crates/agent/src/codex.rs) | Hosting the Codex app server: the listening socket (stdio on Windows) and whole messages in and out as bytes | The agent process, for its Codex server and the catalogue probe |
+| [`agent::provider`](../crates/agent/src/provider.rs) | Starting each provider child; headless Claude, the Codex app server and ACP agents on its stdin and stdout, each message a line carried as bytes | The agent process, and the catalogue probe |
 | [`agent::acp`](../crates/agent/src/acp.rs) | Hosting an ACP agent over its stdio: the handshake's requests, opening, resuming or loading its session, prompts with their attachments as content blocks, amux's tool server as an MCP entry | The agent process, and the catalogue helper (`amux internal catalogue`), which sends `initialize` only |
-| [`pty-host`](../crates/pty-host/src/lib.rs) | Provider-neutral pseudo-terminal hosting: spawn in a process group, one output stream, input, resize, process-group signals, graceful termination | The agent process (terminal Claude and Codex views) and `claude-probe`'s terminal capture |
+| [`pty-host`](../crates/pty-host/src/lib.rs) | Provider-neutral pseudo-terminal hosting: spawn in a process group, one output stream, input, resize, process-group signals, graceful termination | The agent process (terminal Claude) and `claude-probe`'s terminal capture |
 
 ## Recordings and re-recording
 
@@ -1588,9 +1573,8 @@ link) named as the provider with the platform's executable suffix, which the
 daemon finds as it finds any provider, so nothing is a symbolic link or needs
 an execute bit. On Windows `just live` runs the lane as a Buck2 test, in
 NativeLink's non-interactive session under your own profile, so the daemon
-and agents it starts open no windows on the desktop; `claude_pty`, `attach`
-and Codex's `child_stop` (a second client on Codex's socket) report
-`not_run` there, since a Windows host runs Codex over stdio. A live Codex agent runs on your account's default model
+and agents it starts open no windows on the desktop; `claude_pty` reports
+`not_run` there, since terminal Claude is not hosted on Windows. A live Codex agent runs on your account's default model
 in a Codex home holding only your login, with a config of its own where its
 scenario names one (a tool server, a provider, web search). A live Claude
 agent reads only project settings and the tool servers its scenario names

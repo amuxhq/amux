@@ -3,7 +3,7 @@
 Recordings of Codex CLI 0.166.0 taken by amux's live qualification run
 (`just live codex`), on the account's default model. No specification
 produced them: amux's own interpreter drove each session over the
-app-server socket, so no spec can replay or regenerate them, and a later
+app server's stdio, so no spec can replay or regenerate them, and a later
 live run replaces them.
 
 This is the whole Codex corpus: every recording of Codex that the
@@ -52,7 +52,6 @@ recorded it, except `turn_round_trip` (the `respond` scenario) and
 | `usage` | one turn, then the usage windows read |
 | `permission` | the agent made read-only from amux |
 | `mode` | the agent put in plan mode from amux |
-| `attach` | Codex's own app attached before any turn: its prompt, and the approval it led to answered from amux |
 | `review_attachment` | a review sent as the client sends one, with code holding `<`, `>` and `&`: the commented code quoted as written, and the review's diff command against the snapshot run inside Codex's default read-only sandbox without asking (recorded on Codex CLI 0.170.0) |
 
 A scenario that needs a setting amux names none for writes it into the
@@ -65,16 +64,14 @@ every request it is sent, with its process id, beside the live run's
 recording, so a run shows which threads start a server and what `_meta` a
 call from each carries.
 
-amux has no input that addresses a child thread, so `child_stop` sends
-the stop's first two requests (`turn/interrupt` and
-`thread/backgroundTerminals/terminate`, on the child's thread) from a
-second client on the agent's Codex socket, as Codex's own app would: they
-reach amux as what Codex tells it. The live run writes what each step did
-beside the recording as `steps.txt`.
+`child_stop` holds the stop's first two requests (`turn/interrupt` and
+`thread/backgroundTerminals/terminate`, on the child's thread) sent by a
+second client of Codex's app server, as Codex's own app would send them:
+they reach amux as what Codex tells it. The live run has no scenario that
+sends them, so this capture is kept as recorded; `steps.txt` beside it says
+what each step did.
 
 Each folder is sanitized like a recording: `io.jsonl`, `spawn.jsonl` and a
-`manifest.json` naming the Codex version and model the capture shows. Only
-amux's own client's lines join: what Codex's app caused in `attach` reaches
-amux as what Codex tells it. `codex-probe join <capture dir> <name>` (a
+`manifest.json` naming the Codex version and model the capture shows. `codex-probe join <capture dir> <name>` (a
 binary of `crates/qualification`) writes one from the live run's
 `target/live/recordings/codex/<scenario>/`.

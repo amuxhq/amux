@@ -179,9 +179,8 @@ public enum ChatWords {
         }
     }
 
-    /// A permission decision as meta: allowed or denied, its scope, the
-    /// note, and where it was answered. The outcome word is left off when
-    /// the verb already says it.
+    /// A permission decision as meta: allowed or denied, its scope and the
+    /// note. The outcome word is left off when the verb already says it.
     public static func decision(
         _ decision: Decision, verbSaysIt: Bool = false, note: Bool = true
     ) -> String {
@@ -197,7 +196,6 @@ public enum ChatWords {
         }
         if let granted = decision.granted { parts.append(grant(granted)) }
         if note, let words = decision.note { parts.append("“\(firstLine(words))”") }
-        if decision.elsewhere { parts.append(String(localized: "in the terminal")) }
         return parts.joined(separator: " · ")
     }
 

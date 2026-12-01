@@ -37,7 +37,7 @@
 //!   experiment's delay suspends itself: once it has been idle for that
 //!   long without a break (no turn, nothing queued or pending, every
 //!   child's last report taken, nothing the interpreter says the provider
-//!   holds, and no terminal client attached), and the interpreter's own
+//!   holds), and the interpreter's own
 //!   idle housekeeping is settled, it exits the ordinary graceful way,
 //!   with cause suspended. That housekeeping is no break: it neither ends
 //!   the stretch nor restarts the delay. The daemon resumes it with the
@@ -123,12 +123,6 @@ pub enum Input {
     /// this starts the grace timer.
     DaemonGone {
         connection: ConnId,
-    },
-    /// How many terminal clients are attached to the agent's terminal now,
-    /// fed whenever one attaches or leaves. Someone watching it is not an
-    /// idle agent.
-    Attached {
-        clients: u32,
     },
     /// A frame from a daemon: a person's input, an agent message, a stop, a
     /// rename, the live children, a dump request.
@@ -507,8 +501,6 @@ struct Life {
     subagents: BTreeSet<Vec<u8>>,
     /// The interpreter asked the process to exit.
     asked_to_exit: Option<ExitCause>,
-    /// Terminal clients attached to the agent's terminal.
-    attached: u32,
     /// When the agent's idle stretch began: the end of its last turn, or
     /// the moment whatever else kept it busy let go. Its own idle
     /// housekeeping neither ends a stretch nor starts one. None while it is
@@ -557,7 +549,6 @@ impl<I: Interpreter> Agent<I> {
                 awaited: Awaited::default(),
                 subagents: BTreeSet::new(),
                 asked_to_exit: None,
-                attached: 0,
                 stretch: None,
                 suspend: None,
                 git: GitReads::default(),
@@ -633,7 +624,6 @@ impl<I: Interpreter> Agent<I> {
             "subagents_live": life.subagents.len(),
             "asked_to_exit": life.asked_to_exit.as_ref().map(cause),
             "suspends_after_ms": life.params.suspend_after_ms,
-            "attached": life.attached,
             "idle_stretch": life.stretch.is_some(),
             "housekeeping": match I::housekeeping(&self.interpreter) {
                 Housekeeping::Due { .. } => "due",
@@ -741,10 +731,9 @@ impl<I: Interpreter> Agent<I> {
             return Err(Violation {
                 invariant: SUSPENSION_WHILE_BUSY,
                 detail: format!(
-                    "armed in {:?} at phase {:?}, {} attached, holding {:?}",
+                    "armed in {:?} at phase {:?}, holding {:?}",
                     self.life.mode,
                     self.life.turn.phase,
-                    self.life.attached,
                     I::holds(&self.interpreter)
                 ),
             });
@@ -847,7 +836,6 @@ impl<I: Interpreter> Agent<I> {
                     self.control(connection, frame, out);
                 }
             }
-            Input::Attached { clients } => self.life.attached = clients,
             // Kept in any mode: an agent on its way out decides nothing by
             // it, and one that stays must not have missed it.
             Input::Spawn { child, heard } => {
@@ -1207,13 +1195,9 @@ impl<I: Interpreter> Agent<I> {
     /// Whether the agent is idle the way suspension needs: running, with
     /// nothing to do and nothing waited for (`quiescent`), nothing the
     /// provider holds that ending it would lose or cut short (background
-    /// jobs, a turn it owes, wake-ups, a grant for its session), and nobody
-    /// at its terminal.
+    /// jobs, a turn it owes, wake-ups, a grant for its session).
     fn idle(&self) -> bool {
-        self.life.mode == Mode::Running
-            && self.life.attached == 0
-            && self.quiescent()
-            && I::holds(&self.interpreter).nothing()
+        self.life.mode == Mode::Running && self.quiescent() && I::holds(&self.interpreter).nothing()
     }
 
     /// Idle, and the interpreter's idle housekeeping settled: nothing due
@@ -1227,7 +1211,6 @@ impl<I: Interpreter> Agent<I> {
     fn idle_but_housekeeping(&self) -> bool {
         self.idle()
             || (self.life.mode == Mode::Running
-                && self.life.attached == 0
                 && self.life.turn.phase == Phase::Working
                 && I::housekeeping(&self.interpreter) == Housekeeping::Running
                 && self.life.pending.queued.is_empty()

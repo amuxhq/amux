@@ -345,7 +345,6 @@ fn the_agent_exits_on_its_child_exit_while_a_straggler_holds_the_terminal() {
         .args(["-f", &straggler])
         .status();
     assert_eq!(cause, ExitCause::ProviderExited(Some(3)));
-    assert!(agent.terminal_bytes().contains("started"));
     assert_eq!(
         agent.log().boundaries().last().map(String::as_str),
         Some("EXITED PROVIDER_EXITED: exit code 3")

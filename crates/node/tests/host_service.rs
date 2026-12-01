@@ -219,7 +219,7 @@ fn on_host(provider: &str, asked: &Asked, signed_in: bool) -> ProviderOnHost {
                 capabilities: Some(match kind {
                     wire::Kind::ClaudePty => wire::AgentCapabilities::claude_pty(),
                     wire::Kind::ClaudeSdk => wire::AgentCapabilities::claude_sdk(),
-                    _ => wire::AgentCapabilities::codex(wire::Platform::here()),
+                    _ => wire::AgentCapabilities::codex(),
                 }),
             })
             .collect(),

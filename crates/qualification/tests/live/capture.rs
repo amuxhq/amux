@@ -142,14 +142,9 @@ impl Capture {
         }
         let mut io = String::new();
         for line in read_lines(&self.dir.join("io.jsonl")) {
-            // Another client on Codex's socket (its own app, in attach) is
-            // recorded beside amux's; amux's interpreter reads only its own
-            // connection, as the corpus holds it.
-            let other_client = self.kind == Kind::Codex && line["transport_id"] != "amux";
-            if !other_client
-                && line["process"]
-                    .as_str()
-                    .is_some_and(|process| processes.contains(process))
+            if line["process"]
+                .as_str()
+                .is_some_and(|process| processes.contains(process))
             {
                 io.push_str(&format!("{line}\n"));
             }

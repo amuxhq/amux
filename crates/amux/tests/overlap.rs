@@ -55,17 +55,11 @@ async fn agents_of_the_first_build_work_on_through_two_updates_and_a_daemon_kill
     desk.run(&["server", "start"]).await;
 
     let mut agents: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
-    let mut kinds = Vec::new();
-    #[cfg(not(windows))] // out of scope on Windows: terminal Claude
-    kinds.push(("terminal", "claude", "native"));
-    kinds.extend([("headless", "claude", "amux"), ("codex", "codex", "amux")]);
-    for (name, agent, interface) in kinds {
+    for (name, agent) in [("headless", "claude"), ("codex", "codex")] {
         let created = desk
             .run(&[
                 "new",
                 agent,
-                "--in",
-                interface,
                 "--name",
                 name,
                 "--cwd",
@@ -212,8 +206,6 @@ async fn a_tui_of_the_previous_build_works_on_after_an_update() {
             .run(&[
                 "new",
                 "claude",
-                "--in",
-                "amux",
                 "--name",
                 "helper",
                 "--cwd",
@@ -305,8 +297,6 @@ async fn the_previous_build_reopens_a_store_the_new_one_opened_before_prepared()
             .run(&[
                 "new",
                 "claude",
-                "--in",
-                "amux",
                 "--name",
                 "headless",
                 "--cwd",
@@ -490,8 +480,6 @@ async fn restarting_the_launch_agent_leaves_the_agent_running() {
             .run(&[
                 "new",
                 "claude",
-                "--in",
-                "amux",
                 "--name",
                 "headless",
                 "--cwd",

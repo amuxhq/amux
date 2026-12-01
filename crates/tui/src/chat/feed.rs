@@ -1813,9 +1813,6 @@ fn decided(mut parts: Vec<String>, row: &Row, verb_says_denied: bool) -> String 
             DecisionView::Denied => parts.push("denied".into()),
             DecisionView::Dismissed => parts.push("dismissed".into()),
         }
-        if decision.elsewhere {
-            parts.push("in the terminal".into());
-        }
     }
     parts.join(" · ")
 }

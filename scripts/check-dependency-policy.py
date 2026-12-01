@@ -284,7 +284,7 @@ SUPPORT_ALLOWED_LOCAL = {
     # against it, the profile socket dialled as amux dials it, and the
     # machine named as the performance checks name it.
     "chat-bench": {
-        "agent-dir", "client", "net-harness", "qualification", "settings", "test-chats", "tui",
+        "agent-dir", "client", "net-harness", "qualification", "test-chats", "tui",
         "ui-runtime", "wire",
     },
     "models": {"agent-core", "daemon-core", "interpret", "journal", "path-core", "provider-script", "relay-core", "release", "socket-core", "store", "supervisor-core", "ui-state", "wire", "workspace-core"},

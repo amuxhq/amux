@@ -1501,7 +1501,7 @@ fn settings_mark_the_current_model_effort_and_permission() {
     );
     assert!(wire::AgentCapabilities::claude_sdk().permission_ends_plan);
     assert!(wire::AgentCapabilities::claude_pty().permission_ends_plan);
-    assert!(!wire::AgentCapabilities::codex(wire::Platform::here()).permission_ends_plan);
+    assert!(!wire::AgentCapabilities::codex().permission_ends_plan);
     assert_eq!(
         setting_input(Kind::ClaudeSdk, &SettingChange::Mode("plan".into()))
             .and_then(|input| input.decode_body()),

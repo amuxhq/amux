@@ -147,8 +147,7 @@ as a `ProviderOnHost` with:
 
 - a `ProviderDescriptor`: the name people see (the built-in's, or the `name` of a person's entry, else its id),
   the kind a new agent starts as, the sign-in hint and the version;
-- each kind it runs there (`kinds`), with that kind's `AgentCapabilities`: whether it stops one background job, switches back to an earlier conversation, has a
-  terminal of its own to attach to, is resumable (and so suspendable), takes a queued prompt into a running turn,
+- each kind it runs there (`kinds`), with that kind's `AgentCapabilities`: whether it stops one background job, switches back to an earlier conversation, is resumable (and so suspendable), takes a queued prompt into a running turn,
   takes images, takes files, passes slash commands it does not list, forks, and how each of its settings is
   changed.
 

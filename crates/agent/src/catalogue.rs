@@ -237,18 +237,17 @@ fn claude_signed_in(account: &AccountInfo) -> bool {
 /// Codex's app server lists its models (in pages) and skills before any
 /// thread, and reads the account.
 async fn ask_codex(command: &Path) -> Result<(Catalogue, bool), String> {
-    let listen = crate::codex::Listen::Stdio;
-    let mut server = tokio::process::Command::new(command);
-    server.stderr(Stdio::null()).kill_on_drop(true);
-    let mut child = crate::codex::spawn_server(server, &listen)
+    let mut child = tokio::process::Command::new(command)
+        .args(["app-server", "--listen", "stdio://"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
         .map_err(|error| format!("starting {}: {error}", command.display()))?;
-    let (sender, receiver) = crate::codex::Connection::connect(&listen, &mut child, Duration::ZERO)
-        .await
-        .map_err(|error| format!("starting {}: {error}", command.display()))?
-        .into_split();
     let mut codex = CodexProbe {
-        sender,
-        receiver,
+        stdin: child.stdin.take(),
+        stdout: BufReader::new(child.stdout.take().expect("stdout is piped")),
         asked: 0,
     };
     let asked = async {
@@ -306,8 +305,8 @@ async fn ask_codex(command: &Path) -> Result<(Catalogue, bool), String> {
         Ok::<_, String>((models, skills, account, config))
     }
     .await;
-    // The end of its input ends a stdio server; one that lingers is killed.
-    let _ = codex.sender.close().await;
+    // The end of its input ends the server; one that lingers is killed.
+    codex.stdin.take();
     if tokio::time::timeout(CODEX_EXIT_WAIT, child.wait())
         .await
         .is_err()
@@ -329,17 +328,23 @@ const CODEX_EXIT_WAIT: Duration = Duration::from_secs(2);
 
 /// The probe's one connection to Codex's server, asking one thing at a time.
 struct CodexProbe {
-    sender: crate::codex::Sender,
-    receiver: crate::codex::Receiver,
+    /// None once closed.
+    stdin: Option<tokio::process::ChildStdin>,
+    stdout: BufReader<tokio::process::ChildStdout>,
     asked: i64,
 }
 
 impl CodexProbe {
     async fn send(&mut self, message: ClientMessage) -> Result<(), String> {
-        self.sender
-            .send(&codex_protocol::encode(&message))
-            .await
-            .map_err(|error| format!("writing to Codex: {error}"))
+        let stdin = self.stdin.as_mut().ok_or("Codex's input is closed")?;
+        let mut line = codex_protocol::encode(&message);
+        line.push(b'\n');
+        async {
+            stdin.write_all(&line).await?;
+            stdin.flush().await
+        }
+        .await
+        .map_err(|error| format!("writing to Codex: {error}"))
     }
 
     /// Sends `request` and reads its answer as `R`; whatever else the
@@ -353,9 +358,7 @@ impl CodexProbe {
         self.send(ClientMessage::request(id.clone(), request))
             .await?;
         loop {
-            let line = self
-                .receiver
-                .next()
+            let line = crate::provider::read_line(&mut self.stdout)
                 .await
                 .ok_or("Codex ended before it answered")?
                 .map_err(|error| format!("reading Codex: {error}"))?;

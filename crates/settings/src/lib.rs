@@ -89,20 +89,6 @@ pub struct LeaderKey {
 }
 
 impl LeaderKey {
-    /// Raw byte value for this key (ctrl+a = 0x01, ctrl+b = 0x02, etc.)
-    pub fn raw_byte(&self) -> u8 {
-        self.char - b'a' + 1
-    }
-
-    /// CSI u escape sequence: ESC[<ascii>;5u
-    pub fn csi_u_sequence(&self) -> Vec<u8> {
-        let ascii = self.char.to_string();
-        let mut seq = vec![27, b'['];
-        seq.extend_from_slice(ascii.as_bytes());
-        seq.extend_from_slice(b";5u");
-        seq
-    }
-
     /// xterm's modifyOtherKeys form: ESC[27;5;<ascii>~
     pub fn modify_other_keys_sequence(&self) -> Vec<u8> {
         format!("\x1b[27;5;{}~", self.char).into_bytes()
@@ -235,8 +221,8 @@ pub struct NewAgentSettings {
     /// Each agent's remembered picks, by its provider id. An agent with
     /// nothing remembered has no entry.
     pub agents: std::collections::BTreeMap<String, NewAgentDefaults>,
-    /// Which Claude a new agent runs (`new_agent.claude.kind`); unset
-    /// follows `ui.chat_in`. Read it through
+    /// Which Claude a new agent runs (`new_agent.claude.kind`); unset is
+    /// headless. Read it through
     /// [`InstallationConfig::claude_kind`].
     pub claude_kind: Option<ClaudeKindSetting>,
 }
@@ -408,17 +394,6 @@ pub enum ColorSetting {
     Ansi,
 }
 
-/// Where a person chats with their agents: in amux's own chat, or in each
-/// agent's own interface (Claude Code's or Codex's), which a new agent is
-/// attached to when it starts and `amux attach` opens.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ChatInSetting {
-    #[default]
-    Amux,
-    Native,
-}
-
 /// Client UI configuration (the TUI; future desktop clients read the same
 /// keys).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -429,8 +404,6 @@ pub struct UiSettings {
     pub theme: ThemeSetting,
     /// Whether to detect, force, or disable truecolor output.
     pub color: ColorSetting,
-    /// Where agents are chatted with: `amux` or `native`.
-    pub chat_in: ChatInSetting,
 }
 
 /// Preferences shared by every profile in an installation.
@@ -608,14 +581,9 @@ impl InstallationConfig {
         }
     }
 
-    /// Which Claude a new agent runs: the configured one, else the one the
-    /// chat interface implies (amux's chat runs it headless, the agent's
-    /// own interface in its terminal).
+    /// Which Claude a new agent runs: the configured one, else headless.
     pub fn claude_kind(&self) -> ClaudeKindSetting {
-        self.new_agent.claude_kind.unwrap_or(match self.ui.chat_in {
-            ChatInSetting::Amux => ClaudeKindSetting::Sdk,
-            ChatInSetting::Native => ClaudeKindSetting::Terminal,
-        })
+        self.new_agent.claude_kind.unwrap_or(ClaudeKindSetting::Sdk)
     }
 
     /// The repository list with a leading `~/` made the home directory.
@@ -814,12 +782,6 @@ mod tests {
     fn leader_key_ctrl_b() {
         let leader = LeaderKey::parse("ctrl+b").unwrap();
         assert_eq!(leader.char, b'b');
-        assert_eq!(leader.raw_byte(), 0x02);
-        // ESC[98;5u
-        assert_eq!(
-            leader.csi_u_sequence(),
-            vec![27, b'[', b'9', b'8', b';', b'5', b'u']
-        );
     }
 
     #[test]
@@ -882,6 +844,7 @@ mod tests {
         let config = installation(
             "host_name = \"desk\"\nprevent_idle_sleep = true\n\
              [retention]\nown_budget_mib = 1\n\
+             [ui]\nchat_in = \"native\"\n\
              [agent]\nfacts_ring_segments = 3\n\
              [new_agent.claude]\nmodel = \"opus\"\neffort = \"high\"\npermission = \"default\"\nflavour = 1\n",
         )
@@ -896,6 +859,7 @@ mod tests {
                 "new_agent.claude.permission",
                 "prevent_idle_sleep",
                 "retention",
+                "ui.chat_in",
             ]
         );
         assert!(
@@ -1063,16 +1027,12 @@ mod tests {
     }
 
     #[test]
-    fn the_claude_kind_follows_the_interface_until_set() {
+    fn the_claude_kind_is_headless_until_set() {
         let config = installation("").unwrap();
         assert_eq!(config.claude_kind(), ClaudeKindSetting::Sdk);
-        let native = installation("[ui]\nchat_in = \"native\"\n").unwrap();
-        assert_eq!(native.claude_kind(), ClaudeKindSetting::Terminal);
-        let set = installation(
-            "[ui]\nchat_in = \"native\"\n[new_agent.claude]\nkind = \"sdk\"\nmodel = \"haiku\"\n",
-        )
-        .unwrap();
-        assert_eq!(set.claude_kind(), ClaudeKindSetting::Sdk);
+        let set =
+            installation("[new_agent.claude]\nkind = \"terminal\"\nmodel = \"haiku\"\n").unwrap();
+        assert_eq!(set.claude_kind(), ClaudeKindSetting::Terminal);
         assert_eq!(set.new_agent.of("claude").model.as_deref(), Some("haiku"));
         assert!(set.ignored.is_empty(), "{:?}", set.ignored);
         // It writes back where it was read from.
@@ -1186,7 +1146,7 @@ mod tests {
             "repositories",
             "keep_awake",
             "telemetry",
-            "ui.chat_in",
+            "ui.theme",
             "channel",
         ] {
             assert!(!is_deployment_key(key), "{key}");

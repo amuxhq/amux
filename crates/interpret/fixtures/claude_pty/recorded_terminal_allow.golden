@@ -31,7 +31,7 @@ notice ask ask:1 run "printf allowed > allowed.txt" why="Write \"allowed\" to al
 snapshot NEEDS_YOU queue=[] working_on=- at=1793453298468 conversation=8fcb44a9-2157-4a5d-a043-44ae754dbb62 model_name="Haiku 5.5" sign_in=? background=? asks=[ask:1->toolu_01PLdSkd8FSfhDKUe7brrG9C permission:Bash/session <MACHINE_PATH>] context=35614/? tasks=? active=[] usage=? servers=[]
 notice ask ask:1 run "printf allowed > allowed.txt" why="Write \"allowed\" to allowed.txt in working directory" more=0
 ## 48 recorded 46: fact Transcript type=user uuid=980b55f0-f77d-4c10-bf92-d9d29869bcb8
-item toolu_01PLdSkd8FSfhDKUe7brrG9C tool final at=1793453297265 text="" Bash TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED elsewhere started=1793453298278 ended=1793453298702 input=shell:"printf allowed > allowed.txt" out="(Bash completed with no output)" turn=1
+item toolu_01PLdSkd8FSfhDKUe7brrG9C tool final at=1793453297265 text="" Bash TOOL_STATE_SUCCEEDED decision=DECISION_OUTCOME_ALLOWED started=1793453298278 ended=1793453298702 input=shell:"printf allowed > allowed.txt" out="(Bash completed with no output)" turn=1
 snapshot WORKING queue=[] working_on=- at=1793453298627 conversation=8fcb44a9-2157-4a5d-a043-44ae754dbb62 model_name="Haiku 5.5" sign_in=? background=? asks=[] context=35614/? tasks=? active=[] usage=? servers=[]
 ## 58 recorded 56: fact Hook hook_event_name=MessageDisplay
 item stream:cd6862da-a974-43fb-8be7-2e0fe5b476f4 message open at=1793453299097 text="done" turn=1

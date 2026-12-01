@@ -34,9 +34,9 @@ use crate::theme::Theme;
 pub const WIDTH: u16 = 100;
 /// Rows the full-screen review page is drawn at.
 const PAGE_HEIGHT: u16 = 30;
-/// What terminal Claude's interpreter says when Claude shows a tool server's
-/// form in its own terminal.
-const UNANSWERABLE: &str = "Claude is showing a form from a tool server this build can't read. Attach to Claude's terminal to answer it, or stop the agent.";
+/// What an interpreter says of an ask this build cannot read.
+const UNANSWERABLE: &str =
+    "Claude is asking something this build can't read. Stop the agent to move on.";
 
 /// The chat surroundings' frames: columns and rows.
 const CHAT_SIZE: (u16, u16) = (120, 28);
@@ -109,11 +109,11 @@ pub fn components(theme: Theme) -> Vec<Component> {
         }
         add(name, shows, lines);
     }
-    for (name, shows, card, attach, keys) in cards() {
+    for (name, shows, card, keys) in cards() {
         let mut ui = AskUi::default();
         ui.sync(&card);
         // Room for the whole ask, as on a tall terminal.
-        ui.set_room(60, attach);
+        ui.set_room(60);
         for key in keys {
             ui.box_key(&card, key);
         }
@@ -911,14 +911,13 @@ pub struct HomeScene {
     pub now: i64,
 }
 
-/// Home on the authored desk, chatting in amux, a new agent starting with
-/// the shipped settings.
+/// Home on the authored desk, a new agent starting with the shipped
+/// settings.
 pub fn desk_home() -> crate::home::Home {
     crate::home::Home::new(crate::home::Place {
         local_host: b"desk".to_vec(),
         version: String::new(),
         working_dir: "~/src/amux".into(),
-        chat_in: settings::ChatInSetting::Amux,
     })
 }
 
@@ -1461,7 +1460,6 @@ fn decided(
         outcome,
         granted,
         note: note.map(Into::into),
-        elsewhere: false,
     });
     row
 }
@@ -2501,9 +2499,9 @@ fn card(body: AskBody, mut choices: Vec<Choice>) -> AskCard {
     }
 }
 
-/// A card component: its name, what it shows, the card, whether the
-/// agent's terminal can be attached, and the keys pressed on it first.
-type CardSet = (&'static str, &'static str, AskCard, bool, Vec<KeyEvent>);
+/// A card component: its name, what it shows, the card, and the keys
+/// pressed on it first.
+type CardSet = (&'static str, &'static str, AskCard, Vec<KeyEvent>);
 
 /// The keys of `typed`, one per character; a word in angle brackets is a
 /// named key: `<tab>`, `<down>`, `<enter>`, `<esc>`.
@@ -2638,7 +2636,6 @@ fn cards() -> Vec<CardSet> {
             "ask_command",
             "A command permission in the composer's box: the command and why, every scope stated as what happens, and No with its note; one of three waiting.",
             second,
-            false,
             vec![],
         ),
         (
@@ -2672,7 +2669,6 @@ fn cards() -> Vec<CardSet> {
                     choice(ChoiceOutcome::Deny),
                 ],
             ),
-            false,
             vec![],
         ),
         (
@@ -2689,7 +2685,6 @@ fn cards() -> Vec<CardSet> {
                     choice(ChoiceOutcome::Deny),
                 ],
             ),
-            false,
             vec![],
         ),
         (
@@ -2714,21 +2709,18 @@ fn cards() -> Vec<CardSet> {
                     choice(ChoiceOutcome::DenyAndStop),
                 ],
             ),
-            false,
             vec![],
         ),
         (
             "ask_question_single",
             "One pick-one question with the recommended option named and Something else.",
             card(AskBody::Question(vec![rollout.clone()]), vec![]),
-            false,
             vec![],
         ),
         (
             "ask_question_multi",
             "One multi-select question: square boxes before any pick.",
             card(AskBody::Question(vec![platforms.clone()]), vec![]),
-            false,
             vec![],
         ),
         (
@@ -2738,21 +2730,18 @@ fn cards() -> Vec<CardSet> {
                 AskBody::Question(vec![rollout.clone(), platforms.clone(), token.clone()]),
                 vec![],
             ),
-            false,
             vec![],
         ),
         (
             "ask_question_previews",
             "A question with previews: the highlighted option's preview beside the options.",
             card(AskBody::Question(vec![layout]), vec![]),
-            false,
             vec![],
         ),
         (
             "ask_question_secret",
             "A question whose answer is secret: typed characters show as bullets.",
             card(AskBody::Question(vec![token]), vec![]),
-            false,
             vec![],
         ),
         (
@@ -2778,28 +2767,24 @@ fn cards() -> Vec<CardSet> {
                     },
                 ],
             ),
-            false,
             vec![],
         ),
         (
             "ask_question_note",
             "A question's note being typed after Tab, under its options; Skip and Reply instead below.",
             card(AskBody::Question(vec![rollout.clone()]), vec![]),
-            false,
             keys("<down><tab>flip it on for the desk first"),
         ),
         (
             "ask_question_skip",
             "Skip highlighted: Enter leaves the question unanswered.",
             card(AskBody::Question(vec![rollout.clone()]), vec![]),
-            false,
             keys("<down><down><down>"),
         ),
         (
             "ask_question_reply",
             "Reply instead open and typed in: Enter sends the words in place of answers.",
             card(AskBody::Question(vec![rollout.clone()]), vec![]),
-            false,
             keys("<esc><enter>Neither yet, show me the cost first"),
         ),
         (
@@ -2809,7 +2794,6 @@ fn cards() -> Vec<CardSet> {
                 AskBody::Question(vec![rollout.clone(), platforms.clone()]),
                 vec![],
             ),
-            false,
             keys("<enter><tab>after the flag ships<tab><down><down><down><down><enter>"),
         ),
         (
@@ -2821,7 +2805,6 @@ fn cards() -> Vec<CardSet> {
                 question_skip: false,
                 ..card(AskBody::Question(vec![rollout.clone()]), vec![])
             },
-            false,
             vec![],
         ),
         (
@@ -2848,7 +2831,6 @@ fn cards() -> Vec<CardSet> {
                     ],
                 )
             },
-            false,
             vec![],
         ),
         (
@@ -2865,7 +2847,6 @@ fn cards() -> Vec<CardSet> {
                     choice(ChoiceOutcome::Decline),
                 ],
             ),
-            false,
             vec![],
         ),
         (
@@ -2883,7 +2864,6 @@ fn cards() -> Vec<CardSet> {
                     choice(ChoiceOutcome::Decline),
                 ],
             ),
-            false,
             vec![],
         ),
         (
@@ -2901,7 +2881,6 @@ fn cards() -> Vec<CardSet> {
                     choice(ChoiceOutcome::Decline),
                 ],
             ),
-            false,
             vec![],
         ),
         (
@@ -2921,40 +2900,35 @@ fn cards() -> Vec<CardSet> {
                     choice(ChoiceOutcome::Deny),
                 ],
             ),
-            false,
             vec![],
         ),
         (
             "ask_unanswerable",
-            "The escape from an ask this client cannot answer: the reason, and the agent's own terminal where it has one; ctrl+x interrupts the turn.",
+            "The escape from an ask this client cannot answer: the reason; ctrl+x interrupts the turn.",
             card(
                 AskBody::Unanswerable {
                     reason: UNANSWERABLE.into(),
                 },
                 vec![],
             ),
-            true,
             vec![],
         ),
         (
             "ask_sending",
             "An answer on its way: the box says so and takes no second answer.",
             sending,
-            false,
             vec![],
         ),
         (
             "ask_rejected",
             "An answer the agent refused, with its reason.",
             rejected,
-            false,
             vec![],
         ),
         (
             "ask_not_confirmed",
             "An answer that was sent but never confirmed, with r to resend and d to discard.",
             not_confirmed,
-            false,
             vec![],
         ),
     ]
@@ -3338,7 +3312,7 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
     };
     let scene =
         |state: &SessionState, comparison: Comparison, diff: Option<&GetChangesResponse>| {
-            let mut view = ChatView::new(b"agent".to_vec(), now, false);
+            let mut view = ChatView::new(b"agent".to_vec(), now);
             view.pane_open = true;
             view.comparison = comparison;
             if let Some(diff) = diff {
@@ -3441,7 +3415,7 @@ fn chat_controls(theme: Theme) -> Vec<(&'static str, &'static str, Buffer)> {
 
     let now = written_at();
     let draw = |state: &ui_state::SessionState, keys: &[KeyEvent]| {
-        let mut view = ChatView::new(b"agent".to_vec(), now, false);
+        let mut view = ChatView::new(b"agent".to_vec(), now);
         let (width, height) = CHAT_SIZE;
         let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal");
         let mut paint = |view: &mut ChatView| {
@@ -3475,7 +3449,7 @@ pub fn chat_settings() -> ChatScene {
         .next()
         .expect("the headless Claude chat comes first");
     let now = written_at();
-    let mut view = crate::chat::ChatView::new(b"agent".to_vec(), now, false);
+    let mut view = crate::chat::ChatView::new(b"agent".to_vec(), now);
     let theme = Theme::default();
     for key in [
         KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
@@ -3555,7 +3529,7 @@ pub fn chat_commands(typed: &str) -> ChatScene {
         .next()
         .expect("the headless Claude chat comes first");
     let now = written_at();
-    let mut view = crate::chat::ChatView::new(b"agent".to_vec(), now, false);
+    let mut view = crate::chat::ChatView::new(b"agent".to_vec(), now);
     for c in typed.chars() {
         view.key(&state, KeyEvent::from(KeyCode::Char(c)), Theme::default());
     }
@@ -3613,7 +3587,7 @@ fn group(files: &[File]) -> Vec<Folder> {
     state.update(Msg::Event(wire::SessionEvent {
         of: Some(wire::session_event::Of::Item(reply)),
     }));
-    let view = crate::chat::ChatView::new(b"agent".to_vec(), now, false);
+    let view = crate::chat::ChatView::new(b"agent".to_vec(), now);
     ChatScene { view, state, now }
 }
 
@@ -3624,7 +3598,7 @@ pub fn chat_permissions() -> ChatScene {
         .find(|(name, ..)| *name == "chat_controls_codex")
         .expect("the full-access Codex chat is drawn");
     let now = written_at();
-    let mut view = crate::chat::ChatView::new(b"agent".to_vec(), now, false);
+    let mut view = crate::chat::ChatView::new(b"agent".to_vec(), now);
     for key in keys {
         view.key(&state, key, Theme::default());
     }
@@ -3938,7 +3912,7 @@ fn story_snapshot(kind: wire::Kind, snapshot: wire::Snapshot) -> wire::Snapshot 
         kind: kind as i32,
         capabilities: snapshot.capabilities.clone().or(Some(Box::new(match kind {
             wire::Kind::ClaudePty => wire::AgentCapabilities::claude_pty(),
-            wire::Kind::Codex => wire::AgentCapabilities::codex(wire::Platform::here()),
+            wire::Kind::Codex => wire::AgentCapabilities::codex(),
             wire::Kind::Acp => wire::AgentCapabilities::acp(true, true, false),
             _ => wire::AgentCapabilities::claude_sdk(),
         }))),

@@ -84,8 +84,6 @@ async fn amux_new_with_worktree_starts_its_agent_in_a_new_worktree() {
             .run(&[
                 "new",
                 "claude",
-                "--in",
-                "amux",
                 "--worktree",
                 "--name",
                 "fix-scroll",

@@ -543,9 +543,6 @@ pub struct Capabilities {
     pub stops_job: bool,
     /// Its own view can go to another conversation and be brought back.
     pub switches_back: bool,
-    /// It runs with a terminal interface of its own, which a terminal on
-    /// its host can attach to.
-    pub attachable: bool,
     /// Once it has exited, it can be resumed.
     pub resumable: bool,
     /// A queued prompt can be sent into its running turn.
@@ -563,7 +560,6 @@ impl From<wire::AgentCapabilities> for Capabilities {
         Capabilities {
             stops_job: can.stops_job,
             switches_back: can.switches_back,
-            attachable: can.attachable,
             resumable: can.resumable,
             sends_now: can.sends_now,
             images: can.images,

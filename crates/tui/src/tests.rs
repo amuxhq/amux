@@ -163,7 +163,7 @@ fn feed(view: &mut ChatView, state: &SessionState) -> (String, bool) {
 #[test]
 fn the_feed_follows_the_newest_row() {
     let state = chat(replies(1, 60));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, page) = feed(&mut view, &state);
     assert!(screen.contains("reply number 60"), "{screen}");
     assert!(!screen.contains("reply number 1\n"), "{screen}");
@@ -175,7 +175,7 @@ fn fewer_than_a_page_of_held_rows_above_the_screen_asks_for_an_older_page() {
     // Orders 51..=70 held, older history exists.
     let state = chat(replies(51, 70));
     assert!(state.transcript().has_older());
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (_, page) = feed(&mut view, &state);
     assert!(page);
     // Once asked, it waits for the window to grow before asking again.
@@ -185,7 +185,7 @@ fn fewer_than_a_page_of_held_rows_above_the_screen_asks_for_an_older_page() {
 
     // A page's worth above the screen: no fetch.
     let state = chat(replies(51, 200));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (_, page) = feed(&mut view, &state);
     assert!(!page);
 }
@@ -193,7 +193,7 @@ fn fewer_than_a_page_of_held_rows_above_the_screen_asks_for_an_older_page() {
 #[test]
 fn a_scrolled_reader_keeps_its_place_as_rows_arrive() {
     let mut state = chat(replies(1, 60));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     feed(&mut view, &state);
     view.key(&state, key(KeyCode::PageUp), theme());
     assert!(matches!(view.anchor, Anchor::Top { .. }));
@@ -233,7 +233,7 @@ fn a_scrolled_reader_keeps_its_place_as_rows_arrive() {
 #[test]
 fn the_view_tells_the_session_once_when_the_reader_leaves_and_once_when_it_returns() {
     let mut state = chat(replies(1, 60));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     feed(&mut view, &state);
     assert_eq!(tell(&mut view, &mut state), None, "a chat opens following");
     view.key(&state, key(KeyCode::PageUp), theme());
@@ -253,7 +253,7 @@ fn the_view_tells_the_session_once_when_the_reader_leaves_and_once_when_it_retur
 fn a_following_chat_under_live_rows_issues_no_page() {
     // A long chat opened on its 40-row tail pages ahead once, then holds.
     let mut state = chat(replies(961, 1000));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (_, page) = feed(&mut view, &state);
     assert!(page);
     view.page_sent(&state);
@@ -281,7 +281,7 @@ fn a_following_chat_under_live_rows_issues_no_page() {
 #[test]
 fn scrolling_down_past_the_newest_row_follows_again() {
     let state = chat(replies(1, 60));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     feed(&mut view, &state);
     view.key(&state, key(KeyCode::PageUp), theme());
     feed(&mut view, &state);
@@ -328,9 +328,7 @@ fn codex_settings(
         model_name: agent.model_name.clone(),
         revision: agent.revision + 1,
         catalogue: agent.catalogue.clone(),
-        capabilities: Some(Box::new(wire::AgentCapabilities::codex(
-            wire::Platform::here(),
-        ))),
+        capabilities: Some(Box::new(wire::AgentCapabilities::codex())),
         ..wire::Snapshot::default()
     })));
     state
@@ -354,7 +352,7 @@ fn shift_tab_moves_claude_to_the_next_permission_that_still_asks() {
     let state = offering(Kind::ClaudeSdk, "recorded_controls", |state| {
         state.agent_state().permission.as_deref() == Some("acceptEdits")
     });
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("shift+tab permission"), "{screen}");
     assert!(screen.contains(" accept edits ─╯"), "{screen}");
@@ -373,7 +371,7 @@ fn shift_tab_moves_claude_to_the_next_permission_that_still_asks() {
 #[test]
 fn codex_moves_mode_with_shift_tab_and_permission_from_the_settings_key() {
     let state = offering(Kind::Codex, "offered", |_| true);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("shift+tab mode"), "{screen}");
     let effects = view.key(&state, key(KeyCode::BackTab), theme());
@@ -421,7 +419,7 @@ fn codex_moves_mode_with_shift_tab_and_permission_from_the_settings_key() {
         "full-access",
         "plan",
     );
-    let (screen, _) = feed(&mut ChatView::new(b"agent".to_vec(), 0, false), &planning);
+    let (screen, _) = feed(&mut ChatView::new(b"agent".to_vec(), 0), &planning);
     assert!(screen.contains("· full access · plan"), "{screen}");
 }
 
@@ -435,7 +433,7 @@ fn claudes_permission_key_opens_its_permission_and_mode() {
     let state = offering(Kind::ClaudeSdk, "recorded_controls", |state| {
         state.agent_state().permission.as_deref() == Some("acceptEdits")
     });
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     feed(&mut view, &state);
     view.key(&state, ctrl('s'), theme());
     let (screen, _) = feed(&mut view, &state);
@@ -517,7 +515,7 @@ fn terminal_claude_keeps_its_cycle_key() {
     let state = offering(Kind::ClaudePty, "recorded_mode_cycle", |state| {
         state.agent_state().permission.is_some()
     });
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("shift+tab permission"), "{screen}");
     let effects = view.key(&state, key(KeyCode::BackTab), theme());
@@ -584,7 +582,7 @@ fn every_ask_body_draws_in_the_box_with_the_way_to_stop() {
             return;
         }
         seen.insert(body_name(&card.body));
-        let mut view = ChatView::new(b"agent".to_vec(), at, false);
+        let mut view = ChatView::new(b"agent".to_vec(), at);
         let (buffer, _) = draw(&mut view, state, at, 120, 60, theme());
         let screen = text(&buffer);
         assert!(screen.contains("╭"), "{label}: {screen}");
@@ -642,7 +640,7 @@ fn every_ask_body_draws_in_the_box_with_the_way_to_stop() {
 #[test]
 fn ctrl_x_stops_the_turn_while_an_ask_waits() {
     let (state, at) = fixtures::Named::CodexApproval.state();
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     draw(&mut view, &state, at, W, H, theme());
     assert_eq!(
         view.key(&state, ctrl('x'), theme()),
@@ -653,7 +651,7 @@ fn ctrl_x_stops_the_turn_while_an_ask_waits() {
 #[test]
 fn the_likely_choice_answers_in_the_kinds_own_arm() {
     let (state, at) = fixtures::Named::CodexApproval.state();
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     match effects.as_slice() {
         [ChatEffect::Answer(input)] => {
@@ -667,18 +665,14 @@ fn the_likely_choice_answers_in_the_kinds_own_arm() {
 }
 
 #[test]
-fn an_unanswerable_ask_offers_the_terminal_and_stop() {
+fn an_unanswerable_ask_offers_only_the_stop() {
     let state = unanswerable();
-    let mut view = ChatView::new(b"agent".to_vec(), 0, true);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
     assert!(screen.contains("Can't answer this here"), "{screen}");
-    assert!(screen.contains("Open Claude's terminal"), "{screen}");
     assert!(screen.contains("ctrl+x interrupt"), "{screen}");
-    assert_eq!(
-        view.key(&state, key(KeyCode::Enter), theme()),
-        vec![ChatEffect::RawAttach]
-    );
+    assert!(view.key(&state, key(KeyCode::Enter), theme()).is_empty());
     assert_eq!(
         view.key(&state, ctrl('x'), theme()),
         vec![ChatEffect::Interrupt]
@@ -693,7 +687,7 @@ fn a_denial_takes_a_note_that_goes_back_to_the_agent() {
         card.choices.iter().any(|choice| choice.takes_note),
         "Claude's deny takes a note"
     );
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     // Esc reaches the way out; Tab opens its note.
     assert!(view.key(&state, key(KeyCode::Esc), theme()).is_empty());
     assert!(view.key(&state, key(KeyCode::Tab), theme()).is_empty());
@@ -731,7 +725,7 @@ fn an_ask_that_defaults_to_no_opens_on_deny_and_takes_no_digit() {
     let (state, at) = fixtures::frame_where(Kind::ClaudeSdk, "flagged_ask", |state| {
         ask_card(state).is_some()
     });
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     assert!(
         view.key(&state, key(KeyCode::Char('1')), theme())
             .is_empty(),
@@ -766,7 +760,7 @@ fn an_ask_that_defaults_to_no_opens_on_deny_and_takes_no_digit() {
 fn a_draft_typed_before_an_ask_waits_behind_it_and_comes_back_after() {
     let idle = chat(vec![]);
     let (asking, at) = fixtures::Named::ClaudePermissionAsk.state();
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     typed(&mut view, &idle, "I have ");
     // The ask opens; its first choice is answered by number.
     let effects = view.key(&asking, key(KeyCode::Char('1')), theme());
@@ -791,7 +785,7 @@ fn questions_answer_through_steps_and_a_review() {
     let Some(AskBody::Question(questions)) = ask_card(&state).map(|card| card.body) else {
         unreachable!()
     };
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     let mut sent = None;
     for question in &questions {
         if question.multi_select {
@@ -830,7 +824,7 @@ fn a_form_submits_what_was_typed() {
                 Some(AskBody::Form { .. })
             )
         });
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     // The one field takes the typing; Enter submits it.
     typed(&mut view, &state, "ada/amux");
     let (buffer, _) = draw(&mut view, &state, at, 120, 60, theme());
@@ -862,7 +856,7 @@ fn an_unconfirmed_answer_offers_resend_and_discard() {
     state.update(Msg::Send(input));
     state.update(Msg::Sent(b"answer-1".to_vec(), InputOutcome::Lost));
     assert_eq!(ask_card(&state).unwrap().state, CardState::NotConfirmed);
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     let (buffer, _) = draw(&mut view, &state, at, W, H, theme());
     assert!(text(&buffer).contains("r resend · d discard"));
     assert_eq!(
@@ -899,7 +893,7 @@ fn an_answer_refused_because_its_host_is_away_opens_the_card_again() {
             ui_state::RefusalReason::HostUnreachable
         ))
     );
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     let (buffer, _) = draw(&mut view, &state, at, 80, 24, theme());
     let screen = text(&buffer);
     assert!(
@@ -921,7 +915,7 @@ fn a_draft_is_taken_any_time_and_sent_only_once_the_chat_is_current() {
     );
     state.update(Msg::Connection(ui_state::Connection::Live));
     state.update(snapshot(Phase::Idle, vec![], vec![]));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     typed(&mut view, &state, "hello");
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     assert!(text(&buffer).contains("catching up"), "{}", text(&buffer));
@@ -952,7 +946,7 @@ fn a_signed_out_agent_says_how_to_sign_in_and_still_sends() {
         ui_view::sign_in(&state).is_some(),
         "the recording ends needing a sign-in"
     );
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     typed(&mut view, &state, "check the links");
     let (buffer, _) = draw(&mut view, &state, at, W, H, theme());
     let screen = text(&buffer);
@@ -985,7 +979,7 @@ fn an_exited_entry_offers_resume_with_the_draft() {
         detail: None,
     });
     state.update(Msg::Entry(exited));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
     assert!(screen.contains("Enter resumes"), "{screen}");
@@ -1015,7 +1009,7 @@ fn an_unconfirmed_prompt_offers_resend_and_discard() {
     let mut state = chat(replies(1, 3));
     state.update(Msg::Send(prompt(b"p1", "did this land")));
     state.update(Msg::Sent(b"p1".to_vec(), InputOutcome::Lost));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
     assert!(screen.contains("did this land"), "{screen}");
@@ -1050,7 +1044,7 @@ fn a_queued_prompt_can_be_withdrawn_or_sent_now() {
     let mut state = chat(replies(1, 3));
     state.update(snapshot(Phase::Working, vec![], vec![queued]));
     assert_eq!(queue_rows(&state).len(), 1);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
     assert!(
@@ -1098,7 +1092,7 @@ fn a_withdrawn_prompt_comes_back_without_the_review_it_carried() {
         },
     );
     state.update(Msg::Entry(agent));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let chip = |view: &mut ChatView, state: &SessionState| {
         let (buffer, _) = draw(view, state, 0, W, H, theme());
         text(&buffer).contains("[review · 1 comment ✕]")
@@ -1170,7 +1164,7 @@ fn a_steered_prompt_reads_sending_into_this_turn_until_its_reflection() {
     };
     let mut state = chat(replies(1, 3));
     state.update(snapshot(Phase::Working, vec![], vec![queued]));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
     assert!(
@@ -1185,7 +1179,7 @@ fn a_steered_prompt_reads_sending_into_this_turn_until_its_reflection() {
 #[test]
 fn a_pasted_file_is_an_image_by_its_bytes() {
     let state = chat(replies(1, 3));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let dir = tempfile::tempdir().unwrap();
     let mut pasted = |name: &str, bytes: &[u8]| {
         let path = dir.path().join(name);
@@ -1203,7 +1197,7 @@ fn a_pasted_file_is_an_image_by_its_bytes() {
 #[test]
 fn ctrl_v_attaches_a_file_through_put_blob() {
     let state = chat(replies(1, 3));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     assert_eq!(
         view.key(&state, ctrl('v'), theme()),
         vec![ChatEffect::Paste]
@@ -1263,7 +1257,7 @@ fn detached_keeps_the_rows_and_the_draft() {
         ..Default::default()
     }));
     state.update(event(session_event::Of::Detached(wire::Detached {})));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     typed(&mut view, &state, "still typing");
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
@@ -1295,7 +1289,7 @@ fn a_host_out_of_reach_while_this_machine_is_signed_out_names_this_machines_sign
     let mut state = chat(replies(1, 5));
     state.update(Msg::Host(fleet.host(b"host").unwrap().clone()));
     state.update(event(session_event::Of::Detached(wire::Detached {})));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.reach = ui_view::reach(&fleet, b"laptop", b"host");
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
@@ -1368,7 +1362,7 @@ fn a_host_away_on_the_free_plan_names_the_plan() {
     let mut state = chat(replies(1, 5));
     state.update(Msg::Host(fleet.host(b"host").unwrap().clone()));
     state.update(event(session_event::Of::Detached(wire::Detached {})));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.reach = ui_view::reach(&fleet, b"laptop", b"host");
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
@@ -1403,7 +1397,7 @@ fn a_host_away_on_the_free_plan_names_the_plan() {
 #[test]
 fn an_empty_caught_up_chat_is_not_away_by_a_lagging_fleet() {
     let mut state = chat(vec![]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.reach = ui_view::Reach::Offline(ui_view::Offline::Plain);
     let screen = text(&draw(&mut view, &state, 0, W, H, theme()).0);
     assert!(
@@ -1458,7 +1452,7 @@ fn a_host_that_revoked_trust_says_so_instead_of_not_signed_in() {
     let mut state = chat(replies(1, 5));
     state.update(Msg::Host(fleet.host(b"host").unwrap().clone()));
     state.update(event(session_event::Of::Detached(wire::Detached {})));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.reach = ui_view::reach(&fleet, b"laptop", b"host");
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
@@ -1484,7 +1478,7 @@ fn a_host_that_revoked_trust_says_so_instead_of_not_signed_in() {
 #[test]
 fn a_reset_keeps_the_rows_until_caught_up_then_shows_the_newest() {
     let mut state = chat(replies(1, 60));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     feed(&mut view, &state);
     view.key(&state, key(KeyCode::PageUp), theme());
     let (before, _) = feed(&mut view, &state);
@@ -1697,55 +1691,6 @@ fn terminal_host() -> wire::inventory_event::Of {
     })
 }
 
-fn terminal_fleet() -> FleetState {
-    let mut fleet = FleetState::new();
-    inventory(&mut fleet, terminal_host());
-    fleet
-}
-
-#[test]
-fn raw_attach_is_only_for_terminals_on_this_machine() {
-    let config = crate::TuiConfig {
-        working_dir: ".".into(),
-        leader: 'a',
-        theme: theme(),
-        initial_chat: None,
-        version: "0.7.0".into(),
-        local_host: b"a".to_vec(),
-        layout: None,
-        chat_in: settings::ChatInSetting::Amux,
-        system_clipboard: false,
-    };
-    let agent = |host: &[u8], kind: Kind| wire::Agent {
-        host_id: host.to_vec(),
-        kind: kind as i32,
-        provider: match kind {
-            Kind::Codex => wire::agents::CODEX,
-            _ => wire::agents::CLAUDE,
-        }
-        .into(),
-        ..Default::default()
-    };
-    let fleet = terminal_fleet();
-    let refusal = |agent: &wire::Agent| crate::app::terminal_refusal(&fleet, agent, &config);
-    assert_eq!(refusal(&agent(b"a", Kind::ClaudePty)), None);
-    // Codex runs over a pipe on Windows, with no terminal to attach to.
-    assert_eq!(
-        refusal(&agent(b"a", Kind::Codex)),
-        cfg!(windows).then(|| "Codex has no terminal here".to_owned())
-    );
-    assert!(refusal(&agent(b"a", Kind::ClaudeSdk)).is_some_and(|why| why.contains("no terminal")));
-    // Every agent on another host is refused with the same reason: raw
-    // attach reads the agent's directory on this machine. Home adds that
-    // Enter opens its chat; a chat does not, since Enter there sends.
-    for kind in [Kind::ClaudePty, Kind::Codex, Kind::ClaudeSdk] {
-        assert_eq!(
-            refusal(&agent(b"b", kind)),
-            Some("its terminal is on another device".to_owned()),
-        );
-    }
-}
-
 #[test]
 fn an_answered_question_row_reads_the_question_and_what_was_picked() {
     for (kind, name, row) in [
@@ -1761,7 +1706,7 @@ fn an_answered_question_row_reads_the_question_and_what_was_picked() {
         ),
     ] {
         let (_, state, at) = fixtures::frames(kind, name).pop().unwrap();
-        let mut view = ChatView::new(b"agent".to_vec(), at, false);
+        let mut view = ChatView::new(b"agent".to_vec(), at);
         let (buffer, _) = draw(&mut view, &state, at, W, H, theme());
         let screen = text(&buffer);
         assert!(screen.contains(row), "{name}:\n{screen}");
@@ -2113,7 +2058,7 @@ mod review_page {
     #[test]
     fn the_chip_follows_the_row() {
         let mut state = chat(replies(1, 3));
-        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
         let (shown, _) = review_screen(&mut view, &state);
         assert!(!shown.contains("[review"), "{shown}");
         assert_eq!(view.key(&state, key(KeyCode::Enter), theme()), vec![]);
@@ -2209,7 +2154,7 @@ mod review_page {
     #[test]
     fn the_page_takes_the_chats_keys_until_it_closes() {
         let state = chat(replies(1, 3));
-        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
         let page = view.open_review_page(Some("src/store.rs"));
         page.update(crate::vocabulary::review_drafts_stale().fetched().clone());
         page.show_file("src/store.rs");
@@ -2287,7 +2232,7 @@ fn put_words(effects: &[ChatEffect]) -> &str {
 #[test]
 fn a_question_mark_types_into_a_review_comment() {
     let state = chat(replies(1, 3));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let question = key(KeyCode::Char('?'));
     assert!(
         view.opens_help(&state, question),
@@ -2383,7 +2328,6 @@ fn a_call_row_leads_with_what_happened_to_it() {
             outcome: DecisionView::Denied,
             granted: None,
             note: Some("Use cargo clean instead".into()),
-            elsewhere: false,
         });
         row
     };
@@ -2449,7 +2393,7 @@ fn an_exited_agent_on_an_away_host_names_why_it_is_away() {
             ..Default::default()
         }),
     )));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.reach = ui_view::Reach::Offline(ui_view::Offline::SignedOut);
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
@@ -2484,7 +2428,7 @@ fn an_agent_that_exited_while_the_daemon_was_away_says_exited_once() {
         detail: None,
     });
     state.update(Msg::Entry(exited.clone()));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
     assert!(screen.contains("ended while amux was stopped"), "{screen}");
@@ -2525,7 +2469,7 @@ fn a_settled_agents_chat_says_settled_unless_it_failed() {
     });
     settled.filing = wire::Filing::Closed as i32;
     state.update(Msg::Entry(settled.clone()));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
     assert!(screen.contains("settled"), "{screen}");
@@ -2562,7 +2506,7 @@ fn thinking_is_never_drawn() {
         ..Item::default()
     };
     let state = chat(vec![item(1, None), thinking(2, 1_000), thinking(3, 4_000)]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("reply number 1"), "{screen}");
     assert!(!screen.contains("Thought"), "{screen}");
@@ -2582,7 +2526,7 @@ fn enter_on_something_else_opens_its_answer() {
         unreachable!()
     };
     assert!(questions[0].allow_other);
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     for _ in 0..questions[0].options.len() {
         view.key(&state, key(KeyCode::Down), theme());
     }
@@ -2629,7 +2573,7 @@ fn form() -> (SessionState, i64) {
 fn a_note_answered_does_not_keep_ctrl_c_from_the_composer() {
     for note in ["use cargo clean", ""] {
         let (asking, at) = fixtures::Named::ClaudePermissionAsk.state();
-        let mut view = ChatView::new(b"agent".to_vec(), at, false);
+        let mut view = ChatView::new(b"agent".to_vec(), at);
         deny_with_note(&mut view, &asking);
         typed(&mut view, &asking, note);
         let effects = view.key(&asking, key(KeyCode::Enter), theme());
@@ -2662,7 +2606,7 @@ fn ctrl_c_in_an_ask_field_clears_that_field_and_never_the_draft() {
 
     // A denial's note.
     let (state, at) = fixtures::Named::ClaudePermissionAsk.state();
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     draft(&mut view);
     deny_with_note(&mut view, &state);
     assert!(
@@ -2686,7 +2630,7 @@ fn ctrl_c_in_an_ask_field_clears_that_field_and_never_the_draft() {
     let Some(AskBody::Question(questions)) = ask_card(&state).map(|card| card.body) else {
         unreachable!()
     };
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     draft(&mut view);
     for _ in 0..questions[0].options.len() {
         view.key(&state, key(KeyCode::Down), theme());
@@ -2701,7 +2645,7 @@ fn ctrl_c_in_an_ask_field_clears_that_field_and_never_the_draft() {
 
     // A form field.
     let (state, at) = form();
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     draft(&mut view);
     typed(&mut view, &state, "ada/amux");
     assert!(view.field_text(&state));
@@ -2716,12 +2660,12 @@ fn ctrl_c_in_an_ask_field_clears_that_field_and_never_the_draft() {
 fn a_paste_goes_to_the_field_with_the_keys() {
     // The composer, when it has them.
     let idle = chat(replies(1, 3));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.paste_text(&idle, "hello");
     assert_eq!(view.editor.text(), "hello");
 
     // A review comment.
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     open_review(&mut view);
     view.key(&idle, key(KeyCode::Char('c')), theme());
     view.paste_text(&idle, "why this?");
@@ -2731,7 +2675,7 @@ fn a_paste_goes_to_the_field_with_the_keys() {
 
     // A denial's note; on the menu there is nothing to paste into.
     let (state, at) = fixtures::Named::ClaudePermissionAsk.state();
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     view.paste_text(&state, "ignored");
     deny_with_note(&mut view, &state);
     view.paste_text(&state, "because");
@@ -2744,7 +2688,7 @@ fn a_paste_goes_to_the_field_with_the_keys() {
     let Some(AskBody::Question(questions)) = ask_card(&state).map(|card| card.body) else {
         unreachable!()
     };
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     for _ in 0..questions[0].options.len() {
         view.key(&state, key(KeyCode::Down), theme());
     }
@@ -2757,7 +2701,7 @@ fn a_paste_goes_to_the_field_with_the_keys() {
 
     // A form field.
     let (state, at) = form();
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     view.paste_text(&state, "ada/amux");
     assert!(view.editor.is_empty());
     let screen = screen_of(&mut view, &state, at);
@@ -2876,7 +2820,7 @@ fn left_on_a_later_question_and_the_review_goes_back() {
     let Some(AskBody::Question(questions)) = ask_card(&state).map(|card| card.body) else {
         unreachable!()
     };
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     let asks = |view: &mut ChatView, question: &str| {
         let screen = screen_of(view, &state, at);
         assert!(screen.contains(question), "{question}\n{screen}");
@@ -2969,7 +2913,6 @@ fn home_place() -> crate::home::Place {
         local_host: b"a".to_vec(),
         version: String::new(),
         working_dir: "~/work/amux".into(),
-        chat_in: settings::ChatInSetting::Amux,
     }
 }
 
@@ -3691,10 +3634,10 @@ fn a_new_agent_offers_what_its_host_offers() {
 #[test]
 fn a_siblings_copied_settings_are_not_remembered() {
     use crate::setup::{Item, Setup};
-    let mut setup = Setup::defaults(settings::ChatInSetting::Amux, "~/work", b"a");
+    let mut setup = Setup::defaults("~/work", b"a");
     setup.model = Some("opus".into());
     setup.effort = Some("high".into());
-    let mut setup = setup.sibling("claude", settings::ChatInSetting::Amux);
+    let mut setup = setup.sibling("claude");
     let request = setup.request(b"id".to_vec(), None);
     assert!(!request.remember_model && !request.remember_effort);
     setup.pick(Item::Effort, "low");
@@ -3770,30 +3713,11 @@ fn a_new_agent_says_when_its_provider_is_not_signed_in() {
     home.open_setup().unwrap().pick(Item::Kind, "codex");
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(screen.contains("Codex (not signed in) · …"), "{screen}");
-
-    // The form for an agent used in its own terminal says it on the chip.
-    let mut home = crate::home::Home::new(crate::home::Place {
-        chat_in: settings::ChatInSetting::Native,
-        ..home_place()
-    });
-    home.key(&fleet, key(KeyCode::Char('n')));
-    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(W, H)).unwrap();
-    terminal
-        .draw(|frame| {
-            let area = frame.area();
-            home.draw(frame, area, &fleet, &HashMap::new(), None, now(), theme());
-        })
-        .unwrap();
-    let screen = text(terminal.backend().buffer());
-    assert!(
-        screen.contains(" Claude   Codex · not signed in "),
-        "{screen}"
-    );
 }
 
-/// A new agent can start in a new worktree, from the composer's settings
-/// or the own-terminal form's checkbox, and the request asks for one; a
-/// start the host refuses says why in the form and keeps what was typed.
+/// A new agent can start in a new worktree, from the composer's settings,
+/// and the request asks for one; a start the host refuses says why above
+/// the composer and keeps what was typed.
 #[test]
 fn a_new_agent_asks_for_a_new_worktree_and_shows_why_a_start_failed() {
     let fleet = home_fleet();
@@ -3837,38 +3761,9 @@ fn a_new_agent_asks_for_a_new_worktree_and_shows_why_a_start_failed() {
     assert!(!setup.request(b"id".to_vec(), None).new_workspace);
     let screen = home_screen(&mut home, &fleet, theme());
     assert!(!screen.contains("Could not start"), "{screen}");
-    // Left meanwhile, the form has nowhere to say it.
+    // Left meanwhile, the draft has nowhere to say it.
     home.key(&fleet, key(KeyCode::Esc));
     assert!(!home.start_failed(refused.to_owned()));
-
-    // The form for an agent used in its own terminal: a checkbox.
-    let mut home = crate::home::Home::new(crate::home::Place {
-        chat_in: settings::ChatInSetting::Native,
-        ..home_place()
-    });
-    home.key(&fleet, key(KeyCode::Char('n')));
-    let screen = home_screen(&mut home, &fleet, theme());
-    assert!(screen.contains("Worktree  [ ] new worktree"), "{screen}");
-    // Out of the name, down to the last row, and Space ticks it.
-    home.key(&fleet, key(KeyCode::Esc));
-    for _ in 0..4 {
-        home.key(&fleet, key(KeyCode::Down));
-    }
-    home.key(&fleet, key(KeyCode::Char(' ')));
-    let screen = home_screen(&mut home, &fleet, theme());
-    assert!(screen.contains("Worktree  [✓] new worktree"), "{screen}");
-    let effects = home.key(&fleet, key(KeyCode::Enter));
-    let [FleetEffect::Start { setup, .. }] = effects.as_slice() else {
-        panic!("{effects:?}");
-    };
-    assert!(setup.request(b"id".to_vec(), None).new_workspace);
-    assert!(home.start_failed(refused.to_owned()));
-    let screen = home_screen(&mut home, &fleet, theme());
-    assert!(
-        screen.contains("Could not start the agent: starting in a new worktree:"),
-        "{screen}"
-    );
-    assert!(screen.contains("[Start]"), "{screen}");
 }
 
 #[test]
@@ -3927,7 +3822,7 @@ fn a_run_folds_to_its_counts_and_opens_to_its_steps() {
     items.extend((2..=4).map(|order| item(order, Some(&format!("src/file{order}.rs")))));
     items.extend(replies(5, 5));
     let state = chat(items);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("▸ Read 3 files"), "{screen}");
     assert!(!screen.contains("src/file2.rs"), "{screen}");
@@ -3958,7 +3853,7 @@ fn an_opened_run_stays_open_as_its_older_steps_page_in() {
     items.extend(replies(61, 61));
     let mut state = chat(items);
     assert!(state.transcript().has_older());
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, _) = feed(&mut view, &state);
     click(&mut view, &state, &screen, "Read 20+ files");
     let (screen, _) = feed(&mut view, &state);
@@ -4025,7 +3920,7 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
     items.push(item(5, Some("docs/a.md")));
     items.extend(replies(6, 6));
     let state = chat(items.clone());
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("▸ Read 1 file, ran 3 commands"), "{screen}");
     assert!(
@@ -4035,7 +3930,7 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
 
     // The turn ended there: opened, its folded run keeps the failure.
     let state = turned_chat(vec![Turned::new(1, items, wire::TurnOutcome::Completed)]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, _) = feed(&mut view, &state);
     click(&mut view, &state, &screen, "Worked for");
     // The line holds its place; at the bottom the whole turn shows.
@@ -4184,7 +4079,7 @@ fn an_opened_turns_line_holds_its_row_through_every_page_and_the_close() {
             ..Turned::new(opened, work.clone(), wire::TurnOutcome::Completed)
         });
         let mut state = turned_chat(turns);
-        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
         let (screen, _) = feed(&mut view, &state);
         let first_work = format!("reply number {}", from + 1);
         assert!(!screen.contains(&first_work), "{screen}");
@@ -4290,7 +4185,7 @@ fn the_earlier_work_row_holds_its_row_through_every_page_and_the_close() {
                 ..item.clone()
             })));
         }
-        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
         // Tall enough for the row to show above a tail of newest items.
         let feed = |view: &mut ChatView, state: &SessionState| {
             text(&draw(view, state, 0, W, TALL, theme()).0)
@@ -4406,7 +4301,7 @@ fn an_open_earlier_work_dropped_by_a_reconnect_is_read_again() {
     // Opened on the turn past its first six items of work.
     state.update(record(1, 7 + tail - 1));
     newest(&mut state, 8);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     // Tall enough for the row to show above a tail of newest items.
     let feed =
         |view: &mut ChatView, state: &SessionState| text(&draw(view, state, 0, W, 64, theme()).0);
@@ -4454,7 +4349,7 @@ fn a_finished_turn_folds_and_opens_on_enter() {
     work.push(item(4, Some("src/writer.rs")));
     work.extend(replies(5, 5));
     let state = turned_chat(vec![Turned::new(1, work, wire::TurnOutcome::Completed)]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("How does the journal rotate?"), "{screen}");
     assert!(screen.contains("Worked for 1m 31s ›"), "{screen}");
@@ -4515,7 +4410,7 @@ fn the_first_turn_opens_from_the_top_by_the_keys() {
         })
         .collect();
     let state = turned_chat(turns);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     feed(&mut view, &state);
     view.key(
         &state,
@@ -4561,7 +4456,7 @@ fn the_turn_line_says_how_each_turn_ended() {
         turn(4, 7, O::Exited, 180_000, "exit code 1", true),
         turn(5, 9, O::Unspecified, 2_000, "", false),
     ]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let screen = text(&draw(&mut view, &state, 0, W, 60, theme()).0);
     for words in [
         "Worked for 1m 31s ›",
@@ -4596,7 +4491,7 @@ fn a_failed_turn_with_no_answer_keeps_its_words_under_its_line_when_opened() {
     turned.detail = "Invalid API key";
     turned.answer.clear();
     let state = turned_chat(vec![turned]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.fold.turns.insert(1);
     let screen = text(&draw(&mut view, &state, 0, W, 40, theme()).0);
     assert!(screen.contains("Read 2 files"), "{screen}");
@@ -4644,7 +4539,7 @@ fn a_described_command_reads_as_its_description_over_the_command() {
         None,
     ));
     let state = chat(items.clone());
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("▸ Read 2 files"), "{screen}");
     assert!(!screen.contains("src/b.rs"), "{screen}");
@@ -4663,7 +4558,7 @@ fn a_described_command_reads_as_its_description_over_the_command() {
     ));
     items.extend(replies(5, 5));
     let state = turned_chat(vec![Turned::new(1, items, wire::TurnOutcome::Completed)]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, _) = feed(&mut view, &state);
     click(&mut view, &state, &screen, "Worked for");
     // The line holds its place; at the bottom the whole turn shows.
@@ -4731,7 +4626,7 @@ fn the_layout_keeps_the_most_recently_changed_chats() {
 fn the_chat_header_names_the_agent_and_offers_the_diff_and_home() {
     use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
     let state = chat_in_git(replies(1, 2), Some("main"));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (screen, _) = feed(&mut view, &state);
     assert!(
         screen.lines().next().unwrap_or_default().trim().is_empty(),
@@ -4801,7 +4696,7 @@ fn chat_in_git(items: Vec<Item>, base: Option<&str>) -> SessionState {
 #[test]
 fn the_header_counts_the_comparison_chosen() {
     let state = chat_in_git(replies(1, 2), Some("main"));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let header = |view: &mut ChatView| feed(view, &state).0.lines().nth(1).unwrap().to_owned();
     assert!(header(&mut view).contains("[Diff +42 −7]"));
     assert!(view.switch_comparison(&state));
@@ -4811,7 +4706,7 @@ fn the_header_counts_the_comparison_chosen() {
 
     // With no base branch there is nothing to count the branch against.
     let state = chat_in_git(replies(1, 2), None);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     assert!(!view.switch_comparison(&state));
     assert_eq!(view.comparison, crate::chat::Comparison::Uncommitted);
 }
@@ -4824,7 +4719,7 @@ fn the_overview_fetches_its_changed_files_once_per_comparison_and_totals() {
 
     use crate::chat::Comparison;
     let mut state = chat_in_git(replies(1, 2), Some("main"));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     assert!(view.wants_changes(&state).is_none(), "the pane is closed");
 
     view.open_pane();
@@ -4919,7 +4814,7 @@ fn the_overview_lists_jobs_files_by_folder_and_usage_windows() {
     .encode_to_vec();
     let mut state = chat_in_git(replies(1, 2), Some("main"));
     state.update(jobs_snapshot(Phase::Idle, body, jobs));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.open_pane();
     let file = |path: &str| wire::ChangedFile {
         path: path.into(),
@@ -5001,7 +4896,7 @@ fn a_window_of_unknown_use_reads_a_dash_and_is_never_the_fullest() {
     .encode_to_vec();
     let mut state = chat_in_git(replies(1, 2), Some("main"));
     state.update(snapshot(Phase::Idle, body, vec![]));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.open_pane();
     let (buffer, _) = draw(&mut view, &state, 5 * 60_000, 140, 40, theme());
     let screen = text(&buffer);
@@ -5036,7 +4931,7 @@ fn the_overview_tags_a_subagent_and_a_monitor_and_shows_a_command_as_code() {
     let body = wire::ClaudeSnapshot::default().encode_to_vec();
     let mut state = chat_in_git(replies(1, 2), Some("main"));
     state.update(jobs_snapshot(Phase::Idle, body, jobs));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.open_pane();
     let (buffer, _) = draw(&mut view, &state, 3 * 60_000, 140, 40, theme());
     let screen = text(&buffer);
@@ -5110,7 +5005,7 @@ fn keys_of(screen: &str) -> String {
 #[test]
 fn the_keys_under_the_composer_follow_what_is_happening() {
     let mut state = chat(replies(1, 3));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     // Idle: nothing everyone knows, and always the way to more.
     let keys = keys_of(&feed(&mut view, &state).0);
     assert!(keys.trim_end().ends_with("ctrl+a more"), "{keys}");
@@ -5148,7 +5043,7 @@ fn the_prompt_of_the_turn_at_the_top_is_pinned_under_the_header() {
         item.turn = if item.order < 31 { 1 } else { 2 };
     }
     let state = chat(items);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let pinned = |view: &mut ChatView, state: &SessionState| {
         let (screen, _) = feed(view, state);
         // A blank line, the header, a blank line, then the pin.
@@ -5196,7 +5091,7 @@ fn the_prompt_of_the_turn_at_the_top_is_pinned_under_the_header() {
 #[test]
 fn scrolled_back_offers_the_way_to_the_newest() {
     let state = chat(replies(1, 60));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.anchor = crate::chat::layout::Anchor::Top {
         key: "k20".into(),
         offset: 0,
@@ -5438,7 +5333,7 @@ fn a_plan_reads_under_its_heading_and_folds_once_decided() {
             .unwrap_or_else(|| panic!("{name}: the plan is never decided"));
         for (at, when) in [(open, "open"), (decided, "decided")] {
             let (_, state, now) = &frames[at];
-            let mut view = ChatView::new(b"agent".to_vec(), *now, false);
+            let mut view = ChatView::new(b"agent".to_vec(), *now);
             let (buffer, _) = draw(&mut view, state, *now, W, H, theme());
             let screen = text(&buffer);
             assert!(screen.contains("Plan"), "{name} {when}:\n{screen}");
@@ -5476,7 +5371,7 @@ fn a_plan_reads_under_its_heading_and_folds_once_decided() {
 fn keys_typed_steadily_as_an_ask_appears_stay_in_the_draft_until_half_a_second_of_quiet() {
     let idle = chat(vec![]);
     let (asking, at) = fixtures::Named::ClaudePermissionAsk.state();
-    let mut view = ChatView::new(b"agent".to_vec(), at - 900, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at - 900);
     // Typing before the ask, one key every 300 ms.
     for (i, c) in "I h".chars().enumerate() {
         view.key_at(
@@ -5582,7 +5477,7 @@ fn a_job_is_stopped_from_the_pane_behind_a_confirm_card() {
         let body = wire::ClaudeSnapshot::default().encode_to_vec();
         let mut state = chat(replies(1, 2));
         state.update(jobs_snapshot(Phase::Idle, body, jobs));
-        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
         view.open_pane();
         let _ = draw(&mut view, &state, 60_000, 140, 40, theme());
         (state, view)
@@ -5627,7 +5522,7 @@ fn an_asked_steps_run_keeps_its_line_above_the_box() {
                     .is_some_and(|run| run.live && run.hidden.is_some())
             })
         });
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     let screen = screen_of(&mut view, &state, at);
     let box_top = screen
         .lines()
@@ -5667,7 +5562,7 @@ fn the_pinned_prompt_never_hides_a_steer_or_a_turns_line() {
     // The feed's lines: under the blank line, the header and a blank line,
     // down to the composer's box.
     let feed_of = |height: u16| {
-        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
         let screen = text(&draw(&mut view, &state, 0, W, height, theme()).0);
         let lines: Vec<String> = screen.lines().map(str::to_owned).collect();
         let composer = lines

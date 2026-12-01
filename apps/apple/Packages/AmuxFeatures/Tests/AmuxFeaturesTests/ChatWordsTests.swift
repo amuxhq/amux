@@ -136,20 +136,20 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(words(.pending, row(.hidden)), "Running")
         XCTAssertEqual(words(.running, row(.hidden)), "Running")
         XCTAssertEqual(words(.succeeded, row(.hidden)), "Ran")
-        let denied = Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean")
+        let denied = Decision(outcome: .denied, granted: nil, note: "Use cargo clean")
         XCTAssertEqual(words(.denied, row(.hidden, decision: denied)), "Denied")
-        let allowed = Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil)
+        let allowed = Decision(outcome: .allowed, granted: .session, note: nil)
         XCTAssertEqual(words(.succeeded, row(.hidden, decision: allowed)), "Allowed")
         XCTAssertEqual(words(.running, row(.hidden, decision: allowed)), "Running")
         XCTAssertEqual(words(.failed, row(.hidden, decision: allowed)), "Ran")
     }
 
     func testAVerbThatNamesTheOutcomeLeavesItOutOfTheMeta() {
-        let allowed = Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil)
+        let allowed = Decision(outcome: .allowed, granted: .session, note: nil)
         XCTAssertEqual(
             ChatWords.meta(["12s"], row(.hidden, decision: allowed), verbPhase: .succeeded),
             "12s · this session")
-        let denied = Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean")
+        let denied = Decision(outcome: .denied, granted: nil, note: "Use cargo clean")
         XCTAssertEqual(
             ChatWords.meta([], row(.hidden, decision: denied), verbPhase: .denied, note: false), "")
         XCTAssertNil(ChatWords.state(.denied, decided: true), "the decision says it")
@@ -244,30 +244,28 @@ final class ChatWordsTests: XCTestCase {
     }
 
     func testADecisionIsMetaWithScopeNoteAndWhereItWasAnswered() {
-        let allowed = Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil)
+        let allowed = Decision(outcome: .allowed, granted: .session, note: nil)
         XCTAssertEqual(ChatWords.meta(["12s"], row(.hidden, decision: allowed)), "12s · allowed · this session")
-        let denied = Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean\nplease")
+        let denied = Decision(outcome: .denied, granted: nil, note: "Use cargo clean\nplease")
         XCTAssertEqual(
             ChatWords.meta([], row(.hidden, decision: denied), verbPhase: .denied),
             "“Use cargo clean”")
-        let elsewhere = Decision(outcome: .allowed, elsewhere: true, granted: nil, note: nil)
-        XCTAssertEqual(ChatWords.decision(elsewhere), "allowed · in the terminal")
     }
 
     func testADecidedPermissionSaysWhatWasGranted() {
         let always = Decision(
-            outcome: .allowed, elsewhere: false,
+            outcome: .allowed,
             granted: .claude(subjects: ["cargo test"], directories: [], mode: "", modeName: "", destination: .project),
             note: nil)
         XCTAssertEqual(ChatWords.decision(always), "allowed · always cargo test in this project")
         let switched = Decision(
-            outcome: .allowed, elsewhere: false,
+            outcome: .allowed,
             granted: .claude(subjects: [], directories: [], mode: "acceptEdits", modeName: "Accept edits", destination: .session),
             note: nil)
         XCTAssertEqual(ChatWords.decision(switched), "allowed · switched to Accept edits")
-        let prefix = Decision(outcome: .allowed, elsewhere: false, granted: .commandPrefix(words: ["curl", "-s"]), note: nil)
+        let prefix = Decision(outcome: .allowed, granted: .commandPrefix(words: ["curl", "-s"]), note: nil)
         XCTAssertEqual(ChatWords.decision(prefix), "allowed · commands starting with curl -s")
-        let hosts = Decision(outcome: .allowed, elsewhere: false, granted: .networkHosts(hosts: ["example.com"]), note: nil)
+        let hosts = Decision(outcome: .allowed, granted: .networkHosts(hosts: ["example.com"]), note: nil)
         XCTAssertEqual(ChatWords.decision(hosts), "allowed · network access to example.com")
     }
 

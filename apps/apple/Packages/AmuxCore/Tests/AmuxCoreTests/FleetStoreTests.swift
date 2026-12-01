@@ -24,7 +24,7 @@ enum Cards {
             card: FleetCard(
                 agent: key(index, on: host), name: name, handle: name, kind: kind, provider: provider ?? (kind == .codex ? "codex" : "claude"),
                 providerName: provider ?? (kind == .codex ? "Codex" : "Claude"),
-                attachable: kind == .codex || kind == .claudePty, attention: attention,
+                attention: attention,
                 cwd: "/Users/pat/source/\(name)",
                 phaseSinceMs: Int64(now.addingTimeInterval(-60 * minutesAgo)
                     .timeIntervalSince1970 * 1000),

@@ -217,7 +217,7 @@ fn ended(chat: &Chat) -> bool {
 
 /// Opens every finished turn the chat draws folded, so its work draws.
 fn open_finished_turns(chat: &Chat) {
-    for row in chat.rows_for(&chat.keys()) {
+    for row in chat.feed().rows {
         if let RowKind::TurnLine(line) = row.kind
             && !line.open
         {
@@ -338,13 +338,12 @@ async fn changes_wait_for_the_hosts_turn_and_rows_are_read_by_key() {
     // turn ends: open every finished turn to find it.
     until(&mut host, &chat, "the decision as a row", |chat| {
         open_finished_turns(chat);
-        chat.rows_for(&chat.keys())
-            .iter()
-            .any(|row| row.decision.is_some())
+        chat.feed().rows.iter().any(|row| row.decision.is_some())
     })
     .await;
     let decided = chat
-        .rows_for(&chat.keys())
+        .feed()
+        .rows
         .into_iter()
         .find(|row| row.decision.is_some())
         .expect("the decision lands as a row");
@@ -1245,7 +1244,8 @@ async fn a_chat_hands_over_how_the_subagents_its_rows_open_stand() {
     net.open_gate("report").unwrap();
     until_group("finished", &|state| state.finished == 2).await;
     let calls: Vec<_> = chat
-        .rows_for(&chat.keys())
+        .feed()
+        .rows
         .into_iter()
         .filter(|row| row.opens.is_some())
         .collect();
@@ -1263,7 +1263,8 @@ async fn a_chat_hands_over_how_the_subagents_its_rows_open_stand() {
     host.next(wake).await;
     let delta = chat.delta().expect("opening the group moves its rows");
     assert_eq!(
-        chat.rows_for(&chat.keys())
+        chat.feed()
+            .rows
             .iter()
             .filter(|row| row.opens.is_some())
             .count(),

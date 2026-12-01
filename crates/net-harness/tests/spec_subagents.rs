@@ -323,8 +323,10 @@ fn lead_key(net: &Net) -> AgentKey {
     }
 }
 
+/// The chat's rows, from one read of it: ids and rows taken in two reads
+/// straddle whatever lands between them, such as a turn's work arriving.
 fn rows(chat: &Chat) -> Vec<Row> {
-    chat.rows_for(&chat.keys())
+    chat.feed().rows
 }
 
 fn shown(row: &Row) -> String {

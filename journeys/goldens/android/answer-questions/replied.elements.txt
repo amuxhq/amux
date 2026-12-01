@@ -1,6 +1,6 @@
 shell |  |  | 0,0,411,923
 chat | Go to Newest |  | 0,0,411,923
-chat.feed |  |  | 0,118,411,674
+chat.feed |  |  | 0,118,411,610
 chat.row.<id> |  |  | 16,130,379,52
 chat.row.kind.prompt |  |  | 16,130,379,40
 markdown.root | Add a settings screen. |  | 220,140,162,20

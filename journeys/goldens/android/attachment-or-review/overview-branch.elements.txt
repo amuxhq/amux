@@ -24,10 +24,11 @@ chat.title | reviewer | reviewer | 56,62,241,48
 chat.header | /p/t/a/n/d/work · desk | live | 56,88,130,16
 chat.changes | 1 file, 2 added, 1 removed |  | 302,72,58,29
 chat.more | More |  | 363,66,40,40
-chat.overview | CHANGES, 1 file, Uncommitted, vs main, Listing the changed files… |  | 0,554,411,346
-chat.place | reviewer, Close, Device, desk, Directory, /private/tmp/amux-android-journey/net/desk/work, Branch, main, Address, reviewer/desk |  | 0,554,411,181
-chat.overview.close | Close |  | 363,558,48,48
-chat.overview.branch | Branch | main | 16,691,379,18
-chat.overview.comparison.uncommitted | Uncommitted | selected | 18,799,188,48
-chat.overview.comparison.onbranch | vs main |  | 206,799,188,48
-chat.overview.changes.loading | Listing the changed files… |  | 16,857,175,18
+chat.overview | CHANGES, 1 file, Uncommitted, vs main, deploy.sh, +2 −1, Review Changes |  | 0,466,411,433
+chat.place | reviewer, Close, Device, desk, Directory, /private/tmp/amux-android-journey/net/desk/work, Branch, main, Address, reviewer/desk |  | 0,466,411,181
+chat.overview.close | Close |  | 363,470,48,48
+chat.overview.branch | Branch | main | 16,603,379,18
+chat.overview.comparison.uncommitted | Uncommitted | selected | 18,712,188,48
+chat.overview.comparison.onbranch | vs main |  | 206,712,188,48
+chat.overview.file.deploy.sh | deploy.sh, +2 −1 |  | 0,770,411,48
+chat.overview.review | Review Changes |  | 8,827,140,48

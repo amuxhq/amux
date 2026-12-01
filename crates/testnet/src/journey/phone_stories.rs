@@ -1617,12 +1617,15 @@ fn attachment_or_review<D: Driver>(journey: &mut D) -> Proved {
     })?;
     journey.screen("reopened", &["chat.row.turn-line"])?;
 
-    // The chat's overview names the branch its folder is on.
+    // The chat's overview names the branch its folder is on. The changed
+    // files list arrives after the branch, so the screen waits for it too:
+    // captured on the branch alone, it shows the list loading or loaded
+    // depending on timing.
     journey.tap("chat.more")?;
     journey.choose("Overview")?;
     let drawn = journey.wait(
-        |drawn| drawn.has("chat.overview.branch"),
-        "the overview's branch",
+        |drawn| drawn.has("chat.overview.branch") && drawn.has("chat.overview.file.deploy.sh"),
+        "the overview's branch and changed file",
     )?;
     on_branch(&drawn, "main")?;
     let branch_control = negative_control(on_branch(&drawn, "develop"))?;

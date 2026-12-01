@@ -32,6 +32,14 @@ FAKE = textwrap.dedent(
         sys.exit(0)
     if name == "fails":
         sys.exit(1)
+    if name == "flaky-once":
+        marker = os.path.join(room, "flaky-once.ran")
+        if not os.path.exists(marker):
+            open(marker, "w").write("1")
+            sys.exit(1)
+        sys.exit(0)
+    if name == "needs-ignored-flag":
+        sys.exit(0 if "--ignored" in sys.argv else 1)
     if name == "says-it-ran":
         open(os.path.join(room, "ran"), "w").write("")
         sys.exit(0)
@@ -135,6 +143,38 @@ class TestRunnerTest(unittest.TestCase):
     def test_a_test_passes_or_fails_by_its_exit_status(self):
         self.assertEqual(self.run_test("passes")[0], "pass")
         self.assertEqual(self.run_test("fails")[0], "fail")
+
+    def test_ignored_test_receives_ignored_flag(self):
+        _, status, _, _ = runner.run_one(
+            self.binary, "needs-ignored-flag", slow=60, terminate_after=1, local=False, ignored=False
+        )
+        self.assertEqual(status, "fail")
+        _, status, _, _ = runner.run_one(
+            self.binary, "needs-ignored-flag", slow=60, terminate_after=1, local=False, ignored=True
+        )
+        self.assertEqual(status, "pass")
+
+    def test_classify_failures_distinguishes_flaky_and_respects_bounds(self):
+        # First attempt fails; diagnostic retry passes -> classified as flaky.
+        self.assertEqual(self.run_test("flaky-once")[0], "fail")
+        failures = [
+            ("flaky-once", "fail", 1.0, b"", False),
+            ("fails", "fail", 1.0, b"", False),
+            ("slow-fail", "fail", 65.0, b"", False),
+            ("timed-out", "timeout", 180.0, b"", False),
+        ]
+        flaky, confirmed = runner.classify_failures(
+            self.binary, failures, slow=60, terminate_after=1, local=False
+        )
+        self.assertEqual(flaky, ["flaky-once"])
+        self.assertEqual(confirmed, ["fails"])
+
+        # Retry cap limits how many failures are retried in a broken suite.
+        many = [(f"fails", "fail", 0.5, b"", False) for _ in range(5)]
+        _, confirmed_capped = runner.classify_failures(
+            self.binary, many, slow=60, terminate_after=1, local=False, max_retries=2
+        )
+        self.assertEqual(len(confirmed_capped), 2)
 
     def test_a_test_is_told_it_runs_in_the_runner(self):
         # What os::testing::require_test_runner looks for.

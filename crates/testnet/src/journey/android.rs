@@ -149,8 +149,29 @@ pub(crate) fn run(named: Vec<String>) -> ExitCode {
 }
 
 fn selected(named: Vec<String>) -> Result<Vec<String>, String> {
-    let wanted = if named.is_empty() {
-        stories().iter().map(|(id, _)| (*id).to_owned()).collect()
+    let include_quarantined = super::run_quarantined();
+    let quarantined: std::collections::HashSet<String> = if include_quarantined || !named.is_empty()
+    {
+        Default::default()
+    } else {
+        super::manifest()?
+            .into_iter()
+            .filter(|story| story.quarantine.is_some())
+            .map(|story| story.id)
+            .collect()
+    };
+    let wanted: Vec<String> = if named.is_empty() {
+        stories()
+            .iter()
+            .map(|(id, _)| (*id).to_owned())
+            .filter(|id| {
+                if quarantined.contains(id) {
+                    println!("SKIP {id} (quarantined)");
+                    return false;
+                }
+                true
+            })
+            .collect()
     } else {
         named
     };

@@ -78,6 +78,8 @@ def xctestrun(arguments, scratch: Path) -> Path:
         "AMUX_SOURCE_ROOT": str(Path.cwd()),
         **{name: absolute(value) for name, value in (pair.split("=", 1) for pair in arguments.env)},
     }
+    if os.environ.get("AMUX_RUN_QUARANTINED"):
+        environment["AMUX_RUN_QUARANTINED"] = os.environ["AMUX_RUN_QUARANTINED"]
     frameworks = f"__PLATFORMS__/{platform}.platform/Developer/Library/Frameworks"
     libraries = f"__PLATFORMS__/{platform}.platform/Developer/usr/lib"
     entry = {

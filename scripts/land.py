@@ -247,6 +247,17 @@ def main() -> int:
         print(f"land: stopped: the branch doesn't merge onto main: {stop}", file=sys.stderr)
         print("land: merge main into the branch (`just merge-main`), then land again", file=sys.stderr)
         return 1
+    quarantine_script = CHECKOUT / "scripts" / "quarantine.py"
+    if quarantine_script.is_file():
+        base = git("merge-base", "origin/main", commit, cwd=CHECKOUT, capture=True, check=False)
+        if base:
+            checked = subprocess.run(
+                [sys.executable, str(quarantine_script), "diff-check", "--root", str(CHECKOUT), "--base", base, "--head", commit],
+                cwd=CHECKOUT, text=True, capture_output=True,
+            )
+            if checked.returncode != 0:
+                print(checked.stderr.rstrip() or checked.stdout.rstrip(), file=sys.stderr)
+                return 1
     if args.local or not inbox:
         return land_here(commit, args.message)
     branch = git("rev-parse", "--abbrev-ref", "HEAD", cwd=CHECKOUT, capture=True)

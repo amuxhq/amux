@@ -176,13 +176,32 @@ goldens *ARGS:
 cargo-test *ARGS: nextest
     if [ "${1-}" = -- ]; then shift; fi; scripts/workspace-test.sh "$@"
 
-# `just flaky [--load] TARGET TEST [COUNT]` runs the tests of TARGET
-# (`//crates/node:integration`) whose names contain TEST COUNT times
-# (default 50), one round after another, and stops at the first failure;
-# --load keeps every core busy meanwhile.
+# `just flaky [--load] [--ignored] [--probe] TARGET TEST [COUNT]` runs the
+# tests of TARGET (`//crates/node:integration`) whose names contain TEST COUNT
+# times (default 50), one round after another, and stops at the first failure
+# (unless `--probe` is set); `--load` keeps every core busy meanwhile and
+# `--ignored` also selects `#[ignore]` tests (such as quarantined tests).
 # Make a test that fails now and then fail on demand.
 flaky *ARGS:
     {{bounded}} 7200 scripts/flaky.sh "$@"
+
+# Verify whether a failing test reproduces on `origin/main` in a clean detached
+# worktree (reusing the build cache). Exits 0 and prints a ready-to-paste
+# `// quarantine:` stub if it fails on `origin/main`, or exits 1 if it passes
+# every round (meaning it is a regression on the current branch).
+# Verify whether a test flakes on origin/main.
+flake-verify *ARGS:
+    {{bounded}} 7200 scripts/py -B scripts/quarantine.py verify "$@"
+
+# Manage quarantined flaky tests across Rust, journeys, Apple, Android and JS:
+# `list`, `run [FILTER]`, `probe [--rounds N]`, `check`, `diff-check`.
+# Inspect, run or probe quarantined flaky tests.
+quarantine *ARGS:
+    {{bounded}} 7200 scripts/py -B scripts/quarantine.py "$@"
+
+# Validate every quarantine metadata block and ban unclassified ignores/skips.
+quarantine-check:
+    "{{just_executable()}}" test //:quarantine-check
 
 # Refuse to start a test recipe without the pinned cargo-nextest.
 [private]

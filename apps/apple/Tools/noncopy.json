@@ -1635,7 +1635,8 @@
     ],
     "apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatRows.swift": [
       {"literal": "\"plusminus\"", "context": "(\"plusminus\", \"\", file.path, .change(added: file.added, removed: file.removed))", "reason": "SF Symbol name, not interface copy.", "count": 1},
-      {"literal": "\"run\"", "context": "kind: \"run\", glyph: open ? \"chevron.down\" : \"chevron.right\", rail: rail, verb: words,", "reason": "SF Symbol name, not interface copy.", "count": 1},
+      {"literal": "\"run\"", "context": "kind: \"run\", glyph: \"square.stack\", rail: rail, verb: words,", "reason": "SF Symbol name, not interface copy.", "count": 1},
+      {"literal": "\"square.stack\"", "context": "kind: \"run\", glyph: \"square.stack\", rail: rail, verb: words,", "reason": "SF Symbol name, not interface copy.", "count": 1},
       {"literal": "\"thinking\"", "context": "kind: \"thinking\", glyph: \"ellipsis\", rail: rail,", "reason": "SF Symbol name, not interface copy.", "count": 1},
       {"literal": "\"ellipsis\"", "context": "kind: \"thinking\", glyph: \"ellipsis\", rail: rail,", "reason": "SF Symbol name, not interface copy.", "count": 1},
       {"literal": "\"child\"", "context": "kind: \"child\", glyph: glyph(state, action == .start ? \"person.badge.plus\" : \"person.badge.minus\"),", "reason": "SF Symbol name, not interface copy.", "count": 1},
@@ -1696,8 +1697,6 @@
       {"literal": "\"square.and.pencil\"", "context": "(\"square.and.pencil\", String(localized: \"Writing\"), file.path,", "reason": "SF Symbol name, not interface copy.", "count": 1},
       {"literal": "\"plan\"", "context": "kind: \"plan\", glyph: \"list.bullet.rectangle\", accented: open,", "reason": "SF Symbol name, not interface copy.", "count": 1},
       {"literal": "\"list.bullet.rectangle\"", "context": "kind: \"plan\", glyph: \"list.bullet.rectangle\", accented: open,", "reason": "SF Symbol name, not interface copy.", "count": 1},
-      {"literal": "\"chevron.down\"", "context": "kind: \"run\", glyph: open ? \"chevron.down\" : \"chevron.right\", rail: rail, verb: words,", "reason": "SF Symbol name, not interface copy.", "count": 1},
-      {"literal": "\"chevron.right\"", "context": "kind: \"run\", glyph: open ? \"chevron.down\" : \"chevron.right\", rail: rail, verb: words,", "reason": "SF Symbol name, not interface copy.", "count": 1},
       {"literal": "\"subagent-group\"", "context": "kind: \"subagent-group\", glyph: standing == .needsYou ? \"hand.raised\" : \"arrow.triangle.branch\",", "reason": "Stable element identifier or state value, not a displayed label.", "count": 1},
       {"literal": "\"hand.raised\"", "context": "kind: \"subagent-group\", glyph: standing == .needsYou ? \"hand.raised\" : \"arrow.triangle.branch\",", "reason": "SF Symbol name, not interface copy.", "count": 1},
       {"literal": "\"arrow.triangle.branch\"", "context": "kind: \"subagent-group\", glyph: standing == .needsYou ? \"hand.raised\" : \"arrow.triangle.branch\",", "reason": "SF Symbol name, not interface copy.", "count": 1},

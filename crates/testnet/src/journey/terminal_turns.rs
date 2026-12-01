@@ -268,7 +268,10 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
     journey.wait(
         &pane,
         |frame| {
-            frame.contains("Earlier work ›")
+            // The activity line says how long only once a second has
+            // passed, which a fast machine gets here before.
+            timed(frame)
+                && frame.contains("Earlier work ›")
                 && frame.contains(SURVEY_NEWEST)
                 && !frame.contains(SURVEY_FIRST)
         },

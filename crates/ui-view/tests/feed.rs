@@ -1213,6 +1213,25 @@ fn an_unreachable_turn_stays_folded_and_says_so() {
     });
     let failed = line(&chat.feed(&opening(&[1])), 1);
     assert!(failed.failed && !failed.open && !failed.loading && !failed.unreachable);
+
+    // Its line draws folded, so the reader's next toggle reads it again
+    // rather than closing what already looks closed.
+    let mut open = opening(&[1]).turns;
+    assert_eq!(
+        ui_view::toggle_turn(&chat.state, 1, &mut open),
+        ui_view::TurnToggle::Retried
+    );
+    assert!(open.contains(&1));
+    chat.state.update(Msg::TurnClosed { turn: 1 });
+    assert_eq!(
+        ui_view::toggle_turn(&chat.state, 1, &mut open),
+        ui_view::TurnToggle::Closed,
+        "with no failure to retry, the open turn folds"
+    );
+    assert_eq!(
+        ui_view::toggle_turn(&chat.state, 1, &mut open),
+        ui_view::TurnToggle::Opened
+    );
 }
 
 #[test]

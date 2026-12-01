@@ -30,7 +30,7 @@
      7 0a501bda-51f2-49be-a643-b0dcbc2053de Prompt { text: [Text("Use the Bash tool to run exactly: sleep 3. Then reply exactly BUSY_DONE.")], steered: false }
      7 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(6602), outcome: Completed, detail: "", answer: Some("1fa304dd-838d-48a8-bc36-dec87025c783"), open: true, loading: false, unreachable: false, failed: false })
      8 babb0fd4-46ee-43c0-a44c-b5d929f8a9ad Thinking { text: "", open: false, duration_ms: Some(1455) }
-     9 toolu_013jKhDLNrgrMEgFPXnugyHG Command { command: "sleep 3", description: "Sleep for 3 seconds", state: Succeeded, exit_code: None, output_head: ["(Bash completed with no output)"], more_lines: 0, output_trimmed: false, output_tail: ["(Bash completed with no output)"], output_lines: 1, duration_ms: Some(3511) } run[toolu_013jKhDLNrgrMEgFPXnugyHG..toolu_013jKhDLNrgrMEgFPXnugyHG x1 recent=0 Run…
+     9 toolu_013jKhDLNrgrMEgFPXnugyHG Command { command: "sleep 3", description: "Sleep for 3 seconds", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["(Bash completed with no output)"], output_lines: 1, duration_ms: Some(3511) } run[toolu_013jKhDLNrgrMEgFPXnugyHG..toolu_013jKhDLNrgrMEgFPXnugyHG x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, …
     10 d2d590ca-ada1-4446-9283-9a90e27caa78 Thinking { text: "", open: false, duration_ms: Some(4999) }
     11 1fa304dd-838d-48a8-bc36-dec87025c783 Prose { text: [Text("BUSY_DONE")], streaming: false, working_note: false }
     12 agent-message:656e762d62757379 AgentMessage { from: "probe", kind: Message, text: [Text("A2A_SOCKET_BUSY_21240")], to: "", sent: Unspecified, rejection: "" }

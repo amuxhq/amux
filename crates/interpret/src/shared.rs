@@ -223,8 +223,9 @@ pub struct TurnCounter {
     #[serde(skip)]
     records: Vec<wire::Turn>,
     /// The keys of the turns that ended in the step in hand. The step may
-    /// still write them, since it commits its items before its turn
-    /// records; from the next step on they are [`Self::ended`]'s.
+    /// still write them, since the store files a turn's end after the
+    /// step's items of that turn; from the next step on they are
+    /// [`Self::ended`]'s.
     #[serde(skip)]
     ending: Vec<String>,
     /// The keys of the turns that ended lately, so one written again is
@@ -554,9 +555,9 @@ impl TurnCounter {
         (std::mem::take(&mut self.records), ending)
     }
 
-    /// Forgets the keys of ended turns: a provider subagent's run is one
-    /// turn, and what is written for it after its end is outside its run,
-    /// which its own check sees.
+    /// Forgets the keys of ended turns, at the end of the step that ended
+    /// them: a provider subagent's run is one turn, and what is written for
+    /// it after its end is outside its run, which its own check sees.
     pub(crate) fn forget_ended(&mut self) {
         self.ended = checks::Recent::default();
     }
@@ -1142,7 +1143,6 @@ impl<A: OpenAsk> Shared<A> {
         let now_ms = self.now_ms;
         for turns in self.subagent_turns.values_mut() {
             turns.end(now_ms, wire::TurnOutcome::Exited, None);
-            turns.forget_ended();
         }
         self.stopping = false;
         self.leaving = false;
@@ -1259,6 +1259,10 @@ impl<A: OpenAsk> Shared<A> {
         }
         for (child, turns) in &mut self.subagent_turns {
             let (records, _) = turns.take_records();
+            // A subagent's run is one turn, so its counter would carry the
+            // keys of everything it wrote in every checkpoint from its end
+            // on. A write after its run ended is the run's own check's.
+            turns.forget_ended();
             if !records.is_empty() {
                 let agent = subagent_id(&self.agent, child);
                 crate::subagent::part(emit, &agent).turns.extend(records);
@@ -2339,10 +2343,11 @@ impl<A: OpenAsk> Shared<A> {
         self.close_turn(wire::TurnOutcome::Completed, None);
     }
 
-    /// The provider is gone as the incarnation ends for `end`: as
-    /// [`Self::provider_exited`], except that a turn an agent's stop cut
-    /// short ends stopped, as the person's stop it is, and a turn cut short
-    /// otherwise carries only the exit's own words ("exit code 1"): every
+    /// The provider is gone as the incarnation ends for `end`: no turn runs
+    /// and nothing is submitted. A turn an agent's stop cut short ends
+    /// stopped, as the person's stop it is, and a turn cut short otherwise
+    /// ends as exited with no report (the daemon reports the incarnation
+    /// failed) and carries only the exit's own words ("exit code 1"): every
     /// client names the provider that exited itself, as it does for a turn
     /// the store ends with the row's exit words. A suspension, or the provider's own end
     /// once it had started with no turn under way and no provider subagent
@@ -2406,15 +2411,8 @@ impl<A: OpenAsk> Shared<A> {
         self.idle_since_ms
     }
 
-    /// The provider is gone: no turn runs and nothing is submitted. A turn
-    /// cut short ends as exited, and has no report: the daemon reports the
-    /// incarnation failed.
-    pub fn provider_exited(&mut self) -> Option<wire::Turn> {
-        self.exited(wire::TurnOutcome::Exited, None)
-    }
-
-    /// [`Self::provider_exited`], ending the turn it cut short with
-    /// `outcome` and the exit's words.
+    /// The provider is gone: no turn runs and nothing is submitted. The
+    /// turn it cut short ends with `outcome` and the exit's words.
     fn exited(&mut self, outcome: wire::TurnOutcome, words: Option<String>) -> Option<wire::Turn> {
         self.watch.exited = true;
         self.started = false;

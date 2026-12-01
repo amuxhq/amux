@@ -512,7 +512,7 @@ impl ChatView {
             FeedHit::Agent(agent) => return vec![ChatEffect::OpenAgent(agent)],
             FeedHit::Group(member) => ui_view::toggle_group(state, &member, &mut self.fold.groups),
             FeedHit::Run(member) => ui_view::toggle_run(state, &member, &mut self.fold.runs),
-            FeedHit::Turn(turn) => return self.toggle_turn(turn),
+            FeedHit::Turn(turn) => return self.toggle_turn(state, turn),
             FeedHit::Step(key) => {
                 // A run opens from any member and closes as a whole.
                 let transcript = state.transcript();

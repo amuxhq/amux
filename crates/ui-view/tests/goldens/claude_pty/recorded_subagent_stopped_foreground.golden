@@ -39,6 +39,6 @@
 == chat
      1 bab1936e-0250-4e2d-b35c-d5027285b23a Prompt { text: [Text("Wait a long time, then report.")], steered: false }
      1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(15257), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
-     2 toolu_01QvPxcnTwgmdRpgVZVcKFCw Command { command: "python3 -c 'import select; select.select([], [], [], 120)'; echo WOKE", description: "Sleep 120 seconds then print WOKE", state: Cancelled, exit_code: None, output_head: ["The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are do…
+     2 toolu_01QvPxcnTwgmdRpgVZVcKFCw Command { command: "python3 -c 'import select; select.select([], [], [], 120)'; echo WOKE", description: "Sleep 120 seconds then print WOKE", state: Cancelled, exit_code: None, output_trimmed: false, output_tail: ["The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0

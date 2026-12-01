@@ -239,7 +239,7 @@ public struct ChatRowView: View {
         case .fileChange(let files, let state):
             fileChange(files, state)
         case .command(
-            let command, let description, let state, _, _, let outputTrimmed, let outputTail, let outputLines,
+            let command, let description, let state, let outputTrimmed, let outputTail, let outputLines,
             let durationMs, let exitCode):
             // As the terminal draws a step: no output in the list. Opened,
             // it shows how it ended: the output's last lines, the rest

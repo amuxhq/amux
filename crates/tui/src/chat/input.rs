@@ -888,7 +888,7 @@ impl ChatView {
             .is_some_and(ui_state::HeldTurn::finished)
             && !self.fold.turns.contains(&turn)
         {
-            effects = self.toggle_turn(turn);
+            effects = self.toggle_turn(state, turn);
         }
         if !ui_view::run_is_open(state, order, &self.fold.runs) {
             ui_view::toggle_run(state, key, &mut self.fold.runs);

@@ -519,7 +519,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         switch kind {
         case .toolCall(_, _, _, let state, _), .child(_, _, _, _, let state, _),
             .subagent(_, _, _, let state, _, _), .fileChange(_, let state),
-            .command(_, _, let state, _, _, _, _, _, _, _), .explore(_, _, let state, _):
+            .command(_, _, let state, _, _, _, _, _), .explore(_, _, let state, _):
             state == .denied
         default: false
         }

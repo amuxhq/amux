@@ -4,7 +4,7 @@
 == feed, every turn open
      2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("clean")], steered: false }
      2 turn-line:1 ── Worked for 1s ⌄
-     6 t3 Command { command: "curl evil", description: "", state: Denied, exit_code: None, output_head: [], more_lines: 0, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: None } run[t1..t3 x4 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 3 }] decision=Decision { outcome: Denied, granted: None, note: Some…
+     6 t3 Command { command: "curl evil", description: "", state: Denied, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: None } run[t1..t3 x4 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 3 }] decision=Decision { outcome: Denied, granted: None, note: Some("stop there"), elsewhere: false…
      7 ask:req-4 Ask(Link { server: "github", message: "Sign in to GitHub", url: "https://github.com/login/device", resolution: Answered })
      8 ask:req-5 Ask(Form { server: "github", message: "Issue details", fields: [], resolution: Declined })
      9 ask:req-6 Ask(Link { server: "linear", message: "Authorize", url: "https://linear.app/oauth?elicitation=el-6", resolution: Answered })

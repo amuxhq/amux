@@ -204,7 +204,7 @@ struct ChatRow: View {
             }
         case .fileChange(let files, let state):
             fileChange(files, state)
-        case .command(let command, let description, let state, _, _, let trimmed, let tail, let lines, let durationMs,
+        case .command(let command, let description, let state, let trimmed, let tail, let lines, let durationMs,
             let exitCode):
             // As the terminal draws a step: no output in the list. Opened,
             // it shows how it ended: the output's last lines, the rest

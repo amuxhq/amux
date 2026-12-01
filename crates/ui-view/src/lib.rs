@@ -46,8 +46,8 @@ pub use composer::{
     refused_prompts, sign_in, switched_away, untaken, untaken_by, untaken_file,
 };
 pub use feed::{
-    Feed, FeedCache, FeedChanges, FoldState, Splice, earlier_work_id, feed, feed_changes,
-    feed_with, turn_line_id,
+    Feed, FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed,
+    feed_changes, feed_with, toggle_turn, turn_line_id,
 };
 pub use fleet::{
     ActivityLine, ExitCause, FamilyHeader, FleetCard, FleetFilter, FleetOnly, FleetRow,
@@ -74,8 +74,8 @@ pub use review_page::*;
 pub use rows::{
     AnswerView, AskRow, CONTINUED_WORDS, CallPhase, ChildAction, Decision, DecisionView,
     ExploreVerb, FileChangeView, FilePatch, FileRow, Granted, HunkStart, NoticeReason,
-    NoticeSeverity, OUTPUT_HEAD_LINES, PatchHead, PatchHunk, PatchLine, PermissionGrant, Placement,
-    PlanVerdict, Resolution, Row, RowKind, TurnEnding, TurnLine, patch_head,
+    NoticeSeverity, PatchHead, PatchHunk, PatchLine, PermissionGrant, Placement, PlanVerdict,
+    Resolution, Row, RowKind, TurnEnding, TurnLine, patch_head,
 };
 pub use run::{Run, RunCounts, keep_open_runs, run_is_open, toggle_run};
 pub use segments::{

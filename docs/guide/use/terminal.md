@@ -174,7 +174,7 @@ worked, one line saying how it went, and the agent's last reply. The line reads
 one you stopped, `Failed after 3s ›` in red for one that failed, with why under
 the reply, and `Ended after 3m ›` for one cut short when the agent's program
 exited. Click the line, or focus it with the leader and `k` or `j` and press
-Enter, to open the turn: what the agent said along the way and the steps it
+Enter (with nothing typed in the message box), to open the turn: what the agent said along the way and the steps it
 took appear between the line and the reply, which moves down to make room
 while the line stays where it is. Click it again to fold it. A turn from
 another device that's away can't be opened until the device is back, and its

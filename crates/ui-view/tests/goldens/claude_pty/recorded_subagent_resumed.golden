@@ -54,6 +54,6 @@
 == chat
      1 9b32758b-7f77-44c6-bf15-ae0d85364381 Prompt { text: [Text("Wait a long time, then report.")], steered: false }
      1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(699968), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
-     2 toolu_01Kks5wRbwYKnL9rRWJsb53y Command { command: "python3 -c 'import select; select.select([], [], [], 45)'; echo WOKE", description: "Sleep 45 seconds via select, then echo WOKE", state: Failed, exit_code: None, output_head: ["Exit code 137"], more_lines: 0, output_trimmed: false, output_tail: ["Exit code 137"], output_lines: 1, duration_ms: Some(4819) } run[toolu_01Kks5wRbwYKnL9rRWJsb53y..…
+     2 toolu_01Kks5wRbwYKnL9rRWJsb53y Command { command: "python3 -c 'import select; select.select([], [], [], 45)'; echo WOKE", description: "Sleep 45 seconds via select, then echo WOKE", state: Failed, exit_code: None, output_trimmed: false, output_tail: ["Exit code 137"], output_lines: 1, duration_ms: Some(4819) } run[toolu_01Kks5wRbwYKnL9rRWJsb53y..toolu_01Kks5wRbwYKnL9rRWJsb53y x1 recent=0 unre…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0

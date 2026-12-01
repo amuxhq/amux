@@ -165,8 +165,6 @@ fn tool_row(
                 description,
                 state: view,
                 exit_code: tool.exit_code,
-                output_head: output.head,
-                more_lines: output.more_lines,
                 output_trimmed: tool.output_truncated,
                 output_tail: output.tail,
                 output_lines: output.lines,

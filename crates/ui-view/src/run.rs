@@ -69,8 +69,7 @@ pub struct Run {
     pub unresolved_failure: bool,
     /// What the run's steps did, on its newest step's row only.
     pub counts: Option<RunCounts>,
-    /// The reader opened it: a folding view's open set holds one of its
-    /// steps. Always false for a view that does not fold.
+    /// The reader opened it: the open set holds one of its steps.
     pub open: bool,
 }
 

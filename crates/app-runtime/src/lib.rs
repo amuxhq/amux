@@ -32,20 +32,13 @@ pub use coalesce::{Batch, Coalescer, WakeFn};
 use prost::Message as _;
 pub use review::ReviewSession;
 use tokio::task::JoinHandle;
-pub use ui_runtime::OpenError;
+pub use ui_runtime::{CHAT_CAP, OpenError};
 use ui_runtime::{Fleet, Window};
 use ui_state::AgentKey;
 use ui_view::{FamilyHeader, FleetCard, FleetView, Repository, SettleWarning};
 use values::{AgentAct, Directories, Directory, HostProvider, NewAgent};
 pub use values::{FleetDelta, HostView};
 use wire::{DumpRequest, Filing, Kind};
-
-/// The most outline entries a chat's window keeps while the reader follows
-/// the newest. It guards against a flood in the running turn, whose items
-/// are entries of their own. The list pages only at a top marker it can
-/// see, which a following reader sees only when the whole window fits on
-/// screen, far fewer entries than this.
-pub const CHAT_CAP: u32 = 200;
 
 /// What moved: the fleet, or the chat with this id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

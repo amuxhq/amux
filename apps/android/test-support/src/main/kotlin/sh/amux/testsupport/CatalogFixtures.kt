@@ -247,8 +247,6 @@ internal object CatalogFixtures {
         command = command,
         description = description,
         state = state,
-        outputHead = output,
-        moreLines = more,
         outputTrimmed = false,
         outputTail = emptyList(),
         outputLines = output.size + more.toInt(),

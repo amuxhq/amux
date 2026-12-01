@@ -53,7 +53,7 @@
      5 stream:8300966b-e5d1-41ef-bb99-45a6aa883d87 Prose { text: [Text("LAUNCHED")], streaming: false, working_note: false }
      6 11b8d12c-8f47-4a1c-ad23-4d535492c85b Prompt { text: [Text("Use Bash to run exactly: python3 -c 'import select; select.select([], [], [], 30)'; echo SECOND. Do nothing else.")], steered: false }
      6 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(3260), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
-     7 toolu_01Eg8uM6rSnYT66qgPAXf9jL Command { command: "python3 -c 'import select; select.select([], [], [], 30)'; echo SECOND", description: "Wait 30 seconds then echo SECOND", state: Cancelled, exit_code: None, output_head: ["The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are do…
+     7 toolu_01Eg8uM6rSnYT66qgPAXf9jL Command { command: "python3 -c 'import select; select.select([], [], [], 30)'; echo SECOND", description: "Wait 30 seconds then echo SECOND", state: Cancelled, exit_code: None, output_trimmed: false, output_tail: ["The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file…
      8 f4db3dd5-df93-40f7-9d18-ac167d2978dd Prompt { text: [Text("Stop the `sleeper` subagent now, with your tool for stopping a background task. Then reply with exactly STOPPED.")], steered: false }
      8 turn-line:3 TurnLine(TurnLine { turn: 3, duration_ms: Some(15383), outcome: Completed, detail: "", answer: Some("stream:d2752819-6aa4-4bc3-a0da-83f898c48928"), open: true, loading: false, unreachable: false, failed: false })
      9 42e4ead4-1631-4a37-963b-e89f7b714f9e Thinking { text: "", open: false, duration_ms: Some(1519) }
@@ -80,6 +80,6 @@
 == chat
      1 87839e17-235c-47ff-b481-67139cd7e78a Prompt { text: [Text("Wait a long time, then report.")], steered: false }
      1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(11713), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
-     2 toolu_01EUTiGSEoNcribSDAnyffWQ Command { command: "python3 -c 'import select; select.select([], [], [], 120)'; echo WOKE", description: "Wait 120 seconds via select, then print WOKE", state: Cancelled, exit_code: None, output_head: ["The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what…
+     2 toolu_01EUTiGSEoNcribSDAnyffWQ Command { command: "python3 -c 'import select; select.select([], [], [], 120)'; echo WOKE", description: "Wait 120 seconds via select, then print WOKE", state: Cancelled, exit_code: None, output_trimmed: false, output_tail: ["The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written …
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0

@@ -97,8 +97,6 @@ fn a_step_after_always_allow_keeps_its_command_at_80_columns() {
         description: String::new(),
         state: CallPhase::Running,
         exit_code: None,
-        output_head: vec![],
-        more_lines: 0,
         output_trimmed: false,
         output_tail: vec![],
         output_lines: 0,

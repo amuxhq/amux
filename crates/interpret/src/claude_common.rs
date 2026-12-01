@@ -1608,7 +1608,9 @@ pub(crate) fn notified_state(status: &str) -> wire::TaskState {
 /// job's result is read. `id` is Claude's for the notification, so the key
 /// is unique per notification: a job a later call continues (a subagent
 /// sent another message) notifies again. Nothing is written with no turn
-/// running, as no turn would hold it.
+/// running: a job stopped between turns, which Claude starts no turn to
+/// report, was stopped by the person or went with its process, and either
+/// is told where it happened.
 pub(crate) fn write_notification(
     shared: &mut Shared<ClaudeAsk>,
     emit: &mut Emit,

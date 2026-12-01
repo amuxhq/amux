@@ -14,7 +14,7 @@
 == feed, every turn open
      2 prompt:7030 Prompt { text: [Text("Plan it.")], steered: false }
      2 turn-line:1 ── Worked for 5ms ⌄
-     3 toolu_1 Command { command: "make build", description: "", state: Succeeded, exit_code: None, output_head: ["built"], more_lines: 0, output_trimmed: false, output_tail: ["built"], output_lines: 1, duration_ms: Some(20) } run[toolu_1..toolu_1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] folded[1 commands]
+     3 toolu_1 Command { command: "make build", description: "", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["built"], output_lines: 1, duration_ms: Some(20) } run[toolu_1..toolu_1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] folded[1 commands]
      4 q1 Prompt { text: [Text("Use the staging config.")], steered: true }
      5 a2 Prose { text: [Text("Built with the staging config.")], streaming: false, working_note: false }
      6 u3 Prompt { text: [Text("Then summarise.")], steered: false }
@@ -25,4 +25,4 @@
      9 a4 Prose { text: [Text("Logs are clean.")], streaming: false, working_note: false }
     10 u5 Prompt { text: [Text("And the tests.")], steered: false }
     10 turn-line:4 ── Stopped after 0ms ⌄
-    11 toolu_2 Command { command: "make test", description: "", state: Succeeded, exit_code: None, output_head: ["tests ran"], more_lines: 0, output_trimmed: false, output_tail: ["tests ran"], output_lines: 1, duration_ms: Some(5) } run[toolu_2..toolu_2 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] decision=Decision {…
+    11 toolu_2 Command { command: "make test", description: "", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["tests ran"], output_lines: 1, duration_ms: Some(5) } run[toolu_2..toolu_2 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] decision=Decision { outcome: Allowed, granted: None, note: Non…

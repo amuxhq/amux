@@ -13,7 +13,7 @@
      2 agent-message:6d31 AgentMessage { from: "reviewer", kind: Message, text: [Text("Please check the tests.")], to: "", sent: Unspecified, rejection: "" }
      2 turn-line:1 ── Stopped after 0ms ⌄
      3 message:1 Prose { text: [Text("Checking.")], streaming: false, working_note: false }
-     4 tool:c1 Command { command: "Run cargo test", description: "", state: Cancelled, exit_code: None, output_head: [], more_lines: 0, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[tool:c1..tool:c1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] decision=Decision { outcome: Dismiss…
+     4 tool:c1 Command { command: "Run cargo test", description: "", state: Cancelled, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[tool:c1..tool:c1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] decision=Decision { outcome: Dismissed, granted: None, note: None, e…
      5 message:2 Prose { text: [Text(" Stopping.")], streaming: false, working_note: false }
      6 prompt:7031 Prompt { text: [Text("Write the summary.")], steered: false }
      6 turn-line:2 ── Worked for 0ms ⌄

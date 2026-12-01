@@ -23,8 +23,6 @@ use crate::segments::{ProsePart, prose_parts, segments};
 use crate::subagents::{Groups, SubagentGroup};
 use crate::text::{terminal_text, within, without_direction_controls};
 
-/// How many lines of a command's output a row carries.
-pub const OUTPUT_HEAD_LINES: usize = 3;
 /// The output's last lines a command row carries.
 pub const OUTPUT_TAIL_LINES: usize = 12;
 
@@ -38,8 +36,7 @@ pub struct Row {
     pub run: Option<Run>,
     /// Where it stands in its run, as every client draws it: on its own,
     /// under the run's line, as the folded run's one line, or kept in view
-    /// by a folded run. Placed for a view that folds runs; on its own in
-    /// one that shows or hides every step.
+    /// by a folded run.
     pub placement: Placement,
     /// A permission decision, meta on the tool call's own row.
     pub decision: Option<Decision>,
@@ -103,10 +100,9 @@ pub enum RowKind {
         description: String,
         state: CallPhase,
         exit_code: Option<i32>,
-        output_head: Vec<String>,
-        more_lines: usize,
         /// The output's start was dropped to keep a long command's output
-        /// bounded, so its first lines here are not the command's first.
+        /// bounded, so the lines counted before its last are not all it
+        /// printed.
         output_trimmed: bool,
         /// The output's last lines, for a step opened to show how it
         /// ended; the lines before them number `output_lines` less these.
@@ -1323,29 +1319,18 @@ fn explore_result(verb: ExploreVerb, phase: CallPhase, outcome: &str) -> String 
     }
 }
 
-/// What a command row keeps of its output: the first lines, how many
-/// lines follow them, the last lines and the count. Read from the two ends
-/// of the text without splitting the rest, so a long output costs a count
-/// of its line ends.
+/// What a command row keeps of its output: the last lines and the count.
+/// Read from the end of the text without splitting the rest, so a long
+/// output costs a count of its line ends.
 struct Output {
-    head: Vec<String>,
-    more_lines: usize,
     tail: Vec<String>,
     lines: u32,
 }
 
 fn command_output(text: &str) -> Output {
-    let lines = lines(text);
-    let head = text
-        .lines()
-        .take(OUTPUT_HEAD_LINES)
-        .map(str::to_owned)
-        .collect();
     Output {
-        head,
-        more_lines: (lines as usize).saturating_sub(OUTPUT_HEAD_LINES),
         tail: output_tail(text),
-        lines,
+        lines: lines(text),
     }
 }
 
@@ -1433,8 +1418,6 @@ fn claude_tool(
                     description: shell.description.clone(),
                     state: view,
                     exit_code: tool.exit_code,
-                    output_head: output.head,
-                    more_lines: output.more_lines,
                     output_trimmed: false,
                     output_tail: output.tail,
                     output_lines: output.lines,
@@ -1663,8 +1646,6 @@ fn codex_work(
                     description: String::new(),
                     state: view,
                     exit_code: command.exit_code,
-                    output_head: output.head,
-                    more_lines: output.more_lines,
                     output_trimmed: command.output_dropped_bytes > 0,
                     output_tail: output.tail,
                     output_lines: output.lines,
@@ -2190,19 +2171,6 @@ mod tests {
             let all: Vec<&str> = text.lines().collect();
             let output = command_output(text);
             assert_eq!(output.lines as usize, all.len(), "{text:?}");
-            assert_eq!(
-                output.head,
-                all.iter()
-                    .take(OUTPUT_HEAD_LINES)
-                    .copied()
-                    .collect::<Vec<_>>(),
-                "{text:?}"
-            );
-            assert_eq!(
-                output.more_lines,
-                all.len().saturating_sub(OUTPUT_HEAD_LINES),
-                "{text:?}"
-            );
             assert_eq!(
                 output.tail,
                 all[all.len().saturating_sub(OUTPUT_TAIL_LINES)..].to_vec(),

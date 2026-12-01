@@ -105,14 +105,12 @@ thread. A chat is a `ChatModel` over an open `Chat`:
   In history the session holds arrivals apart from the window, and New
   activity shows from the frame's `arrivalsHeld`; the return releases them,
   or reloads the newest rows when more arrived than the window holds.
-- The list draws a bounded run of those keys, at most 240, because every
-  change places each drawn row again. While the reader follows, the run is
-  the newest rows, which the cap keeps under 240; in history the window
-  grows by pages, and reaching either end of the run takes in 80 held rows
-  beyond it without a fetch, letting as many go at the far end, still held.
-  A page is asked for only when fewer than a page of held rows are left
-  above the run, one per arrival at the top. New activity, a send and a
-  Reset draw the newest run again.
+- The list lays out only the rows near the screen, so the whole sequence is
+  its data and nothing bounds what it draws. A page of older entries is
+  asked for when one of the 20 oldest rows comes on screen and the reader
+  is in history or the whole chat fits the screen
+  (`FeedFollowing.asksOlder`); the runtime picks the page's size. New
+  activity, a send and a Reset show the newest rows again.
 - Each row is a `RowCell`. A delta hands over the row of every id a splice
   inserts and of every id it held that changed, so one changed item redraws
   one cell.

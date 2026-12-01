@@ -967,13 +967,15 @@ impl ChatView {
     /// Opens or folds a finished turn, or the running turn's earlier work.
     /// Opened, its line reads open at once, and the session reads whatever
     /// of its work is not held; folded, its work leaves the feed and any
-    /// read of it stops.
-    pub(crate) fn toggle_turn(&mut self, turn: u64) -> Vec<ChatEffect> {
-        if self.fold.turns.remove(&turn) {
-            vec![ChatEffect::CloseTurn(turn)]
-        } else {
-            self.fold.turns.insert(turn);
-            vec![ChatEffect::OpenTurn(turn)]
+    /// read of it stops. One whose read failed draws folded, so toggling it
+    /// reads it again.
+    pub(crate) fn toggle_turn(&mut self, state: &SessionState, turn: u64) -> Vec<ChatEffect> {
+        match ui_view::toggle_turn(state, turn, &mut self.fold.turns) {
+            ui_view::TurnToggle::Opened => vec![ChatEffect::OpenTurn(turn)],
+            ui_view::TurnToggle::Retried => {
+                vec![ChatEffect::CloseTurn(turn), ChatEffect::OpenTurn(turn)]
+            }
+            ui_view::TurnToggle::Closed => vec![ChatEffect::CloseTurn(turn)],
         }
     }
 

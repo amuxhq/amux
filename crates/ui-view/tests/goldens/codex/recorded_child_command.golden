@@ -77,7 +77,7 @@
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
      1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(6911), outcome: Completed, detail: "", answer: Some("msg_07daab1413ee2798016afaf2a3aecc87d29370c1700252a13b"), open: true, loading: false, unreachable: false, failed: false })
-     1 exec-204204d2-dfae-4d78-8481-ac73bbcff7dc Command { command: "echo CHILD_RAN", description: "", state: Succeeded, exit_code: Some(0), output_head: ["CHILD_RAN"], more_lines: 0, output_trimmed: false, output_tail: ["CHILD_RAN"], output_lines: 1, duration_ms: Some(0) } run[exec-204204d2-dfae-4d78-8481-ac73bbcff7dc..exec-204204d2-dfae-4d78-8481-ac73bbcff7dc x1 recent=0 RunCounts { commands: 1, e…
+     1 exec-204204d2-dfae-4d78-8481-ac73bbcff7dc Command { command: "echo CHILD_RAN", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: ["CHILD_RAN"], output_lines: 1, duration_ms: Some(0) } run[exec-204204d2-dfae-4d78-8481-ac73bbcff7dc..exec-204204d2-dfae-4d78-8481-ac73bbcff7dc x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, f…
      2 msg_07daab1413ee2798016afaf2a3aecc87d29370c1700252a13b Prose { text: [Text("CHILD_RAN")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
   changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0

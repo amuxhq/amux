@@ -287,7 +287,8 @@ impl ChatView {
         self.note_sent(state, now_ms);
         // The running turn's live end, after its newest row and scrolled
         // with it: a prompt on its way while the agent was idle, then what
-        // the agent is doing, where "Worked 6m" stands once the turn ends.
+        // the agent is doing; once the turn ends its own line, above its
+        // answer, says how it went.
         let mut tail: Vec<Line<'static>> = Vec::new();
         for prompt in ui_view::prompts_underway(state) {
             if prompt.lands != ui_view::Lands::Feed {

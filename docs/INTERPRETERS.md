@@ -163,8 +163,8 @@ stand-in for each API in November 2026 (Claude 2.1.327, Codex 0.166):
 ## The step rule
 
 Every event yields exactly one step: zero or more items, the snapshot when it
-changed, the records of the turns it opened or ended, and a turn end when the
-step ended a turn a parent hears of. The agent appends the step to the
+changed, the records of the turns it opened or ended, and a report
+(`Step.report`) when the step ended a turn a parent hears of. The agent appends the step to the
 journal as one frame; a step with nothing in it writes nothing.
 
 - **Items are self-contained.** Each item is emitted at its full current
@@ -187,7 +187,9 @@ journal as one frame; a step with nothing in it writes nothing.
   every commit; a later revision keeps the key's place.
 - **Turns are the provider's.** `Shared`'s turn counter numbers each
   agent's turns from 1, never reusing an id, and writes a turn's record
-  (`Step.turns`) when it opens and, whole, when it ends: its outcome, the
+  (`Step.turns`) when it opens, again in each step an input joins it (so
+  the running turn's record names what opened and steered it so far) and,
+  whole, when it ends: its outcome, the
   input items that opened it (`Shared::opened_by`), its steers
   (`Shared::steered`), its answer and, in its body, the failure's or the
   exit's words. Every item carries the turn running when it was first
@@ -354,10 +356,10 @@ its end with no new start), and an end with an item still streaming, break
 the `agent.subagent_run` check, as `agent.item_before_open` guards the
 agent's own items.
 
-**Nothing of a finished subagent is kept.** An interpreter lets go of its
-record of a subagent once its end is journaled and nothing more can arrive
-that needs it, so a long-lived agent's checkpoint does not grow with every
-subagent it ran. (Codex keeps an ended child's thread id, until `/clear`
+**Only a finished subagent's turn counter is kept.** An interpreter lets go
+of its record of a subagent once its end is journaled and nothing more can
+arrive that needs it; what stays is the one number its turns are counted
+by, so a continuation's turn takes the next id. (Codex keeps an ended child's thread id, until `/clear`
 or the next incarnation, to unsubscribe from it.) A continuation after that starts it afresh: the same
 agent, as its id is derived, under the call that continued it, which the
 daemon reads as a continuation of the row that ended. Whatever else
@@ -415,12 +417,13 @@ started it.
   is stopped, failed is the provider's exit with the reason. Claude answers
   a notification with a turn of its own, so the agent reads working from
   that step on. A resumed Claude's notice for a subagent of an earlier
-  process ends nothing, as that process's end ended it, and settles the
-  call row still waiting on it.
-- Its record lasts while it runs and while a call row of the agent's own,
-  or of a running subagent's, still waits on it: an Agent call in the
-  foreground until its result hands back the subagent's last words, a
-  background row until its notice.
+  process ends nothing, as that process's end ended it; the notice is
+  still written as its item.
+- Its record lasts while it runs and while a call row still waits on it: an
+  Agent call in the foreground until its result hands back the subagent's
+  last words, and a call inside a running subagent's own chat that launched
+  it in the background until its notice. The agent's own background call
+  waits on nothing: it finished as launched.
 - An interrupt that cuts a subagent run in the foreground gets no notice:
   the Agent call that started it returns refused. That result ends a
   subagent still running, as stopped (failed for another error, finished
@@ -486,16 +489,16 @@ subagent's id and usage below. The call's row carries the report itself.
 Headless Claude sends a subagent's last frame before the result of the
 call that ran it, so the row takes the subagent's own last words; terminal
 Claude reads the subagent's file apart from its parent's, so the row takes
-the report out of the frame. A background subagent's call ends with its
-task's answer, which Claude does not frame. A SendMessage that resumes a
-stopped subagent returns at once with JSON for the model (`{"success":true,
-"message":"Resuming agent …","resumedAgentId":…}`): the call stays running,
-as a background Agent call does, and the subagent's end finishes it with
-what the subagent said. When the notice of that end is read before the
-result, the call finishes as soon as the result is read, as that run ended
-(failed or stopped as well as completed), never with an earlier run's
-answer. No call that opens a subagent hands back a JSON
-object; it hands back nothing instead.
+the report out of the frame. The agent's own background Agent call
+finishes as launched, with no words, final with its turn: the subagent's
+chat and Claude's notification at its end say how it went. A SendMessage
+that resumes a stopped subagent returns at once with JSON for the model
+(`{"success":true, "message":"Resuming agent …","resumedAgentId":…}`) and
+finishes as launched too. Inside a subagent's own chat, a call that
+launched work in the background stays running until that work's end
+finishes it with what it said: the write lands while the subagent's run is
+open, so no finished turn changes. No call that opens a subagent hands back
+a JSON object; it hands back nothing instead.
 
 A tool server's form goes to the one agent, of the host and its subagents,
 with a call to that server open; with more than one, or none, it is the
@@ -752,14 +755,16 @@ transcript row, in transcript order:
 - Slash commands (`<command-name>` rows and their `<local-command-stdout>`
   output, with terminal colour codes stripped), compaction boundaries and API
   error rows each become their item. The interruption row (one beginning
-  `[Request interrupted by user`) ends the turn as stopped, and a
+  `[Request interrupted by user`) ends the turn as interrupted, and a
   compaction's summary row becomes nothing.
 - A `!command` typed in Claude's own view (`<bash-input>` and its
   `<bash-stdout>`/`<bash-stderr>` rows) is a Bash step with its output.
-- A user row of task-notification origin carries a background subagent's
-  result onto the Agent call that launched it; that call stays running,
-  across the end of the turn that launched it, until the notification
-  arrives. The notification also ends the subagent (see
+- A user row of task-notification origin is a background job's result, an
+  item of its own (a task item with the job's outcome and what it said):
+  the first item of the turn Claude runs to answer it when none is running,
+  else an item of the running turn. The call that launched the job finished
+  as launched with its own turn and is never written again. The
+  notification also ends the subagent (see
   [Claude's subagents](#claudes-subagents)).
 - A prompt's row precedes the rows of the turn it began, so nothing waits for
   it.
@@ -769,8 +774,9 @@ transcript row, in transcript order:
   outcome unknown. A subagent's asks are its own, and close with its end.
 
 The rest of the items a chat shows for terminal Claude do not come from hooks
-either: the agent-message item is written when the interpreter accepts the
-message (Claude's reflection of it only marks it consumed), the turn's end
+either: the agent-message item is written when Claude takes the message
+(the interpreter holds its row from acceptance until Claude's reflection of
+it, which draws it and marks it consumed), the turn's end
 comes from the transcript's own turn-duration row, the folder-trust question
 from the agent's trust-dialog fact, and the exit and daemon-lost boundaries
 from the agent process.
@@ -799,8 +805,9 @@ which closes any ask still open and ends the turn: its record, carrying
 the row's `durationMs` as the turn's measured length, and, for a parent,
 the step's report. An interruption row also ends the
 turn, as interrupted. A slash command that runs no model turn ends when its
-output row lands, without a turn end, since no turn happened. The provider
-exiting cuts a turn short with no turn end at all.
+output row lands: its record ends as completed, with no report, since no
+model turn happened. The provider exiting under a turn ends its record as
+exited, also with no report: the incarnation's end is what a parent hears.
 
 Besides the session boundary `SessionStart` marks, a tool server's dialog,
 a streamed reply and a plan are the only items hooks make. When the call a
@@ -987,10 +994,11 @@ nothing is inferred.
   for the next incarnation to resume. A session id that changes with no
   reset before it is a fork.
 - **Tasks.** A shell in the background is reported as task events naming
-  the call that started it: the call stays running, across the end of the
-  turn that launched it, until the task's notification ends it with the
-  task's answer, as a background subagent's Agent call does. A task whose
-  call this interpreter never showed is an item of its own.
+  the call that started it. The call finished with its own result, final
+  with its turn; the task's progress goes to the active tasks and the
+  background list only, and its notification at its end is an item of its
+  own, the first of the turn Claude runs to report it when nothing else
+  runs.
 - **Claude's words.** Claude says several of its fields may carry terminal
   escapes. Every field made of its words (the status word, a fallback's
   and a refusal's reason, a command's output, an ask's reason, description

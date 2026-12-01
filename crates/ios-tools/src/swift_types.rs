@@ -867,6 +867,9 @@ pub(crate) fn missing_public_view_values(definitions: &Map<String, Value>) -> Ve
         // What the reader opened in a chat, held beside the session by
         // whoever builds its feed; the phone names what it opens by id.
         "FoldState",
+        // What toggling a turn did, for whoever holds the chat's session
+        // to act on: app-runtime reads it and reads or closes the turn.
+        "TurnToggle",
         // The rows a chat's last feed built, kept by whoever builds the
         // next one: app-runtime keeps one beside each chat's fold.
         "FeedCache",

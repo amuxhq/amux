@@ -82,9 +82,8 @@ pub enum Placement {
     /// follows on its own line when its turn left it failed.
     Folded { run: Run },
     /// A failed step its turn left unresolved, in view in a folded or
-    /// hidden run; `blank` closes it with a blank line, where no folded
-    /// line follows.
-    Failed { blank: bool },
+    /// hidden run.
+    Failed,
     /// A call that opens an agent: not a step, so in no run. It draws a
     /// folded group's one line when [`RowFacts::group`] says so; `joined`
     /// keeps an open group's next call right under it.
@@ -242,7 +241,12 @@ pub fn counts_words(counts: &RunCounts, run: &Run) -> String {
         } else {
             format!(
                 "took {steps}{plus} {}",
-                if steps == 1 { "step" } else { "steps" }
+                // "1+ steps": a count that is a floor may be more than one.
+                if steps == 1 && !open_below {
+                    "step"
+                } else {
+                    "steps"
+                }
             )
         });
     }
@@ -271,12 +275,7 @@ pub fn row_lines(
             }
             drawn.blank();
         }
-        Placement::Failed { blank } => {
-            failure(&mut drawn, row, width, theme);
-            if *blank {
-                drawn.blank();
-            }
-        }
+        Placement::Failed => failure(&mut drawn, row, width, theme),
         Placement::Step {
             header,
             joined,

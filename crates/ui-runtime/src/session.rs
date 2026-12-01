@@ -40,6 +40,13 @@ use crate::{Backoff, inputs};
 /// several screens anywhere, at a median of 36 KB measured against the 150
 /// to 398 KB of the 200 items it replaces.
 pub const OPEN_TAIL_ENTRIES: u32 = 24;
+/// The most outline entries a chat's window keeps while the reader follows
+/// the newest, on every client. It guards against a flood in the running
+/// turn, whose items are entries of their own. A client pages older only to
+/// keep rows above the screen, and the window must still hold a full screen
+/// and that lookahead after trimming, or each live entry would trim what the
+/// next page fetches again: this many entries draw far more than any screen.
+pub const CHAT_CAP: u32 = 200;
 /// How many older entries a page asks for. Older than any opening are
 /// finished turns and loose items only, a finished turn always drawing its
 /// line, so a page of them draws and one fixed size serves.

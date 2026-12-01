@@ -258,20 +258,20 @@ impl Chat {
     /// arriving under the line in later deltas as the pages land. Closed,
     /// its work leaves the feed; a finished turn's items stay held while
     /// the turn is in the window, and the running turn's earlier work goes
-    /// until it is opened again.
+    /// until it is opened again. A turn whose read failed draws folded, so
+    /// toggling it reads it again.
     pub fn toggle_turn_id(&self, turn: u64) {
-        let opened = {
-            let mut fold = self.fold.lock().unwrap();
-            let opened = !fold.turns.remove(&turn);
-            if opened {
-                fold.turns.insert(turn);
-            }
-            opened
+        let toggled = {
+            let state = self.session.state();
+            ui_view::toggle_turn(&state, turn, &mut self.fold.lock().unwrap().turns)
         };
-        if opened {
-            self.read_turn(turn);
-        } else {
-            self.session.close_turn(turn);
+        match toggled {
+            ui_view::TurnToggle::Opened => self.read_turn(turn),
+            ui_view::TurnToggle::Retried => {
+                self.session.close_turn(turn);
+                self.read_turn(turn);
+            }
+            ui_view::TurnToggle::Closed => self.session.close_turn(turn),
         }
         self.changes.push(
             [ui_view::turn_line_id(turn), ui_view::earlier_work_id(turn)],

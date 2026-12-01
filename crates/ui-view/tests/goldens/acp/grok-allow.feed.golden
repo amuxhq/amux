@@ -7,6 +7,6 @@
      2 turn-line:1 ── Worked for 9s ⌄
      3 thought:1 Thinking { text: "Running the exact shell command and replying with \"done\".", open: false, duration_ms: Some(1659) }
      4 message:2 Prose { text: [Text("I'll run that command in the current folder.")], streaming: false, working_note: false }
-     5 tool:call-c6e60421-0276-4619-a2e1-72b677507657-0 Command { command: "./amux-make-file.sh amux-shell-allowed.txt", description: "Create amux-shell-allowed.txt via script", state: Denied, exit_code: None, output_head: ["Tool `run_terminal_command` was not executed: Auto mode blocked this action (The script contents are unknown, so it is not clear the command only does ordinary local development…
+     5 tool:call-c6e60421-0276-4619-a2e1-72b677507657-0 Command { command: "./amux-make-file.sh amux-shell-allowed.txt", description: "Create amux-shell-allowed.txt via script", state: Denied, exit_code: None, output_trimmed: false, output_tail: ["Tool `run_terminal_command` was not executed: Auto mode blocked this action (The script contents are unknown, so it is not clear the command only does ord…
      6 thought:3 Thinking { text: "The shell command was blocked because the script contents are unknown.", open: false, duration_ms: Some(6955) }
      7 message:4 Prose { text: [Text("I am not allowed to run that command. The shell tool blocked it because the script contents are unknown, so I did not run it.")], streaming: false, working_note: false }

@@ -59,8 +59,8 @@ final class ChatWordsTests: XCTestCase {
     func testTheActivityLineNamesADescribedCommandInProseAndABareOneAsCode() {
         let command = { (description: String) in
             self.row(.command(
-                command: "sleep 90\nmore", description: description, state: .running, outputHead: [],
-                moreLines: 0, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: nil, exitCode: nil))
+                command: "sleep 90\nmore", description: description, state: .running,
+                outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: nil, exitCode: nil))
         }
         XCTAssertEqual(
             ChatWords.subject(of: command("Sleep for 90 seconds")), ChatWords.Subject("Sleep for 90 seconds", code: false))

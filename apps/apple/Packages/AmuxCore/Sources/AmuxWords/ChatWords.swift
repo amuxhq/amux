@@ -537,7 +537,7 @@ public enum ChatWords {
     /// row leads with it; one it did not is named by the command itself.
     public static func subject(of row: Row) -> Subject? {
         switch row.kind {
-        case .command(let command, let description, _, _, _, _, _, _, _, _):
+        case .command(let command, let description, _, _, _, _, _, _):
             described(description).map { Subject($0, code: false) } ?? Subject(firstLine(command), code: true)
         case .explore(_, let subject, _, _): Subject(subject, code: true)
         case .toolCall(let server, let tool, _, _, _): Subject(server.isEmpty ? tool : "\(server) · \(tool)", code: true)

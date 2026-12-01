@@ -418,7 +418,7 @@ public enum Stories {
         exit: Int32? = 0, description: String = ""
     ) -> RowKind {
         .command(
-            command: text, description: description, state: state, outputHead: [], moreLines: 0,
+            command: text, description: description, state: state,
             outputTrimmed: false, outputTail: output, outputLines: max(lines, UInt32(output.count)),
             durationMs: state == .running ? nil : ms, exitCode: state == .running ? nil : exit)
     }

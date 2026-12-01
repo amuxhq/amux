@@ -10,7 +10,7 @@
 == feed, every turn open
      2 u1 Prompt { text: [Text("Check the deployment once.")], steered: false }
      2 turn-line:1 ── Worked for 2s ⌄
-     3 t1 Command { command: "deploy --check", description: "", state: Succeeded, exit_code: None, output_head: ["ok"], more_lines: 0, output_trimmed: false, output_tail: ["ok"], output_lines: 1, duration_ms: Some(800) } run[t1..t1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] folded[1 commands]
+     3 t1 Command { command: "deploy --check", description: "", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["ok"], output_lines: 1, duration_ms: Some(800) } run[t1..t1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }] folded[1 commands]
      4 u2 Prompt { text: [Text("Sign in to the tracker.")], steered: false }
      4 turn-line:2 ── Stopped after 0ms ⌄
      5 ask:ask:1 Ask(Form { server: "tracker", message: "tracker needs your input", fields: [], resolution: Cancelled })

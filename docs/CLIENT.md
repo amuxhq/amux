@@ -291,7 +291,7 @@ state and the agent is subscribed to once.
 
 ```rust
 let fleet = Fleet::connect(client, SystemClock).await?;
-let session = fleet.open(&agent, Window { tail: 40, cap: 200 }).await?;
+let session = fleet.open(&agent, Window { tail: 24, cap: 200 }).await?;
 let state = session.state();          // a guard; never hold it across an await
 let mut changed = session.changed();  // level-triggered watch channel
 // ...
@@ -419,8 +419,8 @@ directly (a name, a path, a count the state holds), but never works out a judgem
 A few facts exist so that a client can say what happened without reading further: an edit's ask says whether it
 `created` the file (so it reads "Wants to create"); a plan's row carries its `verdict` (approved, approved switching to
 the permission it names from then on, sent back) and `writing` (the plan still streaming in); pasted text's chip carries the `text` itself, so
-a sent message can show what was pasted in place of the chip; a command's row keeps its `output_tail` beside its
-head, for a step opened to show how it ended; and a background command's row its `duration_ms` once it has ended.
+a sent message can show what was pasted in place of the chip; a command's row keeps its `output_tail` and
+`output_lines`, for a step opened to show how it ended; and a background command's row its `duration_ms` once it has ended.
 
 **Prose arrives parsed.** The agent's words, a prompt's, an agent message's and a plan's body are
 [`Markdown`](../crates/ui-view/src/markdown.rs): the source and the blocks one parser (pulldown-cmark, read
@@ -435,7 +435,8 @@ Clients only draw the blocks: which links to open, how to colour code and how to
 **The feed is the chat.** [`feed`](../crates/ui-view/src/feed.rs) walks the transcript's outline and returns only
 the rows that draw, each placed, so a client draws what it is handed and decides nothing about folding. What the
 reader opened is one value, `FoldState`: the finished turns opened by id, the runs and the groups of subagent calls
-by any of their members, and the rows opened to their detail by key. A [`Row`](../crates/ui-view/src/rows.rs) is an
+by any of their members, and the rows opened to their detail by key (the feed reads none of the last: the
+terminal keeps them there, and the native apps in their own models). A [`Row`](../crates/ui-view/src/rows.rs) is an
 item, its id the item's key, or one of the two rows the feed makes itself: a finished turn's line
 (`turn-line:<turn>`) and the running turn's earlier work (`earlier-work:<turn>`). A `Row` carries its `kind` (a
 `RowKind`), its `run` (a `Run`, when it is in one) and its `placement` in it, the permission `decision` drawn on a
@@ -676,8 +677,9 @@ Rows merge downward below the window, keep their ids, and never land above the h
 `exhausted` rules out older history and clears the `open_below` mark of the run at the low edge. Scrolling back
 down fetches nothing: in history the window only grows, and the rows paged in stay.
 
-Paging is the client's decision, never the model's: a client pages when fewer than a page of held rows sits
-above the top of the screen and `has_older()` is true. While the reader follows, `page_older` fetches only what
+When to page is the client's decision, never the model's: a client pages when the reader nears the oldest row
+it holds (within 40 rows in the terminal, 20 on the iPhone and the Mac, 12 on Android) and `has_older()` is true;
+how much a page holds is the runtime's (`PAGE_ENTRIES`). While the reader follows, `page_older` fetches only what
 fits under the cap (`SessionState::page_room`) and nothing once the window is full, so a following client never
 fetches rows the next live row would trim. A run never reaches below the running turn's gap, whose work the
 reader expands instead.

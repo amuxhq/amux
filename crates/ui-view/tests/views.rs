@@ -3880,7 +3880,7 @@ fn command_output_keeps_no_colour_codes_and_loses_no_words_after_a_return() {
     let output: Vec<String> = all_rows(&state)
         .into_iter()
         .filter_map(|row| match row.kind {
-            RowKind::Command { output_head, .. } => Some(output_head),
+            RowKind::Command { output_tail, .. } => Some(output_tail),
             _ => None,
         })
         .flatten()

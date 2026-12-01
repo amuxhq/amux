@@ -5,5 +5,5 @@
 == feed, every turn open
      2 198c87a8-997e-4b96-b648-292fa6fb670d Prompt { text: [Text("Run exactly this Bash command once: ls does-not-exist. Then tell me whether it failed.")], steered: false }
      2 turn-line:1 ── Worked for 4s ⌄
-     4 toolu_018f4THttdk9PUwCCSEpKacx Command { command: "ls does-not-exist", description: "List nonexistent path to test failure exit status", state: Failed, exit_code: None, output_head: ["Exit code 1", "ls: does-not-exist: No such file or directory"], more_lines: 0, output_trimmed: false, output_tail: ["Exit code 1", "ls: does-not-exist: No such file or directory"], output_lines: 2, duration_ms: …
+     4 toolu_018f4THttdk9PUwCCSEpKacx Command { command: "ls does-not-exist", description: "List nonexistent path to test failure exit status", state: Failed, exit_code: None, output_trimmed: false, output_tail: ["Exit code 1", "ls: does-not-exist: No such file or directory"], output_lines: 2, duration_ms: Some(2421) } run[toolu_018f4THttdk9PUwCCSEpKacx..toolu_018f4THttdk9PUwCCSEpKacx x1 recent=0 un…
      6 msg_011CgZkSP8gzB2mYPrFBDnMr:0 Prose { text: [Text("Yes, it failed. `ls does-not-exist` exited with code 1 and printed `ls: does-not-exist: No such file or directory`.")], streaming: false, working_note: false }

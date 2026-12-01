@@ -233,8 +233,6 @@ class ChatRowsTest {
                 command = "cargo test -p store",
                 description = "Run store unit tests",
                 state = CallPhase.Failed,
-                outputHead = listOf("running 3 tests", "test fail ... FAILED"),
-                moreLines = 12L,
                 outputTrimmed = true,
                 outputTail = listOf("summary: 1 failed"),
                 outputLines = 15,
@@ -257,7 +255,6 @@ class ChatRowsTest {
 
         composeRule.onNodeWithText("Run store unit tests").assertIsDisplayed()
         composeRule.onNodeWithText("$ cargo test -p store").assertIsDisplayed()
-        composeRule.onNodeWithText("running 3 tests").assertDoesNotExist()
         composeRule.onNodeWithText("summary: 1 failed", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithTag(ChatRowTags.COMMAND_EARLIER_LINES, useUnmergedTree = true).assertDoesNotExist()
 
@@ -266,7 +263,6 @@ class ChatRowsTest {
         composeRule.onNodeWithTag(ChatRowTags.COMMAND_OUTPUT_TRIMMED, useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("··· 14 earlier lines", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("summary: 1 failed", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("running 3 tests", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

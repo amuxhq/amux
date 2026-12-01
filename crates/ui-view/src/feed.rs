@@ -46,6 +46,38 @@ pub struct FoldState {
     pub expanded: HashSet<Key>,
 }
 
+/// What toggling a turn did, for whoever holds the chat's session to act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnToggle {
+    /// It reads open from now: its work is read when not held.
+    Opened,
+    /// It was open with its read failed, so its line drew folded and said
+    /// so: it stays open and is read again. The session forgets the
+    /// failure when it is told the turn closed, so the holder closes it
+    /// there first and then reads it.
+    Retried,
+    /// It reads folded from now, and any read of it stops.
+    Closed,
+}
+
+/// Opens or folds a finished turn, or the running turn's earlier work, as
+/// the reader asked by its line: the line folds what draws open and opens
+/// what draws folded, a turn whose read failed among the last.
+pub fn toggle_turn(state: &SessionState, turn: u64, open: &mut BTreeSet<u64>) -> TurnToggle {
+    if open.insert(turn) {
+        return TurnToggle::Opened;
+    }
+    let unread = state
+        .transcript()
+        .turn(turn)
+        .is_some_and(|held| held.unread.is_some());
+    if unread {
+        return TurnToggle::Retried;
+    }
+    open.remove(&turn);
+    TurnToggle::Closed
+}
+
 /// The rows a chat draws, in order: only rows that draw.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]

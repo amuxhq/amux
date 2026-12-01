@@ -37,11 +37,8 @@ pub enum Toggle {
 }
 
 /// The most entries a chat's window keeps while the reader follows the
-/// newest. While following, the layout pages only to keep rows above the
-/// screen, and the window must still hold a full screen and that lookahead
-/// after trimming, or each live entry would trim what the next page
-/// fetches again: 200 entries draw far more than a terminal's height.
-pub const CAP: u32 = 200;
+/// newest: every client's.
+pub use ui_runtime::CHAT_CAP as CAP;
 /// Fewer drawn rows than this above the screen asks for an older page.
 pub const LOOKAHEAD: usize = 40;
 
@@ -300,7 +297,7 @@ impl Frame<'_> {
                         Placement::Folded { run: run.clone() },
                         Toggle::Run(run.last.clone()),
                     ),
-                    ui_view::Placement::Kept => (Placement::Failed { blank: false }, step),
+                    ui_view::Placement::Kept => (Placement::Failed, step),
                     ui_view::Placement::Under { counts, open } => (
                         Placement::Step {
                             header: Some(Header {

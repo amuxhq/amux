@@ -25,10 +25,10 @@
 //!
 //! A parent on this host is handed its report through its message lane, as
 //! any agent message is: one message at a time, deduped against the
-//! recipient's items by envelope id, and accepted only once the item the
-//! recipient wrote on accepting it has committed. A retry after an answer
-//! finds that item, so the store lookup is the dedupe once a message has
-//! been accepted. A message handed over again with no answer seen (its
+//! recipient's items by envelope id, and accepted only once the step in
+//! which the recipient accepted it has committed. A retry after an answer
+//! finds the item the recipient wrote for the message, so the store lookup
+//! is the dedupe once a message has been accepted and drawn. A message handed over again with no answer seen (its
 //! patience ran out, or this daemon restarted and adopted the process) is
 //! answered by the recipient's process itself, which takes an envelope id
 //! once per incarnation. A message to an exited agent resumes it, with the
@@ -863,8 +863,8 @@ impl Daemon {
     }
 
     /// Whether the message under way is accepted in the store: a committed
-    /// step said so, or its row is in (an agent process of a build that
-    /// drew every message's row as it accepted it says nothing else).
+    /// step said so, or its row is in, which is all a retry finds once
+    /// this daemon has restarted and no longer holds what the step said.
     fn accepted(&self, agent: AgentId) -> bool {
         let Some(current) = self
             .deliveries

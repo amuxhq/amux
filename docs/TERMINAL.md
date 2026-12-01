@@ -10,7 +10,7 @@ drivers, composes the view values (fleet rows, chat rows, asks, composer tokens)
 the overview pane, the scroll anchor, opened rows and focus. A chat's unsent draft is the runtime's, kept in the
 profile's store, so it follows the chat to another terminal or the phone. Nothing the client holds outlives the
 process except its layout file, `<root>/tui/layout.json`: whether the overview pane is open, what changes are
-counted against, and each chat's folds and tool modes, kept for the 200 chats changed most recently. It is one file for every terminal on the installation,
+counted against, and each chat's folds, kept for the 200 chats changed most recently. It is one file for every terminal on the installation,
 written whole through a temporary file and a rename, so two terminals never tear it, though the last to write wins.
 
 The same binary carries the command-line verbs, listed [at the end of this page](#command-line-verbs).
@@ -229,7 +229,7 @@ Enter on a row opens its chat. From top to bottom:
   - a finished turn folds to what opened it, its steers as plain messages, its line and its final message. The line
     says how it ended and for how long (`Worked for 1m 31s ›`, `Stopped after 40s ›`, `Failed after 3s ›` in the
     failure ink, `Ended after 3m ›`); a failure's words, or `Claude exited: exit code 1`, sit under the final
-    message. Clicking the line, or Enter on it focused (the leader then `o` too), opens the turn in place: its
+    message. Clicking the line, or Enter on it focused with the message box empty (the leader then `o` too), opens the turn in place: its
     intermediate messages and its runs, each folded to its line, between the line and the answer, the steers at
     their place with their mark. The line keeps its row on screen through the opening, each page of work landing
     and the close: the feed holds its top (or a short chat's blank lead) rather than following, so the work
@@ -329,7 +329,7 @@ event scrolls one line, so a trackpad's stream of small events moves smoothly; e
 one direction step up to two and then three lines (`tui::wheel`, shared by the chat, the review page and home).
 
 An empty chat says it is loading after 300 ms. Scrolling up keeps the reader's place while rows arrive below; the
-client asks for older rows by itself when fewer than a page (40 rows) is held above the screen.
+client asks for older rows by itself when fewer than 40 rows are held above the screen.
 
 **Attachments.** Ctrl+V reads the clipboard: an image or a copied file is stored with the agent and inserted at the
 cursor as a chip in the person's own words (`[screenshot.png · 240 KB]`); text is pasted. A paste of eight lines or
@@ -667,7 +667,7 @@ clicked.
 | `<leader> r` | Review the agent's changes |
 | `<leader> a` | Attach to the agent's own terminal, when it has one on this machine (the panel lists it only then: an ACP agent, headless Claude, a subagent or an agent on another device has none) |
 | `<leader> k`, `<leader> j` | Focus an older or newer row |
-| `<leader> o` | Open or close the focused row, run or group of subagents |
+| `<leader> o` | Open or close the focused row, run, turn or group of subagents |
 | `<leader> enter` | Open the chat of the agent the focused row started; on a folded group, open the group |
 | `<leader> y` | Copy the focused row |
 

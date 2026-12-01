@@ -20,6 +20,8 @@ KIND is one of:
     offline   the workspace's tests with no network but loopback and empty
               configuration homes (`just offline-test`), after fetching the
               crates while the network is there
+    quarantine  re-probe every quarantined flaky test across 10 rounds to
+                spot healed (`10/10`) and hard-broken (`0/10`) tests
 
 These look for faults rarer than a change should wait on, and take longer:
 the models are exhaustive searches that run for hours. The nightly workflow
@@ -71,6 +73,9 @@ KINDS: dict[str, list[tuple[str, list[str]]]] = {
         # their dependencies needs none.
         ("fetching the crates", ["cargo", "fetch", "--locked"]),
         ("the tests without a network", ["just", "offline-test"]),
+    ],
+    "quarantine": [
+        ("re-probing quarantined tests", ["scripts/py", "scripts/quarantine.py", "probe", "--rounds", "10", "--fail-on-broken"]),
     ],
 }
 

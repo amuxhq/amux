@@ -380,6 +380,7 @@ pinned Rust and the system's C compiler as a release does:
 | Offline tests | `offline` | `just offline-test`, the workspace tests with no network but loopback, after fetching the crates |
 | Simulated stories, 2000 seeds | `seeds` | `scripts/sim.py --seeds 2000`, every simulated story under 2000 seeds |
 | Release build | `release` | `just release-check`, the shipping binary under the release profile and the release dependency policy, on Linux |
+| Quarantine probe | `quarantine` | `scripts/quarantine.py probe --rounds 10 --fail-on-broken` (non-blocking): re-probes every quarantined flaky test to spot healed (`10/10`) and hard-broken (`0/10`) tests |
 
 The models run one job each, the list read from the modules of their
 integration tests, because all of them one after another take longer than a
@@ -630,6 +631,7 @@ The checks, by the recipe that runs each alone:
 | `shear` | Every dependency a manifest lists is used by that crate's code; one only the code cannot show, such as a crate named only to pass on a feature, is listed in that crate's manifest as one to skip, with why |
 | `cores-check` | No state-machine core (`daemon-core`, `relay-core`, `agent-core`, `supervisor-core`) nor the `core-ring` they record inputs in holds a lock, spawns a task or awaits in its sources ([`scripts/cores-check.py`](../scripts/cores-check.py)) |
 | `platform-check` | Desktop-platform conditionals (`cfg(unix)`, `cfg(windows)`, a desktop `target_os`, `std::os::unix`, `libc::`, ...) appear only in the homes named for platform code, with no allowlist, and no test is ignored on Windows; a test compiled out on Windows names the feature Windows leaves out, or what only one OS has ([Holding a test back on Windows](TESTING.md#holding-a-test-back-on-windows), [`build/checks/platform_check.py`](../build/checks/platform_check.py)) |
+| `quarantine-check` | Every quarantined test across Rust, journeys, Apple, Android and JS carries valid inline `// quarantine:` metadata and no test is silently ignored or skipped outside the quarantine format and explicit allowlist ([Quarantining a flaky test](TESTING.md#quarantining-a-flaky-test), [`scripts/quarantine.py`](../scripts/quarantine.py)) |
 | `typed-provider-check` | The interpreters, the agent's provider handshake and Claude's messaging socket read and write provider messages only through the protocol crates: no `json!`, field looked up by name or untyped `Value` outside the listed tool payloads ([`scripts/typed-provider-check.py`](../scripts/typed-provider-check.py)) |
 | `client-kind-check` | The client crates (ui-state, ui-view, ui-runtime, tui, app-runtime, browser-core) decide nothing by an agent's `Kind` or by a provider id written out (Claude's, Codex's or a built-in ACP agent's, read from `wire::agents::BUILT_INS`), outside the listed places, each with its reason; a listed place that matches nothing fails too ([`scripts/client-kind-check.py`](../scripts/client-kind-check.py)) |
 | `docs-check` | Every link, image and heading anchor under `docs/` resolves, every figure is referenced and standalone, and `docs/README.md` lists every page once ([`scripts/docs-check.py`](../scripts/docs-check.py)) |

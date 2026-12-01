@@ -1,8 +1,8 @@
 
   tour │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk      Claude exited: exit code 1 │ 1 │ [Diff] │ [Home]
 
-    Publish the notes.                                                                               hh:mm
-
+    Failed after <t> ›
+    Invalid API key · Please run /login
 
 
     Start the nightly build in the background.                                                       hh:mm

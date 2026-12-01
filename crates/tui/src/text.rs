@@ -316,6 +316,15 @@ pub(crate) fn is_padding(line: &Line<'_>, glyph: char) -> bool {
     any
 }
 
+/// Whether a line carries anything to read: not blank, and not only a
+/// tinted block's half-block edge.
+pub(crate) fn has_words(line: &Line<'_>) -> bool {
+    line.spans
+        .iter()
+        .flat_map(|span| span.content.chars())
+        .any(|c| !c.is_whitespace() && c != '▀' && c != '▄')
+}
+
 /// Whether a line is a tinted block's blank padding line: nothing but
 /// blanks, painted on a surface.
 fn is_tinted_blank(line: &Line<'_>) -> bool {

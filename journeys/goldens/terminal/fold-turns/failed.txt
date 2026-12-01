@@ -1,8 +1,8 @@
 
   tour │ /tmp/journey/aj-xxxxxxxx/net/desk/work · desk                                   1 │ [Diff] │ [Home]
 
-    Draft the release notes for 0.11.                                                                hh:mm
 
+    Mention the store reset too.                                                                     hh:mm
 
 
     Worked for <t> ›

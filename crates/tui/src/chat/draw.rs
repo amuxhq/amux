@@ -1912,7 +1912,7 @@ fn empty_feed(
     // the moment the host does: the fleet's word on the host comes on
     // another stream and may still say away just after the host is back.
     let words = if state.has_snapshot() && state.caught_up() {
-        Some("Nothing here yet.")
+        Some("Nothing here yet. Write to the agent below to start.")
     } else if away {
         Some("Its device is away, and nothing of this chat is held here yet.")
     } else if waited_ms >= LOADING_HINT_MS {

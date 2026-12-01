@@ -9,30 +9,30 @@ chat.row.turn-line | <volatile>
 chat.row.msg_fake<run>0000000000000002:0 |  |  | 16,230,379,32
 chat.row.kind.prose |  |  | 16,230,379,20
 markdown.root | I'll start at the journal crate's entry point. |  | 16,230,379,20
-chat.row.toolu_fake<run>0000000000000006 |  |  | 16,262,379,48
-chat.row.run | Read 1 file, searched once |  | 16,262,379,48
-chat.row.msg_fake<run>0000000000000008:0 |  |  | 16,310,379,32
-chat.row.kind.prose |  |  | 16,310,379,20
-markdown.root | Rotation lives in the writer; reading that next. |  | 16,310,379,20
-chat.row.toolu_fake<run>0000000000000009 |  |  | 16,342,379,48
-chat.row.run | Read 1 file |  | 16,342,379,48
-chat.row.msg_fake<run>0000000000000011:0 |  |  | 16,390,379,98
-chat.row.kind.prose |  |  | 16,390,379,86
-markdown.root | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,390,379,86
-chat.row.<id> |  |  | 16,488,379,52
-chat.row.kind.prompt |  |  | 16,488,379,40
-markdown.root | Run the store's checks. |  | 216,498,165,20
-chat.row.turn-line:2 | Worked for <t> |  | 16,540,379,48
+chat.row.toolu_fake<run>0000000000000006 |  |  | 16,262,379,36
+chat.row.run | Read 1 file, searched once |  | 16,262,379,36
+chat.row.msg_fake<run>0000000000000008:0 |  |  | 16,298,379,32
+chat.row.kind.prose |  |  | 16,298,379,20
+markdown.root | Rotation lives in the writer; reading that next. |  | 16,298,379,20
+chat.row.toolu_fake<run>0000000000000009 |  |  | 16,330,379,36
+chat.row.run | Read 1 file |  | 16,330,379,36
+chat.row.msg_fake<run>0000000000000011:0 |  |  | 16,366,379,98
+chat.row.kind.prose |  |  | 16,366,379,86
+markdown.root | The journal rotates when a file passes 64 MB: the writer syncs it, moves on to the next sequence number and opens a fresh file. Readers follow the sequence, so nothing is lost across a rotation. |  | 16,366,379,86
+chat.row.<id> |  |  | 16,464,379,52
+chat.row.kind.prompt |  |  | 16,464,379,40
+markdown.root | Run the store's checks. |  | 216,474,165,20
+chat.row.turn-line:2 | Worked for <t> |  | 16,516,379,48
 chat.row.turn-line | <volatile>
-chat.row.msg_fake<run>0000000000000022:0 |  |  | 16,588,379,54
-chat.row.kind.prose |  |  | 16,588,379,42
-markdown.root | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,588,379,42
-chat.row.<id> |  |  | 16,642,379,52
-chat.row.kind.prompt |  |  | 16,642,379,40
-markdown.root | Draft the release notes for 0.11. |  | 160,652,222,20
-chat.row.<id> |  |  | 16,694,379,4
-chat.row.kind.prompt |  |  | 16,694,379,4
-markdown.root | Mention the store reset too. |  | 0,0,0,0
+chat.row.msg_fake<run>0000000000000022:0 |  |  | 16,564,379,54
+chat.row.kind.prose |  |  | 16,564,379,42
+markdown.root | The store's 48 tests pass, the lint is clean and the working tree has no changes. |  | 16,564,379,42
+chat.row.<id> |  |  | 16,618,379,52
+chat.row.kind.prompt |  |  | 16,618,379,40
+markdown.root | Draft the release notes for 0.11. |  | 160,628,222,20
+chat.row.<id> |  |  | 16,670,379,28
+chat.row.kind.prompt |  |  | 16,670,379,28
+markdown.root | Mention the store reset too. |  | 178,680,203,18
 chat.toNewest | Go to Newest |  | 182,706,48,48
 chat.composer | Reply, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Resume |  | 12,766,387,123
 chat.exited | Claude exited: exit code 1 | desk | 28,780,355,20

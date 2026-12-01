@@ -1406,7 +1406,10 @@ fn an_empty_caught_up_chat_is_not_away_by_a_lagging_fleet() {
     let mut view = ChatView::new(b"agent".to_vec(), 0, false);
     view.reach = ui_view::Reach::Offline(ui_view::Offline::Plain);
     let screen = text(&draw(&mut view, &state, 0, W, H, theme()).0);
-    assert!(screen.contains("Nothing here yet."), "{screen}");
+    assert!(
+        screen.contains("Nothing here yet. Write to the agent below to start."),
+        "{screen}"
+    );
     assert!(!screen.contains("device is away"), "{screen}");
 
     state.update(event(session_event::Of::Detached(wire::Detached {})));

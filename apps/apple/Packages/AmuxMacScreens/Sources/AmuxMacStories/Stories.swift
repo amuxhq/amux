@@ -805,8 +805,8 @@ public enum Stories {
         }
     }
 
-    private static func prose(_ id: String, _ words: String, note: Bool = false) -> Row {
-        r(id, .prose(text: text(words), streaming: false, workingNote: note))
+    private static func prose(_ id: String, _ words: String) -> Row {
+        r(id, .prose(text: text(words), streaming: false, workingNote: false))
     }
 
     private static func prompt(_ id: String, _ words: String) -> Row {
@@ -866,12 +866,12 @@ public enum Stories {
         let checks = run(["t21", "t22", "t23"], counts: counts(commands: 3))
         return [
             1: [
-                prose("t11", "I'll start at the journal crate's entry point.", note: true),
+                prose("t11", "I'll start at the journal crate's entry point."),
                 r("t12", .explore(verb: .read, subject: "crates/journal/src/lib.rs", state: .succeeded, result: ""),
                   run: reads("t12")),
                 r("t13", .explore(verb: .search, subject: "ROTATE_AT", state: .succeeded, result: ""),
                   run: reads("t13")),
-                prose("t14", "Rotation lives in the writer; reading that next.", note: true),
+                prose("t14", "Rotation lives in the writer; reading that next."),
                 r("t15", .explore(verb: .read, subject: "crates/journal/src/writer.rs", state: .succeeded, result: ""),
                   run: writer("t15")),
             ],
@@ -884,7 +884,7 @@ public enum Stories {
                   run: checks("t23")),
             ],
             3: [
-                prose("t31", "Reading what changed since 0.10.2.", note: true),
+                prose("t31", "Reading what changed since 0.10.2."),
                 r("t33", command("git log --oneline v0.10.2..HEAD", .succeeded, output: ["9f1c2ab Fold finished turns on every client", "3b7d0e4 Page chats by outline entries", "51aa6c9 Reset every store"], ms: 900, description: "List the changes since 0.10.2")),
             ],
             6: [

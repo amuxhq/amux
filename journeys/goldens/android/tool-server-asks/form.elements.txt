@@ -4,10 +4,10 @@ chat.feed |  |  | 0,118,411,328
 chat.row.<id> |  |  | 16,130,379,52
 chat.row.kind.prompt |  |  | 16,130,379,40
 markdown.root | File the reconnect flake. |  | 208,140,174,20
-chat.row.toolu_fake<run>0000000000000003 |  |  | 16,182,379,48
-chat.row.run | Used 1 tool |  | 16,182,379,48
-chat.row.ask:<id> |  |  | 16,230,379,48
-chat.row.kind.form | linear needs details |  | 16,230,379,48
+chat.row.toolu_fake<run>0000000000000003 |  |  | 16,182,379,36
+chat.row.run | Used 1 tool |  | 16,182,379,36
+chat.row.ask:<id> |  |  | 16,218,379,48
+chat.row.kind.form | linear needs details |  | 16,218,379,48
 ask | linear needs details, More, Linear needs a few details before it can create the issue., Title *, One line, as it will read in the backlog., Team *, Estimate, Submit, Decline |  | 12,450,387,439
 ask.more | More |  | 345,456,48,48
 ask.field.title | Title * |  | 28,601,355,46

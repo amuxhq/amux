@@ -965,10 +965,10 @@ async fn the_sweep_ingests_a_finished_childs_journal_before_marking_it_exited() 
         log(&opening),
         vec![
             "opening g1",
-            "snapshot r3 Idle queue=[]",
+            "snapshot r4 Idle queue=[]",
             "item last o1 r2 \"the tests pass\"",
-            // The turn's end record, committed with the turn end, is the
-            // newest revision; an item-mode opening carries no records.
+            // The turn's end record takes its revision after the turn's
+            // last item; the step's snapshot, filed after it, is the newest.
             "caught_up r4",
         ],
         "CaughtUp carries the last committed revision"

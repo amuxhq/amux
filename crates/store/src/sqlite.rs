@@ -419,8 +419,7 @@ fn running_turn(rows: &Rows<'_>, agent: &AgentKey) -> Result<Option<Turn>, Store
 
 /// The running turn as an opening carries it, oldest first: its record with
 /// what opened and steered it (those its newest items do not already
-/// carry), then its newest [`wire::RUNNING_TURN_TAIL`] items, and with them
-/// any of a turn after it whose record has not come yet. The items stop
+/// carry), then its newest [`wire::RUNNING_TURN_TAIL`] items. The items stop
 /// before the one that would take the entry past `budget` bytes, but never
 /// short of the newest. Returns the bytes it takes too.
 fn running_entry(
@@ -429,13 +428,8 @@ fn running_entry(
     mut turn: TurnEntry,
     budget: usize,
 ) -> Result<(Vec<Entry>, usize), StoreError> {
-    let newest = rows.items_of_turns_desc(
-        agent,
-        (turn.turn.id, i64::MAX as u64),
-        u64::MAX,
-        0,
-        wire::RUNNING_TURN_TAIL,
-    )?;
+    let newest =
+        rows.items_of_turn_desc(agent, turn.turn.id, u64::MAX, 0, wire::RUNNING_TURN_TAIL)?;
     // An opener or steer among the newest items travels once, as an item
     // of the tail: the record carries only those below the oldest of them,
     // so each candidate is weighed with the record as it would then go.
@@ -493,12 +487,11 @@ impl Candidate {
 /// entry that would take the page past `budget` bytes, never below one
 /// entry. The running turn is never among them: it is the opening's to
 /// carry, and its items are read with it (`turn_items`), so paging older
-/// from any opening meets finished turns and loose items only. Neither are
-/// the items of a turn after it whose record has not come yet. A turn a
+/// from any opening meets finished turns and loose items only. A turn a
 /// copy holds unfinished below the running one (its origin's end never
-/// reached it) is paged as the running turn once was: its record, and its
-/// items as entries. Walks down the indexes, each at most `limit` long,
-/// merged: the newest `limit` of them all are among them.
+/// reached it) is paged with its record and its items as entries. Walks
+/// down the indexes, each at most `limit` long, merged: the newest `limit`
+/// of them all are among them.
 fn entries(
     rows: &Rows<'_>,
     agent: &AgentKey,
@@ -527,15 +520,15 @@ fn entries(
     }
     let below = before.unwrap_or(u64::MAX);
     let mut candidates: Vec<Candidate> = Vec::new();
-    let mut items = |turns| -> Result<(), StoreError> {
+    let mut items = |turn| -> Result<(), StoreError> {
         candidates.extend(
-            rows.items_of_turns_desc(agent, turns, below, floor, limit)?
+            rows.items_of_turn_desc(agent, turn, below, floor, limit)?
                 .into_iter()
                 .map(Candidate::Item),
         );
         Ok(())
     };
-    items((0, 0))?;
+    items(0)?;
     let running = running_turn(rows, agent)?.map(|turn| turn.id);
     let broken: Vec<Turn> = rows
         .unfinished_turns(agent)?
@@ -543,18 +536,7 @@ fn entries(
         .filter(|turn| Some(turn.id) != running)
         .collect();
     for turn in &broken {
-        items((turn.id, turn.id))?;
-    }
-    // Items of a turn whose record has not come yet: with none running
-    // they are served as the running turn's once were; with one running
-    // they ride with its newest items.
-    let max = rows.max_turn(agent)?;
-    if running.is_none() {
-        candidates.extend(
-            rows.items_past_turn_desc(agent, max, below, floor, limit)?
-                .into_iter()
-                .map(Candidate::Item),
-        );
+        items(turn.id)?;
     }
     for turn in broken {
         let placed = match turn.first_order {
@@ -849,7 +831,9 @@ impl Sqlite {
     /// finished turn holds, the unfinished turn's record, and each finished
     /// turn revised since as its entry), when there are at most `cap`; None
     /// when there are more, and a tail is the answer. A finished turn never
-    /// changes, so a turn that ended before `revision` is never in it.
+    /// changes, so a turn that ended before `revision` is never in it. The
+    /// unfinished turn's record comes alone: what opened and steered it
+    /// the copy holds, or it is among the items revised since.
     pub fn after(
         &self,
         agent: &AgentKey,
@@ -865,7 +849,13 @@ impl Sqlite {
             }
             let mut entries: Vec<Entry> = items.into_iter().map(Entry::Item).collect();
             for turn in turns {
-                entries.push(Entry::Turn(turn_entry(rows, agent, turn)?));
+                entries.push(Entry::Turn(match turn.ended_at_ms {
+                    Some(_) => turn_entry(rows, agent, turn)?,
+                    None => TurnEntry {
+                        turn,
+                        shown: Vec::new(),
+                    },
+                }));
             }
             entries.sort_by_key(Entry::revision);
             Ok(Some(entries))
@@ -1320,10 +1310,21 @@ impl Writing {
     }
 
     /// Writes the turn with the agent's next revision and the orders of the
-    /// items stamped with it, and records it.
-    fn put_turn(&mut self, rows: &Rows<'_>, mut turn: Turn) -> Result<(), StoreError> {
+    /// items stamped with it, and records it. A turn with no item yet whose
+    /// first is the next this commit files names the order that item is
+    /// about to take (`opens_at`), so a reader told of the turn before its
+    /// first item knows where it begins.
+    fn put_turn(
+        &mut self,
+        rows: &Rows<'_>,
+        mut turn: Turn,
+        opens_at: Option<u64>,
+    ) -> Result<(), StoreError> {
         let agent = &self.row.agent;
-        (turn.first_order, turn.last_order) = rows.turn_span(agent, turn.id)?.unwrap_or((0, 0));
+        (turn.first_order, turn.last_order) = rows
+            .turn_span(agent, turn.id)?
+            .or(opens_at.map(|order| (order, order)))
+            .unwrap_or((0, 0));
         turn.revision = self.row.next_revision;
         self.row.next_revision += 1;
         rows.put_turn(agent, &turn)?;
@@ -1370,47 +1371,58 @@ impl Writing {
         Ok(recovered)
     }
 
-    /// Files the turn records a step carries, in their order: each upserted
-    /// by its id with the agent's next revision. One for a turn that has
-    /// ended is not applied: a finished turn never changes, and the record
-    /// is the provider's end said a second time, as a new incarnation says
-    /// it of a turn its killed predecessor left open, which the daemon
-    /// already ended for it. One with a higher id than the newest turn
-    /// while that is unfinished ends it first.
-    fn file_turns(&mut self, rows: &Rows<'_>, turns: &[Turn]) -> Result<(), StoreError> {
-        for turn in turns {
-            if self.ended(rows, turn.id)? {
-                continue;
-            }
-            let newest = rows.newest_turn(&self.row.agent)?;
-            if let Some(older) =
-                newest.filter(|older| older.id < turn.id && older.ended_at_ms.is_none())
-            {
-                let older_id = older.id;
-                let ended = end_turn(
-                    rows,
-                    &self.row.agent,
-                    older,
-                    wire::TurnOutcome::Unspecified,
-                    "",
-                )?;
-                self.put_turn(rows, ended)?;
-                self.broke(older_id, TurnBreak::EndedByNewer { newer: turn.id });
-            }
-            self.put_turn(rows, turn.clone())?;
+    /// Files one turn record a step carries: upserted by its id with the
+    /// agent's next revision. One for a turn that has ended is not applied:
+    /// a finished turn never changes, and the record is the provider's end
+    /// said a second time, as a new incarnation says it of a turn its
+    /// killed predecessor left open, which the daemon already ended for it.
+    /// One with a higher id than the newest turn while that is unfinished
+    /// ends it first.
+    fn file_turn(
+        &mut self,
+        rows: &Rows<'_>,
+        turn: &Turn,
+        opens_at: Option<u64>,
+    ) -> Result<(), StoreError> {
+        if self.ended(rows, turn.id)? {
+            return Ok(());
         }
-        Ok(())
+        let newest = rows.newest_turn(&self.row.agent)?;
+        if let Some(older) =
+            newest.filter(|older| older.id < turn.id && older.ended_at_ms.is_none())
+        {
+            let older_id = older.id;
+            let ended = end_turn(
+                rows,
+                &self.row.agent,
+                older,
+                wire::TurnOutcome::Unspecified,
+                "",
+            )?;
+            self.put_turn(rows, ended, None)?;
+            self.broke(older_id, TurnBreak::EndedByNewer { newer: turn.id });
+        }
+        self.put_turn(rows, turn.clone(), opens_at)
     }
 
     fn live(&self) -> bool {
         self.row.lifecycle == wire::Lifecycle::Live as i32
     }
 
-    /// Files one agent's part of a step: its items, appends, snapshot and
-    /// turn records, in that order. Each takes the agent's next revision,
-    /// and each new key its next order and the turn it is stamped with.
-    /// Items are judged against the turns as they stood before the step,
-    /// so a step that ends a turn may still carry that turn's last items.
+    /// Files one agent's part of a step: its items and appends, its turn
+    /// records each at its place among them, then its snapshot. Each takes
+    /// the agent's next revision, and each new key its next order and the
+    /// turn it is stamped with.
+    ///
+    /// A turn's record is filed where the turn's life puts it, so every
+    /// reader of the agent's revisions meets a turn before its items and
+    /// its end before anything of the next: a record that opens or restates
+    /// a turn goes before the first item of that turn the step carries, and
+    /// one that ends a turn after the last item and append of it. The end
+    /// is then the newest revision of everything the turn holds, which is
+    /// what lets a copy that heard it keep the turn for good. Items are
+    /// judged against the turns as they stand when each is filed, so a step
+    /// that ends a turn may still carry that turn's last items.
     fn file(
         &mut self,
         rows: &Rows<'_>,
@@ -1425,83 +1437,54 @@ impl Writing {
         } = part;
         let agent = self.row.agent.clone();
         let recovered = self.recovered(rows, turns)?;
-        // What the recovery changes of a turn it closes again is kept as
-        // the kill left it: the turn was announced finished, and a finished
-        // turn never changes for anyone who cached it.
-        let recovering = |key: &str| -> Result<bool, StoreError> {
-            Ok(!recovered.is_empty()
-                && rows
-                    .item_turn(&agent, key)?
-                    .is_some_and(|turn| recovered.contains(&turn)))
-        };
         let mut filed = BTreeSet::new();
-        for item in items {
-            if recovering(&item.key)? {
-                continue;
+        // The items and appends not yet filed.
+        let mut next = 0;
+        let mut appends: Vec<&wire::Append> = appends.iter().collect();
+        if !turns.is_empty() {
+            // The turn each item belongs to, and whether its key is new: a
+            // held key keeps the turn it was first committed with, whatever
+            // it is stamped with now.
+            let mut of = Vec::with_capacity(items.len());
+            for item in items {
+                let held = rows.item_turn(&agent, &item.key)?;
+                of.push((held.unwrap_or(item.turn), held.is_none()));
             }
-            let mut item = item.clone();
-            item.revision = self.row.next_revision;
-            self.row.next_revision += 1;
-            // A new key stamped with a turn that has ended would sit
-            // outside that turn's span, or move it: it is filed loose.
-            let stamped = item.turn;
-            let late = self.ended(rows, stamped)?;
-            if late {
-                item.turn = 0;
-            }
-            let (order, turn) = rows.commit_item(&agent, &item, self.next_position)?;
-            let new = order == self.next_position;
-            if new {
-                self.next_position += 1;
-                if late && !recovered.contains(&stamped) {
-                    self.broke(
-                        stamped,
-                        TurnBreak::NewKeyAfterEnd {
-                            key: item.key.clone(),
-                        },
-                    );
+            for turn in turns {
+                let ends = turn.ended_at_ms.is_some();
+                let mine = |(of, _): &(u64, bool)| *of == turn.id;
+                let until = next
+                    + match ends {
+                        true => of[next..].iter().rposition(mine).map_or(0, |at| at + 1),
+                        false => of[next..].iter().position(mine).unwrap_or(0),
+                    };
+                for item in &items[next..until] {
+                    self.file_item(rows, item, &recovered, &mut filed)?;
                 }
-            } else if self.ended(rows, turn)? {
-                self.broke(
-                    turn,
-                    TurnBreak::ChangedAfterEnd {
-                        key: item.key.clone(),
-                    },
-                );
+                next = until;
+                if ends {
+                    let mut rest = Vec::with_capacity(appends.len());
+                    for append in appends {
+                        if rows.item_turn(&agent, &append.key)? == Some(turn.id) {
+                            self.file_append(rows, append, &recovered)?;
+                        } else {
+                            rest.push(append);
+                        }
+                    }
+                    appends = rest;
+                }
+                // The turn's first item, when it is the next filed and new.
+                let opens_at = (!ends && of.get(next).is_some_and(|next| mine(next) && next.1))
+                    .then_some(self.next_position);
+                self.file_turn(rows, turn, opens_at)?;
             }
-            (item.order, item.turn) = (order, turn);
-            if turn != 0 {
-                filed.insert(turn);
-            }
-            self.records.push(Record::Item(item));
+        }
+        for item in &items[next..] {
+            self.file_item(rows, item, &recovered, &mut filed)?;
         }
         self.follow_items(rows, filed)?;
         for append in appends {
-            if recovering(&append.key)? {
-                continue;
-            }
-            let revision = self.row.next_revision;
-            let Some((base_revision, turn)) =
-                rows.extend(&agent, &append.key, &append.text, revision, None)?
-            else {
-                // The item it extends was never committed: nothing to extend.
-                continue;
-            };
-            if self.ended(rows, turn)? {
-                self.broke(
-                    turn,
-                    TurnBreak::ChangedAfterEnd {
-                        key: append.key.clone(),
-                    },
-                );
-            }
-            self.row.next_revision += 1;
-            self.records.push(Record::Append(Append {
-                key: append.key.clone(),
-                base_revision,
-                revision,
-                text: append.text.clone(),
-            }));
+            self.file_append(rows, append, &recovered)?;
         }
         if let Some(snapshot) = snapshot {
             let row = &mut self.row;
@@ -1535,7 +1518,111 @@ impl Writing {
             }
             self.records.push(Record::Snapshot(snapshot));
         }
-        self.file_turns(rows, turns)
+        Ok(())
+    }
+
+    /// Whether `key` is an item of a turn this step closes again (see
+    /// [`Writing::recovered`]). What the recovery changes of such a turn is
+    /// kept as the kill left it: the turn was announced finished, and a
+    /// finished turn never changes for anyone who cached it.
+    fn recovering(
+        &self,
+        rows: &Rows<'_>,
+        recovered: &BTreeSet<u64>,
+        key: &str,
+    ) -> Result<bool, StoreError> {
+        Ok(!recovered.is_empty()
+            && rows
+                .item_turn(&self.row.agent, key)?
+                .is_some_and(|turn| recovered.contains(&turn)))
+    }
+
+    /// Files one item with the agent's next revision: a new key takes the
+    /// next order and the turn it is stamped with, a held key keeps both.
+    fn file_item(
+        &mut self,
+        rows: &Rows<'_>,
+        item: &Item,
+        recovered: &BTreeSet<u64>,
+        filed: &mut BTreeSet<u64>,
+    ) -> Result<(), StoreError> {
+        if self.recovering(rows, recovered, &item.key)? {
+            return Ok(());
+        }
+        let agent = self.row.agent.clone();
+        let mut item = item.clone();
+        item.revision = self.row.next_revision;
+        self.row.next_revision += 1;
+        // A new key stamped with a turn that has ended would sit
+        // outside that turn's span, or move it: it is filed loose.
+        let stamped = item.turn;
+        let late = self.ended(rows, stamped)?;
+        if late {
+            item.turn = 0;
+        }
+        let (order, turn) = rows.commit_item(&agent, &item, self.next_position)?;
+        let new = order == self.next_position;
+        if new {
+            self.next_position += 1;
+            if late && !recovered.contains(&stamped) {
+                self.broke(
+                    stamped,
+                    TurnBreak::NewKeyAfterEnd {
+                        key: item.key.clone(),
+                    },
+                );
+            }
+        } else if self.ended(rows, turn)? {
+            self.broke(
+                turn,
+                TurnBreak::ChangedAfterEnd {
+                    key: item.key.clone(),
+                },
+            );
+        }
+        (item.order, item.turn) = (order, turn);
+        if turn != 0 {
+            filed.insert(turn);
+        }
+        self.records.push(Record::Item(item));
+        Ok(())
+    }
+
+    /// Files one append with the agent's next revision, when the item it
+    /// extends is held.
+    fn file_append(
+        &mut self,
+        rows: &Rows<'_>,
+        append: &wire::Append,
+        recovered: &BTreeSet<u64>,
+    ) -> Result<(), StoreError> {
+        if self.recovering(rows, recovered, &append.key)? {
+            return Ok(());
+        }
+        let agent = self.row.agent.clone();
+        let revision = self.row.next_revision;
+        let Some((base_revision, turn)) =
+            rows.extend(&agent, &append.key, &append.text, revision, None)?
+        else {
+            // The item it extends was never committed: nothing to extend.
+            return Ok(());
+        };
+        if self.ended(rows, turn)? {
+            self.broke(
+                turn,
+                TurnBreak::ChangedAfterEnd {
+                    key: append.key.clone(),
+                },
+            );
+        }
+        self.row.next_revision += 1;
+        self.records.push(Record::Append(Append {
+            key: append.key.clone(),
+            base_revision,
+            revision,
+            text: append.text.clone(),
+        }));
+        Ok(())
     }
 
     /// The text a parent's report of the turn carries, and how the turn

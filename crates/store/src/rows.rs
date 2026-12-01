@@ -1015,52 +1015,11 @@ impl Rows<'_> {
             .find(|turn| turn.ended_at_ms.is_some() && turn.last_order >= floor))
     }
 
-    /// Items stamped with a turn from `lo` to `hi`, with
-    /// `floor <= position < below`, newest first.
-    ///
-    /// The plan matters more than the query: `turn` is the row's last
-    /// column, so judging it from the table reads past every item's body.
-    /// One turn walks `items_by_turn`, already in position order. A range
-    /// walks positions down from `below`, which suits the range it is for
-    /// (the running turn and any after it, the newest items) and stops at
-    /// `limit`; a range that may hold few items or none, well below the
-    /// newest, is [`Rows::items_past_turn_desc`]'s.
-    pub(crate) fn items_of_turns_desc(
-        &self,
-        agent: &AgentKey,
-        (lo, hi): (u64, u64),
-        below: u64,
-        floor: u64,
-        limit: u32,
-    ) -> Result<Vec<Item>, StoreError> {
-        if lo == hi {
-            return self.items_where(
-                agent,
-                "AND turn = ?3 AND position >= ?4 AND position < ?5 \
-                 ORDER BY position DESC LIMIT ?6",
-                &[&signed(lo), &signed(floor), &signed(below), &limit],
-            );
-        }
-        self.items_where(
-            agent,
-            "AND turn >= ?3 AND turn <= ?4 AND position >= ?5 AND position < ?6 \
-             ORDER BY position DESC LIMIT ?7",
-            &[
-                &signed(lo),
-                &signed(hi),
-                &signed(floor),
-                &signed(below),
-                &limit,
-            ],
-        )
-    }
-
-    /// Items stamped with a turn after `turn`, with
-    /// `floor <= position < below`, newest first: the items of a turn whose
-    /// record has not come yet, almost always none. Read through
-    /// `items_by_turn`, so finding none reads no item; walking positions,
-    /// as SQLite would for the order, reads every item the agent has.
-    pub(crate) fn items_past_turn_desc(
+    /// Items stamped with `turn` (0: loose items), with
+    /// `floor <= position < below`, newest first: a walk down
+    /// `items_by_turn`, already in position order, which reads no item's
+    /// body to judge its turn.
+    pub(crate) fn items_of_turn_desc(
         &self,
         agent: &AgentKey,
         turn: u64,
@@ -1068,25 +1027,12 @@ impl Rows<'_> {
         floor: u64,
         limit: u32,
     ) -> Result<Vec<Item>, StoreError> {
-        let mut statement = self.conn.prepare_cached(&format!(
-            "SELECT {ITEM_COLUMNS} FROM items INDEXED BY items_by_turn \
-             WHERE origin_host = ?1 AND agent_id = ?2 AND turn > ?3 \
-             AND position >= ?4 AND position < ?5 ORDER BY position DESC LIMIT ?6"
-        ))?;
-        let rows = statement
-            .query_map(
-                rusqlite::params![
-                    &agent.host,
-                    &agent.agent,
-                    signed(turn),
-                    signed(floor),
-                    signed(below),
-                    limit
-                ],
-                item_row,
-            )?
-            .collect::<Result<Vec<_>, _>>()?;
-        rows.into_iter().map(finish_item).collect()
+        self.items_where(
+            agent,
+            "AND turn = ?3 AND position >= ?4 AND position < ?5 \
+             ORDER BY position DESC LIMIT ?6",
+            &[&signed(turn), &signed(floor), &signed(below), &limit],
+        )
     }
 
     /// One turn's items above `after`, oldest first.
@@ -1142,15 +1088,6 @@ impl Rows<'_> {
     /// copy holds what its origin broke.
     pub(crate) fn unfinished_turns(&self, agent: &AgentKey) -> Result<Vec<Turn>, StoreError> {
         self.turns_where(agent, "AND ended_at_ms IS NULL ORDER BY turn", &[])
-    }
-
-    /// The highest turn id the agent holds a row for; 0 with none.
-    pub(crate) fn max_turn(&self, agent: &AgentKey) -> Result<u64, StoreError> {
-        let max: Option<i64> = self
-            .conn
-            .prepare_cached("SELECT MAX(turn) FROM turns WHERE origin_host = ?1 AND agent_id = ?2")?
-            .query_row(params![agent.host, agent.agent], |row| row.get(0))?;
-        Ok(max.unwrap_or(0) as u64)
     }
 
     /// Items whose revision is above `revision` and that no finished turn

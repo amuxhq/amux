@@ -669,23 +669,17 @@ impl SessionState {
             .filter(|task| task.state() == wire::TaskState::Running)
             .count() as u32;
         // The running turn's items are the newest held, each stamped with
-        // it: the subagent calls among them still run. Its record says when
-        // it started; before the record is held, its oldest item held does.
+        // it: the subagent calls among them still run. Its record, which a
+        // stream carries before any of its items, says when it started.
         let turn = newest_first().next().map(|held| held.item.turn);
-        let mut subagents = 0;
-        let mut first_at = None;
-        for held in newest_first().take_while(|held| Some(held.item.turn) == turn) {
-            if matches!(&held.class, ItemClass::Tool(tool) if tool.subagent) {
-                subagents += 1;
-            }
-            first_at = Some(held.item.at_ms);
-        }
+        let subagents = newest_first()
+            .take_while(|held| Some(held.item.turn) == turn)
+            .filter(|held| matches!(&held.class, ItemClass::Tool(tool) if tool.subagent))
+            .count() as u32;
         let subagents = subagents.max(running_tasks);
         let turn_start = self
             .running_turn()
-            .map(|turn| turn.started_at_ms)
-            .or(first_at)
-            .unwrap_or(self.state.at_ms);
+            .map_or(self.state.at_ms, |turn| turn.started_at_ms);
         // Waiting on background work and nothing else: the agent level
         // says how many jobs run, not that the agent works. A provider
         // subagent's own job is the subagent itself, not work it waits on.

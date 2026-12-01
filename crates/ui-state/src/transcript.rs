@@ -41,8 +41,8 @@ impl Held {
 /// holds those items (a folded turn holds only what it draws: its opener,
 /// its steers, its answer; a turn the reader opened or watched happen holds
 /// all of them), or the running turn, from its first order to the head.
-/// Items file under their turn by `Item.turn`. With no records, as on a
-/// stream paged by item, the window is the items alone.
+/// Items file under their turn by `Item.turn`. With no records, as in a
+/// chat that has run no turn, the window is the items alone.
 ///
 /// The running turn is held as one unit, as a chat opens on it: what opened
 /// and steered it, its earlier work or a gap where that is not held, and

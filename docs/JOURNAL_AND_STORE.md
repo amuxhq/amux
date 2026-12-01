@@ -194,7 +194,7 @@ processes the frames in journal order, inside one transaction:
 | Append | Appends the text to the held item and assigns it the next revision. The broadcast `Append` carries the item's previous revision as `base_revision`. An append naming a key the store does not hold is skipped and counted. |
 | Snapshot | Assigns the next revision, stores the snapshot on the agent row and copies its envelope's `status` (an `AgentStatus`) onto the row whole, its title into the row's own `title` column. |
 | Snapshot changing what its `notice` owes the person | Deletes the agent's pending `notifications` rows and, for a notice a top-level agent raised or any agent's ask, inserts one due after the push delay. Another ask is a change; another ask behind the same one is not. |
-| Turn record | After the step's items, appends and snapshot, in the step's order: upserted by its id with the next revision and the orders of the first and newest item stamped with it (see [turns](#turns)). |
+| Turn record | Filed at its place among the step's items, in the step's order: one that opens or restates a turn before the first item of that turn the step carries, one that ends a turn after the last item and append of it. Upserted by its id with the next revision and the orders of the first and newest item stamped with it as it is written (see [turns](#turns)). The snapshot is filed after them. |
 | `report` on an agent with a parent | Inserts a `deliveries` row carrying a copy of the turn's answer (its ended record's `answer` items' text in order; the interpreter writes that record in the report's own step), the record's outcome and whether it is the incarnation's `last`, for the parent incarnation the agent's row holds (`parent_incarnation`); a report marked last clears `owes_report`. |
 | `incarnation_end` | Copies the cause and its words onto the row as `exit_cause` and `exit_detail`. The row stays live until the daemon marks the agent exited, which keeps this cause, so a daemon that stops in between leaves it for the next one. |
 | A subagent's part (`agents`) | Files its items, appends and snapshot under the subagent's own row, with the subagent's own orders and revisions, as the host's are filed under the host. Its starts and ends are its lifecycle, written in the same transaction as the host's cursor, since there is no process whose exit the registry could see later: a start on a row that has ended makes it live and open again and clears its exit cause, and an end on a live one marks it exited with its cause, filing a finished one closed. The commit returns these in journal order for the registry. It never makes a delivery or sets `owes_report`. A snapshot leaves the row's title alone: a subagent's title is the registry's. A part naming no row, or a row that is not one of this agent's own subagents, is skipped and returned. |
@@ -225,11 +225,19 @@ order and items are stamped while their turn is open, so a turn's items are
 contiguous: exactly the orders from its row's `first_position` to its
 `last_position`. Items stamped 0 are loose, between turns. At commit:
 
-- An item is judged against the turns as they stood before its step, so a
-  step that ends a turn can still carry its last items. Each item filed under
-  a turn moves that turn's held orders, with no new revision: a turn's orders
-  follow its items, its revision its own records. A turn whose record has not
-  come yet takes its orders when it does.
+- A turn's record takes its revision where the turn's life puts it: before
+  the turn's first item, and its end after the last item and append of the
+  turn, before anything of the next. So every reader of an agent's revisions
+  meets a turn before its items, an agent has one unfinished turn at any
+  revision, and a turn's end is the newest revision of everything it holds,
+  which is what lets a copy that heard the end keep the turn for good. A
+  step that ends a turn can still carry its last items: they are filed
+  before the end.
+- Each item filed under a turn moves that turn's held orders, with no new
+  revision: a turn's orders follow its items, its revision its own records.
+  A record written just before the turn's first item names the order that
+  item takes; the orders a running turn's record carries are those of its
+  last write, and its newest item is whatever the reader holds.
 - A finished turn never changes. A new key stamped with a turn that has ended
   is filed loose; a revision or append to an ended turn's item is committed.
   An end record for a turn that has already ended is not applied: the first
@@ -253,7 +261,8 @@ Each of the three breaks, a new key or a change in an ended turn and an
 older turn left unfinished, is an interpreter's bug: the check at the end of
 the step names it, with a dump, and nothing is dropped. Ingest tells the
 agent's streams of each turn record in commit order, an ended turn with the
-items a folded turn draws (its openers, steers and answer).
+items a folded turn draws (its openers, steers and answer), a running one
+alone, since its items follow as items.
 
 ### Provider subagents
 
@@ -734,22 +743,24 @@ it is fetched from the origin and extends the block.
 **Outline entries.** A chat is read by outline entries
 (`Sqlite::entries`, `cut`, `after`): each finished turn with
 items is one entry, at its first item's order, carrying the items a folded
-turn draws (its openers, steers and answer); every other item, loose or of the
-unfinished turn, is an entry of its own, and the unfinished turn's record sits
-just before its first item. With no items yet it is the newest entry, and it
-rides beside the count: it has no order, so a tail of n entries that it took a
-place in would leave a copy no item or turn to say where its block begins. A
-page is three walks down the indexes (loose and
-running items by `items_by_turn`, finished turns by `turns_by_position`),
-each at most the page's length, merged, then cut at its count or before the
-entry that would pass its byte budget (`store::PAGE_BYTES`, 256 KiB), never
-below one entry, the running turn's itemless record aside, so a page always
+turn draws (its openers, steers and answer), and every loose item is an entry
+of its own. The running turn is one entry too, the newest, and only an
+opening (`cut`) carries it: its record with what opened and steered it, then
+its newest items (at most `wire::RUNNING_TURN_TAIL`, 24); its earlier work is
+read with `turn_items`, never paged. With no items yet it rides beside the
+count: it has no order, so a tail of n entries that it took a place in would
+leave a copy no item or turn to say where its block begins. A page
+(`entries`) holds finished turns and loose items only: walks down the
+indexes (loose items by `items_by_turn`, finished turns by
+`turns_by_position`), each at most the page's length, merged, then cut at its
+count or before the entry that would pass its byte budget
+(`store::PAGE_BYTES`, 256 KiB), never below one entry, so a page always
 holds an order to page below. A page below an order holds the entries wholly
 below it: a finished turn reaching the order is not among them.
 `turn_items` reads one turn's items, oldest first. A catch-up
 is every record revised since, as an outline holds it: an item no
-finished turn holds, the unfinished turn's record, and each turn that ended
-since as its entry. Since a finished turn never changes, a turn that ended
+finished turn holds, the unfinished turn's record alone, and each turn that
+ended since as its entry. Since a finished turn never changes, a turn that ended
 before the copy's cursor is never in it.
 
 The block counts from `complete_from_order` in outline form too: every entry

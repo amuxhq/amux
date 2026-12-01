@@ -205,28 +205,6 @@ fn an_entry_page_merges_loose_items_and_finished_turns_never_the_running_turn() 
     assert_eq!(page.end, PageEnd::Exhausted);
 }
 
-/// Items of a turn whose record has not come yet, with no turn running,
-/// are entries of their own, newest first, and paging below them leaves
-/// them out.
-#[test]
-fn an_entry_page_holds_the_items_of_a_turn_not_yet_recorded() {
-    let mut origin = origin();
-    origin.turn(1, 1);
-    origin.commit(Step {
-        items: vec![item("w2.0", 2), item("w2.1", 2)],
-        ..Step::default()
-    });
-    let page = origin.store.entries(&agent(), None, 10, ALL).unwrap();
-    assert_eq!(
-        shapes(&page.entries),
-        ["w2.1@5", "w2.0@4", "turn 1@1 [p1 a1]"]
-    );
-    let page = origin.store.entries(&agent(), Some(5), 10, ALL).unwrap();
-    assert_eq!(shapes(&page.entries), ["w2.0@4", "turn 1@1 [p1 a1]"]);
-    let page = origin.store.entries(&agent(), Some(4), 10, ALL).unwrap();
-    assert_eq!(shapes(&page.entries), ["turn 1@1 [p1 a1]"]);
-}
-
 #[test]
 fn an_entry_page_stops_at_the_byte_budget_with_at_least_one_entry() {
     let origin = chat();
@@ -463,8 +441,8 @@ fn catch_up_sends_turns_that_ended_since_and_the_running_turns_changes() {
             "turn 2@4 [p2 a2]",
             "l1@11",
             "turn 3@12 [p3 a3]",
-            "p4@19",
             "turn 4@19 running []",
+            "p4@19",
             "w4@20",
         ],
         "three finished turns are three entries, whatever their work"

@@ -33,28 +33,37 @@ message SessionEvent {
     Reset reset = 6;
     Detached detached = 7;
     Opening opening = 8;
-    // A turn's record: when it opens and when it ends, and in the opening's
-    // tail.
+    // A turn's record: in the opening's tail, and live when the turn opens,
+    // when an input joins it and when it ends. Live, a turn's record comes
+    // before its first item and its end after its last, before anything of
+    // the next turn: a reader holds a turn's record before any item stamped
+    // with it, and never two unfinished turns.
     TurnEntry turn = 9;
   }
 }
 
 // A turn as a stream or a page carries it. For a finished turn, `shown`
 // holds the items a folded turn draws, each in full: its opened_by items,
-// its steers, then its answer. Empty for the unfinished turn, whose items
-// travel as items.
+// its steers, then its answer. For the running turn in an opening's tail,
+// `shown` holds what opened and steered it so far, apart from those among
+// its newest items, which follow as `item` events. A running turn's record
+// on a live stream or in a catch-up carries none: its items travel as
+// items.
 message TurnEntry {
   Turn turn = 1;
   repeated Item shown = 2;
 }
 
-// One entry of a chat's outline: each finished turn as one entry, every
-// other item as itself.
+// One entry of a page of a chat's outline: a finished turn, or a loose item
+// between turns. The running turn is never paged: an opening carries it,
+// and its earlier work is read with ListItems.
 message Entry {
   oneof of {
-    // A loose item, or one of the unfinished turn's.
+    // A loose item; on a copy, also an item of a turn whose end it never
+    // heard.
     Item item = 1;
-    // A finished turn with its shown items, or the unfinished turn's record.
+    // A finished turn with its shown items; on a copy, also the record of a
+    // turn whose end it never heard.
     TurnEntry turn = 2;
   }
 }

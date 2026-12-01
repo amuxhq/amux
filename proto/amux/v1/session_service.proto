@@ -29,7 +29,8 @@ service SessionService {
   rpc SubscribeSession(SubscribeSessionRequest) returns (stream SubscribeSessionResponse);
   // Older outline entries, a page at a time.
   rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);
-  // One turn's items, a page at a time: what opening a turn reads.
+  // One turn's items, a page at a time: what opening a finished turn, or
+  // the running turn's earlier work, reads.
   rpc ListItems(ListItemsRequest) returns (ListItemsResponse);
   rpc GetItem(GetItemRequest) returns (GetItemResponse);
   // A file a conversation references. One this node does not hold yet it
@@ -43,7 +44,9 @@ message SubscribeSessionRequest {
   bytes agent_id = 1;
   // How many of the newest outline entries the opening carries; the node
   // caps it. A finished turn is one entry, arriving as one `turn` event
-  // with its shown items.
+  // with its shown items. The running turn is one entry too, the newest:
+  // its `turn` event, then at most its newest 24 items as `item` events.
+  // The work between what opened it and those is read with ListItems.
   uint32 tail = 2;
 }
 

@@ -350,10 +350,11 @@ impl Daemon {
         Ok(batch)
     }
 
-    /// A turn record as the agent's streams carry it, with the items a
-    /// folded turn draws, each in full: its openers, its steers, then its
-    /// answer, of which a running turn has none yet. A reader that joined
-    /// while it ran then folds it with no fetch.
+    /// A turn record with the items it draws above its work, each in full:
+    /// a finished turn's openers, steers and answer, so a reader that
+    /// joined while it ran folds it with no fetch; the running turn's
+    /// openers and steers, as a tail carries it to a reader who holds none
+    /// of it.
     pub(crate) fn turn_event(
         &self,
         owner: &AgentKey,
@@ -369,7 +370,10 @@ impl Daemon {
         }))
     }
 
-    /// A committed or absorbed record as the agent's streams carry it.
+    /// A committed or absorbed record as the agent's streams carry it. A
+    /// turn that has ended carries the items its fold draws; one still
+    /// running carries none, since a stream that hears its record hears
+    /// each of its items as an item of its own, after it.
     pub(crate) fn record_event(
         &self,
         owner: &AgentKey,
@@ -379,6 +383,12 @@ impl Daemon {
             Record::Item(item) => session_event::Of::Item(item),
             Record::Append(append) => session_event::Of::Append(append),
             Record::Snapshot(snapshot) => session_event::Of::Snapshot(snapshot),
+            Record::Turn(turn) if turn.ended_at_ms.is_none() => {
+                session_event::Of::Turn(wire::TurnEntry {
+                    turn: Some(turn),
+                    shown: Vec::new(),
+                })
+            }
             Record::Turn(turn) => self.turn_event(owner, turn)?,
         })
     }
@@ -983,8 +993,9 @@ mod tests {
     }
 
     /// Each record reaches the agent's streams in the order the commit made
-    /// it: a turn's open before the items after it, its end with the items
-    /// a folded turn draws, and the next turn's open after that end.
+    /// it: a turn's open before its first item, its end after its last with
+    /// the items a folded turn draws, and the next turn's open after that
+    /// end and before anything of it.
     #[test]
     fn turn_records_fan_out_as_turn_events_in_commit_order() {
         let mut rig = rig();
@@ -1015,13 +1026,13 @@ mod tests {
         assert_eq!(
             answered(&out, call),
             [
-                "p1",
                 "turn 1 open",
+                "p1",
                 "work",
                 "a1",
-                "p2",
                 "turn 1 TURN_OUTCOME_COMPLETED [p1 a1]",
                 "turn 2 open",
+                "p2",
                 "caught_up r7",
             ]
         );

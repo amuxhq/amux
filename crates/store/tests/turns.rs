@@ -282,7 +282,7 @@ fn a_newer_turn_ends_an_unfinished_older_one_and_reports_it() {
     }]);
     assert_eq!(
         shapes(&committed.records),
-        ["p2@3 t2", "turn 1 1..2 ended", "turn 2 3..3"]
+        ["turn 1 1..2 ended", "turn 2 3..3", "p2@3 t2"]
     );
     let older = fresh.turn(1);
     assert_eq!(older.outcome, TurnOutcome::Unspecified as i32);
@@ -324,13 +324,55 @@ fn a_step_that_ends_one_turn_and_opens_the_next_files_each_item_under_its_own() 
         shapes(&committed.records),
         [
             "a1@2 t1",
-            "p2@3 t2",
-            "w2@4 t2",
             "turn 1 1..2 ended",
-            "turn 2 3..4"
+            "turn 2 3..3",
+            "p2@3 t2",
+            "w2@4 t2"
         ]
     );
     assert!(committed.turn_violations.is_empty());
+}
+
+/// A turn's end is the newest revision of everything the turn holds, in
+/// the step that ends it too: its last item and an append to one of its
+/// items are filed before the end, and the next turn's first item after.
+/// A copy that heard the end then holds the turn's final state.
+#[test]
+fn a_turns_end_takes_its_revision_after_its_last_item_and_append() {
+    let mut fresh = fresh();
+    fresh.commit(vec![Step {
+        items: vec![item("p1", 1, 1), item("a1", 1, 2)],
+        turns: vec![opened(1, 1)],
+        ..Default::default()
+    }]);
+    let committed = fresh.commit(vec![Step {
+        items: vec![item("p2", 2, 4)],
+        appends: vec![Append {
+            key: "a1".into(),
+            text: " and more".into(),
+            ..Default::default()
+        }],
+        turns: vec![ended(1, 1, 3, &["p1"], &["a1"]), opened(2, 4)],
+        ..Default::default()
+    }]);
+    assert!(committed.turn_violations.is_empty());
+    let revisions: Vec<(String, u64)> = committed
+        .records
+        .iter()
+        .map(|record| match record {
+            Record::Item(item) => (item.key.clone(), item.revision),
+            Record::Append(append) => (format!("+{}", append.key), append.revision),
+            Record::Turn(turn) => (format!("turn {}", turn.id), turn.revision),
+            Record::Snapshot(snapshot) => ("snapshot".into(), snapshot.revision),
+        })
+        .collect();
+    let names: Vec<&str> = revisions.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["+a1", "turn 1", "turn 2", "p2"]);
+    assert!(
+        revisions.windows(2).all(|pair| pair[0].1 < pair[1].1),
+        "revisions rise in that order: {revisions:?}"
+    );
+    assert_eq!(fresh.turn(2).first_order, 3, "the order its prompt took");
 }
 
 /// The same end said twice, as a new incarnation says it of a turn its
@@ -586,7 +628,7 @@ fn a_copy_takes_turn_records_live_and_is_current_through_them() {
     }
     assert_eq!(
         shapes(&absorbed),
-        ["p1@1 t1", "turn 1 1..1", "a1@2 t1", "turn 1 1..2 ended"]
+        ["turn 1 1..1", "p1@1 t1", "a1@2 t1", "turn 1 1..2 ended"]
     );
     // The origin's newest revision is the end record's, and the copy's
     // cursor is past it.

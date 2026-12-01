@@ -389,10 +389,16 @@ as its items, and an item no finished turn holds as itself; past the cap, or
 under another generation, a resumed copy gets a `Reset` and the opening
 above.
 
-Live, every stream carries each turn record as it is committed, with its
-shown items: the turn's open before the items after it, its record again as
-each input joins it (its opener, a steer), so a reader knows what opened and
-steered the turn it joined late, and its end.
+Live, every stream carries each turn record as it is committed: the turn's
+open before its first item, its record again as each input joins it (its
+opener, a steer), and its end after its last item and before anything of the
+next turn, so a reader always holds a turn's record before an item stamped
+with it and never two unfinished turns. A running turn's record comes with
+no `shown` live (each of its items is an event of its own); its end carries
+the items its fold draws, so a reader that joined the turn late folds it
+without a fetch. The orders on a running turn's record are those of its last
+write: `first_order` is its first item's once it has one, and its newest
+item is the newest the reader holds.
 
 A stream is `SessionEvent`s:
 

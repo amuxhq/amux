@@ -1698,10 +1698,11 @@ impl ::prost::Name for TurnReport {
     }
 }
 /// One stretch of the provider's work, full state at its revision. The
-/// interpreter writes it when the turn opens and when it ends; the owning
-/// daemon assigns revision, first_order and last_order at commit. A finished
-/// turn never changes. Like Item and Snapshot it is an envelope: the daemon
-/// reads its fields, and what only clients read is in `body`.
+/// interpreter writes it when the turn opens, when an input joins it and
+/// when it ends; the owning daemon assigns revision, first_order and
+/// last_order at commit. A finished turn never changes. Like Item and
+/// Snapshot it is an envelope: the daemon reads its fields, and what only
+/// clients read is in `body`.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Turn {
     /// The interpreter's per-agent counter, from 1, never reused.
@@ -1710,8 +1711,10 @@ pub struct Turn {
     /// Zero in the journal; the owning daemon's revision of its newest write.
     #[prost(uint64, tag = "2")]
     pub revision: u64,
-    /// The orders of its first and newest item; zero until it has one. Its
-    /// items are exactly the orders first_order through last_order.
+    /// The orders of its first and newest item as of this write of the
+    /// record; zero until it has one. A finished turn's items are exactly the
+    /// orders first_order through last_order; a running turn's go on past
+    /// last_order as its items arrive.
     #[prost(uint64, tag = "3")]
     pub first_order: u64,
     #[prost(uint64, tag = "4")]
@@ -1727,11 +1730,11 @@ pub struct Turn {
     pub outcome: i32,
     /// The keys of the input items that opened it, oldest first; the first is
     /// the turn's first item. Empty when the provider began on its own.
-    /// Written with the end.
+    /// Written as each joins, and whole with the end.
     #[prost(string, repeated, tag = "8")]
     pub opened_by: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     /// The keys of the inputs delivered into the running turn, oldest first.
-    /// Written with the end.
+    /// Written as each joins, and whole with the end.
     #[prost(string, repeated, tag = "9")]
     pub steers: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     /// The keys of the turn's last stretch of the agent's reply, oldest first;
@@ -5293,8 +5296,11 @@ pub mod session_event {
         Detached(super::Detached),
         #[prost(message, tag = "8")]
         Opening(super::Opening),
-        /// A turn's record: when it opens and when it ends, and in the opening's
-        /// tail.
+        /// A turn's record: in the opening's tail, and live when the turn opens,
+        /// when an input joins it and when it ends. Live, a turn's record comes
+        /// before its first item and its end after its last, before anything of
+        /// the next turn: a reader holds a turn's record before any item stamped
+        /// with it, and never two unfinished turns.
         #[prost(message, tag = "9")]
         Turn(super::TurnEntry),
     }
@@ -5311,8 +5317,11 @@ impl ::prost::Name for SessionEvent {
 }
 /// A turn as a stream or a page carries it. For a finished turn, `shown`
 /// holds the items a folded turn draws, each in full: its opened_by items,
-/// its steers, then its answer. Empty for the unfinished turn, whose items
-/// travel as items.
+/// its steers, then its answer. For the running turn in an opening's tail,
+/// `shown` holds what opened and steered it so far, apart from those among
+/// its newest items, which follow as `item` events. A running turn's record
+/// on a live stream or in a catch-up carries none: its items travel as
+/// items.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TurnEntry {
     #[prost(message, optional, tag = "1")]
@@ -5330,8 +5339,9 @@ impl ::prost::Name for TurnEntry {
         "type.googleapis.com/amux.v1.TurnEntry".into()
     }
 }
-/// One entry of a chat's outline: each finished turn as one entry, every
-/// other item as itself.
+/// One entry of a page of a chat's outline: a finished turn, or a loose item
+/// between turns. The running turn is never paged: an opening carries it,
+/// and its earlier work is read with ListItems.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Entry {
     #[prost(oneof = "entry::Of", tags = "1, 2")]
@@ -5341,10 +5351,12 @@ pub struct Entry {
 pub mod entry {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Of {
-        /// A loose item, or one of the unfinished turn's.
+        /// A loose item; on a copy, also an item of a turn whose end it never
+        /// heard.
         #[prost(message, tag = "1")]
         Item(super::Item),
-        /// A finished turn with its shown items, or the unfinished turn's record.
+        /// A finished turn with its shown items; on a copy, also the record of a
+        /// turn whose end it never heard.
         #[prost(message, tag = "2")]
         Turn(super::TurnEntry),
     }
@@ -6232,7 +6244,9 @@ pub struct SubscribeSessionRequest {
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
     /// How many of the newest outline entries the opening carries; the node
     /// caps it. A finished turn is one entry, arriving as one `turn` event
-    /// with its shown items.
+    /// with its shown items. The running turn is one entry too, the newest:
+    /// its `turn` event, then at most its newest 24 items as `item` events.
+    /// The work between what opened it and those is read with ListItems.
     #[prost(uint32, tag = "2")]
     pub tail: u32,
 }
@@ -6540,7 +6554,8 @@ pub mod session_service_client {
                 .insert(GrpcMethod::new("amux.v1.SessionService", "ListEntries"));
             self.inner.unary(req, path, codec).await
         }
-        /// One turn's items, a page at a time: what opening a turn reads.
+        /// One turn's items, a page at a time: what opening a finished turn, or
+        /// the running turn's earlier work, reads.
         pub async fn list_items(
             &mut self,
             request: impl tonic::IntoRequest<super::ListItemsRequest>,
@@ -6658,7 +6673,8 @@ pub mod session_service_server {
             tonic::Response<super::ListEntriesResponse>,
             tonic::Status,
         >;
-        /// One turn's items, a page at a time: what opening a turn reads.
+        /// One turn's items, a page at a time: what opening a finished turn, or
+        /// the running turn's earlier work, reads.
         async fn list_items(
             &self,
             request: tonic::Request<super::ListItemsRequest>,

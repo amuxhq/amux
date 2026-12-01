@@ -687,17 +687,20 @@ enum TurnOutcome {
 }
 
 // One stretch of the provider's work, full state at its revision. The
-// interpreter writes it when the turn opens and when it ends; the owning
-// daemon assigns revision, first_order and last_order at commit. A finished
-// turn never changes. Like Item and Snapshot it is an envelope: the daemon
-// reads its fields, and what only clients read is in `body`.
+// interpreter writes it when the turn opens, when an input joins it and
+// when it ends; the owning daemon assigns revision, first_order and
+// last_order at commit. A finished turn never changes. Like Item and
+// Snapshot it is an envelope: the daemon reads its fields, and what only
+// clients read is in `body`.
 message Turn {
   // The interpreter's per-agent counter, from 1, never reused.
   uint64 id = 1;
   // Zero in the journal; the owning daemon's revision of its newest write.
   uint64 revision = 2;
-  // The orders of its first and newest item; zero until it has one. Its
-  // items are exactly the orders first_order through last_order.
+  // The orders of its first and newest item as of this write of the
+  // record; zero until it has one. A finished turn's items are exactly the
+  // orders first_order through last_order; a running turn's go on past
+  // last_order as its items arrive.
   uint64 first_order = 3;
   uint64 last_order = 4;
   int64 started_at_ms = 5;
@@ -708,10 +711,10 @@ message Turn {
   TurnOutcome outcome = 7;
   // The keys of the input items that opened it, oldest first; the first is
   // the turn's first item. Empty when the provider began on its own.
-  // Written with the end.
+  // Written as each joins, and whole with the end.
   repeated string opened_by = 8;
   // The keys of the inputs delivered into the running turn, oldest first.
-  // Written with the end.
+  // Written as each joins, and whole with the end.
   repeated string steers = 9;
   // The keys of the turn's last stretch of the agent's reply, oldest first;
   // empty when it ended without one. Written with the end.

@@ -494,7 +494,8 @@ that the opens measure stays the same from run to run.
 | `copy catch-up after 3 heavy turns` | The long chat is open on a copy, the link is cut, three heavy turns play, and the link comes back. Measures the link's bytes and the client's bytes until the copy shows the third turn's answer |
 
 `bench-wire` also writes `curve`: the bytes to open a chat on each host, and the copy's link bytes, against the
-chat's size at 5, 20, 40 and 80 turns.
+chat's size at 5, 20, 40, 80 and 160 turns. A copy that last saw the chat empty takes a tail of 48 entries, so its
+link bytes stop growing past 48 turns.
 
 ### How each client is measured
 

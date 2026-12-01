@@ -30,8 +30,9 @@ const OPEN_PATIENCE: Duration = Duration::from_secs(90);
 const QUIET: Duration = Duration::from_secs(1);
 
 /// The sizes the curve is taken at: the short chat, two prefixes of the
-/// long one, and the long one.
-const CURVE: [usize; 4] = [5, 20, 40, 80];
+/// long one, the long one, and one twice as long, past the tail a copy
+/// holds (48 entries), where a copy's catch-up stops growing.
+const CURVE: [usize; 5] = [5, 20, 40, 80, 160];
 
 pub async fn run(recorder: &mut Recorder) -> Result<()> {
     let long = test_chats::long();
@@ -39,6 +40,13 @@ pub async fn run(recorder: &mut Recorder) -> Result<()> {
         let (name, chat) = match turns {
             5 => ("short".to_owned(), test_chats::short()),
             80 => ("long".to_owned(), long.clone()),
+            turns if turns > long.turns.len() => {
+                let name = format!("long-{turns}");
+                (
+                    name.clone(),
+                    test_chats::generate(&name, test_chats::SEED, turns),
+                )
+            }
             turns => {
                 let name = format!("long-{turns}");
                 (name.clone(), long.prefix(&name, turns))

@@ -298,6 +298,24 @@ final class TranscriptListTests: XCTestCase {
         XCTAssertEqual(answerHeight(open, in: model), measured, "the open list kept the height for other words")
     }
 
+    func testHeightsKeptWithTheChatAreOnlyOfRowsItHolds() {
+        // The heights outlive every list that draws the chat, and a long
+        // chat drops its oldest rows as it goes.
+        let kept = MeasuredRows()
+        let environment = environment()
+        let join = RowJoin(rail: .none, closing: nil)
+        for id in ["m0", "m1", "m2"] {
+            kept.keep(40, of: id, width: 390, environment: environment, revision: 1, join: join)
+        }
+        kept.keep(only: [.notice("n"), .row("m1"), .row("m2"), .row("m3"), .landing("l")])
+        func height(_ id: String) -> CGFloat? {
+            kept.height(of: id, width: 390, environment: environment, revision: 1, join: join)
+        }
+        XCTAssertNil(height("m0"), "a row the chat dropped kept its height")
+        XCTAssertEqual(height("m1"), 40)
+        XCTAssertEqual(height("m2"), 40)
+    }
+
     func testALongReplyIsPlacedAsTallAsItsCellDrawsIt() {
         // The turn's caption is drawn over the last lines of a long reply on
         // the phone: the reply's row is placed at the height it was measured

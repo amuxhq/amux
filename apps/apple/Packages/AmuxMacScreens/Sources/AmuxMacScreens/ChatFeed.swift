@@ -264,7 +264,7 @@ public final class ChatFeedView: NSScrollView {
 
     private func join(of id: String, in chat: any ChatSurface) -> RowJoin? {
         chat.row(id).map {
-            RowJoin(rail: RailJoin.of($0, next: chat.row(below: id)), closing: chat.closing(under: id)?.turn)
+            RowJoin(rail: RailJoin.of($0, next: chat.row(below: id)), closing: chat.closing(under: id))
         }
     }
 

@@ -341,7 +341,8 @@ final class FeedLayout: UICollectionViewLayout {
 /// chat is opened, and measuring the rows on screen again was most of what
 /// a reopen cost. A height holds for the width and environment it was
 /// measured under, and for its row as read at that revision with that join
-/// to the row below: what forgets a height in the list forgets it here.
+/// to the row below and those closing words under it: what forgets a
+/// height in the list forgets it here.
 @MainActor
 final class MeasuredRows {
     struct Height {
@@ -645,7 +646,7 @@ final class FeedCoordinator: NSObject, UICollectionViewDelegate {
 
     private func join(of id: String) -> RowJoin? {
         model.cell(for: id).row.map {
-            RowJoin(rail: RailJoin.of($0, next: model.row(below: id)), closing: model.closing(under: id)?.turn)
+            RowJoin(rail: RailJoin.of($0, next: model.row(below: id)), closing: model.closing(under: id))
         }
     }
 

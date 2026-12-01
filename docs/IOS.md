@@ -932,7 +932,8 @@ feed), measures a row with one hidden hosting view
 when it first comes within a screen of view (as if photographed, so a row
 that loads anything on a background task is measured at its final
 shape), and forgets a height only when the model says that row was read
-again, the width changes or the environment does. Rows are measured one
+again, its rail's join to the row below or the closing words under it
+change, the width changes or the environment does. Rows are measured one
 at a time, nearest the reader first, the list restacked after each: at
 the estimate far more rows stand within a screen than fit once measured,
 and a finished turn's answer is a tall row. The heights stay with the

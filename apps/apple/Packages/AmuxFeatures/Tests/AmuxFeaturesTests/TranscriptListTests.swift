@@ -1,4 +1,5 @@
 import AmuxFixtures
+import AmuxWords
 import AmuxCore
 import AmuxDesign
 import SwiftUI
@@ -255,6 +256,46 @@ final class TranscriptListTests: XCTestCase {
         update()
         XCTAssertEqual(top(line) ?? .nan, lineTop, accuracy: 0.5, "closing moved the row")
         XCTAssertEqual(top("m29") ?? .nan, aboveTop, accuracy: 0.5, "closing moved the row above")
+    }
+
+    func testNewClosingWordsUnderAnUnchangedAnswerMeasureItAgain() {
+        // A chat read again whole can give a finished turn other closing
+        // words while its answer, which they draw under, reads as it did.
+        // The answer's height moves with the words, in the open list and
+        // in the next list made for the chat, which starts from the
+        // heights kept with the chat.
+        func line(_ detail: String) -> Row {
+            Row(
+                id: "turn-line:1", order: 1, atMs: 0,
+                kind: .turnLine(TurnLine(
+                    turn: 1, outcome: .exited, detail: detail, open: false, loading: false,
+                    unreachable: false, failed: false, answer: "a1", durationMs: 91_000)),
+                placement: .own, attention: false, decision: nil, group: nil, opens: nil, run: nil)
+        }
+        let long = Array(repeating: "Claude exited: exit code 1 after the process was killed", count: 4)
+            .joined(separator: ", ")
+        let chat = StubChat(rows: [row("p0", 0), line("Claude exited"), row("a1", 2)], hasOlder: false)
+        let model = ChatModel(source: chat)
+        func answerHeight(_ list: FeedCoordinator, in model: ChatModel) -> CGFloat {
+            list.view.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+            list.update(
+                items: model.ids.map { .row($0) }, notices: [], environment: environment(),
+                revision: model.revision, toNewest: model.toNewest, insets: EdgeInsets())
+            list.view.layoutIfNeeded()
+            return list.view.layoutAttributesForItem(at: IndexPath(item: 2, section: 0))!.frame.height
+        }
+        func list(_ model: ChatModel) -> FeedCoordinator {
+            FeedCoordinator(model: model, environment: environment(), reported: ReportedElements())
+        }
+        let fresh = ChatModel(source: StubChat(rows: [row("p0", 0), line(long), row("a1", 2)], hasOlder: false))
+        let measured = answerHeight(list(fresh), in: fresh)
+        let open = list(model)
+        XCTAssertLessThan(answerHeight(open, in: model), measured)
+
+        model.apply(chat.splice([line(long)], after: nil))
+        XCTAssertEqual(
+            answerHeight(list(model), in: model), measured, "the next list took the height kept for other words")
+        XCTAssertEqual(answerHeight(open, in: model), measured, "the open list kept the height for other words")
     }
 
     func testALongReplyIsPlacedAsTallAsItsCellDrawsIt() {

@@ -386,10 +386,24 @@ mod powershell {
     const STOP_EXIT: &str = "AMUX_STAND_IN_STOP_EXIT";
 
     /// A stand-in amux.exe, compiled by Windows PowerShell's own C#
-    /// compiler into `dir`: `server stop` says so and exits with the code
-    /// [`STOP_EXIT`] names (0 without it), and anything else waits two
-    /// minutes, standing in for a running amux.
-    fn stand_in(dir: &std::path::Path) -> PathBuf {
+    /// compiler once for every test that runs one: `server stop` says so
+    /// and exits with the code [`STOP_EXIT`] names (0 without it), and
+    /// anything else waits two minutes, standing in for a running amux.
+    /// Once, because a compile takes about two seconds on an idle machine
+    /// and many times that on a loaded runner, inside each test's limit.
+    fn stand_in() -> &'static std::path::Path {
+        static COMPILED: std::sync::OnceLock<(tempfile::TempDir, PathBuf)> =
+            std::sync::OnceLock::new();
+        &COMPILED
+            .get_or_init(|| {
+                let dir = tempfile::tempdir().unwrap();
+                let exe = compile_stand_in(dir.path());
+                (dir, exe)
+            })
+            .1
+    }
+
+    fn compile_stand_in(dir: &std::path::Path) -> PathBuf {
         const SOURCE: &str = r#"
 using System;
 public static class StandIn {
@@ -428,8 +442,8 @@ public static class StandIn {
 
     /// The stand-in at the installed amux's path, running.
     fn run_stand_in(feed: &Feed) -> (Vec<u8>, Running) {
-        let compiled = stand_in(feed.home.path());
-        std::fs::copy(&compiled, installed(feed)).unwrap();
+        let compiled = stand_in();
+        std::fs::copy(compiled, installed(feed)).unwrap();
         let running = Running(
             Command::new(installed(feed))
                 .arg("wait")
@@ -439,7 +453,7 @@ public static class StandIn {
                 .spawn()
                 .unwrap(),
         );
-        (std::fs::read(&compiled).unwrap(), running)
+        (std::fs::read(compiled).unwrap(), running)
     }
 
     fn bin(feed: &Feed) -> PathBuf {

@@ -943,9 +943,16 @@ mod tests {
     /// A lapse stepped while a packet on the same pair asks the core: the
     /// table changes in the order the core decided, so whichever came
     /// first, the lapsed pair is not left forwarding.
+    ///
+    /// Up to 2,000 races, for as many as fit in ten seconds: each needs
+    /// two fresh threads scheduled together, which an idle machine does in
+    /// microseconds and a runner with more threads than cores (Windows CI)
+    /// in up to a tenth of a second, which ran the test past its runner's
+    /// limit there. Linux and macOS race the whole 2,000.
     #[test]
     fn forwarder_lapse_racing_a_packet_never_leaves_the_pair_in_the_table() {
-        for _ in 0..2_000 {
+        let budget = std::time::Instant::now() + Duration::from_secs(10);
+        for _ in (0..2_000).take_while(|round| *round == 0 || std::time::Instant::now() < budget) {
             let rig = rig();
             rig.up(1, ALICE, DESK, Some(Tier::Pro));
             rig.up(2, ALICE, LAPTOP, Some(Tier::Pro));

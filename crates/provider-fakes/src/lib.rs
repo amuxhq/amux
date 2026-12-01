@@ -41,6 +41,9 @@ pub use conformance::{Drift, conformance};
 /// Filesystem faults a test injects, one call on every OS: the `os`
 /// crate's, here for the tests that already take the fakes.
 pub use os::testing::faults;
+/// Processes found or ended by their command line, one call on every OS:
+/// the `os` crate's, here for the same tests.
+pub use os::testing::processes;
 pub use script::{
     AcpAgent, Ask, Call, Diff, INPUT_LOG_ENV, MidTurn, Offer, OfferedCommand, OfferedModel,
     Outcome, PLAYBACK_ENV, SCRIPT_ENV, Script, ScriptError, Step, Tool, ToolClass, ToolServerCall,

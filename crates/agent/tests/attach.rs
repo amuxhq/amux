@@ -281,7 +281,9 @@ fn each_codex_client_gets_its_own_view_on_the_agents_thread() {
         // Leaving ends the view with the connection.
         drop(second);
         agent
-            .until("the second view's process is gone", || !running(&view))
+            .until("the second view's process is gone", || {
+                !running_mentioning(&view)
+            })
             .await;
         assert!(!agent.finished(), "the agent outlives its views");
 

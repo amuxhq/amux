@@ -385,32 +385,4 @@ pub fn kill_group(pid: u32) -> bool {
     killed.is_ok()
 }
 
-/// Whether a process other than this one runs whose command line contains
-/// `text`, asking whichever process lister this machine has: `pgrep` where
-/// there is one, else the CIM process table through PowerShell (Windows).
-pub fn running_mentioning(text: &str) -> bool {
-    match std::process::Command::new("pgrep")
-        .args(["-f", text])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-    {
-        Ok(status) => status.success(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            // The script names the text in single quotes, doubled within.
-            let quoted = text.replace('\'', "''");
-            let script = format!(
-                "@(Get-CimInstance Win32_Process | Where-Object {{ $_.ProcessId -ne $PID -and \
-                 $_.CommandLine -and $_.CommandLine.Contains('{quoted}') }}).Count"
-            );
-            let output = std::process::Command::new("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-                .stdin(std::process::Stdio::null())
-                .output()
-                .expect("neither pgrep nor PowerShell runs here");
-            let count = String::from_utf8_lossy(&output.stdout);
-            count.trim().parse::<u32>().expect("PowerShell counts") > 0
-        }
-        Err(error) => panic!("pgrep: {error}"),
-    }
-}
+pub use provider_fakes::processes::running_mentioning;

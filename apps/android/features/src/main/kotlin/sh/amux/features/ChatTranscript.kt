@@ -52,6 +52,7 @@ import sh.amux.values.Offline
 import sh.amux.values.OpenedAgent
 import sh.amux.values.Reach
 import sh.amux.values.Row
+import sh.amux.values.RowKind
 import sh.amux.values.TurnLine
 import sh.amux.words.ChatWords
 import sh.amux.words.RailJoin
@@ -204,6 +205,7 @@ internal fun ChatTranscriptList(
         ) { index, rowId ->
             ChatTranscriptRowItem(
                 rowId = rowId,
+                previousKey = state.keys.getOrNull(index - 1),
                 nextKey = state.keys.getOrNull(index + 1),
                 expanded = rowId in state.expanded,
                 note = state.turnNotes[rowId],
@@ -254,6 +256,7 @@ internal fun ChatTranscriptList(
 @Composable
 private fun ChatTranscriptRowItem(
     rowId: String,
+    previousKey: String?,
     nextKey: String?,
     expanded: Boolean,
     note: TurnLine?,
@@ -270,6 +273,13 @@ private fun ChatTranscriptRowItem(
     val rail = remember(row, cell.revision, nextKey, rowBelow?.id, rowBelow?.kind, rowBelow?.run) {
         RailJoin.of(row, next = rowBelow)
     }
+    // Under a message or a prompt, the gap that ends it answers no tap, so
+    // a short row's target may reach up into it rather than push it apart.
+    val above = previousKey?.let { rowSource.observeCell(it).row }
+    val roomAbove = when (above?.kind) {
+        is RowKind.Prose, is RowKind.Prompt -> RowGridMetrics.ProseBottom
+        else -> 0.dp
+    }
     val opened = cell.openedAgent ?: row.opens?.let { openedAgents[it] }
     val groupState = cell.groupState ?: row.group?.let { groupStates[it.first] }
 
@@ -282,6 +292,7 @@ private fun ChatTranscriptRowItem(
         openedAgents = openedAgents,
         opened = opened,
         groupState = groupState,
+        roomAbove = roomAbove,
         // A new reader each time the cell's bytes land, so an image waiting
         // on them looks again; the bytes themselves are read outside
         // composition, by the image that draws them.

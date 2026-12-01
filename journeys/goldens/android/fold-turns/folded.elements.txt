@@ -1,27 +1,27 @@
 shell |  |  | 0,0,411,923
 chat |  |  | 0,0,411,923
 chat.feed |  |  | 0,118,411,644
-chat.row.<id> |  |  | 16,118,379,9
-chat.row.kind.prompt |  |  | 0,0,0,0
+chat.row.<id> |  |  | 16,118,379,21
+chat.row.kind.prompt |  |  | 16,118,379,9
 markdown.root | Soak the relay for an hour. |  | 0,0,0,0
-chat.row.turn-line:4 | Stopped after <t> |  | 16,127,379,48
+chat.row.turn-line:4 | Stopped after <t> |  | 16,139,379,48
 chat.row.turn-line | <volatile>
-chat.row.<id> |  |  | 16,175,379,52
-chat.row.kind.prompt |  |  | 16,175,379,40
-markdown.root | Publish the notes. |  | 251,185,131,20
-chat.row.turn-line:5 | Failed after <t>, Invalid API key · Please run /login |  | 16,227,379,78
+chat.row.<id> |  |  | 16,187,379,52
+chat.row.kind.prompt |  |  | 16,187,379,40
+markdown.root | Publish the notes. |  | 251,197,131,20
+chat.row.turn-line:5 | Failed after <t>, Invalid API key · Please run /login |  | 16,239,379,78
 chat.row.turn-line | <volatile>
-chat.row.turn-detail | Invalid API key · Please run /login |  | 16,275,219,18
-chat.row.<id> |  |  | 16,306,379,52
-chat.row.kind.prompt |  |  | 16,306,379,40
-markdown.root | Start the nightly build in the background. |  | 84,315,297,20
-chat.row.turn-line:6 | Worked for <t> |  | 16,357,379,48
+chat.row.turn-detail | Invalid API key · Please run /login |  | 16,287,219,18
+chat.row.<id> |  |  | 16,318,379,52
+chat.row.kind.prompt |  |  | 16,318,379,40
+markdown.root | Start the nightly build in the background. |  | 84,328,297,20
+chat.row.turn-line:6 | Worked for <t> |  | 16,370,379,48
 chat.row.turn-line | <volatile>
-chat.row.msg_fake<run>0000000000000042:0 |  |  | 16,405,379,54
-chat.row.kind.prose |  |  | 16,405,379,42
-markdown.root | The nightly build is running in the background; I'll say when it finishes. |  | 16,405,379,42
-chat.row.notification:<id> |  |  | 16,459,379,48
-chat.row.kind.task | Background task finished: Run the nightly build |  | 16,459,379,48
+chat.row.msg_fake<run>0000000000000042:0 |  |  | 16,418,379,54
+chat.row.kind.prose |  |  | 16,418,379,42
+markdown.root | The nightly build is running in the background; I'll say when it finishes. |  | 16,418,379,42
+chat.row.notification:<id> |  |  | 16,472,379,36
+chat.row.kind.task | Background task finished: Run the nightly build |  | 16,472,379,36
 chat.row.turn-line:7 | Worked for <t> |  | 16,507,379,48
 chat.row.turn-line | <volatile>
 chat.row.msg_fake<run>0000000000000044:0 |  |  | 16,555,379,32

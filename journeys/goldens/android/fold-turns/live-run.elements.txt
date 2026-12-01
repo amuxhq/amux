@@ -12,9 +12,9 @@ markdown.root | The journal rotates when a file passes 64 MB: the writer syncs i
 chat.row.<id> |  |  | 16,328,379,52
 chat.row.kind.prompt |  |  | 16,328,379,40
 markdown.root | Run the store's checks. |  | 216,338,165,20
-chat.row.toolu_fake<run>0000000000000017 |  |  | 16,380,379,101
-chat.row.run | Ran 1 command |  | 16,380,379,48
-chat.row.kind.command | Lint the store crate, running, $ cargo clippy -p store -- -D warnings |  | 16,428,379,53
+chat.row.toolu_fake<run>0000000000000017 |  |  | 16,380,379,89
+chat.row.run | Ran 1 command |  | 16,380,379,36
+chat.row.kind.command | Lint the store crate, running, $ cargo clippy -p store -- -D warnings |  | 16,416,379,53
 chat.composer | Running Lint the store crate · <t>, Queue a message, Attach, Chat Settings, claude-fake-1 · medium, Dictate, Interrupt |  | 12,760,387,130
 chat.activity | <volatile>
 chat.field | Queue a message |  | 28,784,355,48

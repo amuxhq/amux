@@ -8,6 +8,15 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import sh.amux.design.ThumbTarget
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -763,6 +772,44 @@ class ChatRowsTest {
             "the words leave the glyph's cell before them",
             words.boundsInRoot.left - header.boundsInRoot.left >= 20f,
         )
+    }
+
+    @Test
+    fun aOneLineStepThatOpensUnderAMessageReachesIntoItsGapForItsTarget() {
+        val toggled = mutableListOf<String>()
+        val row = makeRow(
+            id = "task-3",
+            kind = RowKind.Task(description = "Run the nightly build", state = CallPhase.Succeeded, result = "done"),
+        )
+        composeRule.setContent {
+            AmuxTheme(appearance = Appearance.Light, photographed = true) {
+                Column {
+                    Spacer(Modifier.height(40.dp))
+                    ChatRowView(
+                        row = row,
+                        roomAbove = RowGridMetrics.ProseBottom,
+                        callbacks = ChatRowCallbacks(onToggleExpand = { toggled += it }),
+                    )
+                }
+            }
+        }
+
+        val density = composeRule.density
+        val placed = composeRule.onNodeWithTag(ChatRowTags.kind("task")).fetchSemanticsNode().boundsInRoot
+        val target = composeRule.onNode(hasClickAction()).fetchSemanticsNode().boundsInRoot
+        val minimum = with(density) { ThumbTarget.MinSize.toPx() }
+        val room = with(density) { RowGridMetrics.ProseBottom.toPx() }
+        // The audit's 48 dp is the target, which takes the room above first.
+        assertTrue("the target is ${target.height}px", target.height >= minimum - 1f)
+        assertEquals(placed.top - room, target.top, 1f)
+        assertEquals(placed.bottom, target.bottom, 1f)
+        // So the row adds that much less to the chat than 48 dp.
+        assertEquals(minimum - room, placed.height, 1f)
+        // A tap just above the row, in that room, opens it.
+        composeRule.onRoot().performTouchInput {
+            click(Offset(placed.center.x, placed.top - with(density) { 4.dp.toPx() }))
+        }
+        assertEquals(listOf("task-3"), toggled)
     }
 
     @Test

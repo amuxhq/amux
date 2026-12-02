@@ -303,6 +303,12 @@ just perf                                  # performance qualification (see Perf
 just coverage                              # every workspace test with line coverage per crate
 just flaky <target> <test> 200             # one test 200 times in a row, stopping at its first failure
 just flaky --load <target> <test>          # the same with every core kept busy beside it
+just flaky --load --ignored <target> <test> 100  # stress-test a quarantined test before un-quarantining
+just flake-verify <target> <test>          # prove whether a failing test reproduces on origin/main
+just quarantine list                       # every quarantined test sorted by age, with repro commands
+just quarantine run [filter]               # run quarantined tests compatible with this host once
+just quarantine probe --rounds 10          # probe every quarantined test to spot healed or hard-broken ones
+just quarantine-check                      # validate quarantine metadata and ban unclassified skips/ignores
 just fuzz-smoke                            # each fuzz target for 30 s; fails on a crash
 just sanitize address                      # the unsafe code's tests under the address sanitizer
 just sanitize thread                       # the same under the thread sanitizer (Linux only)
@@ -344,6 +350,74 @@ They run every night in the Nightly workflow, as `just miri` does, and not on a 
 Recipes carry outer timeouts; a timeout that fires is a
 hang to diagnose, not a limit to raise. On macOS a freshly built test binary can stall before its first
 instruction while the system assesses it; rerun before diagnosing a first-launch timeout.
+
+## Quarantining a flaky test
+
+A failing test is assumed to be a real bug until proven otherwise. When a single-round Rust test fails in under a
+minute (up to three tests per binary), [`build/test-runner.py`](../build/test-runner.py) reruns that test once to
+classify it: a second failure prints `CONFIRMED FAIL`, while a passing retry prints `FLAKY SIGNAL` and **still exits
+non-zero** so NativeLink never caches a flaky pass.
+
+To prove a test is flaky on `main` rather than broken by a branch, run `just flake-verify <target> <test>`, which runs
+`just flaky --load` in a clean detached worktree at `origin/main`. If it reproduces on `origin/main`, it prints a
+ready-to-paste `// quarantine:` block.
+
+Quarantined tests stay compiled and checked in place, excluded uniformly from `just test`, `just premerge`,
+`just land` and push CI (so local, landing and CI share the same Buck2 cache keys). Each carries inline structured
+metadata beside its quarantine marker, with no central manifest file so parallel branches never conflict:
+
+- **Rust (`crates/`):**
+  ```rust
+  // quarantine:
+  //   since: 2026-12-01
+  //   main: a1b2c3d4
+  //   platforms: linux, macos
+  //   rate: 3/50 under --load
+  //   repro: just flaky --load --ignored //crates/node:integration link_stories::reconnects 50
+  //   symptom: timed out waiting for peer inventory after relaunch
+  #[ignore = "quarantine: timed out waiting for peer inventory after relaunch"]
+  #[test]
+  fn reconnects() { ... }
+  ```
+- **Journeys (`journeys/manifest.json`):** add a `"quarantine": { "since", "main", "platforms", "rate", "repro", "symptom" }`
+  object on the story entry. Bulk runs (`terminal all`, `phone`, `android`) skip quarantined stories unless
+  `AMUX_RUN_QUARANTINED=1` is set; naming one story explicitly always runs it.
+- **Apple (`apps/apple/`):**
+  ```swift
+  // quarantine:
+  //   since: ...
+  if ProcessInfo.processInfo.environment["AMUX_RUN_QUARANTINED"] != "1" {
+      throw XCTSkip("quarantine: <symptom>")
+  }
+  ```
+- **Android (`apps/android/`):**
+  ```kotlin
+  // quarantine:
+  //   since: ...
+  org.junit.Assume.assumeTrue("quarantine: <symptom>", System.getenv("AMUX_RUN_QUARANTINED") == "1")
+  ```
+- **JavaScript (`js/`):**
+  ```ts
+  // quarantine:
+  //   since: ...
+  test.skip(!process.env.AMUX_RUN_QUARANTINED, "quarantine: <symptom>");
+  ```
+
+Two checks enforce the rules ([`scripts/quarantine.py`](../scripts/quarantine.py)):
+1. **`just quarantine-check` (`//:quarantine-check`, in `just premerge`)** validates every `// quarantine:` metadata
+   block and rejects unclassified `#[ignore]`, `XCTSkip`, `@Ignore`, Swift Testing `.disabled`, and JS `.skip` calls
+   outside the explicit allowlist of nightly/manual/fixture ignores. Quarantines are always global (never
+   `cfg_attr(windows, ignore = ...)`, keeping `platform-check` strict) with `platforms:` recording where the flake was
+   observed.
+2. **Quarantine-only diff guard (`just quarantine diff-check`, run by `just land`)** forbids mixing a new quarantine
+   with unrelated code changes or test deletions. Containment lands as a standalone commit off `origin/main`; feature
+   branches then run `just merge-main`.
+
+The Nightly workflow probes every quarantined test ten times (`scripts/nightly.py quarantine`, non-blocking) to report
+healed (`10/10`), flaking, and hard-broken (`0/10`) tests alongside the soft budget (`<= 5` tests, `<= 14` days).
+Dedicated triage/fix passes inspect `just quarantine list` and resolve each entry by fixing the root cause (proven with
+50–100 passes of `just flaky --load --ignored`), moving coverage to a deterministic boundary (`DrivenClock`, simulated
+`simnet`, or `crates/models`), or deleting it with boundary-coverage justification.
 
 ## Time
 

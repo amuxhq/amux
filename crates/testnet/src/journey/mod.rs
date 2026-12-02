@@ -203,6 +203,16 @@ pub(crate) struct Story {
     /// client opens on home.
     #[serde(default)]
     pub first_run: bool,
+    /// When present, bulk journey runs skip this story unless
+    /// `AMUX_RUN_QUARANTINED=1` is set; naming the story explicitly still
+    /// runs it (`scripts/quarantine.py`).
+    #[serde(default)]
+    pub quarantine: Option<Value>,
+}
+
+/// Whether bulk journey runs should include quarantined stories.
+pub(crate) fn run_quarantined() -> bool {
+    std::env::var("AMUX_RUN_QUARANTINED").ok().as_deref() == Some("1")
 }
 
 #[derive(Deserialize)]

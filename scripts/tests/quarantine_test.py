@@ -1,0 +1,341 @@
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("quarantine", ROOT / "scripts" / "quarantine.py")
+assert SPEC is not None and SPEC.loader is not None
+q = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = q
+SPEC.loader.exec_module(q)
+
+
+VALID_RUST_BLOCK = textwrap.dedent(
+    """\
+    // quarantine:
+    //   since: 2026-12-01
+    //   main: a1b2c3d4
+    //   platforms: linux, macos
+    //   rate: 3/50 under --load
+    //   repro: just flaky --load --ignored //crates/node:integration link_stories::reconnects 50
+    //   symptom: timed out waiting for peer inventory after relaunch
+    #[ignore = "quarantine: timed out waiting for peer inventory after relaunch"]
+    #[test]
+    fn reconnects() {}
+    """
+)
+
+
+class QuarantineScanTest(unittest.TestCase):
+    def test_rust_valid_quarantine_block(self):
+        entries, violations = q.scan_rust("crates/node/tests/link_stories.rs", VALID_RUST_BLOCK)
+        self.assertEqual(violations, [])
+        self.assertEqual(len(entries), 1)
+        e = entries[0]
+        self.assertEqual(e.surface, "rust")
+        self.assertEqual(e.target, "//crates/node:integration")
+        self.assertEqual(e.name, "link_stories::reconnects")
+        self.assertEqual(e.platforms, ("linux", "macos"))
+
+    def test_rust_block_above_test_attribute(self):
+        src = textwrap.dedent(
+            """\
+            // quarantine:
+            //   since: 2026-12-01
+            //   main: a1b2c3d4
+            //   platforms: linux
+            //   rate: 2/20
+            //   repro: just flaky --load --ignored //crates/node:unit my_unit_test 20
+            //   symptom: occasional timing race
+            #[test]
+            #[ignore = "quarantine: occasional timing race"]
+            fn my_unit_test() {}
+            """
+        )
+        entries, violations = q.scan_rust("crates/node/src/lib.rs", src)
+        self.assertEqual(violations, [])
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].target, "//crates/node:unit")
+        self.assertEqual(entries[0].name, "my_unit_test")
+
+    def test_rust_rejects_bare_and_unclassified_ignore(self):
+        src = textwrap.dedent(
+            """\
+            #[ignore]
+            #[test]
+            fn bare() {}
+
+            #[ignore = "flaky on CI"]
+            #[test]
+            fn unclassified() {}
+
+            #[cfg_attr(windows, ignore = "quarantine: slow")]
+            #[test]
+            fn windows_only_ignore() {}
+            """
+        )
+        _, violations = q.scan_rust("crates/node/tests/foo.rs", src)
+        self.assertEqual(len(violations), 3)
+
+    def test_rust_allows_miri_and_models_nightly_and_ignores_comments(self):
+        src = textwrap.dedent(
+            """\
+            // #[ignore] inside a comment should not match
+            const EXAMPLE: &str = "#[ignore = \\"in string\\"]";
+
+            #[cfg_attr(
+                miri,
+                ignore = "starts SQLite, which Miri cannot run"
+            )]
+            #[test]
+            fn miri_ok() {}
+            """
+        )
+        entries, violations = q.scan_rust("crates/app-ffi/src/tests.rs", src)
+        self.assertEqual(entries, [])
+        self.assertEqual(violations, [])
+
+        models_src = '#[ignore = "nightly bounds: minutes on every core"]\n#[test]\nfn big() {}\n'
+        entries, violations = q.scan_rust("crates/models/tests/family.rs", models_src)
+        self.assertEqual(entries, [])
+        self.assertEqual(violations, [])
+
+    def test_rust_rejects_bad_metadata_and_orphan_block(self):
+        bad = textwrap.dedent(
+            """\
+            // quarantine:
+            //   since: 2026-99-99
+            //   main: notasha
+            //   platforms: plan9
+            //   rate: 1/10
+            //   repro: just test
+            //   symptom: boom
+            #[ignore = "quarantine: boom"]
+            #[test]
+            fn broken_meta() {}
+
+            // quarantine:
+            //   since: 2026-12-01
+            fn orphan_comment() {}
+            """
+        )
+        _, violations = q.scan_rust("crates/node/tests/foo.rs", bad)
+        self.assertGreaterEqual(len(violations), 4)
+        self.assertTrue(any("orphan" in v.message for v in violations))
+
+    def test_journeys_manifest_valid_and_invalid(self):
+        valid = json.dumps(
+            {
+                "journeys": [
+                    {
+                        "id": "reach-host",
+                        "clients": ["terminal"],
+                        "quarantine": {
+                            "since": "2026-12-01",
+                            "main": "deadbeef",
+                            "platforms": ["linux", "macos"],
+                            "rate": "1/20",
+                            "repro": "just journey terminal reach-host",
+                            "symptom": "timed out waiting for peer",
+                        },
+                    }
+                ]
+            }
+        )
+        entries, violations = q.scan_journeys("journeys/manifest.json", valid)
+        self.assertEqual(violations, [])
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].surface, "journey")
+        self.assertEqual(entries[0].name, "reach-host")
+
+        invalid = json.dumps({"journeys": [{"id": "reach-host", "quarantine": {"since": "2026-12-01"}}]})
+        _, violations = q.scan_journeys("journeys/manifest.json", invalid)
+        self.assertGreaterEqual(len(violations), 1)
+
+    def test_apple_quarantine_and_swiftui_disabled_modifier(self):
+        src = textwrap.dedent(
+            """\
+            import XCTest
+            final class SampleTests: XCTestCase {
+                func testFlaky() throws {
+                    // quarantine:
+                    //   since: 2026-12-01
+                    //   main: abcdef12
+                    //   platforms: macos
+                    //   rate: 2/20
+                    //   repro: just mac test
+                    //   symptom: sheet focus race
+                    if ProcessInfo.processInfo.environment["AMUX_RUN_QUARANTINED"] != "1" {
+                        throw XCTSkip("quarantine: sheet focus race")
+                    }
+                }
+                func helperView() {
+                    Button("Go").disabled(true)
+                }
+            }
+            """
+        )
+        entries, violations = q.scan_apple("apps/apple/Mac/Tests/SampleTests.swift", src)
+        self.assertEqual(violations, [])
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].name, "testFlaky")
+
+        bad = 'func testBad() throws { throw XCTSkip("flaky") }\n@Test(.disabled("flaky"))\nfunc t() {}\n'
+        _, violations = q.scan_apple("apps/apple/Mac/Tests/SampleTests.swift", bad)
+        self.assertEqual(len(violations), 2)
+
+    def test_android_quarantine_and_ignore_ban(self):
+        src = textwrap.dedent(
+            """\
+            import org.junit.Assume
+            import org.junit.Test
+            class SampleTest {
+                @Test
+                fun flakyCase() {
+                    // quarantine:
+                    //   since: 2026-12-01
+                    //   main: abcdef12
+                    //   platforms: linux
+                    //   rate: 1/20
+                    //   repro: just android unit
+                    //   symptom: frame timing race
+                    Assume.assumeTrue("quarantine: frame timing race", System.getenv("AMUX_RUN_QUARANTINED") == "1")
+                }
+            }
+            """
+        )
+        entries, violations = q.scan_android("apps/android/features/src/test/kotlin/SampleTest.kt", src)
+        self.assertEqual(violations, [])
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].name, "flakyCase")
+        self.assertEqual(entries[0].target, "//apps/android/features:")
+
+        bad = '@Ignore("flaky")\n@Test fun skipped() {}\n'
+        _, violations = q.scan_android("apps/android/features/src/test/kotlin/SampleTest.kt", bad)
+        self.assertEqual(len(violations), 1)
+
+    def test_js_quarantine_and_unclassified_skip(self):
+        src = textwrap.dedent(
+            """\
+            test("connects popup", async () => {
+              // quarantine:
+              //   since: 2026-12-01
+              //   main: abcdef12
+              //   platforms: linux
+              //   rate: 1/20
+              //   repro: just browser test
+              //   symptom: popup connect race
+              test.skip(!process.env.AMUX_RUN_QUARANTINED, "quarantine: popup connect race");
+            });
+            """
+        )
+        entries, violations = q.scan_js("js/extension/test/e2e/popup.spec.ts", src)
+        self.assertEqual(violations, [])
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0].target, "//js:e2e")
+        self.assertEqual(entries[0].name, "connects popup")
+
+        bad = 'test.skip("broken", () => {});\n'
+        _, violations = q.scan_js("js/extension/test/e2e/popup.spec.ts", bad)
+        self.assertEqual(len(violations), 1)
+
+
+class QuarantineDiffCheckTest(unittest.TestCase):
+    def setUp(self):
+        self.room = tempfile.TemporaryDirectory()
+        self.repo = Path(self.room.name)
+        self._git("init", "-b", "main")
+        self._git("config", "user.email", "test@example.com")
+        self._git("config", "user.name", "Test")
+        (self.repo / "crates/node/src").mkdir(parents=True)
+        (self.repo / "crates/node/src/lib.rs").write_text(
+            "pub fn answer() -> u32 { 42 }\n\n#[test]\nfn flaky_one() {}\n",
+            encoding="utf-8",
+        )
+        (self.repo / "journeys").mkdir(parents=True)
+        (self.repo / "journeys/manifest.json").write_text(
+            json.dumps({"journeys": [{"id": "reach-host", "clients": ["terminal"]}]}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        self._git("add", ".")
+        self._git("commit", "-m", "base")
+        self.base = self._git("rev-parse", "HEAD")
+
+    def tearDown(self):
+        self.room.cleanup()
+
+    def _git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=self.repo, check=True, text=True, capture_output=True
+        ).stdout.strip()
+
+    def test_standalone_rust_quarantine_in_src_passes(self):
+        (self.repo / "crates/node/src/lib.rs").write_text(
+            "pub fn answer() -> u32 { 42 }\n\n" + VALID_RUST_BLOCK.replace("fn reconnects()", "fn flaky_one()"),
+            encoding="utf-8",
+        )
+        self._git("commit", "-am", "quarantine: flaky_one")
+        self.assertEqual(q.check_diff(self.repo, self.base, "HEAD"), [])
+
+    def test_mixed_quarantine_and_production_edit_fails(self):
+        (self.repo / "crates/node/src/lib.rs").write_text(
+            "pub fn answer() -> u32 { 99 }\n\n" + VALID_RUST_BLOCK.replace("fn reconnects()", "fn flaky_one()"),
+            encoding="utf-8",
+        )
+        self._git("commit", "-am", "feature + snuck quarantine")
+        errors = q.check_diff(self.repo, self.base, "HEAD")
+        self.assertTrue(errors)
+
+    def test_standalone_journey_quarantine_passes(self):
+        (self.repo / "journeys/manifest.json").write_text(
+            json.dumps(
+                {
+                    "journeys": [
+                        {
+                            "id": "reach-host",
+                            "clients": ["terminal"],
+                            "quarantine": {
+                                "since": "2026-12-01",
+                                "main": "a1b2c3d4",
+                                "platforms": ["linux"],
+                                "rate": "1/20",
+                                "repro": "just journey terminal reach-host",
+                                "symptom": "timeout",
+                            },
+                        }
+                    ]
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self._git("commit", "-am", "quarantine: reach-host")
+        self.assertEqual(q.check_diff(self.repo, self.base, "HEAD"), [])
+
+    def test_removing_quarantine_alongside_fix_passes(self):
+        # First land a quarantine on base.
+        (self.repo / "crates/node/src/lib.rs").write_text(
+            "pub fn answer() -> u32 { 42 }\n\n" + VALID_RUST_BLOCK.replace("fn reconnects()", "fn flaky_one()"),
+            encoding="utf-8",
+        )
+        self._git("commit", "-am", "quarantine: flaky_one")
+        quarantined_base = self._git("rev-parse", "HEAD")
+
+        # Now fix production code and remove the quarantine in one commit.
+        (self.repo / "crates/node/src/lib.rs").write_text(
+            "pub fn answer() -> u32 { 43 }\n\n#[test]\nfn flaky_one() {}\n",
+            encoding="utf-8",
+        )
+        self._git("commit", "-am", "fix: flaky_one")
+        self.assertEqual(q.check_diff(self.repo, quarantined_base, "HEAD"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -77,6 +77,30 @@ cannot keep a promise is not made by breaking it: it is the next protocol
 - This file holds rules about how agents operate. Documentation about the
   source belongs in `docs/` and component READMEs, not here.
 
+## Failing and Flaky Tests
+
+- **Assume a failing test is a real bug until proven otherwise.** Debug and fix
+  it. Never blindly rerun `just land` to get past a failure, and never raise a
+  timeout.
+- **Suspect a flake only when** the test runner prints `FLAKY SIGNAL` (failed,
+  then passed on its diagnostic retry), or when you have ruled out your
+  branch's changes in an unrelated suite.
+- **Prove and contain before unblocking:** run `just flake-verify <target> <test>`
+  against `origin/main`.
+  - If it passes on `origin/main`, it is your branch's bug — fix it.
+  - If it fails on `origin/main`, open a small standalone branch off
+    `origin/main`, add the `// quarantine:` metadata block and quarantine
+    marker (`docs/TESTING.md`, "Quarantining a flaky test"), land it, then
+    `just merge-main` into your branch. **Never delete a test or mix a
+    quarantine into a feature branch** (`just land` enforces the
+    quarantine-only diff rule).
+- **Resolving quarantined tests** happens in dedicated triage/fix passes
+  (`just quarantine list`): either fix the root cause (proven with 50–100
+  passes of `just flaky --load --ignored`), move coverage to a deterministic
+  boundary (`DrivenClock`, `simnet` simulated mode, or `crates/models`), or
+  delete the test with explicit justification of what covers its promise (or
+  why it does not earn its keep).
+
 ## Handoff
 
 Large or consequential work ends with a handoff; use the `handoff` skill

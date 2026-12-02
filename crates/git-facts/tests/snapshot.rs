@@ -28,6 +28,10 @@ fn git(cwd: &Path, args: &[&str]) -> String {
             "commit.gpgsign=false",
             "-c",
             "protocol.file.allow=always",
+            // Prevent fixture setup commands from spawning git fsmonitor--daemon
+            // on macOS after a test configures `core.fsmonitor=true` in the repo.
+            "-c",
+            "core.fsmonitor=false",
         ])
         .args([
             "-c",

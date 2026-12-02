@@ -126,3 +126,19 @@ jobs:
           python-version: "3.14"
       - name: Build the release and check its dependency policy
         run: scripts/py scripts/nightly.py release
+
+  # Non-blocking health check over quarantined flaky tests: re-probes each 10
+  # times so healed (10/10) and hard-broken (0/10) tests are surfaced every
+  # night without blocking unrelated work.
+  quarantine:
+    name: Quarantine probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - name: Fetch the pinned tools
+        run: nix develop --command true
+      - name: Probe quarantined tests
+        run: nix develop --command scripts/py scripts/nightly.py quarantine

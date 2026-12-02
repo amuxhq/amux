@@ -35,7 +35,7 @@ output names each test that failed.
 """
 
 load("@prelude//decls:re_test_common.bzl", "re_test_common")
-load("@prelude//rust:sources.bzl", "RustSources", "RustSourcesTSet")
+load("@prelude//rust:sources.bzl", "RustSources")
 load("@prelude//tests:re_utils.bzl", "get_re_executors_from_props")
 load("//build/platforms:defs.bzl", "EXEC_RUNS_TARGET", "MODES", "TARGETS", "host_platform")
 load("@toolchains//:nix.bzl", "NixToolchainInfo")
@@ -58,7 +58,7 @@ def _srcs_impl(ctx: AnalysisContext) -> list[Provider]:
     tree = ctx.actions.symlinked_dir("srcs", {path: src for src, path in ctx.attrs.srcs.items()})
     return [
         DefaultInfo(default_output = tree),
-        RustSources(tset = ctx.actions.tset(RustSourcesTSet, value = tree, children = [])),
+        RustSources(srcs = tree),
     ]
 
 # A target's sources at their paths in the checkout (the module docstring).

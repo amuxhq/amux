@@ -293,6 +293,36 @@ amux_check(
     deps = ["//build:platform-check", "//build:tracked"] + ["//crates/{}:rust-files".format(crate) for crate in _CRATES],
 )
 
+_ANDROID_MODULES = [
+    "app", "core/runtime", "core/values", "core/words", "design", "features", "push", "shell", "test-support",
+]
+
+_APPLE_SWIFT = [
+    "//apps/apple:swift",
+    "//apps/apple/Packages/AmuxCore:swift",
+    "//apps/apple/Packages/AmuxDesign:swift",
+    "//apps/apple/Packages/AmuxFeatures:swift",
+    "//apps/apple/Packages/AmuxMacScreens:swift",
+    "//apps/apple/Packages/AmuxPush:swift",
+    "//apps/apple/Packages/AmuxShell:swift",
+    "//apps/apple/Packages/AmuxTestSupport:swift",
+]
+
+# Every quarantined test carries valid structured metadata and no test is
+# silently ignored or skipped outside the quarantine format and allowlist
+# (scripts/quarantine.py).
+amux_check(
+    name = "quarantine-check",
+    command = ["python3", "scripts/quarantine.py", "check", "--tracked", "build/checks/inputs/tracked"],
+    srcs = ["scripts/quarantine.py", "journeys/manifest.json"],
+    deps = (
+        ["//build:tracked", "//js:sources"]
+        + ["//crates/{}:rust-files".format(crate) for crate in _CRATES]
+        + _APPLE_SWIFT
+        + ["//apps/android/{}:sources".format(module) for module in _ANDROID_MODULES]
+    ),
+)
+
 # rustfmt over every member's Rust files, with the dated nightly
 # (nix/toolchain.nix's `cargo-nightly`).
 amux_check(

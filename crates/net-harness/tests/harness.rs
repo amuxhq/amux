@@ -238,6 +238,14 @@ async fn every_daemon_sleeps_its_policy_timers_on_the_driven_clock() {
     net.shutdown().await.unwrap();
 }
 
+// quarantine:
+//   since: 2026-12-02
+//   main: 46095143c7
+//   platforms: linux, macos
+//   rate: 1/2 under --load (failed round 2 of 50)
+//   repro: just flaky --load --ignored //crates/net-harness:integration harness::a_rewound_host_loses_what_the_drive_never_got_under_a_new_generation 50
+//   symptom: post-rewind observe_until(caught_up) misses "one" when Turn 1 arrives folded
+#[ignore = "quarantine: post-rewind observe_until(caught_up) misses \"one\" when Turn 1 arrives folded"]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rewound_host_loses_what_the_drive_never_got_under_a_new_generation() {
     let topology = Topology::new().host("desk").agent(

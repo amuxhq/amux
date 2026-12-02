@@ -26,6 +26,9 @@ Other tools a full checkout uses:
 - [`just`](https://github.com/casey/just) runs every task.
 - Python 3.11 or newer runs the repository scripts. `scripts/py` finds one
   even when `python3` on the PATH is the macOS system 3.9.
+- On a Mac, [Watchman](https://facebook.github.io/watchman/) tells Buck2's
+  daemon which files changed (`brew install watchman`; [How Buck2 sees
+  edits](#how-buck2-sees-edits)).
 - Buck2 builds the Apple apps with Xcode's compilers and SDKs (see [the iPhone app](IOS.md#builds)).
 - Buck2 builds the Android app on a Linux worker with its own SDK, NDK and JDK (see [the Android app](ANDROID.md), `just --list android`); a Mac needs the Android SDK's emulator and platform tools only to run what the build host built.
 - `tmux` drives the terminal journeys.
@@ -273,6 +276,49 @@ from `buck-out/` by itself, so it grows with every build; `scripts/buck2
 clean --stale 1d` removes what no build used in the last day, through the
 running daemon, which stays warm. The landing queue trims its tree that way
 every six hours.
+
+### How Buck2 sees edits
+
+Buck2's daemon keeps what it last read of each source file in memory and
+reads a file again only when its file watcher reports a change. On a Mac
+with [Watchman](https://facebook.github.io/watchman/) installed
+(`brew install watchman`), `scripts/buck-config.py` has the daemon use
+Watchman (`[buck2] file_watcher = watchman` in `.buckconfig.local`), and
+[`.watchmanconfig`](../.watchmanconfig) has Watchman watch with kqueue. A
+Mac without Watchman keeps Buck2's own watcher, and every Buck2 command
+there says so; Linux and Windows keep Buck2's own watcher, which reads
+inotify and `ReadDirectoryChangesW`.
+
+Buck2's own watcher on macOS reads FSEvents, and before each command it
+takes whatever fseventsd has delivered so far, without waiting for more. On
+a Mac up for some days fseventsd has been seen delivering edits minutes late
+and dropping them, and the daemon then compiled, linted and tested files as
+they were before an edit, command after command, until it was restarted. A
+rerun didn't help: the edit was simply not in. Watchman answers Buck2 only
+after it has seen a file it wrote just before, so every earlier edit is in,
+and kqueue tells it of each change directly, not through fseventsd.
+
+So nothing Buck2 reads may live in what `.watchmanconfig` leaves out:
+`buck-out`, Cargo's `target` and wt's `.wt`. Edits there never reach the
+daemon.
+
+`scripts/buck2 debug file-status PATH...` compares what the daemon holds
+for each file with the disk. A result that contradicts the files is worth
+checking with it before anything else.
+
+Rejected, measured on this repository:
+
+- **Buck2's `fs_hash_crawler` watcher**, which reads and hashes every file
+  in the tree before each command. It can't miss an edit, but it reads
+  everything outside `buck-out`, ignored or not: 0.3 s a command in a fresh
+  worktree, 15 s with a 2 GB file in `target/`, 45–60 s with 20,000 small
+  ones, and Cargo's `target/` holds gigabytes.
+- **Watchman with its default watcher**, FSEvents: it waits for the same
+  fseventsd, so while fseventsd was behind every command timed out after
+  57 s instead of answering.
+- **`[project] ignore`** for `target`, `.git` and the like: it changes
+  which events Buck2 acts on, not when fseventsd delivers them, and every
+  edit to a source file still went unseen.
 
 ### Linux builds and the build host
 

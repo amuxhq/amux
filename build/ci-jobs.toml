@@ -74,6 +74,7 @@ paths = [
     ".gitleaks.toml",
     ".gitleaksignore",
     ".wt.toml",
+    ".watchmanconfig",
     "buf.yaml",
     "deny.toml",
     "rustfmt.toml",

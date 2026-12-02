@@ -100,5 +100,69 @@ class PinnedModeTest(unittest.TestCase):
             self.assertFalse(buck_config.linux(buck_config.mode()))
 
 
+class FileWatcherTest(unittest.TestCase):
+    """Which watcher a tree's daemon learns of edits through, and that a
+    change of it restarts the daemon, which makes its watcher only as it
+    starts."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="buck-config-")
+        self.addCleanup(directory.cleanup)
+        self.out = Path(directory.name) / ".buckconfig.local"
+        for name, value in {
+            "OUT": self.out,
+            "mode": lambda: "solo",
+            "serving": lambda: (None, 0.0),
+            "stale": lambda: False,
+            "write": self.write,
+            "kill_daemon": lambda: self.kills.append(True),
+        }.items():
+            patch = mock.patch.object(buck_config, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.kills = []
+        self.writes = 0
+
+    def write(self, mode):
+        self.writes += 1
+        lines = [f"# mode: {mode}"]
+        if buck_config.file_watcher():
+            lines += ["[buck2]", f"  file_watcher = {buck_config.file_watcher()}"]
+        self.out.write_text("\n".join(lines) + "\n")
+
+    def on(self, system, watchman):
+        return (
+            mock.patch.object(buck_config.platform, "system", lambda: system),
+            mock.patch.object(buck_config.shutil, "which", lambda name: "/bin/watchman" if watchman and name == "watchman" else None),
+        )
+
+    def test_a_mac_with_watchman_uses_it(self):
+        system, which = self.on("Darwin", watchman=True)
+        with system, which:
+            self.assertEqual(buck_config.file_watcher(), "watchman")
+
+    def test_a_mac_without_watchman_and_other_systems_keep_buck2s_own(self):
+        for host, watchman in (("Darwin", False), ("Linux", True), ("Windows", True)):
+            system, which = self.on(host, watchman)
+            with system, which:
+                self.assertIsNone(buck_config.file_watcher(), host)
+
+    def test_a_tree_that_starts_using_watchman_restarts_its_daemon_once(self):
+        self.out.write_text("# mode: solo\n")
+        system, which = self.on("Darwin", watchman=True)
+        with system, which, mock.patch("sys.stderr"):
+            buck_config.configure()
+            self.assertEqual(buck_config.written_file_watcher(), "watchman")
+            self.assertEqual((self.writes, len(self.kills)), (1, 1))
+            buck_config.configure()
+            self.assertEqual((self.writes, len(self.kills)), (1, 1))
+
+    def test_a_first_configuration_restarts_nothing(self):
+        system, which = self.on("Darwin", watchman=True)
+        with system, which, mock.patch("sys.stderr"):
+            buck_config.configure()
+        self.assertEqual((self.writes, len(self.kills)), (1, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

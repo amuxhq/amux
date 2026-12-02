@@ -1,0 +1,4 @@
+{
+  "watcher": "kqueue",
+  "ignore_dirs": ["buck-out", "target", ".wt"]
+}

@@ -25,6 +25,9 @@ uploaded to the cache it was talking to, so a switch also restarts this
 tree's daemon. With AMUX_BUCK_MODE set (`just premerge`, which decides
 once with `buck-config.py decide`), that is the mode and nothing is asked.
 
+On a Mac with Watchman installed, it also has Buck2 learn of edits through
+Watchman rather than its own watcher (file_watcher says why).
+
 A Linux machine sends every action to its own NativeLink on loopback, or,
 with AMUX_NATIVELINK naming another (`grpc://host:50051`), to that one: a
 CI runner sends them to the build host's over the tailnet.
@@ -240,6 +243,35 @@ def builds_here() -> bool:
     return os.environ.get("AMUX_BUILD_HERE") == "1"
 
 
+def file_watcher() -> str | None:
+    """How a Mac's Buck2 daemon learns which files changed: through
+    Watchman when it is installed, else (and on Linux and Windows) through
+    Buck2's own watcher.
+
+    Buck2's own watcher on macOS takes whatever FSEvents has delivered when
+    a command starts and waits for nothing more, so a command run just
+    after an edit can miss it. Worse, fseventsd has been seen, on a Mac up
+    for some days, to deliver minutes late and to drop events; the daemon
+    then builds and tests files as they were, command after command, until
+    it is restarted. Watchman answers Buck2 only once it has seen a file it
+    wrote itself just before, so every earlier change is in, and
+    .watchmanconfig has it watch with kqueue, which doesn't go through
+    fseventsd at all."""
+    if platform.system() != "Darwin":
+        return None
+    return "watchman" if shutil.which("watchman") else None
+
+
+def written_file_watcher() -> str | None:
+    try:
+        for line in OUT.read_text().splitlines():
+            if line.strip().startswith("file_watcher = "):
+                return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return None
+
+
 def serving() -> tuple[str | None, float]:
     try:
         return SERVING.read_text().strip(), SERVING.stat().st_mtime
@@ -346,10 +378,15 @@ def write(mode: str) -> None:
         lines += ["[buck2_re_client]"] + [
             f"  {key} = {endpoint}" for key in ("engine_address", "action_cache_address", "cas_address")
         ]
+    buck2 = []
     if mode.endswith(" builds-here"):
         # The prelude leaves most actions' cache upload to this default, and
         # an action Buck2 runs itself is otherwise never kept.
-        lines += ["[buck2]", "  default_allow_cache_upload = true"]
+        buck2.append("  default_allow_cache_upload = true")
+    if file_watcher():
+        buck2.append(f"  file_watcher = {file_watcher()}")
+    if buck2:
+        lines += ["[buck2]", *buck2]
     lines += [
         # A target that doesn't name its own platform is a development
         # build, as it ships, for this machine.
@@ -423,16 +460,31 @@ def configure() -> str:
     running, since = serving()
     if now in ("remote", "local") and running is not None and running != now and time.time() - since > 60:
         restart_nativelink(now)
-    if now != was or stale() or written_linux_worker_cores() != linux_worker_cores():
+    watcher_was, watcher = written_file_watcher(), file_watcher()
+    if now != was or stale() or written_linux_worker_cores() != linux_worker_cores() or watcher != watcher_was:
         write(now)
     if was is not None and now != was:
         # The running daemon still holds the old endpoints.
-        buck2 = run(*PY, str(ROOT / "scripts/buck-tools.py"), "path", "buck2")
-        subprocess.run([buck2, "kill"], cwd=ROOT, capture_output=True)
+        kill_daemon()
         print(f"buck-config: actions now go {DESCRIBE[now.split(' ')[0]]}; restarted this tree's Buck2 daemon", file=sys.stderr)
+    elif was is not None and watcher != watcher_was:
+        # A daemon makes its watcher as it starts and keeps it.
+        kill_daemon()
+        print(f"buck-config: Buck2 now learns of edits through {watcher or 'its own watcher'}; restarted this tree's Buck2 daemon", file=sys.stderr)
+    if watcher is None and platform.system() == "Darwin" and not os.environ.get("CI"):
+        print(
+            "buck-config: Watchman isn't installed, so Buck2 can build a file as it was before an edit"
+            ' (docs/BUILD.md, "How Buck2 sees edits"); install it with `brew install watchman`',
+            file=sys.stderr,
+        )
     if now == "local":
         print(f"buck-config: {remote()} is out of reach: Linux actions are off and linux-only tests are skipped", file=sys.stderr)
     return now
+
+
+def kill_daemon() -> None:
+    buck2 = run(*PY, str(ROOT / "scripts/buck-tools.py"), "path", "buck2")
+    subprocess.run([buck2, "kill"], cwd=ROOT, capture_output=True)
 
 
 DESCRIBE = {

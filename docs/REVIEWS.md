@@ -15,7 +15,7 @@ service, entries, tables and files keep none of amux's promises
 service ([experimental services](WIRE.md#experimental-services)). With the
 experiment off at an agent's host there is no review page: every client
 opens it on a banner saying reviews are not offered there, and the overview
-still lists the changed files from `AgentService.GetChanges`, which is
+still lists the changed files from `ReviewService.GetChanges`, which is
 `amux.v1` and always on ([changes](WIRE.md#changes)).
 
 A review never touches the person's repository. Its snapshots are commits of

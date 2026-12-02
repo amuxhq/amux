@@ -154,6 +154,12 @@ impl Host {
         wire::agent_service_client(served_as(&self.runtime, served, calling))
     }
 
+    /// ReviewService as `who` reaches it.
+    pub fn reviews(&self, who: Who) -> wire::review_service_client::ReviewServiceClient<InMemory> {
+        let (served, calling) = self.reached_by(who);
+        wire::review_service_client(served_as(&self.runtime, served, calling))
+    }
+
     /// The workspaces experiment's service as `who` reaches it.
     pub fn workspaces(
         &self,
@@ -369,7 +375,8 @@ async fn act(host: &Host, who: Who, act: Act, target: uuid::Uuid) -> Result<(), 
             })
             .await
             .map(drop),
-        Act::GetChanges => agents
+        Act::GetChanges => host
+            .reviews(who)
             .get_changes(wire::GetChangesRequest {
                 agent_id,
                 base: None,

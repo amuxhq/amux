@@ -348,13 +348,6 @@ impl AgentService for FakeRuntime {
         unimplemented!("delete_agent")
     }
 
-    async fn get_changes(
-        &self,
-        _: Request<wire::GetChangesRequest>,
-    ) -> Result<Response<wire::GetChangesResponse>, Status> {
-        unimplemented!("get_changes")
-    }
-
     async fn send_input(
         &self,
         request: Request<wire::SendInputRequest>,

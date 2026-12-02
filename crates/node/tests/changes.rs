@@ -438,7 +438,7 @@ async fn every_entry_answers_a_person_and_an_agent_only_about_its_children() {
     let runtime = runtime(&daemon, &install);
 
     let ask = |served, calling, agent: &SyntheticAgent| {
-        let mut client = wire::agent_service_client(served_as(&runtime, served, calling));
+        let mut client = wire::review_service_client(served_as(&runtime, served, calling));
         let request = GetChangesRequest {
             agent_id: agent.id.as_bytes().to_vec(),
             base: None,

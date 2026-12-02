@@ -5,6 +5,7 @@
 use wire::agent_service_client::AgentServiceClient;
 use wire::experimental::workspaces1_client::Workspaces1Client;
 use wire::host_service_client::HostServiceClient;
+use wire::review_service_client::ReviewServiceClient;
 use wire::{
     BlobRef, Filing, Input, MessageBody, PromptSubmission, SendInputResponse, get_changes_request,
 };
@@ -231,6 +232,7 @@ impl Agent {
             agent_id: self.id_owned(),
             base,
         };
-        Ok(self.agents()?.get_changes(request).await?.into_inner())
+        let mut reviews = stub!(ReviewServiceClient<Conn>, self.to.conn()?);
+        Ok(reviews.get_changes(request).await?.into_inner())
     }
 }

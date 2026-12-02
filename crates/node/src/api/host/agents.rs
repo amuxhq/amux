@@ -29,9 +29,9 @@ use tonic::{Request, Response, Status};
 use wire::agent_service_server::AgentService;
 use wire::{
     CreateAgentRequest, CreateAgentResponse, DeleteAgentRequest, DeleteAgentResponse, ErrorCode,
-    GetChangesRequest, GetChangesResponse, PutBlobRequest, PutBlobResponse, RenameAgentRequest,
-    RenameAgentResponse, ResumeAgentRequest, ResumeAgentResponse, SendInputRequest,
-    SendMessageRequest, SendMessageResponse, SetFilingRequest, SetFilingResponse,
+    PutBlobRequest, PutBlobResponse, RenameAgentRequest, RenameAgentResponse, ResumeAgentRequest,
+    ResumeAgentResponse, SendInputRequest, SendMessageRequest, SendMessageResponse,
+    SetFilingRequest, SetFilingResponse,
 };
 
 use super::changes::person_or_parent;
@@ -406,16 +406,5 @@ impl AgentService for Agents {
             .await
             .map(|blob| Response::new(PutBlobResponse { blob: Some(blob) }))
             .map_err(|error| status(error.to_wire()))
-    }
-
-    async fn get_changes(
-        &self,
-        request: Request<GetChangesRequest>,
-    ) -> Result<Response<GetChangesResponse>, Status> {
-        // Worked out beside the delete preview, where the rule about who
-        // may ask is applied too.
-        let caller = Caller::of(&request)?;
-        let runtime = self.runtime()?;
-        super::changes::get_changes(&runtime, request.into_inner(), &caller).await
     }
 }

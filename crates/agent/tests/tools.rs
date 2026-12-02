@@ -329,13 +329,6 @@ impl AgentService for Fleet {
         Err(Status::unimplemented("delete"))
     }
 
-    async fn get_changes(
-        &self,
-        _: Request<wire::GetChangesRequest>,
-    ) -> Result<Response<wire::GetChangesResponse>, Status> {
-        Err(Status::unimplemented("get_changes"))
-    }
-
     async fn send_input(
         &self,
         _: Request<wire::SendInputRequest>,

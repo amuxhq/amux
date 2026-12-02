@@ -513,7 +513,7 @@ async fn a_host_service_refuses_the_paired_daemon_asking_for_itself() {
         ),
         (
             "GetChanges",
-            wire::agent_service_client(channel.clone())
+            wire::review_service_client(channel.clone())
                 .get_changes(wire::GetChangesRequest {
                     agent_id: notes.clone(),
                     ..Default::default()

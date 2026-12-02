@@ -446,10 +446,11 @@ machine's agents alike:
 Three more are answered by the machine a call is addressed to
 ([connecting](#connecting)):
 
-- `AgentService`: starting agents and acting on them, sending them input
-  and messages, and the files an agent changed.
+- `AgentService`: starting agents and acting on them, and sending them
+  input and messages.
 - `HostService`: what a machine's Claude and Codex offer before any agent
   runs, and pinning its folders.
+- `ReviewService`: the files an agent changed.
 
 `InventoryService.SubscribeInventory` is the fleet. It sends every host the
 profile knows and every agent on them, then `caught_up`, and from then on

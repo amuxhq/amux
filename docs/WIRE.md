@@ -15,8 +15,9 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`inventory_service.proto`](../proto/amux/v1/inventory_service.proto) | `InventoryService`: the hosts and agent rows the node holds, and names resolved against them |
 | [`session_service.proto`](../proto/amux/v1/session_service.proto) | `SessionService`: the conversations the node holds, their older pages and items, and the files they reference |
 | [`draft_service.proto`](../proto/amux/v1/draft_service.proto) | `DraftService`: the composers' unsent drafts, kept on this machine |
-| [`agent_service.proto`](../proto/amux/v1/agent_service.proto) | `AgentService`: one host's own agents: making, naming, filing, resuming and deleting them, their input and messages, files put in their directories, and the files they changed against a base |
+| [`agent_service.proto`](../proto/amux/v1/agent_service.proto) | `AgentService`: one host's own agents: making, naming, filing, resuming and deleting them, their input and messages, and files put in their directories |
 | [`host_service.proto`](../proto/amux/v1/host_service.proto) | `HostService`: what a host's providers offer with no agent running, and pinning its folders |
+| [`review_service.proto`](../proto/amux/v1/review_service.proto) | `ReviewService`: the files an agent changed against a base |
 | [`peer_service.proto`](../proto/amux/v1/peer_service.proto) | `PeerService`: what a paired daemon asks for itself, the feeds of its copy and a child's report |
 | [`caller.proto`](../proto/amux/v1/caller.proto) | `Caller`: who a call carried to another host is for |
 | [`session.proto`](../proto/amux/v1/session.proto) | What a conversation is streamed and driven with: `SessionEvent`, `Input` and `SendInputResponse`, the composer's `Draft` |
@@ -44,7 +45,7 @@ to show something, ask your node; to do something, address the owner.
   holds: its own agents and its copies of other hosts'. They answer whether
   or not any other host can be reached, so a client never needs to know where
   an agent lives to read it. They are never served on a link.
-- **Host services** (`AgentService`, `HostService`) are
+- **Host services** (`AgentService`, `HostService`, `ReviewService`) are
   answered by the host a call is addressed to, for what that host owns: only
   an agent's own host acts on it, makes an agent, or says what it offers. A
   call addressed to the node itself goes no further.
@@ -230,7 +231,6 @@ it and answers from its copy, so the caller's call is never passed on.
 | `SendInput` | a verdict | The interpreter's verdict on one input |
 | `SendMessage` | nothing | Agent messaging: who it is from is the caller, never the request (see [Messages](#messages) and [agent tools](AGENT_TOOLS.md)) |
 | `PutBlob` | `BlobRef` | Bytes into an agent's directory, for a prompt or message to reference |
-| `GetChanges` | the files and the base | What changed in the agent's working tree against a base, and which base that was. Stores nothing ([changes](#changes)) |
 
 `service HostService` in [`host_service.proto`](../proto/amux/v1/host_service.proto):
 
@@ -238,6 +238,12 @@ it and answers from its copy, so the caller's call is never passed on.
 | --- | --- | --- |
 | `GetCatalogue` | a catalogue and its hash | What a provider on the host offers with no agent running: the encoded `Catalogue` and its hash. An agent's catalogue is a blob, read with `GetBlob` |
 | `PinFolder` | nothing | Pins a folder among the host's repositories, or unpins it: a person's act, refused to an agent. The folders themselves replicate on the host's entry |
+
+`service ReviewService` in [`review_service.proto`](../proto/amux/v1/review_service.proto):
+
+| Call | Answers with | Meaning |
+| --- | --- | --- |
+| `GetChanges` | the files and the base | What changed in the agent's working tree against a base, and which base that was. Stores nothing ([changes](#changes)) |
 
 ### The peer service
 
@@ -931,7 +937,7 @@ as the origin sent them and returns them.
 
 ### Changes
 
-`AgentService.GetChanges(agent_id, base)` answers, for one of the answering
+`ReviewService.GetChanges(agent_id, base)` answers, for one of the answering
 host's agents, the files that differ between a base and the working tree,
 untracked files included, and which base it used. It stores nothing. The
 base is one of three:

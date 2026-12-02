@@ -73,15 +73,15 @@ append thought:1 "."
 item thought:1 thought final at=5095 text="The user asks to run a shell command. There's a mention of \"acp-live-opencode-deny\" in the path. This is likely a test of permission denial. I should attempt the command once. If denied, just say so.\n\nLet me try." turn=1
 item tool:call_26302b0e27ac4f0ab157430a tool open at=5639 text="" EXECUTE PENDING "bash" at=<MACHINE_PATH> input="{\"cwd\":\"<MACHINE_PATH>\"}" turn=1
 ## 50 recorded 49: fact Rpc method=session/update
-item tool:call_26302b0e27ac4f0ab157430a tool open at=5639 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-denied.txt" at=<MACHINE_PATH> input="{\"command\":\"./amux-make-file.sh amux-shell-denied.txt\",\"cwd\":\"<MACHINE_PATH>\"}" turn=1
+item tool:call_26302b0e27ac4f0ab157430a tool open at=5639 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-denied.txt" at=<MACHINE_PATH> command="./amux-make-file.sh amux-shell-denied.txt" input="{\"command\":\"./amux-make-file.sh amux-shell-denied.txt\",\"cwd\":\"<MACHINE_PATH>\"}" turn=1
 ## 52 recorded 51: fact Rpc method=session/request_permission
-item tool:call_26302b0e27ac4f0ab157430a tool open at=5639 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-denied.txt" input="{\"command\":\"./amux-make-file.sh amux-shell-denied.txt\"}" turn=1
+item tool:call_26302b0e27ac4f0ab157430a tool open at=5639 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-denied.txt" command="./amux-make-file.sh amux-shell-denied.txt" input="{\"command\":\"./amux-make-file.sh amux-shell-denied.txt\"}" turn=1
 snapshot NEEDS_YOU queue=[] working_on=- at=5666 conversation=ses_e0597a75cffe3aOXl0XvxpGSY4 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[ask-1:permission[once=ALLOW_ONCE,always=ALLOW_ALWAYS,reject=REJECT_ONCE]] context=? plan=?
 notice ask ask-1 other "" "./amux-make-file.sh amux-shell-denied.txt" why="" more=0
 ## 53 recorded 52: input p1-3
 effect write "{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{\"outcome\":{\"optionId\":\"reject\",\"outcome\":\"selected\"}}}"
 effect reply p1-3 accepted
-item tool:call_26302b0e27ac4f0ab157430a tool final at=5639 text="" EXECUTE DENIED "./amux-make-file.sh amux-shell-denied.txt" decision=DENIED input="{\"command\":\"./amux-make-file.sh amux-shell-denied.txt\"}" turn=1
+item tool:call_26302b0e27ac4f0ab157430a tool final at=5639 text="" EXECUTE DENIED "./amux-make-file.sh amux-shell-denied.txt" decision=DENIED command="./amux-make-file.sh amux-shell-denied.txt" input="{\"command\":\"./amux-make-file.sh amux-shell-denied.txt\"}" turn=1
 snapshot WORKING queue=[] working_on=- at=5666 conversation=ses_e0597a75cffe3aOXl0XvxpGSY4 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 57 recorded 56: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=5744 conversation=ses_e0597a75cffe3aOXl0XvxpGSY4 model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12946/200000 plan=?

@@ -69,6 +69,19 @@ message AcpTool {
   optional int32 exit_code = 11;
   // The agent cut the command's output short before sending it.
   bool output_truncated = 12;
+  // The command an execute call runs, read from its input by the field the
+  // agent writes it in; empty for any other call, and for one whose input
+  // names none, which a client titles by `title` instead.
+  string command = 13;
+  // What the agent said the command is for; empty when it said nothing.
+  string command_description = 14;
+  // The tool of amux's own server the call runs (`start_subagent`…), by
+  // the agent's way of naming a tool server's tool; empty for any other
+  // call.
+  string amux_tool = 15;
+  // The arguments that tool was given, as JSON: the call's input, or the
+  // part of it a tool that runs another by name passes on.
+  bytes amux_arguments_json = 16;
 }
 
 enum AcpToolKind {

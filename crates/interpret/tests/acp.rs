@@ -2301,6 +2301,91 @@ fn a_change_keeps_its_own_lines_and_the_place_its_agent_says() {
     assert_eq!((diff.old_line, diff.new_line), (Some(10), Some(10)));
 }
 
+/// One call, as the agent starts it with `title`, `kind` and `input`.
+fn call_of(provider: &str, title: &str, kind: &str, input: serde_json::Value) -> wire::AcpTool {
+    let mut state = opened(provider, serde_json::json!({}));
+    Acp::step(&mut state, prompt("a", "go"));
+    let called = Acp::step(
+        &mut state,
+        update(
+            serde_json::json!({"sessionUpdate": "tool_call", "toolCallId": "c1",
+            "title": title, "kind": kind, "status": "in_progress", "rawInput": input}),
+        ),
+    );
+    emitted_call(&called, "c1").unwrap().0
+}
+
+/// The command an execute call runs is read from the field the agent writes
+/// it in, whichever of the usual names that is, with what the agent says
+/// it is for; a call whose input names none says no command, and a client
+/// titles it by the agent's title.
+#[test]
+fn a_command_is_read_from_the_agents_own_field() {
+    for input in [
+        serde_json::json!({"command": "ls -la", "description": "list"}),
+        serde_json::json!({"CommandLine": "ls -la", "description": "list"}),
+        serde_json::json!({"command": ["ls", "-la"], "description": "list"}),
+    ] {
+        let tool = call_of("opencode", "Run it", "execute", input.clone());
+        assert_eq!(
+            (tool.command.as_str(), tool.command_description.as_str()),
+            ("ls -la", "list"),
+            "{input}"
+        );
+    }
+    let bare = call_of("opencode", "Run it", "execute", serde_json::json!({}));
+    assert_eq!(
+        (bare.command.as_str(), bare.command_description.as_str()),
+        ("", "")
+    );
+    // Only an execute call runs a command.
+    let read = call_of(
+        "opencode",
+        "read",
+        "read",
+        serde_json::json!({"command": "x"}),
+    );
+    assert_eq!(read.command, "");
+}
+
+/// A call to amux's own server is told by each agent's own way of naming a
+/// tool server's tool, and carries the arguments that tool was given: the
+/// call's input, or for Grok's `use_tool` the part it passes on. A name in
+/// another agent's way is not taken for one.
+#[test]
+fn amuxs_own_tools_are_found_by_each_agents_naming() {
+    let arguments = serde_json::json!({"name": "a"});
+    for (provider, title) in [
+        ("antigravity", "Run mcp_amux_start_subagent"),
+        ("antigravity", "mcp_amux_start_subagent"),
+        ("opencode", "amux_start_subagent"),
+        ("grok", "amux__start_subagent"),
+        ("someone-else", "amux__start_subagent"),
+    ] {
+        let tool = call_of(provider, title, "other", arguments.clone());
+        assert_eq!(tool.amux_tool, wire::START_TOOL, "{provider}: {title}");
+        let given: serde_json::Value = serde_json::from_slice(&tool.amux_arguments_json).unwrap();
+        assert_eq!(given, arguments, "{provider}: {title}");
+    }
+    let runs = call_of(
+        "grok",
+        "use_tool",
+        "other",
+        serde_json::json!({"tool_name": "amux__stop_subagent", "tool_input": {"name": "b"}}),
+    );
+    assert_eq!(runs.amux_tool, wire::STOP_TOOL);
+    let given: serde_json::Value = serde_json::from_slice(&runs.amux_arguments_json).unwrap();
+    assert_eq!(given, serde_json::json!({"name": "b"}));
+    for (provider, title) in [
+        ("opencode", "amux__start_subagent"),
+        ("grok", "spec__ask_the_operator"),
+    ] {
+        let tool = call_of(provider, title, "other", arguments.clone());
+        assert_eq!(tool.amux_tool, "", "{provider}: {title}");
+        assert!(tool.amux_arguments_json.is_empty());
+    }
+}
+
 /// A change's texts and a call's input are cut as output is, so a file an
 /// agent writes whole does not go to every device whole. A change keeps the
 /// same number of lines on both sides, as many as fit the cap on each, so

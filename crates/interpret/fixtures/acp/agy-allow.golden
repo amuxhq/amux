@@ -40,22 +40,22 @@ turn 1 open at=1377 opened_by=[prompt:70312d33]
 ## 28 recorded 27: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=3545 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9046/1048576 plan=?
 ## 30 recorded 29: fact Rpc method=session/update
-item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
+item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-allowed.txt" command="./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 ## 32 recorded 31: fact Rpc method=session/update
-item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
+item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-allowed.txt" command="./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 ## 33 recorded 32: fact Rpc method=session/request_permission
-item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
+item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-allowed.txt" command="./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 snapshot NEEDS_YOU queue=[] working_on=- at=3549 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[ask-1:permission[allow=ALLOW_ONCE,deny=REJECT_ONCE]] context=9046/1048576 plan=?
 notice ask ask-1 other "" "./amux-make-file.sh amux-shell-allowed.txt" why="" more=0
 ## 34 recorded 33: input p1-4
 effect write "{\"id\":\"1\",\"jsonrpc\":\"2.0\",\"result\":{\"outcome\":{\"optionId\":\"allow\",\"outcome\":\"selected\"}}}"
 effect reply p1-4 accepted
-item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-allowed.txt" decision=ALLOWED input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
+item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE PENDING "./amux-make-file.sh amux-shell-allowed.txt" decision=ALLOWED command="./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 snapshot WORKING queue=[] working_on=- at=3549 conversation=3e3ea054-2142-41b2-9523-c3725cbeba10 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9046/1048576 plan=?
 ## 36 recorded 35: fact Rpc method=session/update
-item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-allowed.txt" decision=ALLOWED input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
+item tool:call_10957873202281386090 tool open at=3548 text="" EXECUTE RUNNING "./amux-make-file.sh amux-shell-allowed.txt" decision=ALLOWED command="./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 ## 38 recorded 37: fact Rpc method=session/update
-item tool:call_10957873202281386090 tool final at=3548 text="Created At: 2026-11-20T20:26:50+01:00\nCompleted At: 2026-11-20T20:26:50+01:00\nCommand exited with code 0.\n\nNo output from the command." EXECUTE SUCCEEDED "./amux-make-file.sh amux-shell-allowed.txt" decision=ALLOWED exit=0 input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
+item tool:call_10957873202281386090 tool final at=3548 text="Created At: 2026-11-20T20:26:50+01:00\nCompleted At: 2026-11-20T20:26:50+01:00\nCommand exited with code 0.\n\nNo output from the command." EXECUTE SUCCEEDED "./amux-make-file.sh amux-shell-allowed.txt" decision=ALLOWED exit=0 command="./amux-make-file.sh amux-shell-allowed.txt" input="{\"CommandLine\":\"./amux-make-file.sh amux-shell-allowed.txt\",\"WaitMsBeforeAsync\":…" turn=1
 ## 40 recorded 39: fact Rpc method=session/update
 item message:1 message open at=5295 text="done" turn=1
 ## 42 recorded 41: fact Rpc method=session/update

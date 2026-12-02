@@ -44,12 +44,13 @@ use acp_protocol::{
 pub use offer::{HostOffer, host_offer, listed_catalogue};
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 pub use wire::agents::{BUILT_INS, BuiltIn, built_in};
 use wire::{
-    AcpAnswer, AcpAsk, AcpItem, AcpSnapshot, AcpTool, AgentCapabilities, AgentSpec, AskItem,
-    AskOutcome, Catalogue, ContextMeter, Envelope, FormAction, Input, KindInput, OfferedCommand,
-    OfferedMode, OfferedModel, QueuedInput, Refusal, Step, TaskList, TaskListEntry, acp_answer,
-    acp_ask, acp_input, acp_item, ask_item as wire_ask_item,
+    AcpAnswer, AcpAsk, AcpItem, AcpSnapshot, AcpTool, AcpToolKind, AgentCapabilities, AgentSpec,
+    AskItem, AskOutcome, Catalogue, ContextMeter, Envelope, FormAction, Input, KindInput,
+    OfferedCommand, OfferedMode, OfferedModel, QueuedInput, Refusal, Step, TaskList, TaskListEntry,
+    acp_answer, acp_ask, acp_input, acp_item, ask_item as wire_ask_item,
 };
 
 use crate::describe::{clip, describe_cause, or_dash};
@@ -294,6 +295,15 @@ impl ToolNaming {
             .find(|tool| self.runs_amux(name, tool))
     }
 
+    /// The tool of amux's own server that a call by this name runs, if it
+    /// runs one.
+    fn amux_tool_of(self, name: &str) -> Option<&'static str> {
+        AMUX_TOOLS
+            .iter()
+            .copied()
+            .find(|tool| self.runs_amux(name, tool))
+    }
+
     /// Whether a call by this name runs `tool` of amux's own server.
     fn runs_amux(self, name: &str, tool: &str) -> bool {
         let forms: &[fn(&str, &str, &str) -> bool] = match self {
@@ -318,6 +328,17 @@ fn underscore(name: &str, server: &str, tool: &str) -> bool {
 fn double_underscore(name: &str, server: &str, tool: &str) -> bool {
     name == format!("{server}__{tool}")
 }
+
+/// Every tool of amux's own server.
+const AMUX_TOOLS: [&str; 7] = [
+    wire::AGENTS_TOOL,
+    wire::ATTACH_TOOL,
+    wire::HOSTS_TOOL,
+    wire::MESSAGE_TOOL,
+    wire::START_TOOL,
+    wire::STOP_TOOL,
+    wire::WORKING_ON_TOOL,
+];
 
 /// amux's own tools that run without asking. `attach` asks, as it does in
 /// Claude: it copies any file the agent names into the agent's blob folder,
@@ -1390,13 +1411,14 @@ impl State {
         if self.reviewing.contains(id) && !finished(tool.state) {
             tool.state = wire::ToolState::Pending as i32;
         }
+        typed_facts(self.quirks().tool_naming, &mut tool);
         let complete = finished(tool.state);
         let output = self.outputs.get(id).cloned().unwrap_or_default();
         // amux's attach tool answers the element of what it stored, which
         // names the blob by this host's path: its step carries the
         // attachment instead, as Claude's does. No other call's output is
         // ever an attachment: what a tool saw is not presented.
-        let (text, attachments) = if self.attaches(&tool) {
+        let (text, attachments) = if tool.amux_tool == wire::ATTACH_TOOL {
             crate::shared::parse_reply(output)
         } else {
             (output, Vec::new())
@@ -1412,20 +1434,6 @@ impl State {
                 ..Default::default()
             },
         );
-    }
-
-    /// Whether a call is to amux's attach tool, by the agent's way of
-    /// naming a tool server's tool: in its title, or as the tool Grok's
-    /// `use_tool` runs.
-    fn attaches(&self, tool: &AcpTool) -> bool {
-        let naming = self.quirks().tool_naming;
-        let used = serde_json::from_slice::<facts::UseTool>(&tool.input_json)
-            .ok()
-            .map(|used| used.tool_name);
-        [Some(tool.title.as_str()), used.as_deref()]
-            .into_iter()
-            .flatten()
-            .any(|name| naming.runs_amux(name, wire::ATTACH_TOOL))
     }
 
     /// Whether the call's row was drawn finished, after which nothing more
@@ -2334,6 +2342,60 @@ impl Interpreter for Acp {
     }
 }
 
+/// Fills in what a client would otherwise read out of the call's input by
+/// each agent's own field names: the command an execute call runs, and the
+/// tool of amux's own server a call runs, with its arguments.
+fn typed_facts(naming: ToolNaming, tool: &mut AcpTool) {
+    let input: Value = serde_json::from_slice(&tool.input_json).unwrap_or(Value::Null);
+    if tool.kind() == AcpToolKind::Execute
+        && let Some((command, description)) = command_of(&input)
+    {
+        tool.command = command;
+        tool.command_description = description;
+    }
+    if let Some((name, arguments)) = amux_call(naming, &tool.title, &input) {
+        tool.amux_tool = name.to_owned();
+        tool.amux_arguments_json = serde_json::to_vec(&arguments).unwrap_or_default();
+    }
+}
+
+/// The command a call's input names and what the agent said it is for.
+/// Agents name the command's field differently (`command`, Antigravity's
+/// `CommandLine`, `cmd`), and some give it as a list of words.
+fn command_of(input: &Value) -> Option<(String, String)> {
+    let text = |name: &str| input.get(name).and_then(Value::as_str).map(str::to_owned);
+    let command = ["command", "CommandLine", "cmd"]
+        .into_iter()
+        .find_map(text)
+        .or_else(|| {
+            input.get("command").and_then(Value::as_array).map(|words| {
+                words
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+        })
+        .filter(|command| !command.is_empty())?;
+    Some((command, text("description").unwrap_or_default()))
+}
+
+/// The tool of amux's own server a call runs, with the arguments it was
+/// given: named by the call's title, or by the input of a tool that runs
+/// another by name (Grok's `use_tool`), which holds that tool's arguments.
+fn amux_call(naming: ToolNaming, title: &str, input: &Value) -> Option<(&'static str, Value)> {
+    if let Some(tool) = naming.amux_tool_of(title) {
+        return Some((tool, input.clone()));
+    }
+    let runs = input.get("tool_name").and_then(Value::as_str)?;
+    let arguments = ["tool_input", "arguments", "input"]
+        .into_iter()
+        .find_map(|field| input.get(field))
+        .cloned()
+        .unwrap_or(Value::Null);
+    Some((naming.amux_tool_of(runs)?, arguments))
+}
+
 fn describe_tool(tool: &AcpTool) -> String {
     let mut text = format!(
         "{} {} {}",
@@ -2380,6 +2442,12 @@ fn describe_tool(tool: &AcpTool) -> String {
     }
     if tool.output_truncated {
         text.push_str(" truncated");
+    }
+    if !tool.command.is_empty() {
+        text.push_str(&format!(" command={}", clip(&tool.command, 60)));
+    }
+    if !tool.amux_tool.is_empty() {
+        text.push_str(&format!(" amux={}", tool.amux_tool));
     }
     if !tool.input_json.is_empty() {
         text.push_str(&format!(

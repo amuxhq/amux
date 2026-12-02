@@ -53,8 +53,8 @@ struct XaiUpdate {
 /// The input of Grok's `use_tool` call, which runs a tool server's tool
 /// by its name (`grok-elicitation`).
 #[derive(Deserialize)]
-pub(super) struct UseTool {
-    pub(super) tool_name: String,
+struct UseTool {
+    tool_name: String,
 }
 
 fn tool_state(status: Option<&ToolCallStatus>) -> wire::ToolState {
@@ -898,6 +898,11 @@ impl State {
             ask_item_key: String::new(),
             exit_code,
             output_truncated,
+            // Read from the input on emitting, as an update may change it.
+            command: String::new(),
+            command_description: String::new(),
+            amux_tool: String::new(),
+            amux_arguments_json: Vec::new(),
         };
         if let Some(raw) = &call.raw_output {
             number_diffs(&mut tool.diffs, raw);

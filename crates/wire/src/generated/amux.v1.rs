@@ -15544,6 +15544,23 @@ pub struct AcpTool {
     /// The agent cut the command's output short before sending it.
     #[prost(bool, tag = "12")]
     pub output_truncated: bool,
+    /// The command an execute call runs, read from its input by the field the
+    /// agent writes it in; empty for any other call, and for one whose input
+    /// names none, which a client titles by `title` instead.
+    #[prost(string, tag = "13")]
+    pub command: ::prost::alloc::string::String,
+    /// What the agent said the command is for; empty when it said nothing.
+    #[prost(string, tag = "14")]
+    pub command_description: ::prost::alloc::string::String,
+    /// The tool of amux's own server the call runs (`start_subagent`…), by
+    /// the agent's way of naming a tool server's tool; empty for any other
+    /// call.
+    #[prost(string, tag = "15")]
+    pub amux_tool: ::prost::alloc::string::String,
+    /// The arguments that tool was given, as JSON: the call's input, or the
+    /// part of it a tool that runs another by name passes on.
+    #[prost(bytes = "vec", tag = "16")]
+    pub amux_arguments_json: ::prost::alloc::vec::Vec<u8>,
 }
 impl ::prost::Name for AcpTool {
     const NAME: &'static str = "AcpTool";

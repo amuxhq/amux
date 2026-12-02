@@ -40,22 +40,22 @@ snapshot WORKING queue=[] working_on=- at=1364 conversation=45829441-1fea-44bb-b
 ## 28 recorded 27: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=3621 conversation=45829441-1fea-44bb-b959-cc8aec4e43b6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9041/1048576 plan=?
 ## 30 recorded 29: fact Rpc method=session/update
-item tool:call_1714939669286364872 tool open at=3624 text="" EXECUTE RUNNING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=1
+item tool:call_1714939669286364872 tool open at=3624 text="" EXECUTE RUNNING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" command="./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=1
 ## 32 recorded 31: fact Rpc method=session/update
-item tool:call_1714939669286364872 tool open at=3624 text="" EXECUTE PENDING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=1
+item tool:call_1714939669286364872 tool open at=3624 text="" EXECUTE PENDING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" command="./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=1
 ## 33 recorded 32: fact Rpc method=session/request_permission
-item tool:call_1714939669286364872 tool open at=3624 text="" EXECUTE PENDING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=1
+item tool:call_1714939669286364872 tool open at=3624 text="" EXECUTE PENDING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" command="./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=1
 snapshot NEEDS_YOU queue=[] working_on=- at=3625 conversation=45829441-1fea-44bb-b959-cc8aec4e43b6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[ask-1:permission[allow=ALLOW_ONCE,deny=REJECT_ONCE]] context=9041/1048576 plan=?
 notice ask ask-1 other "" "./amux-acp-allow-always.sh amux-acp-allow-always.txt" why="" more=0
 ## 34 recorded 33: input p1-4
 effect write "{\"id\":\"1\",\"jsonrpc\":\"2.0\",\"result\":{\"outcome\":{\"optionId\":\"allow\",\"outcome\":\"selected\"}}}"
 effect reply p1-4 accepted
-item tool:call_1714939669286364872 tool open at=3624 text="" EXECUTE PENDING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" decision=ALLOWED input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=1
+item tool:call_1714939669286364872 tool open at=3624 text="" EXECUTE PENDING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" decision=ALLOWED command="./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=1
 snapshot WORKING queue=[] working_on=- at=3625 conversation=45829441-1fea-44bb-b959-cc8aec4e43b6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9041/1048576 plan=?
 ## 36 recorded 35: fact Rpc method=session/update
-item tool:call_1714939669286364872 tool open at=3624 text="" EXECUTE RUNNING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" decision=ALLOWED input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=1
+item tool:call_1714939669286364872 tool open at=3624 text="" EXECUTE RUNNING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" decision=ALLOWED command="./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=1
 ## 38 recorded 37: fact Rpc method=session/update
-item tool:call_1714939669286364872 tool final at=3624 text="Created At: 2026-11-20T20:27:03+01:00\nCompleted At: 2026-11-20T20:27:03+01:00\nCommand exited with code 0.\n\nNo output from the command." EXECUTE SUCCEEDED "./amux-acp-allow-always.sh amux-acp-allow-always.txt" decision=ALLOWED exit=0 input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=1
+item tool:call_1714939669286364872 tool final at=3624 text="Created At: 2026-11-20T20:27:03+01:00\nCompleted At: 2026-11-20T20:27:03+01:00\nCommand exited with code 0.\n\nNo output from the command." EXECUTE SUCCEEDED "./amux-acp-allow-always.sh amux-acp-allow-always.txt" decision=ALLOWED exit=0 command="./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=1
 ## 40 recorded 39: fact Rpc method=session/update
 item message:1 message open at=5429 text="done" turn=1
 ## 42 recorded 41: fact Rpc method=session/update
@@ -75,22 +75,22 @@ turn 2 open at=5538 opened_by=[prompt:70312d35]
 ## 48 recorded 47: fact Rpc method=session/update
 snapshot WORKING queue=[] working_on=- at=7833 conversation=45829441-1fea-44bb-b959-cc8aec4e43b6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9301/1048576 plan=?
 ## 50 recorded 49: fact Rpc method=session/update
-item tool:call_17224119568329202485 tool open at=7836 text="" EXECUTE RUNNING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=2
+item tool:call_17224119568329202485 tool open at=7836 text="" EXECUTE RUNNING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" command="./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=2
 ## 52 recorded 51: fact Rpc method=session/update
-item tool:call_17224119568329202485 tool open at=7836 text="" EXECUTE PENDING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=2
+item tool:call_17224119568329202485 tool open at=7836 text="" EXECUTE PENDING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" command="./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=2
 ## 54 recorded 53: fact Rpc method=session/request_permission
-item tool:call_17224119568329202485 tool open at=7836 text="" EXECUTE PENDING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=2
+item tool:call_17224119568329202485 tool open at=7836 text="" EXECUTE PENDING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" command="./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=2
 snapshot NEEDS_YOU queue=[] working_on=- at=7839 conversation=45829441-1fea-44bb-b959-cc8aec4e43b6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[ask-2:permission[allow=ALLOW_ONCE,deny=REJECT_ONCE]] context=9301/1048576 plan=?
 notice ask ask-2 other "" "./amux-acp-allow-always.sh amux-acp-allow-always.txt" why="" more=0
 ## 55 recorded 54: input p1-6
 effect write "{\"id\":\"2\",\"jsonrpc\":\"2.0\",\"result\":{\"outcome\":{\"optionId\":\"allow\",\"outcome\":\"selected\"}}}"
 effect reply p1-6 accepted
-item tool:call_17224119568329202485 tool open at=7836 text="" EXECUTE PENDING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" decision=ALLOWED input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=2
+item tool:call_17224119568329202485 tool open at=7836 text="" EXECUTE PENDING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" decision=ALLOWED command="./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=2
 snapshot WORKING queue=[] working_on=- at=7839 conversation=45829441-1fea-44bb-b959-cc8aec4e43b6 model_name="Gemini 3.8 Flash" sign_in=SIGNED_IN - background=? asks=[] context=9301/1048576 plan=?
 ## 57 recorded 56: fact Rpc method=session/update
-item tool:call_17224119568329202485 tool open at=7836 text="" EXECUTE RUNNING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" decision=ALLOWED input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=2
+item tool:call_17224119568329202485 tool open at=7836 text="" EXECUTE RUNNING "./amux-acp-allow-always.sh amux-acp-allow-always.txt" decision=ALLOWED command="./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=2
 ## 59 recorded 58: fact Rpc method=session/update
-item tool:call_17224119568329202485 tool final at=7836 text="Created At: 2026-11-20T20:27:07+01:00\nCompleted At: 2026-11-20T20:27:07+01:00\nCommand exited with code 0.\n\nNo output from the command." EXECUTE SUCCEEDED "./amux-acp-allow-always.sh amux-acp-allow-always.txt" decision=ALLOWED exit=0 input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=2
+item tool:call_17224119568329202485 tool final at=7836 text="Created At: 2026-11-20T20:27:07+01:00\nCompleted At: 2026-11-20T20:27:07+01:00\nCommand exited with code 0.\n\nNo output from the command." EXECUTE SUCCEEDED "./amux-acp-allow-always.sh amux-acp-allow-always.txt" decision=ALLOWED exit=0 command="./amux-acp-allow-always.sh amux-acp-allow-always.txt" input="{\"CommandLine\":\"./amux-acp-allow-always.sh amux-acp-allow-always.txt\",\"WaitMsBef…" turn=2
 ## 61 recorded 60: fact Rpc method=session/update
 item message:2 message open at=9574 text="done" turn=2
 ## 63 recorded 62: fact Rpc method=session/update

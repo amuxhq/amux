@@ -61,8 +61,8 @@ id = "C6"
 item = "Command"
 claude = { mark = "partial", carriers = ["item:tool"], golden = [" tool final ", "\" Bash TOOL_STATE_SUCCEEDED"] }
 codex = { mark = "full", carriers = ["item:work.command"], golden = [" work final ", " command ", " exit="] }
-# The command is in the call's title and input, as each agent writes them.
-acp = { mark = "partial", carriers = ["item:tool"], golden = [" tool final ", " EXECUTE SUCCEEDED "] }
+# The interpreter reads the command from the field each agent writes it in.
+acp = { mark = "full", carriers = ["item:tool.command"], golden = [" tool final ", " EXECUTE SUCCEEDED ", " command="] }
 
 [[row]]
 id = "C7"

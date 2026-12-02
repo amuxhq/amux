@@ -1074,7 +1074,7 @@ fn acp_permission_body(
     item_key: &str,
     permission: &wire::AcpPermission,
 ) -> AskBody {
-    use crate::rows::acp::{command_of, diff_patch};
+    use crate::rows::acp::{command, diff_patch};
     let tool = match state.transcript().get(item_key).map(|held| &held.body) {
         Some(ui_state::ItemBody::Acp(wire::acp_item::Kind::Tool(tool))) => tool.clone(),
         _ => wire::AcpTool {
@@ -1091,7 +1091,7 @@ fn acp_permission_body(
     let input: Value = serde_json::from_slice(&tool.input_json).unwrap_or(Value::Null);
     match wire::AcpToolKind::try_from(permission.kind).unwrap_or_default() {
         wire::AcpToolKind::Execute => {
-            let (command, description) = command_of(&tool, &input);
+            let (command, description) = command(&tool);
             AskBody::Command {
                 command,
                 cwd: String::new(),

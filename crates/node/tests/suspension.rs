@@ -562,7 +562,6 @@ async fn an_acp_agent_that_cannot_reopen_its_conversation_never_suspends() {
     let runtime = runtime(&daemon, &install);
     let create = |agent: &str| wire::CreateAgentRequest {
         provider: agent.to_owned(),
-        kind: wire::Kind::Acp as i32,
         ..create(&install.work, &format!("{agent}-one"), Some("say hello"))
     };
     let keeper = runtime.spawn(create("keeper"), None).await.unwrap();

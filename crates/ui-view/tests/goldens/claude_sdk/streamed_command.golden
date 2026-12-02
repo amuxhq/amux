@@ -15,7 +15,7 @@
 == settings
   model* unlisted claude-opus-5-5 "Opus 5.5" efforts=[]
   permission* unlisted "default" "default" unsettable
-  mode* unlisted "default" "default" unsettable
-  changes: model NotOffered · effort NotOffered · permission NotOffered · mode NotOffered
+  mode* unlisted "default" "default"
+  changes: none
   command /rename source="" hint="<name>" "Rename the agent"
   controls: model=Some("Opus 5.5") effort=None permission=None mode=None

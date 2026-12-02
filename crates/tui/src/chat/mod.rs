@@ -113,8 +113,6 @@ pub enum ChatEffect {
     Discard {
         id: Vec<u8>,
     },
-    /// Takes Claude's own view back to this agent's conversation.
-    SwitchBack,
     /// Older history: the session picks how much.
     Page,
     /// Read the work of a finished turn the reader opened, as much of it

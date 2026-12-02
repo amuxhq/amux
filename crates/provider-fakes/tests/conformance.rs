@@ -9,7 +9,6 @@ use provider_fakes::{Kind, conformance};
 fn binary(kind: Kind) -> &'static str {
     match kind {
         Kind::ClaudeSdk => source_tree::bin!("fake-claude-sdk"),
-        Kind::ClaudePty => source_tree::bin!("fake-claude-pty"),
         Kind::Codex => source_tree::bin!("fake-codex"),
         Kind::Acp => source_tree::bin!("fake-acp"),
     }
@@ -41,7 +40,7 @@ macro_rules! recordings {
             async fn $name() {
                 crate::support::ready();
                 let recording = root($root).join($dir);
-                if let Err(drift) = conformance($kind, Path::new(binary($kind)), &recording).await {
+                if let Err(drift) = conformance(Path::new(binary($kind)), &recording).await {
                     panic!("{drift}");
                 }
             }
@@ -100,82 +99,6 @@ mod claude_sdk {
         text_turn => "text_turn",
         usage => "usage",
     });
-}
-
-/// Terminal Claude's corpus: captures from live runs, driven by amux's own
-/// interpreter. ConPTY re-renders the child's output in its own escape
-/// sequences, so byte-exact playback against these Unix recordings cannot
-/// hold on Windows; see docs/ARCHITECTURE.md, "Windows, as a stated cost".
-// out of scope on Windows: terminal Claude.
-#[cfg(unix)]
-mod claude_pty {
-    use super::*;
-
-    recordings!(Kind::ClaudePty, "interpret/fixtures/claude_pty/live", {
-        api_error => "api_error",
-        background_shell => "background_shell",
-        cleared => "cleared",
-        compacted => "compacted",
-        configured_turn => "configured_turn",
-        failing_command => "failing_command",
-        image => "image",
-        interrupted => "interrupted",
-        long_prompt => "long_prompt",
-        mode_cycle => "mode_cycle",
-        multi_turn => "multi_turn",
-        permission_callback => "permission_callback",
-        permission_denied => "permission_denied",
-        permission_scoped => "permission_scoped",
-        plan => "plan",
-        plan_reviewed => "plan_reviewed",
-        question_asked => "question_asked",
-        question_dismissed => "question_dismissed",
-        question_every_shape => "question_every_shape",
-        questions => "questions",
-        resumed => "resumed",
-        sign_in_problem => "sign_in_problem",
-        steer_folded => "steer_folded",
-        subagent_amux_tools => "subagent_amux_tools",
-        subagent_ask => "subagent_ask",
-        subagent_continued => "subagent_continued",
-        subagent_elicitation => "subagent_elicitation",
-        subagent_nested => "subagent_nested",
-        subagent_resumed => "subagent_resumed",
-        subagent_stopped => "subagent_stopped",
-        subagent_stopped_foreground => "subagent_stopped_foreground",
-        subagent_task => "subagent_task",
-        subagents_parallel => "subagents_parallel",
-        task_list => "task_list",
-        terminal_allow => "terminal_allow",
-        terminal_escape => "terminal_escape",
-        terminal_question => "terminal_question",
-        text_turn => "text_turn",
-    });
-
-    /// What terminal Claude wrote for its subagents is among what a played
-    /// recording is held to: each one's transcript and its meta.json, as
-    /// they were left.
-    #[test]
-    fn a_recordings_subagent_files_are_played() {
-        let recording = root("interpret/fixtures/claude_pty/live").join("subagents_parallel");
-        let process = provider_fakes::playback::process(&recording, "pty").unwrap();
-        let files = provider_fakes::playback::subagent_files(&process.events);
-        let names: Vec<&str> = files.iter().map(|(_, file, _)| file.as_str()).collect();
-        assert_eq!(
-            names.len(),
-            6,
-            "three subagents, a transcript and a meta each: {names:?}"
-        );
-        for (_, file, contents) in &files {
-            assert!(file.starts_with("subagents/agent-"), "{file}");
-            if file.ends_with(".meta.json") {
-                let meta: serde_json::Value = serde_json::from_slice(contents).unwrap();
-                assert_eq!(meta["finished"], true, "{file} as Claude left it");
-            } else {
-                assert!(contents.ends_with(b"\n") && contents.len() > 1000, "{file}");
-            }
-        }
-    }
 }
 
 /// Codex's corpus: captures from live runs, driven by amux's own

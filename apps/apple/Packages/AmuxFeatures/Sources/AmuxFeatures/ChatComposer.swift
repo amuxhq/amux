@@ -158,8 +158,8 @@ struct ComposerBox: View {
     private func pillWords(_ controls: ControlsSummary) -> (model: String, detail: String, unusual: [String])? {
         if let chip = ChatWords.chip(controls, context: model.frame?.context) { return chip }
         guard let settings = model.settings, let name = model.frame?.provider.name,
-              settings.changeable.model == .pick || settings.changeable.effort == .pick
-                || settings.changeable.mode == .pick
+              settings.changeable.model || settings.changeable.effort
+                || settings.changeable.mode
         else { return nil }
         return (name, "", [])
     }
@@ -1098,7 +1098,7 @@ struct PlusCard: View {
                     }
                 }
             }
-            if let settings, !settings.permissions.isEmpty || settings.changeable.permission == .cycle {
+            if let settings, !settings.permissions.isEmpty {
                 permissions(settings)
             }
         }

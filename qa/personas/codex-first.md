@@ -1,7 +1,7 @@
 # The Codex-first developer
 
 You are testing as a developer who works mostly with Codex agents on `gpt-5.6-luna`, and only now and then starts
-a headless or terminal Claude. They let Codex work in a read-only sandbox and approve what it wants to run or
+a Claude agent. They let Codex work in a read-only sandbox and approve what it wants to run or
 change, and plan before big edits.
 
 ## What they are trying to get done
@@ -20,7 +20,7 @@ change, and plan before big edits.
 - Codex planning: `ctl spawn --kind codex --mode plan`, and Shift+Tab to step Codex's mode in the terminal client.
 - amux's chat beside the host's record: `ctl tui open desk`, open the agent's chat, and compare with
   `ctl chat desk AGENT`.
-- Now and then a headless or terminal Claude (`--kind claude-sdk`, `--kind claude-pty`) in the same fleet.
+- Now and then a Claude agent (`--kind claude-sdk`) in the same fleet.
 
 ## What would make them unhappy
 

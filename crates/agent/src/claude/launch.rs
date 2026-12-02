@@ -46,17 +46,6 @@ pub const CHILD_SESSION_ENV_SCRUB: &[&str] = &[
     "CLAUDE_CODE_MESSAGING_TOKEN",
 ];
 
-/// Provider settings amux pins after user settings have been read.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct ManagedSettings {
-    pub hook_command: Vec<String>,
-    pub permissions_allow: Vec<String>,
-    /// Let messages from other sessions on the messaging socket through at
-    /// once. Without it a session in bypass-permissions mode holds them
-    /// behind an approval nobody is there to give.
-    pub accept_cross_session: bool,
-}
-
 /// Read each user `--settings` source relative to `cwd` and merge it in order.
 pub fn load_user_settings(cwd: &Path, sources: &[String]) -> Result<Option<Value>> {
     let mut merged = Value::Object(serde_json::Map::new());
@@ -66,24 +55,15 @@ pub fn load_user_settings(cwd: &Path, sources: &[String]) -> Result<Option<Value
     Ok((!sources.is_empty()).then_some(merged))
 }
 
-/// Merge managed hooks and settings after user settings so the provider's
-/// routing cannot be replaced accidentally: the result is Claude's one
-/// managed `--settings` value.
-pub fn merged_settings(user: Option<Value>, managed: &ManagedSettings) -> Value {
+/// Merge the permission rules amux pins, `allow`, after the user's settings,
+/// so a user setting adds to them rather than replacing them: the result
+/// is Claude's one `--settings` value.
+pub fn merged_settings(user: Option<Value>, allow: &[String]) -> Value {
     let mut merged = user.unwrap_or_else(|| Value::Object(serde_json::Map::new()));
-    if !managed.hook_command.is_empty() {
-        deep_merge(&mut merged, managed_hook_settings(&managed.hook_command));
-    }
-    if managed.accept_cross_session {
+    if !allow.is_empty() {
         deep_merge(
             &mut merged,
-            serde_json::json!({"crossSessionInbound": "accept"}),
-        );
-    }
-    if !managed.permissions_allow.is_empty() {
-        deep_merge(
-            &mut merged,
-            serde_json::json!({"permissions": {"allow": managed.permissions_allow}}),
+            serde_json::json!({"permissions": {"allow": allow}}),
         );
     }
     merged
@@ -167,89 +147,24 @@ fn deep_merge(destination: &mut Value, addition: Value) {
     }
 }
 
-/// The hook events terminal Claude reports to the agent. MessageDisplay
-/// streams the reply as Claude draws it; PermissionRequest and Elicitation
-/// are answered (see [`crate::claude::hooks::ANSWERED_EVENTS`]);
-/// SubagentStart names each subagent, whose own transcript the agent then
-/// follows.
-pub const HOOK_EVENTS: &[&str] = &[
-    "SessionStart",
-    "SessionEnd",
-    "UserPromptSubmit",
-    "PermissionRequest",
-    "PermissionDenied",
-    "PreToolUse",
-    "PostToolUse",
-    "PostToolUseFailure",
-    "Stop",
-    "SubagentStart",
-    "Elicitation",
-    "MessageDisplay",
-    "PostModelSwitch",
-];
-
-/// How long Claude waits on a hook amux answers before giving up on it
-/// and leaving the question to its own dialog: a week, so an ask left
-/// overnight can still be answered from any client.
-const ANSWER_TIMEOUT_SECS: u64 = 7 * 24 * 60 * 60;
-
-/// The command runs as given, with no shell between Claude and it.
-fn managed_hook_settings(command: &[String]) -> Value {
-    let (program, args) = command.split_first().expect("a hook command");
-    let hooks: serde_json::Map<String, Value> = HOOK_EVENTS
-        .iter()
-        .map(|event| {
-            let mut hook = serde_json::json!({
-                "type": "command",
-                "command": program,
-                "args": args,
-            });
-            if crate::claude::hooks::ANSWERED_EVENTS.contains(event) {
-                hook["timeout"] = ANSWER_TIMEOUT_SECS.into();
-            }
-            ((*event).to_owned(), serde_json::json!([{"hooks": [hook]}]))
-        })
-        .collect();
-    serde_json::json!({ "hooks": hooks })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn managed_settings_append_user_hooks_and_pin_managed_values() {
+    fn managed_settings_keep_the_users_and_add_amuxs_rules_to_theirs() {
         let user = serde_json::json!({
             "theme": "dark",
-            "hooks": {"Stop": [{"hooks": [{"command": "user-hook"}]}]}
+            "permissions": {"allow": ["Bash(ls)"]},
         });
-        let managed = ManagedSettings {
-            hook_command: vec![
-                "/Applications/amux tool".into(),
-                "hooks".into(),
-                "claude".into(),
-            ],
-            permissions_allow: vec!["Read(/managed/artifacts/**)".into()],
-            accept_cross_session: true,
-        };
-        let settings = merged_settings(Some(user), &managed);
+        let settings = merged_settings(Some(user), &["Read(/managed/artifacts/**)".into()]);
         assert_eq!(settings["theme"], "dark");
-        assert_eq!(settings["crossSessionInbound"], "accept");
-        assert_eq!(settings["hooks"]["Stop"].as_array().unwrap().len(), 2);
-        let start = &settings["hooks"]["SessionStart"][0]["hooks"][0];
-        assert_eq!(start["command"], "/Applications/amux tool");
-        assert_eq!(start["args"], serde_json::json!(["hooks", "claude"]));
-        assert!(start.get("timeout").is_none());
-        assert_eq!(
-            settings["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"],
-            ANSWER_TIMEOUT_SECS
-        );
-        assert!(settings["hooks"]["PreToolUse"].is_array());
-        assert!(settings["hooks"]["PostToolUse"].is_array());
         assert_eq!(
             settings["permissions"]["allow"],
-            serde_json::json!(["Read(/managed/artifacts/**)"])
+            serde_json::json!(["Bash(ls)", "Read(/managed/artifacts/**)"])
         );
+        assert!(settings.get("crossSessionInbound").is_none());
+        assert!(settings.get("hooks").is_none());
     }
 
     #[test]

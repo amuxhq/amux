@@ -327,7 +327,7 @@ impl Machine {
         for dir in [&appdata, &local, &temp, &providers, &work] {
             std::fs::create_dir_all(dir).unwrap();
         }
-        // One `claude` for both Claude kinds, as on a real machine.
+        // The providers on PATH by their own names, as on a real machine.
         for (name, fake) in [("claude", "fake-claude-sdk"), ("codex", "fake-codex")] {
             dispatch::link(&program(binaries(), fake), &program(&providers, name)).unwrap();
         }

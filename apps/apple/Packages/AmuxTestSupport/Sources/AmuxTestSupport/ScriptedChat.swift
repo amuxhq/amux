@@ -75,29 +75,24 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         host: Array(repeating: 1, count: 16), agent: Array(repeating: 2, count: 16))
 
     /// A fixture's agent program, as a host would name it, and what an
-    /// agent of that kind can do: Claude for either Claude kind, Codex, and
-    /// for an ACP agent OpenCode.
+    /// agent of that kind can do: Claude, Codex, and for an ACP agent
+    /// OpenCode.
     public static func provider(of kind: Kind) -> (ProviderLabel, Capabilities) {
         switch kind {
         case .codex:
             (ProviderLabel(provider: "codex", name: "Codex"),
              Capabilities(
-                stopsJob: true, switchesBack: false, resumable: true, sendsNow: true,
+                stopsJob: true, resumable: true, sendsNow: true,
                 images: true, files: true, passesUnknownCommands: false))
         case .acp:
             (ProviderLabel(provider: "opencode", name: "OpenCode"),
              Capabilities(
-                stopsJob: false, switchesBack: false, resumable: true, sendsNow: false,
-                images: true, files: true, passesUnknownCommands: true))
-        case .claudePty:
-            (ProviderLabel(provider: "claude", name: "Claude"),
-             Capabilities(
-                stopsJob: false, switchesBack: true, resumable: true, sendsNow: true,
+                stopsJob: false, resumable: true, sendsNow: false,
                 images: true, files: true, passesUnknownCommands: true))
         case .claudeSdk, .unspecified:
             (ProviderLabel(provider: "claude", name: "Claude"),
              Capabilities(
-                stopsJob: true, switchesBack: false, resumable: true, sendsNow: true,
+                stopsJob: true, resumable: true, sendsNow: true,
                 images: true, files: true, passesUnknownCommands: true))
         }
     }
@@ -106,12 +101,12 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
         name: String = "refactor-auth", kind: Kind = .claudeSdk, phase: PhaseView = .idle,
         mode: Composer = .send, activity: Activity? = nil, caughtUp: Bool = true,
         hasOlder: Bool = false, queue: [QueuedRow] = [], underway: [SentPrompt] = [],
-        refused: [RefusedPrompt] = [], switchedAway: Bool = false, reviewChip: ReviewChip? = nil
+        refused: [RefusedPrompt] = [], reviewChip: ReviewChip? = nil
     ) -> ChatFrame {
         let (provider, capabilities) = provider(of: kind)
         return ChatFrame(
             agent: agent, name: name, provider: provider, capabilities: capabilities, phase: phase,
-            composer: ComposerView(mode: mode, switchedAway: switchedAway, activity: activity), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live,
+            composer: ComposerView(mode: mode, activity: activity), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live,
             caughtUp: caughtUp, hasOlder: hasOlder, arrivalsHeld: false, queue: queue,
             underway: underway, refused: refused, askInput: nil, context: nil,
             ended: nil,

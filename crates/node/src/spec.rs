@@ -12,8 +12,8 @@ use std::{fs, io};
 
 use prost::Message as _;
 use wire::{
-    AgentRef, AgentSettings, AgentSpec, Bootstrap, Catalogue, EffectiveConfig, Kind,
-    PromptSubmission, bootstrap,
+    AgentRef, AgentSettings, AgentSpec, Bootstrap, EffectiveConfig, Kind, PromptSubmission,
+    bootstrap,
 };
 
 use crate::runtime::{Launch, RegistryError};
@@ -110,7 +110,7 @@ fn claude_permission_mode(settings: &AgentSettings) -> Option<&String> {
 pub fn resolve(kind: Kind, provider: &str, settings: &AgentSettings, args: &[String]) -> Resolved {
     let settings = settings.clone();
     let provider_args = match kind {
-        Kind::ClaudePty | Kind::ClaudeSdk => {
+        Kind::ClaudeSdk => {
             let mut args = args.to_vec();
             for (flag, value) in [
                 ("--model", settings.model.as_ref()),
@@ -168,14 +168,11 @@ pub struct Picked {
 }
 
 impl Picked {
-    /// A pick worth keeping: only amux's own chat keeps them, since Claude
-    /// in its own terminal follows Claude's settings. An ACP agent's are
-    /// kept by its id; never its mode, whose default is the agent's own.
+    /// A pick worth keeping: a model or effort of an agent with a kind and
+    /// a provider. An ACP agent's are kept by its id; never its mode, whose
+    /// default is the agent's own.
     fn worth_keeping(self) -> Option<Self> {
-        let kept = match self.kind {
-            Kind::ClaudeSdk | Kind::Codex | Kind::Acp => !self.provider.is_empty(),
-            Kind::ClaudePty | Kind::Unspecified => false,
-        };
+        let kept = self.kind != Kind::Unspecified && !self.provider.is_empty();
         (kept && (self.model.is_some() || self.effort.is_some())).then_some(self)
     }
 
@@ -192,7 +189,7 @@ impl Picked {
                 codex::Of::Effort(set) => (None, set.effort),
                 _ => return None,
             },
-            KindInput::ClaudeSdk(_) | KindInput::Acp(_) | KindInput::ClaudePty(_) => return None,
+            KindInput::ClaudeSdk(_) | KindInput::Acp(_) => return None,
         };
         Self {
             kind: Kind::Codex,
@@ -256,12 +253,10 @@ impl Default for PickKeeper {
 }
 
 /// `settings` with what they do not choose filled from the host's
-/// remembered picks for `provider`. Claude in its own terminal keeps to
-/// Claude's settings, a model or effort the person passed as Claude's own
-/// arguments wins, and a remembered effort its model does not take is left
-/// for the provider to decide. A mode is never remembered.
+/// remembered picks for `provider`. A model or effort the person passed as
+/// Claude's own arguments wins, and a remembered effort its model does not
+/// take is left for the provider to decide. A mode is never remembered.
 pub fn with_remembered(
-    kind: Kind,
     provider: &str,
     settings: &AgentSettings,
     args: &[String],
@@ -269,9 +264,6 @@ pub fn with_remembered(
     offered: Option<&wire::Catalogue>,
 ) -> AgentSettings {
     let mut filled = settings.clone();
-    if kind == Kind::ClaudePty {
-        return filled;
-    }
     let named = |flag: &str| {
         args.iter()
             .any(|arg| arg == flag || arg.starts_with(&format!("{flag}=")))
@@ -321,7 +313,7 @@ fn program(launch: &Launch, kind: Kind, resolved: &Resolved) -> Result<Program, 
     };
     match kind {
         Kind::Codex => Ok(common(&launch.codex_command)),
-        Kind::ClaudePty | Kind::ClaudeSdk => Ok(common(&launch.claude_command)),
+        Kind::ClaudeSdk => Ok(common(&launch.claude_command)),
         Kind::Acp => {
             let agent = launch
                 .agents
@@ -357,8 +349,6 @@ pub struct Incarnation<'a> {
     pub created_at_ms: i64,
     pub incarnation: u32,
     pub bootstrap: Option<Bootstrap>,
-    /// What the host's provider offers, for a kind that cannot be asked.
-    pub offered: Option<Catalogue>,
     /// The branch the agent's worktree was made from, when its host made one.
     pub base_branch: Option<String>,
     /// The parent's conversation a forked agent's first incarnation copies.
@@ -395,7 +385,6 @@ pub fn build(launch: &Launch, at: Incarnation<'_>) -> Result<AgentSpec, Registry
         created_at_ms: at.created_at_ms,
         incarnation: at.incarnation,
         bootstrap: at.bootstrap,
-        offered: at.offered,
         base_branch: at.base_branch,
         fork: at.fork,
         experimental: experimental(launch, parentless),
@@ -505,12 +494,12 @@ mod tests {
     #[test]
     fn a_resume_carries_the_persons_arguments_and_the_settings_last_run_with() {
         let created = resolve(
-            Kind::ClaudePty,
+            Kind::ClaudeSdk,
             "claude",
             &settings(Some("opus"), None, Some("plan"), None),
             &args(&["--verbose", "--add-dir", "/tmp"]),
         );
-        let previous = previous(Kind::ClaudePty, created);
+        let previous = previous(Kind::ClaudeSdk, created);
         let resumed = carry(
             &previous,
             &settings(None, Some("high"), Some("acceptEdits"), None),
@@ -535,7 +524,7 @@ mod tests {
     #[test]
     fn a_resume_keeps_the_persons_own_setting_arguments() {
         let created = resolve(
-            Kind::ClaudePty,
+            Kind::ClaudeSdk,
             "claude",
             &settings(None, Some("high"), None, None),
             &args(&[
@@ -546,7 +535,7 @@ mod tests {
                 "low",
             ]),
         );
-        let previous = previous(Kind::ClaudePty, created);
+        let previous = previous(Kind::ClaudeSdk, created);
         let resumed = carry(&previous, &AgentSettings::NONE);
         assert_eq!(
             resumed.provider_args,
@@ -583,7 +572,6 @@ mod tests {
                     created_at_ms: 0,
                     incarnation: 1,
                     bootstrap: None,
-                    offered: None,
                     base_branch: None,
                     fork: None,
                 },
@@ -642,7 +630,6 @@ mod tests {
                 created_at_ms: 0,
                 incarnation: 1,
                 bootstrap: None,
-                offered: None,
                 base_branch: None,
                 fork: None,
             },
@@ -755,22 +742,20 @@ mod tests {
     /// the permission alone, with no stale plan argument.
     #[test]
     fn a_claude_started_planning_launches_in_plan_and_keeps_its_permission() {
-        for kind in [Kind::ClaudeSdk, Kind::ClaudePty] {
-            let resolved = resolve(
-                kind,
-                "claude",
-                &settings(None, None, Some("acceptEdits"), Some("plan")),
-                &[],
-            );
-            assert_eq!(resolved.provider_args, ["--permission-mode", "plan"]);
-            assert_eq!(resolved.settings.permission.as_deref(), Some("acceptEdits"));
-            assert_eq!(resolved.settings.mode.as_deref(), Some("plan"));
-            let resumed = carry(
-                &previous(kind, resolved),
-                &settings(None, None, Some("acceptEdits"), Some("default")),
-            );
-            assert_eq!(resumed.provider_args, ["--permission-mode", "acceptEdits"]);
-        }
+        let resolved = resolve(
+            Kind::ClaudeSdk,
+            "claude",
+            &settings(None, None, Some("acceptEdits"), Some("plan")),
+            &[],
+        );
+        assert_eq!(resolved.provider_args, ["--permission-mode", "plan"]);
+        assert_eq!(resolved.settings.permission.as_deref(), Some("acceptEdits"));
+        assert_eq!(resolved.settings.mode.as_deref(), Some("plan"));
+        let resumed = carry(
+            &previous(Kind::ClaudeSdk, resolved),
+            &settings(None, None, Some("acceptEdits"), Some("default")),
+        );
+        assert_eq!(resumed.provider_args, ["--permission-mode", "acceptEdits"]);
     }
 
     #[test]
@@ -840,7 +825,6 @@ mod tests {
     #[test]
     fn remembered_picks_fill_only_what_is_not_chosen() {
         let filled = with_remembered(
-            Kind::ClaudeSdk,
             "claude",
             &model(None),
             &[],
@@ -850,34 +834,13 @@ mod tests {
         assert_eq!(filled.model.as_deref(), Some("sonnet"));
         assert_eq!(filled.effort.as_deref(), Some("xhigh"));
 
-        let chosen = with_remembered(
-            Kind::ClaudeSdk,
-            "claude",
-            &model(Some("haiku")),
-            &[],
-            &remembered(),
-            None,
-        );
+        let chosen = with_remembered("claude", &model(Some("haiku")), &[], &remembered(), None);
         assert_eq!(chosen.model.as_deref(), Some("haiku"));
-    }
-
-    #[test]
-    fn claude_in_its_own_terminal_keeps_to_claudes_settings() {
-        let filled = with_remembered(
-            Kind::ClaudePty,
-            "claude",
-            &model(None),
-            &[],
-            &remembered(),
-            None,
-        );
-        assert_eq!(filled, model(None));
     }
 
     #[test]
     fn a_persons_arguments_beat_a_remembered_pick() {
         let filled = with_remembered(
-            Kind::ClaudeSdk,
             "claude",
             &model(None),
             &args(&["--model=opus", "--effort", "low"]),
@@ -890,7 +853,6 @@ mod tests {
     #[test]
     fn a_remembered_effort_the_model_cannot_take_is_left_out() {
         let filled = with_remembered(
-            Kind::ClaudeSdk,
             "claude",
             &model(None),
             &[],
@@ -915,32 +877,18 @@ mod tests {
                 effort: None,
             })
         );
-        assert_eq!(picked(Kind::ClaudePty, true, true), None);
+        assert_eq!(picked(Kind::Unspecified, true, true), None);
     }
 
     #[test]
     fn an_acp_agents_picks_are_remembered_by_its_id_but_never_its_mode() {
-        let filled = with_remembered(
-            Kind::Acp,
-            "opencode",
-            &AgentSettings::NONE,
-            &[],
-            &remembered(),
-            None,
-        );
+        let filled = with_remembered("opencode", &AgentSettings::NONE, &[], &remembered(), None);
         assert_eq!(filled.model.as_deref(), Some("anthropic/sonnet"));
         assert_eq!(filled.effort.as_deref(), Some("high"));
         assert_eq!(filled.mode, None);
 
         // Another agent's picks are its own.
-        let other = with_remembered(
-            Kind::Acp,
-            "gemini",
-            &AgentSettings::NONE,
-            &[],
-            &remembered(),
-            None,
-        );
+        let other = with_remembered("gemini", &AgentSettings::NONE, &[], &remembered(), None);
         assert!(other.is_none());
 
         let chosen = settings(Some("anthropic/opus"), None, None, Some("plan"));

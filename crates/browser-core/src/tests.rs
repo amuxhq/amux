@@ -36,7 +36,6 @@ fn fleet_with_one_agent(kind: wire::Kind) -> u32 {
                 provider: "claude".into(),
                 descriptor: Some(wire::ProviderDescriptor {
                     name: "Claude".into(),
-                    kind: wire::Kind::ClaudeSdk as i32,
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -45,7 +44,6 @@ fn fleet_with_one_agent(kind: wire::Kind) -> u32 {
                 provider: "opencode".into(),
                 descriptor: Some(wire::ProviderDescriptor {
                     name: "OpenCode".into(),
-                    kind: wire::Kind::Acp as i32,
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -151,7 +149,7 @@ fn a_page_review_is_sent_in_the_agents_kind() {
 }
 
 #[test]
-fn a_new_agent_is_the_kind_its_host_publishes() {
+fn a_new_agent_is_the_first_provider_its_host_offers() {
     let fleet = fleet_with_one_agent(wire::Kind::Codex);
     let body = call(json!({
         "op": "createAgent",
@@ -164,16 +162,13 @@ fn a_new_agent_is_the_kind_its_host_publishes() {
         STANDARD.decode(body.as_str().unwrap()).unwrap().as_slice(),
     )
     .unwrap();
-    assert_eq!(
-        (request.provider.as_str(), request.kind()),
-        ("claude", wire::Kind::ClaudeSdk)
-    );
+    assert_eq!(request.provider, "claude");
     assert_eq!(request.cwd, "~/site");
     assert!(request.initial_prompt.is_none());
 }
 
-/// A new agent of the provider the request names starts as that agent,
-/// in the kind its host starts it as; one the host does not offer is
+/// A new agent of the provider the request names starts as that agent;
+/// one the host does not offer is
 /// refused in words, never started as Claude.
 #[test]
 fn a_new_agent_is_the_provider_the_request_names() {
@@ -190,10 +185,7 @@ fn a_new_agent_is_the_provider_the_request_names() {
         STANDARD.decode(body.as_str().unwrap()).unwrap().as_slice(),
     )
     .unwrap();
-    assert_eq!(
-        (request.provider.as_str(), request.kind()),
-        ("opencode", wire::Kind::Acp)
-    );
+    assert_eq!(request.provider, "opencode");
     let refused: Value = serde_json::from_str(&handle(
         &json!({
             "op": "createAgent",

@@ -1,8 +1,7 @@
-//! The Claude corpus: sessions amux drives so that what Claude says in them,
-//! headless or in a terminal, is recorded, joined to the Claude
-//! corpora (`claude-probe join`), and replayed by the interpreter's
-//! goldens, the views' goldens, the fakes' conformance run and the strict
-//! decode tests. What only terminal Claude does is in pty.rs.
+//! The Claude corpus: sessions amux drives so that what Claude says in them
+//! is recorded, joined to the Claude corpus (`claude-probe join`), and
+//! replayed by the interpreter's goldens, the views' goldens, the fakes'
+//! conformance run and the strict decode tests.
 //!
 //! Each is a thing a person does through amux (a conversation compacted or
 //! cleared, a model, permission or effort changed, a question or a tool
@@ -231,9 +230,7 @@ impl Install {
             2,
         )
         .await?;
-        // Headless Claude ends a turn for the command; in a terminal it is
-        // Claude's own and ends none, and its rows land after the hook that
-        // reports the new conversation.
+        // Claude ends a turn for the command.
         self.send(scenario, "/compact").await?;
         follow
             .until(TURN, "the compaction", |log| {
@@ -244,15 +241,8 @@ impl Install {
                     && log.phase() == wire::Phase::Idle
             })
             .await?;
-        if self.kind == Kind::ClaudeSdk {
-            expect_outcome(follow.turn_end(3).await?, wire::TurnOutcome::Completed)?;
-            return self.judged(scenario, &follow);
-        }
-        self.note_model(&follow);
-        let mut live = follow.snapshot().shape(self.kind);
-        live.command_typed_unseen();
-        judge(&self.captured(scenario)?.shape(self.kind), &live)?;
-        Ok(Verdict::Pass)
+        expect_outcome(follow.turn_end(3).await?, wire::TurnOutcome::Completed)?;
+        self.judged(scenario, &follow)
     }
 
     /// A turn, then the conversation cleared: the session reads cleared.
@@ -962,21 +952,12 @@ impl Install {
     }
 
     /// A rejected credential: the turn fails and the sign-in reads failed.
-    /// Terminal Claude asks in its own terminal whether to use an API key
-    /// it finds in its environment, and remembers the answer in the
-    /// owner's own settings; one its key helper prints it takes unasked.
     pub(super) async fn sign_in_problem(&self) -> Result<Verdict, String> {
         let scenario = Scenario::SignInProblem;
         const KEY: &str = "sk-ant-api03-amux-live-invalid";
-        let settings = match self.kind {
-            Kind::ClaudePty => serde_json::json!({
-                "apiKeyHelper": format!("echo {KEY}"),
-                "env": {"CLAUDE_CODE_MAX_RETRIES": "2"},
-            }),
-            _ => serde_json::json!({
-                "env": {"ANTHROPIC_API_KEY": KEY, "CLAUDE_CODE_MAX_RETRIES": "2"},
-            }),
-        }
+        let settings = serde_json::json!({
+            "env": {"ANTHROPIC_API_KEY": KEY, "CLAUDE_CODE_MAX_RETRIES": "2"},
+        })
         .to_string();
         let agent = self
             .create_as(
@@ -995,20 +976,13 @@ impl Install {
         .await?;
         follow.turn_end(1).await?;
         let kind = self.kind;
-        // Terminal Claude reports no sign-in: its problem is the error row
-        // written in place of an answer.
         follow
             .until(TURN, "the sign-in to read the problem", |log| {
                 log.phase() == wire::Phase::Idle
-                    && match kind {
-                        Kind::ClaudePty => claude_items(log)
-                            .iter()
-                            .any(|item| matches!(item, Claude::ApiError(_))),
-                        _ => !matches!(
-                            log.state(kind).sign_in.state(),
-                            wire::SignInState::SignedIn | wire::SignInState::Unspecified
-                        ),
-                    }
+                    && !matches!(
+                        log.state(kind).sign_in.state(),
+                        wire::SignInState::SignedIn | wire::SignInState::Unspecified
+                    )
             })
             .await?;
         self.judged(scenario, &follow)

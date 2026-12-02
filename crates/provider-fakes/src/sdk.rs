@@ -113,9 +113,6 @@ struct Engine {
     /// What the initialize answer offers.
     models: Vec<OfferedModel>,
     commands: Vec<OfferedCommand>,
-    /// Every model takes auto mode, as the scripted Claude's terminal
-    /// offers it.
-    offers_auto_mode: bool,
     mode: String,
     cwd: String,
     ids: Ids,
@@ -252,7 +249,6 @@ impl Engine {
             session,
             models: OfferedModel::offered(&script.models, &model),
             commands: script.commands,
-            offers_auto_mode: script.offers_auto_mode,
             effort: args_effort,
             model,
             mode,
@@ -597,9 +593,6 @@ impl Engine {
                 if let Some(resolved) = &model.resolved_model {
                     offered["resolvedModel"] = json!(resolved);
                 }
-                if self.offers_auto_mode {
-                    offered["supportsAutoMode"] = json!(true);
-                }
                 offered
             }).collect::<Vec<_>>(),
             "output_style": "default",
@@ -647,7 +640,7 @@ impl Engine {
     }
 
     fn init_frame(&self) -> Value {
-        let mut frame = json!({
+        json!({
             "type": "system",
             "subtype": "init",
             // 2.1.325 names the folder it started in and any it was given,
@@ -683,11 +676,13 @@ impl Engine {
             "slash_commands": [],
             "tools": ["Bash", "Read", "Edit", "Write", "AskUserQuestion", "ExitPlanMode"],
             "uuid": uuid(),
-        });
-        if let Some(socket) = &self.args.messaging_socket {
-            frame["messaging_socket_path"] = json!(socket.display().to_string());
-        }
-        frame
+            // Claude names a socket of its own for other sessions' messages
+            // in every init; nothing the fake plays listens on it.
+            "messaging_socket_path": std::env::temp_dir()
+                .join(format!("claude-{}.sock", self.session))
+                .display()
+                .to_string(),
+        })
     }
 
     /// Run one turn from its first message. `Some(code)` ends the process.
@@ -1360,8 +1355,7 @@ impl Engine {
     /// A subagent's steps ran out, or it was stopped: its task ends and its
     /// call returns what it said last, or that it was interrupted. An
     /// interrupt of the turn it runs in cuts it with no notice, and its call
-    /// returns refused, as Claude refuses every call an interrupt cuts
-    /// (terminal Claude's `subagent_stopped_foreground` recording).
+    /// returns refused, as Claude refuses every call an interrupt cuts.
     async fn end_subagent(&mut self, agent: Running) {
         self.subagents
             .retain(|within| within.task != agent.within.task);
@@ -2024,7 +2018,7 @@ impl Engine {
                 self.user_result(&id, blocks.clone(), Ran::Done, blocks)
                     .await;
             }
-            Ask::Link { .. } | Ask::Grant { .. } | Ask::ToolServerDialog { .. } => {
+            Ask::Link { .. } | Ask::Grant { .. } => {
                 unreachable!("refused when the script loaded")
             }
         }

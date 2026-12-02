@@ -70,22 +70,6 @@ fn the_keys_reference_wraps_at_80_columns() {
     );
 }
 
-/// Terminal Claude's model and effort change by typing its own commands;
-/// the one-line notice saying so fits 80 columns whole.
-#[test]
-fn terminal_claudes_model_hint_fits_80_columns() {
-    use ui_view::Changeable;
-    let words = crate::words::by_typing_words(
-        &Changeable::ByTyping("/model".into()),
-        &Changeable::ByTyping("/effort".into()),
-    )
-    .unwrap_or_default();
-    assert!(
-        words.contains("/effort <level>") && crate::text::str_width(&words) <= 76,
-        "the hint does not fit 80 columns: {words:?}"
-    );
-}
-
 /// A running step whose permission was answered "always allow" keeps its
 /// verb and command at 80 columns; the long grant gives way instead.
 #[test]

@@ -262,8 +262,7 @@ pub(crate) fn activity(state: &SessionState, now_ms: i64) -> Option<Activity> {
     })
 }
 
-/// The subject of the step a running activity names: its row's, or for a
-/// call announced before its row landed, the tool's name. A command the
+/// The subject of the step a running activity names: its row's. A command the
 /// agent described is named by what it said it is for, as its row reads;
 /// a path in the agent's folder is named from it, as on the step's row.
 fn step_subject(state: &SessionState, activity: &Activity) -> Option<String> {
@@ -284,13 +283,7 @@ fn step_subject(state: &SessionState, activity: &Activity) -> Option<String> {
             }
             _ => within(&state.agent().cwd, &crate::rows::subject_of(held)),
         },
-        None => state
-            .agent_state()
-            .running_calls
-            .iter()
-            .find(|call| call.tool_use_id == *key)
-            .map(|call| call.tool_name.clone())
-            .unwrap_or_default(),
+        None => String::new(),
     };
     (!subject.is_empty()).then_some(subject)
 }

@@ -2,14 +2,13 @@
 //! test binary: one link per crate instead of one per suite.
 
 mod frames;
-mod pty_corpus;
 mod stream_corpus;
 
 use std::path::PathBuf;
 
 use serde_json::Value;
 
-/// The Claude corpus both corpus suites read.
+/// The Claude corpus the corpus suite reads.
 fn fixtures() -> PathBuf {
     source_tree::crate_dir!().join("../interpret/fixtures")
 }

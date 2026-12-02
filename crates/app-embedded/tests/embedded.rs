@@ -596,7 +596,6 @@ async fn a_phone_keeps_the_workspace_a_desks_row_says() {
             name: Some("fix-header".into()),
             cwd: site.to_string_lossy().into_owned(),
             provider: wire::agents::CLAUDE.into(),
-            kind: wire::Kind::ClaudeSdk as i32,
             new_workspace: true,
             ..Default::default()
         })

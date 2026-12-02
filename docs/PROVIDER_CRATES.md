@@ -13,8 +13,8 @@ to them.
 | Layer | Claude | Codex | ACP agents | Holds |
 |---|---|---|---|---|
 | Protocol crate | [`claude-protocol`](../crates/claude-protocol/src/lib.rs) | [`codex-protocol`](../crates/codex-protocol/src/lib.rs) | [`acp-protocol`](../crates/acp-protocol/src/lib.rs) | Every message in both directions, as types, with a decoder and an encoder. Nothing else. |
-| Interpreter module | [`interpret::claude_pty`](../crates/interpret/src/claude_pty/mod.rs) and [`interpret::claude_sdk`](../crates/interpret/src/claude_sdk/mod.rs) | [`interpret::codex`](../crates/interpret/src/codex/mod.rs) | [`interpret::acp`](../crates/interpret/src/acp/mod.rs) | Deciding what to send and what what was received means. |
-| Agent host module | [`agent::claude`](../crates/agent/src/claude.rs) | [`agent::provider`](../crates/agent/src/provider.rs) | [`agent::acp`](../crates/agent/src/acp.rs) | Starting the provider and carrying its bytes: launch arguments, the process, the terminal, sockets, the transcript file, the hook command. |
+| Interpreter module | [`interpret::claude_sdk`](../crates/interpret/src/claude_sdk/mod.rs) | [`interpret::codex`](../crates/interpret/src/codex/mod.rs) | [`interpret::acp`](../crates/interpret/src/acp/mod.rs) | Deciding what to send and what what was received means. |
+| Agent host module | [`agent::claude`](../crates/agent/src/claude.rs) | [`agent::provider`](../crates/agent/src/provider.rs) | [`agent::acp`](../crates/agent/src/acp.rs) | Starting the provider and carrying its bytes: launch arguments, the process, its stdin and stdout. |
 
 ## Protocol
 
@@ -35,12 +35,9 @@ links can depend on it. It holds no process, socket or async code.
   until `AgentResponse::read` reads it by the method of the request it
   answers. A test generates every message from ACP's JSON schema, vendored
   in the crate's `schema/`, and holds the types to it.
-- `claude-protocol` types three things Claude Code produces: its headless
-  stream (`stream`: the frames it prints and the control requests and
-  answers in both directions), the rows of the transcript file it writes in a
-  terminal (`transcript`), and the payloads its hook command forwards
-  (`hooks`). It also types the two lines amux writes to Claude's messaging
-  socket (`messaging`).
+- `claude-protocol` types Claude Code's headless stream (`stream`: the
+  frames it prints and the control requests and answers in both
+  directions).
 
 Decoding is tolerant, because a provider update must not stop a running
 agent. A message the crate does not know is kept whole as `Unknown`; an
@@ -64,7 +61,7 @@ provider facts and decides what to write, and the agent process carries
 those writes. The [interpreters page](INTERPRETERS.md) describes them.
 
 No provider has a recording client of its own: amux's agent process drives
-headless Claude, terminal Claude, Codex and each built-in ACP agent in the
+Claude, Codex and each built-in ACP agent in the
 live lane, and those captures, joined by the `claude-probe`, `codex-probe`
 and `acp-probe` binaries of `qualification`, are their corpora.
 
@@ -75,16 +72,13 @@ reads a provider. It knows how to start the provider and move bytes, and
 takes every message type from its protocol crate.
 
 - `agent::claude` builds Claude Code's launch settings and the environment
-  it scrubs, carries hook payloads from the hook command to the agent
-  process over a socket, reaches Claude's messaging socket, finds its
-  session files, and probes its version. The rest of the agent process
-  uses it for terminal Claude, and hosts the terminal and follows the
-  transcript itself.
-- `agent::provider` starts `codex app-server` on its stdin and stdout and
-  carries whole messages to and from it as bytes, one per line; the agent
-  process and its interpreter build and read them with `codex-protocol`.
-  The agent process uses it for every Codex agent and for the catalogue
-  probe.
+  it scrubs, and checks whether a session exists to resume, which decides
+  between resuming and starting afresh.
+- `agent::provider` starts headless Claude and `codex app-server` on their
+  stdin and stdout and carries whole messages to and from them as bytes,
+  one per line; the agent process and its interpreter build and read them
+  with `claude-protocol` and `codex-protocol`. The agent process uses it for
+  every Claude and Codex agent and for the catalogue probe.
 - `agent::acp` runs an ACP agent's command over its stdin and stdout (the
   start itself, shared by every platform, is in `agent::provider`) and
   builds the requests of its handshake: `initialize`, then a new, resumed or
@@ -97,7 +91,7 @@ takes every message type from its protocol crate.
 
 | Check | Where | What it holds |
 |---|---|---|
-| Recording corpus | `acp-protocol/tests/corpus.rs`, `codex-protocol/tests/corpus.rs`, `claude-protocol/tests/stream_corpus.rs` and `pty_corpus.rs` | Every recorded line decodes strictly (and, for ACP and Codex, encodes back to the same JSON), and every recorded answer reads strictly as the response type of the request it answers. |
+| Recording corpus | `acp-protocol/tests/corpus.rs`, `codex-protocol/tests/corpus.rs`, `claude-protocol/tests/stream_corpus.rs` | Every recorded line decodes strictly (and, for ACP and Codex, encodes back to the same JSON), and every recorded answer reads strictly as the response type of the request it answers. |
 | Fakes' shape check | [`provider-fakes/src/shape.rs`](../crates/provider-fakes/src/shape.rs) | Every frame a fake provider composes has a recorded shape and decodes strictly with its protocol crate. The fakes never use the agent's host modules, so a host bug cannot hide behind code the fakes share. |
 | Dependency policy | `scripts/check-dependency-policy.py` | The protocol crates stay pure, and only the crates listed there use them. |
-| Typed provider check | [`scripts/typed-provider-check.py`](../scripts/typed-provider-check.py) | The interpreters, the agent's provider handshake and Claude's messaging socket build and read no provider JSON by hand; each place that keeps a tool payload as JSON is listed with its reason. |
+| Typed provider check | [`scripts/typed-provider-check.py`](../scripts/typed-provider-check.py) | The interpreters and the agent's provider handshake build and read no provider JSON by hand; each place that keeps a tool payload as JSON is listed with its reason. |

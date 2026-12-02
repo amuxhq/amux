@@ -628,14 +628,12 @@ fn session_catalogue(agent: &str, choices: &[Choice], normal: Option<&str>) -> C
                 value: planning.normal.to_owned(),
                 display_name: wire::permissions::NORMAL_NAME.to_owned(),
                 normal: normal != Some(planning.plan),
-                settable: true,
             })
             .into_iter()
             .chain(modes.into_iter().map(|value| OfferedMode {
                 value: value.value.clone(),
                 display_name: value.name.clone(),
                 normal: normal == Some(value.value.as_str()),
-                settable: true,
             }))
             .collect(),
         ..Default::default()
@@ -665,7 +663,6 @@ fn offered_permission(value: &str, display_name: &str, normal: bool) -> wire::Of
         display_name: display_name.to_owned(),
         normal,
         never_asks: false,
-        settable: true,
         models: Vec::new(),
     }
 }
@@ -2285,10 +2282,6 @@ impl Interpreter for Acp {
 
     fn pending_messages(state: &State) -> Vec<Vec<u8>> {
         state.shared.pending_messages().iter().cloned().collect()
-    }
-
-    fn typed_unrecorded(state: &State) -> bool {
-        state.shared.typed_unrecorded()
     }
 
     /// The shared holds, and one of ACP's own: a session the agent cannot

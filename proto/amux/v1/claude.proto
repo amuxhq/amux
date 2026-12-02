@@ -6,11 +6,11 @@ import "amux/v1/chat.proto";
 import "amux/v1/records.proto";
 
 // Claude's bodies: the item and snapshot messages encoded into Item.body
-// and Snapshot.body for both kinds claude_pty and claude_sdk, the inputs
-// each kind accepts, and the answers inside them.
+// and Snapshot.body for kind claude_sdk, the inputs it accepts, and the
+// answers inside them.
 
 // ---------------------------------------------------------------------------
-// Items and snapshots (for both Claude kinds)
+// Items and snapshots
 // ---------------------------------------------------------------------------
 
 message ClaudeItem {
@@ -27,8 +27,7 @@ message ClaudeItem {
     Unrecognized unrecognized = 11;
     // A prompt delivered into the running turn; the text is the envelope's.
     Steer steer = 12;
-    // An ask that is its own row: a tool server's form or link, or a
-    // dialog terminal Claude shows that no hook can answer.
+    // An ask that is its own row: a tool server's form or link.
     AskItem ask = 13;
     // The plan Claude declared, keyed by the call that declared it.
     Plan plan = 14;
@@ -79,51 +78,9 @@ message ClaudeSnapshot {
   ContextMeter context = 3;
   ClaudeUsage usage = 4;
   repeated ToolServer servers = 5;
-  // Terminal Claude's calls PreToolUse hooks announced that no result has
-  // ended yet, oldest first. A call's transcript row can lag its hook by
-  // seconds while a background task runs, so the activity line reads the
-  // call from here until then.
-  repeated RunningCall running_calls = 6;
-  // Terminal Claude's own view resumed another conversation, so it shows
-  // one that is not this agent's; prompts are refused until it is back.
-  // The phase is left as it is.
-  optional bool switched_away = 7;
   // The subagents and tasks headless Claude reports running.
   repeated ClaudeTask active_tasks = 8;
 }
-
-message RunningCall {
-  string tool_use_id = 1;
-  string tool_name = 2;
-  int64 since_ms = 3;
-}
-
-// ---------------------------------------------------------------------------
-// Claude in a terminal
-// ---------------------------------------------------------------------------
-
-message ClaudePtyInput {
-  oneof of {
-    PromptInput prompt = 1;
-    ClaudeAnswer answer = 2;
-    // Terminal Claude's permission-mode cycle, the one keystroke a remote
-    // client sends; the agent process emits the bytes for the Claude it
-    // runs. Raw terminal bytes never cross the wire; anything else is
-    // typed at the machine.
-    CyclePermissionMode cycle_permission_mode = 3;
-    Clear clear = 4;
-    Interrupt interrupt = 5;
-    WithdrawQueued withdraw = 6;
-    SendQueuedNow send_now = 7;
-    // Back to this agent's conversation after Claude's own view switched
-    // away: types `/resume <this agent's session>`.
-    SwitchBack switch_back = 8;
-  }
-}
-
-message CyclePermissionMode {}
-
-message SwitchBack {}
 
 // ---------------------------------------------------------------------------
 // Claude through the SDK
@@ -146,7 +103,7 @@ message ClaudeSdkInput {
 }
 
 // ---------------------------------------------------------------------------
-// Usage (for both Claude kinds)
+// Usage
 // ---------------------------------------------------------------------------
 
 // Claude's usage limits. `state` says whether the agent can work at all,
@@ -166,7 +123,7 @@ message ClaudeUsageWindow {
 }
 
 // ---------------------------------------------------------------------------
-// Answers (for both Claude kinds)
+// Answers
 // ---------------------------------------------------------------------------
 
 // Rejected REFUSAL_CLOSED_ASK if ask_key is not open.

@@ -43,16 +43,13 @@ pub enum InputWhat {
         target: InputId,
     },
     Interrupt,
-    /// The permission-mode cycle, settings, clear.
+    /// Settings, clear, a job stop.
     Other,
 }
 
 impl InputWhat {
     pub fn of(input: &Input) -> InputWhat {
-        use wire::{
-            KindInput, acp_input as acp, claude_pty_input as pty, claude_sdk_input as sdk,
-            codex_input as codex,
-        };
+        use wire::{KindInput, acp_input as acp, claude_sdk_input as sdk, codex_input as codex};
         let prompt = |prompt: &wire::PromptInput| InputWhat::Prompt {
             text: prompt.text.clone(),
             attachments: prompt.attachments.clone(),
@@ -67,17 +64,6 @@ impl InputWhat {
             target: now.queued_input_id.clone(),
         };
         match &input.decode_body() {
-            Some(KindInput::ClaudePty(input)) => match &input.of {
-                Some(pty::Of::Prompt(p)) => prompt(p),
-                Some(pty::Of::Answer(a)) => answer(&a.ask_key),
-                Some(pty::Of::Withdraw(w)) => withdraw(w),
-                Some(pty::Of::SendNow(n)) => send_now(n),
-                Some(pty::Of::Interrupt(_)) => InputWhat::Interrupt,
-                Some(
-                    pty::Of::CyclePermissionMode(_) | pty::Of::Clear(_) | pty::Of::SwitchBack(_),
-                )
-                | None => InputWhat::Other,
-            },
             Some(KindInput::ClaudeSdk(input)) => match &input.of {
                 Some(sdk::Of::Prompt(p)) => prompt(p),
                 Some(sdk::Of::Answer(a)) => answer(&a.ask_key),

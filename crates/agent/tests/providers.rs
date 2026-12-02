@@ -323,44 +323,6 @@ async fn a_restart_from_the_checkpoint_re_emits_open_items_and_carries_keys_on()
     assert_eq!(agent.exit().await, ExitCause::Killed);
 }
 
-/// Terminal Claude: the prompt is pasted into the terminal;
-/// hooks arrive through the hook command on private/hooks.sock and the
-/// transcript is followed from the path the session start names.
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output; see
-// docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn a_terminal_claude_agent_types_its_prompt_and_hears_its_hooks() {
-    terminal_test(async {
-        let agent = Agent::start(Setup {
-            kind: Kind::ClaudePty,
-            steps: vec![
-                Step::Text {
-                    chunks: vec!["hello from the terminal".into()],
-                },
-                Step::TurnEnd,
-            ],
-            ..Setup::sdk()
-        })
-        .await;
-        let mut daemon = agent.dial().await;
-        agent.ready().await;
-        assert_eq!(daemon.prompt(b"p1", "say hello").await, Verdict::Accepted);
-        agent
-            .wait("the turn ends", |log| log.turn_ends() == 1)
-            .await;
-        let log = agent.log();
-        assert!(log.has_text("hello from the terminal"));
-        assert!(log.has_text("say hello"), "the typed prompt is reflected");
-        daemon.stop().await;
-        assert_eq!(agent.exit().await, ExitCause::Stopped);
-    });
-}
-
-// out of scope on Windows: terminal Claude, the prompt's one reader.
-#[cfg(unix)]
-const PTY_PROMPT: &str = "Use the Bash tool to run exactly: printf denied > denied.txt. Then stop.";
-
 /// Whether Codex has answered the agent's request of `method`: the answer
 /// is among the facts the interpreter was fed.
 fn codex_acknowledged(agent: &Agent, method: &str) -> bool {
@@ -394,21 +356,16 @@ fn held_turn() -> Vec<Step> {
 }
 
 /// A parent's message reaches a one-shot child through the provider's own
-/// channel while its turn runs: terminal Claude's messaging socket (or a
-/// paste when it has none), headless Claude's stdin, Codex's injected
+/// channel while its turn runs: headless Claude's stdin, Codex's injected
 /// items. The child counts it accepted but unconsumed until the provider's
 /// record shows it taken, so the turn's end does not let the child exit
 /// under it; once consumed and answered, the child finishes.
-async fn a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(
-    kind: Kind,
-    socketless: bool,
-) {
+async fn a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(kind: Kind) {
     let agent = Agent::start(Setup {
         kind,
         steps: held_turn(),
         initial_prompt: Some("start"),
         parent: true,
-        socketless,
         ..Setup::sdk()
     })
     .await;
@@ -441,8 +398,7 @@ async fn a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(
         "the message has its item"
     );
     // The provider's own record of taking the message comes before the
-    // agent's exit: headless Claude's reflection of it, terminal Claude's
-    // user row for it. Codex drains an item injected mid-turn into that
+    // agent's exit: headless Claude's reflection of it. Codex drains an item injected mid-turn into that
     // turn, so the message is consumed at the inject's acknowledgement and
     // no turn is started for it.
     let facts = agent.facts();
@@ -468,10 +424,6 @@ async fn a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(
                 && line["isReplay"] == true),
             "Claude reflected the message before the exit"
         ),
-        Kind::ClaudePty => assert!(
-            taken("transcript", &|row| row["type"] == "user"),
-            "Claude's transcript shows the message taken before the exit"
-        ),
         _ => assert_eq!(
             log.sequence(),
             ["boundary STARTED", "turn end", "boundary EXITED FINISHED"],
@@ -480,34 +432,14 @@ async fn a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(
     }
 }
 
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output; see
-// docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn terminal_claude_takes_an_agent_message_on_its_messaging_socket() {
-    terminal_test(
-        a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(Kind::ClaudePty, false),
-    );
-}
-
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output; see
-// docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn terminal_claude_without_a_socket_has_the_message_pasted() {
-    terminal_test(
-        a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(Kind::ClaudePty, true),
-    );
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn headless_claude_takes_an_agent_message_on_stdin() {
-    a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(Kind::ClaudeSdk, false).await;
+    a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(Kind::ClaudeSdk).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn codex_takes_an_agent_message_as_injected_items() {
-    a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(Kind::Codex, false).await;
+    a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(Kind::Codex).await;
 }
 
 // Strict replay: each fake plays a real recording from the Claude or Codex
@@ -530,7 +462,6 @@ async fn answer(agent: &Agent, daemon: &mut Daemon, id: &[u8], answer: serde_jso
     let ask = agent.log().ask_keys().remove(0);
     let input = interpret::FixtureInput::Answer { ask, answer };
     let input = match agent.kind() {
-        Kind::ClaudePty => interpret::claude_pty_input(id.to_vec(), &input),
         Kind::Codex => interpret::codex_input(id.to_vec(), &input),
         _ => interpret::claude_sdk_input(id.to_vec(), &input),
     }
@@ -659,344 +590,6 @@ async fn codex_replays_transport_loss_mid_turn() {
     );
     assert!(log.ask_keys().is_empty(), "the open ask is closed");
     assert_no_drift(&agent);
-}
-
-/// Terminal Claude in manual mode, where it offers auto mode, draws Yes /
-/// Yes, don't ask again / Yes, and switch to auto mode / No. The ask offers
-/// the switch, and choosing it allows the call and puts Claude in auto
-/// mode.
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output; see
-// docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn terminal_claude_switches_to_auto_mode_from_the_permission_menu() {
-    use prost::Message as _;
-    use provider_fakes::{Ask, Outcome, Tool, ToolClass};
-    terminal_test(async {
-        let agent = Agent::start(Setup {
-            kind: Kind::ClaudePty,
-            offers_auto_mode: true,
-            steps: vec![
-                Step::Ask(Ask::Permission(Tool {
-                    name: None,
-                    class: ToolClass::Consequential,
-                    input: Some(serde_json::json!({"command": "touch decided.txt"})),
-                    outcome: Outcome {
-                        output: "".into(),
-                        error: false,
-                        pieces: None,
-                        ms: None,
-                    },
-                    wait_for: None,
-                })),
-                Step::Text {
-                    chunks: vec!["done".into()],
-                },
-                Step::TurnEnd,
-            ],
-            ..Setup::sdk()
-        })
-        .await;
-        let mut daemon = agent.dial().await;
-        agent.ready().await;
-        assert_eq!(
-            daemon.prompt(b"p1", "Touch decided.txt").await,
-            Verdict::Accepted
-        );
-        answer(
-            &agent,
-            &mut daemon,
-            b"a1",
-            serde_json::json!({"allow": {"scope": 1}}),
-        )
-        .await;
-        agent
-            .wait("the turn ends", |log| log.turn_ends() == 1)
-            .await;
-        let log = agent.log();
-        let tools = log
-            .items()
-            .into_iter()
-            .filter_map(|(_, item)| {
-                match wire::ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
-                    wire::claude_item::Kind::Tool(tool) => Some((item.key, tool)),
-                    _ => None,
-                }
-            })
-            .collect::<std::collections::BTreeMap<_, _>>()
-            .into_values()
-            .collect::<Vec<_>>();
-        let [tool] = tools.as_slice() else {
-            panic!("one call: {tools:#?}");
-        };
-        assert_eq!(tool.state(), wire::ToolState::Succeeded, "{tool:#?}");
-        assert!(log.has_text("done"));
-        assert_eq!(log.permission().as_deref(), Some("auto"));
-        daemon.stop().await;
-        assert_eq!(agent.exit().await, ExitCause::Stopped);
-    });
-}
-
-/// Terminal Claude 2.1.283 in manual mode draws Yes / Yes, don't ask again
-/// / Yes, and switch to auto mode / No. A deny with a note is the hook's
-/// decision: the call is refused with the note as the reason Claude reads,
-/// the turn goes on and the session stays in manual mode.
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output; see
-// docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn terminal_claude_denies_on_the_menu_that_offers_auto_mode() {
-    use prost::Message as _;
-    use provider_fakes::{Ask, Outcome, Tool, ToolClass};
-    terminal_test(async {
-        let agent = Agent::start(Setup {
-            kind: Kind::ClaudePty,
-            offers_auto_mode: true,
-            steps: vec![
-                Step::Ask(Ask::Permission(Tool {
-                    name: None,
-                    class: ToolClass::Consequential,
-                    input: Some(serde_json::json!({"command": "curl -s https://example.net"})),
-                    outcome: Outcome {
-                        output: "fetched".into(),
-                        error: false,
-                        pieces: None,
-                        ms: None,
-                    },
-                    wait_for: None,
-                })),
-                Step::Text {
-                    chunks: vec!["Noted.".into()],
-                },
-                Step::TurnEnd,
-            ],
-            ..Setup::sdk()
-        })
-        .await;
-        let mut daemon = agent.dial().await;
-        agent.ready().await;
-        assert_eq!(
-            daemon.prompt(b"p1", "Fetch example.net").await,
-            Verdict::Accepted
-        );
-        answer(
-            &agent,
-            &mut daemon,
-            b"a1",
-            serde_json::json!({"deny": {"note": "No network in this test"}}),
-        )
-        .await;
-        agent
-            .wait("the turn ends", |log| log.turn_ends() == 1)
-            .await;
-        let log = agent.log();
-        // Each call as its newest revision has it.
-        let tools = log
-            .items()
-            .into_iter()
-            .filter_map(|(_, item)| {
-                match wire::ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
-                    wire::claude_item::Kind::Tool(tool) => Some((item.key, tool)),
-                    _ => None,
-                }
-            })
-            .collect::<std::collections::BTreeMap<_, _>>()
-            .into_values()
-            .collect::<Vec<_>>();
-        let [tool] = tools.as_slice() else {
-            panic!("one call: {tools:#?}");
-        };
-        assert_eq!(tool.state(), wire::ToolState::Denied, "{tool:#?}");
-        let decision = tool.decision.clone().expect("a decision");
-        assert_eq!(decision.outcome(), wire::DecisionOutcome::Denied);
-        assert_eq!(decision.note, "No network in this test");
-        assert!(log.has_text("Noted."), "the turn went on");
-        assert_ne!(log.permission().as_deref(), Some("auto"));
-        daemon.stop().await;
-        assert_eq!(agent.exit().await, ExitCause::Stopped);
-    });
-}
-
-/// A question of several skipped in terminal Claude's form: the hook's
-/// answers leave it out, and so do Claude's.
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output; see
-// docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn terminal_claude_leaves_a_skipped_question_out_of_its_answers() {
-    use provider_fakes::Ask;
-    use provider_fakes::script::Question;
-    let question = |header: &str, text: &str, multi_select, labels: [&str; 2]| Question {
-        question: text.into(),
-        header: header.into(),
-        options: labels.into_iter().map(Into::into).collect(),
-        multi_select,
-        other: false,
-        secret: false,
-    };
-    terminal_test(async {
-        let agent = Agent::start(Setup {
-            kind: Kind::ClaudePty,
-            steps: vec![
-                Step::Ask(Ask::Question {
-                    questions: vec![
-                        question("Color", "Pick a color", false, ["Red", "Blue"]),
-                        question("Tools", "Pick tools", true, ["Hammer", "Saw"]),
-                        question("Size", "Pick a size", false, ["Small", "Large"]),
-                    ],
-                }),
-                Step::Text {
-                    chunks: vec!["Blue and small it is.".into()],
-                },
-                Step::TurnEnd,
-            ],
-            ..Setup::sdk()
-        })
-        .await;
-        let mut daemon = agent.dial().await;
-        agent.ready().await;
-        assert_eq!(daemon.prompt(b"p1", "Ask me").await, Verdict::Accepted);
-        answer(
-            &agent,
-            &mut daemon,
-            b"a1",
-            serde_json::json!({"selected": [1, null, 0]}),
-        )
-        .await;
-        agent
-            .wait("the turn ends", |log| log.turn_ends() == 1)
-            .await;
-        assert!(agent.log().has_text("Blue and small it is."));
-        let answers = agent
-            .facts()
-            .iter()
-            .filter(|entry| entry["event"] == "fact" && entry["channel"] == "transcript")
-            .filter_map(|entry| {
-                serde_json::from_str::<serde_json::Value>(entry["text"].as_str()?).ok()
-            })
-            .find_map(|row| row.pointer("/toolUseResult/answers").cloned())
-            .expect("Claude's answers");
-        assert_eq!(
-            answers,
-            serde_json::json!({"Pick a color": "Blue", "Pick a size": "Small"}),
-            "the skipped question is left out"
-        );
-        daemon.stop().await;
-        assert_eq!(agent.exit().await, ExitCause::Stopped);
-    });
-}
-
-/// Terminal Claude on a folder it has not been told to trust asks first.
-/// The question reaches the daemon before Claude counts as ready, a prompt
-/// sent meanwhile waits instead of being typed into the dialog, and
-/// trusting the folder starts the session, which takes the prompt.
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output; see
-// docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn terminal_claude_asks_to_trust_its_folder_before_taking_a_prompt() {
-    terminal_test(async {
-        let agent = Agent::start(Setup {
-            kind: Kind::ClaudePty,
-            untrusted_folder: true,
-            steps: vec![
-                Step::Text {
-                    chunks: vec!["hello from a trusted folder".into()],
-                },
-                Step::TurnEnd,
-            ],
-            ..Setup::sdk()
-        })
-        .await;
-        let mut daemon = agent.dial().await;
-        agent
-            .wait("the trust question opens", |log| {
-                log.phase() == Some(wire::Phase::NeedsYou)
-            })
-            .await;
-        assert_eq!(daemon.prompt(b"p1", "say hello").await, Verdict::Queued);
-        answer(
-            &agent,
-            &mut daemon,
-            b"a1",
-            serde_json::json!({"selected": [0]}),
-        )
-        .await;
-        agent
-            .wait("the waiting prompt's turn ends", |log| log.turn_ends() == 1)
-            .await;
-        let log = agent.log();
-        assert!(log.has_text("say hello"), "{:#?}", log.sequence());
-        assert!(log.has_text("hello from a trusted folder"));
-        daemon.stop().await;
-        assert_eq!(agent.exit().await, ExitCause::Stopped);
-    });
-}
-
-/// Answering the trust question with Exit ends Claude, as its own No does.
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output; see
-// docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn terminal_claude_exits_when_its_folder_is_not_trusted() {
-    terminal_test(async {
-        let agent = Agent::start(Setup {
-            kind: Kind::ClaudePty,
-            untrusted_folder: true,
-            ..Setup::sdk()
-        })
-        .await;
-        let mut daemon = agent.dial().await;
-        answer(
-            &agent,
-            &mut daemon,
-            b"a1",
-            serde_json::json!({"selected": [1]}),
-        )
-        .await;
-        assert_eq!(agent.exit().await, ExitCause::ProviderExited(Some(1)));
-    });
-}
-
-/// Terminal Claude's first run ended before its session began, so Claude
-/// wrote no transcript for it and would refuse to resume it: the next
-/// incarnation starts the session under the same id instead, and takes a
-/// prompt.
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output; see
-// docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn a_terminal_session_that_never_began_is_started_not_resumed() {
-    terminal_test(async {
-        let agent = Agent::start(Setup {
-            kind: Kind::ClaudePty,
-            steps: vec![
-                Step::Text {
-                    chunks: vec!["hello after all".into()],
-                },
-                Step::TurnEnd,
-            ],
-            ..Setup::sdk()
-        })
-        .await;
-        let mut daemon = agent.dial().await;
-        agent.ready().await;
-        let session = agent.provider_session();
-        daemon.kill().await;
-        assert_eq!(agent.exit().await, ExitCause::Killed);
-
-        agent.resume();
-        let mut daemon = agent.dial().await;
-        agent.ready().await;
-        assert_eq!(daemon.prompt(b"p1", "say hello").await, Verdict::Accepted);
-        agent
-            .wait("the turn ends", |log| log.turn_ends() == 1)
-            .await;
-        assert!(agent.log().has_text("hello after all"));
-        assert_eq!(agent.provider_session(), session, "the same session id");
-        daemon.stop().await;
-        assert_eq!(agent.exit().await, ExitCause::Stopped);
-    });
 }
 
 /// Headless Claude stopped before its first prompt never began its
@@ -1177,119 +770,6 @@ async fn a_headless_session_that_began_is_resumed() {
     assert_eq!(agent.exit().await, ExitCause::Stopped);
 }
 
-/// Terminal Claude dies while its permission menu is open.
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output; see
-// docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn terminal_claude_replays_transport_loss_mid_turn() {
-    terminal_test(async {
-        let agent = Agent::start(Setup {
-            kind: Kind::ClaudePty,
-            replay: Some("pty_lost"),
-            ..Setup::sdk()
-        })
-        .await;
-        let mut daemon = agent.dial().await;
-        agent.ready().await;
-        assert_eq!(daemon.prompt(b"p1", PTY_PROMPT).await, Verdict::Accepted);
-        assert_eq!(agent.exit().await, ExitCause::ProviderExited(Some(1)));
-        let log = agent.log();
-        assert_eq!(
-            log.boundaries().last().map(String::as_str),
-            Some("EXITED PROVIDER_EXITED: exit code 1")
-        );
-        assert!(log.ask_keys().is_empty(), "the open ask is closed");
-        assert_no_drift(&agent);
-    });
-}
-
-/// Windows does not host terminal Claude: the agent ends before spawning
-/// anything and says why, in words the chat shows.
-#[cfg(windows)] // Windows only by nature: the one platform that refuses terminal Claude
-#[tokio::test(flavor = "multi_thread")]
-async fn windows_refuses_terminal_claude_and_names_the_platform() {
-    let agent = Agent::start(Setup {
-        kind: Kind::ClaudePty,
-        ..Setup::sdk()
-    })
-    .await;
-    let cause = agent.exit().await;
-    let why =
-        "terminal Claude is not hosted on Windows in this build; headless Claude and Codex are";
-    assert_eq!(cause, ExitCause::Unstarted(why.to_owned()));
-    assert_eq!(
-        cause.end(),
-        wire::IncarnationEnd {
-            cause: wire::ExitCause::CouldNotStart as i32,
-            detail: Some(format!("the provider: {why}")),
-        }
-    );
-}
-
-/// A Claude older than the hooks amux registers is refused before it
-/// starts, in words that say what to do: it would run without reporting
-/// any event amux follows.
-// out of scope on Windows: terminal Claude, the only kind whose version is
-// probed.
-#[cfg(unix)]
-#[test]
-fn terminal_claude_older_than_its_hooks_is_refused_with_the_version_needed() {
-    use std::os::unix::fs::PermissionsExt as _;
-    let bin = tempfile::tempdir().unwrap();
-    let claude = bin.path().join("claude");
-    std::fs::write(&claude, "#!/bin/sh\necho '2.1.250 (Claude Code)'\n").unwrap();
-    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
-    terminal_test(async {
-        let agent = Agent::start(Setup {
-            kind: Kind::ClaudePty,
-            command: Some(claude.to_str().unwrap().to_owned()),
-            ..Setup::sdk()
-        })
-        .await;
-        let why = "terminal Claude needs Claude Code 2.1.251 or later; this machine has 2.1.250. \
-                   Update Claude, or chat in amux";
-        assert_eq!(agent.exit().await, ExitCause::Unstarted(why.to_owned()));
-    });
-}
-
-/// A permission cycle amux types into terminal Claude while it is idle
-/// changes Claude's permission at once, but Claude records the change in
-/// its transcript and hooks only with the next prompt. Cut from the
-/// `mode_cycle` recording (Claude Code 2.1.251) before that prompt: the
-/// snapshot names the permission amux itself requested, at once, as the
-/// composer's edge shows it. (A cycle made in Claude's own view shows only
-/// with Claude's next permission-mode row; amux reads no screen.)
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output; see
-// docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn terminal_claude_reports_a_permission_cycled_while_idle_before_the_next_prompt() {
-    terminal_test(async {
-        let agent = Agent::start(Setup {
-            kind: Kind::ClaudePty,
-            replay: Some("pty_mode_cycle"),
-            ..Setup::sdk()
-        })
-        .await;
-        let mut daemon = agent.dial().await;
-        agent.ready().await;
-        let cycle = interpret::claude_pty_input(
-            b"m1".to_vec(),
-            &interpret::FixtureInput::CyclePermissionMode {},
-        )
-        .expect("a cycle input");
-        assert_eq!(daemon.input(cycle).await, Verdict::Accepted);
-        assert_eq!(agent.exit().await, ExitCause::ProviderExited(Some(1)));
-        assert_no_drift(&agent);
-        assert_eq!(
-            agent.log().permission().as_deref(),
-            Some("acceptEdits"),
-            "the snapshot does not name the permission amux requested"
-        );
-    });
-}
-
 /// Headless Claude spares its background subagents on an interrupt, as it
 /// spares background shells, only when its host declares at initialize that
 /// it can stop each background task on its own. amux's interrupt ends the
@@ -1346,9 +826,9 @@ fn managed_mcp_folder() -> &'static str {
 /// Under an organization's managed MCP config Claude refuses a server added
 /// on its command line and will not start; an agent there launches without
 /// amux's tool server, runs a turn, and says amux's tools are off.
-async fn under_managed_mcp(kind: Kind) {
+#[tokio::test(flavor = "multi_thread")]
+async fn a_headless_agent_under_a_managed_mcp_config_runs_and_says_its_tools_are_off() {
     let agent = Agent::start(Setup {
-        kind,
         env: vec![("CLAUDE_CODE_MANAGED_SETTINGS_PATH", managed_mcp_folder())],
         steps: vec![
             Step::Text {
@@ -1377,18 +857,6 @@ async fn under_managed_mcp(kind: Kind) {
     );
     daemon.stop().await;
     assert_eq!(agent.exit().await, ExitCause::Stopped);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_headless_agent_under_a_managed_mcp_config_runs_and_says_its_tools_are_off() {
-    under_managed_mcp(Kind::ClaudeSdk).await;
-}
-
-// out of scope on Windows: terminal Claude.
-#[cfg(unix)]
-#[test]
-fn a_terminal_agent_under_a_managed_mcp_config_runs_and_says_its_tools_are_off() {
-    terminal_test(under_managed_mcp(Kind::ClaudePty));
 }
 
 /// Headless Claude gets an image block only for bytes it reads natively,

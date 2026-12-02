@@ -13,7 +13,7 @@ keyboard, with keys that behave the way they expect.
 ## Their machines and network
 
 - One or two hosts with real providers: `ctl host add desk --lan --provider real`.
-- Terminal Claude, headless Claude and Codex agents on Haiku and Luna (see AGENTS-GUIDE.md for wording that
+- Claude and Codex agents on Haiku and Luna (see AGENTS-GUIDE.md for wording that
   produces each ask reliably).
 - The terminal client in panes of several sizes (`ctl tui open desk --size 80x24`, `--size 200x50`) and both
   themes (`--theme light`, `--theme dark`).

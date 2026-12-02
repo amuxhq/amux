@@ -49,9 +49,7 @@ impl Desk {
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::create_dir_all(&work).unwrap();
         node::release::restamp(amux_binary(), &program(&bin, "amux"), installed_version).unwrap();
-        // One `claude` for both Claude kinds, as on a real machine: the
-        // fake plays headless Claude when started with stream-json input,
-        // as the headless kind is, and the terminal otherwise.
+        // The providers on PATH by their own names, as on a real machine.
         for (name, fake) in [("claude", "fake-claude-sdk"), ("codex", "fake-codex")] {
             dispatch::link(&program(binaries(), fake), &program(&bin, name)).unwrap();
         }

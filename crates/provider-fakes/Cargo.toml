@@ -15,7 +15,6 @@ codex-protocol.workspace = true
 libc = { workspace = true }
 os = { workspace = true, features = ["async", "testing"] }
 provider-script = { workspace = true }
-pty-host = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["raw_value"] }
 tempfile = { workspace = true }
@@ -23,16 +22,9 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true }
-
 [[bin]]
 name = "fake-claude-sdk"
 path = "src/bin/fake_claude_sdk.rs"
-
-[[bin]]
-name = "fake-claude-pty"
-path = "src/bin/fake_claude_pty.rs"
 
 [[bin]]
 name = "fake-codex"
@@ -48,7 +40,6 @@ path = "src/bin/fake_provider.rs"
 
 [dev-dependencies]
 source-tree = { workspace = true }
-patience = { workspace = true }
 
 [[test]]
 name = "integration"

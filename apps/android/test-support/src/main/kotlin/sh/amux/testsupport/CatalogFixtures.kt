@@ -17,7 +17,6 @@ import sh.amux.values.CardState
 import sh.amux.values.ChangeTotals
 import sh.amux.values.ChangedFile
 import sh.amux.values.Changeability
-import sh.amux.values.Changeable
 import sh.amux.values.Changes
 import sh.amux.values.ChatFrame
 import sh.amux.values.Choice
@@ -615,27 +614,10 @@ internal object CatalogFixtures {
                 )
             },
             modes = emptyList(),
-            changeable = Changeability(Changeable.Pick, Changeable.Pick, Changeable.Pick, Changeable.NotOffered),
+            changeable = Changeability(true, true, true, false),
             commands = emptyList(),
         )
     }
-
-    /** Terminal Claude: its model and effort are changed by typing, its permission by cycling. */
-    val settingsClaudePty = SettingsView(
-        models = listOf(ModelChoice("claude-sonnet-5", "Sonnet 5", "", emptyList(), current = true, unlisted = true, defaultEffort = null)),
-        efforts = listOf(EffortChoice("high", current = true, default = false, unlisted = true)),
-        permissions = listOf(
-            PermissionChoice("acceptEdits", "Accept edits", custom = false, current = true, unlisted = false, normal = false, neverAsks = false, settable = false),
-        ),
-        modes = emptyList(),
-        changeable = Changeability(
-            model = Changeable.ByTyping("/model"),
-            effort = Changeable.ByTyping("/effort"),
-            permission = Changeable.Cycle,
-            mode = Changeable.NotOffered,
-        ),
-        commands = emptyList(),
-    )
 
     // --- Asks ---------------------------------------------------------------
 
@@ -653,9 +635,6 @@ internal object CatalogFixtures {
         count = count,
         body = body,
         choices = choices,
-        questionNote = kind != Kind.ClaudePty,
-        questionSkip = kind != Kind.ClaudePty,
-        questionReply = true,
         replyInstead = false,
         stopsTurn = true,
         defaultToNo = false,
@@ -1036,7 +1015,7 @@ internal object CatalogFixtures {
             PermissionChoice("bypassPermissions", "Bypass permissions", custom = false, current = false, unlisted = false, normal = false, neverAsks = true, settable = true),
         ),
         modes = emptyList(),
-        changeable = Changeability(Changeable.Pick, Changeable.Pick, Changeable.Pick, Changeable.NotOffered),
+        changeable = Changeability(true, true, true, false),
         commands = emptyList(),
     )
 }

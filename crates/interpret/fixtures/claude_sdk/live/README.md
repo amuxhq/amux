@@ -11,8 +11,7 @@ fixtures beside this folder), the view goldens, the fakes' conformance and
 scripted runs and the strict decode tests read. Each folder is named after
 the live scenario that recorded it, except `text_turn` (the `respond`
 scenario), `permission_callback` (`decide`), `interrupted` (`interrupt`)
-and `resumed` (`resume`). The terminal corpus is
-[`../../claude_pty/live`](../../claude_pty/live/README.md).
+and `resumed` (`resume`).
 
 | capture | what it holds |
 |---|---|

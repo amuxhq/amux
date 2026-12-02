@@ -179,9 +179,7 @@ offers.
 
 Starts a subagent, a child agent that does `task` and reports back. `agent`
 is a provider id from `list_hosts`: `claude`, `codex`, or an ACP agent's id.
-A Claude child is always headless Claude (`claude_sdk`): people read a child
-in amux's chat, so how its Claude is driven is not the parent's choice. Any
-other well-formed id is created as that ACP agent, and the host it runs on
+Any other well-formed id is created as that ACP agent, and the host it runs on
 refuses one it does not offer, in its own words; an id no agent can have is
 refused by the tool. The create carries `task` as its first input, a prompt
 submission, which can hold nothing but a prompt. `name` names it. `host` is
@@ -506,7 +504,6 @@ keeps the words alone:
 
 | Kind | Carrier | Consumed when |
 | --- | --- | --- |
-| `claude_pty` | Claude's messaging socket, whose path and token Claude reports through its hooks. When the socket is not known yet or refuses the message, the agent process pastes it into the terminal wrapped in `<cross-session-message from="amux">`. | Claude shows the message to the model, which the interpreter reads in its transcript. |
 | `claude_sdk` | A user message on Claude's stream-JSON stdin, carrying a uuid derived from the envelope id. Claude takes it into its own queue, joining a running turn. | Claude reports taking the message with that uuid. |
 | `codex` | `thread/inject_items` on the agent's thread. Before the thread is running the message is held and injected once it is; when a prompt is waiting for the thread too (a spawn's task), the held messages ride that prompt's turn. Into an idle thread the interpreter otherwise starts an empty turn so the message is answered. | The inject's acknowledgement for a running turn, which drains injected items before it ends; the acknowledgement of the turn that carries it (the empty turn, or the waiting prompt's) for an idle thread. |
 
@@ -555,8 +552,7 @@ task, and no rollback is needed. A child that never comes up exits, and the
 parent hears that it failed.
 
 **One-shot.** An agent with a parent exits when a turn ends with nothing
-queued, nothing running, no accepted message still pending, no prompt typed
-into terminal Claude still waiting for Claude to record it, no child it
+queued, nothing running, no accepted message still pending, no child it
 asked for still unsettled, no child of its still to send its last
 report, and no provider subagent of its own (Claude's Agent tool, a Codex
 child thread) still running; its exit cause is `FINISHED`, which its journal's last step

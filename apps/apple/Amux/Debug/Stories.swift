@@ -135,7 +135,7 @@ enum StoryFleet {
                 .said(.ask(key: "", wants: .run(command: "cargo test -p amux-auth"), why: "", more: 0))),
         ]
         let live: [FleetRow] = [
-            row(3, "flaky-e2e", on: desk, .working, minutes: 1, kind: .claudePty,
+            row(3, "flaky-e2e", on: desk, .working, minutes: 1,
                 .step(ActivityLine(activity: activity(.running(key: "t1")), step: "cargo test -p e2e reconnect", subagents: nil))),
             row(4, "migration", on: desk, .working, minutes: 3, children: 2, expanded: subagents,
                 .step(ActivityLine(activity: activity(.subagents(count: 2)), step: nil, subagents: nil))),

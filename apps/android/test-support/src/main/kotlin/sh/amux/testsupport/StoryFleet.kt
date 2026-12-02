@@ -94,7 +94,7 @@ internal object StoryFleet {
         }
         val live = listOf(
             row(
-                3, "flaky-e2e", desk, Attention.Working, minutes = 1, kind = Kind.ClaudePty,
+                3, "flaky-e2e", desk, Attention.Working, minutes = 1,
                 second = SecondLine.Step(ActivityLine(activity(ActivityKind.Running("t1")), step = "cargo test -p e2e reconnect")),
             ),
             row(

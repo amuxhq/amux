@@ -29,7 +29,7 @@ fi
 # a second time for these binaries.
 cargo build --locked --workspace \
     --bin amux \
-    --bin fake-claude-pty --bin fake-claude-sdk --bin fake-codex --bin fake-acp --bin fake-provider \
+    --bin fake-claude-sdk --bin fake-codex --bin fake-acp --bin fake-provider \
     --bin fake-amux --bin amux-launch \
     --example amux_stand_in
 
@@ -51,7 +51,6 @@ echo "TESTNET_BINARIES=$target/debug" >> "$NEXTEST_ENV"
 if [ "$(uname -s)" = Darwin ]; then
     for bin in \
         "$target/debug/amux" \
-        "$target/debug/fake-claude-pty" \
         "$target/debug/fake-claude-sdk" \
         "$target/debug/fake-codex" \
         "$target/debug/fake-amux" \

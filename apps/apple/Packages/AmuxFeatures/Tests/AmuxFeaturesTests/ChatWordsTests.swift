@@ -285,7 +285,7 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(ChatWords.permissionDetail(permission("odd", "odd", unlisted: true)), "Reported by the agent")
         XCTAssertEqual(ChatWords.permissionDetail(permission("auto", "Auto", settable: false)), "Can’t be picked from here")
         XCTAssertEqual(
-            ChatWords.mode(ModeChoice(value: "plan", displayName: "Plan", current: true, unlisted: false, normal: false, settable: true)),
+            ChatWords.mode(ModeChoice(value: "plan", displayName: "Plan", current: true, unlisted: false, normal: false)),
             "Plan")
         let switching = Choice(
             outcome: .allowAlways(subjects: [], directories: [], mode: "acceptEdits", modeName: "Accept edits", scope: .session),
@@ -576,8 +576,7 @@ final class ChatWordsTests: XCTestCase {
             value: "acceptEdits", displayName: "Accept edits", custom: false, current: true,
             unlisted: false, normal: false, neverAsks: false, settable: true)
         let plan = ModeChoice(
-            value: "plan", displayName: "Plan", current: true, unlisted: false, normal: false,
-            settable: true)
+            value: "plan", displayName: "Plan", current: true, unlisted: false, normal: false)
         let summary = ControlsSummary(effort: "high", mode: nil, model: "Sonnet 5", permission: nil)
         let chip = ChatWords.chip(summary)
         XCTAssertEqual(chip?.model, "Sonnet 5")
@@ -605,16 +604,8 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(ChatWords.contextUsed(full), "184k of 200k tokens")
     }
 
-    /// Where only the agent's own commands change the model and effort,
-    /// the phone says so, naming the commands the view hands over.
-    func testTypedChangesNameTheAgentsCommands() {
-        let typed = Changeability(
-            model: .byTyping("/model"), effort: .byTyping("/effort"), permission: .cycle, mode: .notOffered)
-        XCTAssertEqual(
-            ChatWords.byTyping(typed),
-            "To change the model or effort, type /model <name> or /effort <level> in the composer.")
-        let picked = Changeability(model: .pick, effort: .pick, permission: .pick, mode: .notOffered)
-        XCTAssertNil(ChatWords.byTyping(picked))
+    /// A count of lines reads as one line or as many.
+    func testLinesAreCountedInWords() {
         XCTAssertEqual(ChatWords.lines(1), "1 line")
         XCTAssertEqual(ChatWords.lines(3), "3 lines")
     }
@@ -629,7 +620,7 @@ final class ChatWordsTests: XCTestCase {
                 body: .edit(
                     path: "/work/notes.txt", files: 1, added: 1, removed: 0, patch: [], reason: "",
                     created: created, line: 1),
-                choices: [], questionNote: false, questionSkip: false, questionReply: false, replyInstead: false,
+                choices: [], replyInstead: false,
                 stopsTurn: false, defaultToNo: false, state: .open)
         }
         XCTAssertEqual(ChatWords.headline(card(false)), "Wants to edit a file")

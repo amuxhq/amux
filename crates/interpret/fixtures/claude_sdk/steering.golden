@@ -1,5 +1,5 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=pick effort=pick permission=pick mode=pick
+snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 1 input {"id":"p0","prompt":{"text":"Plan it."}}
 effect reply p0 accepted
@@ -36,7 +36,7 @@ item 70310000-0000-4000-8000-000000000000 steer final input=p1 at=1800000000000 
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=s1 model_name="Opus 5.5" sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 turn 1 open at=1800000000000 opened_by=[70300000-0000-4000-8000-000000000000] steers=[70310000-0000-4000-8000-000000000000]
 ## 12 agent_message {"envelope":"e1","from":"lead","text":"Status?"}
-effect inject e1 via Stdin
+effect inject e1
 effect reply e1 queued
 item agent-message:6531 agent_message final input=e1 at=1800000000000 text="Status?" turn=1
 pending [e1]

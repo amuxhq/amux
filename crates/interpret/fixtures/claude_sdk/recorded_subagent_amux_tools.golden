@@ -1,10 +1,10 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=pick effort=pick permission=pick mode=pick
+snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
-effect catalogue 2bdc4271 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-fable-5-1{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan]
-snapshot catalogue 2bdc4271
+effect catalogue f7525ea0 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-fable-5-1{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue f7525ea0
 snapshot IDLE queue=[] working_on=- at=1794788259196 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 4 recorded 3: fact Stream type=control_response
 snapshot settings model=claude-haiku-5-5 effort=medium permission=? mode=?
@@ -40,7 +40,7 @@ item toolu_01HPoM2fY5DMtyR6w3zbpX51 tool final at=1794788261310 text="" Agent TO
 item toolu_01HPoM2fY5DMtyR6w3zbpX51 tool final at=1794788261310 text="" Agent TOOL_STATE_RUNNING opens=sub-ed887bd8 input=subagent:"Check amux status and list agents" turn=1
 agent sub-ed887bd8 start child=aecec87d79afef242 call=host/toolu_01HPoM2fY5DMtyR6w3zbpX51 title="Check amux status and list agents"
 agent sub-ed887bd8 item prompt:toolu_01HPoM2fY5DMtyR6w3zbpX51 prompt final at=1794788262086 text="Do these two steps in order, using the amux MCP tools. Load their schemas with ToolSearch first if they are deferred.\n1. Call mcp__amux__set_working_on with text set to 'checking from a subagent'.\n2. Call mcp__amux__list_agents.\nThen report back the agent names that mcp__amux__list_agents lists, one per line. If either call fails, report the exact error." turn=1
-agent sub-ed887bd8 snapshot capabilities stops_job model=- effort=- permission=- mode=-
+agent sub-ed887bd8 snapshot capabilities stops_job
 agent sub-ed887bd8 snapshot WORKING queue=[] working_on=- at=1794788262086 conversation=? model_name=? sign_in=? background=[-:"Check amux status and list agents"@1794788262086] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-ed887bd8 turn 1 open at=1794788262086
 agent sub-ed887bd8 turn 1 open at=1794788262086 opened_by=[prompt:toolu_01HPoM2fY5DMtyR6w3zbpX51]

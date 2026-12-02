@@ -66,6 +66,6 @@
 == settings
   mode  "ask" "Ask" normal
   mode* "code" "Code"
-  changes: model NotOffered · effort NotOffered · permission NotOffered · mode Pick
+  changes: mode
   command /rename source="" hint="<name>" "Rename the agent"
   controls: model=None effort=None permission=None mode=Some("code")

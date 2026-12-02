@@ -45,9 +45,9 @@
     {
       "name": "dialog",
       "host": "desk",
-      "kind": "claude_pty",
+      "kind": "claude_sdk",
       "script": {"steps": [
-        {"ask": {"tool_server_dialog": {"server": "github", "tool": "create_issue"}}},
+        {"ask": {"form": {"server": "github", "message": "GitHub needs a name for the issue.", "schema": {"type": "object", "properties": {"name": {"type": "string", "title": "Name"}}, "required": ["name"]}}}},
         {"text": {"chunks": ["The issue was not filed."]}},
         "turn_end"
       ]}

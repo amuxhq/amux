@@ -1337,10 +1337,7 @@ impl State {
                     CodexAsk {
                         key: key.clone(),
                         item_key: String::new(),
-                        body: Some(codex_ask::Body::Question(QuestionAsk {
-                            questions,
-                            provider_dialog: false,
-                        })),
+                        body: Some(codex_ask::Body::Question(QuestionAsk { questions })),
                         decisions: Vec::new(),
                     },
                     AskMeta {

@@ -1,5 +1,5 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files forks model=pick effort=pick permission=pick mode=pick
+snapshot capabilities stops_job resumable sends_now images files forks
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? usage=? servers=[]
 ## 1 fact {"channel":"rpc","json":{"id":2,"result":{"approvalPolicy":"on-request","model":"gpt-5.6-luna","reasoningEffort":null,"sandbox":{"type":"workspaceWrite"},"thread":{"cliVersion":"0.157.0","id":"t1","turns":[]}}}}
 effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}"
@@ -75,7 +75,7 @@ snapshot IDLE queue=[] working_on="Splitting the lexer" at=1800000000000 convers
 turn 1 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[] answer=[msg-1] measured=4000
 report 1
 agent sub-f81c969d start child=child-thread call=host/- title=""
-agent sub-f81c969d snapshot capabilities stops_job model=- effort=- permission=- mode=-
+agent sub-f81c969d snapshot capabilities stops_job
 agent sub-f81c969d snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=child-thread model_name=? sign_in=? background=[-:"subagent"@1800000000000] asks=[] approval=? context=? plan=? usage=? servers=[]
 agent sub-f81c969d turn 1 open at=1800000000000
 ## 35 fact {"channel":"rpc","json":{"id":"amux-jobs-1-1","result":{"data":[{"command":"/bin/zsh -lc 'cargo watch'","cpuPercent":null,"cwd":"/work","itemId":"cmd-1","osPid":null,"processId":"91","rssKb":null}],"nextCursor":null}}}

@@ -302,7 +302,6 @@ async fn a_spawn_by_host_name_resolves_among_trusted_hosts_and_is_carried_there(
     let tools = net.tools("lead").await.unwrap();
     let request = || wire::CreateAgentRequest {
         provider: wire::agents::CLAUDE.into(),
-        kind: wire::Kind::ClaudeSdk as i32,
         ..wire::CreateAgentRequest::default()
     };
     let resolved = |name: &'static str| {
@@ -1287,7 +1286,7 @@ async fn an_agents_stop_tool_stops_its_child_and_the_childs_descendants() {
     );
 }
 
-/// A host that runs no agents (the phone announces no kinds) is never
+/// A host that runs no agents (the phone) is never
 /// asked to start one: a spawn naming it is refused in plain words.
 /// QA: the terminal offered the phone as a host and starting there failed
 /// with a socket-path error from the phone's sandbox.
@@ -1298,7 +1297,7 @@ async fn spawning_on_a_host_that_runs_no_agents_is_refused_in_plain_words() {
         net_harness::NetOptions {
             edge: Some(Arc::new(|host, edge| {
                 if host == "phone" {
-                    edge.kinds = Vec::new();
+                    edge.runs_agents = false;
                 }
             })),
             ..net_harness::NetOptions::default()

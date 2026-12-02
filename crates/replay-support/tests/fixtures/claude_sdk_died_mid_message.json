@@ -9,8 +9,7 @@
         "phase": 1,
         "queue": [],
         "submitted": [],
-        "turn": null,
-        "typed_unrecorded": false
+        "turn": null
       },
       "events": [
         {

@@ -1,5 +1,5 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files forks model=pick effort=pick permission=pick mode=pick
+snapshot capabilities stops_job resumable sends_now images files forks
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? usage=? servers=[]
 ## 5 recorded 4: fact Rpc "{\"id\":\"agent-thread\",\"result\":{\"activePermissionProfile\":{\"extends\":n…
 effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}"
@@ -14,8 +14,8 @@ snapshot IDLE queue=[] working_on=- at=1793447526698 conversation=01a191cd-7c4f-
 ## 11 recorded 10: fact Rpc method=mcpServer/startupStatus/updated
 snapshot IDLE queue=[] working_on=- at=1793447526700 conversation=01a191cd-7c4f-7b51-98b2-c2bbbc8c42ae model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 13 recorded 12: fact Rpc "{\"id\":\"amux-skills\",\"result\":{\"data\":[{\"cwd\":\"<MACHINE_PATH>\",\"err…
-effect catalogue a6a4aca5 models=[] commands=5 skills=46 permissions=[read-only,default,auto,full-access] modes=[default,plan]
-snapshot catalogue a6a4aca5
+effect catalogue 1f4b700b models=[] commands=5 skills=46 permissions=[read-only,default,auto,full-access] modes=[default,plan]
+snapshot catalogue 1f4b700b
 snapshot IDLE queue=[] working_on=- at=1793447526704 conversation=01a191cd-7c4f-7b51-98b2-c2bbbc8c42ae model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 18 recorded 17: fact Rpc method=deprecationNotice
 effect log "Codex deprecation notice: Full-history hydration is deprecated for paginated threads; omit `includeTurns` or set it to `false`, then page with `thread/turns/list` and `thread/items/list`."
@@ -26,8 +26,8 @@ item prompt:6de81ad2ebab47c5a7a00144749caff1 prompt final input=0x6de81ad2ebab47
 snapshot WORKING queue=[] working_on=- at=1793447526794 conversation=01a191cd-7c4f-7b51-98b2-c2bbbc8c42ae model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 turn 1 open at=1793447526794 opened_by=[prompt:6de81ad2ebab47c5a7a00144749caff1]
 ## 29 recorded 28: fact Rpc "{\"id\":\"amux-models-1\",\"result\":{\"data\":[{\"additionalSpeedTiers\":[\"fa…
-effect catalogue 766fca9b models=[gpt-6.1-sol{low*/medium/high/xhigh/max/ultra},gpt-6-astra{low*/medium/high/xhigh/max/ultra},gpt-6-sol{low/medium*/high/xhigh/max/ultra},gpt-6-luna{low/medium*/high/xhigh/max},gpt-5.6-sol{low*/medium/high/xhigh/max/ultra},gpt-6.1-terra{low*/medium/high/xhigh/max/ultra},gpt-5.6-terra{low/medium*/high/xhigh/max/ultra},gpt-5.6-luna{low/medium*/high/xhigh/max},gpt-5.5{low/medium*/high/xhigh}] commands=5 skills=46 permissions=[read-only,default,auto,full-access] modes=[default,plan]
-snapshot catalogue 766fca9b
+effect catalogue 67317e45 models=[gpt-6.1-sol{low*/medium/high/xhigh/max/ultra},gpt-6-astra{low*/medium/high/xhigh/max/ultra},gpt-6-sol{low/medium*/high/xhigh/max/ultra},gpt-6-luna{low/medium*/high/xhigh/max},gpt-5.6-sol{low*/medium/high/xhigh/max/ultra},gpt-6.1-terra{low*/medium/high/xhigh/max/ultra},gpt-5.6-terra{low/medium*/high/xhigh/max/ultra},gpt-5.6-luna{low/medium*/high/xhigh/max},gpt-5.5{low/medium*/high/xhigh}] commands=5 skills=46 permissions=[read-only,default,auto,full-access] modes=[default,plan]
+snapshot catalogue 67317e45
 snapshot WORKING queue=[] working_on=- at=1793447527328 conversation=01a191cd-7c4f-7b51-98b2-c2bbbc8c42ae model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_STARTING,amux:TOOL_SERVER_STATUS_READY]
 ## 35 recorded 34: fact Rpc method=mcpServer/startupStatus/updated
 snapshot WORKING queue=[] working_on=- at=1793447527944 conversation=01a191cd-7c4f-7b51-98b2-c2bbbc8c42ae model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]

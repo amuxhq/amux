@@ -86,7 +86,7 @@
   permission  "auto" "Auto"
   mode* "default" "Normal" normal
   mode  "plan" "Plan"
-  changes: model Pick · effort Pick · permission Pick · mode Pick
+  changes: model effort permission mode
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /effort source="" hint="[effort]" "Choose how hard the model thinks"
   command /rename source="" hint="<name>" "Rename the agent"
@@ -150,4 +150,4 @@
      6 toolu_01M9Jnn7H9bt486EAP8wVk7L Command { command: "echo BETA", description: "Print BETA via echo", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["BETA"], output_lines: 1, duration_ms: Some(16) } run[toolu_01M9Jnn7H9bt486EAP8wVk7L..toolu_01M9Jnn7H9bt486EAP8wVk7L x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, o…
      7 msg_011Ch5eEUM3uim5t5yGsut2L:0 Prose { text: [Text("The command `echo BETA` printed exactly:\n\n```\nBETA\n```")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-  changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0
+  changes: none commands=0

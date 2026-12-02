@@ -85,7 +85,7 @@
   permission  "auto" "Auto"
   mode* "default" "Normal" normal
   mode  "plan" "Plan"
-  changes: model Pick · effort Pick · permission Pick · mode Pick
+  changes: model effort permission mode
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /effort source="" hint="[effort]" "Choose how hard the model thinks"
   command /rename source="" hint="<name>" "Rename the agent"
@@ -148,4 +148,4 @@
      6 msg_011Ch6cV1yytYNt37LFMNRnC:1 Prose { text: [Text("The coordinator's \"BACK\" message arrived while I was working. I'm acknowledging it and continuing with the sleep command in the foreground.")], streaming: false, working_note: false }
      7 toolu_01B4wqKYvqGELbkPhw7TkYTi Command { command: "python3 -c 'import time; time.sleep(90)'; echo LATE", description: "Sleep 90 seconds then print LATE", state: Running, exit_code: None, output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: None } run[toolu_01B4wqKYvqGELbkPhw7TkYTi..toolu_01B4wqKYvqGELbkPhw7TkYTi x1 recent=0 live shown RunCounts { commands: 1, edits: 0, reads:…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-  changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0
+  changes: none commands=0

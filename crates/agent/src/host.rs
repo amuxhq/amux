@@ -1,5 +1,4 @@
-//! The agent process's driver: the provider child, the hooks socket, the
-//! control socket, the socket its tool server asks on and the journal
+//! The agent process's driver: the provider child, the control socket, the socket its tool server asks on and the journal
 //! writer around the agent core.
 //!
 //! Everything the process hears becomes an [`Input`] to
@@ -9,13 +8,9 @@
 //! writes to the provider, timers, jobs and the process's end. What the
 //! lifecycle decides (grace, drain, stop and the one-shot exit) is the
 //! core's; see its crate.
-//!
-//! One thing the process does is not the agent's state and never meets the
-//! core: the messaging credentials terminal Claude's hooks report go to the
-//! provider that uses them.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use agent_core::{
@@ -24,12 +19,10 @@ use agent_core::{
 use core_ring::{DumpLimit, Ring};
 use interpret::Interpreter;
 use interpret::ring::Entry;
-use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
 use wire::{AgentSpec, CtlFrame, ctl_frame};
 
 use crate::clock::Clock;
-use crate::hook_answers::HookAnswers;
 use crate::local_socket::{LocalListener, LocalStream};
 use crate::provider::{Provider, ProviderEvent};
 use crate::{AgentError, ExitCause, ctl, dir, spawns};
@@ -76,8 +69,6 @@ pub(crate) struct Driver<I: Interpreter> {
     records: mpsc::UnboundedSender<Built>,
     /// Records still being built.
     building: usize,
-    /// Terminal Claude's hooks waiting on the interpreter's decision.
-    hook_answers: HookAnswers,
 }
 
 /// The agent's own record already has a dump's shape on disk (the facts
@@ -165,18 +156,9 @@ pub(crate) async fn run<I: Interpreter>(
     family: crate::Family,
 ) -> Result<ExitCause, AgentError> {
     let config = spec.config.clone().unwrap_or_default();
-    let terminal = spec.kind() == wire::Kind::ClaudePty;
 
     // Listen first, so a daemon can dial in as soon as the process exists.
     let ctl = LocalListener::bind(&dir.join(dir::CTL_SOCK)).map_err(AgentError::Socket)?;
-    let hooks = if terminal {
-        Some(
-            LocalListener::bind(&dir.join(dir::PRIVATE).join(dir::HOOKS_SOCK))
-                .map_err(AgentError::Socket)?,
-        )
-    } else {
-        None
-    };
     let asks =
         LocalListener::bind(&agent_dir::agent_sock::path(&dir)).map_err(AgentError::Socket)?;
 
@@ -186,25 +168,10 @@ pub(crate) async fn run<I: Interpreter>(
     let (jobs_tx, jobs_rx) = mpsc::unbounded_channel();
     let (records_tx, records_rx) = mpsc::unbounded_channel();
     let (spawns_tx, spawns_rx) = mpsc::unbounded_channel();
-    let mut tasks = vec![
+    let tasks = vec![
         tokio::spawn(accept(ctl, connections_tx)),
         tokio::spawn(spawns::serve(asks, dir.clone(), spawns_tx)),
     ];
-    let hook_answers = HookAnswers::default();
-    if let Some(hooks) = hooks {
-        let gate = HookGate {
-            folders: crate::claude::history::config_root(&spec.provider_env).map(|config| {
-                crate::claude::history::ProjectFolders::of(&config, Path::new(&spec.cwd))
-            }),
-        };
-        tasks.push(tokio::spawn(hook_payloads(
-            hooks,
-            gate,
-            provider_tx.clone(),
-            hook_answers.clone(),
-        )));
-    }
-
     let journal = journal::Writer::open(dir.join(dir::JOURNAL), segment_bytes)
         .map_err(AgentError::Journal)?;
     let facts = dir.join(dir::PRIVATE).join(dir::FACTS);
@@ -243,7 +210,6 @@ pub(crate) async fn run<I: Interpreter>(
         asks: Asks::default(),
         records: records_tx,
         building: 0,
-        hook_answers,
     };
     // An incarnation that cannot write its first steps does not start.
     driver
@@ -431,11 +397,6 @@ impl<I: Interpreter> Driver<I> {
     async fn on_provider(&mut self, event: ProviderEvent) {
         match event {
             ProviderEvent::Fact(fact) => self.feed(Input::Provider(fact)).await,
-            ProviderEvent::Messaging(messaging) => {
-                if let Some(provider) = &mut self.provider {
-                    provider.set_messaging(messaging);
-                }
-            }
             ProviderEvent::WriteFailed { path, error } => {
                 self.feed(write_failed(format!("{}: {error}", path.display())))
                     .await;
@@ -451,21 +412,12 @@ impl<I: Interpreter> Driver<I> {
     }
 
     /// Before a provider's exit is recorded, everything it said first:
-    /// what is already queued, then the transcript rows no follower has
-    /// read yet, since it may have written its last rows just before it
-    /// exited.
+    /// what is already queued.
     async fn last_words(&mut self, events: &mut mpsc::Receiver<ProviderEvent>) {
-        let rows = match &mut self.provider {
-            Some(provider) => provider.finish_transcripts().await,
-            None => Vec::new(),
-        };
         while let Ok(event) = events.try_recv() {
             if !matches!(event, ProviderEvent::Exited(_)) {
                 self.on_provider(event).await;
             }
-        }
-        for row in rows {
-            self.feed(Input::Provider(row)).await;
         }
     }
 
@@ -531,10 +483,6 @@ impl<I: Interpreter> Driver<I> {
                 Output::AppendJournal(step) => self.journal.append(&step).map(|_| ()),
                 Output::Log { line } => {
                     eprintln!("amux agent: {line}");
-                    Ok(())
-                }
-                Output::WriteProvider(interpret::Effect::HookAnswer { id, answer }) => {
-                    self.hook_answers.answer(id, answer);
                     Ok(())
                 }
                 Output::WriteProvider(effect) => {
@@ -744,139 +692,9 @@ async fn accept(mut listener: LocalListener, connections: mpsc::Sender<LocalStre
     }
 }
 
-/// What a hook payload must say before it is read as terminal Claude's.
-/// The hooks socket is reachable by anything Claude runs, so a payload is
-/// held to what Claude itself writes: a session id Claude makes (a UUID),
-/// and a transcript in Claude's projects folder for this working folder,
-/// named by that session. Whether the session is this agent's is the
-/// interpreter's to judge, since a clear moves it on.
-struct HookGate {
-    /// None when Claude's config folder is unknown: no transcript passes.
-    folders: Option<crate::claude::history::ProjectFolders>,
-}
-
-impl HookGate {
-    fn admits(&self, payload: &[u8]) -> bool {
-        let Ok(serde_json::Value::Object(fields)) = serde_json::from_slice(payload) else {
-            return false;
-        };
-        let Some(session) = fields
-            .get("session_id")
-            .and_then(serde_json::Value::as_str)
-            .filter(|session| crate::claude::history::valid_session_id(session))
-        else {
-            return false;
-        };
-        match fields
-            .get("transcript_path")
-            .and_then(serde_json::Value::as_str)
-            .filter(|path| !path.is_empty())
-        {
-            None => true,
-            Some(path) => self
-                .folders
-                .as_ref()
-                .is_some_and(|folders| folders.hold(Path::new(path), session)),
-        }
-    }
-}
-
-/// Each connection on hooks.sock carries one hook payload. The hook binary
-/// wraps the payload with the messaging socket's credentials when Claude
-/// gave it them; they go to the provider, and only the payload Claude wrote
-/// becomes a fact. Payloads are read one connection at a time, in the order
-/// Claude ran its hooks; a connection Claude waits on for a decision is
-/// held for the interpreter's answer, and any other is closed at once. A
-/// payload the gate refuses is dropped, its connection with it.
-async fn hook_payloads(
-    mut listener: LocalListener,
-    gate: HookGate,
-    events: mpsc::Sender<ProviderEvent>,
-    answers: HookAnswers,
-) {
-    loop {
-        let mut stream = match listener.accept().await {
-            Ok(stream) => stream,
-            Err(error) => {
-                eprintln!("amux agent: accepting a hook: {error}");
-                continue;
-            }
-        };
-        let mut bytes = Vec::new();
-        if stream.read_to_end(&mut bytes).await.is_err() || bytes.is_empty() {
-            continue;
-        }
-        let (payload, messaging) =
-            crate::claude::hooks::unwrap_forwarded(&bytes).unwrap_or((bytes, None));
-        if !gate.admits(&payload) {
-            eprintln!("amux agent: dropped a hook payload that is not this Claude's");
-            continue;
-        }
-        let Some(payload) = answers.hold(payload, stream) else {
-            eprintln!("amux agent: dropped a hook payload past the held connections' limit");
-            continue;
-        };
-        if let Some(messaging) = messaging
-            && events
-                .send(ProviderEvent::Messaging(messaging))
-                .await
-                .is_err()
-        {
-            return;
-        }
-        let fact = interpret::Fact {
-            channel: interpret::Channel::Hook,
-            payload: crate::notebook::annotate_hook(payload),
-        };
-        if events.send(ProviderEvent::Fact(fact)).await.is_err() {
-            return;
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The hooks socket admits only what Claude writes: a UUID session and,
-    /// when it names one, that session's transcript in this folder's
-    /// project.
-    #[test]
-    fn the_hook_gate_admits_only_payloads_claude_could_have_written() {
-        let config = std::env::temp_dir().join(format!("amux-gate-{}", std::process::id()));
-        let work = std::env::temp_dir();
-        let gate = HookGate {
-            folders: Some(crate::claude::history::ProjectFolders::of(&config, &work)),
-        };
-        let session = "66666666-6666-6666-6666-666666666666";
-        let slug: String = os::fs::canonical(&work)
-            .unwrap()
-            .to_string_lossy()
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-            .collect();
-        let transcript = config
-            .join("projects")
-            .join(slug)
-            .join(format!("{session}.jsonl"));
-        let payload = |session: &str, transcript: &str| {
-            serde_json::to_vec(&serde_json::json!({
-                "hook_event_name": "PreToolUse",
-                "session_id": session,
-                "transcript_path": transcript,
-            }))
-            .unwrap()
-        };
-        let ours = transcript.display().to_string();
-        assert!(gate.admits(&payload(session, &ours)));
-        assert!(gate.admits(&payload(session, "")));
-        assert!(!gate.admits(&payload("--dangerously-skip-permissions", &ours)));
-        assert!(!gate.admits(&payload(session, "/etc/passwd")));
-        assert!(!gate.admits(b"{\"hook_event_name\":\"Stop\"}"));
-        assert!(!gate.admits(b"not json"));
-        let unknown = HookGate { folders: None };
-        assert!(!unknown.admits(&payload(session, &ours)));
-    }
 
     fn daemon() -> (Daemon, mpsc::UnboundedReceiver<CtlFrame>) {
         let (frames, sent) = mpsc::unbounded_channel();
@@ -1023,7 +841,6 @@ mod tests {
             asks: Asks::default(),
             records,
             building: 0,
-            hook_answers: HookAnswers::default(),
         };
         Fixture {
             _dir: dir,

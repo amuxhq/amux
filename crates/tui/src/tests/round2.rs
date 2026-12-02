@@ -85,7 +85,6 @@ fn long_question() -> SessionState {
                     allow_other: true,
                     ..Default::default()
                 }],
-                ..Default::default()
             })),
             ..Default::default()
         }],
@@ -1051,7 +1050,6 @@ fn enter_on_a_multi_select_with_nothing_ticked_submits_an_empty_pick() {
                     multi_select: true,
                     ..Default::default()
                 }],
-                ..Default::default()
             })),
             ..Default::default()
         }],
@@ -1093,7 +1091,6 @@ fn a_multi_select_sends_its_ticks_with_the_words_typed_as_something_else() {
                     allow_other: true,
                     ..Default::default()
                 }],
-                ..Default::default()
             })),
             ..Default::default()
         }],
@@ -1131,43 +1128,6 @@ fn a_multi_select_sends_its_ticks_with_the_words_typed_as_something_else() {
     };
     assert_eq!(sent.answers[0].selected, [0, 2], "{screen}");
     assert_eq!(sent.answers[0].other.as_deref(), Some("pepper"), "{screen}");
-}
-
-/// Terminal Claude's own view on another conversation: the composer's edge
-/// says so and offers the way back, and Ctrl+B takes it.
-#[test]
-fn a_conversation_switched_away_in_claudes_view_offers_switch_back() {
-    let mut state = SessionState::new(
-        fixtures::agent(Kind::ClaudePty),
-        crate::chat::layout::CAP as usize,
-    );
-    state.update(Msg::Connection(ui_state::Connection::Live));
-    state.update(event(session_event::Of::Snapshot(wire::Snapshot {
-        kind: Kind::ClaudePty as i32,
-        body: wire::ClaudeSnapshot {
-            switched_away: Some(true),
-            ..Default::default()
-        }
-        .encode_to_vec(),
-        status: wire::AgentStatus::in_phase(Phase::Idle),
-        ..wire::Snapshot::default()
-    })));
-    state.update(caught_up(0));
-    let mut view = ChatView::new(b"agent".to_vec(), 0);
-    let screen = screen_of(&mut view, &state, 0, W, H);
-    assert!(
-        screen.contains("switched to another conversation") && screen.contains("ctrl+b"),
-        "{screen}"
-    );
-    let effects = view.key(
-        &state,
-        KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL),
-        theme(),
-    );
-    assert!(
-        matches!(effects.as_slice(), [ChatEffect::SwitchBack]),
-        "ctrl+b did {effects:?}"
-    );
 }
 
 /// Up in an empty composer with nothing queued recalls this chat's last

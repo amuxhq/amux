@@ -74,7 +74,6 @@ impl analytics::Accounts for Profiles {
 /// `custom`, since its id is theirs to choose and may say anything.
 pub(crate) fn kind(kind: wire::Kind, provider: &str) -> Option<Kind> {
     match kind {
-        wire::Kind::ClaudePty => Some(Kind::ClaudePty),
         wire::Kind::ClaudeSdk => Some(Kind::ClaudeSdk),
         wire::Kind::Codex => Some(Kind::Codex),
         wire::Kind::Acp => Some(match provider {
@@ -137,14 +136,6 @@ impl InputShape {
     pub(crate) fn of(input: &wire::Input, provider: &str) -> Option<Self> {
         use wire::KindInput;
         Some(match input.decode_body()? {
-            KindInput::ClaudePty(input) => {
-                use wire::claude_pty_input::Of;
-                match input.of? {
-                    Of::Prompt(prompt) => Self::Prompt(Kind::ClaudePty, pages(&prompt)),
-                    Of::Answer(answer) => Self::Answer(Kind::ClaudePty, claude_ask(&answer)?),
-                    _ => return None,
-                }
-            }
             KindInput::ClaudeSdk(input) => {
                 use wire::claude_sdk_input::Of;
                 match input.of? {
@@ -464,8 +455,8 @@ mod tests {
             InputShape::of(&approve, ""),
             Some(InputShape::Answer(Kind::Codex, Ask::Permission))
         );
-        let key = input(wire::ClaudePtyInput {
-            of: Some(wire::claude_pty_input::Of::Interrupt(wire::Interrupt {})),
+        let key = input(wire::ClaudeSdkInput {
+            of: Some(wire::claude_sdk_input::Of::Interrupt(wire::Interrupt {})),
         });
         assert_eq!(InputShape::of(&key, ""), None);
     }

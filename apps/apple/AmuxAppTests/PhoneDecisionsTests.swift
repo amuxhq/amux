@@ -260,23 +260,6 @@ final class PhoneDecisionsTests: XCTestCase {
         XCTAssertEqual(acted, [.delete], "a card that could not check agreed to lose changes")
     }
 
-    /// Terminal Claude's own view resumed another conversation: the chat
-    /// says so above the composer and offers the way back, at a large text
-    /// size too.
-    func testAChatWhoseClaudeViewSwitchedAwaySaysSoAndOffersSwitchBack() async throws {
-        _ = try await chat(
-            ScriptedChat(
-                rows: CatalogFixtures.conversation,
-                frame: ScriptedChat.frame(kind: .claudePty, phase: .idle, switchedAway: true)),
-            size: .accessibility3)
-        let notice = try XCTUnwrap(element("chat.switchedAway"), "the chat does not say its conversation left")
-        XCTAssertEqual(notice.label, "Claude’s own view switched to another conversation")
-        let back = try XCTUnwrap(element("chat.switchBack"), "the chat offers no way back")
-        XCTAssertTrue(
-            try XCTUnwrap(window).bounds.contains(back.frame),
-            "Switch Back is off screen at accessibility3: \(back.frame)")
-    }
-
     // MARK: - Ask cards
 
     /// At a large text size a long question card squeezed into the space
@@ -393,7 +376,7 @@ final class PhoneDecisionsTests: XCTestCase {
     /// A switch on an ask card is drawn whole, its rounded right end inside
     /// the card: the list the card's choices scroll in cut it flat.
     func testAnAskCardsSwitchesAreDrawnWhole() async throws {
-        let plan = CatalogFixtures.card(.claudePty, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
+        let plan = CatalogFixtures.card(.claudeSdk, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
             Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false),
             Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false),
             Choice(outcome: .sendBack, primary: false, takesNote: true),
@@ -436,7 +419,7 @@ final class PhoneDecisionsTests: XCTestCase {
     /// switch to offer, so the card says what Approve will do instead of
     /// changing the mode unannounced.
     func testAPlanApprovedOnlyWithASwitchSaysSoWhereTheSwitchWouldBe() async throws {
-        let plan = CatalogFixtures.card(.claudePty, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
+        let plan = CatalogFixtures.card(.claudeSdk, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
             Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false),
             Choice(outcome: .sendBack, primary: false, takesNote: true),
         ])

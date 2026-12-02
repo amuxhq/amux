@@ -29,7 +29,6 @@ import sh.amux.values.CallPhase
 import sh.amux.values.CardState
 import sh.amux.values.ChangeTotals
 import sh.amux.values.Changeability
-import sh.amux.values.Changeable
 import sh.amux.values.ChangedFile
 import sh.amux.values.Changes
 import sh.amux.values.ChatAgents
@@ -146,7 +145,6 @@ class ChatModelTest {
 
         /** When set, an interrupt waits for this before it answers. */
         var interruptAnswer: CompletableDeferred<ActOutcome?>? = null
-        var switchBacks = 0
         val stopped = mutableListOf<String>()
         var agents = ChatAgents(emptyList(), emptyList(), EMPTY_GROUP_STATE)
         var facts: Overview? = null
@@ -388,11 +386,6 @@ class ChatModelTest {
 
         override suspend fun stopJob(key: String): ActOutcome {
             stopped.add(key)
-            return ActOutcome.Done
-        }
-
-        override suspend fun switchBack(): ActOutcome {
-            switchBacks += 1
             return ActOutcome.Done
         }
 
@@ -655,7 +648,6 @@ class ChatModelTest {
         hasOlder: Boolean = false,
         phase: PhaseView = PhaseView.Idle,
         kind: Kind = Kind.ClaudeSdk,
-        switchedAway: Boolean = false,
         ended: String? = null,
         reviewChip: ReviewChip? = null,
     ): ChatFrame = ChatFrame(
@@ -664,7 +656,6 @@ class ChatModelTest {
         provider = if (kind == Kind.Codex) ProviderLabel("codex", "Codex") else ProviderLabel("claude", "Claude"),
         capabilities = Capabilities(
             stopsJob = true,
-            switchesBack = kind == Kind.ClaudePty,
             resumable = true,
             sendsNow = true,
             images = true,
@@ -672,7 +663,7 @@ class ChatModelTest {
             passesUnknownCommands = kind != Kind.Codex,
         ),
         phase = phase,
-        composer = ComposerView(mode = mode, switchedAway = switchedAway, activity = null),
+        composer = ComposerView(mode = mode, activity = null),
         controls = ControlsSummary(),
         connection = Connection.Live,
         caughtUp = caughtUp,
@@ -697,10 +688,10 @@ class ChatModelTest {
         permissions = emptyList(),
         modes = emptyList(),
         changeable = Changeability(
-            model = Changeable.NotOffered,
-            effort = Changeable.NotOffered,
-            permission = Changeable.NotOffered,
-            mode = Changeable.NotOffered,
+            model = false,
+            effort = false,
+            permission = false,
+            mode = false,
         ),
         commands = names.map {
             CommandView(name = it, description = "", argumentHint = "", source = "", sigil = "/", anywhere = false)
@@ -1054,9 +1045,6 @@ class ChatModelTest {
             count = 1L,
             body = AskBody.Question(emptyList()),
             choices = emptyList(),
-            questionNote = true,
-            questionSkip = true,
-            questionReply = true,
             replyInstead = false,
             stopsTurn = true,
             defaultToNo = false,
@@ -1174,7 +1162,7 @@ class ChatModelTest {
     }
 
     @Test
-    fun nativeStopSwitchBackWithdrawRefusedAndSettingsWork() = runTest {
+    fun nativeStopWithdrawRefusedAndSettingsWork() = runTest {
         // Native subagent composer cannot send and stops its job by key.
         val nativeSource = FakeChat(
             emptyList(),
@@ -1187,13 +1175,6 @@ class ChatModelTest {
         assertEquals(JobStop.Offered("task-7"), nativeModel.currentFrame?.composer?.mode?.nativeStop)
         nativeModel.stopJob("task-7")!!.join()
         assertEquals(listOf("task-7"), nativeSource.stopped)
-
-        // Switched-away banner & switchBack().
-        val switchedSource = FakeChat(emptyList(), chatFrame(switchedAway = true))
-        val switchedModel = ChatModel(source = switchedSource, scope = this, loadingHintAfterMs = -1L)
-        assertTrue(switchedModel.currentFrame?.composer?.switchedAway == true)
-        switchedModel.switchBack()!!.join()
-        assertEquals(1, switchedSource.switchBacks)
 
         // Withdraw restores words + attachments; refused prompt auto-restores with reason and discards.
         val photo = BlobRef(hash = listOf(5), name = "shot.png", mime = "image/png", size = 100L)
@@ -1353,9 +1334,6 @@ class ChatModelTest {
             count = 1L,
             body = AskBody.Question(emptyList()),
             choices = emptyList(),
-            questionNote = true,
-            questionSkip = true,
-            questionReply = true,
             replyInstead = false,
             stopsTurn = true,
             defaultToNo = false,

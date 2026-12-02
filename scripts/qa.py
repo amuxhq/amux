@@ -50,7 +50,7 @@ SEVERITIES = ["data loss", "broken flow", "wrong state", "visual", "wording"]
 # `testnet serve` to exit; past this, the launcher kills what is left.
 DOWN_PATIENCE = 300
 BINARIES = ["amux", "testnet", "dump-show", "claude-probe", "codex-probe",
-            "fake-claude-sdk", "fake-claude-pty", "fake-codex", "fake-acp", "fake-provider"]
+            "fake-claude-sdk", "fake-codex", "fake-acp", "fake-provider"]
 
 
 def say(text: str) -> None:
@@ -153,9 +153,9 @@ def prompt(run: Path, folder: Path, persona: Path, phone: bool) -> str:
     for name in ("ATTACKS.md", "AGENTS-GUIDE.md", "SETTLED.md"):
         parts += ["\n---\n\n", (QA / name).read_text()]
     phone_line = ("You hold a phone: `testnet ctl phone open` installs and launches the app on the "
-                  "simulator leased to you. Whatever your persona, create at least one terminal Claude "
-                  "(`--kind claude-pty`) on a desktop host and drive it from the phone: prompts, its "
-                  "questions, permission asks and a plan." if phone else
+                  "simulator leased to you. Whatever your persona, create at least one Claude agent on "
+                  "a desktop host and drive it from the phone: prompts, its questions, permission asks "
+                  "and a plan." if phone else
                   "You have no phone. Use the terminal client and the host's record.")
     parts.append(f"""
 ---

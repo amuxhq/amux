@@ -2,15 +2,13 @@
 //! becomes facts, and how the interpreter's effects reach it.
 //!
 //! Headless Claude is a plain child speaking stream-JSON on stdin and
-//! stdout. Claude in a terminal runs on a pseudo-terminal amux types into;
-//! its facts are hook payloads (on private/hooks.sock) and its transcript
-//! rows. Codex's app server and an ACP agent are plain children speaking
+//! stdout. Codex's app server and an ACP agent are plain children speaking
 //! JSON-RPC on stdin and stdout, one message per line, on every platform.
 //! Every child is started into the agent's [`Family`], so a kill reaches
 //! whatever it started.
 //!
 //! The child's exit is what ends the agent, never the end of its output: a
-//! straggler the provider left behind can hold a terminal or a pipe open
+//! straggler the provider left behind can hold a pipe open
 //! forever, so after the exit the output still buffered is collected for a
 //! moment and the reader is then abandoned, not joined.
 
@@ -34,18 +32,10 @@ use tokio::process::ChildStdin;
 use tokio::sync::{mpsc, oneshot};
 use wire::{AgentSpec, Attachment};
 
-use crate::tail::{Tail, Watch};
-use crate::terminal::{self, KeyStep};
 use crate::{Family, dir};
 
 /// How long output still in flight is collected after the child exits.
 const TRAILING_OUTPUT: Duration = Duration::from_millis(300);
-/// How long terminal Claude's output must stay quiet after its input goes
-/// live before it counts as ready, so a first screen that is its
-/// folder-trust dialog is seen before anything is typed into it.
-const FIRST_SCREEN_QUIET: Duration = Duration::from_millis(100);
-/// The longest the first screen is waited for once input is live.
-const FIRST_SCREEN_WAIT: Duration = Duration::from_millis(500);
 /// The request ids of the agent's own Codex handshake; the interpreter's
 /// requests are numbered amux-N.
 const CODEX_INITIALIZE: &str = "agent-initialize";
@@ -77,9 +67,6 @@ pub enum ProviderEvent {
     Fact(Fact),
     /// The child exited, with its code when it had one.
     Exited(Option<i32>),
-    /// Terminal Claude's messaging socket and the token it takes, as its
-    /// hooks report them.
-    Messaging(crate::claude::hooks::MessagingCredentials),
     /// A write of the provider's own state into private/ failed. The state
     /// is what the next incarnation resumes from, so an incarnation that
     /// cannot record it ends rather than run on as if it had.
@@ -113,19 +100,6 @@ async fn persist(events: &mpsc::Sender<ProviderEvent>, path: &Path, bytes: impl 
 pub enum ProviderError {
     #[error("starting {command}: {source}")]
     Spawn { command: String, source: io::Error },
-    /// Terminal Claude is hosted on Unix only: ConPTY re-renders the child's
-    /// output in its own escape sequences, and Claude's messaging socket and
-    /// the fake's raw console mode are Unix-only. docs/ARCHITECTURE.md
-    /// records the gap under "Windows, as a stated cost".
-    #[error(
-        "terminal Claude is not hosted on Windows in this build; headless Claude and Codex are"
-    )]
-    TerminalOnWindows,
-    #[error(
-        "terminal Claude needs Claude Code {} or later; this machine has {found}. Update Claude, or chat in amux",
-        crate::claude::version::MIN_TERMINAL
-    )]
-    ClaudeTooOld { found: String },
     /// A later process of an ACP agent with a conversation whose saved id
     /// cannot be read: opening a new session would pass a fresh
     /// conversation off as the old one reopened.
@@ -152,8 +126,6 @@ enum Finish {
 
 enum Input {
     Stdin(Stdin, Finish),
-    /// Keystrokes for the typing task.
-    Terminal(mpsc::UnboundedSender<Vec<KeyStep>>),
     Closed,
 }
 
@@ -167,16 +139,9 @@ pub struct Provider {
     family: Family,
     /// Tells the task waiting on a plain child that it was killed.
     kill: Option<oneshot::Sender<()>>,
-    terminal: Option<pty_host::PtyHandle>,
-    messaging: Option<crate::claude::hooks::MessagingCredentials>,
     session: String,
     dir: PathBuf,
     events: mpsc::Sender<ProviderEvent>,
-    followers: Vec<Follower>,
-    /// The transcript followed last, beside which Claude writes its
-    /// subagents' files.
-    transcript: Option<PathBuf>,
-    subagents: crate::claude::subagents::Followers,
     /// What an ACP agent's prompts may carry, as its `initialize` answer
     /// said; None for the other kinds.
     takes: Option<Arc<std::sync::Mutex<crate::acp::Takes>>>,
@@ -261,7 +226,6 @@ impl Provider {
     ) -> Result<Self, ProviderError> {
         match wire::Kind::try_from(spec.kind) {
             Ok(wire::Kind::ClaudeSdk) => Self::spawn_sdk(spec, dir, events, family).await,
-            Ok(wire::Kind::ClaudePty) => Self::spawn_terminal(spec, dir, events, family).await,
             Ok(wire::Kind::Codex) => Self::spawn_codex(spec, dir, events, clock, family).await,
             Ok(wire::Kind::Acp) => Self::spawn_acp(spec, dir, events, clock, family).await,
             Ok(wire::Kind::Unspecified) | Err(_) => {
@@ -284,7 +248,7 @@ impl Provider {
         // A `.cmd` shim's shell can carry neither a line break nor a long
         // line: what Claude takes as a file goes as one.
         let by_file = crate::program::through_cmd(&program);
-        let (mut args, settings, withheld) = claude_launch(spec, dir, false, by_file)?;
+        let (mut args, settings, withheld) = claude_launch(spec, dir, by_file)?;
         append_system_prompt(&mut args, DESCRIPTION_FIRST);
         if by_file {
             system_prompt_by_file(&mut args, dir)?;
@@ -293,7 +257,7 @@ impl Provider {
             let _ = events
                 .send(ProviderEvent::Fact(Fact {
                     channel: Channel::Agent,
-                    payload: interpret::claude_pty::tools_withheld_fact(),
+                    payload: interpret::claude_sdk::tools_withheld_fact(),
                 }))
                 .await;
         }
@@ -369,14 +333,9 @@ impl Provider {
             process,
             family,
             kill: Some(kill),
-            terminal: None,
-            messaging: None,
             session,
             dir: dir.to_owned(),
             events,
-            followers: Vec::new(),
-            transcript: None,
-            subagents: Default::default(),
             takes: None,
             acp_opening: None,
         };
@@ -663,14 +622,9 @@ impl Provider {
             process,
             family,
             kill: Some(kill),
-            terminal: None,
-            messaging: None,
             session: String::new(),
             dir: dir.to_owned(),
             events,
-            followers: Vec::new(),
-            transcript: None,
-            subagents: Default::default(),
             takes: None,
             acp_opening: None,
         })
@@ -893,166 +847,11 @@ impl Provider {
             process,
             family,
             kill: Some(kill),
-            terminal: None,
-            messaging: None,
             session: String::new(),
             dir: dir.to_owned(),
             events,
-            followers: Vec::new(),
-            transcript: None,
-            subagents: Default::default(),
             takes: Some(takes),
             acp_opening: Some(opening_sent),
-        })
-    }
-
-    /// Claude in a terminal. The agent reads its version first, refuses a
-    /// Claude older than [`crate::claude::version::MIN_TERMINAL`], and reports it
-    /// as the launch fact before anything Claude says. Its hooks report to private/hooks.sock; its
-    /// messaging socket is private/messaging.sock.
-    async fn spawn_terminal(
-        spec: &AgentSpec,
-        dir: &Path,
-        events: mpsc::Sender<ProviderEvent>,
-        family: Family,
-    ) -> Result<Self, ProviderError> {
-        if !wire::Kind::ClaudePty.hosted_on(wire::Platform::here()) {
-            return Err(ProviderError::TerminalOnWindows);
-        }
-        let (session, resume) = claude_session(spec, dir)?;
-        let program = crate::program::find(&spec.provider_command, &spec.provider_env);
-        // A version that cannot be read starts anyway: a wrapper or an odd
-        // banner is likelier than an old Claude.
-        match crate::claude::version::probe_version(&program).await {
-            Ok(version) if version < crate::claude::version::MIN_TERMINAL => {
-                return Err(ProviderError::ClaudeTooOld {
-                    found: version.to_string(),
-                });
-            }
-            Ok(_) => {}
-            Err(error) => eprintln!("amux agent: reading the Claude version: {error}"),
-        }
-        let launch = interpret::claude_pty::launch_fact();
-        let _ = events
-            .send(ProviderEvent::Fact(Fact {
-                channel: Channel::Agent,
-                payload: launch,
-            }))
-            .await;
-        let private = dir.join(dir::PRIVATE);
-        let (mut args, settings, withheld) = claude_launch(spec, dir, true, false)?;
-        if withheld {
-            let _ = events
-                .send(ProviderEvent::Fact(Fact {
-                    channel: Channel::Agent,
-                    payload: interpret::claude_pty::tools_withheld_fact(),
-                }))
-                .await;
-        }
-        args.extend(claude_opening(spec, &session, resume));
-        args.extend([
-            "--settings".to_owned(),
-            settings,
-            "--messaging-socket-path".to_owned(),
-            messaging_address(&private.join(dir::MESSAGING_SOCK))?
-                .display()
-                .to_string(),
-        ]);
-        let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = spec
-            .provider_env
-            .iter()
-            .map(|(key, value)| (key.into(), value.into()))
-            .collect();
-        env.push((
-            crate::claude::hooks::HOOK_SOCKET_ENV.into(),
-            socket_address(&private.join(dir::HOOKS_SOCK))?.into(),
-        ));
-        let process = pty_host::spawn(pty_host::PtySpawn {
-            command: program,
-            args,
-            cwd: PathBuf::from(&spec.cwd),
-            env,
-            env_remove: crate::claude::launch::CHILD_SESSION_ENV_SCRUB
-                .iter()
-                .map(Into::into)
-                .collect(),
-            size: pty_host::PtySize::default(),
-        })
-        .map_err(|error| ProviderError::Spawn {
-            command: spec.provider_command.clone(),
-            source: io::Error::other(error),
-        })?;
-        let handle = process.handle.clone();
-        let mut output = handle.output();
-        let mut exit = process.exit;
-        let forward = events.clone();
-        tokio::spawn(async move {
-            let agent_fact = |payload| {
-                ProviderEvent::Fact(Fact {
-                    channel: Channel::Agent,
-                    payload,
-                })
-            };
-            let mut ready = crate::ready::InputLive::default();
-            // Only a first screen is the trust dialog; later output that
-            // happens to read like it is not.
-            let mut trust = Some(crate::ready::TrustDialog::default());
-            // Input is live: when the first screen has settled (quiet, or
-            // waited for long enough), Claude is ready.
-            let mut settling: Option<(tokio::time::Instant, tokio::time::Instant)> = None;
-            let status = loop {
-                let settled = settling.map(|(quiet, cap)| quiet.min(cap));
-                tokio::select! {
-                    bytes = output.recv() => match bytes {
-                        Some(bytes) => {
-                            if trust.as_mut().is_some_and(|trust| trust.watch(&bytes)) {
-                                trust = None;
-                                let payload = interpret::claude_pty::trust_dialog_fact();
-                                let _ = forward.send(agent_fact(payload)).await;
-                            }
-                            let now = tokio::time::Instant::now();
-                            if ready.watch(&bytes) {
-                                settling = Some((now + FIRST_SCREEN_QUIET, now + FIRST_SCREEN_WAIT));
-                            } else if let Some((quiet, _)) = &mut settling {
-                                *quiet = now + FIRST_SCREEN_QUIET;
-                            }
-                        }
-                        None => break exit.wait().await,
-                    },
-                    () = tokio::time::sleep_until(settled.unwrap_or_else(tokio::time::Instant::now)),
-                        if settled.is_some() =>
-                    {
-                        settling = None;
-                        trust = None;
-                        let payload = interpret::claude_pty::ready_fact();
-                        let _ = forward.send(agent_fact(payload)).await;
-                    }
-                    status = exit.wait() => break status,
-                }
-            };
-            let code = if status.signal().is_some() {
-                None
-            } else {
-                Some(status.exit_code() as i32)
-            };
-            let _ = forward.send(ProviderEvent::Exited(code)).await;
-        });
-        Ok(Self {
-            input: Input::Terminal(terminal::typist(handle.clone())),
-            // The terminal's process is signalled through its group.
-            process: None,
-            family,
-            kill: None,
-            terminal: Some(handle),
-            messaging: None,
-            session,
-            dir: dir.to_owned(),
-            events,
-            followers: Vec::new(),
-            transcript: None,
-            subagents: Default::default(),
-            takes: None,
-            acp_opening: None,
         })
     }
 
@@ -1069,7 +868,6 @@ impl Provider {
                 id,
                 text,
                 attachments,
-                via: interpret::Carrier::Stdin,
             } => {
                 let uuid = interpret::claude_sdk::client_uuid(&id);
                 // Files another agent sent were brought into this agent's
@@ -1114,52 +912,6 @@ impl Provider {
                     // The handshake has not sent it yet; it will.
                     None => Ok(()),
                 }
-            }
-            Effect::FollowTranscript { path } => {
-                let path = PathBuf::from(path);
-                // A transcript is named by its session. A new one (a
-                // `/clear`, or a resume Claude ran itself) is the session
-                // the next incarnation resumes.
-                if let Some(session) = path.file_stem().and_then(|stem| stem.to_str()) {
-                    self.adopt_session(session).await;
-                }
-                self.transcript = Some(path.clone());
-                self.follow(path);
-                Ok(())
-            }
-            Effect::FollowSubagent { agent_id } => {
-                if let Some(transcript) = &self.transcript {
-                    self.subagents
-                        .follow(&self.dir, transcript, &agent_id, &self.events);
-                }
-                Ok(())
-            }
-            Effect::DrainSubagent {
-                agent_id,
-                last_reply,
-            } => {
-                self.subagents.drain(&agent_id, last_reply, &self.events);
-                Ok(())
-            }
-            Effect::Terminal(input) => {
-                let text = match &input {
-                    interpret::claude_pty::TerminalInput::Prompt { text, attachments }
-                    | interpret::claude_pty::TerminalInput::SendNow { text, attachments } => {
-                        self.with_attachments(text, attachments)
-                    }
-                    _ => String::new(),
-                };
-                let steps = terminal::steps(&input, &text)?;
-                self.type_keys(steps)
-            }
-            Effect::Inject {
-                text,
-                attachments,
-                via: interpret::Carrier::MessagingSocket,
-                ..
-            } => {
-                let text = self.with_attachments(&text, &attachments);
-                self.message_terminal(&text).await
             }
             other => Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -1247,42 +999,6 @@ impl Provider {
         claude_stream::MessageContent::Blocks(blocks)
     }
 
-    fn type_keys(&self, steps: Vec<KeyStep>) -> io::Result<()> {
-        match &self.input {
-            Input::Terminal(keys) => keys.send(steps).map_err(|_| closed()),
-            _ => Err(closed()),
-        }
-    }
-
-    pub fn set_messaging(&mut self, messaging: crate::claude::hooks::MessagingCredentials) {
-        self.messaging = Some(messaging);
-    }
-
-    /// An agent message for terminal Claude: onto its messaging socket,
-    /// which queues it the way Claude queues a peer's message; pasted into
-    /// the terminal when the socket is not known yet or refuses it.
-    async fn message_terminal(&mut self, text: &str) -> io::Result<()> {
-        if let Some(messaging) = &self.messaging {
-            let sent = async {
-                let mut socket = crate::claude::messaging::MessagingSocket::connect(
-                    &messaging.socket_path,
-                    &messaging.token,
-                )
-                .await?;
-                socket.send(text).await
-            }
-            .await;
-            match sent {
-                Ok(_) => return Ok(()),
-                Err(error) => {
-                    eprintln!("amux agent: the messaging socket failed ({error}); pasting")
-                }
-            }
-        }
-        let steps = terminal::prompt(&terminal::pasted_message(text))?;
-        self.type_keys(steps)
-    }
-
     async fn user_message(
         &mut self,
         uuid: &str,
@@ -1306,10 +1022,6 @@ impl Provider {
     async fn write_line(&mut self, bytes: &[u8]) -> io::Result<()> {
         match &mut self.input {
             Input::Stdin(stdin, _) => write_line(stdin, bytes).await,
-            Input::Terminal(_) => Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "terminal Claude takes keystrokes, not lines",
-            )),
             Input::Closed => Err(closed()),
         }
     }
@@ -1330,49 +1042,7 @@ impl Provider {
         session.clone_into(&mut self.session);
     }
 
-    /// Reads a transcript's rows as they are written. A transcript an
-    /// earlier incarnation followed is read on from where it stopped, so a
-    /// resumed session's old rows are not read twice; any other from its
-    /// start. The position is kept in private/ after every row.
-    fn follow(&mut self, path: PathBuf) {
-        let file = self.dir.join(dir::PRIVATE).join(dir::TRANSCRIPT_CURSOR);
-        let tail = Tail::new(file, path);
-        let task = tokio::spawn(follow_transcript(
-            tail.clone(),
-            tail.watch(),
-            self.events.clone(),
-        ));
-        self.followers.push(Follower { tail, task });
-    }
-
-    /// Stops following and returns the rows the followers had not read,
-    /// the agent's own and then its subagents': the provider has exited, so
-    /// its transcripts are complete, and rows it wrote just before exiting
-    /// must not be lost to the poll interval.
-    pub async fn finish_transcripts(&mut self) -> Vec<Fact> {
-        let mut rows = Vec::new();
-        for follower in std::mem::take(&mut self.followers) {
-            follower.task.abort();
-            let _ = follower.task.await;
-            // A file that cannot be read on has no rows to add; its
-            // follower said why when it ended.
-            for row in follower.tail.unread().unwrap_or_default() {
-                follower.tail.advance(&self.events, row.len() + 1).await;
-                if row.is_empty() {
-                    continue;
-                }
-                rows.push(Fact {
-                    channel: Channel::Transcript,
-                    payload: row,
-                });
-            }
-        }
-        rows.extend(self.subagents.finish(&self.events).await);
-        rows
-    }
-
-    /// Asks the provider to finish: the end of its input for a plain child,
-    /// a terminate signal for a terminal one. Headless Claude and an ACP
+    /// Asks the provider to finish: the end of its input. Headless Claude and an ACP
     /// agent are sent SIGTERM too on Unix, on which they clean up the
     /// commands they run: headless Claude does not exit on the end of its
     /// input while a background shell runs. Codex is not: at the end of its
@@ -1392,11 +1062,6 @@ impl Provider {
                     let _ = process.ask_to_finish();
                 }
             }
-            Input::Terminal(_) => {
-                if let Some(terminal) = &self.terminal {
-                    let _ = terminal.signal_process_group(pty_host::ProcessGroupSignal::Terminate);
-                }
-            }
             Input::Closed => {}
         }
     }
@@ -1409,23 +1074,13 @@ impl Provider {
     /// inherited. An uncontained agent kills the provider alone. The task
     /// waiting on the child then sees it exit.
     pub fn kill(&mut self) {
-        if !self.family.kill_others() {
-            if let Some(terminal) = &self.terminal {
-                let _ = terminal.signal_process_group(pty_host::ProcessGroupSignal::Kill);
-            } else if let Some(process) = &self.process {
-                let _ = process.kill();
-            }
+        if !self.family.kill_others()
+            && let Some(process) = &self.process
+        {
+            let _ = process.kill();
         }
         if let Some(kill) = self.kill.take() {
             let _ = kill.send(());
-        }
-    }
-}
-
-impl Drop for Provider {
-    fn drop(&mut self) {
-        for follower in &self.followers {
-            follower.task.abort();
         }
     }
 }
@@ -1577,47 +1232,6 @@ async fn acp_stderr(
     let _ = log.flush().await;
 }
 
-/// A followed transcript and the task reading it.
-struct Follower {
-    tail: Tail,
-    task: tokio::task::JoinHandle<()>,
-}
-
-/// Sends a transcript's rows as `watch` says it grew, until the agent
-/// stops reading or the file cannot be read on.
-async fn follow_transcript(tail: Tail, mut watch: Watch, events: mpsc::Sender<ProviderEvent>) {
-    loop {
-        let rows = match tail.unread() {
-            Ok(rows) => rows,
-            Err(error) => {
-                eprintln!(
-                    "amux agent: following {} no further: {error}",
-                    tail.path().display()
-                );
-                return;
-            }
-        };
-        for row in rows {
-            let length = row.len() + 1;
-            if !row.is_empty() {
-                let fact = Fact {
-                    channel: Channel::Transcript,
-                    payload: row,
-                };
-                // Sending is where an abort lands; the row counts as read
-                // only once it is sent.
-                if events.send(ProviderEvent::Fact(fact)).await.is_err() {
-                    return;
-                }
-            }
-            if !tail.advance(&events, length).await {
-                return;
-            }
-        }
-        watch.changed().await;
-    }
-}
-
 fn closed() -> io::Error {
     io::Error::new(io::ErrorKind::BrokenPipe, "the provider's input is closed")
 }
@@ -1626,18 +1240,14 @@ fn closed() -> io::Error {
 /// amux's tool server, and the one settings value the agent passes
 /// instead: the user's settings with the agent's merged over them; and
 /// whether amux's tool server was left out because the organization
-/// manages Claude's MCP servers, so Claude would refuse to start with it. Every
-/// Claude accepts messages from other sessions at once, so a
-/// bypass-permissions agent does not hold an agent message behind an
-/// approval nobody is there to give, and runs amux's own tools, all but
-/// `attach`, without asking; terminal Claude also reports its hook events to the agent
-/// through the hook binary at the install path. `by_file` writes the tool
+/// manages Claude's MCP servers, so Claude would refuse to start with it.
+/// Claude runs amux's own tools, all but `attach`, without asking.
+/// `by_file` writes the tool
 /// server's configuration and the settings to files in private/ and
 /// names those instead, as Claude takes either.
 fn claude_launch(
     spec: &AgentSpec,
     dir: &Path,
-    hooks: bool,
     by_file: bool,
 ) -> io::Result<(Vec<String>, String, bool)> {
     let carried = |name: &str, value: String| -> io::Result<String> {
@@ -1675,32 +1285,18 @@ fn claude_launch(
     let sources = crate::claude::launch::take_settings_args(&mut args).map_err(io::Error::other)?;
     let user = crate::claude::launch::load_user_settings(Path::new(&spec.cwd), &sources)
         .map_err(io::Error::other)?;
-    let config = spec.config.clone().unwrap_or_default();
-    let managed = crate::claude::launch::ManagedSettings {
-        hook_command: if hooks && !config.install_path.is_empty() {
-            vec![
-                config.install_path,
-                "internal".into(),
-                "hook".into(),
-                "claude".into(),
-            ]
-        } else {
-            Vec::new()
-        },
-        accept_cross_session: true,
-        // amux's tools by name, so one that asks first is left out. The
-        // files amux attaches live in the agent's blob folder, outside the
-        // working folder: without the read rule Claude asks to read a file
-        // the person just attached, naming only its hash path. `//` makes
-        // the rule's path absolute.
-        permissions_allow: tools
-            .iter()
-            .flat_map(|_| crate::tools::unasked())
-            .map(|tool| format!("mcp__{}__{tool}", interpret::AMUX_TOOL_SERVER))
-            .chain([format!("Read(/{}/**)", rule_path(&dir.join(dir::BLOBS)))])
-            .collect(),
-    };
-    let settings = crate::claude::launch::merged_settings(user, &managed);
+    // amux's tools by name, so one that asks first is left out. The files
+    // amux attaches live in the agent's blob folder, outside the working
+    // folder: without the read rule Claude asks to read a file the person
+    // just attached, naming only its hash path. `//` makes the rule's path
+    // absolute.
+    let allow: Vec<String> = tools
+        .iter()
+        .flat_map(|_| crate::tools::unasked())
+        .map(|tool| format!("mcp__{}__{tool}", interpret::AMUX_TOOL_SERVER))
+        .chain([format!("Read(/{}/**)", rule_path(&dir.join(dir::BLOBS)))])
+        .collect();
+    let settings = crate::claude::launch::merged_settings(user, &allow);
     Ok((
         args,
         carried(dir::CLAUDE_SETTINGS, settings.to_string())?,
@@ -1801,21 +1397,6 @@ fn tool_server(spec: &AgentSpec, dir: &Path) -> Option<(String, Vec<String>)> {
             ],
         )
     })
-}
-
-/// The path a Unix socket in the agent directory is bound and dialled at,
-/// for a child that dials it with no knowledge of the short links long
-/// paths need.
-fn socket_address(path: &Path) -> io::Result<PathBuf> {
-    crate::local_socket::unix_address(path)
-}
-
-/// Where terminal Claude binds its messaging socket. Claude binds it itself
-/// and refuses a directory reached through a symbolic link, so a path too
-/// long for a socket moves to a real private directory rather than behind
-/// the link the agent's own sockets use.
-fn messaging_address(path: &Path) -> io::Result<PathBuf> {
-    crate::local_socket::unix_private_address(path)
 }
 
 async fn write_line(stdin: &Stdin, bytes: &[u8]) -> io::Result<()> {
@@ -2002,9 +1583,7 @@ fn provider_log(dir: &Path) -> io::Result<std::fs::File> {
 
 /// The child's environment: ours without the variables a parent Claude
 /// session sets, plus the spec's additions, and the `PATH` its program was
-/// found on where that isn't ours ([`crate::program::refreshed_path`]). A
-/// terminal's provider (Unix only) needs no such `PATH`: there the `PATH`
-/// it is found on is ours.
+/// found on where that isn't ours ([`crate::program::refreshed_path`]).
 fn environment(command: &mut tokio::process::Command, spec: &AgentSpec) {
     for key in crate::claude::launch::CHILD_SESSION_ENV_SCRUB {
         command.env_remove(key);
@@ -2042,58 +1621,6 @@ fn acp_developer_dir(
 #[cfg(test)]
 mod tests {
     use std::path::Path;
-    use std::time::Duration;
-
-    use interpret::Channel;
-    use tokio::sync::mpsc;
-
-    use crate::provider::ProviderEvent;
-    use crate::tail::{Tail, Watch};
-
-    /// A transcript made after following began, in a folder that did not
-    /// exist either, is read as it appears and as it grows, each row once,
-    /// whole and in order however its writes split it, on the watcher's
-    /// reports alone: the fallback is an hour.
-    #[tokio::test]
-    async fn a_transcript_made_after_following_began_is_read_as_it_is_written() {
-        use std::io::Write as _;
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("project").join("s1.jsonl");
-        let tail = Tail::new(root.path().join("cursor"), path.clone());
-        let watch = Watch::with_fallback(path.clone(), Duration::from_secs(3600));
-        let (events, mut sent) = mpsc::channel(4);
-        let follower = tokio::spawn(super::follow_transcript(tail, watch, events));
-        let append = |text: &str| {
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-                .unwrap()
-                .write_all(text.as_bytes())
-                .unwrap();
-        };
-        let mut next = async || match tokio::time::timeout(patience::PATIENCE, sent.recv())
-            .await
-            .expect("a row in time")
-            .expect("the follower running")
-        {
-            ProviderEvent::Fact(fact) => {
-                assert_eq!(fact.channel, Channel::Transcript);
-                String::from_utf8(fact.payload).unwrap()
-            }
-            other => panic!("not a row: {other:?}"),
-        };
-
-        std::fs::create_dir(root.path().join("project")).unwrap();
-        append("{\"a\":");
-        append("1}\n");
-        assert_eq!(next().await, "{\"a\":1}");
-        append("{\"b\":2}\n\n{\"c\"");
-        assert_eq!(next().await, "{\"b\":2}", "an empty row is not sent");
-        append(":3}\n");
-        assert_eq!(next().await, "{\"c\":3}");
-        follower.abort();
-    }
 
     /// amux's line joins a prompt the agent's own arguments append, in
     /// either spelling of the flag, and stands alone otherwise.
@@ -2390,7 +1917,7 @@ mod tests {
             cwd: std::env::temp_dir().to_string_lossy().into_owned(),
             ..Default::default()
         };
-        let (_, settings, _) = super::claude_launch(&spec, &dir, false, false).unwrap();
+        let (_, settings, _) = super::claude_launch(&spec, &dir, false).unwrap();
         let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();
         let rule = format!("Read(/{}/**)", super::rule_path(&dir.join("blobs")));
         assert!(
@@ -2420,7 +1947,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let (_, settings, withheld) = super::claude_launch(&spec, &dir, false, false).unwrap();
+        let (_, settings, withheld) = super::claude_launch(&spec, &dir, false).unwrap();
         assert!(!withheld);
         let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();
         let allow: Vec<&str> = settings["permissions"]["allow"]
@@ -2467,8 +1994,8 @@ mod tests {
             ..Default::default()
         };
         let (inline_args, inline_settings, _) =
-            super::claude_launch(&spec, dir.path(), false, false).unwrap();
-        let (mut args, settings, _) = super::claude_launch(&spec, dir.path(), false, true).unwrap();
+            super::claude_launch(&spec, dir.path(), false).unwrap();
+        let (mut args, settings, _) = super::claude_launch(&spec, dir.path(), true).unwrap();
         super::append_system_prompt(&mut args, super::DESCRIPTION_FIRST);
         super::system_prompt_by_file(&mut args, dir.path()).unwrap();
 

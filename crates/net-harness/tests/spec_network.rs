@@ -2085,7 +2085,6 @@ async fn an_agent_created_from_a_paired_device_finishes_the_first_agent_step() {
         .create(wire::CreateAgentRequest {
             cwd: work,
             provider: wire::agents::CLAUDE.into(),
-            kind: wire::Kind::ClaudeSdk as i32,
             ..wire::CreateAgentRequest::default()
         })
         .await

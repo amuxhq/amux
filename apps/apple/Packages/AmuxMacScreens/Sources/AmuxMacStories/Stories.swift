@@ -434,7 +434,7 @@ public enum Stories {
             provider: ProviderLabel(provider: card.provider, name: card.providerName),
             capabilities: agents.first { $0.provider == card.provider }?.capabilities ?? .claude, phase: phase,
             composer: ComposerView(
-                mode: mode, switchedAway: false,
+                mode: mode,
                 // The turn started when the agent went to work, so the chat's
                 // clock and the list's agree; the step at work began 4s ago.
                 activity: activity.map {
@@ -669,7 +669,7 @@ public enum Stories {
                             outcome: .allowSimilar(prefix: ["cargo", "test"]), primary: false, takesNote: false),
                         Choice(outcome: .deny, primary: false, takesNote: true),
                     ],
-                    questionNote: true, questionSkip: true, questionReply: true, replyInstead: false, stopsTurn: true, defaultToNo: false,
+                    replyInstead: false, stopsTurn: true, defaultToNo: false,
                     state: .open),
                 changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
         },
@@ -1465,12 +1465,12 @@ extension Capabilities {
     /// What headless Claude, Codex and an ACP agent that reopens its
     /// conversations can do, for the stories.
     static let claude = Capabilities(
-        stopsJob: true, switchesBack: false, resumable: true, sendsNow: true, images: true,
+        stopsJob: true, resumable: true, sendsNow: true, images: true,
         files: true, passesUnknownCommands: true)
     static let codex = Capabilities(
-        stopsJob: true, switchesBack: false, resumable: true, sendsNow: true, images: true,
+        stopsJob: true, resumable: true, sendsNow: true, images: true,
         files: true, passesUnknownCommands: false)
     static let acp = Capabilities(
-        stopsJob: false, switchesBack: false, resumable: true, sendsNow: false, images: true,
+        stopsJob: false, resumable: true, sendsNow: false, images: true,
         files: true, passesUnknownCommands: true)
 }

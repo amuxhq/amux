@@ -190,9 +190,6 @@ fn a_long_edit_path_keeps_the_files_name() {
             created: Some(true),
         },
         choices: Vec::<Choice>::new(),
-        question_note: false,
-        question_skip: false,
-        question_reply: false,
         reply_instead: false,
         stops_turn: true,
         default_to_no: false,
@@ -263,9 +260,6 @@ fn a_codex_rule_for_a_long_command_reads_whole() {
             ),
             choice(ui_view::ChoiceOutcome::Deny, wire::CodexDecision::Deny),
         ],
-        question_note: false,
-        question_skip: false,
-        question_reply: false,
         reply_instead: false,
         stops_turn: true,
         default_to_no: false,
@@ -446,9 +440,6 @@ fn code_question() -> AskCard {
             secret: false,
         }]),
         choices: vec![],
-        question_note: false,
-        question_skip: false,
-        question_reply: true,
         reply_instead: false,
         stops_turn: true,
         default_to_no: false,
@@ -550,7 +541,6 @@ fn toppings() -> SessionState {
                     allow_other: true,
                     ..Default::default()
                 }],
-                ..Default::default()
             })),
             ..Default::default()
         }],
@@ -625,7 +615,6 @@ fn long_question() -> (SessionState, String) {
                     allow_other: true,
                     ..Default::default()
                 }],
-                ..Default::default()
             })),
             ..Default::default()
         }],

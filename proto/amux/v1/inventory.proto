@@ -177,18 +177,9 @@ message ProviderOnHost {
   bool signed_in = 3;
   // How clients name and start it.
   ProviderDescriptor descriptor = 4;
-  // Each kind the provider runs as on this host, the descriptor's `kind`
-  // among them: what CreateAgentRequest.kind may name. Terminal Claude is
-  // not hosted on Windows.
-  repeated KindOnHost kinds = 5;
-}
-
-// One kind a provider runs as on a host.
-message KindOnHost {
-  Kind kind = 1;
-  // What an agent of this kind started on this host now can do: what a
+  // What an agent of the provider started on this host now can do: what a
   // client reads for an agent until its first snapshot says what it can.
-  AgentCapabilities capabilities = 2;
+  AgentCapabilities capabilities = 6;
 }
 
 // What a client needs to name a provider and start one of its agents,
@@ -197,9 +188,6 @@ message ProviderDescriptor {
   // What people call it ("Claude", "Codex", "OpenCode", or the name a
   // person gave their own agent).
   string name = 1;
-  // The kind a new agent of this provider starts as on this host: for
-  // Claude, the one the host's settings choose (terminal or headless).
-  Kind kind = 2;
   // What a person does to sign in, in the provider's or amux's words
   // ("Run `opencode auth login` in the terminal"); empty when nothing is
   // known. amux never signs in for a person.

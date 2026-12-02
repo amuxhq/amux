@@ -427,9 +427,9 @@ private func frame(
         agent: AgentKey(host: [1], agent: [2]), name: "a",
         provider: ProviderLabel(provider: "claude", name: "Claude"),
         capabilities: Capabilities(
-            stopsJob: true, switchesBack: false, resumable: true, sendsNow: true, images: true,
+            stopsJob: true, resumable: true, sendsNow: true, images: true,
             files: true, passesUnknownCommands: true), phase: phase,
-        composer: ComposerView(mode: mode, switchedAway: false, activity: nil), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live, caughtUp: caughtUp,
+        composer: ComposerView(mode: mode, activity: nil), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live, caughtUp: caughtUp,
         hasOlder: hasOlder, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil, context: nil, ended: nil, git: nil,
         reviewChip: reviewChip, signIn: nil)
 }
@@ -994,7 +994,7 @@ final class ChatModelTests: XCTestCase {
             }
             return SettingsView(
                 models: models, efforts: [], permissions: [], modes: [],
-                changeable: Changeability(model: .pick, effort: .notOffered, permission: .notOffered, mode: .notOffered),
+                changeable: Changeability(model: true, effort: false, permission: false, mode: false),
                 commands: [])
         }
         let source = FakeChat(rows: [], frame: frame())
@@ -1016,7 +1016,7 @@ final class ChatModelTests: XCTestCase {
     private func offering(_ names: [String], skills: [String] = []) -> SettingsView {
         SettingsView(
             models: [], efforts: [], permissions: [], modes: [], changeable: Changeability(
-                model: .notOffered, effort: .notOffered, permission: .notOffered, mode: .notOffered),
+                model: false, effort: false, permission: false, mode: false),
             commands: names.map {
                 CommandView(name: $0, description: "", argumentHint: "", source: "", sigil: "/", anywhere: false)
             } + skills.map {
@@ -1397,7 +1397,7 @@ final class ChatModelTests: XCTestCase {
         let source = FakeChat(rows: [row("a", 1)], frame: frame())
         source.card = AskCard(
             kind: .codex, key: "ask:1", itemKey: "", position: 1, count: 1, body: .question([]),
-            choices: [], questionNote: true, questionSkip: true, questionReply: true, replyInstead: false,
+            choices: [], replyInstead: false,
             stopsTurn: true, defaultToNo: false, state: .open)
         let model = ChatModel(source: source)
         let answers = [
@@ -1415,7 +1415,7 @@ final class ChatModelTests: XCTestCase {
         func card(_ key: String) -> AskCard {
             AskCard(
                 kind: .claudeSdk, key: key, itemKey: "", position: 1, count: 1, body: .question([]),
-                choices: [], questionNote: true, questionSkip: true, questionReply: true, replyInstead: false,
+                choices: [], replyInstead: false,
                 stopsTurn: true, defaultToNo: false, state: .open)
         }
         let source = FakeChat(rows: [row("a", 1)], frame: frame())
@@ -1448,7 +1448,7 @@ final class ChatModelTests: XCTestCase {
             AskCard(
                 kind: .claudeSdk, key: key, itemKey: "", position: 1, count: 1,
                 body: .form(server: "linear", message: "File an issue", fields: []),
-                choices: [], questionNote: false, questionSkip: false, questionReply: false, replyInstead: false,
+                choices: [], replyInstead: false,
                 stopsTurn: true, defaultToNo: false, state: .open)
         }
         let source = FakeChat(rows: [row("a", 1)], frame: frame())

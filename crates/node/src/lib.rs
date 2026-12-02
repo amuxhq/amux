@@ -28,8 +28,7 @@ pub use front_door::{FrontDoor, info as profile_info};
 mod generation;
 mod grpc;
 mod host_settings;
-pub use host_settings::{SettingsOptions, claude_kind};
-pub use offers::own_kinds;
+pub use host_settings::SettingsOptions;
 mod hosts;
 mod install;
 mod names;
@@ -104,7 +103,6 @@ pub use link_layer::pairing::ssh::{
     exchange_over_ssh, read_ssh_identity, ssh_stdio, write_ssh_identity,
 };
 pub use link_layer::platform::firewall;
-pub use link_layer::routing::local_kinds;
 pub use offers::{CatalogueError, HostCatalogue, PROVIDERS};
 pub use outbox::{
     DrainReport, HttpSender, NoopSender, Push, PushCloud, PushFuture, PushRecipient, PushSender,

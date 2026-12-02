@@ -40,7 +40,6 @@ members = [
     "crates/patience",
     "crates/provider-fakes",
     "crates/provider-script",
-    "crates/pty-host",
     "crates/qualification",
     "crates/redaction",
     "crates/relay-core",
@@ -117,7 +116,6 @@ ui-code = { path = "crates/ui-code" }
 ui-state = { path = "crates/ui-state" }
 ui-view = { path = "crates/ui-view" }
 tui = { path = "crates/tui" }
-pty-host = { path = "crates/pty-host" }
 provider-fakes = { path = "crates/provider-fakes" }
 provider-script = { path = "crates/provider-script" }
 test-chats = { path = "crates/test-chats" }

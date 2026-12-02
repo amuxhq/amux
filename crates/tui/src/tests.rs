@@ -508,31 +508,6 @@ fn a_new_claudes_permission_key_opens_its_permission_and_mode() {
     );
 }
 
-/// Terminal Claude's permissions are reached only by its own cycle key:
-/// Shift+Tab presses it, and Ctrl+S then p says so.
-#[test]
-fn terminal_claude_keeps_its_cycle_key() {
-    let state = offering(Kind::ClaudePty, "recorded_mode_cycle", |state| {
-        state.agent_state().permission.is_some()
-    });
-    let mut view = ChatView::new(b"agent".to_vec(), 0);
-    let (screen, _) = feed(&mut view, &state);
-    assert!(screen.contains("shift+tab permission"), "{screen}");
-    let effects = view.key(&state, key(KeyCode::BackTab), theme());
-    let Some(wire::KindInput::ClaudePty(wire::ClaudePtyInput {
-        of: Some(wire::claude_pty_input::Of::CyclePermissionMode(_)),
-    })) = sent(&effects)
-    else {
-        panic!("{effects:?}");
-    };
-    view.key(&state, ctrl('s'), theme());
-    let effects = view.key(&state, key(KeyCode::Char('p')), theme());
-    assert!(
-        matches!(effects.as_slice(), [ChatEffect::Notice(words)] if words.contains("cycling")),
-        "{effects:?}"
-    );
-}
-
 // --- asks ------------------------------------------------------------------
 
 fn body_name(body: &AskBody) -> &'static str {
@@ -545,20 +520,16 @@ fn body_name(body: &AskBody) -> &'static str {
         AskBody::Form { .. } => "form",
         AskBody::Link { .. } => "link",
         AskBody::Access { .. } => "access",
-        AskBody::Unanswerable { .. } => "unanswerable",
+        AskBody::Unknown => "unknown",
     }
 }
 
-/// A Claude SDK chat asking something this build cannot read.
-fn unanswerable() -> SessionState {
+/// A Claude SDK chat asking something this build cannot read: an ask
+/// whose body is an arm a newer protocol added.
+fn unknown_ask() -> SessionState {
     let body = wire::ClaudeSnapshot {
         asks: vec![wire::ClaudeAsk {
             key: "menu-1".into(),
-            body: Some(wire::claude_ask::Body::Unanswerable(
-                wire::UnanswerableAsk {
-                    reason: String::new(),
-                },
-            )),
             ..Default::default()
         }],
         ..Default::default()
@@ -592,11 +563,7 @@ fn every_ask_body_draws_in_the_box_with_the_way_to_stop() {
             "{label}: {screen}"
         );
     };
-    for (kind, dir) in [
-        (Kind::ClaudePty, "claude_pty"),
-        (Kind::ClaudeSdk, "claude_sdk"),
-        (Kind::Codex, "codex"),
-    ] {
+    for (kind, dir) in [(Kind::ClaudeSdk, "claude_sdk"), (Kind::Codex, "codex")] {
         let fixtures = source_tree::crate_dir!()
             .join("../interpret/fixtures")
             .join(dir);
@@ -618,21 +585,13 @@ fn every_ask_body_draws_in_the_box_with_the_way_to_stop() {
             }
         }
     }
-    check(&unanswerable(), 0, "authored unanswerable");
+    check(&unknown_ask(), 0, "authored unknown ask");
     let mut seen: Vec<_> = seen.into_iter().collect();
     seen.sort_unstable();
     assert_eq!(
         seen,
         [
-            "access",
-            "command",
-            "edit",
-            "form",
-            "link",
-            "plan",
-            "question",
-            "tool",
-            "unanswerable"
+            "access", "command", "edit", "form", "link", "plan", "question", "tool", "unknown"
         ]
     );
 }
@@ -665,8 +624,8 @@ fn the_likely_choice_answers_in_the_kinds_own_arm() {
 }
 
 #[test]
-fn an_unanswerable_ask_offers_only_the_stop() {
-    let state = unanswerable();
+fn an_unknown_ask_offers_only_the_stop() {
+    let state = unknown_ask();
     let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
     let screen = text(&buffer);
@@ -1624,7 +1583,7 @@ fn agent_row(
     wire::inventory_event::Of::Agent(wire::Agent {
         agent_id: id.to_vec(),
         host_id: b"a".to_vec(),
-        kind: Kind::ClaudePty as i32,
+        kind: Kind::ClaudeSdk as i32,
         provider: wire::agents::CLAUDE.into(),
         name: name.into(),
         lifecycle: wire::Lifecycle::Live as i32,
@@ -1675,12 +1634,12 @@ fn the_fleet_says_restart_to_update_when_the_daemon_runs_another_build() {
     );
 }
 
-/// This machine, `a`, starting Claude in its own terminal, as the agents
-/// `agent_row` lists were started, and Codex.
-fn terminal_host() -> wire::inventory_event::Of {
+/// This machine, `a`, offering Claude, as the agents `agent_row` lists
+/// were started, and Codex.
+fn studio_host() -> wire::inventory_event::Of {
     wire::inventory_event::Of::Host(wire::HostEntry {
         providers: vec![
-            crate::sessions::offered("claude", "Claude", Kind::ClaudePty),
+            crate::sessions::offered("claude", "Claude", Kind::ClaudeSdk),
             crate::sessions::offered("codex", "Codex", Kind::Codex),
         ],
         ..wire::HostEntry::trusted_host(
@@ -1695,7 +1654,7 @@ fn terminal_host() -> wire::inventory_event::Of {
 fn an_answered_question_row_reads_the_question_and_what_was_picked() {
     for (kind, name, row) in [
         (
-            Kind::ClaudePty,
+            Kind::ClaudeSdk,
             "recorded_question_asked",
             "Which color do you prefer?\n  │   → Blue",
         ),
@@ -1710,7 +1669,7 @@ fn an_answered_question_row_reads_the_question_and_what_was_picked() {
         let (buffer, _) = draw(&mut view, &state, at, W, H, theme());
         let screen = text(&buffer);
         assert!(screen.contains(row), "{name}:\n{screen}");
-        if kind == Kind::ClaudeSdk {
+        if name == "recorded_question_every_shape" {
             assert!(screen.contains("→ Hammer, Drill"), "{screen}");
             assert!(screen.contains("→ Whatever is fresh"), "{screen}");
         } else {
@@ -2728,9 +2687,6 @@ fn a_paste_into_a_secret_answer_shows_as_bullets() {
         count: 1,
         body: AskBody::Question(vec![token]),
         choices: vec![],
-        question_note: true,
-        question_skip: true,
-        question_reply: true,
         reply_instead: false,
         stops_turn: true,
         default_to_no: false,
@@ -3076,7 +3032,7 @@ fn settling_an_agent_nothing_can_resume_asks_and_says_it_ends_for_good() {
     let mut providers = crate::sessions::offered_providers();
     for (id, name, resumable) in [("oneshot", "One Shot", false), ("again", "Again", true)] {
         let mut offer = crate::sessions::offered(id, name, Kind::Acp);
-        offer.kinds[0].capabilities = Some(wire::AgentCapabilities::acp(resumable, false, false));
+        offer.capabilities = Some(wire::AgentCapabilities::acp(resumable, false, false));
         providers.push(offer);
     }
     inventory(
@@ -3138,7 +3094,7 @@ fn settling_an_agent_nothing_can_resume_asks_and_says_it_ends_for_good() {
 fn settling_from_a_chat_highlights_the_top_of_home() {
     let now = now();
     let mut fleet = FleetState::new();
-    inventory(&mut fleet, terminal_host());
+    inventory(&mut fleet, studio_host());
     for (id, name, ago) in [
         (&b"a1"[..], "alpha", 1_000),
         (b"b1", "beta", 2_000),
@@ -3267,44 +3223,6 @@ fn a_highlighted_first_row_is_tinted_above_as_below() {
     );
 }
 
-/// A new Claude agent runs the kind its host publishes, whatever this
-/// terminal chats in, so every client starts the same Claude there.
-#[test]
-fn a_new_claude_runs_the_kind_its_host_publishes() {
-    let mut fleet = home_fleet();
-    let mut studio = wire::HostEntry::trusted_host(
-        b"a",
-        "studio",
-        wire::trusted::Reach::Online(wire::Online::via(wire::RouteKind::Direct)),
-    );
-    studio.providers = vec![wire::ProviderOnHost {
-        provider: "claude".into(),
-        descriptor: Some(wire::ProviderDescriptor {
-            name: "Claude".into(),
-            kind: Kind::ClaudePty as i32,
-            ..Default::default()
-        }),
-        ..Default::default()
-    }];
-    inventory(&mut fleet, wire::inventory_event::Of::Host(studio));
-    let mut home = new_home();
-    home.key(&fleet, key(KeyCode::Char('n')));
-    home_screen(&mut home, &fleet, theme());
-    for c in "fix it".chars() {
-        home.key(&fleet, key(KeyCode::Char(c)));
-    }
-    let effects = home.key(&fleet, KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
-    let [FleetEffect::Start { setup, .. }] = effects.as_slice() else {
-        panic!("{effects:?}");
-    };
-    assert_eq!(setup.host_kind, Kind::ClaudePty);
-    let request = setup.request(b"id".to_vec(), None);
-    assert_eq!(
-        (request.provider.as_str(), request.kind()),
-        ("claude", Kind::ClaudePty)
-    );
-}
-
 #[test]
 fn a_new_agent_starts_from_a_draft_with_its_first_prompt() {
     let fleet = home_fleet();
@@ -3332,7 +3250,7 @@ fn a_new_agent_starts_from_a_draft_with_its_first_prompt() {
     }
     let effects = home.key(&fleet, KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
     assert!(
-        matches!(effects.as_slice(), [FleetEffect::Start { setup, text, open: false, .. }] if text == "fix it" && setup.host_kind == Kind::ClaudeSdk),
+        matches!(effects.as_slice(), [FleetEffect::Start { setup, text, open: false, .. }] if text == "fix it" && setup.agent == "claude"),
         "{effects:?}"
     );
     // While it starts, keys do not edit the draft.
@@ -3432,14 +3350,12 @@ fn claude_offer() -> wire::Catalogue {
     let permission = |value: &str, display_name: &str| wire::OfferedPermission {
         value: value.into(),
         display_name: display_name.into(),
-        settable: true,
         ..Default::default()
     };
     let mode = |value: &str, display_name: &str| wire::OfferedMode {
         value: value.into(),
         display_name: display_name.into(),
         normal: value == "default",
-        settable: true,
     };
     wire::Catalogue {
         new_agent: Some(wire::AgentSettings {
@@ -3475,14 +3391,12 @@ fn codex_offer() -> wire::Catalogue {
     let permission = |value: &str, display_name: &str| wire::OfferedPermission {
         value: value.into(),
         display_name: display_name.into(),
-        settable: true,
         ..Default::default()
     };
     let mode = |value: &str, display_name: &str| wire::OfferedMode {
         value: value.into(),
         display_name: display_name.into(),
         normal: value == "default",
-        settable: true,
     };
     wire::Catalogue {
         new_agent: Some(wire::AgentSettings {
@@ -5149,9 +5063,6 @@ fn two_questions() -> ui_view::AskCard {
             question("Platforms", true),
         ]),
         choices: vec![],
-        question_note: true,
-        question_skip: true,
-        question_reply: true,
         reply_instead: false,
         stops_turn: true,
         default_to_no: false,
@@ -5173,9 +5084,6 @@ fn pressed(card: &ui_view::AskCard, keys: &[KeyEvent]) -> Option<wire::ClaudeAns
     match input.decode_body() {
         Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
             of: Some(wire::claude_sdk_input::Of::Answer(answer)),
-        }))
-        | Some(wire::KindInput::ClaudePty(wire::ClaudePtyInput {
-            of: Some(wire::claude_pty_input::Of::Answer(answer)),
         })) => Some(answer),
         other => panic!("{other:?}"),
     }
@@ -5242,78 +5150,12 @@ fn a_question_is_replied_to_instead_with_what_was_answered_so_far() {
     );
 }
 
-/// What the composer's box shows for `card`.
-fn box_screen(card: &ui_view::AskCard) -> String {
-    let mut ask = crate::chat::ask::AskUi::default();
-    ask.sync(card);
-    ask.box_lines(card, 100, theme())
-        .lines
-        .iter()
-        .flat_map(|line| line.spans.iter().map(|span| span.content.to_string()))
-        .collect()
-}
-
-#[test]
-fn terminal_claude_takes_a_skip_and_a_note_on_any_question() {
-    // Answers go back on Claude's hook, as headless Claude's do, so a
-    // question may be skipped or carry a note whether Claude asked one or
-    // several.
-    let open = |count: usize| {
-        move |state: &SessionState| {
-            ask_card(state).is_some_and(|card| {
-                card.state == CardState::Open
-                    && matches!(&card.body, AskBody::Question(questions) if questions.len() == count)
-            })
-        }
-    };
-    let (state, _) = fixtures::frame_where(Kind::ClaudePty, "question_skip", open(3));
-    let card = ask_card(&state).expect("three questions");
-    assert!(card.question_skip && card.question_note);
-    let screen = box_screen(&card);
-    assert!(screen.contains("Skip"), "{screen}");
-    assert!(screen.contains("Reply instead"), "{screen}");
-    // Blue on the first; on the second, Esc then ↑ reaches Skip; Small on
-    // the third; the review sends.
-    let keys = [
-        key(KeyCode::Down),
-        key(KeyCode::Enter),
-        key(KeyCode::Esc),
-        key(KeyCode::Up),
-        key(KeyCode::Enter),
-        key(KeyCode::Enter),
-        key(KeyCode::Enter),
-    ];
-    let answer = pressed(&card, &keys).expect("the review sends the answers");
-    let Some(wire::claude_answer::Of::Question(answers)) = answer.of else {
-        panic!("{answer:?}");
-    };
-    let picked = |index| wire::QuestionResponse {
-        selected: vec![index],
-        ..Default::default()
-    };
-    assert_eq!(
-        answers.answers,
-        vec![picked(1), wire::QuestionResponse::default(), picked(0)]
-    );
-
-    let (state, _) = fixtures::frame_where(Kind::ClaudePty, "question_skip", open(1));
-    let card = ask_card(&state).expect("a lone question");
-    assert!(card.question_skip && card.question_note);
-    let screen = box_screen(&card);
-    assert!(screen.contains("Skip"), "{screen}");
-    assert!(screen.contains("Reply instead"), "{screen}");
-}
-
 #[test]
 fn a_plan_reads_under_its_heading_and_folds_once_decided() {
     // For each kind, the plan fixture drawn while its last plan waits on
     // the person (its text in the feed, the decision in the composer's
     // box) and once it is decided (folded to its outcome).
-    for (kind, name) in [
-        (Kind::ClaudeSdk, "claude_sdk"),
-        (Kind::ClaudePty, "claude_pty"),
-        (Kind::Codex, "codex"),
-    ] {
+    for (kind, name) in [(Kind::ClaudeSdk, "claude_sdk"), (Kind::Codex, "codex")] {
         let frames = fixtures::frames(kind, "plans");
         let plan_card = |state: &SessionState| {
             ask_card(state).filter(|card| {
@@ -5461,7 +5303,7 @@ fn a_focused_control_on_home_carries_the_agent_rows_marker() {
 /// A background job the provider can stop alone: `x` on its row in the
 /// side pane asks first, naming it, and Stop sends the stop for its key. A
 /// stop sent reads "Stopping…" on the row; a refused one shows the
-/// provider's words; terminal Claude's jobs offer no stop.
+/// provider's words.
 #[test]
 fn a_job_is_stopped_from_the_pane_behind_a_confirm_card() {
     let job = |key: &str, command: &str, stopping: bool, stop_error: &str| wire::BackgroundJob {

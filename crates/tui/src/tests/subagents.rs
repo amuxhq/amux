@@ -370,30 +370,6 @@ fn a_subagents_stop_shows_stopping_then_the_providers_refusal() {
     assert!(screen.contains("ctrl+x stop"), "{screen}");
 }
 
-/// Terminal Claude stops no single subagent, so its subagent's chat offers
-/// no Stop at all, in the composer or in an ask's box.
-#[test]
-fn a_terminal_claude_subagent_offers_no_stop() {
-    let family = frame_at(Kind::ClaudePty, "recorded_subagent_ask", "recorded 61:");
-    let sub = family.sub(0);
-    let mut view = sub_view(&family, 0);
-    let ask = chat_screen(&mut view, &sub.state, &family);
-    assert!(ask.contains("Wants to run"), "{ask}");
-    assert!(!ask.contains("ctrl+x"), "{ask}");
-    assert!(view.key(&sub.state, ctrl('x'), theme()).is_empty());
-
-    let family = family_frames(Kind::ClaudePty, "recorded_subagent_ask")
-        .pop()
-        .unwrap();
-    let sub = family.sub(0);
-    let screen = chat_screen(&mut sub_view(&family, 0), &sub.state, &family);
-    assert!(
-        screen.contains("Claude runs this subagent · it takes no messages"),
-        "{screen}"
-    );
-    assert!(!screen.contains("ctrl+x"), "{screen}");
-}
-
 /// Home lists subagents under their host by their titles, with no folder
 /// of their own, and offers them no delete.
 #[test]

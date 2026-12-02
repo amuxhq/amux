@@ -4,7 +4,6 @@ DEPS = cargo_deps()
 
 TEST_DEPS = [
     "//crates/source-tree:source-tree",
-    "//crates/patience:patience",
 ]
 
 amux_rust_library(
@@ -18,13 +17,6 @@ amux_rust_library(
 amux_rust_binary(
     name = "fake-acp",
     crate_root = "src/bin/fake_acp.rs",
-    deps = DEPS,
-    tool = True,
-)
-
-amux_rust_binary(
-    name = "fake-claude-pty",
-    crate_root = "src/bin/fake_claude_pty.rs",
     deps = DEPS,
     tool = True,
 )
@@ -55,7 +47,6 @@ amux_rust_test(
     deps = DEPS + TEST_DEPS,
     run_env = {
         "CARGO_BIN_EXE_fake-acp": "$(location :fake-acp)",
-        "CARGO_BIN_EXE_fake-claude-pty": "$(location :fake-claude-pty)",
         "CARGO_BIN_EXE_fake-claude-sdk": "$(location :fake-claude-sdk)",
         "CARGO_BIN_EXE_fake-codex": "$(location :fake-codex)",
         "CARGO_BIN_EXE_fake-provider": "$(location :fake-provider)",

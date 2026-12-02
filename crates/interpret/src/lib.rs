@@ -14,11 +14,7 @@
 pub mod acp;
 mod ask_item;
 pub mod checks;
-mod claude_answers;
-mod claude_common;
-pub mod claude_pty;
 pub mod claude_sdk;
-mod claude_subagent;
 pub mod codex;
 mod describe;
 mod golden;
@@ -35,12 +31,11 @@ pub mod unknown;
 #[cfg(any(test, feature = "testkind"))]
 pub mod testkind;
 
-pub use claude_common::{FileStep, HOOK_ANSWER_FIELD, NOTEBOOK_OLD_SOURCE, file_step, tool_input};
+pub use claude_sdk::items::{FileStep, NOTEBOOK_OLD_SOURCE, file_step, tool_input};
 pub use golden::{
     Committer, EndRules, FixtureInput, FixtureScript, GoldenReport, Replayed, TurnCoverage,
-    UPDATE_GOLDENS_ENV, acp_input, check_invariants, claude_pty_input, claude_sdk_input,
-    codex_input, fixture_script, render_item, render_steps, replay, run_golden, run_until,
-    turn_coverage,
+    UPDATE_GOLDENS_ENV, acp_input, check_invariants, claude_sdk_input, codex_input, fixture_script,
+    render_item, render_steps, replay, run_golden, run_until, turn_coverage,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -84,11 +79,6 @@ pub trait Interpreter {
     /// The envelope ids of agent messages accepted but not yet consumed by
     /// the provider, in id order.
     fn pending_messages(state: &Self::State) -> Vec<Vec<u8>>;
-
-    /// A prompt was typed that the provider has not recorded, where its
-    /// record starts the turn: in flight, though the phase reads idle and
-    /// nothing is queued, so a one-shot agent waits for it too.
-    fn typed_unrecorded(state: &Self::State) -> bool;
 
     /// What the provider process holds that ending it now would lose or
     /// cut short: an agent suspends only while it holds nothing.
@@ -262,8 +252,8 @@ pub enum Event {
 }
 
 /// The cause the final boundary gives for a provider's own exit, with its
-/// exit code or signal as the detail. A clean exit is not a failure: it is
-/// how a person quits a terminal provider.
+/// exit code or signal as the detail. A clean exit is not a failure: the
+/// program finished of its own accord.
 pub fn provider_exit(code: Option<i32>) -> wire::IncarnationEnd {
     if code == Some(0) {
         return wire::IncarnationEnd {
@@ -291,22 +281,12 @@ pub struct Fact {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Channel {
-    /// A row of Claude's transcript file.
-    Transcript,
-    /// A row of one of terminal Claude's subagent transcript files, one per
-    /// subagent its Agent tool started. Each row names its subagent
-    /// (`agentId`), so the fact needs no more than the row. Apart from
-    /// `Transcript` because the rows are a subagent's conversation, not the
-    /// agent's own.
-    SubagentTranscript,
-    /// A hook payload on private/hooks.sock.
-    Hook,
     /// A line of stream-JSON from headless Claude's stdout.
     Stream,
     /// A JSON-RPC message from the Codex app server, or from an ACP agent.
     Rpc,
     /// What the agent process itself observed about the provider it
-    /// launched: for Claude in a terminal, the version it found.
+    /// launched: for Claude, that it withheld amux's tool server.
     Agent,
 }
 
@@ -322,8 +302,7 @@ pub struct Stepped {
 /// What the agent process does on an interpreter's behalf, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
-    /// Bytes to the provider's one input channel: the PTY, stdin or the
-    /// app-server connection.
+    /// Bytes to the provider's one input channel, its stdin.
     ProviderWrite(Vec<u8>),
     /// The verdict on an input or an agent message, keyed by the input id
     /// or the envelope id: the daemon relays an input's as the SendInput
@@ -339,7 +318,6 @@ pub enum Effect {
         id: Vec<u8>,
         text: String,
         attachments: Vec<wire::Attachment>,
-        via: Carrier,
     },
     /// The agent process should exit with this cause.
     Exit { cause: String },
@@ -353,13 +331,6 @@ pub enum Effect {
     /// snapshot in this step names. The agent process writes it before it
     /// journals the step.
     WriteBlob { hash: Vec<u8>, bytes: Vec<u8> },
-    /// Claude in a terminal: a semantic input the agent process types into
-    /// the PTY.
-    Terminal(claude_pty::TerminalInput),
-    /// Claude in a terminal: the output of the hook Claude waits on whose
-    /// payload the agent numbered `id`, which Claude reads as the hook's
-    /// decision. Empty, it releases the hook without one.
-    HookAnswer { id: u64, answer: Vec<u8> },
     /// Headless Claude: a user message on stdin carrying `uuid`, which
     /// Claude echoes on everything it reports about the message. The agent
     /// process encodes the attachments as content blocks.
@@ -367,24 +338,6 @@ pub enum Effect {
         uuid: String,
         text: String,
         attachments: Vec<wire::Attachment>,
-    },
-    /// Claude in a terminal: a session started on this transcript file;
-    /// the agent process tails it from now on.
-    FollowTranscript { path: String },
-    /// Claude in a terminal: the subagent Claude calls `agent_id` started.
-    /// The agent process follows its own transcript, beside the followed
-    /// session's (`<session>/subagents/agent-<id>.jsonl`), from where an
-    /// earlier follower stopped: it reports the subagent's `meta.json`
-    /// first, then each row on the subagent transcript channel, and says so
-    /// if the file cannot be read.
-    FollowSubagent { agent_id: String },
-    /// Claude in a terminal: the subagent's parent learned it ended. The
-    /// agent process reads its file to its end and says it has: at once
-    /// with no `last_reply`, else once it has read the row that says it,
-    /// or after a bounded moment without it.
-    DrainSubagent {
-        agent_id: String,
-        last_reply: Option<String>,
     },
     /// Headless Claude or an ACP agent: the provider's session is now `id`,
     /// which the next incarnation resumes (and, for Claude, later user
@@ -414,15 +367,6 @@ pub enum Effect {
     /// want of a sign-in. The agent process holds the request, since it
     /// built it.
     AcpReopen,
-}
-
-/// The provider's own injection channel for agent messages.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Carrier {
-    /// Claude in a PTY: the messaging socket.
-    MessagingSocket,
-    /// Headless Claude: a user message on stdin.
-    Stdin,
 }
 
 /// An item body as the harness and goldens read it.
@@ -480,14 +424,6 @@ pub mod reply {
     pub fn refused(rejected: Rejected) -> SendInputResponse {
         SendInputResponse {
             of: Some(send_input_response::Of::Rejected(rejected)),
-        }
-    }
-
-    /// An input this agent cannot take, said in its own words.
-    pub fn unsupported_saying(detail: impl Into<String>) -> Rejected {
-        Rejected {
-            refusal: Refusal::Unsupported as i32,
-            detail: Some(detail.into()),
         }
     }
 }

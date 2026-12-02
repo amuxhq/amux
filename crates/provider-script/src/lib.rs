@@ -91,18 +91,6 @@ pub struct Script {
     /// Codex's skills.
     #[serde(default)]
     pub commands: Vec<OfferedCommand>,
-    /// Terminal Claude offers auto mode. Its permission menu offers to
-    /// switch to it, as 2.1.283 does in manual mode: "Yes, and switch to
-    /// auto mode" sits third and No fourth. Its plan menu starts in it, as
-    /// 2.1.296 does: "Yes, and use auto mode" first, "Yes, manually approve
-    /// edits" second, and no entry that accepts edits.
-    #[serde(default)]
-    pub offers_auto_mode: bool,
-    /// Terminal Claude has not been told to trust its working directory:
-    /// its first screen asks, with No preselected, and No or Escape exits
-    /// with code 1.
-    #[serde(default)]
-    pub untrusted_folder: bool,
     /// The tool servers headless Claude reports at the start of each turn,
     /// with their state (`connected`, `failed`, `needs-auth`).
     #[serde(default)]
@@ -560,21 +548,6 @@ pub enum Ask {
     },
     /// Wider access for the rest of the turn or session (Codex).
     Grant { reason: String, paths: Vec<String> },
-    /// A tool server's form, or link when `link` is set, that terminal
-    /// Claude shows in its own terminal while the server's `tool` call
-    /// runs. It stays open until the interrupt key cancels it, or until
-    /// `wait_for` exists, when it counts as answered there and the call
-    /// returns `output`.
-    ToolServerDialog {
-        server: String,
-        tool: String,
-        #[serde(default)]
-        link: bool,
-        #[serde(default)]
-        wait_for: Option<PathBuf>,
-        #[serde(default)]
-        output: String,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -641,7 +614,7 @@ impl PartialEq for Schema {
 pub const SCHEMA_SLOT: &str = "__fake_schema__";
 
 /// One option of a question: its label, or the label with a description
-/// and a preview (headless and terminal Claude).
+/// and a preview (Claude).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum QuestionOption {
@@ -765,7 +738,6 @@ impl Ask {
             Ask::Form { .. } => "form",
             Ask::Link { .. } => "link",
             Ask::Grant { .. } => "grant",
-            Ask::ToolServerDialog { .. } => "tool_server_dialog",
         }
     }
 }

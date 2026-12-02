@@ -59,7 +59,6 @@ anyhow = { workspace = true }
 jiff = { workspace = true }
 node = { workspace = true }
 provider-fakes = { workspace = true }
-pty-host = { workspace = true }
 quinn = { workspace = true }
 rcgen = { workspace = true }
 redaction = { workspace = true }
@@ -95,12 +94,6 @@ tempfile = { workspace = true }
 tower = { workspace = true }
 ui-state = { workspace = true }
 unicode-width = "0.2"
-
-[[test]]
-name = "claude_pty_live"
-path = "tests/claude_pty_live.rs"
-harness = false
-required-features = ["live"]
 
 [[test]]
 name = "claude_sdk_live"

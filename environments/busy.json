@@ -35,7 +35,7 @@
       "prompt": "Look through this repository and say in three sentences what it is."
     },
     {
-      "name": "notes", "host": "laptop", "kind": "claude_pty",
+      "name": "notes", "host": "laptop", "kind": "claude_sdk",
       "prompt": "Create notes.md with a one-line summary of this folder."
     },
     {

@@ -22,20 +22,6 @@
       ]}
     },
     {
-      "name": "planner-pty",
-      "host": "desk",
-      "mode": "plan",
-      "kind": "claude_pty",
-      "script": {"steps": [
-        {"tool": {"name": "Write", "class": "consequential", "input": {"file_path": "/home/person/.claude/plans/move-the-journal.md", "content": "# Move the journal\n\n1. Copy the journal to the new store.\n2. Point the daemon at it.\n3. Delete the old journal."}}},
-        {"ask": {"plan": {"markdown": "# Move the journal\n\n1. Copy the journal to the new store.\n2. Point the daemon at it.\n3. Delete the old journal."}}},
-        {"tool": {"name": "Write", "class": "consequential", "input": {"file_path": "/home/person/.claude/plans/move-the-journal.md", "content": "# Move the journal\n\n1. Copy the journal to the new store.\n2. Check the copy against the original.\n3. Point the daemon at it.\n4. Keep the old journal for a week."}}},
-        {"ask": {"plan": {"markdown": "# Move the journal\n\n1. Copy the journal to the new store.\n2. Check the copy against the original.\n3. Point the daemon at it.\n4. Keep the old journal for a week."}}},
-        {"text": {"chunks": ["Moving the journal as planned."]}},
-        "turn_end"
-      ]}
-    },
-    {
       "name": "planner-codex",
       "host": "desk",
       "kind": "codex",

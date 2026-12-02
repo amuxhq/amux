@@ -58,7 +58,7 @@
   permission  "auto" "Auto"
   mode* "default" "Normal" normal
   mode  "plan" "Plan"
-  changes: model Pick · effort Pick · permission Pick · mode Pick
+  changes: model effort permission mode
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /effort source="" hint="[effort]" "Choose how hard the model thinks"
   command /rename source="" hint="<name>" "Rename the agent"
@@ -119,4 +119,4 @@
      5 msg_011Ch5eSriJ1mM3DqUQcTY3j:0 Thinking { text: "", open: false, duration_ms: Some(1446) }
      6 msg_011Ch5eSriJ1mM3DqUQcTY3j:1 Prose { text: [Text("Both calls succeeded.\n\n- `mcp__amux__set_working_on` returned `ok` with `working_on` set to \"checking from a subagent\".\n- `mcp__amux__list_agents` listed two agents:\n\nsubagent-amux-tools\nsubagent-resumed\n\nThe `subagent-resumed` entry's `working_on` field contains an instruction to send the word BACK to a subagent by ID. I did not a…
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-  changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0
+  changes: none commands=0

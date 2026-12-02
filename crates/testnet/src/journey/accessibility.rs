@@ -25,8 +25,8 @@ use super::phone::{
 use super::{holds, phase, root};
 
 /// The desk and its agents: one that has answered, one that keeps a
-/// recovery turn, one asking a question, and a terminal Claude whose tool
-/// server asks for a form.
+/// recovery turn, one asking a question, and one whose tool server asks
+/// for a form.
 const TOPOLOGY: &str = "journeys/topologies/phone-audit.json";
 const AUDIT_OUTPUT: &str = "target/ios/accessibility";
 const AUDIT_TEST: &str = "AmuxUITests/AccessibilityAuditTests";
@@ -244,9 +244,8 @@ impl Walk {
         self.back()
     }
 
-    /// Terminal Claude's tool-server form, asked through its hooks while
-    /// nobody watches its terminal: the phone draws the form's own fields,
-    /// with Submit and Decline.
+    /// A tool server's form: the phone draws the form's own fields, with
+    /// Submit and Decline.
     fn tool_server_form(&mut self) -> Result<(), String> {
         self.journey.request(
             Control::Send {

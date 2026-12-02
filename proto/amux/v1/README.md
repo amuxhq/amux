@@ -25,7 +25,7 @@ application channels on separate native streams.
 | `inventory.proto` | Hosts, the agent programs each runs, and agent rows |
 | `records.proto` | The kind-neutral session records, and what an agent can do (`AgentCapabilities`) |
 | `chat.proto` | What the kinds share inside a body |
-| `claude.proto`, `codex.proto`, `acp.proto` | The per-kind bodies: terminal and headless Claude, Codex, and every agent that speaks the Agent Client Protocol |
+| `claude.proto`, `codex.proto`, `acp.proto` | The per-kind bodies: Claude, Codex, and every agent that speaks the Agent Client Protocol |
 | `agent_process.proto` | The agent process's spec, its `ctl.sock` frames, and what its tool server asks it on `private/agent.sock` |
 | `link.proto` | Host-to-host link control |
 | `dump.proto` | The diagnostic dump |
@@ -39,13 +39,12 @@ host on to it unread. [The wire](../../../docs/WIRE.md#where-clients-call)
 says who calls what, and where.
 
 A `Kind` is an interpreter; which agent program it runs is a provider id, a
-plain string: `claude` (both Claude kinds), `codex`, or an ACP agent's
+plain string: `claude`, `codex`, or an ACP agent's
 (`antigravity`, `opencode`, `grok`, or one a person added in a host's
 config). Ids are strings rather than an enum because a person can add an
 agent no build knows. `CreateAgentRequest`, `ProviderOnHost`,
-`GetCatalogueRequest`, `Agent` and `AgentSpec` name a provider by its id; a
-create names a kind only to pick terminal or headless Claude, and otherwise
-the host picks it from the provider. What a client offers for an agent it
+`GetCatalogueRequest`, `Agent` and `AgentSpec` name a provider by its id,
+and the host picks the kind from the provider. What a client offers for an agent it
 reads from `AgentCapabilities` and the host's `ProviderDescriptor`, never
 from the kind or the id, so an agent no client knows by name gets the same
 chat as the ones it does.

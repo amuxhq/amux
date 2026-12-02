@@ -813,7 +813,6 @@ mod tests {
                 .iter()
                 .map(|value| wire::OfferedPermission {
                     value: (*value).into(),
-                    settable: true,
                     normal: *value == "default",
                     ..Default::default()
                 })
@@ -856,7 +855,6 @@ mod tests {
                 .iter()
                 .map(|named| wire::OfferedPermission {
                     value: named.value.into(),
-                    settable: true,
                     normal: named.normal,
                     ..Default::default()
                 })

@@ -54,14 +54,13 @@ ALLOWED_LOCAL = {
     # and the provider hosts, each in a module of its own (`acp`, `claude`, `codex`).
     "agent": {
         "acp-protocol", "agent-core", "agent-dir", "attachments", "claude-protocol", "codex-protocol", "core-ring",
-        "git-facts", "interpret", "journal", "log-file", "os", "pty-host", "wire",
+        "git-facts", "interpret", "journal", "log-file", "os", "wire",
     },
     # Each provider's messages as types: pure, so the interpreter the phone
     # links can read them. PURE_EXTERNAL below bounds what they may pull in.
     "acp-protocol": set(),
     "claude-protocol": set(),
     "codex-protocol": set(),
-    "pty-host": set(),
     # The daemon reaches agent processes only through the directory contract,
     # never the agent or interpret crates, so the phone hosts a runtime with
     # no interpreter or provider-protocol crates in its graph. redaction walks
@@ -184,7 +183,6 @@ RUNTIME_FREE = [*CORES_ALLOWED_LOCAL, "core-ring"]
 UI_CRATES = {"client", "ui-state", "ui-view", "ui-code", "ui-runtime", "tui", "app-runtime"}
 FORBIDDEN_FOR_UI = {
     "node", "store", "interpret", "agent", "acp-protocol", "claude-protocol", "codex-protocol",
-    "pty-host",
 }
 # The protocol crates hold types and nothing else: no process, socket or
 # async runtime code may come in through a dependency.
@@ -241,14 +239,13 @@ SUPPORT_ALLOWED_LOCAL = {
     },
     # Qualification owns environment-dependent provider and performance
     # checks while reusing the network harness rather than shipping it. Its
-    # two probes stand in for the providers in the live lane: terminal
-    # Claude's runs on a pseudo-terminal of its own, and both sanitize what
+    # probes stand in for the providers in the live lane and sanitize what
     # they record before it joins a corpus.
-    "qualification": {"net-harness", "node", "provider-fakes", "pty-host", "redaction", "source-tree", "wire"},
+    "qualification": {"net-harness", "node", "provider-fakes", "redaction", "source-tree", "wire"},
     # The fake providers speak each protocol from its recordings, and check
     # what they compose against the protocol crates' types. They never use
     # the host crates, so a host bug cannot hide behind shared host code.
-    "provider-fakes": {"acp-protocol", "claude-protocol", "codex-protocol", "os", "provider-script", "pty-host"},
+    "provider-fakes": {"acp-protocol", "claude-protocol", "codex-protocol", "os", "provider-script"},
     # The script a fake plays, as types: below the fakes, so the models,
     # which only write scripts, are not rebuilt when a fake's engine changes.
     "provider-script": set(),

@@ -2520,22 +2520,14 @@ pub fn reopens(row: &AgentRow) -> bool {
 /// provider's own end by a signal, killed by it or exiting with its status
 /// (see [`wire::provider_signalled`]). amux's stops and kills end with
 /// causes of their own, so a signalled provider was ended from outside. A
-/// clean exit counts too, since a provider that exits cleanly when the
-/// machine signals it reads as a person quitting it. Only terminal Claude
-/// can be quit by a person, in its terminal, so its quit counts only with
-/// no turn under way (its last snapshot idle): a person who quit in a turn
-/// wanted it to end, so it is never continued. A headless provider has no
-/// terminal to quit from (Codex's terminal is a view that leaves its app
-/// server running), so its clean exit, as Codex's app server gives on
-/// SIGTERM mid-turn, counts whatever the phase. The grace only defers any of these,
+/// clean exit counts too, whatever the phase: no person quits a provider
+/// amux runs headless, and a provider can exit cleanly when the machine
+/// signals it, as Codex does on SIGTERM mid-turn. The grace only defers any of these,
 /// and the next start takes them for a shutdown only if the machine
 /// restarted, recording them as they are otherwise.
 fn shutdown_like(row: &AgentRow) -> bool {
     match ExitCause::try_from(row.exit_cause) {
-        Ok(ExitCause::Unspecified) => true,
-        Ok(ExitCause::Quit) => {
-            row.kind != wire::Kind::ClaudePty as i32 || row.phase() == wire::Phase::Idle
-        }
+        Ok(ExitCause::Unspecified | ExitCause::Quit) => true,
         Ok(ExitCause::ProviderExited) => wire::provider_signalled(row.exit_detail.as_deref()),
         _ => false,
     }
@@ -3724,13 +3716,12 @@ mod tests {
     /// SIGTERM), or that it quit cleanly, as Codex's app server does on
     /// SIGTERM even mid-turn. Each gets the grace a causeless end gets and
     /// is recorded as it is once the grace is up. A provider that failed is
-    /// no shutdown and is recorded at once, and so is terminal Claude
-    /// quitting in a turn, which a person did in its terminal.
+    /// no shutdown and is recorded at once.
     #[test]
     fn a_provider_signalled_or_quitting_first_gets_the_grace_and_one_that_failed_does_not() {
         let idle = wire::Phase::Idle;
         let starting = wire::Phase::Starting;
-        let (codex, pty) = (wire::Kind::Codex, wire::Kind::ClaudePty);
+        let codex = wire::Kind::Codex;
         let signalled = Some(wire::PROVIDER_SIGNALLED);
         let exited = ExitCause::ProviderExited;
         for (kind, phase, cause, detail, grace) in [
@@ -3741,8 +3732,6 @@ mod tests {
             (codex, starting, exited, Some("exit code 137"), true),
             (codex, idle, ExitCause::Quit, None, true),
             (codex, starting, ExitCause::Quit, None, true),
-            (pty, idle, ExitCause::Quit, None, true),
-            (pty, starting, ExitCause::Quit, None, false),
             (codex, idle, exited, Some("exit code 1"), false),
             (codex, idle, exited, Some("exit code 134"), false),
         ] {
@@ -3792,14 +3781,12 @@ mod tests {
     /// in its turn, continued. That holds for headless Claude, which exits
     /// 143 on SIGTERM, and for Codex, whose app server exits cleanly on
     /// SIGTERM even mid-turn. A clean quit counts only because the machine
-    /// restarted: without a reboot it is a quit. Terminal Claude quitting in
-    /// a turn is the person's quit either way and is never continued. A
-    /// provider that failed stays failed either way.
+    /// restarted: without a reboot it is a quit. A provider that failed
+    /// stays failed either way.
     #[test]
     fn after_a_reboot_a_provider_ended_first_is_suspended_or_continued() {
         const BUSY: AgentId = AgentId(*b"busy-00000000000");
         const QUIT: AgentId = AgentId(*b"quit-00000000000");
-        const QUIT_BUSY: AgentId = AgentId(*b"quit-busy-000000");
         const CUT_OFF: AgentId = AgentId(*b"cut-off-00000000");
         const TERMED: AgentId = AgentId(*b"termed-000000000");
         const FAILED: AgentId = AgentId(*b"failed-000000000");
@@ -3809,12 +3796,7 @@ mod tests {
             rig.left(PARENT, wire::Phase::Idle, ExitCause::ProviderExited);
             rig.left(BUSY, wire::Phase::Starting, ExitCause::ProviderExited);
             rig.left(QUIT, wire::Phase::Idle, ExitCause::Quit);
-            rig.left(QUIT_BUSY, wire::Phase::Starting, ExitCause::Quit);
-            // Quit in a turn: in terminal Claude a person did it, while
-            // Codex's app server exits cleanly on SIGTERM mid-turn.
-            let mut row = rig.row(QUIT_BUSY).unwrap();
-            row.kind = wire::Kind::ClaudePty as i32;
-            rig.daemon.store.put_agent(&row).unwrap();
+            // Quit in a turn, as Codex exits cleanly on SIGTERM mid-turn.
             rig.left(CUT_OFF, wire::Phase::Starting, ExitCause::Quit);
             rig.left(TERMED, wire::Phase::Idle, ExitCause::ProviderExited);
             rig.left(FAILED, wire::Phase::Idle, ExitCause::ProviderExited);
@@ -3829,7 +3811,7 @@ mod tests {
                 rig.daemon.store.put_agent(&row).unwrap();
             }
             let mut resumed = Vec::new();
-            for agent in [PARENT, BUSY, QUIT, QUIT_BUSY, CUT_OFF, TERMED, FAILED] {
+            for agent in [PARENT, BUSY, QUIT, CUT_OFF, TERMED, FAILED] {
                 let out = rig.step(Input::ControlClosed {
                     agent,
                     ended: Ended::Away,
@@ -3862,11 +3844,6 @@ mod tests {
                 }
                 assert!(resumed.is_empty(), "{resumed:?}");
             }
-            assert_eq!(
-                read(&rig, QUIT_BUSY),
-                (exited, ExitCause::Quit as i32),
-                "the person quit in a turn: never continued"
-            );
             assert_eq!(
                 read(&rig, FAILED),
                 (exited, ExitCause::ProviderExited as i32)

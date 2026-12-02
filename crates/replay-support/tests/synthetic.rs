@@ -10,7 +10,6 @@
 use std::path::PathBuf;
 
 use interpret::acp::Acp;
-use interpret::claude_pty::ClaudePty;
 use interpret::claude_sdk::ClaudeSdk;
 use interpret::codex::Codex;
 use interpret::ring::Entry;
@@ -338,12 +337,6 @@ fn round_trip<I: Interpreter>(kind: &str) -> Outcome {
 #[test]
 fn every_headless_claude_fixture_survives_its_record() {
     let outcome = round_trip::<ClaudeSdk>("claude_sdk");
-    assert!(outcome.failures.is_empty(), "{:#?}", outcome.failures);
-}
-
-#[test]
-fn every_terminal_claude_fixture_survives_its_record() {
-    let outcome = round_trip::<ClaudePty>("claude_pty");
     assert!(outcome.failures.is_empty(), "{:#?}", outcome.failures);
 }
 

@@ -231,7 +231,6 @@ impl HostService for Fleet {
                 .iter()
                 .map(|named| wire::OfferedPermission {
                     value: named.value.into(),
-                    settable: true,
                     ..Default::default()
                 })
                 .collect(),
@@ -515,7 +514,7 @@ fn host(id: &[u8], name: &str, reach: wire::trusted::Reach, offers: &[&str]) -> 
 /// host nobody paired.
 fn fleet() -> Fleet {
     let mut me = row(&ME, &HERE, "lead");
-    me.kind = Kind::ClaudePty as i32;
+    me.kind = Kind::ClaudeSdk as i32;
     let status = me.status_mut();
     status.phase = Phase::Working as i32;
     status.working_on = Some("Splitting the parser".into());
@@ -613,7 +612,7 @@ impl Mcp {
         }
         let spec = AgentSpec {
             agent_id: ME.to_vec(),
-            kind: Kind::ClaudePty as i32,
+            kind: Kind::ClaudeSdk as i32,
             cwd: cwd.display().to_string(),
             incarnation: 1,
             ..Default::default()
@@ -913,10 +912,7 @@ async fn a_start_carries_the_mind_authority_and_isolation_it_chose() {
     let Some(Call::Create(_, asked)) = calls.last() else {
         panic!("a create, got {calls:?}");
     };
-    assert_eq!(
-        (asked.provider.as_str(), asked.kind()),
-        ("codex", Kind::Unspecified)
-    );
+    assert_eq!(asked.provider, "codex");
     assert_eq!(
         asked.settings(),
         &wire::AgentSettings {
@@ -1008,10 +1004,7 @@ async fn spawn_places_the_child_by_host_name_defaulting_to_the_parents_host() {
     assert_eq!(*addressed, to(STUDIO), "the create goes to the host's id");
     assert_eq!(there.settings().permission, None);
     assert_eq!(there.cwd, "~/src/app");
-    assert_eq!(
-        (there.provider.as_str(), there.kind()),
-        ("claude", Kind::ClaudeSdk)
-    );
+    assert_eq!(there.provider, "claude");
     assert_eq!(spawned["name"], "quiet-otter", "{spawned}");
 
     mcp.ok(
@@ -1064,8 +1057,8 @@ async fn spawn_places_the_child_by_host_name_defaulting_to_the_parents_host() {
         "no host named: the daemon that took the call makes it"
     );
     assert_eq!(
-        (acp.provider.as_str(), acp.kind(), acp.settings().is_none()),
-        ("opencode", Kind::Unspecified, true),
+        (acp.provider.as_str(), acp.settings().is_none()),
+        ("opencode", true),
         "the ACP agent with its own settings"
     );
     assert_eq!(
@@ -1605,7 +1598,7 @@ fn drawn(kind: Kind, item: &wire::Item) -> Option<Drawn> {
     use wire::{claude_item, codex_item, work};
     let body = item.body.as_slice();
     match kind {
-        Kind::ClaudePty | Kind::ClaudeSdk => match wire::ClaudeItem::decode(body).ok()?.kind? {
+        Kind::ClaudeSdk => match wire::ClaudeItem::decode(body).ok()?.kind? {
             claude_item::Kind::AgentMessage(message) => Some(Drawn::Message(message)),
             claude_item::Kind::Tool(tool) => Some(Drawn::Tool(tool.name)),
             _ => None,
@@ -1722,14 +1715,4 @@ async fn headless_claude_runs_amuxs_tools_through_the_install_path() {
 #[tokio::test(flavor = "multi_thread")]
 async fn codex_runs_amuxs_tools_through_the_install_path() {
     the_harness_runs_the_tool_server_from_the_install_path(Kind::Codex).await;
-}
-
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output; see
-// docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn terminal_claude_runs_amuxs_tools_through_the_install_path() {
-    terminal_test(the_harness_runs_the_tool_server_from_the_install_path(
-        Kind::ClaudePty,
-    ));
 }

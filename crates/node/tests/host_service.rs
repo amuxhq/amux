@@ -31,16 +31,6 @@ fn model(value: &str) -> OfferedModel {
     }
 }
 
-// Only terminal Claude's tests offer commands.
-#[cfg(not(windows))] // out of scope on Windows: terminal Claude
-fn command(name: &str) -> provider_fakes::script::OfferedCommand {
-    provider_fakes::script::OfferedCommand {
-        name: name.to_owned(),
-        description: format!("{name}, scripted"),
-        argument_hint: String::new(),
-    }
-}
-
 /// A host whose fakes play `script`, logging what they are sent.
 struct Host {
     install: Install,
@@ -191,16 +181,19 @@ fn values<T>(listed: &[T], value: impl Fn(&T) -> &str) -> Vec<&str> {
     listed.iter().map(value).collect()
 }
 
-/// Claude's or Codex's entry on a host whose Claude runs headless, as
-/// [`listed`] reads it.
+/// Claude's or Codex's entry on a host, as [`listed`] reads it.
 fn on_host(provider: &str, asked: &Asked, signed_in: bool) -> ProviderOnHost {
-    let (name, kind, hint) = match provider {
+    let (name, capabilities, hint) = match provider {
         "claude" => (
             "Claude",
-            wire::Kind::ClaudeSdk,
+            wire::AgentCapabilities::claude_sdk(),
             "Run claude and sign in with /login.",
         ),
-        _ => ("Codex", wire::Kind::Codex, "Run codex login."),
+        _ => (
+            "Codex",
+            wire::AgentCapabilities::codex(),
+            "Run codex login.",
+        ),
     };
     ProviderOnHost {
         provider: provider.to_owned(),
@@ -208,21 +201,10 @@ fn on_host(provider: &str, asked: &Asked, signed_in: bool) -> ProviderOnHost {
         signed_in,
         descriptor: Some(wire::ProviderDescriptor {
             name: name.to_owned(),
-            kind: kind as i32,
             sign_in_hint: hint.to_owned(),
             version: String::new(),
         }),
-        kinds: node::own_kinds(provider)
-            .iter()
-            .map(|kind| wire::KindOnHost {
-                kind: *kind as i32,
-                capabilities: Some(match kind {
-                    wire::Kind::ClaudePty => wire::AgentCapabilities::claude_pty(),
-                    wire::Kind::ClaudeSdk => wire::AgentCapabilities::claude_sdk(),
-                    _ => wire::AgentCapabilities::codex(),
-                }),
-            })
-            .collect(),
+        capabilities: Some(capabilities),
     }
 }
 
@@ -576,7 +558,6 @@ async fn a_persons_pick_is_what_later_agents_start_with() {
         name: Some(name.into()),
         cwd: cwd.to_string_lossy().into_owned(),
         provider: "claude".into(),
-        kind: wire::Kind::ClaudeSdk as i32,
         settings: Some(wire::AgentSettings {
             model: model.map(str::to_owned),
             ..Default::default()
@@ -627,202 +608,10 @@ async fn a_persons_pick_is_what_later_agents_start_with() {
         "{args:?}"
     );
 
-    // Claude in its own terminal keeps to Claude's settings.
-    #[cfg(not(windows))] // out of scope on Windows: terminal Claude
-    {
-        let terminal = runtime
-            .spawn(
-                wire::CreateAgentRequest {
-                    provider: "claude".into(),
-                    kind: wire::Kind::ClaudePty as i32,
-                    ..create("fourth", None, false)
-                },
-                None,
-            )
-            .await
-            .unwrap();
-        assert!(!args_of(&terminal).contains(&"--model".to_owned()));
-    }
-
     // A daemon that shuts down leaves its agents running.
     kill_all(&runtime).await;
     drop((socket, runtime));
     daemon.shutdown().await.unwrap();
-}
-
-#[cfg(not(windows))] // out of scope on Windows: terminal Claude
-#[tokio::test(flavor = "multi_thread")]
-async fn terminal_claude_offers_what_its_hosts_claude_offers() {
-    use wire::session_event;
-
-    let host = Host::new(&Script {
-        models: vec![model("opus"), model("haiku")],
-        commands: vec![command("review")],
-        ..Script::default()
-    });
-    let daemon = serving(&host.install, "boot-1", host.launch()).await;
-    let runtime = runtime(&daemon, &host.install);
-    let socket = profile_socket(&runtime).await;
-
-    let agent = runtime
-        .spawn(
-            wire::CreateAgentRequest {
-                agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
-                name: Some("terminal".into()),
-                cwd: host.install.work.to_string_lossy().into_owned(),
-                provider: "claude".into(),
-                kind: wire::Kind::ClaudePty as i32,
-                ..wire::CreateAgentRequest::default()
-            },
-            None,
-        )
-        .await
-        .unwrap();
-    let mut subscription = runtime
-        .subscribe_session(&agent.agent_id, 10)
-        .await
-        .unwrap();
-    let mut seen = Vec::new();
-    let named = |seen: &[wire::SessionEvent]| {
-        seen.iter().find_map(|event| match &event.of {
-            Some(session_event::Of::Snapshot(snapshot)) => snapshot.catalogue.clone(),
-            _ => None,
-        })
-    };
-    read_until(&mut subscription, &mut seen, "a catalogue", |seen| {
-        named(seen).is_some()
-    })
-    .await;
-    let blob = wire::session_service_client(socket.clone())
-        .get_blob(Request::new(wire::GetBlobRequest {
-            agent_id: agent.agent_id.clone(),
-            hash: named(&seen).unwrap(),
-        }))
-        .await
-        .unwrap()
-        .into_inner();
-    let offered = Catalogue::decode(blob.bytes.as_slice()).unwrap();
-    // A folder with no project of its own offers what the host's Claude
-    // offers anywhere; the agent's was asked in its folder.
-    let hosts = runtime.host_catalogue("claude").await.unwrap();
-    assert_eq!(offered.models, hosts.catalogue.models);
-    assert_eq!(offered.commands, hosts.catalogue.commands);
-    assert_eq!(
-        values(&offered.permissions, |p| &p.value),
-        ["default", "acceptEdits"],
-        "auto as the host's Claude offers it, never-ask only when launched allowing it"
-    );
-    assert!(
-        offered.permissions.iter().all(|p| !p.settable),
-        "only the terminal's own key reaches them"
-    );
-
-    drop(subscription);
-    kill_all(&runtime).await;
-    drop((socket, runtime));
-    daemon.shutdown().await.unwrap();
-}
-
-/// Terminal Claude offers the commands of the project it runs in: Claude
-/// lists a project's own commands only when asked from that project's
-/// folder, so what the agent offers is gathered there, not in the daemon's
-/// own directory. The fake stands in for that by playing the project's
-/// script when asked from inside the project.
-/// QA: a project's own slash commands never appeared in terminal Claude's
-/// command list.
-#[cfg(not(windows))] // out of scope on Windows: terminal Claude
-#[tokio::test(flavor = "multi_thread")]
-async fn terminal_claude_offers_the_commands_of_the_project_it_runs_in() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    use wire::session_event;
-
-    let host = Host::new(&Script {
-        commands: vec![command("review")],
-        ..Script::default()
-    });
-    let project = host.install.path("project");
-    std::fs::create_dir_all(project.join(".claude/commands")).unwrap();
-    std::fs::write(
-        project.join(".claude/commands/deploy.md"),
-        "Deploy this project.\n",
-    )
-    .unwrap();
-    std::fs::write(
-        project.join(".claude/fake-script.json"),
-        serde_json::to_string(&Script {
-            commands: vec![command("review"), command("deploy")],
-            ..Script::default()
-        })
-        .unwrap(),
-    )
-    .unwrap();
-    // Claude as the host runs it: inside a project, the project's script.
-    let claude = host.install.path("claude-in-folder");
-    let fake = std::path::Path::new(&host.launch().claude_command).to_owned();
-    std::fs::write(
-        &claude,
-        format!(
-            "#!/bin/sh\nif [ -f .claude/fake-script.json ]; then\n  {SCRIPT_ENV}=\"$(pwd)/.claude/fake-script.json\"\n  export {SCRIPT_ENV}\nfi\nexec '{}' \"$@\"\n",
-            fake.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut launch = host.launch();
-    launch.claude_command = claude.to_string_lossy().into_owned();
-    let daemon = serving(&host.install, "boot-1", launch).await;
-    let runtime = runtime(&daemon, &host.install);
-    let socket = profile_socket(&runtime).await;
-
-    let agent = runtime
-        .spawn(
-            wire::CreateAgentRequest {
-                agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
-                name: Some("terminal".into()),
-                cwd: project.to_string_lossy().into_owned(),
-                provider: "claude".into(),
-                kind: wire::Kind::ClaudePty as i32,
-                ..wire::CreateAgentRequest::default()
-            },
-            None,
-        )
-        .await
-        .unwrap();
-    let mut subscription = runtime
-        .subscribe_session(&agent.agent_id, 10)
-        .await
-        .unwrap();
-    let mut seen = Vec::new();
-    let named = |seen: &[wire::SessionEvent]| {
-        seen.iter().find_map(|event| match &event.of {
-            Some(session_event::Of::Snapshot(snapshot)) => snapshot.catalogue.clone(),
-            _ => None,
-        })
-    };
-    read_until(&mut subscription, &mut seen, "a catalogue", |seen| {
-        named(seen).is_some()
-    })
-    .await;
-    let blob = wire::session_service_client(socket.clone())
-        .get_blob(Request::new(wire::GetBlobRequest {
-            agent_id: agent.agent_id.clone(),
-            hash: named(&seen).unwrap(),
-        }))
-        .await
-        .unwrap()
-        .into_inner();
-    let offered = Catalogue::decode(blob.bytes.as_slice()).unwrap();
-
-    drop(subscription);
-    kill_all(&runtime).await;
-    drop((socket, runtime));
-    daemon.shutdown().await.unwrap();
-    let names = values(&offered.commands, |command| &command.name);
-    assert!(
-        names.contains(&"deploy"),
-        "the project's own command is not offered; the catalogue was gathered outside the project: {names:?}"
-    );
 }
 
 /// A desk with a scripted Codex, and a laptop paired with it and linked.
@@ -1022,11 +811,10 @@ async fn an_acp_agents_copy_is_its_initialize_answer_and_what_its_conversations_
     assert!(mine.signed_in);
     let descriptor = mine.descriptor.clone().unwrap();
     assert_eq!(descriptor.name, "Mine");
-    assert_eq!(descriptor.kind(), wire::Kind::Acp);
     assert_eq!(descriptor.version, "3.1.4");
     assert_eq!(
-        mine.capabilities(),
-        Some(&wire::AgentCapabilities::acp(true, true, false)),
+        mine.capabilities,
+        Some(wire::AgentCapabilities::acp(true, true, false)),
         "it loads a conversation, takes images and is not known to steer"
     );
 
@@ -1132,7 +920,6 @@ async fn antigravitys_copy_lists_its_models_before_any_conversation() {
         agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
         cwd: cwd.to_string_lossy().into_owned(),
         provider: "antigravity".into(),
-        kind: wire::Kind::Acp as i32,
         settings: Some(wire::AgentSettings {
             model: Some(model.into()),
             ..Default::default()
@@ -1377,7 +1164,6 @@ async fn an_acp_agents_pick_is_kept_once_the_agent_took_it() {
                 name: Some("chat".into()),
                 cwd: cwd.to_string_lossy().into_owned(),
                 provider: "mine".into(),
-                kind: wire::Kind::Acp as i32,
                 ..wire::CreateAgentRequest::default()
             },
             None,
@@ -1543,7 +1329,6 @@ async fn a_signed_out_acp_agent_waits_for_a_sign_in_and_the_entry_follows() {
                 name: Some("chat".into()),
                 cwd: cwd.to_string_lossy().into_owned(),
                 provider: "mine".into(),
-                kind: wire::Kind::Acp as i32,
                 ..wire::CreateAgentRequest::default()
             },
             None,

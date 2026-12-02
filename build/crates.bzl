@@ -34,14 +34,11 @@ CRATES = {
             "//crates/journal:journal",
             "//crates/log-file:log-file",
             "//crates/os:os",
-            "//crates/pty-host:pty-host",
             "//crates/wire:wire",
             "//third-party/rust:anyhow",
             "//third-party/rust:base64",
             "//third-party/rust:hyper-util",
-            "//third-party/rust:notify",
             "//third-party/rust:prost",
-            "//third-party/rust:semver",
             "//third-party/rust:serde",
             "//third-party/rust:serde_json",
             "//third-party/rust:sha2",
@@ -140,13 +137,13 @@ CRATES = {
             "//crates/journal:journal",
             "//crates/patience:patience",
             "//crates/provider-fakes:provider-fakes",
-            "//crates/pty-host:pty-host",
             "//crates/release:release",
             "//crates/source-tree:source-tree",
             "//crates/wire:wire",
             "//third-party/rust:http-body-util",
             "//third-party/rust:hyper",
             "//third-party/rust:libc",
+            "//third-party/rust:portable-pty",
             "//third-party/rust:prost",
             "//third-party/rust:rcgen",
             "//third-party/rust:ring",
@@ -873,7 +870,6 @@ CRATES = {
             "//crates/codex-protocol:codex-protocol",
             "//crates/os:os",
             "//crates/provider-script:provider-script",
-            "//crates/pty-host:pty-host",
             "//third-party/rust:jiff",
             "//third-party/rust:libc",
             "//third-party/rust:serde",
@@ -883,14 +879,9 @@ CRATES = {
             "//third-party/rust:tokio",
             "//third-party/rust:uuid"
         ],
-        "when": {
-            "cfg(windows)": [
-                "//third-party/rust:windows-sys"
-            ]
-        },
+        "when": {},
         "optional": {},
         "dev": [
-            "//crates/patience:patience",
             "//crates/source-tree:source-tree"
         ]
     },
@@ -906,27 +897,12 @@ CRATES = {
         "optional": {},
         "dev": []
     },
-    "pty-host": {
-        "version": "0.1.0",
-        "deps": [
-            "//third-party/rust:anyhow",
-            "//third-party/rust:bytes",
-            "//third-party/rust:libc",
-            "//third-party/rust:portable-pty",
-            "//third-party/rust:thiserror",
-            "//third-party/rust:tokio"
-        ],
-        "when": {},
-        "optional": {},
-        "dev": []
-    },
     "qualification": {
         "version": "0.1.0",
         "deps": [
             "//crates/net-harness:net-harness",
             "//crates/node:node",
             "//crates/provider-fakes:provider-fakes",
-            "//crates/pty-host:pty-host",
             "//crates/redaction:redaction",
             "//crates/source-tree:source-tree",
             "//crates/wire:wire",

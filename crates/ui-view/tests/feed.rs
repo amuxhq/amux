@@ -435,7 +435,6 @@ fn rows_in_a_finished_turn_read_settled() {
                     question: "Which crate?".into(),
                     ..Default::default()
                 }],
-                provider_dialog: false,
             })),
             closed: None,
         })),

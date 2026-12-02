@@ -280,7 +280,6 @@ enum ComponentCatalog {
                 reason: "To run the integration tests against a local server.", read: [],
                 write: ["~/src/amux/target"], network: false, hosts: [], resolution: .answered,
                 granted: Granted(read: [], write: ["~/src/amux/target"], network: false, forSession: false))))),
-            row("ask-unanswerable", r("g4", 47, .ask(.unanswerable(reason: "A tool server’s dialog", resolution: .cancelled)))),
         ]
     }()
 
@@ -328,12 +327,6 @@ enum ComponentCatalog {
                     Choice(outcome: .allowOnce, primary: true, takesNote: false),
                     Choice(outcome: .deny, primary: false, takesNote: true),
                 ])),
-            ask("permission-terminal", height: 380, F.card(.claudePty, .command(
-                command: "cargo test -p amux-ui", cwd: "", reason: "", description: ""), [
-                    Choice(outcome: .allowOnce, primary: true, takesNote: false),
-                    Choice(outcome: .allowAlways(subjects: ["cargo test"], directories: [], mode: "", modeName: "", scope: .project), primary: false, takesNote: false),
-                    Choice(outcome: .deny, primary: false, takesNote: false),
-                ])),
             ask("codex-command", height: 560, F.card(.codex, .command(
                 command: "curl -s localhost:8080/health", cwd: "~/src/amux", reason: "Check the dev server",
                 description: ""), [
@@ -355,7 +348,6 @@ enum ComponentCatalog {
                 F.card(.claudeSdk, .question([F.redactionQuestion]), [])),
             ask("question-reply", height: 420, preset: .replying("Hold off; I want to read the diff first."),
                 F.card(.codex, .question(F.threeQuestions), [])),
-            ask("question-terminal", height: 500, F.card(.claudePty, .question([F.redactionQuestion]), [])),
             ask("question-previews", height: 580, preset: .highlighted(0), F.card(.claudeSdk, .question([F.previewQuestion]), [])),
             ask("question-other", height: 520, preset: .other("Put it in amux-wire next to the codes"),
                 F.card(.claudeSdk, .question([F.redactionQuestion]), [])),
@@ -396,7 +388,7 @@ enum ComponentCatalog {
             ask("dismissed", height: 180, F.card(.claudeSdk, .command(
                 command: "cargo test -p amux-ui", cwd: "", reason: "", description: ""),
                 F.sdkPermissionChoices, state: .dismissed)),
-            ask("unanswerable", height: 300, F.card(.claudePty, .unanswerable(reason: ""), [])),
+            ask("unknown", height: 300, F.card(.claudeSdk, .unknown, [])),
             // At accessibility text sizes: nothing overprints, every button
             // is whole, and a choice that does not fit beside another goes
             // under it.
@@ -524,14 +516,6 @@ enum ComponentCatalog {
             // The strip once per provider kind, carrying the facts that
             // kind's interpreter reports: the renderer never sees the kind,
             // so these differ only in which facts are present.
-            composer("strip-claude-pty", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
-                tasks: TasksView(done: 1, total: 3, current: "Resuming from the live checklist", entries: [
-                    TaskLine(subject: "Read the live checklist", mark: .done),
-                    TaskLine(subject: "Resume from the live checklist", mark: .current),
-                    TaskLine(subject: "Report what changed", mark: .todo),
-                ]),
-                context: ContextView(usedTokens: 171_000, nearFull: true, percent: 86, windowTokens: 200_000),
-                model: "claude-sonnet-5", mode: "acceptEdits", background: 2)),
             composer("strip-claude-sdk", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
                 context: ContextView(usedTokens: 30_513, nearFull: false, percent: 16, windowTokens: 200_000),
                 model: "claude-opus-5-5", effort: "low", mode: "plan",
@@ -589,9 +573,6 @@ enum ComponentCatalog {
             composer("settings-codex", height: 640, frame: ScriptedChat.frame(kind: .codex),
                      strip: ScriptedChat.strip(model: "gpt-6-astra", effort: "medium", mode: "on-request"),
                      settings: F.settingsCodex, showing: .settings),
-            composer("settings-claude-pty", height: 420, frame: ScriptedChat.frame(kind: .claudePty),
-                     strip: ScriptedChat.strip(model: "claude-sonnet-5", effort: "high", mode: "acceptEdits"),
-                     settings: F.settingsClaudePty, showing: .settings),
             composer("chip-stops-asking", height: 160, frame: ScriptedChat.frame(kind: .claudeSdk),
                      strip: ScriptedChat.strip(model: "claude-opus-5-5", effort: "low", mode: "bypassPermissions"),
                      settings: F.claudeSdkSettings(mode: "bypassPermissions")),
@@ -811,9 +792,9 @@ enum ComponentCatalog {
             deleting("delete-worktree-unknown") { .failure(RuntimeFailure("Studio cannot be reached")) },
             chat("settings", chat: {
                 ScriptedChat(
-                    rows: F.conversation, frame: ScriptedChat.frame(kind: .claudePty),
-                    strip: ScriptedChat.strip(model: "claude-sonnet-5", effort: "high", mode: "acceptEdits"),
-                    settings: F.settingsClaudePty)
+                    rows: F.conversation, frame: ScriptedChat.frame(kind: .claudeSdk),
+                    strip: ScriptedChat.strip(model: "claude-opus-5-5", effort: "low", mode: "plan"),
+                    settings: F.claudeSdkSettings())
             }, showing: .settings),
             placeholder("chat.opening", family: .chat, .waiting("Opening this chat"), identifier: "chat"),
             placeholder(
@@ -1291,7 +1272,7 @@ enum CatalogFixtures {
                     settable: true)
             },
             modes: [],
-            changeable: Changeability(model: .pick, effort: .pick, permission: .pick, mode: .notOffered),
+            changeable: Changeability(model: true, effort: true, permission: true, mode: false),
             commands: [])
     }
 
@@ -1325,23 +1306,12 @@ enum CatalogFixtures {
                     normal: value == "default", neverAsks: value == "full-access", settable: true)
             },
             modes: [
-                ModeChoice(value: "default", displayName: "Default", current: true, unlisted: false, normal: true, settable: true),
-                ModeChoice(value: "plan", displayName: "Plan", current: false, unlisted: false, normal: false, settable: true),
+                ModeChoice(value: "default", displayName: "Default", current: true, unlisted: false, normal: true),
+                ModeChoice(value: "plan", displayName: "Plan", current: false, unlisted: false, normal: false),
             ],
-            changeable: Changeability(model: .pick, effort: .pick, permission: .pick, mode: .pick),
+            changeable: Changeability(model: true, effort: true, permission: true, mode: true),
             commands: [])
     }()
-
-    static let settingsClaudePty = SettingsView(
-        models: [ModelChoice(value: "claude-sonnet-5", displayName: "Sonnet 5", description: "", efforts: [], current: true, unlisted: true, defaultEffort: nil)],
-        efforts: [EffortChoice(value: "high", current: true, default: false, unlisted: true)],
-        permissions: [PermissionChoice(
-            value: "acceptEdits", displayName: "Accept edits", custom: false, current: true, unlisted: false,
-            normal: false, neverAsks: false, settable: false)],
-        modes: [],
-        changeable: Changeability(
-            model: .byTyping("/model"), effort: .byTyping("/effort"), permission: .cycle, mode: .notOffered),
-        commands: [])
 
     static let photoData: Data = {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 80))
@@ -1617,8 +1587,7 @@ enum CatalogFixtures {
     ) -> AskCard {
         AskCard(
             kind: kind, key: "ask-1", itemKey: "x6", position: 1, count: count, body: body,
-            choices: choices, questionNote: kind != .claudePty, questionSkip: kind != .claudePty,
-            questionReply: true, replyInstead: false, stopsTurn: true, defaultToNo: false, state: state)
+            choices: choices, replyInstead: false, stopsTurn: true, defaultToNo: false, state: state)
     }
 
     static let runningCommand = ScriptedChat.row("rc", 50, .command(
@@ -1839,7 +1808,7 @@ extension CatalogFixtures {
 
     static func capabilities(acp: Bool, images: Bool = true) -> Capabilities {
         Capabilities(
-            stopsJob: !acp, switchesBack: false, resumable: true, sendsNow: !acp,
+            stopsJob: !acp, resumable: true, sendsNow: !acp,
             images: images, files: true, passesUnknownCommands: true)
     }
 
@@ -1926,8 +1895,8 @@ extension CatalogFixtures {
         ],
         commands: [], permissions: [],
         modes: [
-            OfferedMode(value: "build", displayName: "Build", normal: false, settable: true),
-            OfferedMode(value: "plan", displayName: "Plan", normal: false, settable: true),
+            OfferedMode(value: "build", displayName: "Build", normal: false),
+            OfferedMode(value: "plan", displayName: "Plan", normal: false),
         ],
         skills: [], newAgent: nil)
 
@@ -1938,13 +1907,13 @@ extension CatalogFixtures {
         ],
         commands: [],
         permissions: [
-            OfferedPermission(value: "read-only", displayName: "Read only", normal: false, neverAsks: false, settable: true, models: []),
-            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, settable: true, models: []),
-            OfferedPermission(value: "full-access", displayName: "Full access", normal: false, neverAsks: true, settable: true, models: []),
+            OfferedPermission(value: "read-only", displayName: "Read only", normal: false, neverAsks: false, models: []),
+            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, models: []),
+            OfferedPermission(value: "full-access", displayName: "Full access", normal: false, neverAsks: true, models: []),
         ],
         modes: [
-            OfferedMode(value: "default", displayName: "Default", normal: true, settable: true),
-            OfferedMode(value: "plan", displayName: "Plan", normal: false, settable: true),
+            OfferedMode(value: "default", displayName: "Default", normal: true),
+            OfferedMode(value: "plan", displayName: "Plan", normal: false),
         ],
         skills: [], newAgent: nil)
 
@@ -1955,10 +1924,10 @@ extension CatalogFixtures {
         ],
         commands: [],
         permissions: [
-            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, settable: true, models: []),
-            OfferedPermission(value: "acceptEdits", displayName: "Accept edits", normal: false, neverAsks: false, settable: true, models: []),
-            OfferedPermission(value: "plan", displayName: "Plan", normal: false, neverAsks: false, settable: true, models: []),
-            OfferedPermission(value: "bypassPermissions", displayName: "Bypass permissions", normal: false, neverAsks: true, settable: true, models: []),
+            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, models: []),
+            OfferedPermission(value: "acceptEdits", displayName: "Accept edits", normal: false, neverAsks: false, models: []),
+            OfferedPermission(value: "plan", displayName: "Plan", normal: false, neverAsks: false, models: []),
+            OfferedPermission(value: "bypassPermissions", displayName: "Bypass permissions", normal: false, neverAsks: true, models: []),
         ],
         modes: [],
         skills: [], newAgent: nil)

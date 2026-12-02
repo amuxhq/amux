@@ -1,7 +1,7 @@
-//! What both Claude fakes share: the launch flags they honour, ids and
-//! timestamps in Claude's formats.
+//! What the Claude fake reads at launch, ids and timestamps in Claude's
+//! formats, and the file tools it carries out.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::Value;
 
@@ -9,12 +9,10 @@ use serde_json::Value;
 /// ignored, as a provider ignores flags a host passes for other versions.
 #[derive(Clone, Debug, Default)]
 pub struct Args {
-    pub settings: Vec<Value>,
     pub session_id: Option<String>,
     pub resume: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
-    pub messaging_socket: Option<PathBuf>,
     pub permission_mode: Option<String>,
     pub replay_user_messages: bool,
     pub include_partial_messages: bool,
@@ -39,19 +37,6 @@ impl Args {
                 })
             };
             match flag {
-                "--settings" => {
-                    if let Some(source) = value() {
-                        let settings = serde_json::from_str(&source).or_else(|_| {
-                            std::fs::read(&source)
-                                .ok()
-                                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                                .ok_or(())
-                        });
-                        if let Ok(settings) = settings {
-                            parsed.settings.push(settings);
-                        }
-                    }
-                }
                 "--mcp-config" => {
                     if let Some(source) = value() {
                         let config = serde_json::from_str(&source).ok().or_else(|| {
@@ -66,7 +51,6 @@ impl Args {
                 "--resume" | "-r" => parsed.resume = value(),
                 "--model" => parsed.model = value(),
                 "--effort" => parsed.effort = value(),
-                "--messaging-socket-path" => parsed.messaging_socket = value().map(PathBuf::from),
                 "--permission-mode" => parsed.permission_mode = value(),
                 "--replay-user-messages" => parsed.replay_user_messages = true,
                 "--include-partial-messages" => parsed.include_partial_messages = true,
@@ -102,31 +86,6 @@ impl Args {
         } else {
             None
         }
-    }
-
-    /// Every hook command registered for `event`, in settings order, as
-    /// the program and arguments to run: a command with `args` runs as
-    /// given, one without through the shell.
-    pub fn hook_commands(&self, event: &str) -> Vec<Vec<String>> {
-        self.settings
-            .iter()
-            .filter_map(|settings| settings.get("hooks")?.get(event)?.as_array())
-            .flatten()
-            .filter_map(|matcher| matcher.get("hooks")?.as_array())
-            .flatten()
-            .filter_map(|hook| {
-                let command = hook.get("command")?.as_str()?.to_owned();
-                Some(match hook.get("args").and_then(|args| args.as_array()) {
-                    Some(args) => std::iter::once(command)
-                        .chain(
-                            args.iter()
-                                .filter_map(|arg| arg.as_str().map(str::to_owned)),
-                        )
-                        .collect(),
-                    None => vec!["/bin/sh".to_owned(), "-c".to_owned(), command],
-                })
-            })
-            .collect()
     }
 }
 

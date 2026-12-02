@@ -91,17 +91,6 @@ fn every_kind_decodes_its_snapshot_including_the_four_strip_facts() {
     };
     let bodies = [
         (
-            Kind::ClaudePty,
-            wire::ClaudeSnapshot {
-                tasks: Some(tasks.clone()),
-                context: Some(context),
-                usage: Some(claude_usage.clone()),
-                servers: servers.clone(),
-                ..Default::default()
-            }
-            .encode_to_vec(),
-        ),
-        (
             Kind::ClaudeSdk,
             wire::ClaudeSnapshot {
                 tasks: Some(tasks.clone()),
@@ -244,12 +233,10 @@ fn an_older_catalogue_answering_late_never_replaces_the_one_the_snapshot_names()
             }],
             permissions: vec![wire::OfferedPermission {
                 value: name.into(),
-                settable: true,
                 ..Default::default()
             }],
             modes: vec![wire::OfferedMode {
                 value: name.into(),
-                settable: true,
                 ..Default::default()
             }],
             ..Default::default()

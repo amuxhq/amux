@@ -382,7 +382,6 @@ fn answer_read(net: &Net, kind: FakeKind, key: &str) -> serde_json::Value {
             assert_eq!(answers[0]["id"], id, "bravo's request");
             answers[0]["result"].clone()
         }
-        other => unreachable!("no subagents on {other:?}"),
     }
 }
 
@@ -447,7 +446,6 @@ fn stop_read(net: &Net, kind: FakeKind, child: &str) -> Vec<String> {
                 .map(|line| format!("{} {}", method(line), line["params"]))
                 .collect()
         }
-        other => unreachable!("no subagents on {other:?}"),
     }
 }
 

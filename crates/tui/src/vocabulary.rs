@@ -34,10 +34,6 @@ use crate::theme::Theme;
 pub const WIDTH: u16 = 100;
 /// Rows the full-screen review page is drawn at.
 const PAGE_HEIGHT: u16 = 30;
-/// What an interpreter says of an ask this build cannot read.
-const UNANSWERABLE: &str =
-    "Claude is asking something this build can't read. Stop the agent to move on.";
-
 /// The chat surroundings' frames: columns and rows.
 const CHAT_SIZE: (u16, u16) = (120, 28);
 
@@ -1104,7 +1100,7 @@ pub fn authored_home() -> HomeScene {
         (
             "fixer",
             "desk",
-            Kind::ClaudePty,
+            Kind::ClaudeSdk,
             Phase::Idle,
             Some("main"),
             8,
@@ -1154,7 +1150,7 @@ pub fn authored_home() -> HomeScene {
         (
             "archivist",
             "studio",
-            Kind::ClaudePty,
+            Kind::ClaudeSdk,
             Phase::Idle,
             Some("logs"),
             90,
@@ -2136,20 +2132,6 @@ fn row_sets() -> Vec<RowSet> {
                     })),
                     CLOSED,
                 ),
-                (
-                    row(RowKind::Ask(AskRow::Unanswerable {
-                        reason: UNANSWERABLE.into(),
-                        resolution: Resolution::Dismissed,
-                    })),
-                    CLOSED,
-                ),
-                (
-                    row(RowKind::Ask(AskRow::Unanswerable {
-                        reason: UNANSWERABLE.into(),
-                        resolution: Resolution::Cancelled,
-                    })),
-                    OPEN,
-                ),
             ],
         ),
         (
@@ -2489,9 +2471,6 @@ fn card(body: AskBody, mut choices: Vec<Choice>) -> AskCard {
         count: 1,
         body,
         choices,
-        question_note: true,
-        question_skip: true,
-        question_reply: true,
         reply_instead: false,
         stops_turn: true,
         default_to_no: false,
@@ -2797,17 +2776,6 @@ fn cards() -> Vec<CardSet> {
             keys("<enter><tab>after the flag ships<tab><down><down><down><down><enter>"),
         ),
         (
-            "ask_question_terminal_claude",
-            "Terminal Claude's question: no note, no Skip, only Reply instead below the options.",
-            AskCard {
-                kind: wire::Kind::ClaudePty,
-                question_note: false,
-                question_skip: false,
-                ..card(AskBody::Question(vec![rollout.clone()]), vec![])
-            },
-            vec![],
-        ),
-        (
             "ask_plan_codex",
             "Codex's plan to implement or keep planning with a note.",
             AskCard {
@@ -2903,14 +2871,9 @@ fn cards() -> Vec<CardSet> {
             vec![],
         ),
         (
-            "ask_unanswerable",
-            "The escape from an ask this client cannot answer: the reason; ctrl+x interrupts the turn.",
-            card(
-                AskBody::Unanswerable {
-                    reason: UNANSWERABLE.into(),
-                },
-                vec![],
-            ),
+            "ask_unknown",
+            "The escape from an ask this build cannot read: ctrl+x interrupts the turn.",
+            card(AskBody::Unknown, vec![]),
             vec![],
         ),
         (
@@ -2991,12 +2954,6 @@ fn native_composers() -> Vec<(&'static str, &'static str, wire::Kind, ui_state::
                 key: "task-1".into(),
                 error: "no running task with that id".into(),
             },
-        ),
-        (
-            "composer_native_terminal",
-            "A terminal Claude subagent's composer, or one that ended: no field and no Stop, since terminal Claude stops no single subagent.",
-            wire::Kind::ClaudePty,
-            JobStop::Unavailable,
         ),
     ]
 }
@@ -3619,61 +3576,40 @@ fn control_chats() -> Vec<(
     use wire::{Kind, OfferedMode, OfferedPermission, session_event};
 
     let now = written_at();
-    let permission = |value: &str, name: &str, settable: bool| OfferedPermission {
+    let permission = |value: &str, name: &str| OfferedPermission {
         value: value.into(),
         display_name: name.into(),
         normal: value == "default",
-        settable,
         ..Default::default()
     };
-    let claude = |settable: bool| {
-        vec![
-            permission("default", "Ask", settable),
-            permission("acceptEdits", "Accept edits", settable),
-            OfferedPermission {
-                models: vec!["opus".into(), "sonnet".into()],
-                ..permission("auto", "Auto", settable)
-            },
-        ]
-    };
-    // Whether Claude plans is a mode beside its permission.
-    let claude_modes = |settable: bool| {
-        vec![
-            OfferedMode {
-                value: "default".into(),
-                display_name: "Normal".into(),
-                normal: true,
-                settable,
-            },
-            OfferedMode {
-                value: "plan".into(),
-                display_name: "Plan".into(),
-                normal: false,
-                settable,
-            },
-        ]
-    };
-    let codex = vec![
-        permission("read-only", "Read only", true),
-        permission("default", "Ask", true),
-        permission("auto", "Auto", true),
+    let claude = vec![
+        permission("default", "Ask"),
+        permission("acceptEdits", "Accept edits"),
         OfferedPermission {
-            never_asks: true,
-            ..permission("full-access", "Full access", true)
+            models: vec!["opus".into(), "sonnet".into()],
+            ..permission("auto", "Auto")
         },
     ];
-    let codex_modes = vec![
+    // Whether an agent plans is a mode beside its permission.
+    let modes = vec![
         OfferedMode {
             value: "default".into(),
             display_name: "Normal".into(),
             normal: true,
-            settable: true,
         },
         OfferedMode {
             value: "plan".into(),
             display_name: "Plan".into(),
             normal: false,
-            settable: true,
+        },
+    ];
+    let codex = vec![
+        permission("read-only", "Read only"),
+        permission("default", "Ask"),
+        permission("auto", "Auto"),
+        OfferedPermission {
+            never_asks: true,
+            ..permission("full-access", "Full access")
         },
     ];
     let model = |value: &str, name: &str, efforts: &[&str]| wire::OfferedModel {
@@ -3787,8 +3723,8 @@ fn control_chats() -> Vec<(
                 },
                 model("haiku", "Haiku 4.5", &[]),
             ],
-            permissions: claude(true),
-            modes: claude_modes(true),
+            permissions: claude,
+            modes: modes.clone(),
             commands: offered_commands(),
             ..Default::default()
         },
@@ -3806,7 +3742,7 @@ fn control_chats() -> Vec<(
             wire::Catalogue {
                 models: vec![model("gpt-5.5", "GPT-5.5", &["low", "medium", "high"])],
                 permissions: codex.clone(),
-                modes: codex_modes.clone(),
+                modes: modes.clone(),
                 ..Default::default()
             },
         )
@@ -3827,21 +3763,6 @@ fn control_chats() -> Vec<(
             ..Default::default()
         },
     );
-    let claude_pty = session(
-        Kind::ClaudePty,
-        running(
-            ("claude-opus-5-5", "Opus 5.5"),
-            None,
-            Some("default"),
-            Some("plan"),
-            wire::ClaudeSnapshot::default().encode_to_vec(),
-        ),
-        wire::Catalogue {
-            permissions: claude(false),
-            modes: claude_modes(false),
-            ..Default::default()
-        },
-    );
     vec![
         (
             "chat_controls_claude",
@@ -3859,12 +3780,6 @@ fn control_chats() -> Vec<(
             "chat_controls_codex_custom",
             "A Codex chat whose approval policy and sandbox match no named permission: the edge reads custom, and shift+tab still moves the mode.",
             codex_custom,
-            vec![],
-        ),
-        (
-            "chat_controls_claude_terminal",
-            "A terminal Claude chat planning under its normal permission: the edge names plan, and shift+tab presses Claude's own cycle key, the only way its permission and plan change.",
-            claude_pty,
             vec![],
         ),
     ]
@@ -3911,7 +3826,6 @@ fn story_snapshot(kind: wire::Kind, snapshot: wire::Snapshot) -> wire::Snapshot 
     let mut snapshot = wire::Snapshot {
         kind: kind as i32,
         capabilities: snapshot.capabilities.clone().or(Some(Box::new(match kind {
-            wire::Kind::ClaudePty => wire::AgentCapabilities::claude_pty(),
             wire::Kind::Codex => wire::AgentCapabilities::codex(),
             wire::Kind::Acp => wire::AgentCapabilities::acp(true, true, false),
             _ => wire::AgentCapabilities::claude_sdk(),

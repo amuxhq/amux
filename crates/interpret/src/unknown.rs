@@ -67,10 +67,8 @@ pub fn claude() -> ClaudeSnapshot {
         asks: Vec::new(),
         tasks: Some(task_list()),
         context: Some(context_meter()),
-        switched_away: None,
         usage: Some(claude_usage()),
         servers: Vec::new(),
-        running_calls: Vec::new(),
         active_tasks: Vec::new(),
     }
 }

@@ -473,12 +473,11 @@ Name the agent program by its `provider` id, as the machine's entry lists it
 in `providers` (`claude`, `codex`, or an ACP agent's id), and put the model,
 effort, permission and mode to start on in `settings`, using values from
 that provider's catalogue (`HostService.GetCatalogue`); leave any of them
-out for the machine's own default. Leave `kind` unspecified and the machine
-starts the provider as its entry's descriptor says. What an agent can do,
-and how each of its settings is changed, is its `AgentCapabilities`: the
-provider's on the machine's entry until the agent's first snapshot, then
-the snapshot's own. Decide what to offer from those, never from the kind or
-the provider's name.
+out for the machine's own default. What an agent can do is its
+`AgentCapabilities`: the provider's on the machine's entry until the agent's
+first snapshot, then the snapshot's own. Which settings it offers, and their
+values, are its catalogue's. Decide what to offer from those, never from
+the kind or the provider's name.
 `SendInput` sends a chat its prompts and answers, and `SetFiling`,
 `ResumeAgent`, `RenameAgent` and `DeleteAgent` act on an agent, each
 addressed to the agent's machine. Before a delete, `PreviewDelete` says what
@@ -500,7 +499,6 @@ file first.
 | `host_name` | What paired devices and the phone call this machine; never empty. Setting it empty returns to the machine's own name. A rename shows in discovery and in every pairing from then on; a device already paired keeps the name it paired with. |
 | `start_at_login` | Whether amux starts at login. Absent on an install without a supervisor, which has nothing to start. Turning it on writes the login item for the next login and leaves the running amux alone. |
 | `keep_awake` | On power the machine stays awake while amux runs; on battery only while an agent works. |
-| `claude_kind` | Which Claude a new agent runs; unspecified is headless Claude. Every host publishes what this resolves to as the `kind` of its Claude provider's `ProviderDescriptor`, which a create that leaves `kind` unspecified starts. |
 | `telemetry`, `auto_reports` | Usage events and automatic reports. |
 | `experiments` | Every experiment the machine's build implements: its `name`, the `version` it implements, a one-line `description`, whether the settings switch it on (`enabled`) and whether amux is still restarting to apply that, or a change to its own settings (`applying`). `UpdateSettings` takes the whole new list of names switched on. Unlike the rest, a switch needs amux to restart, which it does on its own once its work under way settles: while `applying` is true, show the switch as being applied rather than on or off, and read the settings again after amux comes back. An experiment's own data on the wire, in `experimental` map entries keyed by version, may change in any release; a client reads the entries of versions it knows, whatever the machine has switched on, and ignores the rest. |
 

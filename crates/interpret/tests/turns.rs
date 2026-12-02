@@ -16,7 +16,6 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use interpret::acp::Acp;
-use interpret::claude_pty::ClaudePty;
 use interpret::claude_sdk::ClaudeSdk;
 use interpret::codex::Codex;
 use interpret::{Interpreter, TurnCoverage, turn_coverage};
@@ -214,7 +213,6 @@ fn table<I: Interpreter>(kind: &str) -> (String, usize) {
 #[test]
 fn every_recorded_session_keeps_the_providers_turns() {
     let tables = [
-        ("claude_pty", table::<ClaudePty>("claude_pty")),
         ("claude_sdk", table::<ClaudeSdk>("claude_sdk")),
         ("codex", table::<Codex>("codex")),
         ("acp", table::<Acp>("acp")),
@@ -251,10 +249,6 @@ fn a_first_prompt_drawn_while_the_provider_starts_opens_its_turn_in_every_kind()
         (
             "claude_sdk",
             turn_coverage::<ClaudeSdk>(&fixture("claude_sdk", "inputs")),
-        ),
-        (
-            "claude_pty",
-            turn_coverage::<ClaudePty>(&fixture("claude_pty", "inputs")),
         ),
     ];
     for (kind, coverage) in runs {

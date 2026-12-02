@@ -4,7 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::text::{Line, Span};
 use ui_state::{ActivityKind, Composer, JobStop, PhaseView, Refusal, SessionState, Waiting};
-use ui_view::{Changeable, ExitCause, Offline, Reach, RowKind};
+use ui_view::{ExitCause, Offline, Reach, RowKind};
 
 use super::{ChatEffect, ROUNDED, feed, framed};
 #[cfg(feature = "fixtures")]
@@ -96,31 +96,16 @@ pub(super) fn problem_words(
     })
 }
 
-/// Why a setting cannot change from here, as a notice: how it does
-/// change, or that the agent has not offered any yet.
-pub(super) fn unchangeable_words(
-    view: &ui_view::SettingsView,
-    setting: &Changeable,
-    item: crate::setup::Item,
-) -> String {
+/// Why a setting cannot change from here, as a notice: the agent has not
+/// offered any yet.
+pub(super) fn unchangeable_words(item: crate::setup::Item) -> String {
     use crate::setup::Item;
-    match setting {
-        Changeable::ByTyping(_) => {
-            crate::words::by_typing_words(&view.changeable.model, &view.changeable.effort)
-                .unwrap_or_default()
-        }
-        Changeable::Cycle => {
-            "Terminal Claude changes permission only by cycling through its permissions.".to_owned()
-        }
-        Changeable::Pick | Changeable::NotOffered => {
-            let what = match item {
-                Item::Model => "models",
-                Item::Effort => "efforts",
-                _ => "permissions",
-            };
-            format!("the agent has not offered its {what} yet")
-        }
-    }
+    let what = match item {
+        Item::Model => "models",
+        Item::Effort => "efforts",
+        _ => "permissions",
+    };
+    format!("the agent has not offered its {what} yet")
 }
 
 /// "finished", "stopped", "settled", or why it failed ("Claude exited:
@@ -372,18 +357,12 @@ pub(super) fn ended_box(
     framed(body, theme.hairline(), &ROUNDED, controls, width, theme).0
 }
 
-/// The composer's top edge while terminal Claude's own view is on another
-/// conversation: prompts are refused until it is back on this one.
-pub(super) const SWITCHED_AWAY_WORDS: &str =
-    "Claude's own view switched to another conversation · ctrl+b switch back";
-
 /// What the plain composer's top edge says stands in the way of sending,
-/// most pressing first, with its ink: the last prompt refused, Claude's own
-/// view on another conversation, the link to the host down, an exited agent
-/// that Enter resumes, a usage limit reached (sending stays open).
+/// most pressing first, with its ink: the last prompt refused, the link to
+/// the host down, an exited agent that Enter resumes, a usage limit reached
+/// (sending stays open).
 pub(super) fn edge_title(
     not_sent: Option<&str>,
-    switched_away: bool,
     composer: &Composer,
     host: &str,
     reach: Reach,
@@ -392,9 +371,6 @@ pub(super) fn edge_title(
 ) -> Option<(String, ratatui::style::Style)> {
     if let Some(reason) = not_sent {
         return Some((reason.to_owned(), theme.error()));
-    }
-    if switched_away {
-        return Some((SWITCHED_AWAY_WORDS.to_owned(), theme.warning()));
     }
     waiting_words(composer, host, reach)
         .map(|words| (words, theme.faint()))
@@ -421,7 +397,7 @@ pub(crate) fn composer_lines(
     let invite = format!("Message {name}");
     let edge = ui_view::ControlsSummary::default();
     let mut lines = boxed_composer(editor, &invite, &edge, true, width, theme).lines;
-    if let Some((words, ink)) = edge_title(None, false, composer, host, reach, None, theme)
+    if let Some((words, ink)) = edge_title(None, composer, host, reach, None, theme)
         && let Some(top) = lines.first_mut()
     {
         *top = marked_edge_in(&words, ink, theme.muted(), &ROUNDED, width);
@@ -444,9 +420,6 @@ pub(crate) fn refusal_words(refusal: &Refusal) -> String {
         ui_state::RefusalReason::Unsupported => "this agent can't take it",
         ui_state::RefusalReason::ClosedAsk => "the ask had already closed",
         ui_state::RefusalReason::NotQueued => "it was no longer queued",
-        ui_state::RefusalReason::ConversationElsewhere => {
-            "Claude's own view switched to another conversation"
-        }
         ui_state::RefusalReason::TooLong => "it is longer than the agent takes",
         ui_state::RefusalReason::Unspecified => "it was refused",
     }

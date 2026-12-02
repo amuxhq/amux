@@ -8,7 +8,7 @@ use prost::Message as _;
 use prost_types::{DescriptorProto, FileDescriptorSet};
 use serde::Deserialize;
 
-const KINDS: [&str; 4] = ["claude_pty", "claude_sdk", "codex", "acp"];
+const KINDS: [&str; 3] = ["claude_sdk", "codex", "acp"];
 const ROWS: usize = 31;
 
 #[derive(Deserialize)]
@@ -22,7 +22,6 @@ struct Vocabulary {
 struct Row {
     id: String,
     item: String,
-    claude_pty: Availability,
     claude_sdk: Availability,
     codex: Availability,
     acp: Availability,
@@ -31,7 +30,6 @@ struct Row {
 impl Row {
     fn kind(&self, kind: &str) -> &Availability {
         match kind {
-            "claude_pty" => &self.claude_pty,
             "claude_sdk" => &self.claude_sdk,
             "codex" => &self.codex,
             "acp" => &self.acp,
@@ -91,9 +89,8 @@ fn carrier_exists(
     kind: &str,
     carrier: &str,
 ) -> Result<(), String> {
-    // Both Claude kinds carry the same item and snapshot messages.
     let (camel, ask) = match kind {
-        "claude_pty" | "claude_sdk" => ("Claude", ".amux.v1.ClaudeAsk"),
+        "claude_sdk" => ("Claude", ".amux.v1.ClaudeAsk"),
         "codex" => ("Codex", ".amux.v1.CodexAsk"),
         "acp" => ("Acp", ".amux.v1.AcpAsk"),
         other => return Err(format!("{other} is not one of KINDS")),

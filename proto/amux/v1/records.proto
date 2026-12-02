@@ -351,19 +351,15 @@ message AgentSettings {
 // What an agent can do that differs between agents and kinds, as data: a
 // client offers a control when the capability says the agent takes it, and
 // never decides by the agent's kind or provider. The values a setting can
-// take are said by the agent's catalogue; how a client changes it is said
-// here. Filled for a running agent by its interpreter (on its snapshot)
-// and for a provider a host offers by that host (on ProviderOnHost), which
-// is what a client reads until the agent's first snapshot. False and
-// unspecified are the safe reading of every field: a client
-// that leaves out a control the agent has loses only that control, and
-// never sends an input the agent would refuse.
+// take are said by the agent's catalogue. Filled for a running agent by its
+// interpreter (on its snapshot) and for a provider a host offers by that
+// host (on ProviderOnHost), which is what a client reads until the agent's
+// first snapshot. False is the safe reading of every field: a client that
+// leaves out a control the agent has loses only that control, and never
+// sends an input the agent would refuse.
 message AgentCapabilities {
   // One background job can be stopped on its own (a StopJob input).
   bool stops_job = 1;
-  // The agent's own view can go to another of its conversations, and be
-  // brought back (a SwitchBack input): terminal Claude's.
-  bool switches_back = 2;
   // A later process of its program reopens its conversation, so the agent
   // can be suspended and resumed once it has exited. An agent with no
   // conversation yet is true, since a later process starts its first. One
@@ -383,35 +379,10 @@ message AgentCapabilities {
   // (CreateAgentRequest.fork): its program copies a conversation into a
   // new one of its own.
   bool forks = 9;
-  // How a client changes each of the agent's settings.
-  SettingChange model = 10;
-  SettingChange effort = 11;
-  SettingChange permission = 12;
-  SettingChange mode = 13;
   // Choosing a permission ends planning, since the agent holds plan and
   // its permission in one setting (Claude, Antigravity): a client offering
   // plan beside the permissions shows a chosen permission leaving it.
   bool permission_ends_plan = 14;
-}
-
-// How a client changes one of an agent's settings.
-message SettingChange {
-  SettingControl control = 1;
-  // For COMMAND: the command a person types, with the value after it
-  // ("/model").
-  string command = 2;
-}
-
-enum SettingControl {
-  // Not offered: the agent takes no change to it.
-  SETTING_CONTROL_UNSPECIFIED = 0;
-  // A Set input naming one of the values its catalogue lists.
-  SETTING_CONTROL_PICK = 1;
-  // One step input moves it to the next value, in the program's own order
-  // (terminal Claude's permission cycle).
-  SETTING_CONTROL_STEP = 2;
-  // Typed into the agent as a command and a value, as a prompt.
-  SETTING_CONTROL_COMMAND = 3;
 }
 
 // Session strip: sign-in state; a problem shows as a notice above the
@@ -563,7 +534,6 @@ message DiedNotice {
 // The kind is the interpreter.
 enum Kind {
   KIND_UNSPECIFIED = 0;
-  KIND_CLAUDE_PTY = 1;
   KIND_CLAUDE_SDK = 2;
   KIND_CODEX = 3;
   // An agent program that speaks the Agent Client Protocol; which one is
@@ -602,8 +572,8 @@ enum ExitCause {
   // The process ended while a daemon watched, and its journal does not say
   // why.
   EXIT_CAUSE_ENDED_UNEXPECTEDLY = 10;
-  // The provider process ended on its own with a clean status, as it does
-  // when a person quits it in its terminal.
+  // The provider process ended on its own with a clean status: the program
+  // finished of its own accord, not through a stop.
   EXIT_CAUSE_QUIT = 11;
   // The agent had nothing to do for long enough, so it stopped its provider
   // process; the next message resumes it. Its row stays live, so a client

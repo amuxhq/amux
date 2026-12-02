@@ -60,7 +60,7 @@
   permission  "full-access" "Full access" never_asks
   mode  "default" "Normal" normal
   mode  "plan" "Plan"
-  changes: model Pick · effort Pick · permission Pick · mode Pick
+  changes: model effort permission mode
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /effort source="" hint="[effort]" "Choose how hard the model thinks"
   command /rename source="" hint="<name>" "Rename the agent"
@@ -89,4 +89,4 @@
      1 exec-d903ed33-a7c6-4875-b6a7-ffb07f9597c0 Command { command: "touch child_decided.txt", description: "", state: Succeeded, exit_code: Some(0), output_trimmed: false, output_tail: [], output_lines: 0, duration_ms: Some(0) } run[exec-d903ed33-a7c6-4875-b6a7-ffb07f9597c0..exec-d903ed33-a7c6-4875-b6a7-ffb07f9597c0 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fet…
      2 msg_09e255d9f5fbbc75016afa4963fcc487d28434b72384fd4869 Prose { text: [Text("done")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-  changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0
+  changes: none commands=0

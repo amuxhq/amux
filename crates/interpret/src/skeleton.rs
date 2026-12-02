@@ -9,7 +9,7 @@
 //!
 //! - the provider's fixed vocabulary: a status-like value its field's
 //!   closed set in [`VOCABULARY`] names, and a protocol's own tags (a
-//!   `type`, `subtype`, `method` or hook event name, as the record's
+//!   `type`, `subtype` or `method`, as the record's
 //!   variant already keeps them);
 //! - bools and nulls, and numbers outside a tool's input and result and
 //!   what a data-keyed map holds;
@@ -133,8 +133,6 @@ pub const VOCABULARY: &[(&str, &[&str])] = &[
         &["task-notification", "human", "peer", "coordinator"],
     ),
     ("commandMode", &["prompt", "bash"]),
-    // What terminal Claude did to its queue of prompts.
-    ("operation", &["enqueue", "dequeue", "remove"]),
     ("promptSource", &["system", "user"]),
     ("checks", &["trustedAccessForCyber"]),
     (
@@ -491,15 +489,12 @@ pub const VOCABULARY: &[(&str, &[&str])] = &[
 ];
 
 /// The provider's fixed phrases a text can open with, which the
-/// interpreters read: an interrupted or rejected call, a message from
-/// another session, a pasted or local command's tags, a slash command, a
+/// interpreters read: an interrupted or rejected call, a pasted or local
+/// command's tags, a slash command, a
 /// shell escape, a request the agent process named.
 pub const MARKERS: &[&str] = &[
     "[Request interrupted by user",
     "The user doesn't want to proceed with this tool use.",
-    "<cross-session-message",
-    "Another Claude session sent a message:\n",
-    crate::claude_pty::CONTINUED_PREAMBLE,
     "<pasted_content id=\"",
     "<local-command-caveat>",
     "<local-command-stdout>",
@@ -528,17 +523,8 @@ pub const MARKERS: &[&str] = &[
 /// The frames of the texts the interpreters read inside, each opening tag
 /// with its closing one.
 const FRAMES: &[(&str, &str)] = &[
-    ("<cross-session-message", "</cross-session-message>"),
     (
-        "Another Claude session sent a message:\n",
-        "\n\nThis came from another Claude session",
-    ),
-    (
-        crate::claude_pty::CONTINUED_PREAMBLE,
-        crate::claude_pty::CONTINUED_CLOSING,
-    ),
-    (
-        crate::claude_answers::REJECTED,
+        crate::claude_sdk::answers::REJECTED,
         " To tell you how to proceed, the user said:\n",
     ),
     (
@@ -729,54 +715,6 @@ const KEPT: &[(&str, &[&str])] = &[
             "updatedPermissions[].rules[].toolName",
             "updatedPermissions[].rules[].ruleContent",
             "user_output_styles_dir",
-        ],
-    ),
-    // Terminal Claude's attachment rows and file snapshots.
-    (
-        "attachment",
-        &[
-            "type",
-            "commandMode",
-            "date",
-            "decision",
-            "delivery_id",
-            "exitCode",
-            "hookEvent",
-            "hookName",
-            "humanTurn",
-            "identity",
-            "identity.knowledgeCutoff",
-            "identity.marketingName",
-            "identity.modelId",
-            "isSubAgent",
-            "origin",
-            "origin.kind",
-            "origin.producer",
-            "planExists",
-            "planFilePath",
-            "processId",
-            "prompt",
-            "reminderType",
-            "response",
-            "runId",
-            "scrubbed",
-            "source_uuid",
-            "stderr",
-            "stdout",
-            "text",
-            "timestamp",
-            "toolUseID",
-        ],
-    ),
-    (
-        "snapshot",
-        &[
-            "messageId",
-            "timestamp",
-            "trackedFileBackups",
-            "trackedFileBackups.*.backupFileName",
-            "trackedFileBackups.*.version",
-            "trackedFileBackups.*.backupTime",
         ],
     ),
     // Codex: a tool server's call, its arguments and result.
@@ -1304,15 +1242,13 @@ const TAGS: &[&str] = &[
     "type",
     "subtype",
     "method",
-    "hook_event_name",
     // ACP's kind of session update.
     "sessionUpdate",
 ];
 
 /// Fields amux itself adds to what a provider writes, before the
-/// interpreter reads it: a notebook cell's source beside its edit, and the
-/// number a hook waiting on its answer is held by.
-const OWN_FIELDS: &[&str] = &[crate::NOTEBOOK_OLD_SOURCE, crate::HOOK_ANSWER_FIELD];
+/// interpreter reads it: a notebook cell's source beside its edit.
+const OWN_FIELDS: &[&str] = &[crate::NOTEBOOK_OLD_SOURCE];
 
 /// The maps keyed by the data whose keys are kept when they are the
 /// provider's own vocabulary, by the field whose closed set holds them: a
@@ -1499,7 +1435,7 @@ impl Frame {
     /// A provider's frames, or what amux writes to it.
     pub fn of(kind: wire::Kind) -> Self {
         match kind {
-            wire::Kind::ClaudeSdk | wire::Kind::ClaudePty => Frame {
+            wire::Kind::ClaudeSdk => Frame {
                 data: claude_protocol::DATA_SUBTREES,
                 items: &[],
                 maps: claude_protocol::DATA_MAPS,
@@ -1641,39 +1577,15 @@ impl Skeleton {
             (wire::Kind::ClaudeSdk, Some(Channel::Stream)) => {
                 claude_protocol::stream::fields(payload)
             }
-            // A subagent's transcript rows have the main transcript's shape.
-            (wire::Kind::ClaudePty, Some(Channel::Transcript | Channel::SubagentTranscript)) => {
-                claude_protocol::transcript::fields(payload)
-            }
-            (wire::Kind::ClaudePty, Some(Channel::Hook)) => claude_protocol::hooks::fields(payload),
-            (wire::Kind::ClaudeSdk | wire::Kind::ClaudePty, None) => {
-                claude_protocol::stream::input_fields(payload)
-            }
+            (wire::Kind::ClaudeSdk, None) => claude_protocol::stream::input_fields(payload),
             (wire::Kind::Codex, Some(Channel::Rpc)) => codex_protocol::fields(payload),
             (wire::Kind::Codex, None) => codex_protocol::client_fields(payload),
             (wire::Kind::Acp, Some(Channel::Rpc)) => acp_protocol::fields(payload),
             (wire::Kind::Acp, None) => acp_protocol::client_fields(payload),
             // A channel the kind's provider does not write on, or no kind:
             // nothing on it is typed, so every name is aliased.
-            (
-                wire::Kind::ClaudeSdk,
-                Some(
-                    Channel::Transcript
-                    | Channel::SubagentTranscript
-                    | Channel::Hook
-                    | Channel::Rpc,
-                ),
-            )
-            | (wire::Kind::ClaudePty, Some(Channel::Stream | Channel::Rpc))
-            | (
-                wire::Kind::Codex | wire::Kind::Acp,
-                Some(
-                    Channel::Transcript
-                    | Channel::SubagentTranscript
-                    | Channel::Hook
-                    | Channel::Stream,
-                ),
-            )
+            (wire::Kind::ClaudeSdk, Some(Channel::Rpc))
+            | (wire::Kind::Codex | wire::Kind::Acp, Some(Channel::Stream))
             | (wire::Kind::Unspecified, _) => Some(Fields::new()),
         };
         // The vendor fields amux reads are kept as names, though they are
@@ -2058,7 +1970,7 @@ impl Skeleton {
     /// A tool's name as Claude writes it: a built-in tool's, or amux's own
     /// server's, kept; a tool server's aliased behind its `mcp__`.
     fn tool_name(&self, name: &str) -> String {
-        let (server, _) = crate::claude_common::split_tool_name(name);
+        let (server, _) = crate::claude_sdk::items::split_tool_name(name);
         if (server.is_empty() || server == crate::AMUX_TOOL_SERVER) && schema_name(name) {
             format!("={name}")
         } else if name.starts_with("mcp__") {
@@ -2311,7 +2223,7 @@ fn server_tool(fields: &Map<String, Value>, kind: Option<&str>) -> bool {
             .get(*field)
             .and_then(Value::as_str)
             .is_some_and(|name| {
-                let (server, _) = crate::claude_common::split_tool_name(name);
+                let (server, _) = crate::claude_sdk::items::split_tool_name(name);
                 !server.is_empty() && server != crate::AMUX_TOOL_SERVER
             })
     })
@@ -2320,7 +2232,6 @@ fn server_tool(fields: &Map<String, Value>, kind: Option<&str>) -> bool {
 /// The full name of a kind's input message.
 pub fn input_message(kind: wire::Kind) -> &'static str {
     match kind {
-        wire::Kind::ClaudePty => "amux.v1.ClaudePtyInput",
         wire::Kind::ClaudeSdk => "amux.v1.ClaudeSdkInput",
         wire::Kind::Codex => "amux.v1.CodexInput",
         wire::Kind::Acp => "amux.v1.AcpInput",

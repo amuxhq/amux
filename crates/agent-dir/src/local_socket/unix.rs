@@ -190,38 +190,13 @@ pub fn address(path: &Path) -> io::Result<PathBuf> {
     Ok(address)
 }
 
-pub fn private_address(path: &Path) -> io::Result<PathBuf> {
-    if path.as_os_str().as_bytes().len() < limit() {
-        return Ok(path.to_owned());
-    }
-    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{} names no socket", path.display()),
-        ));
-    };
-    let short = runtime_dir()?.join(format!("{:016x}.d", fnv(dir.as_os_str().as_bytes())));
-    private_dir(&short)?;
-    let address = short.join(name);
-    if address.as_os_str().as_bytes().len() >= limit() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("no short address fits {}", path.display()),
-        ));
-    }
-    Ok(address)
-}
-
-/// Removes the short link to `dir` and its private short directory, if
-/// either was ever made.
+/// Removes the short link to `dir`, if one was ever made.
 pub fn forget(dir: &Path) {
     let Ok(runtime) = runtime_dir() else { return };
-    let hash = fnv(dir.as_os_str().as_bytes());
-    let link = runtime.join(format!("{hash:016x}"));
+    let link = runtime.join(format!("{:016x}", fnv(dir.as_os_str().as_bytes())));
     if fs::read_link(&link).is_ok_and(|target| target == dir) {
         let _ = fs::remove_file(&link);
     }
-    let _ = fs::remove_dir_all(runtime.join(format!("{hash:016x}.d")));
 }
 
 /// FNV-1a: stable across processes and versions, which is all a derived
@@ -276,9 +251,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::local_socket::{
-        LocalListener, connect, forget_short_addresses, unix_address, unix_private_address,
-    };
+    use crate::local_socket::{LocalListener, connect, forget_short_addresses};
 
     #[test]
     fn an_agents_short_addresses_go_with_its_directory() {
@@ -286,16 +259,19 @@ mod tests {
         let agent = root.path().join("d".repeat(60)).join("e".repeat(60));
         let private = agent.join(crate::PRIVATE);
         fs::create_dir_all(&private).unwrap();
-        let link = unix_address(&agent.join("ctl.sock")).unwrap();
+        let link = address(&agent.join("ctl.sock")).unwrap();
         let link = link.parent().unwrap().to_owned();
-        let real = unix_private_address(&private.join("messaging.sock")).unwrap();
-        let real = real.parent().unwrap().to_owned();
+        let private_link = address(&private.join("agent.sock")).unwrap();
+        let private_link = private_link.parent().unwrap().to_owned();
         assert!(fs::symlink_metadata(&link).is_ok());
-        assert!(real.is_dir());
+        assert!(fs::symlink_metadata(&private_link).is_ok());
 
         forget_short_addresses(&agent);
         assert!(fs::symlink_metadata(&link).is_err(), "the link is gone");
-        assert!(!real.exists(), "the private directory is gone");
+        assert!(
+            fs::symlink_metadata(&private_link).is_err(),
+            "the private directory's link is gone"
+        );
     }
 
     /// The lock is taken through a descriptor that can write, which an

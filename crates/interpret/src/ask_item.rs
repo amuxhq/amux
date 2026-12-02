@@ -493,10 +493,6 @@ pub(crate) fn describe(item: &AskItem) -> String {
             "access read={:?} write={:?} network={}",
             access.read, access.write, access.network
         ),
-        Some(ask_item::Ask::Unanswerable(unanswerable)) => format!(
-            "unanswerable {}",
-            Value::String(unanswerable.reason.clone())
-        ),
         None => "none".into(),
     };
     let Some(closed) = &item.closed else {

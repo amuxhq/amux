@@ -91,7 +91,6 @@ import sh.amux.values.BlobRef
 import sh.amux.values.Catalogue
 import sh.amux.values.ChangeTotals
 import sh.amux.values.Changeability
-import sh.amux.values.Changeable
 import sh.amux.values.ChatAgents
 import sh.amux.values.ChatDelta
 import sh.amux.values.ChatFrame
@@ -495,9 +494,6 @@ class ShellTest {
                 Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false),
                 Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
             ),
-            questionNote = false,
-            questionSkip = false,
-            questionReply = false,
             replyInstead = false,
             stopsTurn = true,
             defaultToNo = false,
@@ -837,9 +833,6 @@ class ShellTest {
             count = 1L,
             body = AskBody.Command("echo first", "", "First ask", ""),
             choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false)),
-            questionNote = false,
-            questionSkip = false,
-            questionReply = false,
             replyInstead = false,
             stopsTurn = true,
             defaultToNo = false,
@@ -1441,7 +1434,7 @@ class ShellTest {
             provider = FixtureProviders.of(Kind.ClaudeSdk).first,
             capabilities = FixtureProviders.of(Kind.ClaudeSdk).second,
             phase = PhaseView.Idle,
-            composer = ComposerView(mode = Composer.Send, switchedAway = false, activity = null),
+            composer = ComposerView(mode = Composer.Send, activity = null),
             controls = ControlsSummary(effort = null, mode = null, model = "Opus 4.6", permission = null),
             connection = Connection.Live,
             caughtUp = true,
@@ -1465,10 +1458,10 @@ class ShellTest {
             permissions = emptyList(),
             modes = emptyList(),
             changeable = Changeability(
-                model = Changeable.Pick,
-                effort = Changeable.NotOffered,
-                permission = Changeable.NotOffered,
-                mode = Changeable.NotOffered,
+                model = true,
+                effort = false,
+                permission = false,
+                mode = false,
             ),
             commands = emptyList(),
         )

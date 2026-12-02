@@ -4,7 +4,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent};
 use ratatui::layout::Position;
 use ui_state::{Composer, Key, PhaseView, SessionState};
-use ui_view::{AskBody, AskCard, Changeable, ClientCommand, Slash};
+use ui_view::{AskBody, AskCard, ClientCommand, Slash};
 
 use super::ask::AskAction;
 use super::composer::QueueEntry;
@@ -107,14 +107,6 @@ impl ChatView {
             return effects;
         }
         match key.code {
-            KeyCode::Char('b') if ctrl => {
-                // Takes Claude's own view back to this agent's conversation.
-                return if ui_view::switched_away(state) {
-                    vec![ChatEffect::SwitchBack]
-                } else {
-                    vec![]
-                };
-            }
             // A provider subagent has no turn of its own to interrupt: its
             // one stop ends it, so the Stop window asks first, as for a job.
             KeyCode::Char('x') if ctrl && let Composer::Native { stop } = state.composer() => {
@@ -514,10 +506,6 @@ impl ChatView {
         }
         let effects = match ui_view::slash(state, &text) {
             Slash::Prompt => return None,
-            Slash::Typed(typed) => vec![ChatEffect::Prompt {
-                text: typed,
-                attachments: Vec::new(),
-            }],
             Slash::Set(input) => vec![ChatEffect::Answer(input)],
             Slash::Pick(command) => {
                 let view = ui_view::settings(state);
@@ -605,8 +593,8 @@ impl ChatView {
         if std::mem::take(&mut self.setting_prefix) {
             let view = ui_view::settings(state);
             let (setting, item, title) = match key.code {
-                KeyCode::Char('m') => (&view.changeable.model, Item::Model, "Model"),
-                KeyCode::Char('e') => (&view.changeable.effort, Item::Effort, "Effort"),
+                KeyCode::Char('m') => (view.changeable.model, Item::Model, "Model"),
+                KeyCode::Char('e') => (view.changeable.effort, Item::Effort, "Effort"),
                 KeyCode::Char('p') => {
                     return Some(match crate::setup::controls_picker(&view) {
                         Some(picker) => {
@@ -615,11 +603,7 @@ impl ChatView {
                         }
                         // Neither can change from here: why, said as for
                         // the permission.
-                        None => vec![ChatEffect::Notice(unchangeable_words(
-                            &view,
-                            &view.changeable.permission,
-                            Item::Permission,
-                        ))],
+                        None => vec![ChatEffect::Notice(unchangeable_words(Item::Permission))],
                     });
                 }
                 // Esc takes the settings key back; any other key was never
@@ -627,12 +611,10 @@ impl ChatView {
                 KeyCode::Esc => return Some(vec![]),
                 _ => return None,
             };
-            if *setting != Changeable::Pick {
+            if !setting {
                 // A setting this agent can't change from here says why
                 // rather than doing nothing.
-                return Some(vec![ChatEffect::Notice(unchangeable_words(
-                    &view, setting, item,
-                ))]);
+                return Some(vec![ChatEffect::Notice(unchangeable_words(item))]);
             }
             let choices = match item {
                 Item::Effort => crate::setup::effort_choices(&view),
@@ -672,18 +654,10 @@ impl ChatView {
                     Item::Mode => ui_view::SettingChange::Mode(value),
                     _ => ui_view::SettingChange::Model(value),
                 };
-                match ui_view::setting_input(state.kind(), &change) {
-                    Some(input) => vec![ChatEffect::Answer(input)],
-                    // An agent that changes it only by its own command
-                    // (terminal Claude) gets that command typed.
-                    None => ui_view::typed_setting(state, &change)
-                        .map(|text| ChatEffect::Prompt {
-                            text,
-                            attachments: Vec::new(),
-                        })
-                        .into_iter()
-                        .collect(),
-                }
+                ui_view::setting_input(state.kind(), &change)
+                    .map(ChatEffect::Answer)
+                    .into_iter()
+                    .collect()
             }
         }
     }

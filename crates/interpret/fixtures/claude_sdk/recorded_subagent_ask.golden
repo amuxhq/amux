@@ -1,10 +1,10 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan model=pick effort=pick permission=pick mode=pick
+snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 2 recorded 1: fact Stream type=control_response
 effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
-effect catalogue 2bdc4271 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-fable-5-1{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan]
-snapshot catalogue 2bdc4271
+effect catalogue f7525ea0 models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-fable-5-1{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue f7525ea0
 snapshot IDLE queue=[] working_on=- at=1794787573233 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
 ## 4 recorded 3: fact Stream type=control_response
 snapshot settings model=claude-haiku-5-5 effort=medium permission=? mode=?
@@ -34,7 +34,7 @@ snapshot WORKING queue=[] working_on=- at=1794787575263 conversation=47ff2ff9-37
 item toolu_01WFYCEu3G8Nxh7XvSXTYb5t tool final at=1794787574786 text="" Agent TOOL_STATE_RUNNING background opens=sub-9fd6e1c8 input=subagent:"Create asked.txt file" turn=1
 agent sub-9fd6e1c8 start child=a4b33a612008c0942 call=host/toolu_01WFYCEu3G8Nxh7XvSXTYb5t title="Create asked.txt file"
 agent sub-9fd6e1c8 item prompt:toolu_01WFYCEu3G8Nxh7XvSXTYb5t prompt final at=1794787575264 text="Run exactly this Bash command once, and nothing else: touch asked.txt. Then report done." turn=1
-agent sub-9fd6e1c8 snapshot capabilities stops_job model=- effort=- permission=- mode=-
+agent sub-9fd6e1c8 snapshot capabilities stops_job
 agent sub-9fd6e1c8 snapshot WORKING queue=[] working_on=- at=1794787575264 conversation=? model_name=? sign_in=? background=[-:"Create asked.txt file"@1794787575264] asks=[] context=? tasks=? active=[] usage=? servers=[]
 agent sub-9fd6e1c8 turn 1 open at=1794787575264
 agent sub-9fd6e1c8 turn 1 open at=1794787575264 opened_by=[prompt:toolu_01WFYCEu3G8Nxh7XvSXTYb5t]

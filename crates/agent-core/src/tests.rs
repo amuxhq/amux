@@ -1817,10 +1817,6 @@ mod hosting {
             Kind::pending_messages(state)
         }
 
-        fn typed_unrecorded(state: &Self::State) -> bool {
-            Kind::typed_unrecorded(state)
-        }
-
         fn wake_at(state: &Self::State) -> Option<i64> {
             Kind::wake_at(state)
         }

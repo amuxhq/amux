@@ -204,22 +204,17 @@ impl Default for AgentSettings {
 
 /// How a new agent starts on this host. amux ships no model or effort of its
 /// own: unset, the provider's own settings decide. A person's pick in amux's
-/// chat is kept here, per agent, and `claude_kind` chooses which Claude
-/// runs.
+/// chat is kept here, per agent.
 ///
 /// In the file each agent's picks are a table under its provider id:
-/// `[new_agent.claude]`, `[new_agent.codex]`, `[new_agent.opencode]`.
-/// Claude's also holds `kind`. Only a model and an effort are kept, never a
-/// permission or a mode, whose default is the agent's own.
+/// `[new_agent.claude]`, `[new_agent.codex]`, `[new_agent.opencode]`. Only a
+/// model and an effort are kept, never a permission or a mode, whose default
+/// is the agent's own.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewAgentSettings {
     /// Each agent's remembered picks, by its provider id. An agent with
     /// nothing remembered has no entry.
     pub agents: std::collections::BTreeMap<String, NewAgentDefaults>,
-    /// Which Claude a new agent runs (`new_agent.claude.kind`); unset is
-    /// headless. Read it through
-    /// [`InstallationConfig::claude_kind`].
-    pub claude_kind: Option<ClaudeKindSetting>,
 }
 
 impl NewAgentSettings {
@@ -240,51 +235,15 @@ impl NewAgentSettings {
     }
 }
 
-/// Claude's table under `new_agent`, which also says which Claude runs.
+/// Claude's table under `new_agent`.
 const CLAUDE: &str = "claude";
-
-/// Which Claude a new agent runs: headless behind amux's chat, or in its
-/// own terminal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ClaudeKindSetting {
-    Sdk,
-    Terminal,
-}
 
 impl Serialize for NewAgentSettings {
     fn serialize<S: serde::Serializer>(
         &self,
         serializer: S,
     ) -> std::result::Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap as _;
-        #[derive(Serialize)]
-        struct Claude<'a> {
-            #[serde(skip_serializing_if = "Option::is_none")]
-            model: &'a Option<String>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            effort: &'a Option<String>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            kind: Option<ClaudeKindSetting>,
-        }
-        let claude = self.of(CLAUDE);
-        let mut map = serializer.serialize_map(None)?;
-        if claude != NewAgentDefaults::default() || self.claude_kind.is_some() {
-            map.serialize_entry(
-                CLAUDE,
-                &Claude {
-                    model: &claude.model,
-                    effort: &claude.effort,
-                    kind: self.claude_kind,
-                },
-            )?;
-        }
-        for (provider, defaults) in &self.agents {
-            if provider != CLAUDE {
-                map.serialize_entry(provider, defaults)?;
-            }
-        }
-        map.end()
+        self.agents.serialize(serializer)
     }
 }
 
@@ -303,8 +262,8 @@ impl<'de> Deserialize<'de> for NewAgentSettings {
 impl NewAgentSettings {
     /// The picks `[new_agent]` holds, and each key in it this build reads
     /// nothing from, dotted: a value that is not an agent's table, a pick
-    /// that is not a string, a `kind` anywhere but Claude's, a mode (never
-    /// remembered), or any key a later build may add. Each is skipped by
+    /// that is not a string, a mode (never remembered), a `kind` (which
+    /// once chose between two Claudes), or any key a later build may add. Each is skipped by
     /// itself.
     fn read(value: &toml::Value) -> (Self, Vec<String>) {
         let mut settings = Self::default();
@@ -330,15 +289,6 @@ impl NewAgentSettings {
                     ("effort", toml::Value::String(effort)) => {
                         defaults.effort = Some(effort.clone());
                         true
-                    }
-                    ("kind", kind) if provider == CLAUDE => {
-                        match ClaudeKindSetting::deserialize(kind.clone()) {
-                            Ok(kind) => {
-                                settings.claude_kind = Some(kind);
-                                true
-                            }
-                            Err(_) => false,
-                        }
                     }
                     _ => false,
                 };
@@ -576,11 +526,6 @@ impl InstallationConfig {
         }
     }
 
-    /// Which Claude a new agent runs: the configured one, else headless.
-    pub fn claude_kind(&self) -> ClaudeKindSetting {
-        self.new_agent.claude_kind.unwrap_or(ClaudeKindSetting::Sdk)
-    }
-
     /// The repository list with a leading `~/` made the home directory.
     pub fn repositories(&self) -> Vec<PathBuf> {
         let home = os::paths::home_dir();
@@ -650,7 +595,6 @@ pub fn installation_keys() -> Vec<String> {
     let mut keys = vec![
         "host_name".to_owned(),
         "new_agent.claude.effort".to_owned(),
-        "new_agent.claude.kind".to_owned(),
         "new_agent.claude.model".to_owned(),
         "new_agent.codex.effort".to_owned(),
         "new_agent.codex.model".to_owned(),
@@ -841,7 +785,8 @@ mod tests {
              [retention]\nown_budget_mib = 1\n\
              [ui]\nchat_in = \"native\"\n\
              [agent]\nfacts_ring_segments = 3\n\
-             [new_agent.claude]\nmodel = \"opus\"\neffort = \"high\"\npermission = \"default\"\nflavour = 1\n",
+             [new_agent.claude]\nmodel = \"opus\"\neffort = \"high\"\npermission = \"default\"\nflavour = 1\n\
+             kind = \"terminal\"\n",
         )
         .unwrap();
         assert_eq!(config.host_name(), "desk");
@@ -851,6 +796,7 @@ mod tests {
             [
                 "agent.facts_ring_segments",
                 "new_agent.claude.flavour",
+                "new_agent.claude.kind",
                 "new_agent.claude.permission",
                 "prevent_idle_sleep",
                 "retention",
@@ -1022,12 +968,8 @@ mod tests {
     }
 
     #[test]
-    fn the_claude_kind_is_headless_until_set() {
-        let config = installation("").unwrap();
-        assert_eq!(config.claude_kind(), ClaudeKindSetting::Sdk);
-        let set =
-            installation("[new_agent.claude]\nkind = \"terminal\"\nmodel = \"haiku\"\n").unwrap();
-        assert_eq!(set.claude_kind(), ClaudeKindSetting::Terminal);
+    fn an_odd_new_agent_table_never_stops_amux_starting() {
+        let set = installation("[new_agent.claude]\nmodel = \"haiku\"\n").unwrap();
         assert_eq!(set.new_agent.of("claude").model.as_deref(), Some("haiku"));
         assert!(set.ignored.is_empty(), "{:?}", set.ignored);
         // It writes back where it was read from.
@@ -1047,7 +989,6 @@ mod tests {
         .expect("an odd [new_agent] never stops amux starting");
         assert_eq!(odd.new_agent.of("claude").effort.as_deref(), Some("high"));
         assert_eq!(odd.new_agent.of("claude").model, None);
-        assert_eq!(odd.new_agent.claude_kind, None);
         assert_eq!(odd.new_agent.of("codex").model.as_deref(), Some("gpt-5"));
         assert_eq!(odd.new_agent.of("opencode"), NewAgentDefaults::default());
         assert_eq!(
@@ -1061,24 +1002,22 @@ mod tests {
                 "new_agent.opencode.model",
             ]
         );
-        assert!(installation_keys().contains(&"new_agent.claude.kind".to_owned()));
-        assert!(!installation_keys().contains(&"new_agent.codex.kind".to_owned()));
+        assert!(!installation_keys().contains(&"new_agent.claude.kind".to_owned()));
     }
 
     /// Each agent's picks are a table under its id: Claude's and Codex's as
-    /// a release wrote them, and an ACP agent's beside them. Claude's alone
-    /// takes `kind`, none takes a permission or a mode, and the whole map
-    /// writes back as it was read.
+    /// a release wrote them, and an ACP agent's beside them. None takes a
+    /// kind, a permission or a mode, and the whole map writes back as it
+    /// was read.
     #[test]
     fn new_agent_picks_are_kept_per_agent_id() {
         let set = installation(
-            "[new_agent.claude]\nmodel = \"opus\"\nkind = \"terminal\"\n\
+            "[new_agent.claude]\nmodel = \"opus\"\n\
              [new_agent.codex]\nmodel = \"gpt-5\"\neffort = \"high\"\nkind = \"sdk\"\n\
              [new_agent.opencode]\nmodel = \"anthropic/sonnet\"\nmode = \"plan\"\n",
         )
         .unwrap();
         assert_eq!(set.new_agent.of("claude").model.as_deref(), Some("opus"));
-        assert_eq!(set.new_agent.claude_kind, Some(ClaudeKindSetting::Terminal));
         assert_eq!(set.new_agent.of("codex").effort.as_deref(), Some("high"));
         assert_eq!(
             set.new_agent.of("opencode"),
@@ -1091,7 +1030,7 @@ mod tests {
         assert_eq!(
             set.ignored,
             ["new_agent.codex.kind", "new_agent.opencode.mode"],
-            "only Claude's table says a kind, and no pick of a mode is kept"
+            "no table says a kind, and no pick of a mode is kept"
         );
         let again = installation(&toml::to_string(&set).unwrap()).unwrap();
         assert_eq!(again.new_agent, set.new_agent);

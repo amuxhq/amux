@@ -20,7 +20,6 @@ use std::sync::LazyLock;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use interpret::acp::Acp;
-use interpret::claude_pty::ClaudePty;
 use interpret::claude_sdk::ClaudeSdk;
 use interpret::codex::Codex;
 use interpret::{Committer, Replayed, replay};
@@ -526,7 +525,6 @@ fn replayed_as(
     edit: impl Fn(&mut wire::Snapshot),
 ) -> Vec<(SessionState, i64)> {
     let dir = match kind {
-        Kind::ClaudePty => "claude_pty",
         Kind::ClaudeSdk => "claude_sdk",
         Kind::Acp => "acp",
         _ => "codex",
@@ -536,7 +534,6 @@ fn replayed_as(
         .join(dir)
         .join(format!("{fixture}.json"));
     let frames: Vec<Replayed> = match kind {
-        Kind::ClaudePty => replay::<ClaudePty>(&path),
         Kind::ClaudeSdk => replay::<ClaudeSdk>(&path),
         Kind::Acp => replay::<Acp>(&path),
         _ => replay::<Codex>(&path),
@@ -626,7 +623,6 @@ fn subagents(sub: Option<usize>) -> Scene {
 /// phases and ended with it, as the daemon files them.
 fn family(kind: Kind, fixture: &str) -> Vec<(SessionState, Vec<SessionState>, FleetState, i64)> {
     let dir = match kind {
-        Kind::ClaudePty => "claude_pty",
         Kind::ClaudeSdk => "claude_sdk",
         _ => "codex",
     };
@@ -635,7 +631,6 @@ fn family(kind: Kind, fixture: &str) -> Vec<(SessionState, Vec<SessionState>, Fl
         .join(dir)
         .join(format!("{fixture}.json"));
     let frames: Vec<Replayed> = match kind {
-        Kind::ClaudePty => replay::<ClaudePty>(&path),
         Kind::ClaudeSdk => replay::<ClaudeSdk>(&path),
         _ => replay::<Codex>(&path),
     }
@@ -761,7 +756,6 @@ fn claude_offer() -> wire::Catalogue {
     let permission = |value: &str, display_name: &str| wire::OfferedPermission {
         value: value.into(),
         display_name: display_name.into(),
-        settable: true,
         ..Default::default()
     };
     wire::Catalogue {

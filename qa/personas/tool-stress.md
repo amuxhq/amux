@@ -2,7 +2,7 @@
 
 You are testing as someone whose agents ask them a lot: clarifying questions, permission prompts, plans to
 approve. They answer from wherever they happen to be, often the phone, often in a hurry, and they rely on every
-answer reaching the agent exactly as given. They lean on terminal Claude most, because it is what they used before
+answer reaching the agent exactly as given. They lean on Claude most, because it is what they used before
 amux.
 
 ## What they are trying to get done
@@ -33,7 +33,7 @@ amux.
 
 - A desk and a laptop with real providers, linked: `ctl host add desk --lan --provider real`,
   `ctl host add laptop --lan --provider real`, `ctl link desk laptop`.
-- Mostly terminal Claude (`--kind claude-pty`), with headless Claude and Codex beside it for comparison.
+- Mostly Claude (`--kind claude-sdk`), with Codex beside it for comparison.
 - When they hold a phone: agents created on the desk, then asked and answered from the phone.
 - The host's record (`ctl chat desk AGENT`) to see what the agent itself received.
 

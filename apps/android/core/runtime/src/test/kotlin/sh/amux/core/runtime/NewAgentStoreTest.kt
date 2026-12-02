@@ -72,7 +72,6 @@ class NewAgentStoreTest {
                 displayName = "Default",
                 normal = true,
                 neverAsks = false,
-                settable = true,
                 models = emptyList(),
             ),
             OfferedPermission(
@@ -80,21 +79,12 @@ class NewAgentStoreTest {
                 displayName = "Auto",
                 normal = false,
                 neverAsks = false,
-                settable = true,
                 models = listOf("gpt-6-astra"),
-            ),
-            OfferedPermission(
-                value = "locked",
-                displayName = "Locked",
-                normal = false,
-                neverAsks = false,
-                settable = false,
-                models = emptyList(),
             ),
         ),
         modes = listOf(
-            OfferedMode(value = "default", displayName = "Default", normal = true, settable = true),
-            OfferedMode(value = "plan", displayName = "Plan", normal = false, settable = true),
+            OfferedMode(value = "default", displayName = "Default", normal = true),
+            OfferedMode(value = "plan", displayName = "Plan", normal = false),
         ),
         skills = emptyList(),
         newAgent = null,
@@ -118,7 +108,6 @@ class NewAgentStoreTest {
                 displayName = "Default",
                 normal = true,
                 neverAsks = false,
-                settable = true,
                 models = emptyList(),
             ),
         ),
@@ -172,7 +161,6 @@ class NewAgentStoreTest {
         version = "",
         capabilities = Capabilities(
             stopsJob = true,
-            switchesBack = false,
             resumable = true,
             sendsNow = true,
             images = true,
@@ -314,7 +302,7 @@ class NewAgentStoreTest {
         store.selectProvider("codex")
         assertEquals(codexCatalogue, store.snapshot.catalogue)
 
-        // Before picking a model, permissions scoped to a specific model are withheld and unsettable ones omitted.
+        // Before picking a model, permissions scoped to a specific model are withheld.
         assertEquals(
             listOf("default"),
             store.snapshot.settings?.permissions?.map { it.value },

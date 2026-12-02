@@ -5,7 +5,6 @@
 use std::path::{Path, PathBuf};
 
 use interpret::checks::{self, Check};
-use interpret::claude_pty::ClaudePty;
 use interpret::claude_sdk::ClaudeSdk;
 use interpret::codex::Codex;
 use interpret::{Channel, Event, Fact, Interpreter, replay};
@@ -50,7 +49,6 @@ fn fired<I: Interpreter>(kind: &str, check: Check) -> Vec<String> {
 /// The check stays quiet on every fixture of every kind.
 fn quiet_everywhere(check: Check) {
     let mut all = fired::<ClaudeSdk>("claude_sdk", check);
-    all.extend(fired::<ClaudePty>("claude_pty", check));
     all.extend(fired::<Codex>("codex", check));
     assert!(all.is_empty(), "{}: {all:#?}", check.id);
 }
@@ -175,7 +173,6 @@ fn an_exit_closes_what_streamed<I: Interpreter>(kind: &str, prefix: &str) {
 #[test]
 fn an_exit_closes_what_each_kind_was_streaming() {
     an_exit_closes_what_streamed::<ClaudeSdk>("claude_sdk", "msg_");
-    an_exit_closes_what_streamed::<ClaudePty>("claude_pty", "stream:");
     an_exit_closes_what_streamed::<Codex>("codex", "");
     // Codex holds a turn's answer for a safety check and dies holding it.
     let (mut state, _) = Codex::initial(&spec(wire::Kind::Codex));
@@ -260,7 +257,7 @@ fn subagent_answers(step: &wire::Step) -> Vec<(String, String)> {
         .collect()
 }
 
-/// No call that opens a subagent, on either Claude kind, ever hands back a
+/// No call that opens a subagent ever hands back a
 /// JSON object: that is Claude's bookkeeping for its model (a resumed
 /// subagent's `{"success":true,"message":"Resuming agent …"}`), never what
 /// the subagent said.
@@ -276,13 +273,6 @@ fn no_subagent_call_hands_back_claudes_json() {
             }
         }
     };
-    for fixture in fixtures("claude_pty") {
-        sweep(
-            "claude_pty",
-            replay::<ClaudePty>(&fixture).unwrap(),
-            &fixture,
-        );
-    }
     for fixture in fixtures("claude_sdk") {
         sweep(
             "claude_sdk",

@@ -800,7 +800,7 @@ fn headless_claude_lists_no_terminal_only_command() {
 /// Claude's permissions, as the catalogue lists them for a Claude launched
 /// with `args` whose initialize answer offers an auto-capable model and one
 /// that is not.
-fn permissions_launched_with(args: &[&str]) -> Vec<(String, Vec<String>, bool)> {
+fn permissions_launched_with(args: &[&str]) -> Vec<(String, Vec<String>)> {
     let spec = wire::AgentSpec {
         agent_id: b"agent".to_vec(),
         incarnation: 1,
@@ -819,7 +819,7 @@ fn permissions_launched_with(args: &[&str]) -> Vec<(String, Vec<String>, bool)> 
         .1
         .permissions
         .into_iter()
-        .map(|offered| (offered.value, offered.models, offered.settable))
+        .map(|offered| (offered.value, offered.models))
         .collect()
 }
 
@@ -828,8 +828,8 @@ fn permissions_launched_with(args: &[&str]) -> Vec<(String, Vec<String>, bool)> 
 /// them.
 #[test]
 fn claude_offers_never_ask_only_when_launched_allowing_it() {
-    let auto = ("auto".to_owned(), vec!["opus".to_owned()], true);
-    let listed = |value: &str| (value.to_owned(), Vec::new(), true);
+    let auto = ("auto".to_owned(), vec!["opus".to_owned()]);
+    let listed = |value: &str| (value.to_owned(), Vec::new());
     assert_eq!(
         permissions_launched_with(&[]),
         [listed("default"), listed("acceptEdits"), auto.clone()]
@@ -2254,7 +2254,7 @@ fn a_finished_subagent_leaves_the_checkpoint_once_its_call_returns() {
         })),
     ] {
         let stepped = ClaudeSdk::step(&mut state, event);
-        let notified = super::claude_pty::notifications([&stepped.step]);
+        let notified = notifications([&stepped.step]);
         assert!(
             notified.is_empty(),
             "a subagent in the foreground answers with its call: {notified:#?}"
@@ -2330,7 +2330,7 @@ fn a_subagent_that_ended_with_its_process_is_not_ended_again_by_the_resumed_noti
         own_tool(&notified, "toolu_agent").is_none(),
         "the launch stays final"
     );
-    let said = super::claude_pty::notifications([&notified.step]);
+    let said = notifications([&notified.step]);
     assert!(said.is_empty(), "{said:#?}");
     assert!(notified.step.items.is_empty(), "{:?}", notified.step.items);
     assert!(
@@ -2577,8 +2577,8 @@ fn claudes_text_reaches_the_wire_without_terminal_codes() {
     );
 }
 
-/// Headless Claude's plan approval switches to never ask where Claude was
-/// launched allowing it, as terminal Claude's does: one rule for both.
+/// Claude's plan approval switches to never ask where Claude was launched
+/// allowing it.
 #[test]
 fn a_plan_approval_switches_to_never_ask_where_claude_offers_it() {
     let spec = wire::AgentSpec {
@@ -2782,7 +2782,7 @@ fn a_withheld_tool_server_is_not_carried_into_the_next_incarnation() {
         &mut state,
         Event::Fact(interpret::Fact {
             channel: interpret::Channel::Agent,
-            payload: interpret::claude_pty::tools_withheld_fact(),
+            payload: interpret::claude_sdk::tools_withheld_fact(),
         }),
     );
     assert!(failed(&withheld.step), "the policy's incarnation says so");
@@ -3886,7 +3886,6 @@ fn a_subagents_task_is_in_the_sessions_task_list() {
 /// subagent runs on. What the subagent said is its notification's.
 #[test]
 fn the_call_that_launched_background_work_is_final_when_its_turn_ends() {
-    use super::claude_pty::{own_calls, turn_ends};
     const CALLS: [&str; 2] = [
         "toolu_01F8e5YXiBSZPM3CvjhngKPs",
         "toolu_0115dPdfaNpQp5uZ4Cdj5n7t",
@@ -3926,7 +3925,6 @@ fn the_call_that_launched_background_work_is_final_when_its_turn_ends() {
 /// what the turn's record names as its opener.
 #[test]
 fn a_background_jobs_notification_opens_the_next_turn_as_its_first_item() {
-    use super::claude_pty::{notifications, turn_ends};
     let frames =
         interpret::replay::<ClaudeSdk>(&fixtures().join("recorded_subagent_continued.json"))
             .unwrap();
@@ -3959,4 +3957,57 @@ fn a_background_jobs_notification_opens_the_next_turn_as_its_first_item() {
             .map(|item| item.key.as_str());
         assert_eq!(first, Some(key.as_str()), "turn {turn}");
     }
+}
+
+/// Every call row of the agent's own, by key, in one step: its state and
+/// what it handed back.
+fn own_calls(step: &wire::Step) -> Vec<(String, wire::ToolState, String)> {
+    use prost::Message as _;
+    step.items
+        .iter()
+        .filter_map(
+            |item| match wire::ClaudeItem::decode(&item.body[..]).ok()?.kind? {
+                wire::claude_item::Kind::Tool(tool) => {
+                    Some((item.key.clone(), tool.state(), tool.outcome_text))
+                }
+                _ => None,
+            },
+        )
+        .collect()
+}
+
+/// Each turn's end record in `frames`, by turn id, with the index of the
+/// frame that carried it.
+fn turn_ends(
+    frames: &[interpret::Replayed],
+) -> std::collections::BTreeMap<u64, (usize, wire::Turn)> {
+    let mut ends = std::collections::BTreeMap::new();
+    for (index, frame) in frames.iter().enumerate() {
+        for turn in &frame.step.turns {
+            if turn.ended_at_ms.is_some() {
+                ends.insert(turn.id, (index, turn.clone()));
+            }
+        }
+    }
+    ends
+}
+
+/// The background notification items of `steps`, the agent's own: each
+/// one's key, turn, state and text.
+fn notifications<'a>(
+    steps: impl IntoIterator<Item = &'a wire::Step>,
+) -> Vec<(String, u64, wire::TaskState, String)> {
+    use prost::Message as _;
+    steps
+        .into_iter()
+        .flat_map(|step| &step.items)
+        .filter_map(
+            |item| match wire::ClaudeItem::decode(&item.body[..]).ok()?.kind? {
+                wire::claude_item::Kind::Task(task) => {
+                    Some((item.key.clone(), item.turn, task.state(), item.text.clone()))
+                }
+                _ => None,
+            },
+        )
+        .collect()
 }

@@ -45,10 +45,6 @@ message AgentSpec {
   // message on a parent-driven resume. Daemon-owned; a client never
   // supplies an envelope.
   optional Bootstrap bootstrap = 12;
-  // What the host's provider offers, from the daemon's copy for the host,
-  // for a kind that cannot be asked itself: terminal Claude. Absent when
-  // the host has no copy.
-  optional Catalogue offered = 13;
   // The branch the agent's worktree was made from, when its host made one:
   // what its git facts measure the branch against. Absent otherwise, and
   // the repository's default branch is the base.

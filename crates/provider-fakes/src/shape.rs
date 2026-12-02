@@ -32,7 +32,7 @@ use crate::playback::{self, Channel};
 /// schema, per-model tallies, a turn's items), compared by type only.
 fn opaque(kind: Kind) -> [&'static [&'static str]; 2] {
     match kind {
-        Kind::ClaudeSdk | Kind::ClaudePty => [claude_protocol::DATA_SUBTREES, &[]],
+        Kind::ClaudeSdk => [claude_protocol::DATA_SUBTREES, &[]],
         Kind::Codex => [codex_protocol::DATA_SUBTREES, codex_protocol::ITEM_LISTS],
         Kind::Acp => [acp_protocol::DATA_SUBTREES, acp_protocol::ITEM_LISTS],
     }
@@ -45,7 +45,7 @@ fn keyed_by_data(kind: Kind) -> &'static [&'static str] {
         Kind::Acp => acp_protocol::DATA_MAPS,
         // Their shapes were recorded before maps were told apart, and
         // their maps' keys are few and fixed enough to be recorded.
-        Kind::ClaudeSdk | Kind::ClaudePty | Kind::Codex => &[],
+        Kind::ClaudeSdk | Kind::Codex => &[],
     }
 }
 
@@ -153,7 +153,6 @@ impl Classifier {
                         .insert(id(&frame["id"]), text(&frame["method"]).to_owned());
                 }
             }
-            Kind::ClaudePty => {}
         }
     }
 
@@ -162,7 +161,6 @@ impl Classifier {
         match kind {
             Kind::ClaudeSdk => sdk_group(&self.requests, frame),
             Kind::Codex => codex_group(&self.requests, frame),
-            Kind::ClaudePty => pty_group(frame),
             Kind::Acp => acp_group(&self.requests, frame),
         }
     }
@@ -264,37 +262,6 @@ fn codex_group(requests: &BTreeMap<String, String>, frame: &Value) -> String {
         format!("error/{answered}")
     } else {
         format!("result/{answered}")
-    }
-}
-
-/// The group of what terminal Claude wrote for a subagent, from the
-/// recorder's line: its rows grouped as the session's own are, apart from
-/// them, and its `meta.json`.
-pub fn subagent_group(line: &Value) -> Option<String> {
-    if line.get("meta").is_some() {
-        return Some("subagent/meta".into());
-    }
-    Some(format!("subagent/{}", pty_group(line.get("row")?)))
-}
-
-fn pty_group(frame: &Value) -> String {
-    if let Some(event) = frame.get("hook_event_name").and_then(Value::as_str) {
-        // A hook a subagent raised names it, and the main thread's never do.
-        let within = !text(&frame["agent_id"]).is_empty();
-        return format!("hook/{event}{}", if within { "/subagent" } else { "" });
-    }
-    let kind = text(&frame["type"]);
-    match kind {
-        "assistant" | "user" => format!("row/{kind}/{}", content_kind(&frame["message"])),
-        "system" => format!("row/system/{}", text(&frame["subtype"])),
-        // A queued prompt and a queued task notification are written apart.
-        "attachment" if frame["attachment"]["type"] == "queued_command" => format!(
-            "row/attachment/queued_command/{}",
-            text(&frame["attachment"]["commandMode"])
-        ),
-        "attachment" => format!("row/attachment/{}", text(&frame["attachment"]["type"])),
-        "queue-operation" => format!("row/queue-operation/{}", text(&frame["operation"])),
-        other => format!("row/{other}"),
     }
 }
 
@@ -402,27 +369,14 @@ impl Corpus {
         for process in playback::load(dir).map_err(|error| error.to_string())? {
             let mut classifier = Classifier::default();
             for event in &process.events {
-                let Ok(mut frame) = serde_json::from_slice::<Value>(&event.bytes) else {
+                let Ok(frame) = serde_json::from_slice::<Value>(&event.bytes) else {
                     continue;
                 };
                 match event.channel {
                     Channel::Input => classifier.host(kind, &frame),
                     Channel::Exit => {}
-                    Channel::Output | Channel::Transcript | Channel::Hook | Channel::Subagent => {
-                        let group = if event.channel == Channel::Subagent {
-                            let Some(group) = subagent_group(&frame) else {
-                                continue;
-                            };
-                            let key = if frame.get("meta").is_some() {
-                                "meta"
-                            } else {
-                                "row"
-                            };
-                            frame = frame[key].take();
-                            group
-                        } else {
-                            classifier.provider(kind, &frame)
-                        };
+                    Channel::Output => {
+                        let group = classifier.provider(kind, &frame);
                         let signature = signature(kind, &frame);
                         let entry = self.groups.entry(group.clone()).or_default();
                         entry.allowed.extend(signature.iter().cloned());
@@ -494,14 +448,6 @@ pub fn typed(kind: Kind, frame: &Value) -> Result<(), String> {
             .map(drop)
             .map_err(|drift| drift.to_string()),
         Kind::ClaudeSdk => claude_protocol::stream::strict(&line)
-            .map(drop)
-            .map_err(|drift| drift.to_string()),
-        Kind::ClaudePty if frame.get("hook_event_name").is_some() => {
-            claude_protocol::hooks::strict(&line)
-                .map(drop)
-                .map_err(|drift| drift.to_string())
-        }
-        Kind::ClaudePty => claude_protocol::transcript::strict(&line)
             .map(drop)
             .map_err(|drift| drift.to_string()),
         Kind::Acp => acp_protocol::strict(&line)
@@ -637,12 +583,8 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_of_each_claude_channel_is_read_by_its_own_types() {
+    fn a_claude_frame_is_read_by_its_protocols_types() {
         let result = json!({"type": "result", "subtype": "invented"});
         assert!(typed(Kind::ClaudeSdk, &result).is_err());
-        let hook = json!({"hook_event_name": "InventedEvent", "session_id": "s"});
-        assert!(typed(Kind::ClaudePty, &hook).is_err());
-        let row = json!({"type": "invented-row"});
-        assert!(typed(Kind::ClaudePty, &row).is_err());
     }
 }

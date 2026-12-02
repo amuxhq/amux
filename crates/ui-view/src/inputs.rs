@@ -4,9 +4,8 @@
 //! caller gives each its id.
 
 use wire::{
-    ClaudePtyInput, ClaudeSdkInput, CodexInput, CreateAgentRequest, Interrupt, Kind, KindInput,
-    PromptInput, SendQueuedNow, StopJob, WithdrawQueued, claude_pty_input, claude_sdk_input,
-    codex_input,
+    ClaudeSdkInput, CodexInput, CreateAgentRequest, Interrupt, Kind, KindInput, PromptInput,
+    SendQueuedNow, StopJob, WithdrawQueued, claude_sdk_input, codex_input,
 };
 
 /// One act, before it is put in a kind's arm.
@@ -17,7 +16,6 @@ pub enum Act {
     SendNow(SendQueuedNow),
     Interrupt,
     StopJob(StopJob),
-    SwitchBack,
 }
 
 /// The act in the kind's arm; None for a kind that has no input for it.
@@ -25,16 +23,6 @@ pub enum Act {
 /// never the kind's.
 pub fn act_input(kind: Kind, act: Act) -> Option<KindInput> {
     let of = match kind {
-        Kind::ClaudePty => KindInput::ClaudePty(ClaudePtyInput {
-            of: Some(match act {
-                Act::Prompt(prompt) => claude_pty_input::Of::Prompt(prompt),
-                Act::Withdraw(withdraw) => claude_pty_input::Of::Withdraw(withdraw),
-                Act::SendNow(now) => claude_pty_input::Of::SendNow(now),
-                Act::Interrupt => claude_pty_input::Of::Interrupt(Interrupt {}),
-                Act::SwitchBack => claude_pty_input::Of::SwitchBack(wire::SwitchBack {}),
-                Act::StopJob(_) => return None,
-            }),
-        }),
         Kind::ClaudeSdk => KindInput::ClaudeSdk(ClaudeSdkInput {
             of: Some(match act {
                 Act::Prompt(prompt) => claude_sdk_input::Of::Prompt(prompt),
@@ -42,7 +30,6 @@ pub fn act_input(kind: Kind, act: Act) -> Option<KindInput> {
                 Act::SendNow(now) => claude_sdk_input::Of::SendNow(now),
                 Act::Interrupt => claude_sdk_input::Of::Interrupt(Interrupt {}),
                 Act::StopJob(stop) => claude_sdk_input::Of::StopJob(stop),
-                Act::SwitchBack => return None,
             }),
         }),
         Kind::Codex => KindInput::Codex(CodexInput {
@@ -52,7 +39,6 @@ pub fn act_input(kind: Kind, act: Act) -> Option<KindInput> {
                 Act::SendNow(now) => codex_input::Of::SendNow(now),
                 Act::Interrupt => codex_input::Of::Interrupt(Interrupt {}),
                 Act::StopJob(stop) => codex_input::Of::StopJob(stop),
-                Act::SwitchBack => return None,
             }),
         }),
         Kind::Acp => KindInput::Acp(wire::AcpInput {
@@ -61,7 +47,7 @@ pub fn act_input(kind: Kind, act: Act) -> Option<KindInput> {
                 Act::Withdraw(withdraw) => wire::acp_input::Of::Withdraw(withdraw),
                 Act::SendNow(now) => wire::acp_input::Of::SendNow(now),
                 Act::Interrupt => wire::acp_input::Of::Interrupt(Interrupt {}),
-                Act::StopJob(_) | Act::SwitchBack => return None,
+                Act::StopJob(_) => return None,
             }),
         }),
         Kind::Unspecified => return None,
@@ -69,17 +55,12 @@ pub fn act_input(kind: Kind, act: Act) -> Option<KindInput> {
     Some(of)
 }
 
-/// A new agent's create request: its provider, the kind its host starts
-/// it as, and what was chosen for it. The caller fills in where and what
-/// else.
-pub fn create_request(
-    provider: &str,
-    kind: Kind,
-    chosen: &crate::NewAgentChoices,
-) -> CreateAgentRequest {
+/// A new agent's create request: its provider and what was chosen for it;
+/// its host picks the kind from the provider. The caller fills in where
+/// and what else.
+pub fn create_request(provider: &str, chosen: &crate::NewAgentChoices) -> CreateAgentRequest {
     CreateAgentRequest {
         provider: provider.to_owned(),
-        kind: kind as i32,
         settings: Some(wire::AgentSettings {
             model: chosen.model.clone(),
             effort: chosen.effort.clone(),

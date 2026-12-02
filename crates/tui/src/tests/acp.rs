@@ -127,7 +127,6 @@ fn acp_offer() -> wire::Catalogue {
     let mode = |value: &str| wire::OfferedMode {
         value: value.into(),
         display_name: value.into(),
-        settable: true,
         ..Default::default()
     };
     wire::Catalogue {
@@ -187,7 +186,6 @@ fn a_new_agent_can_be_any_agent_the_host_offers() {
     let [FleetEffect::Start { setup, .. }] = effects.as_slice() else {
         panic!("{effects:?}");
     };
-    assert_eq!(setup.host_kind, Kind::Acp);
     let request = setup.request(b"id".to_vec(), None);
     assert_eq!(request.provider, "opencode");
     assert_eq!(
@@ -217,8 +215,7 @@ fn an_image_pasted_for_an_agent_that_takes_none_is_refused_at_once() {
     let (mut state, _) = fixtures::frame_where(Kind::Acp, "opencode-prompt", |_| true);
     // The host says this agent takes no images.
     let mut entry = crate::sessions::host_entry(vec![offered("opencode", "OpenCode", Kind::Acp)]);
-    entry.providers[0].kinds[0].capabilities =
-        Some(wire::AgentCapabilities::acp(true, false, false));
+    entry.providers[0].capabilities = Some(wire::AgentCapabilities::acp(true, false, false));
     state.update(Msg::Host(entry));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
     let dir = tempfile::tempdir().unwrap();
@@ -241,10 +238,7 @@ fn a_new_agents_image_is_refused_before_the_agent_is_made() {
     let mut studio = host(b"a", "studio", Reads::Online);
     if let wire::inventory_event::Of::Host(entry) = &mut studio {
         entry.providers.push(wire::ProviderOnHost {
-            kinds: vec![wire::KindOnHost {
-                kind: wire::Kind::Acp as i32,
-                capabilities: Some(wire::AgentCapabilities::acp(true, false, false)),
-            }],
+            capabilities: Some(wire::AgentCapabilities::acp(true, false, false)),
             ..offered("opencode", "OpenCode", Kind::Acp)
         });
     }
@@ -300,8 +294,7 @@ pub(crate) fn number_of(screen: &str, label: &str) -> char {
 #[test]
 fn an_acp_agents_permission_key_picks_its_permission() {
     let (state, at) = fixtures::frame_where(Kind::Acp, "agy-prompt", |state| {
-        state.phase() == ui_state::PhaseView::Idle
-            && ui_view::settings(state).changeable.permission == ui_view::Changeable::Pick
+        state.phase() == ui_state::PhaseView::Idle && ui_view::settings(state).changeable.permission
     });
     let mut view = ChatView::new(b"agent".to_vec(), at);
     view.key(

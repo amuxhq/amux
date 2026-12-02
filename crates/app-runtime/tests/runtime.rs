@@ -723,9 +723,8 @@ async fn a_settings_pick_reaches_the_agent_and_the_frame_shows_it() {
             .any(|model| model.current && !model.unlisted),
         "the offered model is marked current: {view:?}"
     );
-    assert_eq!(
+    assert!(
         view.changeable.effort,
-        ui_view::Changeable::Pick,
         "headless Claude takes an effort pick"
     );
     // Plan is a mode beside the permission.
@@ -734,7 +733,7 @@ async fn a_settings_pick_reaches_the_agent_and_the_frame_shows_it() {
         .iter()
         .find(|mode| mode.value == "plan")
         .expect("plan is offered");
-    assert!(!plan.current && plan.settable);
+    assert!(!plan.current && !plan.unlisted);
     let pick = SettingChange::Mode(plan.value.clone());
     assert_eq!(chat.change_setting(&pick).await, ActOutcome::Done);
     until(&mut host, &chat, "the plan mode", |chat| {

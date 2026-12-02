@@ -535,7 +535,6 @@ fn offered_permissions() -> Vec<OfferedPermission> {
             display_name: named.display_name.to_owned(),
             normal: named.normal,
             never_asks: named.never_asks,
-            settable: true,
             models: Vec::new(),
         })
         .collect()
@@ -548,7 +547,6 @@ fn offered_modes() -> Vec<OfferedMode> {
             value: (*value).to_owned(),
             display_name: (*display_name).to_owned(),
             normal: *value == "default",
-            settable: true,
         })
         .collect()
 }
@@ -2306,10 +2304,6 @@ impl Interpreter for Codex {
                     crate::Housekeeping::Due { at_ms }
                 })
         }
-    }
-
-    fn typed_unrecorded(state: &Self::State) -> bool {
-        state.shared.typed_unrecorded()
     }
 
     /// The shared holds, with two more of Codex's own: a command known to

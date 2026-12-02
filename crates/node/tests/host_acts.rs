@@ -255,7 +255,7 @@ pub fn prompt(text: &str) -> wire::Input {
     sdk_prompt(uuid::Uuid::new_v4().as_bytes(), text)
 }
 
-/// A create in `cwd` with the kind's defaults, and a first prompt when
+/// A create in `cwd` with the provider's defaults, and a first prompt when
 /// given.
 pub fn create(cwd: &Path, name: &str, first: Option<&str>) -> wire::CreateAgentRequest {
     wire::CreateAgentRequest {
@@ -263,7 +263,6 @@ pub fn create(cwd: &Path, name: &str, first: Option<&str>) -> wire::CreateAgentR
         name: Some(name.to_owned()),
         cwd: cwd.to_string_lossy().into_owned(),
         provider: "claude".into(),
-        kind: wire::Kind::ClaudeSdk as i32,
         initial_prompt: first.map(|text| submission(b"p0", text)),
         ..Default::default()
     }
@@ -525,7 +524,6 @@ async fn an_agent_names_no_raw_permission_for_children_and_files_them_only_close
         let tag = format!("{who:?}").to_lowercase();
         let never_ask = wire::CreateAgentRequest {
             provider: "claude".into(),
-            kind: wire::Kind::ClaudeSdk as i32,
             settings: Some(wire::AgentSettings {
                 permission: Some("bypassPermissions".into()),
                 ..Default::default()
@@ -548,7 +546,6 @@ async fn an_agent_names_no_raw_permission_for_children_and_files_them_only_close
         // is refused for that instead.
         let acp = |mode: Option<&str>, name: &str| wire::CreateAgentRequest {
             provider: "opencode".into(),
-            kind: wire::Kind::Acp as i32,
             settings: Some(wire::AgentSettings {
                 mode: mode.map(str::to_owned),
                 ..Default::default()
@@ -822,28 +819,24 @@ async fn an_act_on_a_copy_is_not_found_and_names_its_owner() {
     host.stop().await;
 }
 
-/// Whether this host runs the kind asked for is its own word: a kind it
-/// does not run is refused here, for every caller, in words naming it.
+/// A host that runs no agents refuses every create, for every caller, in
+/// words naming it.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_owner_refuses_a_kind_it_does_not_run() {
+async fn a_host_that_runs_no_agents_refuses_every_create() {
     let setup = Setup::new();
     let host = setup
-        .start_with(|options| options.edge.kinds = vec![wire::Kind::ClaudeSdk])
+        .start_with(|options| options.edge.runs_agents = false)
         .await;
     let work = host.install.work.clone();
     for who in EVERYONE {
         let codex = wire::CreateAgentRequest {
             provider: "codex".into(),
-            kind: wire::Kind::Codex as i32,
             ..create(&work, &format!("{who:?}").to_lowercase(), None)
         };
         let id = uuid::Uuid::from_slice(&codex.agent_id).unwrap();
         let refused = host.agents(who).create_agent(codex).await.unwrap_err();
         assert_eq!(refused.code(), Code::FailedPrecondition, "{who:?}");
-        assert!(
-            refused.message().ends_with("does not run Codex agents"),
-            "{refused:?}"
-        );
+        assert!(refused.message().contains("runs no agents"), "{refused:?}");
         assert!(host.row(id).await.is_none());
     }
     host.stop().await;
@@ -859,7 +852,6 @@ async fn a_create_without_a_provider_is_invalid() {
     for who in EVERYONE {
         let kindless = wire::CreateAgentRequest {
             provider: String::new(),
-            kind: 0,
             ..create(&work, &format!("{who:?}").to_lowercase(), None)
         };
         let id = uuid::Uuid::from_slice(&kindless.agent_id).unwrap();

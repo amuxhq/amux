@@ -45,10 +45,10 @@ struct AskCardView: View {
             .font(.ui(.meta, weight: .medium))
             content
             state
-            if case .question(let questions) = card.body {
-                questionButtons(questions)
-            } else {
-                choices
+            switch card.body {
+            case .question(let questions): questionButtons(questions)
+            case .unknown: stopButton
+            default: choices
             }
         }
         .font(.ui(.prose))
@@ -139,11 +139,10 @@ struct AskCardView: View {
                 if network { Text(hosts.isEmpty ? "Network" : "Network to \(hosts.joined(separator: ", "))") }
             }
             .font(.mono(.meta))
-        case .unanswerable(let reason):
-            Text(reason).foregroundStyle(Palette.textSecondary)
-            Text("Answer this in the agent’s terminal, or stop the agent.")
-                .font(.ui(.meta))
-                .foregroundStyle(Palette.textTertiary)
+        case .unknown:
+            Text("The agent is asking something this version of amux can’t read. Stop the turn to move on.")
+                .foregroundStyle(Palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -165,6 +164,16 @@ struct AskCardView: View {
     }
 
     // MARK: - Answers
+
+    /// An ask this build can't read takes no answer: stopping the turn is
+    /// the only way past it.
+    private var stopButton: some View {
+        HStack {
+            Spacer(minLength: 0)
+            Button("Stop") { chat.interrupt() }
+                .buttonStyle(PillButtonStyle(prominent: true))
+        }
+    }
 
     @ViewBuilder private var choices: some View {
         if replying {
@@ -348,17 +357,13 @@ struct AskCardView: View {
 
     private func answerButtons(_ questions: [QuestionView]) -> some View {
         HStack(spacing: 8) {
-            if card.questionReply {
-                Button("Reply Instead") { replying = true }
-                    .buttonStyle(PillButtonStyle())
-            }
-            Spacer()
-            if card.questionSkip {
-                Button("Skip") {
-                    chat.answer(responses: questions.map { _ in QuestionResponse(note: nil, other: nil, picked: nil) })
-                }
+            Button("Reply Instead") { replying = true }
                 .buttonStyle(PillButtonStyle())
+            Spacer()
+            Button("Skip") {
+                chat.answer(responses: questions.map { _ in QuestionResponse(note: nil, other: nil, picked: nil) })
             }
+            .buttonStyle(PillButtonStyle())
             Button("Answer") {
                 chat.answer(responses: responses(questions))
             }

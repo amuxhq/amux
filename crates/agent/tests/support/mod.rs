@@ -15,9 +15,9 @@ use provider_fakes::{SCRIPT_ENV, Script, Step};
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::task::JoinHandle;
 use wire::{
-    AgentRef, AgentSpec, ClaudeItem, ClaudePtyInput, ClaudeSdkInput, ClaudeSnapshot, CodexInput,
-    CodexItem, CtlFrame, EffectiveConfig, Input, Kind, Phase, PromptInput, Stop, claude_item,
-    claude_pty_input, claude_sdk_input, codex_input, codex_item, ctl_frame, send_input_response,
+    AgentRef, AgentSpec, ClaudeItem, ClaudeSdkInput, ClaudeSnapshot, CodexInput, CodexItem,
+    CtlFrame, EffectiveConfig, Input, Kind, Phase, PromptInput, Stop, claude_item,
+    claude_sdk_input, codex_input, codex_item, ctl_frame, send_input_response,
 };
 
 /// When every agent in these tests starts.
@@ -41,8 +41,8 @@ pub fn fakes() -> &'static Path {
     provider_fakes::binaries::dir()
 }
 
-/// The stand-in for the amux binary at the install path: `hooks claude`
-/// and `mcp <dir>`, as the harness launches them.
+/// The stand-in for the amux binary at the install path: `internal mcp
+/// <dir>`, as the harness launches it.
 pub fn install_path() -> String {
     fakes()
         .join("examples")
@@ -67,8 +67,6 @@ pub struct Setup {
     pub parent: bool,
     /// The facts ring's size; the agent's default when zero.
     pub ring_bytes: u64,
-    /// Terminal Claude without a messaging socket.
-    pub socketless: bool,
     /// Play this recording from tests/replay/ instead of a script: the fake
     /// checks every byte the agent writes against it.
     pub replay: Option<&'static str>,
@@ -76,10 +74,6 @@ pub struct Setup {
     pub session: Option<&'static str>,
     /// The journal's segment size; the agent's default when zero.
     pub journal_bytes: u64,
-    /// Terminal Claude's permission menu offers to switch to auto mode.
-    pub offers_auto_mode: bool,
-    /// Terminal Claude asks whether its folder is trusted first.
-    pub untrusted_folder: bool,
     /// The agent's folder is a git repository on `main` with one commit.
     pub repository: bool,
     /// The model and effort the agent is created with.
@@ -103,12 +97,9 @@ impl Setup {
             initial_prompt: None,
             parent: false,
             ring_bytes: 0,
-            socketless: false,
             replay: None,
             session: None,
             journal_bytes: 0,
-            offers_auto_mode: false,
-            untrusted_folder: false,
             repository: false,
             model: None,
             effort: None,
@@ -219,8 +210,6 @@ impl Agent {
 
         let script = Script {
             steps: setup.steps,
-            offers_auto_mode: setup.offers_auto_mode,
-            untrusted_folder: setup.untrusted_folder,
             acp: setup.acp,
             signed_out: setup.signed_out,
             ..Script::default()
@@ -235,7 +224,6 @@ impl Agent {
         std::fs::write(&script_path, script).unwrap();
 
         let fake = fakes().join(match setup.kind {
-            Kind::ClaudePty => "fake-claude-pty",
             Kind::Codex => "fake-codex",
             Kind::Acp => "fake-acp",
             _ => "fake-claude-sdk",
@@ -257,7 +245,7 @@ impl Agent {
                 provider_fakes::script::ENV_LOG_ENV.to_owned(),
                 root.path().join(ENV_LOG).to_str().unwrap().to_owned(),
             ),
-            // Claude's own directory, where terminal Claude's transcripts go.
+            // Claude's own directory, where its session files go.
             (
                 "CLAUDE_CONFIG_DIR".to_owned(),
                 root.path().join("claude").to_str().unwrap().to_owned(),
@@ -298,12 +286,6 @@ impl Agent {
             os::fs::create_private_dir(&private).unwrap();
             std::fs::write(private.join("provider-session"), session).unwrap();
         }
-        if setup.socketless {
-            provider_env.insert(
-                provider_fakes::pty::NO_MESSAGING_ENV.to_owned(),
-                "1".to_owned(),
-            );
-        }
         let spec = AgentSpec {
             agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
             kind: setup.kind as i32,
@@ -322,7 +304,7 @@ impl Agent {
                 grace_ms: GRACE as u32,
                 drain_ms: DRAIN as u32,
                 facts_ring_bytes: setup.ring_bytes,
-                // What the harness runs for hooks and the tool server.
+                // What the harness runs for the tool server.
                 install_path: install_path(),
                 settings: Some(wire::AgentSettings {
                     model: setup.model.map(str::to_owned),
@@ -334,15 +316,6 @@ impl Agent {
             created_at_ms: T0,
             incarnation: 1,
             bootstrap: setup.initial_prompt.map(|text| bootstrap(b"p0", text)),
-            // The daemon tells the agent what the host's Claude offers,
-            // auto mode among it, as the fake stands for that Claude.
-            offered: setup.offers_auto_mode.then(|| wire::Catalogue {
-                permissions: vec![wire::OfferedPermission {
-                    value: "auto".into(),
-                    ..Default::default()
-                }],
-                ..Default::default()
-            }),
             ..Default::default()
         };
         std::fs::write(dir.join("spec.1"), spec.encode_to_vec()).unwrap();
@@ -599,21 +572,6 @@ fn json_escaped(text: &str) -> String {
     quoted[1..quoted.len() - 1].to_owned()
 }
 
-/// Runs a test that hosts a terminal. Its runtime is shut down without
-/// waiting for the terminal's reader thread, which stays blocked while any
-/// process holds the terminal, so a failing test fails instead of hanging.
-pub fn terminal_test<F: std::future::Future<Output = ()>>(test: F) {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime.block_on(test)));
-    runtime.shutdown_background();
-    if let Err(panic) = outcome {
-        std::panic::resume_unwind(panic);
-    }
-}
-
 /// Whether a process whose command line contains `marker` is running:
 /// `pgrep` where there is one, else PowerShell's table of processes, as
 /// amux's own test support asks (a stopgap until a test can read the
@@ -683,9 +641,6 @@ pub fn prompt(kind: Kind, id: &[u8], text: &str) -> Input {
         match kind {
             Kind::Codex => wire::KindInput::Codex(CodexInput {
                 of: Some(codex_input::Of::Prompt(prompt)),
-            }),
-            Kind::ClaudePty => wire::KindInput::ClaudePty(ClaudePtyInput {
-                of: Some(claude_pty_input::Of::Prompt(prompt)),
             }),
             Kind::Acp => wire::KindInput::Acp(wire::AcpInput {
                 of: Some(wire::acp_input::Of::Prompt(prompt)),
@@ -971,7 +926,7 @@ impl Log {
         };
         let keys = |asks: Vec<wire::ClaudeAsk>| asks.into_iter().map(|ask| ask.key).collect();
         match snapshot.kind() {
-            Kind::ClaudeSdk | Kind::ClaudePty => keys(
+            Kind::ClaudeSdk => keys(
                 ClaudeSnapshot::decode(snapshot.body.as_slice())
                     .unwrap()
                     .asks,
@@ -1039,7 +994,7 @@ impl Log {
             return Vec::new();
         };
         match snapshot.kind() {
-            Kind::ClaudeSdk | Kind::ClaudePty => {
+            Kind::ClaudeSdk => {
                 ClaudeSnapshot::decode(snapshot.body.as_slice())
                     .unwrap()
                     .servers
@@ -1063,12 +1018,10 @@ impl Log {
 /// A boundary item's kind and cause as the log prints it.
 pub fn boundary(item: &wire::Item) -> Option<String> {
     let boundary = match item.kind() {
-        Kind::ClaudeSdk | Kind::ClaudePty => {
-            match ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
-                claude_item::Kind::Boundary(boundary) => boundary,
-                _ => return None,
-            }
-        }
+        Kind::ClaudeSdk => match ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
+            claude_item::Kind::Boundary(boundary) => boundary,
+            _ => return None,
+        },
         Kind::Codex => match CodexItem::decode(item.body.as_slice()).ok()?.kind? {
             codex_item::Kind::Boundary(boundary) => boundary,
             _ => return None,

@@ -1,8 +1,8 @@
 //! The amux binary: the terminal app, the commands a person or a script
 //! runs, and the hidden entries the rest of amux runs. Those are the
 //! service manager's (`supervise`, `daemon`, `relay`) and amux's own
-//! (`internal …`: the agent process, the tool server and hook command its
-//! provider launches, the provider catalogue, both ends of an SSH link, and
+//! (`internal …`: the agent process, the tool server its provider
+//! launches, the provider catalogue, both ends of an SSH link, and
 //! the bridge a browser starts for the amux extension). Every hidden name is
 //! called by another amux build — an agent's provider started by the last
 //! one, the far host of an SSH pairing, a service unit, a browser's host
@@ -23,7 +23,6 @@ mod supervise;
 mod ui;
 mod verbs;
 
-use std::io::{Read as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -333,11 +332,6 @@ enum Internal {
     },
     /// Serve amux's tools over stdio to the agent in the directory.
     Mcp { dir: PathBuf },
-    /// Hand a provider's hook payload on stdin to its agent.
-    Hook {
-        #[command(subcommand)]
-        provider: Hook,
-    },
     /// The far end of an SSH pairing, over stdin and stdout.
     SshPair,
     /// A peer's link over SSH, joined to the profile's link socket.
@@ -350,11 +344,6 @@ enum Internal {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         from: Vec<String>,
     },
-}
-
-#[derive(Debug, Subcommand)]
-enum Hook {
-    Claude,
 }
 
 fn main() -> ExitCode {
@@ -385,19 +374,6 @@ fn main() -> ExitCode {
         } => ExitCode::from(
             agent::catalogue::main(&provider, &command, &args, &out).clamp(0, 255) as u8,
         ),
-        Command::Internal {
-            command: Internal::Hook {
-                provider: Hook::Claude,
-            },
-        } => {
-            // Claude reads a hook's exit code as a verdict (2 blocks the
-            // action), so a payload that cannot be delivered is reported
-            // and the hook still succeeds.
-            if let Err(error) = claude_hook() {
-                eprintln!("amux internal hook claude: {error}");
-            }
-            ExitCode::SUCCESS
-        }
         Command::Daemon => {
             // SAFETY: no other thread exists yet.
             let pipe = unsafe { node::InheritedPipe::take() };
@@ -677,24 +653,6 @@ pub(crate) fn refused(error: client::RpcError) -> anyhow::Error {
     }
 }
 
-/// Forwards the payload on stdin to the agent's hook socket, which the
-/// agent names in the environment it gives Claude, and prints the agent's
-/// answer, which Claude reads as the hook's decision.
-fn claude_hook() -> std::io::Result<()> {
-    let socket = std::env::var_os(agent::claude::hooks::HOOK_SOCKET_ENV)
-        .map(PathBuf::from)
-        .ok_or_else(|| {
-            std::io::Error::other(format!(
-                "{} is not set",
-                agent::claude::hooks::HOOK_SOCKET_ENV
-            ))
-        })?;
-    let mut payload = Vec::new();
-    std::io::stdin().read_to_end(&mut payload)?;
-    let answer = agent::claude::hooks::forward_from_env(&payload, &socket)?;
-    std::io::stdout().write_all(&answer)
-}
-
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory as _;
@@ -766,8 +724,8 @@ mod tests {
     }
 
     /// These names are a contract between builds: a peer over SSH runs
-    /// whichever `amux` it finds, an agent's hooks and its tool server name
-    /// the build that launched them, and an agent outlives a daemon update.
+    /// whichever `amux` it finds, an agent's tool server names the build
+    /// that launched it, and an agent outlives a daemon update.
     #[test]
     fn amux_internal_keeps_the_names_other_builds_call() {
         for args in [
@@ -797,7 +755,6 @@ mod tests {
                 "o",
             ],
             &["amux", "internal", "mcp", "dir"],
-            &["amux", "internal", "hook", "claude"],
             &["amux", "internal", "ssh-pair"],
             &["amux", "internal", "ssh-link"],
             &["amux", "internal", "browser"],
@@ -932,7 +889,6 @@ mod tests {
             &["amux", "relay"],
             &["amux", "internal", "agent", "/dir"],
             &["amux", "internal", "mcp", "/dir"],
-            &["amux", "internal", "hook", "claude"],
             &["amux", "internal", "ssh-pair"],
             &["amux", "internal", "ssh-link", "--profile", "abc"],
             &["amux", "internal", "browser", "chrome-extension://abc/"],

@@ -63,7 +63,6 @@ import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.values.AgentNameProblem
-import sh.amux.values.Changeable
 import sh.amux.values.Directory
 import sh.amux.values.HostProvider
 import sh.amux.values.HostView
@@ -427,7 +426,7 @@ fun NewAgentScreen(
                                 )
                                 hasPrecedingRow = true
                             }
-                            if (settings.changeable.effort == Changeable.Pick && settings.efforts.isNotEmpty()) {
+                            if (settings.changeable.effort && settings.efforts.isNotEmpty()) {
                                 if (hasPrecedingRow) AmuxInsetHairline()
                                 val currentEffort = settings.efforts.firstOrNull { it.current }?.value ?: unnamed
                                 NewAgentFieldRow(
@@ -442,7 +441,7 @@ fun NewAgentScreen(
                                 )
                                 hasPrecedingRow = true
                             }
-                            if (settings.changeable.permission == Changeable.Pick && settings.permissions.isNotEmpty()) {
+                            if (settings.changeable.permission && settings.permissions.isNotEmpty()) {
                                 if (hasPrecedingRow) AmuxInsetHairline()
                                 val currentPerm = settings.permissions.firstOrNull { it.current }
                                 val permLabel = currentPerm?.let(ChatWords::permission) ?: unnamed
@@ -459,7 +458,7 @@ fun NewAgentScreen(
                                 )
                                 hasPrecedingRow = true
                             }
-                            if (settings.changeable.mode == Changeable.Pick && settings.modes.isNotEmpty()) {
+                            if (settings.changeable.mode && settings.modes.isNotEmpty()) {
                                 if (hasPrecedingRow) AmuxInsetHairline()
                                 val currentMode = settings.modes.firstOrNull { it.current }
                                     ?.let(ChatWords::mode) ?: unnamed
@@ -710,7 +709,7 @@ fun NewAgentScreen(
                     )
                 }
                 ActiveNewAgentPicker.Mode -> {
-                    val modes = state.settings?.modes.orEmpty().filter { it.settable || it.current }
+                    val modes = state.settings?.modes.orEmpty().filter { !it.unlisted || it.current }
                     ChoicePickerSheetContent(
                         title = stringResource(R.string.new_agent_mode_label),
                         options = modes.map { mode ->
@@ -720,7 +719,7 @@ fun NewAgentScreen(
                                 detail = "",
                                 current = mode.current,
                                 warn = false,
-                                enabled = mode.settable,
+                                enabled = !mode.unlisted,
                             )
                         },
                         onSelect = { value ->

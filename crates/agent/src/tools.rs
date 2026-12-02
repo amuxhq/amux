@@ -544,10 +544,6 @@ impl Server {
             name,
             cwd,
             provider: provider.clone(),
-            // A Claude child runs headless: people read a child in amux's
-            // chat, so how its Claude is driven is no business of the
-            // parent's.
-            kind: request_kind(&provider).map_or(0, |kind| kind as i32),
             settings: Some(wire::AgentSettings {
                 model,
                 effort,
@@ -1110,12 +1106,6 @@ fn agent_named(id: &str) -> Result<(), Refusal> {
     }
 }
 
-/// The kind a subagent of `provider` starts as, where the parent's start
-/// decides it: headless for Claude; the host's own for every other.
-fn request_kind(provider: &str) -> Option<wire::Kind> {
-    (provider == wire::agents::CLAUDE).then_some(wire::Kind::ClaudeSdk)
-}
-
 /// How an agent runs, into a listing's row or a start's answer: its
 /// model, effort and permission, each by its provider's own value.
 fn settings_into(row: &mut Value, settings: &wire::AgentSettings) {
@@ -1145,7 +1135,8 @@ fn offered(provider: &wire::ProviderOnHost, catalogue: Option<&wire::Catalogue>)
         row["signed_in"] = json!(false);
     }
     let forks = provider
-        .capabilities()
+        .capabilities
+        .as_ref()
         .is_some_and(|capabilities| capabilities.forks);
     row["forks"] = json!(forks);
     row["permissions"] = json!(permissions(id, catalogue));

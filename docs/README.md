@@ -37,11 +37,11 @@ paths to the `.md` files, so they work both here and on the site.
 
 - [Architecture](ARCHITECTURE.md) — the problem, the vocabulary, the mental model, the processes, the agent
   directory, startup, remote hosts and the cloud, and the crate map with its dependency policy.
-- [The agent process](AGENT_PROCESS.md) — lifecycle, control socket, provider children, facts and hooks, the tool
+- [The agent process](AGENT_PROCESS.md) — lifecycle, control socket, provider children, facts, the tool
   server, exit and self-destruct.
 - [Provider crates](PROVIDER_CRATES.md) — each provider's protocol, host and client layers, who uses each, and
   the checks that hold them to the recordings.
-- [Interpreters](INTERPRETERS.md) — how terminal Claude, headless Claude, Codex and ACP agents' output becomes
+- [Interpreters](INTERPRETERS.md) — how Claude, Codex and ACP agents' output becomes
   chat items: the step rule, checkpoints, redaction, provider crates, recordings and the coverage test.
 - [ACP agents](ACP.md) — agents that speak the Agent Client Protocol: the layers, quirks by agent, resumability,
   sign-in, the host's catalogue, capabilities and descriptors, and how to add a built-in.

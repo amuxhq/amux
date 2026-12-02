@@ -516,18 +516,18 @@ object Stories {
             id = "chat.settings",
             area = "Chat",
             title = "Chat settings sheet",
-            description = "Terminal Claude's settings over its chat: the model and effort changed by typing, the permission by cycling.",
+            description = "Claude's settings over its chat: a model, effort, permission and mode each picked from its list.",
         ) {
             val chat = chat(
                 rows = F.conversation,
-                frame = ScriptedChat.frame(kind = Kind.ClaudePty),
-                strip = ScriptedChat.strip(model = "claude-sonnet-5", effort = "high", mode = "acceptEdits"),
-                settings = F.settingsClaudePty,
+                frame = ScriptedChat.frame(kind = Kind.ClaudeSdk),
+                strip = ScriptedChat.strip(model = "claude-opus-5-5", effort = "low", mode = "plan"),
+                settings = F.claudeSdkSettings(),
             )
             SheetStoryFrame(background = { StoryChatScreen(chat) }) {
                 ChatSettingsSheetContent(
                     state = ChatSettingsState(
-                        settings = F.settingsClaudePty,
+                        settings = F.claudeSdkSettings(),
                         provider = chat.state.frame?.provider?.name,
                         context = chat.state.frame?.context,
                     ),
@@ -715,19 +715,6 @@ object Stories {
                 F.allowOrDeny,
             ),
         ),
-        askStory(
-            "permission-terminal",
-            "Terminal Claude command permission",
-            F.card(
-                Kind.ClaudePty,
-                F.bareSpecSuite,
-                listOf(
-                    Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false),
-                    Choice(ChoiceOutcome.AllowAlways(listOf("cargo test"), emptyList(), "", "", Scope.Project), primary = false, takesNote = false),
-                    Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
-                ),
-            ),
-        ),
         askStory("codex-command", "Codex command permission", F.card(Kind.Codex, F.curlHealth, F.codexCommandChoices, count = 2L)),
         askStory("question-single", "Question", F.card(Kind.ClaudeSdk, AskBody.Question(listOf(F.redactionQuestion)), emptyList())),
         askStory(
@@ -772,7 +759,6 @@ object Stories {
             F.card(Kind.Codex, AskBody.Question(F.threeQuestions), emptyList()),
             draft = questionDraft(3, replying = true, replyText = "Hold off; I want to read the diff first."),
         ),
-        askStory("question-terminal", "Terminal Claude question", F.card(Kind.ClaudePty, AskBody.Question(listOf(F.redactionQuestion)), emptyList())),
         askStory(
             "question-previews",
             "Question with previews",
@@ -854,7 +840,7 @@ object Stories {
         ),
         askStory("not-confirmed", "Answer not confirmed", F.card(Kind.ClaudeSdk, F.bareSpecSuite, F.sdkPermissionChoices, state = CardState.NotConfirmed)),
         askStory("dismissed", "Ask dismissed", F.card(Kind.ClaudeSdk, F.bareSpecSuite, F.sdkPermissionChoices, state = CardState.Dismissed)),
-        askStory("unanswerable", "Unanswerable ask", F.card(Kind.ClaudePty, AskBody.Unanswerable(reason = ""), emptyList())),
+        askStory("unknown", "Ask this build can't read", F.card(Kind.ClaudeSdk, AskBody.Unknown, emptyList())),
         askStory(
             "permission-command-large-text",
             "Command permission (large text)",

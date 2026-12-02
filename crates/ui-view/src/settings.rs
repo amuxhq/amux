@@ -1,6 +1,6 @@
 //! The settings view: what the agent offers to change (model, effort,
-//! permission, mode) with the current value of each marked, how each one
-//! changes from a client, and the commands it offers. The same choices,
+//! permission, mode) with the current value of each marked, which of them
+//! a client can pick, and the commands it offers. The same choices,
 //! built from a host's catalogue, make a new agent's settings before it
 //! exists, and a pick there is applied here so both clients keep the same
 //! rules.
@@ -31,36 +31,22 @@ pub struct SettingsView {
     /// one that does not plan), which a client with room shows as a
     /// toggle beside the permissions.
     pub modes: Vec<ModeChoice>,
-    /// How each setting changes from a client.
+    /// Which settings a pick changes.
     pub changeable: Changeability,
     pub commands: Vec<CommandView>,
 }
 
-/// How each of an agent's settings changes from a client.
+/// Which of an agent's settings a pick from its list changes: false where
+/// there is nothing to pick from, as the agent offers none yet, or none of
+/// that setting at all, and for a provider subagent, which runs on its
+/// parent's settings.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct Changeability {
-    pub model: Changeable,
-    pub effort: Changeable,
-    pub permission: Changeable,
-    pub mode: Changeable,
-}
-
-/// How one setting changes from a client. `Pick`: a pick from its list
-/// sets it. `Cycle`: only stepping to the agent's next one changes it, never
-/// a pick (terminal Claude's permission, which its own cycle key steps).
-/// `ByTyping`: only the agent's own command, named here ("/model"), typed in
-/// the composer as any prompt (terminal Claude's model and effort).
-/// `NotOffered`: nothing to pick from, as the agent offers none yet, or
-/// none of this setting at all.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "schema", derive(JsonSchema))]
-pub enum Changeable {
-    Pick,
-    Cycle,
-    ByTyping(String),
-    #[default]
-    NotOffered,
+    pub model: bool,
+    pub effort: bool,
+    pub permission: bool,
+    pub mode: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -109,8 +95,7 @@ pub struct PermissionChoice {
     pub normal: bool,
     /// Under it the agent acts without asking first.
     pub never_asks: bool,
-    /// A pick sets it now: the agent offers it to be set and the model
-    /// takes it.
+    /// A pick sets it now: the catalogue lists it and the model takes it.
     pub settable: bool,
 }
 
@@ -126,7 +111,6 @@ pub struct ModeChoice {
     pub current: bool,
     pub unlisted: bool,
     pub normal: bool,
-    pub settable: bool,
 }
 
 /// What a running agent's controls come to, said beside its composer: the
@@ -156,8 +140,6 @@ pub enum SettingChange {
     Permission(String),
     /// A mode by its value.
     Mode(String),
-    /// The next permission in the agent's own cycle.
-    CyclePermission,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -215,8 +197,7 @@ impl ClientCommand {
 /// The client's own commands this agent offers: the model and effort only
 /// when there is a choice to make (two models listed; two efforts for the
 /// running model, or for any model while the running one is unknown), and
-/// rename always. Terminal Claude has none of the model or effort inputs, so
-/// there its picks are typed as Claude's own commands.
+/// rename always.
 fn clients_commands(models: &[ModelChoice], current: Option<&ModelChoice>) -> Vec<ClientCommand> {
     let listed = || models.iter().filter(|model| !model.unlisted);
     let mut own = Vec::new();
@@ -245,10 +226,6 @@ pub enum Slash {
     Pick(ClientCommand),
     /// The client's command with its value: send this input, never the text.
     Set(wire::Input),
-    /// The client's command with a value it sets by typing the agent's own
-    /// command (terminal Claude takes no model or effort input): send this
-    /// text as typed.
-    Typed(String),
     /// amux's rename to this name; empty when none was given.
     Rename(String),
     /// A command this agent does not run: Codex runs only the commands amux
@@ -335,10 +312,7 @@ pub fn slash(state: &SessionState, text: &str) -> Slash {
                     offered,
                 };
             };
-            match setting_input(kind, &change) {
-                Some(input) => Slash::Set(input),
-                None => typed_setting(state, &change).map_or(Slash::Prompt, Slash::Typed),
-            }
+            setting_input(kind, &change).map_or(Slash::Prompt, Slash::Set)
         }
         // An agent that refuses a command it does not list (Codex) is
         // told nothing it would refuse.
@@ -365,24 +339,6 @@ pub fn slash(state: &SessionState, text: &str) -> Slash {
             }
         }
         None => Slash::Prompt,
-    }
-}
-
-/// A pick as the agent's own command, typed as any prompt, for a setting
-/// its capabilities say changes only by typing that command (terminal
-/// Claude's model and effort); None for any other.
-pub fn typed_setting(state: &SessionState, change: &SettingChange) -> Option<String> {
-    let changeable = settings(state).changeable;
-    let (by, value) = match change {
-        SettingChange::Model(value) => (changeable.model, value),
-        SettingChange::Effort(value) => (changeable.effort, value),
-        SettingChange::Permission(value) => (changeable.permission, value),
-        SettingChange::Mode(value) => (changeable.mode, value),
-        SettingChange::CyclePermission => return None,
-    };
-    match by {
-        Changeable::ByTyping(command) => Some(format!("{command} {value}")),
-        _ => None,
     }
 }
 
@@ -495,20 +451,12 @@ pub fn settings(state: &SessionState) -> SettingsView {
         }))
         .collect();
     // A provider subagent runs on its parent's settings and takes no
-    // input that would change them, nor a typed command. Otherwise the
-    // agent's capabilities say how each setting changes, and a pick is
-    // offered only where its list has something to pick.
+    // input that would change them, nor a typed command. Otherwise a pick
+    // is offered where its list has something to pick.
     let changeable = if state.native() {
         Changeability::default()
     } else {
-        let capabilities = state.capabilities();
-        let listed = picks(&models, &efforts, &permissions, &modes);
-        Changeability {
-            model: changeable(capabilities.model.as_ref(), listed.model),
-            effort: changeable(capabilities.effort.as_ref(), listed.effort),
-            permission: changeable(capabilities.permission.as_ref(), listed.permission),
-            mode: changeable(capabilities.mode.as_ref(), listed.mode),
-        }
+        picks(&models, &efforts, &permissions, &modes)
     };
     SettingsView {
         models,
@@ -565,9 +513,7 @@ pub fn new_agent_settings(catalogue: &wire::Catalogue, chosen: &NewAgentChoices)
             .or(starting_effort(&starting, model)),
     );
     let model_value = model.map(|model| model.value.as_str());
-    let offered = |permission: &wire::OfferedPermission| {
-        permission.settable && takes(&permission.models, model_value)
-    };
+    let offered = |permission: &wire::OfferedPermission| takes(&permission.models, model_value);
     let starting_permission = starting.permission.as_deref().filter(|value| {
         catalogue
             .permissions
@@ -591,13 +537,14 @@ pub fn new_agent_settings(catalogue: &wire::Catalogue, chosen: &NewAgentChoices)
     {
         unlisted.display_name = name_or_value(&offered.display_name, &offered.value);
     }
-    let settable_modes = || catalogue.modes.iter().filter(|mode| mode.settable);
     let mode = chosen.mode.as_deref().or_else(|| {
-        settable_modes()
+        catalogue
+            .modes
+            .iter()
             .find(|mode| mode.normal)
             .map(|mode| mode.value.as_str())
     });
-    let modes = mode_choices(settable_modes(), mode);
+    let modes = mode_choices(catalogue.modes.iter(), mode);
     let changeable = picks(&models, &efforts, &permissions, &modes);
     SettingsView {
         models,
@@ -674,9 +621,8 @@ pub fn new_agent_pick(
                 (Some(_), None) => {}
             }
             let model_value = entry.map(|entry| entry.value.as_str()).or(model.as_deref());
-            let offered = |permission: &wire::OfferedPermission| {
-                permission.settable && takes(&permission.models, model_value)
-            };
+            let offered =
+                |permission: &wire::OfferedPermission| takes(&permission.models, model_value);
             let dropped = chosen.permission.as_deref().is_some_and(|value| {
                 catalogue
                     .permissions
@@ -706,45 +652,21 @@ pub fn new_agent_pick(
     next
 }
 
-/// How a setting changes, as the agent's capabilities say: a pick where
-/// they say pick and the list offers one (`listed`), the agent's own step
-/// or typed command, else not at all.
-fn changeable(change: Option<&wire::SettingChange>, listed: Changeable) -> Changeable {
-    let Some(change) = change else {
-        return Changeable::NotOffered;
-    };
-    match change.control() {
-        wire::SettingControl::Pick => listed,
-        wire::SettingControl::Step => Changeable::Cycle,
-        wire::SettingControl::Command if !change.command.is_empty() => {
-            Changeable::ByTyping(change.command.clone())
-        }
-        wire::SettingControl::Command | wire::SettingControl::Unspecified => Changeable::NotOffered,
-    }
-}
-
 /// Which settings a pick changes, from the lists: a model whenever the
 /// catalogue offers any, an effort when the current model takes some, a
-/// permission when one is settable, and a mode when there are two to
-/// choose between.
+/// permission when one is settable, and a mode when the catalogue lists
+/// two to choose between.
 fn picks(
     models: &[ModelChoice],
     efforts: &[EffortChoice],
     permissions: &[PermissionChoice],
     modes: &[ModeChoice],
 ) -> Changeability {
-    let pick = |offered: bool| {
-        if offered {
-            Changeable::Pick
-        } else {
-            Changeable::NotOffered
-        }
-    };
     Changeability {
-        model: pick(models.iter().any(|model| !model.unlisted)),
-        effort: pick(efforts.iter().any(|effort| !effort.unlisted)),
-        permission: pick(permissions.iter().any(|permission| permission.settable)),
-        mode: pick(modes.iter().filter(|mode| mode.settable).count() >= 2),
+        model: models.iter().any(|model| !model.unlisted),
+        effort: efforts.iter().any(|effort| !effort.unlisted),
+        permission: permissions.iter().any(|permission| permission.settable),
+        mode: modes.iter().filter(|mode| !mode.unlisted).count() >= 2,
     }
 }
 
@@ -752,19 +674,13 @@ fn picks(
 /// no such pick. The id is the sender's to fill.
 pub fn setting_input(kind: Kind, change: &SettingChange) -> Option<wire::Input> {
     use wire::{
-        AcpInput, ClaudePtyInput, ClaudeSdkInput, CodexInput, CyclePermissionMode, KindInput,
-        SetEffort, SetMode, SetModel, SetPermission, acp_input, claude_pty_input, claude_sdk_input,
-        codex_input,
+        AcpInput, ClaudeSdkInput, CodexInput, KindInput, SetEffort, SetMode, SetModel,
+        SetPermission, acp_input, claude_sdk_input, codex_input,
     };
     let model = |model: &String| SetModel {
         model: Some(model.clone()),
     };
     let of = match (kind, change) {
-        (Kind::ClaudePty, SettingChange::CyclePermission) => KindInput::ClaudePty(ClaudePtyInput {
-            of: Some(claude_pty_input::Of::CyclePermissionMode(
-                CyclePermissionMode {},
-            )),
-        }),
         (Kind::ClaudeSdk, SettingChange::Model(name)) => KindInput::ClaudeSdk(ClaudeSdkInput {
             of: Some(claude_sdk_input::Of::Model(model(name))),
         }),
@@ -861,24 +777,20 @@ fn plan_after(state: &SessionState) -> Option<&'static str> {
 /// before acting with plan among them, as Claude's own Shift+Tab does:
 /// stepping onto plan sets the mode, and stepping off it onto a permission
 /// leaves plan. Otherwise the next mode where the agent offers modes; else
-/// its own next permission where it only cycles; else the next settable
-/// permission that still asks before acting. None where nothing can change
-/// from here.
+/// the next settable permission that still asks before acting. None where
+/// nothing can change from here.
 pub fn cycle_step(view: &SettingsView, plan_after: Option<&str>) -> Option<SettingChange> {
-    if view.changeable.permission == Changeable::Cycle {
-        return Some(SettingChange::CyclePermission);
-    }
     let modes: Vec<(&str, bool, bool)> = view
         .modes
         .iter()
-        .filter(|mode| mode.settable)
+        .filter(|mode| !mode.unlisted)
         .map(|mode| (mode.value.as_str(), mode.current, mode.normal))
         .collect();
-    let picks_mode = view.changeable.mode == Changeable::Pick;
+    let picks_mode = view.changeable.mode;
     let plan = view
         .modes
         .iter()
-        .find(|mode| mode.settable && mode.value == wire::permissions::PLAN);
+        .find(|mode| !mode.unlisted && mode.value == wire::permissions::PLAN);
     let planning = plan.is_some_and(|plan| plan.current);
     let permissions = || -> Vec<(&str, bool, bool)> {
         view.permissions
@@ -897,7 +809,7 @@ pub fn cycle_step(view: &SettingsView, plan_after: Option<&str>) -> Option<Setti
     };
     if let Some(after) = plan_after
         && picks_mode
-        && view.changeable.permission == Changeable::Pick
+        && view.changeable.permission
         && let Some(plan) = plan
     {
         let mut steps = permissions();
@@ -915,10 +827,10 @@ pub fn cycle_step(view: &SettingsView, plan_after: Option<&str>) -> Option<Setti
     if picks_mode && let Some(value) = next_of(&modes) {
         return Some(SettingChange::Mode(value));
     }
-    match view.changeable.permission {
-        Changeable::Pick => next_of(&permissions()).map(SettingChange::Permission),
-        _ => None,
+    if view.changeable.permission {
+        return next_of(&permissions()).map(SettingChange::Permission);
     }
+    None
 }
 
 /// The value after the current one, (value, current, normal) in order,
@@ -1020,7 +932,7 @@ fn effort_choices(model: Option<&ModelChoice>, current: Option<&str>) -> Vec<Eff
 /// The `offered` permissions with `current` marked, one they lack added
 /// after them; an empty current value is Codex's custom settings. A
 /// permission that names its models is settable only while `model` is one
-/// of them.
+/// of them, and one the catalogue does not list never is.
 fn permission_choices<'a>(
     offered: impl Iterator<Item = &'a wire::OfferedPermission>,
     current: Option<&str>,
@@ -1035,7 +947,7 @@ fn permission_choices<'a>(
             unlisted: false,
             normal: offered.normal,
             never_asks: offered.never_asks,
-            settable: offered.settable && takes(&offered.models, model),
+            settable: takes(&offered.models, model),
         })
         .collect();
     if let Some(value) = current
@@ -1068,7 +980,6 @@ fn mode_choices<'a>(
             current: current == Some(offered.value.as_str()),
             unlisted: false,
             normal: offered.normal,
-            settable: offered.settable,
         })
         .collect();
     if let Some(value) = current
@@ -1080,7 +991,6 @@ fn mode_choices<'a>(
             current: true,
             unlisted: true,
             normal: false,
-            settable: false,
         });
     }
     modes

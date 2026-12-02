@@ -36,7 +36,6 @@ import sh.amux.values.Attention
 import sh.amux.values.CardState
 import sh.amux.values.ChangeTotals
 import sh.amux.values.Changeability
-import sh.amux.values.Changeable
 import sh.amux.values.ChatFrame
 import sh.amux.values.Choice
 import sh.amux.values.ChoiceOutcome
@@ -96,7 +95,7 @@ class ChatScreenTest {
         provider = FixtureProviders.of(Kind.ClaudeSdk).first,
         capabilities = FixtureProviders.of(Kind.ClaudeSdk).second,
         phase = phase,
-        composer = ComposerView(mode = mode, switchedAway = false, activity = null),
+        composer = ComposerView(mode = mode, activity = null),
         controls = ControlsSummary(effort = null, mode = null, model = "Opus 4.6", permission = null),
         connection = Connection.Live,
         caughtUp = true,
@@ -143,10 +142,10 @@ class ChatScreenTest {
         permissions = emptyList(),
         modes = emptyList(),
         changeable = Changeability(
-            model = Changeable.Pick,
-            effort = Changeable.NotOffered,
-            permission = Changeable.NotOffered,
-            mode = Changeable.NotOffered,
+            model = true,
+            effort = false,
+            permission = false,
+            mode = false,
         ),
         commands = emptyList(),
     )
@@ -434,9 +433,6 @@ class ChatScreenTest {
                 Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false),
                 Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
             ),
-            questionNote = false,
-            questionSkip = false,
-            questionReply = false,
             replyInstead = false,
             stopsTurn = true,
             defaultToNo = false,
@@ -486,9 +482,6 @@ class ChatScreenTest {
             Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false),
             Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
         ),
-        questionNote = false,
-        questionSkip = false,
-        questionReply = false,
         replyInstead = false,
         stopsTurn = true,
         defaultToNo = false,

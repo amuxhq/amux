@@ -32,7 +32,7 @@ Each suite proves things at one boundary.
 | Boundary | What it proves | Main homes |
 | --- | --- | --- |
 | Interpreter | Each provider event yields one step: keyed items, appends and a snapshot, with no hidden IO or clock; checkpoints resume from any prefix. | `crates/interpret/tests`, `crates/attachments` |
-| Provider adapter | Real provider bytes and hooks reach the interpreter, commands produce the right provider writes, and captures join the corpus sanitized and inventoried. Terminal Claude's cases run on Unix only: Windows does not host it (see [Windows, as a stated cost](ARCHITECTURE.md#windows-as-a-stated-cost)). | `crates/agent/tests`, `crates/qualification` (the probes and their recordings), `crates/provider-fakes` |
+| Provider adapter | Real provider bytes reach the interpreter, commands produce the right provider writes, and captures join the corpus sanitized and inventoried. | `crates/agent/tests`, `crates/qualification` (the probes and their recordings), `crates/provider-fakes` |
 | Single daemon | Ingest commits a step's items, snapshot and cursor together, assigns revisions, pages and subscribes without loss, and reclaims only what was ingested. | `crates/journal`, `crates/store`, `crates/node/tests` |
 | Many daemons | Discovery, trust, routing, relay, replication, inventory, families and blobs hold across production runtimes under faults. | `crates/net-harness/tests`, `crates/simnet/tests` |
 | Client model | `update(state, msg)` gives the same state under any arrival order; inputs reach a settled, rejected or uncertain state. | `crates/ui-state/tests/spec` |
@@ -143,9 +143,8 @@ Under `cargo nextest run` the same switch is the environment: `TESTNET_MODE=simu
 
 ## Holding a test back on Windows
 
-A test runs on every desktop platform. Windows leaves out a short list of features by choice: terminal Claude
-(`claude_pty`), the wt workspace backend, the browser extension's native host, SSH with a Windows
-machine at the far end, Arm64 release artifacts, and the terminal client beyond its free fixes. A test of one of
+A test runs on every desktop platform. Windows leaves out a short list of features by choice: the wt workspace
+backend, the browser extension's native host, SSH with a Windows machine at the far end, Arm64 release artifacts, and the terminal client beyond its free fixes. A test of one of
 those may be compiled out on Windows, and its gate says which:
 
 ```rust
@@ -205,9 +204,9 @@ Names carry the platform's suffix (`dispatch::program`, `os::paths::exe_name`) a
 
 The same rule holds the code: desktop-platform conditionals (`cfg(unix)`, `cfg(windows)`, a desktop `target_os`,
 `target_family`, `std::os::unix`, `std::os::windows`, `libc::`, `windows_sys::`) live in the homes named for
-platform code: `crates/os`, agent-dir's `local_socket`, `crates/pty-host`, node's `platform` and the supervisor's
+platform code: `crates/os`, agent-dir's `local_socket`, node's `platform` and the supervisor's
 `login` and `keep_awake`, the terminal client's `platform`, the phone bridges (`app-ffi`, `app-jni`), the
-launcher, and two harnesses' own `src/platform/` (provider-fakes' terminal and socket fakes, qualification's
+launcher, and two harnesses' own `src/platform/` (provider-fakes' tool-shell sessions, qualification's
 performance readers). A home's tests are held like any other test, since they test the API callers use without `cfg`; only a home's file for one OS (`process/unix.rs`) may gate the tests of its own code. So a home's shared `tests.rs` holds what is true on every OS, with no gate, and a test of one OS's mechanism (a Job Object, a reused pid) sits in that OS's own module beside its code, declared there with `#[cfg(test)] mod tests;` (`process/windows/tests.rs`, or `signal/windows_tests.rs` named by `#[path]` from `signal/windows.rs`), with the roles and helpers only that OS has, which the shared tests reach through `imp::tests`. Elsewhere, a module gated whole for a feature Windows leaves out carries the same comment, on a gate that leaves it out of a Windows build (`cfg(not(windows))`, never `cfg(windows)`). The mobile
 axis (`target_os = "ios"`, `target_os = "android"`) is a product choice and may appear anywhere, and so may
 `cfg!(windows)` read as a value, such as a default editor or a path separator, rather than as the condition of a
@@ -331,7 +330,7 @@ target names narrow the run); its corpus and any crashing input stay under `targ
 command that replays it. The recipe's comment names the tool it needs installed.
 
 `just sanitize address` and `just sanitize thread` run the tests that reach amux's unsafe code and C: the phone's C
-ABI and runtime, the store over SQLite, the journal, the pty host, the agent socket, and the library tests of the node
+ABI and runtime, the store over SQLite, the journal, the agent socket, and the library tests of the node
 and the terminal client. Each builds on the pinned nightly with the standard library under the sanitizer, in
 `target/sanitize/<kind>`, along with the `amux` and fake providers the tests' nets start, so their agents run under it
 too. The address sanitizer fails on an access outside an allocation, a use after free or a double free, the thread
@@ -379,8 +378,7 @@ targets re-records every Rust golden in the table.
 
 | Fixture | Where | Updated by |
 | --- | --- | --- |
-| Live-run captures: sessions amux's own agent drove on the installed provider; each kind's folder is its whole corpus, terminal Claude's played back on Unix only | `crates/interpret/fixtures/{claude_sdk,claude_pty,codex}/live` | `just live <kind>`, then `claude-probe join` or `codex-probe join` from `target/live/recordings/<kind>/<scenario>`; see each README |
-| Terminal Claude transcripts no recording covers | `crates/interpret/fixtures/claude_pty/transcripts` | a new capture; see its README |
+| Live-run captures: sessions amux's own agent drove on the installed provider; each kind's folder is its whole corpus | `crates/interpret/fixtures/{claude_sdk,codex}/live` | `just live <kind>`, then `claude-probe join` or `codex-probe join` from `target/live/recordings/<kind>/<scenario>`; see each README |
 | Agent-process replays cut from those recordings | `crates/agent/tests/replay` | by hand; see its README |
 | Interpreter emission goldens (`*.json` input, `*.golden` output) per kind | `crates/interpret/fixtures` | `just goldens //crates/interpret:unit //crates/interpret:integration` |
 | View data goldens | `crates/ui-view/tests/goldens` | `just goldens //crates/ui-view:integration` |
@@ -402,7 +400,7 @@ terminal and the phone enact the same story each in their own way. The terminal 
 installation set up long ago (setting up dismissed), so its client opens on home;
 a story marked `first_run` keeps them new.
 
-The shared stories are `reach-host`, `conversation-decision-claude-pty`, `conversation-decision-claude-sdk`,
+The shared stories are `reach-host`, `conversation-decision-claude-sdk`,
 `conversation-decision-codex`, `leave-and-recover`, `manage-agent`, `attachment-or-review` and `keep-authority`.
 The terminal has `first-run` of its own: a first `amux` walked through setting up, another machine pairing
 with the PIN it shows, a browser sign-in at the net's account service, quitting half way and resuming. The

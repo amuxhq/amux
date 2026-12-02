@@ -8,18 +8,19 @@ chat shows. There is one per agent kind, in
 
 | Kind | Provider | Module |
 |---|---|---|
-| `claude_pty` | Claude Code in a terminal | [`interpret::claude_pty`](../crates/interpret/src/claude_pty/mod.rs) |
-| `claude_sdk` | Headless Claude over stream-JSON | [`interpret::claude_sdk`](../crates/interpret/src/claude_sdk/mod.rs) |
+| `claude_sdk` | Claude Code, headless, over stream-JSON | [`interpret::claude_sdk`](../crates/interpret/src/claude_sdk/mod.rs) |
 | `codex` | The Codex app server over JSON-RPC | [`interpret::codex`](../crates/interpret/src/codex/mod.rs) |
 | `acp` | Any agent that speaks the Agent Client Protocol over stdio (Antigravity, OpenCode, Grok, or one a person adds) | [`interpret::acp`](../crates/interpret/src/acp/mod.rs) |
 
-The two Claude kinds write the same item and snapshot messages and share
-everything about drawing a call, a boundary and an agent message
-([`claude_common`](../crates/interpret/src/claude_common.rs)); they differ
-in how they read their provider and how an answer reaches it. No kind's
-interpreter takes anything from another kind's module: the one-line
-renderings every kind's goldens print are in
-[`describe`](../crates/interpret/src/describe.rs).
+No kind's interpreter takes anything from another kind's module: what every
+kind composes (the person's queue, the asks, step assembly, replies to input) is in
+[`shared`](../crates/interpret/src/shared.rs), and the one-line renderings
+every kind's goldens print are in
+[`describe`](../crates/interpret/src/describe.rs). Claude's own item body,
+tool vocabulary and task list are in
+[`claude_sdk/items.rs`](../crates/interpret/src/claude_sdk/items.rs), its
+answers to asks in `claude_sdk/answers.rs` and a subagent's own
+conversation in `claude_sdk/conversation.rs`.
 
 The interpreters are the only place provider facts are read, and, with the
 client's thin per-kind layer, the only code that decodes an item or snapshot
@@ -31,8 +32,7 @@ described from the client's side in [the chat vocabulary](CHAT_VOCABULARY.md).
 
 Provider messages reach an interpreter only as types. Every fact is decoded
 by its provider's protocol crate (`acp_protocol` for ACP agents, `codex_protocol` for Codex,
-`claude_protocol::stream` for headless Claude, `claude_protocol::transcript`
-and `claude_protocol::hooks` for terminal Claude) and every line an
+`claude_protocol::stream` for Claude) and every line an
 interpreter writes is built from the same crate's types and encoded by it;
 see [the provider crates](PROVIDER_CRATES.md). Decoding is tolerant, so a
 provider update reads as `Unknown` where it is new rather than stopping the
@@ -41,8 +41,7 @@ which are whatever the tool wrote, and a tool server's form content; small
 `Deserialize` structs read the fields an interpreter needs out of them.
 `just typed-provider-check`, part of `just premerge`, fails on `json!`, a field
 looked up by name or bytes parsed into a `serde_json::Value` anywhere else
-in the interpreters, the agent's provider handshake or Claude's messaging
-socket.
+in the interpreters or the agent's provider handshake.
 
 ## The interface
 
@@ -60,8 +59,7 @@ no ids (they arrive on inputs and facts) and does no I/O. It implements
 | `unknown_snapshot()` | The snapshot body with every field unknown |
 | `pending_messages(state)` | Agent messages the provider accepted and has not consumed yet; a one-shot agent waits for this to be empty |
 | `wake_at(state)` | When it next wants a `Tick` that no event would bring; the agent process arms a timer for it. None by default |
-| `typed_unrecorded(state)` | A prompt typed that the provider has not recorded yet, where the record starts the turn (terminal Claude); a one-shot agent waits for it too |
-| `holds(state)` | What the provider process holds that ending it would lose or cut short: its background jobs (for Codex, also a command known to run on past its turn before Codex lists it), Codex's subagent threads still running, a turn it owes for a job that ended between turns (both Claudes report one in a turn they start themselves), its scheduled wake-ups (terminal Claude's Stop `session_crons`; headless Claude's kept from ScheduleWakeup, CronCreate and CronDelete), an ACP session the agent cannot reopen in a new process, and a grant amux sent for the session (a rule or a directory: a permission mode for the session, as approving a plan sends Claude, is the agent's permission from then on, recorded on its snapshot at once, and a resume starts in it). An agent suspends only while it holds nothing; each new process starts holding nothing |
+| `holds(state)` | What the provider process holds that ending it would lose or cut short: its background jobs (for Codex, also a command known to run on past its turn before Codex lists it), Codex's subagent threads still running, a turn it owes for a job that ended between turns (Claude reports one in a turn it starts itself), its scheduled wake-ups (Claude's, kept from ScheduleWakeup, CronCreate and CronDelete), an ACP session the agent cannot reopen in a new process, and a grant amux sent for the session (a rule or a directory: a permission mode for the session, as approving a plan sends Claude, is the agent's permission from then on, recorded on its snapshot at once, and a resume starts in it). An agent suspends only while it holds nothing; each new process starts holding nothing |
 | `housekeeping(state)` | Where the housekeeping it does on its own while idle (an idle compaction) stands: due, running or settled. Settled by default |
 | `fact_shape(fact)`, `input_shape(input)`, `item_shape(body)`, `structure(state)` | What the agent's record keeps of a fact, an input, an item body and the state: shapes and keys, never content. `fact_shape` has no default, so a new kind says which reader its provider needs |
 | `describe_item`, `describe_snapshot`, `fixture_input`, `recording` | What the golden harness needs to render bodies, build authored inputs and read recorded corpora |
@@ -71,15 +69,13 @@ of the agent's [provider subagents](#provider-subagents) (`ChildInput`), an
 agent message with the envelope its daemon set, the daemon's word that a Codex agent was renamed,
 a `Tick`, the provider's exit, the daemon being lost, a stop request, the process
 exiting, or the agent folder's git facts (`Git`, none outside a repository),
-which the shared core publishes on the snapshot. A fact carries its `Channel`: `Transcript`, `Hook` and `Agent` for
-terminal Claude, `Stream` for headless Claude, `Rpc` for Codex and ACP agents.
+which the shared core publishes on the snapshot. A fact carries its `Channel`: `Stream` for Claude, `Rpc` for Codex
+and ACP agents, and `Agent` for the agent process's own facts.
 
 An `Effect` is something the agent process does on the interpreter's behalf,
 in order: write bytes to the provider (`ProviderWrite`), reply to an input
 (`Reply`), hand an agent message to the provider's own injection channel
-(`Inject`), type a semantic input into terminal Claude (`Terminal`), send a
-headless user message (`UserMessage`), follow a transcript file
-(`FollowTranscript`), send a Codex turn whose input carries attachments
+(`Inject`), send Claude a user message (`UserMessage`), send a Codex turn whose input carries attachments
 (`CodexTurnInput`), send an ACP prompt whose content carries attachments
 (`AcpPrompt`), save the provider's session id for the next incarnation
 (`ProviderSession`), log a line for amux's developers (`Log`), write a blob an item refers to (`WriteBlob`), or end the
@@ -87,10 +83,11 @@ process (`Exit`).
 
 ## Idle compaction
 
-Claude's own terminal compacts a long conversation left idle just before its
-hour-long prompt cache expires, so the summary is written from the cache and
-the next prompt sends the summary instead of the whole conversation
-uncached. Headless Claude and Codex do not, so their interpreters do it:
+Claude Code's own terminal compacts a long conversation left idle just
+before its hour-long prompt cache expires, so the summary is written from the
+cache and the next prompt sends the summary instead of the whole
+conversation uncached. Headless Claude and Codex do not, so their
+interpreters do it:
 each asks `wake_at` for the moment the agent has been idle long enough, and
 the tick that reaches it starts a compaction.
 
@@ -114,14 +111,13 @@ starts it then.
 The compaction is nobody's turn (`Shared::housekeeping_started`): no prompt
 is drawn and no turn is opened or reported, so no parent hears a report and no
 one-shot rule fires; the phase reads working and the queue waits until it
-ends. Headless Claude's is a `/compact` user message under a uuid of
+ends. Claude's is a `/compact` user message under a uuid of
 amux's, whose result ends it; Codex's is `thread/compact/start`, whose turn
 is recognised by id and swallowed, with agent messages held until it
 completes. Neither holds the queue for ever: one with no result after ten
-minutes (headless Claude), or no turn started after two (Codex), stops
-holding it. The row says so: `Compaction.idle`, on headless Claude's
-compaction item and on Codex's. Terminal Claude compacts on
-its own, and its transcript is not known to mark an idle compaction apart.
+minutes (Claude), or no turn started after two (Codex), stops
+holding it. The row says so: `Compaction.idle`, on Claude's
+compaction item and on Codex's.
 
 ## Notices
 
@@ -141,15 +137,14 @@ turn starts, or for a sign-in, until the provider reports it is signed in, which
 only a report made after the failure can say: the sign-in and usage state held
 from before it can't. Nothing blocks while a turn runs, because a provider may
 carry on after an error. Each kind recognises
-its own: a refused connection in terminal Claude ends its turn completed, and its
-only word of a spent limit is the error row it writes in place of an answer.
+its own.
 
 A sign-in problem never takes the composer away: the person signs in outside
 amux and sends again, and that send is the retry. A running provider sees the
 new credential without a restart in the common cases, measured against a local
 stand-in for each API in November 2026 (Claude 2.1.327, Codex 0.166):
 
-- Headless Claude rereads its stored credential on the request after a refused
+- Claude rereads its stored credential on the request after a refused
   one. From a `.credentials.json` file the next send carries the new one; from
   the macOS Keychain it reads through a cache of about 30 seconds, so a send in
   that window fails once more.
@@ -224,8 +219,7 @@ The kind-neutral part every interpreter composes is `interpret::Shared`
 open asks, the set of accepted but unconsumed agent messages, `working_on`,
 the turn counter, the prompts awaiting their reflection, the items still
 open, and the last snapshot. A person's prompt goes to the provider at once
-when it is ready (started, no turn running, no ask open, no typed prompt
-still waiting for the provider to record it) and nothing waits ahead of it, and is answered accepted. An incarnation's first
+when it is ready (started, no turn running, no ask open) and nothing waits ahead of it, and is answered accepted. An incarnation's first
 prompt, given before its provider can take input with nothing ahead of it, is
 that first turn already, whether it creates the agent, resumes it or wakes it
 from suspension: it is answered accepted, drawn by the incarnation's first
@@ -381,18 +375,16 @@ subagent is not running.
 
 ### Claude's subagents
 
-Both Claude kinds build a subagent's chat with one builder
-(`claude_subagent::Conversation`): its prompt, thinking, replies, and calls
+A Claude subagent's chat holds its prompt, thinking, replies, and calls
 with their results, keyed as the agent's own are; its snapshot body is a
-`ClaudeSnapshot`. What differs is where the parts come from.
+`ClaudeSnapshot`.
 
 Claude keeps one task list for a session, its subagents included: a task a
 subagent creates is listed by its host's `TaskList`. So a subagent's
 `TaskCreate` and `TaskUpdate` change the agent's own task list, and, like
 the agent's own task calls, draw no row.
 
-**Headless Claude** forwards each subagent's frames on its own stream,
-tagged with the subagent's `agent_id` (the task id) and the call that
+Claude forwards each subagent's frames on its own stream, tagged with the subagent's `agent_id` (the task id) and the call that
 started it.
 
 - A `task_started` of type `local_agent` starts the subagent, in the step
@@ -439,57 +431,13 @@ started it.
   `stop_task`. The agent's own list names neither.
 - A call it makes to amux's status tool sets its own working-on line.
 
-**Terminal Claude** writes each subagent's conversation to a file of its
-own, `<session>/subagents/agent-<id>.jsonl`, beside its `meta.json`
-(`agent-<id>.meta.json`), which names the call that launched it and its
-parent subagent.
-
-- Claude's `SubagentStart` hook, which amux registers in its launch
-  settings, names the subagent, and the interpreter asks the agent process
-  to follow its file (`FollowSubagent`), and asks again at each later
-  `SubagentStart` for it, as when a nested subagent's notice wakes it, so
-  the agent process reads the file at once. One with an empty `agent_type` is
-  Claude's own helper (a compaction's summary, a title) and is nothing amux
-  shows. The agent process sends the meta first, then the file's user,
-  assistant and system rows, on the `SubagentTranscript` channel; a file it
-  can no longer read, or one shorter than what it read, becomes an error
-  item in the subagent's chat.
-- The subagent starts once its call's row is drawn, or at its first row or
-  ask; the call's row opens its chat once both are there.
-- It ends on its parent's notice that its task ended (the queued
-  notification or the notification row), on the refused result of the
-  Agent call it ran under in the foreground, or on the agent's exit.
-  Claude can write the notice before the subagent's last rows, so the end
-  waits for the file to be drained (`DrainSubagent`): it lands once the row
-  of the reply the notice quotes is read, once the agent process says it
-  read the file to its end, or after two seconds. `SubagentStop` is no end:
-  Claude raises it when a subagent's turn stops. A top-level subagent's
-  notice opens the agent's turn, as Claude answers it with one.
-- Its record goes with its end. `SubagentStart` (or an ask) naming it
-  again while a SendMessage call to it is open (announced by its
-  `PreToolUse`, or drawn and not yet answered) is a continuation: a new
-  start at once, under that call, in the chat of whoever made it. Claude
-  can write the continued run's notice before its result of the
-  SendMessage; how the run ended is kept only until that result, which
-  hands it back.
-- A run's prompt is the subagent's first user row in that run; Claude
-  writes a continuation's as a note to the model (`isMeta`) from the
-  coordinator, its message wrapped in two lines of Claude's own, which are
-  left out. Claude's other notes to the model draw nothing.
-- Its asks come from `PermissionRequest` hooks carrying its `agent_id`, and
-  its working-on line from its `PreToolUse` of amux's status tool.
-- Terminal Claude has no way to stop one subagent: it lists no job, and a
-  stop addressed to one is refused.
-
 **What a call hands back.** The result of a call that ran a subagent is
 written for the parent's model, not a reader: Claude frames the report
 (`[Subagent hand-back] … The report follows:`), indents every line of it,
 lists the tools the subagent used in a tag above the frame, and puts the
-subagent's id and usage below. The call's row carries the report itself.
-Headless Claude sends a subagent's last frame before the result of the
-call that ran it, so the row takes the subagent's own last words; terminal
-Claude reads the subagent's file apart from its parent's, so the row takes
-the report out of the frame. The agent's own background Agent call
+subagent's id and usage below. The call's row carries the report itself:
+Claude sends a subagent's last frame before the result of the call that ran
+it, so the row takes the subagent's own last words. The agent's own background Agent call
 finishes as launched, with no words, final with its turn: the subagent's
 chat and Claude's notification at its end say how it went. A SendMessage
 that resumes a stopped subagent returns at once with JSON for the model
@@ -515,20 +463,13 @@ the process id Codex lists), which a stop names. The snapshot envelope carries h
 puts on the fleet row. The shared part holds the list and publishes it; each
 interpreter sets it from what its provider says:
 
-- **Headless Claude** states its jobs: `background_tasks_changed` replaces
+- **Claude** states its jobs: `background_tasks_changed` replaces
   the list, and a `task_started` or `task_updated` that marks a task
   backgrounded (a task sent to the background after it started says so only
   in `task_updated`'s `is_backgrounded`) adds it with its call's key,
   command and start. A task that finishes leaves the list. Tasks Claude
   marks ambient (its own housekeeping, such as memory consolidation) are
   nothing the person started: they are neither listed nor drawn.
-- **Terminal Claude** adds a job when a Bash result's `backgroundTaskId`
-  says one started, lists its jobs in the `Stop` hook at each turn's end,
-  and drops one when its task notification row arrives.
-
-A subagent is an agent of its own, never one of its host's jobs: a Claude
-subagent and a shell it started are listed in its own snapshot (see
-[Claude's subagents](#claudes-subagents)).
 - **Codex** is asked: at a turn's end with a command still running, the
   interpreter sends `thread/backgroundTerminals/list` (ids
   `amux-jobs-<n>-<page>`, following `nextCursor`) and publishes the commands
@@ -539,24 +480,26 @@ subagent and a shell it started are listed in its own snapshot (see
   Codex runs no turn for it; a turn's end with nothing still running
   empties it.
 
+A subagent is an agent of its own, never one of its host's jobs: a Claude
+subagent and a shell it started are listed in its own snapshot (see
+[Claude's subagents](#claudes-subagents)).
+
 A listed job no call is known to have started shows by its description, from
 when it was first listed. The list is emptied when the provider exits, and a
-new incarnation starts with none. A clean exit of Codex or headless Claude
-ends their jobs; a provider killed alone can leave them running, orphaned,
-and terminal Claude's `/exit` can move the session and its jobs into
-Claude's own background. Once the provider has exited nothing reports on
+new incarnation starts with none. A clean exit of Codex or Claude ends their
+jobs; a provider killed alone can leave them running, orphaned. Once the
+provider has exited nothing reports on
 such jobs, so amux lists none.
 
 **Stopping one job.** `StopJob` names a job by its key and leaves the agent
-running. Headless Claude sends `stop_task` with the task id; Codex sends
+running. Claude sends `stop_task` with the task id; Codex sends
 `thread/backgroundTerminals/terminate` with the thread and process id (ids
 `amux-stop-<key>`). The job reads `stopping` until the provider says it
 ended (Claude's task notification or a list without it; Codex's item
 completing); a refusal (Claude's error, Codex's error or `terminated:
 false`) clears `stopping` and sets `stop_error` in the provider's words,
 and the job can be stopped again. A key no running job has is refused
-unsupported. Terminal Claude has no way to stop one job, and its interpreter
-takes no `StopJob`; `ui_view` offers the stop only on the other two kinds.
+unsupported. `ui_view` offers the stop on Claude and Codex agents.
 
 ## The catalogue
 
@@ -574,7 +517,7 @@ starts with, `Catalogue.new_agent`, is the host's to fill; an agent's own
 catalogue leaves it out. An unchanged list writes
 nothing.
 
-- **Headless Claude** offers what its `initialize` answer lists; a plugin
+- **Claude** offers what its `initialize` answer lists; a plugin
   reload's answer and Claude's unasked `commands_changed` event replace the
   commands.
 - **Codex** offers what `model/list` and `skills/list` answer. Codex sends
@@ -583,13 +526,6 @@ nothing.
   `amux-skills-<n>` after the first) and rebuilds from the answer. Notices
   that arrive while an ask is out cost one more ask after its answer. Codex
   says nothing when its models change, so they are asked once per server.
-- **Terminal Claude** cannot be asked, so it offers what its host's Claude
-  offers in the agent's own folder: the daemon asks the host's Claude from
-  inside that folder (so a project's own commands and skills are listed),
-  hands it the models and commands in `AgentSpec.offered`, and it publishes
-  them, with its own permissions, when it launches. A folder's answer is
-  kept in memory as long as the host's copy would be; a failed ask falls
-  back to the host's copy.
 
 Each snapshot also states the running model's display name: the catalogue
 entry amux chose the model as, while that entry stands for the reported
@@ -609,36 +545,33 @@ switch names the permission it agrees to, so an answer that agreed to
 something other than what the provider would do is refused. Clients
 draw both from these facts alone.
 
-- **Claude, both kinds.** `ExitPlanMode` is drawn as its plan, keyed by the
+- **Claude.** `ExitPlanMode` is drawn as its plan, keyed by the
   call, once its input carries the plan. The choices are start building,
   start switching permission, and keep planning. The switch is the one
-  Claude's own plan menu makes, by one rule for both kinds: never ask where
-  Claude was launched allowing it, else auto mode where Claude offers it
-  for the running model, else accept edits. Terminal Claude's switch
-  follows from its launch arguments and the host's catalogue. The ask names the switch when
+  Claude's own plan menu makes: never ask where Claude was launched
+  allowing it, else auto mode where Claude offers it for the running
+  model, else accept edits. The ask names the switch when
   it opens; an answer agreeing to it names no permission, so it can only
   agree to the one the person was shown. While Claude is in plan mode,
   its `Write`, `Edit`, `MultiEdit` and `NotebookEdit` calls draw nothing:
   plan mode lets Claude write only its plan file, and the declaration
   carries the whole plan. The ask closes on the person's answer, when the
   agent leaves plan (an approval, read by the permission it left for), when
-  the next turn starts, or when a prompt is typed instead, which dismisses
-  the plan: headless Claude has the call refused and its turn ended, and
-  terminal Claude has its menu cancelled with the interrupt key, so the
-  prompt starts the next turn. Headless Claude leaves plan with the plan
+  the next turn starts, or when a prompt is sent instead, which dismisses
+  the plan: Claude has the call refused and its turn ended, so the prompt
+  starts the next turn. Claude leaves plan with the plan
   waiting only through amux's own permission or mode change, which answers
   the call as approved with that permission.
 
   Claude holds plan and its permission in one setting, its permission
   mode; amux reports them apart. Plan is a mode (`plan`, beside `default`,
   which does not plan), and while Claude plans, however it got there (a
-  mode input, Claude moving itself, Shift+Tab in its terminal, a launch in
-  plan), the agent reports mode `plan` and, as its permission, the one it
+  mode input, Claude moving itself, a launch in plan), the agent reports mode `plan` and, as its permission, the one it
   goes back to: the last permission it was in, else the one it was created
   with. Approving the plan goes back to that permission, or to the switch
   the ask offered, which is then the one remembered; a mode input of
   `default` does the same; and a permission chosen while planning leaves
-  plan for that permission, as Claude's own cycle does
+  plan for that permission, as Claude Code's own permission key does
   (`AgentCapabilities.permission_ends_plan`).
 - **Codex** streams its plan item as a plan. Codex asks nothing about a
   plan, so when a turn in plan mode completes with one the interpreter opens
@@ -667,17 +600,13 @@ Instead of answering, the person can reply: the answer carries their words
 and any answers given so far, and the record reads replied instead with the
 words.
 
-- **Headless Claude.** `AskUserQuestion` is drawn as its ask item rather than
+- **Claude.** `AskUserQuestion` is drawn as its ask item rather than
   a tool row. A skipped question is left out of the answers handed back to
   the tool, as Claude's own form leaves it, and each note goes in the input's
   `annotations` under its question's text. A reply refuses the call with
   the words as the reason and leaves the turn running, so the model reads
   them as the call's result. A question answered or dismissed elsewhere
   takes its record from the call's result.
-- **Terminal Claude.** The same item, answered the same way: the answer goes
-  back on the `PermissionRequest` hook Claude waits on, built by the same
-  code as headless Claude's control reply, so skips, notes and a reply
-  behave as they do there.
 - **Codex.** `item/tool/requestUserInput` is the ask. A skipped question goes
   back with no answers, as Codex's own form sends it, and a note is one more
   answer, `user_note: <note>`. A reply interrupts the turn and sends the
@@ -701,216 +630,10 @@ masks secret-named assignments, known token shapes, machine paths, emails and
 the local user and host. The provider recordings qualification commits use it
 too.
 
-## Terminal Claude
+## Claude
 
-`claude_pty` reads four kinds of fact: rows of Claude's transcript file
-(decoded as `claude_protocol::transcript::Row`), hook payloads
-(`claude_protocol::hooks::Payload`), the agent process's own facts (the launch
-with Claude's version, the folder-trust dialog, and "ready"), and the
-terminal's exit. Nothing is read off Claude's screen beyond its first.
-Transcript rows arrive whole; a reply streams from the `MessageDisplay` hook
-until its row lands, and every other item is emitted complete and revised by
-re-emission.
-
-Terminal Claude's asks arrive on hooks that wait for amux's decision, but a
-person can also answer one in Claude's own terminal, which reports nothing
-until the call's row or result lands, so how an ask ends is inferred. Every
-inference rule is written down in the module's own documentation at the top
-of
-[`claude_pty/mod.rs`](../crates/interpret/src/claude_pty/mod.rs); change the
-rules there and here together.
-
-### Rows come from the transcript
-
-Every row of the conversation (prompts, replies, thinking, tool calls,
-steers, slash commands, compactions, errors, the turn's end) comes from its
-transcript row, in transcript order:
-
-- A user row is the person's prompt (its pasted block unwrapped, since amux
-  types a prompt as a paste, and its attachment elements made attachments).
-  A prompt sent through amux gets its input id from the queue of prompts
-  awaiting reflection, and its turn starts with that row: keys typed into a
-  terminal may land in one of Claude's own screens and never reach the
-  conversation, so until Claude records the prompt the agent is not
-  working. The prompt is still in flight, though: the next queued prompt
-  waits until the row lands and its turn ends (typed straight after it,
-  Claude would take both as one prompt), and a one-shot agent does not exit
-  on it. A prompt lost to one of Claude's own screens is never recorded: it
-  stays sent, the agent stays idle, and what is queued waits behind it, with
-  no timer to release it. The next prompt row (one typed in Claude's own
-  view), a slash command, the provider's exit or a stop clears it; a
-  one-shot child in that state stays idle until one of those comes.
-- An assistant row's blocks become message, thinking and tool-call items,
-  keyed by the row's uuid (`<uuid>#<index>` for the second block on). A
-  reply Claude already drew keeps the key it streamed under.
-- A `tool_use` block opens a call, running, keyed by its tool-use id. The
-  `tool_result` in a later user row lands it: succeeded, failed, denied or
-  cancelled, with its output and its end time. An image the tool read stays
-  in its result and is never an attachment; a step journaled before that
-  rule may carry such images, and they still draw. Claude writes the call's row as it starts and its result as it
-  ends, so a running call is live in the chat and the text that introduced
-  it sits above it.
-- A queued-command attachment row is a prompt Claude took into the running
-  turn at a tool boundary: a steer item.
-- Slash commands (`<command-name>` rows and their `<local-command-stdout>`
-  output, with terminal colour codes stripped), compaction boundaries and API
-  error rows each become their item. The interruption row (one beginning
-  `[Request interrupted by user`) ends the turn as interrupted, and a
-  compaction's summary row becomes nothing.
-- A `!command` typed in Claude's own view (`<bash-input>` and its
-  `<bash-stdout>`/`<bash-stderr>` rows) is a Bash step with its output.
-- A user row of task-notification origin is a background job's result, an
-  item of its own (a task item with the job's outcome and what it said):
-  the first item of the turn Claude runs to answer it when none is running,
-  else an item of the running turn. The call that launched the job finished
-  as launched with its own turn and is never written again. The
-  notification also ends the subagent (see
-  [Claude's subagents](#claudes-subagents)).
-- A prompt's row precedes the rows of the turn it began, so nothing waits for
-  it.
-- The facts that end the main thread's work without saying how its asks
-  went (the `Stop` hook, a turn's duration row, a task's notification, an
-  interruption, a prompt typed outside amux) close its asks with their
-  outcome unknown. A subagent's asks are its own, and close with its end.
-
-The rest of the items a chat shows for terminal Claude do not come from hooks
-either: the agent-message item is written when Claude takes the message
-(the interpreter holds its row from acceptance until Claude's reflection of
-it, which draws it and marks it consumed), the turn's end
-comes from the transcript's own turn-duration row, the folder-trust question
-from the agent's trust-dialog fact, and the exit and daemon-lost boundaries
-from the agent process.
-
-### What hooks fill in
-
-Hooks carry only what the transcript never does:
-
-| Hook | What it does |
-|---|---|
-| `SessionStart` | Names the session and the transcript path, and the interpreter asks the agent to follow that file. It marks the session boundary (started, resumed, cleared or compacted), and it means input is live. A `resume` of a session that is not the agent's means Claude's own view switched to another conversation: the snapshot says so (`switched_away`), prompts are refused, the other session's hooks are ignored, and switching back types `/resume <the agent's session>`. A clear is the agent's own conversation starting afresh. |
-| `PermissionRequest` | Opens the permission card: an ask carrying the hook's tool, input and scope suggestions (or a question or plan ask for `AskUserQuestion` and `ExitPlanMode`), answered on the hook itself (see [asks and answers](#asks-and-answers)). The hook names no tool-use id; the call the `PreToolUse` before it announced is the one it gates. Claude writes a gated call's row only once the call is decided, so the card points at no row until that call's row lands. |
-| `PermissionDenied` | Auto mode refused a call without asking anyone: the call's row reads denied, with the reason, whichever side of the row the hook lands. |
-| `Elicitation` | A tool server asks for a form or a link while one of its calls runs. Claude waits on the hook before drawing its own dialog, so the ask, a form or link with an item of its own, is answered on the hook. It closes cancelled on an interrupt through amux (which cancels it on the hook too), and dismissed, releasing the hook, on that call's result, a row from a later assistant message, or any fact that closes every ask. |
-| `MessageDisplay` | A batch of finished lines of the reply Claude is drawing. The first opens a message item keyed `stream:<message id>`, later ones append to it, and the reply's transcript row takes the item over, whole. The hook's message id is not the row's, but Claude writes rows in the order it draws replies, so the oldest reply not yet written is the next text row's; a row that lands before its reply's first batch keeps its own key, and the late batch draws nothing. Hooks and rows travel apart, so a reply's last batch can come after the row that ended its turn, even after the next prompt began; every hook names the prompt its turn answers, and a batch for a prompt whose turn is over draws nothing. A reply's first batch can also come before the row of the prompt it answers: a turn's batches wait from its prompt's `UserPromptSubmit` until a user row of that prompt lands, so the reply is drawn below the prompt. Likewise a reply can open after a call's `PostToolUse` but before the call's row is read (a gated call's row is written only once it is decided): a new reply's batches wait until the row of every call whose `PostToolUse` came first lands, so the reply is drawn below the call. A reply cut short with no row ends as drawn when the turn ends. |
-| `PostModelSwitch` | The model Claude switched to, as when plan mode moves to a bigger model, shown until the next assistant row names the model it ran. |
-| `Stop` | Lists the background jobs still running (see [background jobs](#background-jobs)), clears the running marks, and closes every ask still open with its outcome unknown, drawn dismissed until the call's result says how it went. A subagent's asks are its own and stay open. It does **not** end the turn. |
-| `SubagentStart` | Names a subagent, started or continued, whose own file the agent then follows (see [Claude's subagents](#claudes-subagents)). |
-| `SubagentStop` | Not registered: Claude raises it when a subagent's turn stops, which is not its end. One a recording holds reads as nothing. |
-| `PreToolUse`, `PostToolUse`, `PostToolUseFailure` | Mark a call running, and then not running, for the snapshot's running calls (the activity line while the call's row is on the way); `PreToolUse` also names the call an ask that follows is raised for. They never make a row, except `ExitPlanMode`'s, which opens the plan from its `PreToolUse` since Claude writes the plan's row only once it is decided. `PostToolUse`'s duration gives the call the time it began running, after any wait for approval (`started_at_ms`), which the call's result row carries. |
-| `UserPromptSubmit` | Input is live. |
-| `SessionEnd` | Closes every open ask with its outcome unknown. |
-
-The turn ends on the transcript's `system` row with subtype `turn_duration`,
-which closes any ask still open and ends the turn: its record, carrying
-the row's `durationMs` as the turn's measured length, and, for a parent,
-the step's report. An interruption row also ends the
-turn, as interrupted. A slash command that runs no model turn ends when its
-output row lands: its record ends as completed, with no report, since no
-model turn happened. The provider exiting under a turn ends its record as
-exited, also with no report: the incarnation's end is what a parent hears.
-
-Besides the session boundary `SessionStart` marks, a tool server's dialog,
-a streamed reply and a plan are the only items hooks make. When the call a
-dialog was raised under has only been announced by `PreToolUse` and its row
-has not landed, the dialog's item waits for that row, so it sits below the
-call.
-
-A subagent's hooks carry its agent id, and its rows are in its own file, not
-the followed transcript: its calls, asks and status are its own chat's (see
-[Claude's subagents](#claudes-subagents)). An ask a subagent raises closes
-on its own `PostToolUse` for the call.
-
-### Asks and answers
-
-An ask closes on an answer sent through amux (outcome known), on the call's
-tool result (answered in the terminal: a refusal is a deny, anything else an
-allow), or on a later fact that proves the call is over without saying how: a
-prompt, an interruption, the turn's end, a session change, the provider
-exiting, or a row from a later assistant message. Nothing else closes one; a
-tick never does.
-
-Claude runs the hook command for `PermissionRequest` and `Elicitation` and
-reads what it prints as the decision; the agent process holds the hook's
-connection until the interpreter answers (see
-[the agent process](AGENT_PROCESS.md)). An answer through amux is checked
-against the open ask's shape and goes back on that hook as the decision
-headless Claude's control reply would carry, built by the same code
-([`claude_answers.rs`](../crates/interpret/src/claude_answers.rs)): allow,
-with the suggestion a scope names applied exactly as offered; deny, with a
-note Claude reads as the reason and a choice to stop the turn; a plan
-approved with the permission to leave plan for (Claude ignores a bare allow
-of a plan) or sent back with a note; the answers to each question, with
-skips and notes; a form's action and content. An answer that does not fit
-the ask is refused. An ask whose hook amux does not hold, as in a
-recording, refuses every answer.
-
-A permission request's dialog stays usable in Claude's own terminal while its
-hook waits: a terminal answer wins, the hook's late answer is ignored, and
-the ask closes on the call's row or result as above, releasing the hook with
-no decision. A tool server's form is drawn only once its hook returns, so
-while amux holds it, only amux can answer it. The hook waits up to seven
-days. In manual mode, where Claude offers auto mode for the running model,
-the card offers one more scope, a switch to auto, which allows the call with
-the permission set to auto and records it at once. A prompt sent while a
-plan waits refuses the plan on its hook, which ends the turn, and the prompt
-follows.
-
-The permission hook carries neither of Claude's flags
-(`suppress_always_allow_rule`, `default_to_no`). An answer goes back on
-the hook rather than typed into Claude's menu, so how the menu is laid
-out, or which row it opens on, changes nothing about where an answer
-lands. An ask Claude leaves only to a person comes with no suggestions in
-its hook, and its menu reads Yes / No, with no "don't ask again" row and
-no switch to auto mode (recorded live on Claude 2.1.312 for a write into
-its jobs folder): an ask with no suggestion offers no scope, the switch to
-auto included. A few flagged asks keep their suggestions (some tool-server
-policy and ask-rule paths, read from Claude's source rather than
-recorded), so amux offers a scope there that Claude's own menu leaves out.
-
-Terminal Claude offers no list of models, efforts or commands a program could
-read, so its catalogue, written when it launches, holds the models and
-commands its host's Claude offers in its folder (from `AgentSpec.offered`,
-empty when the host could not be asked) and Claude's permissions, each
-marked not settable. It takes no model or effort input: a person types
-`/model <name>` or `/effort <level>` as a prompt.
-The model is what Claude's newest assistant row ran, or, from a
-`PostModelSwitch` hook until such a row, the model it names; the effort
-is the one the newest assistant row ran with. The permission changes only
-by cycling. amux knows Claude's cycle (default, accept edits, plan, then
-never ask where Claude was launched allowing it and auto mode where its
-model offers it, and back to default), so the snapshot shows the
-permission a cycle moves to at once, and the permission Claude next records
-on a row or hook confirms or corrects it. Whether the model offers auto mode
-is the catalogue's word: its auto permission names each model Claude lists
-by its alias and by the model the alias resolves to, since Claude's records
-name the running model by id; until Claude names it, the model it was
-launched with runs, else its default. Its inputs are
-prompt, withdraw, send now, interrupt, clear, the permission-mode cycle,
-switch back, and answer.
-
-### Keys
-
-The interpreter never produces bytes for the terminal. Everything with a
-hook is answered on the hook, so what it emits as a semantic `TerminalInput`
-is only what has none: a prompt, send now, interrupt, clear, the
-permission-mode cycle and the folder-trust dialog Claude shows before any
-hook runs. The agent process types fixed keys for each
-([`crates/agent/src/terminal.rs`](../crates/agent/src/terminal.rs)): a prompt
-as bracketed pastes of at most 700 characters, which Claude keeps as typed
-rather than wrapping as pasted content, then Enter; interrupt as Escape; the
-cycle as Shift+Tab; trusting the folder as Down then Enter. These keys are
-Claude's own and have not changed across the versions amux hosts. Send now
-types the prompt's keys while the turn runs, which Claude takes at the
-turn's next tool boundary (the `steer_folded` recording).
-
-An ask answered in Claude's own terminal before amux does is covered by
-recordings of Claude's own keys typed into it: 1 on a permission, Escape on
-one, a digit on a question (the `terminal_allow`, `terminal_escape` and
-`terminal_question` recordings).
-
-## Headless Claude
-
-`claude_sdk` reads the stream-JSON lines headless Claude writes on stdout,
+`claude_sdk` reads the stream-JSON lines Claude Code writes on stdout when
+run headless (`claude --print` with stream-JSON input and output),
 events and control requests alike, each decoded as a
 `claude_protocol::stream::Output`. Asks arrive as named control requests, so
 nothing is inferred.
@@ -956,8 +679,7 @@ nothing is inferred.
   launched allowing it (`--dangerously-skip-permissions`,
   `--allow-dangerously-skip-permissions`, or that permission mode). Its
   modes are not planning (`default`, "Normal") and plan (`plan`, "Plan"),
-  set with `SetMode`; terminal Claude lists the same two as not settable,
-  since its own cycle key steps through them with its permissions.
+  set with `SetMode`.
 - **Inputs.** Prompt, withdraw, send now (a message at default priority,
   which joins the running turn at its next tool boundary), interrupt (a
   control request), clear (sent as `/clear`), permission (a value the
@@ -1003,8 +725,7 @@ nothing is inferred.
   and a refusal's reason, a command's output, an ask's reason, description
   and title, a denial's note, a tool server's message) goes through one
   cleaner, which drops CSI and OSC sequences in either form, the other
-  escapes and every control character but a newline and a tab. Terminal
-  Claude's `!command` and command output go through the same one.
+  escapes and every control character but a newline and a tab.
 - **Subagents' frames.** A frame naming an `agent_id` or a
   `parent_tool_use_id` is a subagent's, and is checked for that first: it
   goes to that subagent's chat, starts no turn, sets no model or context of
@@ -1026,8 +747,7 @@ nothing is inferred.
   (`seven_day_opus` Opus, `seven_day_sonnet` Sonnet,
   `seven_day_overage_included` Fable); a window amux does not recognise
   carries Claude's name for it. The overall state is the report's own: with
-  overage a window can be spent while the agent still works. Terminal Claude
-  reports no usage.
+  overage a window can be spent while the agent still works.
 - **Agent messages** go as a user message on stdin, an immediate hand-off to
   Claude's own queue. The agent-message item is written at acceptance, and
   the message is consumed when Claude reports taking that UUID.
@@ -1500,10 +1220,9 @@ The messages themselves are in the protocol crates, described with these in
 
 | Where | What it holds | Who uses it |
 |---|---|---|
-| [`agent::claude`](../crates/agent/src/claude.rs) | Hosting Claude Code: hook forwarding over the hook socket (`hooks`), launch settings and the environment scrub (`launch`), the messaging socket client (`messaging`), session files (`history`) and version probing (`version`) | The agent process (hooks, launch, messaging, version, session files) and `amux internal hook claude` |
-| [`agent::provider`](../crates/agent/src/provider.rs) | Starting each provider child; headless Claude, the Codex app server and ACP agents on its stdin and stdout, each message a line carried as bytes | The agent process, and the catalogue probe |
+| [`agent::claude`](../crates/agent/src/claude.rs) | Hosting Claude Code: launch settings and the environment scrub (`launch`), and whether a session exists to resume (`history`) | The agent process |
+| [`agent::provider`](../crates/agent/src/provider.rs) | Starting each provider child; Claude, the Codex app server and ACP agents on its stdin and stdout, each message a line carried as bytes | The agent process, and the catalogue probe |
 | [`agent::acp`](../crates/agent/src/acp.rs) | Hosting an ACP agent over its stdio: the handshake's requests, opening, resuming or loading its session, prompts with their attachments as content blocks, amux's tool server as an MCP entry | The agent process, and the catalogue helper (`amux internal catalogue`), which sends `initialize` only |
-| [`pty-host`](../crates/pty-host/src/lib.rs) | Provider-neutral pseudo-terminal hosting: spawn in a process group, one output stream, input, resize, process-group signals, graceful termination | The agent process (terminal Claude) and `claude-probe`'s terminal capture |
 
 ## Recordings and re-recording
 
@@ -1516,9 +1235,7 @@ Each kind's corpus sits beside the goldens that replay it, under
 
 | Folder | Recordings |
 |---|---|
-| [`claude_sdk/live/<scenario>/`](../crates/interpret/fixtures/claude_sdk/live/README.md) | The whole headless Claude corpus |
-| [`claude_pty/live/<scenario>/`](../crates/interpret/fixtures/claude_pty/live/README.md) | The whole terminal Claude corpus |
-| [`claude_pty/transcripts/`](../crates/interpret/fixtures/claude_pty/transcripts/README.md) | Two transcript captures that cannot be regenerated in the tree |
+| [`claude_sdk/live/<scenario>/`](../crates/interpret/fixtures/claude_sdk/live/README.md) | The whole Claude corpus |
 | [`codex/live/<scenario>/`](../crates/interpret/fixtures/codex/live/README.md) | The whole Codex corpus |
 | [`acp/live/<agent>-<scenario>/`](../crates/interpret/fixtures/acp/live) | Each built-in ACP agent's corpus, prefixed by its id (`agy`, `opencode`, `grok`) |
 
@@ -1541,8 +1258,7 @@ edit is a plain rename, the content hashes are taken again, and
 provider itself decides is only ever re-recorded.
 
 An interpreter fixture names its recording by a relative path and a format
-(`claude_pty_io`, `transcript_rows`, `claude_sdk_io`, `codex_io` or
-`acp_io`), so the same bytes feed the provider fakes' conformance tests, the protocol crates'
+(`claude_sdk_io`, `codex_io` or `acp_io`), so the same bytes feed the provider fakes' conformance tests, the protocol crates'
 corpus checks and the interpreter goldens.
 
 ### Re-recording
@@ -1551,10 +1267,7 @@ The probes run the real provider under your own login, so they are never
 part of an ordinary test run.
 
 ```sh
-# Terminal or headless Claude: run its live scenarios, then join each
-# passing capture.
-just live claude_pty <scenario>...
-cargo run -p qualification --bin claude-probe -- join target/live/recordings/claude_pty/<scenario> <name>
+# Claude: run its live scenarios, then join each passing capture.
 just live claude_sdk <scenario>...
 cargo run -p qualification --bin claude-probe -- join target/live/recordings/claude_sdk/<scenario> <name>
 
@@ -1573,17 +1286,13 @@ link) named as the provider with the platform's executable suffix, which the
 daemon finds as it finds any provider, so nothing is a symbolic link or needs
 an execute bit. On Windows `just live` runs the lane as a Buck2 test, in
 NativeLink's non-interactive session under your own profile, so the daemon
-and agents it starts open no windows on the desktop; `claude_pty` reports
-`not_run` there, since terminal Claude is not hosted on Windows. A live Codex agent runs on your account's default model
+and agents it starts open no windows on the desktop. A live Codex agent runs on your account's default model
 in a Codex home holding only your login, with a config of its own where its
 scenario names one (a tool server, a provider, web search). A live Claude
 agent reads only project settings and the tool servers its scenario names
-(`--setting-sources project --strict-mcp-config`), and a terminal one starts
-in the default permission mode unless its scenario names another, so your
-own plugins, skills, agents, permission rules, default mode and connected
-accounts stay out of the recording. A terminal capture's transcript drops the rows that copy each API request and scrubs the
-attachments that carry your instructions, environment, attribution and what
-you have installed.
+(`--setting-sources project --strict-mcp-config`), so your own plugins,
+skills, agents, permission rules and connected accounts stay out of the
+recording.
 
 After re-recording, run the corpus checks and review the diffs:
 

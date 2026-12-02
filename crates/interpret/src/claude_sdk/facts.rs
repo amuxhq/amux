@@ -20,15 +20,15 @@ use wire::{
     ToolState, TurnOutcome, UsageMeter, UsageState,
 };
 
-use super::{AskMeta, Request, State, StreamingCall, TaskState, Tool, streamed};
-use crate::claude_answers::{AnswerShape, Decided, ToolDecisionState};
-use crate::claude_common::{
+use super::answers::{AnswerShape, Decided, ToolDecisionState};
+use super::conversation::{launched_in_background, runs_subagent, subagent_answer};
+use super::items::{
     AnsweredResult, JobInput, PLAN_TOOL, QUESTION_TOOL, SHELL_TOOL, auto_models, blocks_text,
     claude_limit, item_body, job_kind, message_text, offered_commands, offered_models, old_source,
     permission_scopes, plan_ask, question_ask, question_ask_text, split_tool_name, tool_input,
     tool_result_text,
 };
-use crate::claude_subagent::{launched_in_background, runs_subagent, subagent_answer};
+use super::{AskMeta, Request, State, StreamingCall, TaskState, Tool, streamed};
 use crate::shared::{json_as_written, without_terminal_codes};
 use crate::{
     Channel, Effect, Emit, Fact, ItemDraft, Wakeup, ask_item, is_status_tool, status_working_on,
@@ -135,9 +135,7 @@ impl State {
 
     pub(super) fn fact(&mut self, emit: &mut Emit, fact: Fact) {
         if fact.channel == Channel::Agent {
-            if let Ok(crate::claude_pty::AgentFact::ToolsWithheld) =
-                serde_json::from_slice(&fact.payload)
-            {
+            if let Ok(super::AgentFact::ToolsWithheld) = serde_json::from_slice(&fact.payload) {
                 self.tools_withheld = true;
             }
             return;
@@ -869,7 +867,7 @@ impl State {
             self.shared.turn_started();
         }
         let said = written_opt(report.summary).unwrap_or_default();
-        crate::claude_common::write_notification(
+        super::items::write_notification(
             &mut self.shared,
             emit,
             uuid,
@@ -1131,11 +1129,8 @@ impl State {
             if error == AUTHENTICATION_FAILED {
                 self.sign_in_failed(&text);
             }
-            self.shared.stopped_by(crate::claude_common::blocked_by(
-                &error,
-                &text,
-                self.spent_until(),
-            ));
+            self.shared
+                .stopped_by(super::items::blocked_by(&error, &text, self.spent_until()));
             self.shared.item(
                 emit,
                 ItemDraft {
@@ -1296,7 +1291,7 @@ impl State {
         if steered {
             self.shared.steered(uuid);
         } else {
-            crate::claude_common::input_written(&mut self.shared, uuid);
+            super::items::input_written(&mut self.shared, uuid);
         }
     }
 
@@ -1346,7 +1341,7 @@ impl State {
         } as i32;
         // A denial's result is the rejection amux wrote; the person's note
         // is on the decision.
-        tool.outcome_text = if denied && output.starts_with(crate::claude_answers::REJECTED) {
+        tool.outcome_text = if denied && output.starts_with(super::answers::REJECTED) {
             String::new()
         } else if tool.state == ToolState::Succeeded as i32 && runs_subagent(tool) {
             subagent_answer(said.as_deref(), output)
@@ -1673,12 +1668,12 @@ impl State {
             }
             PLAN_TOOL if server.is_empty() => {
                 if who.is_none()
-                    && let Some(plan) = crate::claude_common::plan_text(input)
+                    && let Some(plan) = super::items::plan_text(input)
                 {
                     self.shared.plan_written(&plan);
                 }
-                let switch = crate::claude_common::plan_switch(self.offers_auto(), self.never_ask)
-                    .to_owned();
+                let switch =
+                    super::items::plan_switch(self.offers_auto(), self.never_ask).to_owned();
                 (
                     wire::claude_ask::Body::Plan(plan_ask(&switch)),
                     AnswerShape::Plan {
@@ -1874,7 +1869,7 @@ impl State {
                 models: self.models.clone(),
                 commands: self.commands.clone(),
                 permissions: self.permissions(),
-                modes: crate::claude_common::modes(true),
+                modes: super::items::modes(),
                 ..Default::default()
             },
         );

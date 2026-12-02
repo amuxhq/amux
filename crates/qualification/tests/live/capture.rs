@@ -6,9 +6,8 @@
 //! (`claude` is claude-probe, `codex` is codex-probe, with the platform's
 //! executable suffix), a hard link or a copy as `provider-fakes`' dispatch
 //! places a fake, so nothing is a symbolic link or needs an execute bit. Its
-//! environment tells it to run the real provider and record what crosses: headless
-//! Claude's stream lines, terminal Claude's screen, keys, hooks and
-//! transcript rows, Codex's app-server messages. Each provider process is
+//! environment tells it to run the real provider and record what crosses its
+//! stdio: Claude's stream lines, Codex's app-server messages. Each provider process is
 //! one spawn, a line in the capture's `spawn.jsonl` with its arguments and
 //! folder, and its lines in `io.jsonl` carry its `process` id.
 //!
@@ -109,14 +108,8 @@ impl Capture {
     }
 
     /// Writes the recording of every provider process started in `project`,
-    /// with a fixture replaying it after `prelude`, and returns the
-    /// fixture's path.
-    pub fn collect(
-        &self,
-        scenario: Scenario,
-        project: &Path,
-        prelude: Vec<serde_json::Value>,
-    ) -> Result<PathBuf, String> {
+    /// with a fixture replaying it, and returns the fixture's path.
+    pub fn collect(&self, scenario: Scenario, project: &Path) -> Result<PathBuf, String> {
         let project = project.canonicalize().map_err(|error| error.to_string())?;
         let spawns = read_lines(&self.dir.join("spawn.jsonl"));
         let mut processes = BTreeSet::new();
@@ -155,12 +148,10 @@ impl Capture {
         std::fs::write(out.join("spawn.jsonl"), kept).map_err(|error| error.to_string())?;
         let format = match self.kind {
             Kind::Codex => "codex_io",
-            Kind::ClaudePty => "claude_pty_io",
             _ => "claude_sdk_io",
         };
         let fixture = serde_json::json!({
             "about": format!("The live {} scenario's provider traffic.", scenario.name()),
-            "prelude": prelude,
             "recording": {"path": "io.jsonl", "format": format},
         });
         let path = out.join("fixture.json");
@@ -198,60 +189,4 @@ fn read_lines(path: &Path) -> Vec<serde_json::Value> {
         .lines()
         .filter_map(|line| serde_json::from_str(line).ok())
         .collect()
-}
-
-/// What the agent process told its interpreter about the provider it
-/// launched (terminal Claude's version), from the agent's facts
-/// ring: a terminal recording replays after it.
-pub fn launch_facts(root: &Path, agent: &[u8]) -> Vec<serde_json::Value> {
-    let Ok(id) = uuid::Uuid::from_slice(agent) else {
-        return Vec::new();
-    };
-    let Some(dir) = find_dir(root, &id.to_string()) else {
-        return Vec::new();
-    };
-    let facts = dir.join("private").join("facts");
-    let mut segments: Vec<PathBuf> = std::fs::read_dir(&facts)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_none())
-        .collect();
-    segments.sort();
-    for segment in segments {
-        for line in std::fs::read_to_string(&segment)
-            .unwrap_or_default()
-            .lines()
-        {
-            let Ok(entry) = serde_json::from_str::<serde_json::Value>(line) else {
-                continue;
-            };
-            if entry["event"] == "fact"
-                && entry["channel"] == "agent"
-                && let Some(json) = entry["text"]
-                    .as_str()
-                    .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
-            {
-                return vec![serde_json::json!({"fact": {"channel": "agent", "json": json}})];
-            }
-        }
-    }
-    Vec::new()
-}
-
-fn find_dir(root: &Path, name: &str) -> Option<PathBuf> {
-    for entry in std::fs::read_dir(root).ok()?.flatten() {
-        let path = entry.path();
-        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            continue;
-        }
-        if entry.file_name() == name {
-            return Some(path);
-        }
-        if let Some(found) = find_dir(&path, name) {
-            return Some(found);
-        }
-    }
-    None
 }

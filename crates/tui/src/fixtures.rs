@@ -4,7 +4,6 @@
 
 pub use interpret::Committer;
 use interpret::acp::Acp;
-use interpret::claude_pty::ClaudePty;
 use interpret::claude_sdk::ClaudeSdk;
 use interpret::codex::Codex;
 use interpret::{Replayed, replay};
@@ -22,7 +21,6 @@ use crate::theme::Theme;
 /// newest item time: caught up after the first frame, as a live chat is.
 pub fn frames(kind: Kind, name: &str) -> Vec<(String, SessionState, i64)> {
     let dir = match kind {
-        Kind::ClaudePty => "claude_pty",
         Kind::ClaudeSdk => "claude_sdk",
         Kind::Acp => "acp",
         _ => "codex",
@@ -32,7 +30,6 @@ pub fn frames(kind: Kind, name: &str) -> Vec<(String, SessionState, i64)> {
         .join(dir)
         .join(format!("{name}.json"));
     let replayed: Vec<Replayed> = match kind {
-        Kind::ClaudePty => replay::<ClaudePty>(&path),
         Kind::ClaudeSdk => replay::<ClaudeSdk>(&path),
         Kind::Acp => replay::<Acp>(&path),
         _ => replay::<Codex>(&path),
@@ -202,7 +199,6 @@ fn listed(agent: &wire::Agent) -> ui_state::FleetMsg {
 /// phases and ends with it, as the daemon files them.
 pub fn family_frames(kind: Kind, name: &str) -> Vec<Family> {
     let dir = match kind {
-        Kind::ClaudePty => "claude_pty",
         Kind::ClaudeSdk => "claude_sdk",
         _ => "codex",
     };
@@ -211,7 +207,6 @@ pub fn family_frames(kind: Kind, name: &str) -> Vec<Family> {
         .join(dir)
         .join(format!("{name}.json"));
     let replayed: Vec<Replayed> = match kind {
-        Kind::ClaudePty => replay::<ClaudePty>(&path),
         Kind::ClaudeSdk => replay::<ClaudeSdk>(&path),
         _ => replay::<Codex>(&path),
     }

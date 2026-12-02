@@ -25,26 +25,18 @@ use crate::ctl::session::pin_in;
 type Tell = fn(&mut TerminalJourney) -> Proved;
 
 const STORIES: &[(&str, Tell)] = &[
-    ("conversation-decision-claude-pty", |j| {
-        conversation_decision(j, "decision-pty", false)
-    }),
     ("conversation-decision-claude-sdk", |j| {
-        conversation_decision(j, "decision-sdk", true)
+        conversation_decision(j, "decision-sdk")
     }),
     ("conversation-decision-codex", |j| {
-        conversation_decision(j, "decision-codex", true)
+        conversation_decision(j, "decision-codex")
     }),
     ("leave-and-recover", leave_and_recover),
     ("manage-agent", manage_agent),
     ("reach-host", reach_host),
     ("attachment-or-review", attachment_or_review),
     ("keep-authority", keep_authority),
-    ("decide-plan-claude-sdk", |j| {
-        decide_plan(j, "planner", true)
-    }),
-    ("decide-plan-claude-pty", |j| {
-        decide_plan(j, "planner-pty", false)
-    }),
+    ("decide-plan-claude-sdk", decide_plan),
     ("decide-plan-codex", decide_plan_codex),
     ("answer-questions", answer_questions),
     ("tool-server-asks", tool_server_asks),
@@ -282,11 +274,7 @@ fn answered_with(chat: &Value, words: &str) -> bool {
 
 const DRAFT: &str = "Keep this draft through the outage.";
 
-fn conversation_decision(
-    journey: &mut TerminalJourney,
-    agent: &str,
-    provider_logs: bool,
-) -> Proved {
+fn conversation_decision(journey: &mut TerminalJourney, agent: &str) -> Proved {
     let pane = journey.launch("terminal", "desk", &[])?;
     journey.open_chat(&pane, agent)?;
     journey.type_text(&pane, PROMPT)?;
@@ -322,20 +310,18 @@ fn conversation_decision(
         "the permission ask offered its choices in the composer's box and Yes was taken".to_owned(),
         format!("the reply {} arrived and the desk says idle", quoted(REPLY)),
     ];
-    if provider_logs {
-        let lines = journey.provider_input(agent, "provider-input")?;
-        let answers = lines
-            .iter()
-            .filter(|line| {
-                let line = line.to_lowercase();
-                line.contains("allow") || line.contains("accept")
-            })
-            .count();
-        if answers != 1 {
-            return Err(format!("the provider did not receive one allow: {lines:?}"));
-        }
-        proved.push("the provider received exactly one allow".to_owned());
+    let lines = journey.provider_input(agent, "provider-input")?;
+    let answers = lines
+        .iter()
+        .filter(|line| {
+            let line = line.to_lowercase();
+            line.contains("allow") || line.contains("accept")
+        })
+        .count();
+    if answers != 1 {
+        return Err(format!("the provider did not receive one allow: {lines:?}"));
     }
+    proved.push("the provider received exactly one allow".to_owned());
     journey.frame(&pane, "settled")?;
     journey.quit_client(&pane)?;
     proved.push("the client exited 0".to_owned());
@@ -1058,7 +1044,8 @@ fn no_plan_file(frame: &str) -> Result<(), String> {
     }
 }
 
-fn decide_plan(journey: &mut TerminalJourney, agent: &str, headless: bool) -> Proved {
+fn decide_plan(journey: &mut TerminalJourney) -> Proved {
+    let agent = "planner";
     let pane = journey.launch("terminal", "laptop", &[])?;
     journey.open_chat(&pane, agent)?;
     journey.type_text(&pane, PLAN_PROMPT)?;
@@ -1111,16 +1098,13 @@ fn decide_plan(journey: &mut TerminalJourney, agent: &str, headless: bool) -> Pr
             .to_owned(),
         negative_control(plans_only(&json!({ "items": extra })))?,
     ];
-    if headless {
-        let decisions = control_responses(&journey.provider_input(agent, "plan-decisions")?)?;
-        sent_back_then_approved(&decisions, PLAN_NOTE)?;
-        proved
-            .push("Claude received the plan sent back with the note, then one approval".to_owned());
-        proved.push(negative_control(sent_back_then_approved(
-            &decisions,
-            "a note never written",
-        ))?);
-    }
+    let decisions = control_responses(&journey.provider_input(agent, "plan-decisions")?)?;
+    sent_back_then_approved(&decisions, PLAN_NOTE)?;
+    proved.push("Claude received the plan sent back with the note, then one approval".to_owned());
+    proved.push(negative_control(sent_back_then_approved(
+        &decisions,
+        "a note never written",
+    ))?);
     journey.frame(&pane, "approved")?;
     journey.quit_client(&pane)?;
     proved.push("the client exited 0".to_owned());

@@ -251,7 +251,6 @@ pub struct AgentDecl {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FakeKind {
-    ClaudePty,
     #[default]
     ClaudeSdk,
     Codex,
@@ -307,7 +306,6 @@ impl AgentDecl {
 impl FakeKind {
     pub fn wire(self) -> wire::Kind {
         match self {
-            Self::ClaudePty => wire::Kind::ClaudePty,
             Self::ClaudeSdk => wire::Kind::ClaudeSdk,
             Self::Codex => wire::Kind::Codex,
         }
@@ -316,7 +314,6 @@ impl FakeKind {
     /// The fake binary standing in for the provider.
     pub fn binary(self) -> &'static str {
         match self {
-            Self::ClaudePty => "fake-claude-pty",
             Self::ClaudeSdk => "fake-claude-sdk",
             Self::Codex => "fake-codex",
         }

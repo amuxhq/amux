@@ -56,10 +56,10 @@ use wire::{
     BackgroundJob, KindInput, NativeStart, Refusal, ToolState, child_input, claude_sdk_input,
 };
 
-use super::{Request, State, Sub};
-use crate::claude_subagent::{
+use super::conversation::{
     Conversation, call_state, launched_in_background, returned_status, run_end,
 };
+use super::{Request, State, Sub};
 use crate::{Emit, RunEnd};
 
 /// Claude's task type for a subagent its Agent tool started.
@@ -272,13 +272,11 @@ impl State {
         {
             view.item(crate::ItemDraft {
                 key: assistant.uuid.clone(),
-                body: crate::claude_common::item_body(wire::claude_item::Kind::ApiError(
-                    wire::ApiError {
-                        error_kind: error,
-                        message: crate::claude_common::blocks_text(&message.content),
-                        ..Default::default()
-                    },
-                )),
+                body: super::items::item_body(wire::claude_item::Kind::ApiError(wire::ApiError {
+                    error_kind: error,
+                    message: super::items::blocks_text(&message.content),
+                    ..Default::default()
+                })),
                 complete: true,
                 ..Default::default()
             });
@@ -315,7 +313,7 @@ impl State {
         // well for a subagent it runs in the foreground.
         let echo = sub.prompt_drawn.as_deref().is_some_and(|drawn| {
             only_text(&user.message.content)
-                && crate::claude_common::message_text(&user.message.content).trim() == drawn.trim()
+                && super::items::message_text(&user.message.content).trim() == drawn.trim()
         });
         if echo {
             sub.prompt_drawn = None;
@@ -345,7 +343,7 @@ impl State {
                         emit,
                         tool_use_id,
                         is_error.unwrap_or(false),
-                        &crate::claude_common::tool_result_text(content.as_ref()),
+                        &super::items::tool_result_text(content.as_ref()),
                         user.tool_use_result.as_ref(),
                     );
                 }
@@ -642,12 +640,12 @@ impl State {
             let notified = wire::ClaudeTask {
                 task_id: task.task_id.clone(),
                 description: title,
-                state: crate::claude_common::notified_state(&task.status) as i32,
+                state: super::items::notified_state(&task.status) as i32,
                 tool_count: task.usage.as_ref().map_or(0, |usage| usage.tool_uses),
                 tokens: task.usage.as_ref().map_or(0, |usage| usage.total_tokens),
                 ..Default::default()
             };
-            crate::claude_common::write_notification(
+            super::items::write_notification(
                 &mut self.shared,
                 emit,
                 &task.uuid,
@@ -698,10 +696,7 @@ impl State {
             .get(owner)
             .and_then(|sub| sub.conversation.tools.get(call))
             .map_or((description.to_owned(), self.shared.now_ms()), |tool| {
-                (
-                    crate::claude_common::JobInput::command(&tool.input),
-                    tool.at_ms,
-                )
+                (super::items::JobInput::command(&tool.input), tool.at_ms)
             });
         self.jobs
             .launched(task_id, call, command, at_ms, wire::BackgroundKind::Shell);

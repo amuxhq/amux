@@ -30,7 +30,7 @@
     <string name="ask_access_how_long">How long</string>
     <string name="ask_access_this_turn">This turn</string>
     <string name="ask_access_this_session">This session</string>
-    <string name="ask_unanswerable_default">The agent is showing a menu this build can’t read. Attach from a terminal to answer it, or interrupt the turn.</string>
+    <string name="ask_unknown">The agent is asking something this version of amux can’t read. Interrupt the turn to move on.</string>
     <string name="ask_form_choose">Choose</string>
     <string name="ask_form_submit">Submit</string>
     <string name="ask_form_required_label">%1$s *</string>
@@ -93,7 +93,4 @@
     <string name="chat_settings_section_commands">Commands</string>
     <string name="chat_settings_default_effort">Default %1$s</string>
     <string name="chat_settings_reported_by_agent">Reported by the agent</string>
-    <string name="chat_settings_cycle">Cycle</string>
-    <string name="chat_settings_permission_by_typing">To change permission, type %1$s in the composer.</string>
-    <string name="chat_settings_mode_by_typing">To change mode, type %1$s in the composer.</string>
 </resources>

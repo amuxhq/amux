@@ -1,6 +1,6 @@
 //! The agent process as the daemon runs it: the real amux binary's
 //! `amux internal agent <dir>` in its own process group, hosting a fake provider,
-//! with the binary itself at the install path for hooks and tools. The test
+//! with the binary itself at the install path for its tools. The test
 //! stands in for the daemon on ctl.sock, and reads what the agent journaled
 //! from its directory.
 //!
@@ -20,9 +20,9 @@ use prost::Message as _;
 use provider_fakes::{SCRIPT_ENV, Script, Step};
 use tokio::io::{ReadHalf, WriteHalf};
 use wire::{
-    AgentHello, AgentSpec, ClaudeItem, ClaudePtyInput, ClaudeSdkInput, CodexInput, CodexItem,
-    CtlFrame, EffectiveConfig, Input, Kind, Phase, PromptInput, Stop, claude_item,
-    claude_pty_input, claude_sdk_input, codex_input, codex_item, ctl_frame, send_input_response,
+    AgentHello, AgentSpec, ClaudeItem, ClaudeSdkInput, CodexInput, CodexItem, CtlFrame,
+    EffectiveConfig, Input, Kind, Phase, PromptInput, Stop, claude_item, claude_sdk_input,
+    codex_input, codex_item, ctl_frame, send_input_response,
 };
 
 use crate::support;
@@ -68,7 +68,6 @@ impl Fixture {
         let script_path = self.root.path().join(format!("script.{n}.json"));
         std::fs::write(&script_path, script).unwrap();
         let fake = provider_fakes::binaries::path(match self.kind {
-            Kind::ClaudePty => "fake-claude-pty",
             Kind::Codex => "fake-codex",
             _ => "fake-claude-sdk",
         });
@@ -256,9 +255,6 @@ impl Daemon {
             Kind::Codex => wire::KindInput::Codex(CodexInput {
                 of: Some(codex_input::Of::Prompt(prompt)),
             }),
-            Kind::ClaudePty => wire::KindInput::ClaudePty(ClaudePtyInput {
-                of: Some(claude_pty_input::Of::Prompt(prompt)),
-            }),
             _ => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
                 of: Some(claude_sdk_input::Of::Prompt(prompt)),
             }),
@@ -325,12 +321,10 @@ impl Log {
 
 fn boundary(item: &wire::Item) -> Option<String> {
     let boundary = match item.kind() {
-        Kind::ClaudeSdk | Kind::ClaudePty => {
-            match ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
-                claude_item::Kind::Boundary(boundary) => boundary,
-                _ => return None,
-            }
-        }
+        Kind::ClaudeSdk => match ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
+            claude_item::Kind::Boundary(boundary) => boundary,
+            _ => return None,
+        },
         Kind::Codex => match CodexItem::decode(item.body.as_slice()).ok()?.kind? {
             codex_item::Kind::Boundary(boundary) => boundary,
             _ => return None,
@@ -492,12 +486,6 @@ async fn life_of_an_agent(kind: Kind) {
     daemon.kill().await;
     exits(&mut process).await;
     agent.assert_released();
-}
-
-#[cfg(not(windows))] // out of scope on Windows: terminal Claude
-#[tokio::test(flavor = "multi_thread")]
-async fn a_terminal_claude_agent_outlives_its_daemon_and_resumes() {
-    life_of_an_agent(Kind::ClaudePty).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

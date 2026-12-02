@@ -136,29 +136,9 @@ pub async fn connect_to_process_within(
     Ok((LocalStream::new(stream), pid))
 }
 
-/// The path a socket named `path` is bound and dialled at, for a program
-/// that dials it with no knowledge of the short links long paths need.
-/// Unix: the path itself, or one through a short link when it is too
-/// long. Windows: the path itself, the file naming the pipe, which has no
-/// such limit.
-pub fn unix_address(path: &Path) -> io::Result<PathBuf> {
-    imp::address(&std::path::absolute(path)?)
-}
-
-/// The path to hand a program that binds the socket itself and insists its
-/// directory be a real, private one (terminal Claude's messaging socket):
-/// the path itself when it fits, else the same name in a real directory,
-/// only this user's, in the per-user runtime directory. Nothing but the
-/// program's own announcement of it leads there, so it needs no link.
-/// Windows: the path itself.
-pub fn unix_private_address(path: &Path) -> io::Result<PathBuf> {
-    imp::private_address(&std::path::absolute(path)?)
-}
-
 /// Removes the short addresses made for sockets in `dir` and its private
-/// directory, which go with the directory itself: the link to each, and
-/// the real directory a program binding its own socket was given. Nothing
-/// to do on Windows, where a pipe ends with its last handle.
+/// directory, which go with the directory itself: the link to each.
+/// Nothing to do on Windows, where a pipe ends with its last handle.
 pub fn forget_short_addresses(dir: &Path) {
     if let Ok(dir) = std::path::absolute(dir) {
         imp::forget(&dir);

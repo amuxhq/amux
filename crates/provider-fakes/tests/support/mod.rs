@@ -26,12 +26,10 @@ pub fn ready() {
 pub fn corpus(kind: Kind) -> &'static Corpus {
     static SDK: OnceLock<Corpus> = OnceLock::new();
     static CODEX: OnceLock<Corpus> = OnceLock::new();
-    static PTY: OnceLock<Corpus> = OnceLock::new();
     static ACP: OnceLock<Corpus> = OnceLock::new();
     let (cell, root) = match kind {
         Kind::ClaudeSdk => (&SDK, "../interpret/fixtures/claude_sdk/live"),
         Kind::Codex => (&CODEX, "../interpret/fixtures/codex/live"),
-        Kind::ClaudePty => (&PTY, "../interpret/fixtures/claude_pty/live"),
         Kind::Acp => (&ACP, "../interpret/fixtures/acp/live"),
     };
     cell.get_or_init(|| {

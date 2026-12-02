@@ -7,17 +7,15 @@
 //!
 //! A person picks from the agents the chosen host offers, each by the name
 //! the host gives it: Claude, Codex, and every other agent the host runs,
-//! a person's own included. What runs behind it is the host's to say (the
-//! kind its entry names for that agent): for Claude, headless or in its
-//! own terminal, as that host's settings choose.
+//! a person's own included. What runs behind it is the host's to say.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame as Paint;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 use ui_state::FleetState;
-use ui_view::{Changeable, NewAgentChoices, NewAgentPick, Reach, SettingChange, SettingsView};
-use wire::{CreateAgentRequest, Kind, PromptSubmission};
+use ui_view::{NewAgentChoices, NewAgentPick, Reach, SettingChange, SettingsView};
+use wire::{CreateAgentRequest, PromptSubmission};
 
 use crate::editor::Editor;
 use crate::text::{self, push};
@@ -98,9 +96,6 @@ pub struct Setup {
     /// The model and effort copied from a running chat, which are not the
     /// person's picks until changed.
     pub copied: (Option<String>, Option<String>),
-    /// The kind the chosen host starts the chosen agent as, taken as the
-    /// agent starts.
-    pub host_kind: Kind,
     /// The folders the chosen host offers, once it has said: its repositories,
     /// then the folders its agents ran in lately.
     pub folders: Option<(Vec<u8>, Vec<String>)>,
@@ -122,7 +117,6 @@ impl Setup {
             local_host: local_host.to_vec(),
             worktree: false,
             copied: (None, None),
-            host_kind: Kind::Unspecified,
             folders: None,
         }
     }
@@ -130,8 +124,6 @@ impl Setup {
     /// With no agent chosen, or one the chosen host does not offer, the
     /// first the host offers, once it has said; the picks made for another
     /// agent do not carry over.
-    /// Takes, too, the kind the host starts the agent as, as the host says
-    /// it now.
     pub fn settle(&mut self, fleet: &FleetState) {
         let listed = offered(fleet, &self.host);
         if !listed.iter().any(|offer| offer.provider == self.agent)
@@ -144,8 +136,6 @@ impl Setup {
                 self.start_from_defaults();
             }
         }
-        let offer = listed.iter().find(|offer| offer.provider == self.agent);
-        self.host_kind = offer.map_or(Kind::Unspecified, |offer| offer.kind());
     }
 
     /// Why the first message's attachments cannot go to the picked agent,
@@ -156,7 +146,7 @@ impl Setup {
         let can = fleet
             .host(&self.host)
             .and_then(|entry| entry.provider(&self.agent))
-            .and_then(|offer| offer.capabilities().cloned())?;
+            .and_then(|offer| offer.capabilities)?;
         let what = match ui_view::untaken_by(&can, attachments)? {
             ui_view::Untaken::Images => "images",
             ui_view::Untaken::Files => "files",
@@ -371,13 +361,10 @@ impl Setup {
     pub fn offers(&self, item: Item) -> bool {
         let view = self.view();
         match item {
-            Item::Model => self.offered.is_none() || view.changeable.model == Changeable::Pick,
-            Item::Effort => view.changeable.effort == Changeable::Pick,
-            Item::Permission => {
-                view.changeable.permission == Changeable::Pick
-                    || view.changeable.mode == Changeable::Pick
-            }
-            Item::Mode => view.changeable.mode == Changeable::Pick,
+            Item::Model => self.offered.is_none() || view.changeable.model,
+            Item::Effort => view.changeable.effort,
+            Item::Permission => view.changeable.permission || view.changeable.mode,
+            Item::Mode => view.changeable.mode,
             Item::Name | Item::Kind | Item::Folder | Item::Host | Item::Worktree => true,
         }
     }
@@ -548,7 +535,7 @@ impl Setup {
             // What a chat's sibling merely copied is not the person's pick.
             remember_model: self.model.is_some() && self.model != self.copied.0,
             remember_effort: self.effort.is_some() && self.effort != self.copied.1,
-            ..ui_view::create_request(&self.agent, self.host_kind, &chosen)
+            ..ui_view::create_request(&self.agent, &chosen)
         }
     }
 }
@@ -714,7 +701,7 @@ pub(crate) fn mode_choices(view: &SettingsView) -> Vec<Choice> {
             detail: String::new(),
             value: mode.value.clone(),
             current: mode.current,
-            disabled: !mode.settable,
+            disabled: false,
             typed: false,
             caution: false,
         })
@@ -728,10 +715,10 @@ pub(crate) fn mode_choices(view: &SettingsView) -> Vec<Choice> {
 /// neither can be picked.
 pub(crate) fn controls_picker(view: &SettingsView) -> Option<Picker> {
     let mut sections = Vec::new();
-    if view.changeable.permission == Changeable::Pick {
+    if view.changeable.permission {
         sections.push((Item::Permission, "Permission", permission_choices(view)));
     }
-    if view.changeable.mode == Changeable::Pick {
+    if view.changeable.mode {
         sections.push((Item::Mode, "Mode", mode_choices(view)));
     }
     match sections.len() {
@@ -749,10 +736,7 @@ pub(crate) fn controls_picker(view: &SettingsView) -> Option<Picker> {
 /// keeps every key at 80 columns; the picker's title names both sections,
 /// and Shift+Tab's hint already names the mode.
 pub(crate) fn controls_words(view: &SettingsView) -> Option<&'static str> {
-    match (
-        view.changeable.permission == Changeable::Pick,
-        view.changeable.mode == Changeable::Pick,
-    ) {
+    match (view.changeable.permission, view.changeable.mode) {
         (true, _) => Some("permission"),
         (false, true) => Some("mode"),
         (false, false) => None,

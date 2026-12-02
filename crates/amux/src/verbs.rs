@@ -9,9 +9,9 @@ use anyhow::{Result, anyhow, bail};
 use futures_util::StreamExt as _;
 use uuid::Uuid;
 use wire::{
-    Agent, ClaudePtyInput, ClaudeSdkInput, CodexInput, CreateAgentRequest, DumpRequest, Filing,
-    HostEntry, Input, Kind, Lifecycle, Phase, PromptInput, PromptSubmission, Refusal,
-    claude_pty_input, claude_sdk_input, codex_input, inventory_event, send_input_response,
+    Agent, ClaudeSdkInput, CodexInput, CreateAgentRequest, DumpRequest, Filing, HostEntry, Input,
+    Kind, Lifecycle, Phase, PromptInput, PromptSubmission, Refusal, claude_sdk_input, codex_input,
+    inventory_event, send_input_response,
 };
 
 type Client = client::Client;
@@ -262,27 +262,6 @@ impl std::str::FromStr for CliAgent {
     }
 }
 
-/// What a new agent runs on. Claude runs as its host publishes, the kind
-/// every client starts there; Codex and every other agent have one kind.
-fn kind_for(agent: &CliAgent, published: Kind) -> Kind {
-    match (agent, published) {
-        (CliAgent::Codex, _) => Kind::Codex,
-        (CliAgent::Other(_), _) => Kind::Acp,
-        (CliAgent::Claude, kind @ (Kind::ClaudeSdk | Kind::ClaudePty)) => kind,
-        (CliAgent::Claude, _) => Kind::ClaudeSdk,
-    }
-}
-
-/// The Claude kind this host publishes for a new agent.
-async fn published_claude_kind(client: &Client, host: &[u8]) -> Result<Kind> {
-    let (hosts, _) = inventory(client).await?;
-    Ok(hosts
-        .iter()
-        .find(|entry| entry.host_id() == host)
-        .and_then(|entry| entry.provider(wire::agents::CLAUDE))
-        .map_or(Kind::Unspecified, wire::ProviderOnHost::kind))
-}
-
 /// A prompt in the input arm the agent's kind takes.
 /// A first prompt for a create or a resume.
 fn submission(text: &str) -> PromptSubmission {
@@ -305,14 +284,11 @@ pub fn prompt(kind: i32, text: &str) -> Input {
         Kind::Codex => wire::KindInput::Codex(CodexInput {
             of: Some(codex_input::Of::Prompt(prompt)),
         }),
-        Kind::ClaudeSdk => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-            of: Some(claude_sdk_input::Of::Prompt(prompt)),
-        }),
         Kind::Acp => wire::KindInput::Acp(wire::AcpInput {
             of: Some(wire::acp_input::Of::Prompt(prompt)),
         }),
-        Kind::ClaudePty | Kind::Unspecified => wire::KindInput::ClaudePty(ClaudePtyInput {
-            of: Some(claude_pty_input::Of::Prompt(prompt)),
+        Kind::ClaudeSdk | Kind::Unspecified => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
+            of: Some(claude_sdk_input::Of::Prompt(prompt)),
         }),
     };
     Input::new(Uuid::new_v4().as_bytes().to_vec(), of)
@@ -399,20 +375,9 @@ pub async fn create(client: &Client, host: &[u8], create: Create) -> Result<()> 
         create.permission.clone(),
         create.mode.clone(),
     )?;
-    let published = match create.agent {
-        CliAgent::Claude => published_claude_kind(client, host).await?,
-        _ => Kind::Unspecified,
-    };
     if !create.args.is_empty() && !matches!(create.agent, CliAgent::Claude) {
         bail!("only Claude takes extra arguments");
     }
-    let kind = match &create.agent {
-        CliAgent::Claude => match kind_for(&create.agent, published) {
-            Kind::ClaudePty => Kind::ClaudePty,
-            _ => Kind::ClaudeSdk,
-        },
-        CliAgent::Codex | CliAgent::Other(_) => Kind::Unspecified,
-    };
     let provider = create.agent.provider().to_owned();
     let agent = client
         .host(host)
@@ -423,7 +388,6 @@ pub async fn create(client: &Client, host: &[u8], create: Create) -> Result<()> 
             initial_prompt: create.prompt.as_deref().map(submission),
             cwd: cwd.to_string_lossy().into_owned(),
             provider,
-            kind: kind as i32,
             settings: Some(settings),
             args: create.args.clone(),
             new_workspace: create.worktree,
@@ -484,10 +448,6 @@ fn refusal_words(name: &str, refusal: Refusal) -> String {
         Refusal::Exited => {
             format!("{name} has stopped; start it again with `amux resume {name} <text>`")
         }
-        Refusal::ConversationElsewhere => format!(
-            "Claude's own view switched to another conversation, so {name}'s conversation is \
-             not the one on its screen"
-        ),
         Refusal::TooLong => format!("the prompt is longer than {name} takes"),
         Refusal::AgentClosed => {
             format!("{name} is settled; start it again with `amux resume {name} <text>`")
@@ -657,16 +617,6 @@ mod tests {
                     .to_owned()
             ),
         );
-    }
-
-    /// Claude runs as its host publishes.
-    #[test]
-    fn a_new_claude_runs_the_kind_its_host_publishes() {
-        let claude = &CliAgent::Claude;
-        assert_eq!(kind_for(claude, Kind::ClaudePty), Kind::ClaudePty);
-        assert_eq!(kind_for(claude, Kind::ClaudeSdk), Kind::ClaudeSdk);
-        assert_eq!(kind_for(claude, Kind::Unspecified), Kind::ClaudeSdk);
-        assert_eq!(kind_for(&CliAgent::Codex, Kind::ClaudePty), Kind::Codex);
     }
 
     /// An agent whose host is out of reach reads as its host away, as the

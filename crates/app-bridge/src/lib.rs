@@ -2069,7 +2069,6 @@ async fn acted(chat: &Chat, act: ChatAct) -> serde_json::Value {
         ChatAct::Resend(id) => answer(chat.resend(&id).await),
         ChatAct::Interrupt => answer(chat.interrupt().await),
         ChatAct::StopJob(key) => answer(chat.stop_job(&key).await),
-        ChatAct::SwitchBack => answer(chat.switch_back().await),
         ChatAct::Resume(draft) => answer(chat.resume_with(&draft).await),
         ChatAct::PageOlder => answer(chat.page_older().await),
     }

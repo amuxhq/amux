@@ -482,7 +482,6 @@ async fn an_acp_agent_is_created_by_its_agents_id() {
     let runtime = runtime(&daemon, &install);
     let acp = |agent: &str| wire::CreateAgentRequest {
         provider: agent.to_owned(),
-        kind: wire::Kind::Acp as i32,
         settings: Some(wire::AgentSettings {
             model: None,
             effort: None,
@@ -1280,7 +1279,6 @@ async fn a_create_without_a_provider_is_invalid() {
         .spawn(
             wire::CreateAgentRequest {
                 provider: String::new(),
-                kind: 0,
                 ..create(&install.work, "kindless", None)
             },
             None,
@@ -1312,7 +1310,6 @@ async fn an_unnamed_agent_shows_its_providers_title_until_it_is_renamed() {
         .spawn(
             wire::CreateAgentRequest {
                 provider: "claude".into(),
-                kind: wire::Kind::ClaudeSdk as i32,
                 initial_prompt: Some(submission(b"p1", "fix the login test")),
                 name: None,
                 ..create(&install.work, "unused", None)
@@ -1359,7 +1356,6 @@ async fn renaming_a_live_codex_agent_renames_its_thread() {
             .spawn(
                 wire::CreateAgentRequest {
                     provider: "codex".into(),
-                    kind: wire::Kind::Codex as i32,
                     ..create(&install.work, "before", None)
                 },
                 None,
@@ -1832,7 +1828,6 @@ async fn a_codex_resume_after_a_kill_waits_for_the_old_server_instead_of_racing_
             .spawn(
                 wire::CreateAgentRequest {
                     provider: "codex".into(),
-                    kind: wire::Kind::Codex as i32,
                     ..create(&install.work, "codex", Some("first"))
                 },
                 None,
@@ -1957,7 +1952,6 @@ async fn a_codex_server_that_ignores_terminate_does_not_hold_its_thread_from_the
             .spawn(
                 wire::CreateAgentRequest {
                     provider: "codex".into(),
-                    kind: wire::Kind::Codex as i32,
                     ..create(&install.work, "codex", Some("first"))
                 },
                 None,

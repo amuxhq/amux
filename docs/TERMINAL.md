@@ -46,7 +46,7 @@ and left out. Only fixes that cost nothing were made:
 
 The rest stays as crossterm does it on Windows: mouse capture and the keyboard modes are console calls, not escape
 sequences, and there is no kitty keyboard protocol, so Ctrl+Enter and Shift+Enter arrive as Enter (the hints say
-so). Terminal Claude is not hosted on Windows. For maintainers: the tests that pin the exact bytes of
+so). For maintainers: the tests that pin the exact bytes of
 entering and restoring the terminal are Unix-only, gated `out of scope on Windows: tui`, because crossterm writes
 none of those bytes on Windows, and the restore bytes are written only by the Unix signal handler.
 
@@ -177,8 +177,7 @@ agent is to plan, where plan shares the permission's cycle (Claude, Antigravity)
 has said, a setting it offers nothing for is left out of the letters and opens nothing: no model list for an ACP
 agent before its first conversation on that host, which starts on its own model, and no Shift+Tab in the key line
 for an agent with nothing to step, such as Grok.
-Each agent is created as the kind its host runs it as: Claude headless or in its terminal as the host says, Codex
-on its app server, an ACP agent over ACP.
+Each provider runs one way: Claude headless over stream-json, Codex on its app server, an ACP agent over ACP.
 
 A new agent always shows the values it will start with, as the host's catalogue names them: `new_agent.claude`,
 `new_agent.codex` and `new_agent.<id>` for an ACP agent hold a person's remembered model and effort (never a mode), and whatever they do not set is what the provider's own
@@ -290,10 +289,10 @@ Enter on a row opens its chat. From top to bottom:
 
 A subagent Claude or Codex runs has no composer to type in: in its place a box says `Claude runs this subagent ·
 it takes no messages` (or Codex), with the model on its edge, and nothing typed lands and Enter sends nothing. Where
-the provider stops one subagent on request (headless Claude and Codex, while it runs), the key line offers `ctrl+x
+the provider stops one subagent on request (Claude and Codex, while it runs), the key line offers `ctrl+x
 stop`, which asks first in the Stop window (`Stop <name>? Its parent carries on.`), as a background job's stop does;
 the box then reads `Stopping…` until it ends, or the provider's refusal in red (`Could not stop it: …`) with Stop
-offered again. Terminal Claude stops no single subagent, so its subagents offer none. A subagent's asks take the box
+offered again. A subagent's asks take the box
 as any ask does, with `ctrl+x stop` in place of `ctrl+x interrupt`. Its header has no `[Diff]`: its changes are its
 parent's.
 
@@ -380,8 +379,7 @@ about stays in the feed above. A typed answer or note shows its own line breaks,
   description`; several picks are `[ ]` boxes under `Select all that apply`; options with previews show the
   highlighted one's preview beside them. `Something else · enter to type` opens a field for an answer of your own.
   Secret answers type as dots. `Skip` leaves a question unanswered and Tab adds a note to it, each where the agent
-  takes one; `Reply instead` sends your own words in place of the answers. Claude's own folder-trust question takes
-  neither.
+  takes one; `Reply instead` sends your own words in place of the answers.
 - **A tool server's form** (`● linear needs details`): its message, then each field as a step in the server's
   order (a choice, Yes / No, boxes, or a typed value), starting from the server's defaults with Yes / No on No,
   required ones marked, and a review with Submit; `Decline` is the way out. An ACP agent's own form reads
@@ -395,7 +393,8 @@ about stays in the feed above. A typed answer or note shows its own line breaks,
 - **Wider access** (Codex): what it wants and why, `Allow for this turn`, `Allow for this session`, `No`.
 - **An ACP agent's permission**: the command, edit or tool, then exactly the choices the agent sent, in its
   order: `Yes`, any it names itself (`Always allow`), and `No`, where Tab adds what to do instead.
-- **What this client cannot answer** (an ask from an agent this build cannot read): the reason.
+- **An ask this build cannot read** (one a newer amux added): `Can't answer this here` and why; ctrl+x stops
+  the turn.
 
 When the agent's account needs signing in again, a notice above the composer says so with the provider's message,
 where to do it in its host's words (`Run claude and sign in with /login on desk`; an agent's backticked
@@ -414,11 +413,10 @@ turn`.
 `ctrl+o` opens the overview beside the chat (over it on a narrow terminal): what the agent has in flight, in
 sections like home's, each foldable: its tasks (`✓` done, `●` current, `○` to do); each background job still
 running, its command with how long it has run (a subagent or monitor the provider runs itself shows its
-description after `subagent` or `monitor`), which opens the step that started it. On headless Claude and Codex,
+description after `subagent` or `monitor`), which opens the step that started it. On Claude and Codex,
 `x` on a job opens a Stop window naming it ("Stop `cargo test`? The agent keeps running.", Stop and Cancel); a job
 asked to stop reads `Stopping…` in place of its age until the provider says it ended, and a stop the provider
-refused shows its words under the job, which can be stopped again. Terminal Claude cannot stop one job, so its
-jobs offer no stop. Then the changed files of the
+refused shows its words under the job, which can be stopped again. Then the changed files of the
 comparison the header counts, root files first and then each folder with its files and their lines added and
 removed, each opening the review page at that file; its tool servers that need signing in or failed; and, near a
 usage limit, every usage window with its name (`5-hour limit`, `Weekly limit`, `Fable weekly limit`), how full it
@@ -477,17 +475,15 @@ the phone and every terminal see a change at once; Enter or Space changes the hi
 `,` goes back.
 
 An agent's own settings come from its catalogue. Shift+Tab steps one cycle through the permissions that still
-ask before acting and then plan where the agent holds both in one setting (headless Claude and Antigravity, as
+ask before acting and then plan where the agent holds both in one setting (Claude and Antigravity, as
 Claude's own Shift+Tab: ask, accept edits, plan, and back, stepping off plan onto a permission); otherwise it moves
 the agent to its next mode where it offers modes (Codex: default and plan), and otherwise to its next permission
-that still asks before acting (terminal Claude: Claude's own cycle key). `ctrl+s` then `m` or `e` changes a
-running agent's model or effort where it lets a client change them, and `p` opens one picker for its permission
+that still asks before acting. Each step is a pick, sent as one setting. `ctrl+s` then `m` or `e` changes a
+running agent's model or effort where its catalogue offers them, and `p` opens one picker for its permission
 and mode, a section headed `Permission` and one headed `Mode` for each it can set from here, each marking its
 current value, numbered through; it never filters, so every choice keeps its number. A pick sends that one
 setting, and where the agent holds plan in its permission's cycle, picking a permission ends planning as it does
-in the agent. The key line reads `p permission` where there is a permission section, `p mode` where there are only modes; where
-neither can change from here it says how (terminal Claude's model and effort change by typing its own `/model`
-or `/effort`, its permission only by cycling). Each model in the list carries the agent's own line on it, which says what an alias such as Claude's
+in the agent. The key line reads `p permission` where there is a permission section, `p mode` where there are only modes. Each model in the list carries the agent's own line on it, which says what an alias such as Claude's
 Default stands for. The composer's edge names the permission and the mode when they are not the agent's normal
 ones, and Codex settings that match no named permission read custom; the phone's model chip says the same. The
 phone's settings sheet offers every model, effort, permission and mode the agent offers.
@@ -707,7 +703,6 @@ only with all of its callers:
 | `amux internal agent <dir>` | The daemon: one agent's process. |
 | `amux internal catalogue <provider>` | The daemon: asks a provider what it offers on this host. |
 | `amux internal mcp <dir>` | An agent's provider: amux's tool server. |
-| `amux internal hook claude` | Terminal Claude: its hook command. |
 | `amux internal ssh-pair` | SSH, on the far host of an SSH pairing. |
 | `amux internal ssh-link` | SSH, on the far host of every SSH link after it. |
 

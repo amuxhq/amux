@@ -468,7 +468,7 @@ of real stores: tool output's 90th percentile is about 5 KB and its 99th about 2
 and a message that streams in pieces every third second. Three more heavy turns are what a copy has to catch up on.
 
 The chats reach a client the way a real chat does. A served net (`testnet serve`) runs a host whose agent is the fake
-headless Claude playing the chat's script. The door's `PlayChat` verb sends each turn's prompt, steers at a fixed
+Claude playing the chat's script. The door's `PlayChat` verb sends each turn's prompt, steers at a fixed
 point in the turn, and interrupts the stopped turn. It waits on what the session stream carries, so it plays the
 same chat on any build. The last thing each turn shows carries some fixed words, such as `Answer 80 ends here.`. A
 benchmark knows a turn has been drawn when those words are on screen, so it needs to know nothing about how a client

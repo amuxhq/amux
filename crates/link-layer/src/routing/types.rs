@@ -167,8 +167,7 @@ pub(crate) const MAX_VERSION_BYTES: usize = 64;
 /// or announcing a neighbor. What it says is kept for the life of the link
 /// (on a relay, copied to every other link of the account) and shown
 /// wherever hosts are listed, so it is held to the bounds a real host
-/// keeps: a non-nil id, a host name, a version, and no more kinds than
-/// there are.
+/// keeps: a non-nil id, a host name and a version.
 pub fn host_from_wire(host: wire::Host) -> Result<Host, String> {
     let platform = host.platform();
     let id = uuid_from_bytes("host_id", host.host_id)?;

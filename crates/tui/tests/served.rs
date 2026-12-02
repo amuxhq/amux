@@ -709,9 +709,9 @@ async fn app_seeing(node: client::Client, config: tui::TuiConfig, host: &[u8]) -
         .await
         .unwrap();
     let mut app = tui::App::new(node, fleet, config);
-    // With what it offers: a new agent there takes its kind from the
-    // host's providers, and another host is listed, as trusted, before its
-    // own entry has come over the link to say them.
+    // With what it offers: a new agent there picks from the host's
+    // providers, and another host is listed, as trusted, before its own
+    // entry has come over the link to say them.
     let mut fleet_changed = app.fleet.changed();
     tokio::time::timeout(PATIENCE, async {
         while app

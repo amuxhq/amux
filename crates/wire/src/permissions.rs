@@ -204,15 +204,14 @@ impl Offered {
     }
 }
 
-/// The permissions `provider` offers to be started on: its catalogue's
-/// settable ones, in the catalogue's order. With no catalogue to read, or
+/// The permissions `provider` offers to be started on: its catalogue's,
+/// in the catalogue's order. With no catalogue to read, or
 /// one that lists none, the ones amux knows it always offers.
 pub fn offered(provider: &str, catalogue: Option<&Catalogue>) -> Vec<Offered> {
     if let Some(catalogue) = catalogue.filter(|catalogue| !catalogue.permissions.is_empty()) {
         return catalogue
             .permissions
             .iter()
-            .filter(|offered| offered.settable)
             .map(|offered| Offered {
                 value: offered.value.clone(),
                 normal: offered.normal,
@@ -236,27 +235,19 @@ mod tests {
     use super::*;
     use crate::OfferedPermission;
 
-    /// A catalogue's settable permissions are what is offered, in its
-    /// order; without one, what amux knows the provider always offers.
+    /// A catalogue's permissions are what is offered, in its order; without one, what amux knows the provider always offers.
     #[test]
     fn a_catalogue_says_what_is_offered_and_the_tables_fill_in() {
         let catalogue = Catalogue {
             permissions: vec![
                 OfferedPermission {
                     value: "default".into(),
-                    settable: true,
                     normal: true,
                     ..OfferedPermission::default()
                 },
                 OfferedPermission {
                     value: "auto".into(),
-                    settable: true,
                     models: vec!["sonnet".into()],
-                    ..OfferedPermission::default()
-                },
-                OfferedPermission {
-                    value: "cycled".into(),
-                    settable: false,
                     ..OfferedPermission::default()
                 },
             ],

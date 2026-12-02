@@ -202,8 +202,6 @@ class ScriptedChat(
 
     var interrupts: Int = 0
         private set
-    var switchBacks: Int = 0
-        private set
 
     var failedBlobs: Set<List<Int>>
         get() = lock.withLock { failed.toSet() }
@@ -577,11 +575,6 @@ class ScriptedChat(
         commandHandler(draft)
     }
 
-    override suspend fun switchBack(): ActOutcome? = lock.withLock {
-        switchBacks += 1
-        actOutcome
-    }
-
     // --- The review page ---------------------------------------------------
 
     /** The page opening the review shows. The script's page never composes itself. */
@@ -742,7 +735,6 @@ class ScriptedChat(
             queue: List<QueuedRow> = emptyList(),
             underway: List<SentPrompt> = emptyList(),
             refused: List<RefusedPrompt> = emptyList(),
-            switchedAway: Boolean = false,
             ended: String? = null,
             reviewChip: ReviewChip? = null,
         ): ChatFrame = ChatFrame(
@@ -753,7 +745,6 @@ class ScriptedChat(
             phase = phase,
             composer = ComposerView(
                 mode = mode,
-                switchedAway = switchedAway,
                 activity = activity,
             ),
             controls = ControlsSummary(

@@ -102,12 +102,8 @@
     <string name="chat_row_ask_access_read">read %1$s</string>
     <string name="chat_row_ask_access_network">network</string>
     <string name="chat_row_ask_access_network_hosts">network %1$s</string>
-    <string name="chat_row_ask_unanswerable_open">Can’t answer this here</string>
-    <string name="chat_row_ask_unanswerable_resolved">%1$s a dialog this build can’t read</string>
 
     <!-- ChatComposer -->
-    <string name="chat_composer_switched_away">Claude’s own view switched to another conversation</string>
-    <string name="chat_composer_switch_back">Switch Back</string>
     <string name="chat_composer_attach">Attach</string>
     <string name="chat_composer_attach_photo">Photo</string>
     <string name="chat_composer_attach_file">File</string>

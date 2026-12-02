@@ -11,8 +11,8 @@ use crate::support;
 /// Every planted secret contains this, so one search finds any survivor.
 const PLANTED: &str = "PLANTED";
 
-fn dumps_without_its_secrets(kind: Kind) {
-    terminal_test(async move {
+async fn dumps_without_its_secrets(kind: Kind) {
+    {
         let agent = Agent::start(Setup {
             kind,
             env: vec![("OPENAI_API_KEY", "env-PLANTED-4f1c9a")],
@@ -75,23 +75,15 @@ fn dumps_without_its_secrets(kind: Kind) {
 
         daemon.stop().await;
         assert_eq!(agent.exit().await, ExitCause::Stopped);
-    });
+    }
 }
 
-#[test]
-fn a_headless_claude_agent_dumps_without_its_secrets() {
-    dumps_without_its_secrets(Kind::ClaudeSdk);
+#[tokio::test(flavor = "multi_thread")]
+async fn a_headless_claude_agent_dumps_without_its_secrets() {
+    dumps_without_its_secrets(Kind::ClaudeSdk).await;
 }
 
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output; see
-// docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn a_terminal_claude_agent_dumps_without_its_secrets() {
-    dumps_without_its_secrets(Kind::ClaudePty);
-}
-
-#[test]
-fn a_codex_agent_dumps_without_its_secrets() {
-    dumps_without_its_secrets(Kind::Codex);
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_agent_dumps_without_its_secrets() {
+    dumps_without_its_secrets(Kind::Codex).await;
 }

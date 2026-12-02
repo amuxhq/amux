@@ -30,7 +30,7 @@ async fn desk_with_file(install: &Install, text: &str) -> (node::Daemon, std::pa
 
 /// A change through the front door is written to the file, keeping the rest
 /// of it, and is in force at once: the host's own entry says its new name
-/// and Claude kind, and, once a folder is pinned, offers it.
+/// and, once a folder is pinned, offers it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_settings_change_is_written_and_in_force_at_once() {
     let desk = Install::new();
@@ -51,22 +51,12 @@ async fn a_settings_change_is_written_and_in_force_at_once() {
         "no supervisor, no login item"
     );
     assert!(settings.keep_awake);
-    assert_eq!(settings.claude_kind, wire::Kind::Unspecified as i32);
-    assert_eq!(
-        runtime
-            .host_entry()
-            .provider("claude")
-            .map_or(wire::Kind::Unspecified, wire::ProviderOnHost::kind),
-        wire::Kind::ClaudeSdk,
-        "unset follows amux's chat"
-    );
 
     let repository = desk.work.join("app");
     std::fs::create_dir_all(&repository).unwrap();
     let changed = door
         .update_settings(Request::new(UpdateSettingsRequest {
             host_name: Some("study".into()),
-            claude_kind: Some(wire::Kind::ClaudePty as i32),
             ..UpdateSettingsRequest::default()
         }))
         .await
@@ -75,19 +65,11 @@ async fn a_settings_change_is_written_and_in_force_at_once() {
         .settings
         .unwrap();
     assert_eq!(changed.host_name, "study");
-    assert_eq!(changed.claude_kind, wire::Kind::ClaudePty as i32);
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.starts_with("# the desk\n"), "{text}");
     assert!(text.contains("host_name = \"study\""), "{text}");
 
-    let entry = runtime.host_entry();
-    assert_eq!(
-        entry
-            .provider("claude")
-            .map_or(wire::Kind::Unspecified, wire::ProviderOnHost::kind),
-        wire::Kind::ClaudePty
-    );
-    assert_eq!(entry.host.unwrap().name, "study");
+    assert_eq!(runtime.host_entry().host.unwrap().name, "study");
     wire::host_service_client(node::harness::served_as(
         &runtime,
         node::harness::Served::Profile,
@@ -119,13 +101,6 @@ async fn a_settings_change_is_written_and_in_force_at_once() {
     let spare = daemon
         .profile(uuid::Uuid::from_slice(&created.id).unwrap())
         .expect("the new profile runs");
-    assert_eq!(
-        spare
-            .host_entry()
-            .provider("claude")
-            .map_or(wire::Kind::Unspecified, wire::ProviderOnHost::kind),
-        wire::Kind::ClaudePty
-    );
     until(
         "the new profile's entry to offer it too",
         pinned_app(&spare),
@@ -136,7 +111,7 @@ async fn a_settings_change_is_written_and_in_force_at_once() {
 
     let refused = door
         .update_settings(Request::new(UpdateSettingsRequest {
-            claude_kind: Some(wire::Kind::Codex as i32),
+            host_name: Some("study\u{7}".into()),
             ..UpdateSettingsRequest::default()
         }))
         .await
@@ -243,22 +218,19 @@ async fn an_experiment_switched_takes_effect_at_the_next_start() {
 }
 
 /// A change made to the file beside the daemon, as `amux config` makes one,
-/// is in force within moments: setting the Claude kind moves the one the
-/// host publishes.
+/// is in force within moments: a remembered model is what the next agent
+/// starts on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_to_the_file_beside_the_daemon_is_applied() {
     let desk = Install::new();
     let (daemon, file) = desk_with_file(&desk, "").await;
     let runtime = runtime(&daemon, &desk);
-    std::fs::write(&file, "[new_agent.claude]\nkind = \"terminal\"\n").unwrap();
-    until("terminal Claude to be published", || {
-        let kind = runtime
-            .host_entry()
-            .provider("claude")
-            .map_or(wire::Kind::Unspecified, wire::ProviderOnHost::kind);
+    std::fs::write(&file, "[new_agent.claude]\nmodel = \"opus\"\n").unwrap();
+    until("the remembered model to be in force", || {
+        let model = runtime.launch().new_agent.of("claude").model;
         async move {
-            match kind {
-                wire::Kind::ClaudePty => Ok(()),
+            match model.as_deref() {
+                Some("opus") => Ok(()),
                 other => Err(format!("{other:?}")),
             }
         }
@@ -267,65 +239,6 @@ async fn a_change_to_the_file_beside_the_daemon_is_applied() {
     .unwrap();
     drop(runtime);
     daemon.shutdown().await.unwrap();
-}
-
-/// A paired laptop lists the desk with the Claude kind the desk publishes,
-/// and follows it when the desk's person changes it.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_paired_host_learns_the_claude_kind_a_host_publishes() {
-    let desk = Install::new();
-    let (desk_daemon, _file) = desk_with_file(&desk, "").await;
-    let desk_runtime = runtime(&desk_daemon, &desk);
-    let laptop = Install::new();
-    let laptop_daemon = laptop.start("boot-1", quiet_launch()).await;
-    let laptop_runtime = runtime(&laptop_daemon, &laptop);
-    let (desk_edge, laptop_edge) = (desk_runtime.edge().unwrap(), laptop_runtime.edge().unwrap());
-    let desk_host = desk_runtime.host();
-    desk_edge.trust(&laptop_edge).await.unwrap();
-    laptop_edge.trust(&desk_edge).await.unwrap();
-    let _link = laptop_edge.link_in_process(&desk_edge).unwrap();
-    assert!(wait_for_route(&laptop_edge, desk_host, PATIENCE).await);
-
-    let listed = |want: wire::Kind| {
-        let laptop_runtime = laptop_runtime.clone();
-        move || {
-            let kind = laptop_runtime.host_entry_of(desk_host).map(|entry| {
-                entry
-                    .provider("claude")
-                    .map_or(wire::Kind::Unspecified, wire::ProviderOnHost::kind)
-            });
-            async move {
-                match kind {
-                    Some(kind) if kind == want => Ok(()),
-                    other => Err(format!("{other:?}")),
-                }
-            }
-        }
-    };
-    until(
-        "the laptop to list the desk's Claude kind",
-        listed(wire::Kind::ClaudeSdk),
-    )
-    .await
-    .unwrap();
-    desk_daemon
-        .front_door()
-        .update_settings(Request::new(UpdateSettingsRequest {
-            claude_kind: Some(wire::Kind::ClaudePty as i32),
-            ..UpdateSettingsRequest::default()
-        }))
-        .await
-        .unwrap();
-    until(
-        "the laptop to follow the desk's change",
-        listed(wire::Kind::ClaudePty),
-    )
-    .await
-    .unwrap();
-
-    drop((desk_edge, laptop_edge, desk_runtime, laptop_runtime));
-    desk_daemon.shutdown().await.unwrap();
-    laptop_daemon.shutdown().await.unwrap();
 }
 
 /// A person on the laptop pins a folder on the desk: the call is addressed

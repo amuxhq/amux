@@ -1,8 +1,7 @@
 //! The agent process: `amux internal agent <dir>` hosts one provider for one agent.
 //!
 //! It takes `<dir>/lock` for its lifetime, reads the newest `spec.<n>`,
-//! listens on `ctl.sock` and `private/agent.sock` (and `private/hooks.sock`
-//! for terminal Claude), starts the provider child and runs the kind's
+//! listens on `ctl.sock` and `private/agent.sock`, starts the provider child and runs the kind's
 //! interpreter, writing every step to `journal/`. The daemon dials
 //! `ctl.sock`, gets a Hello and then a Nudge whenever the journal grows,
 //! and sends inputs and stops, each input answered with the interpreter's
@@ -23,16 +22,12 @@ mod dump;
 mod family;
 pub use family::Family;
 mod git;
-mod hook_answers;
 mod host;
 mod notebook;
 mod program;
 mod provider;
 pub use provider::{ACP_HANDSHAKE_WAIT, CODEX_HANDSHAKE_WAIT};
-mod ready;
 pub mod spawns;
-mod tail;
-mod terminal;
 mod tools;
 
 use std::path::PathBuf;
@@ -44,11 +39,10 @@ pub use agent_dir::{
     write_frame, write_message,
 };
 use interpret::acp::Acp;
-use interpret::claude_pty::ClaudePty;
 use interpret::claude_sdk::ClaudeSdk;
 use interpret::codex::Codex;
 
-pub use crate::dir::{BLOBS, CTL_SOCK, HOOKS_SOCK, JOURNAL, LOCK, PRIVATE};
+pub use crate::dir::{BLOBS, CTL_SOCK, JOURNAL, LOCK, PRIVATE};
 pub use crate::dump::RECORD;
 pub use crate::tools::{
     NOT_RUNNING, NOT_TAKING_SPAWNS, RETRY_WINDOW, TOOLS_SOCK, ToolsError, serve_tools,
@@ -105,9 +99,6 @@ pub async fn run_cutting_segments_at(
         Ok(wire::Kind::ClaudeSdk) => {
             host::run::<ClaudeSdk>(dir, spec, clock, segment_bytes, family).await
         }
-        Ok(wire::Kind::ClaudePty) => {
-            host::run::<ClaudePty>(dir, spec, clock, segment_bytes, family).await
-        }
         Ok(wire::Kind::Codex) => host::run::<Codex>(dir, spec, clock, segment_bytes, family).await,
         Ok(wire::Kind::Acp) => host::run::<Acp>(dir, spec, clock, segment_bytes, family).await,
         Ok(wire::Kind::Unspecified) | Err(_) => Err(AgentError::UnknownKind(spec.kind)),
@@ -141,8 +132,8 @@ async fn trim_logs(dir: PathBuf) {
 /// process exit code. The process contains itself first, so everything it
 /// starts is its [`Family`], and points its standard error at its log. The
 /// runtime is shut down without waiting for its blocking threads, since a
-/// terminal reader can stay blocked for as long as a straggler the
-/// provider left behind holds the terminal.
+/// reader of the provider's output can stay blocked for as long as a
+/// straggler the provider left behind holds the pipe.
 pub fn main(dir: PathBuf) -> i32 {
     let family = Family::contain_self();
     claim_stderr(&dir);

@@ -264,86 +264,48 @@ async fn a_journal_write_that_fails_ends_the_incarnation_and_the_next_writes_its
     assert_eq!(agent.exit().await, ExitCause::Killed);
 }
 
-// The transcript position is what a resumed session reads on from; an
-// incarnation that cannot keep it ends the same way as one whose journal
-// write failed. A read-only cursor file stands in for the full disk.
-// out of scope on Windows: terminal Claude, the provider whose transcript
-// is followed.
-#[cfg(unix)]
+/// A provider that exits while something it started still holds its
+/// output ends the incarnation at its exit, not when the straggler lets go.
 #[test]
-fn a_transcript_position_that_cannot_be_kept_ends_the_incarnation() {
-    use std::os::unix::fs::PermissionsExt as _;
+fn the_agent_exits_on_its_child_exit_while_a_straggler_holds_its_output() {
+    use provider_fakes::dispatch;
 
-    terminal_test(async {
-        let agent = Agent::start(Setup {
-            kind: wire::Kind::ClaudePty,
-            steps: vec![
-                text("recorded"),
-                Step::WaitFor {
-                    path: agent_release(),
-                },
-                text("after the cursor froze"),
-                Step::TurnEnd,
-            ],
-            ..Setup::sdk()
-        })
-        .await;
-        let mut daemon = agent.dial().await;
-        agent.ready().await;
-        assert_eq!(daemon.prompt(b"p1", "go").await, Verdict::Accepted);
-        agent
-            .wait("the turn is under way", |log| log.has_text("recorded"))
-            .await;
-        // The position is kept after every transcript row, once the row
-        // has been read; the row's text reaches the journal first.
-        let cursor = agent.dir.join(agent::PRIVATE).join("transcript-cursor");
-        agent
-            .until("the position to be kept after a row", || cursor.is_file())
-            .await;
-        std::fs::set_permissions(&cursor, std::fs::Permissions::from_mode(0o400)).unwrap();
-
-        agent.release();
-        let cause = agent.exit().await;
-        std::fs::set_permissions(&cursor, std::fs::Permissions::from_mode(0o600)).unwrap();
-        match cause {
-            ExitCause::WriteFailed(why) => assert!(
-                why.contains("transcript-cursor"),
-                "the cause names the file that could not be written: {why}"
-            ),
-            other => panic!("the incarnation ends on the failed write: {other:?}"),
-        }
-        agent.assert_released();
-    });
-}
-
-// The straggler is started by a POSIX shell.
-// out of scope on Windows: terminal Claude (ConPTY re-renders its output;
-// see docs/ARCHITECTURE.md, "Windows, as a stated cost").
-#[cfg(unix)]
-#[test]
-fn the_agent_exits_on_its_child_exit_while_a_straggler_holds_the_terminal() {
-    let straggler = format!("sleep 29.{}", std::process::id());
+    let dir = tempfile::tempdir().unwrap();
+    let provider = dispatch::program(dir.path(), dispatch::BINARY);
+    let left = dir.path().join("left.pids");
+    dispatch::install(
+        &provider_fakes::binaries::path(dispatch::BINARY),
+        &provider,
+        &dispatch::Plan::Leave {
+            linger_secs: 30,
+            stderr: String::new(),
+            code: 3,
+            pids: Some(left.clone()),
+            version: None,
+        },
+    )
+    .unwrap();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .unwrap();
     let outcome = runtime.block_on(async {
         let agent = Agent::start(Setup {
-            kind: wire::Kind::ClaudePty,
-            command: Some("/bin/sh".into()),
-            provider_args: vec!["-c".into(), format!("{straggler} & printf started; exit 3")],
+            command: Some(provider.to_string_lossy().into_owned()),
             ..Setup::sdk()
         })
         .await;
         let cause = agent.exit().await;
         (cause, agent)
     });
-    // The terminal reader is still blocked on the straggler; leave it.
+    // The output's reader is still waiting on the straggler; leave it.
     runtime.shutdown_background();
     let (cause, agent) = outcome;
-    let _ = std::process::Command::new("pkill")
-        .args(["-f", &straggler])
-        .status();
+    for pid in std::fs::read_to_string(&left).unwrap_or_default().lines() {
+        if let Ok(straggler) = os::process::ProcessRef::open(pid.parse().unwrap()) {
+            let _ = straggler.kill();
+        }
+    }
     assert_eq!(cause, ExitCause::ProviderExited(Some(3)));
     assert_eq!(
         agent.log().boundaries().last().map(String::as_str),
@@ -477,44 +439,4 @@ async fn a_provider_with_no_path_of_its_own_starts_with_the_one_it_was_found_on(
     assert_eq!(path, Some(os::paths::current_path()));
     daemon.stop().await;
     assert_eq!(agent.exit().await, ExitCause::Stopped);
-}
-
-/// A one-shot terminal Claude types its queued follow-up as its turn ends,
-/// and until Claude records that prompt the agent reads idle with nothing
-/// queued. The prompt is still in flight: the child runs it before it
-/// exits, rather than ending finished with the prompt lost.
-// out of scope on Windows: terminal Claude.
-#[cfg(unix)]
-#[test]
-fn a_one_shot_terminal_child_runs_the_follow_up_it_typed_as_its_turn_ended() {
-    terminal_test(async {
-        let agent = Agent::start(Setup {
-            kind: wire::Kind::ClaudePty,
-            parent: true,
-            initial_prompt: Some("first"),
-            steps: vec![
-                text("one"),
-                Step::WaitFor {
-                    path: agent_release(),
-                },
-                Step::TurnEnd,
-                text("two"),
-                Step::TurnEnd,
-            ],
-            ..Setup::sdk()
-        })
-        .await;
-        let mut daemon = agent.dial().await;
-        agent
-            .wait("the first turn is under way", |log| log.has_text("one"))
-            .await;
-        assert_eq!(daemon.prompt(b"p2", "second").await, Verdict::Queued);
-
-        agent.release();
-        assert_eq!(agent.exit().await, ExitCause::Finished);
-        let log = agent.log();
-        assert!(log.has_text("two"), "the follow-up ran before the exit");
-        assert_eq!(log.turn_ends(), 2);
-        agent.assert_released();
-    });
 }

@@ -10,8 +10,6 @@ import sh.amux.values.AttachmentView
 import sh.amux.values.Attention
 import sh.amux.values.BoundaryKind
 import sh.amux.values.CallPhase
-import sh.amux.values.Changeability
-import sh.amux.values.Changeable
 import sh.amux.values.Choice
 import sh.amux.values.ChoiceOutcome
 import sh.amux.values.CommandView
@@ -1188,28 +1186,6 @@ object ChatWords {
     /** A mode by the name the view gives it. */
     fun mode(choice: ModeChoice): String = choice.displayName
 
-    /**
-     * How the model and effort change where only the agent's own commands
-     * change them, typed in the composer; null where a pick does.
-     */
-    fun byTyping(changeable: Changeability): String? {
-        val model = changeable.model
-        val effort = changeable.effort
-        return when {
-            model is Changeable.ByTyping && effort is Changeable.ByTyping ->
-                "To change the model or effort, type ${model.value} <name> or ${effort.value} <level> in the composer."
-            model is Changeable.ByTyping ->
-                "To change the model, type ${model.value} <name> in the composer."
-            effort is Changeable.ByTyping ->
-                "To change the effort, type ${effort.value} <level> in the composer."
-            else -> null
-        }
-    }
-
-    /** Where the permission changes only by stepping through the agent's own cycle. */
-    const val CYCLES_ONLY: String =
-        "Terminal Claude changes permission only by cycling through its permissions."
-
     /** The permissions card's heading, by the agent's kind. */
     /** The settings sheet's permissions heading, naming the agent's program as its host names it. */
     fun permissionsHeading(provider: String?): String =
@@ -1278,7 +1254,7 @@ object ChatWords {
         is AskBody.Form -> "${body.server} needs details"
         is AskBody.Link -> "${body.server} wants you to open a link"
         is AskBody.Access -> "Wants more access"
-        is AskBody.Unanswerable -> "Can\u2019t answer this here"
+        AskBody.Unknown -> "Can\u2019t answer this here"
     }
 
     fun scope(scope: Scope): String = when (scope) {

@@ -276,7 +276,6 @@ pub fn create(cwd: &Path, name: &str, prompt: Option<&str>) -> wire::CreateAgent
         name: Some(name.to_owned()),
         cwd: cwd.to_string_lossy().into_owned(),
         provider: "claude".into(),
-        kind: wire::Kind::ClaudeSdk as i32,
         initial_prompt: prompt.map(|text| submission(b"p0", text)),
         ..wire::CreateAgentRequest::default()
     }

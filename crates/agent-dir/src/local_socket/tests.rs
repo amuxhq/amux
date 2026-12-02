@@ -210,29 +210,3 @@ async fn a_closer_does_not_hold_its_connection_open() {
         .unwrap();
     closer.close();
 }
-
-/// Terminal Claude binds its messaging socket itself and refuses a
-/// directory reached through a symbolic link. (The short links and the
-/// inode unbinding checks, Unix's own machinery, are tested beside it in
-/// `unix.rs`; Windows' counterparts are in `windows_tests.rs`.)
-#[cfg(not(windows))] // out of scope on Windows: terminal Claude (claude_pty), whose messaging socket this is
-#[test]
-fn a_socket_another_program_binds_gets_a_real_private_directory() {
-    use std::os::unix::fs::PermissionsExt as _;
-    let root = tempfile::tempdir().unwrap();
-    let deep = root.path().join("d".repeat(60)).join("e".repeat(60));
-    std::fs::create_dir_all(&deep).unwrap();
-    let path = deep.join("messaging.sock");
-    let address = unix_private_address(&path).unwrap();
-    assert_ne!(address, path, "the path is too long to bind");
-    assert_eq!(address.file_name(), path.file_name());
-    let dir = std::fs::symlink_metadata(address.parent().unwrap()).unwrap();
-    assert!(dir.is_dir(), "a real directory, not a link");
-    assert_eq!(dir.permissions().mode() & 0o777, 0o700);
-    assert_eq!(unix_private_address(&path).unwrap(), address, "stable");
-    std::os::unix::net::UnixListener::bind(&address).unwrap();
-    std::fs::remove_file(&address).unwrap();
-
-    let short = root.path().join("m.sock");
-    assert_eq!(unix_private_address(&short).unwrap(), short);
-}

@@ -91,7 +91,6 @@ fn launch(config: &InstallationConfig) -> Result<Launch> {
         install_path,
         agent: config.agent,
         repositories: config.repositories(),
-        claude_kind: node::claude_kind(config),
         new_agent: config.new_agent.clone(),
         agents,
         experiments,
@@ -388,7 +387,7 @@ fn settings(config: &InstallationConfig) -> node::SettingsOptions {
 fn edge_options(config: &InstallationConfig) -> node::EdgeOptions {
     node::EdgeOptions {
         host_name: config.host_name().into(),
-        kinds: node::local_kinds(),
+        runs_agents: true,
         lan: Some(node::LanOptions::default()),
         discovery: Some(node::mdns_discovery()),
         discovery_scope: config.discovery.scope.clone(),

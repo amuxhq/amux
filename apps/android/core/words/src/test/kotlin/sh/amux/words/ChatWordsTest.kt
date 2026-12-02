@@ -18,7 +18,6 @@ import sh.amux.values.BoundaryKind
 import sh.amux.values.CallPhase
 import sh.amux.values.CardState
 import sh.amux.values.Changeability
-import sh.amux.values.Changeable
 import sh.amux.values.Choice
 import sh.amux.values.ChoiceOutcome
 import sh.amux.values.CommandView
@@ -388,7 +387,7 @@ class ChatWordsTest {
         assertEquals("Can\u2019t be picked from here", ChatWords.permissionDetail(permission("auto", "Auto", settable = false)))
         assertEquals(
             "Plan",
-            ChatWords.mode(ModeChoice("plan", "Plan", current = true, unlisted = false, normal = false, settable = true)),
+            ChatWords.mode(ModeChoice("plan", "Plan", current = true, unlisted = false, normal = false)),
         )
         val switching = Choice(
             outcome = ChoiceOutcome.AllowAlways(
@@ -411,7 +410,7 @@ class ChatWordsTest {
                     efforts = emptyList(),
                     permissions = listOf(permission("acceptEdits", "Accept edits", current = true)),
                     modes = emptyList(),
-                    changeable = Changeability(Changeable.Pick, Changeable.Pick, Changeable.Pick, Changeable.NotOffered),
+                    changeable = Changeability(true, true, true, false),
                     commands = emptyList(),
                 ),
             ),
@@ -823,7 +822,6 @@ class ChatWordsTest {
             current = true,
             unlisted = false,
             normal = false,
-            settable = true,
         )
         val summary = ControlsSummary(effort = "high", mode = null, model = "Sonnet 5", permission = null)
         val chip = ChatWords.chip(summary)
@@ -851,19 +849,7 @@ class ChatWordsTest {
     }
 
     @Test
-    fun typedChangesNameTheAgentsCommands() {
-        val typed = Changeability(
-            model = Changeable.ByTyping("/model"),
-            effort = Changeable.ByTyping("/effort"),
-            permission = Changeable.Cycle,
-            mode = Changeable.NotOffered,
-        )
-        assertEquals(
-            "To change the model or effort, type /model <name> or /effort <level> in the composer.",
-            ChatWords.byTyping(typed),
-        )
-        val picked = Changeability(Changeable.Pick, Changeable.Pick, Changeable.Pick, Changeable.NotOffered)
-        assertNull(ChatWords.byTyping(picked))
+    fun linesAreCountedInWords() {
         assertEquals("1 line", ChatWords.lines(1))
         assertEquals("3 lines", ChatWords.lines(3))
     }
@@ -887,9 +873,6 @@ class ChatWordsTest {
                 line = 1,
             ),
             choices = emptyList(),
-            questionNote = false,
-            questionSkip = false,
-            questionReply = false,
             replyInstead = false,
             stopsTurn = false,
             defaultToNo = false,

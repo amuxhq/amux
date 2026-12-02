@@ -1,5 +1,5 @@
 //! What each kind of agent can do, for the kinds whose every agent can do
-//! the same: Claude's two and Codex. An ACP agent's depend on what its
+//! the same: Claude and Codex. An ACP agent's depend on what its
 //! program says at `initialize` and on its known ways, so its interpreter
 //! and its host's catalogue helper fill them ([`AgentCapabilities::acp`]).
 //!
@@ -7,52 +7,20 @@
 //! host's daemon says them for the providers it offers, and the daemon
 //! links no interpreter.
 
-use crate::{AgentCapabilities, Kind, Platform, SettingChange, SettingControl};
+use crate::AgentCapabilities;
 
 impl AgentCapabilities {
-    /// Claude Code in its own terminal. amux types into that terminal, so
-    /// a queued prompt can be typed into a running turn and a slash command
-    /// amux does not know is Claude's to run; attachments go as paths
-    /// Claude reads. It has no input that stops one background job, and its
-    /// view can be switched to another conversation and back.
-    pub fn claude_pty() -> Self {
-        Self {
-            stops_job: false,
-            switches_back: true,
-            resumable: true,
-            sends_now: true,
-            images: true,
-            files: true,
-            passes_unknown_commands: true,
-            forks: true,
-            // Terminal Claude takes no setting input: it runs its own
-            // commands, typed as any prompt, and steps its permission with
-            // its own cycle key, which passes through plan on the way.
-            model: Some(SettingChange::command("/model")),
-            effort: Some(SettingChange::command("/effort")),
-            permission: Some(SettingChange::step()),
-            mode: None,
-            permission_ends_plan: true,
-        }
-    }
-
     /// Claude Code headless, behind amux's chat: it stops one job by its
-    /// id, takes a message into its running turn, and has no terminal.
+    /// id and takes a message into its running turn.
     pub fn claude_sdk() -> Self {
         Self {
             stops_job: true,
-            switches_back: false,
             resumable: true,
             sends_now: true,
             images: true,
             files: true,
             passes_unknown_commands: true,
             forks: true,
-            model: Some(SettingChange::pick()),
-            effort: Some(SettingChange::pick()),
-            permission: Some(SettingChange::pick()),
-            // Plan, and the mode that does not plan.
-            mode: Some(SettingChange::pick()),
             // Claude holds plan in its permission mode.
             permission_ends_plan: true,
         }
@@ -63,17 +31,12 @@ impl AgentCapabilities {
     pub fn codex() -> Self {
         Self {
             stops_job: true,
-            switches_back: false,
             resumable: true,
             sends_now: true,
             images: true,
             files: true,
             passes_unknown_commands: false,
             forks: true,
-            model: Some(SettingChange::pick()),
-            effort: Some(SettingChange::pick()),
-            permission: Some(SettingChange::pick()),
-            mode: Some(SettingChange::pick()),
             // Codex's collaboration mode is apart from its sandbox.
             permission_ends_plan: false,
         }
@@ -90,19 +53,12 @@ impl AgentCapabilities {
     pub fn acp(resumable: bool, images: bool, sends_now: bool) -> Self {
         Self {
             stops_job: false,
-            switches_back: false,
             resumable,
             sends_now,
             images,
             files: true,
             passes_unknown_commands: true,
             forks: false,
-            // Each takes a pick of what the agent's catalogue lists, which
-            // may be nothing.
-            model: Some(SettingChange::pick()),
-            effort: Some(SettingChange::pick()),
-            permission: Some(SettingChange::pick()),
-            mode: Some(SettingChange::pick()),
             // Where plan shares the agent's one ACP mode with its
             // permission, its interpreter says so.
             permission_ends_plan: false,
@@ -110,76 +66,10 @@ impl AgentCapabilities {
     }
 }
 
-impl SettingChange {
-    /// A Set input naming a value the catalogue lists.
-    pub fn pick() -> Self {
-        Self {
-            control: SettingControl::Pick as i32,
-            command: String::new(),
-        }
-    }
-
-    /// One step input to the next value.
-    pub fn step() -> Self {
-        Self {
-            control: SettingControl::Step as i32,
-            command: String::new(),
-        }
-    }
-
-    /// Typed as `command` and the value.
-    pub fn command(command: &str) -> Self {
-        Self {
-            control: SettingControl::Command as i32,
-            command: command.to_owned(),
-        }
-    }
-}
-
-impl AgentCapabilities {
-    /// How a client changes each setting, unset ones as not offered.
-    pub fn model_change(&self) -> SettingControl {
-        self.model
-            .as_ref()
-            .map_or(SettingControl::Unspecified, SettingChange::control)
-    }
-
-    pub fn effort_change(&self) -> SettingControl {
-        self.effort
-            .as_ref()
-            .map_or(SettingControl::Unspecified, SettingChange::control)
-    }
-
-    pub fn permission_change(&self) -> SettingControl {
-        self.permission
-            .as_ref()
-            .map_or(SettingControl::Unspecified, SettingChange::control)
-    }
-
-    pub fn mode_change(&self) -> SettingControl {
-        self.mode
-            .as_ref()
-            .map_or(SettingControl::Unspecified, SettingChange::control)
-    }
-}
-
-impl Kind {
-    /// Whether a host running `platform` starts agents of this kind:
-    /// terminal Claude needs a terminal of its own, which amux gives it
-    /// only off Windows; the others run everywhere. A platform nobody said
-    /// reads as not Windows.
-    pub fn hosted_on(self, platform: Platform) -> bool {
-        match self {
-            Kind::ClaudePty => platform != Platform::Windows,
-            Kind::ClaudeSdk | Kind::Codex | Kind::Acp => true,
-            Kind::Unspecified => false,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Platform;
 
     /// An ACP agent whose program has said nothing can do only what every
     /// ACP agent can.
@@ -188,19 +78,6 @@ mod tests {
         let unknown = AgentCapabilities::acp(false, false, false);
         assert!(!unknown.resumable && !unknown.images && !unknown.sends_now && !unknown.forks);
         assert!(unknown.files && unknown.passes_unknown_commands);
-    }
-
-    /// Terminal Claude is hosted everywhere but Windows; the others
-    /// everywhere.
-    #[test]
-    fn terminal_claude_is_hosted_off_windows_only() {
-        assert!(!Kind::ClaudePty.hosted_on(Platform::Windows));
-        assert!(Kind::ClaudePty.hosted_on(Platform::Macos));
-        assert!(Kind::ClaudePty.hosted_on(Platform::Linux));
-        for kind in [Kind::ClaudeSdk, Kind::Codex, Kind::Acp] {
-            assert!(kind.hosted_on(Platform::Windows) && kind.hosted_on(Platform::Macos));
-        }
-        assert!(!Kind::Unspecified.hosted_on(Platform::Macos));
     }
 
     /// Every platform amux is tested on names itself.

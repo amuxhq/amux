@@ -45,7 +45,7 @@
   permission  "auto" "Auto"
   mode* "default" "Normal" normal
   mode  "plan" "Plan"
-  changes: model Pick · effort Pick · permission Pick · mode Pick
+  changes: model effort permission mode
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /effort source="" hint="[effort]" "Choose how hard the model thinks"
   command /rename source="" hint="<name>" "Rename the agent"
@@ -103,4 +103,4 @@
      1 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(1195), outcome: Completed, detail: "", answer: Some("msg_011CgZkUcTgnvFgTmE99hYH6:0"), open: true, loading: false, unreachable: false, failed: false })
      2 msg_011CgZkUcTgnvFgTmE99hYH6:0 Prose { text: [Text("ONE TWO THREE")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-  changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0
+  changes: none commands=0

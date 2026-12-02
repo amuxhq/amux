@@ -1853,14 +1853,6 @@ impl App {
                 let _ = session.answer(input).await;
                 None
             }),
-            ChatEffect::SwitchBack => self.spawn(async move {
-                session.switch_back().await.err().map(|error| {
-                    AppEvent::Notice(
-                        format!("could not switch back: {}", plain(error)),
-                        Tone::Warn,
-                    )
-                })
-            }),
             ChatEffect::StopJob { key } => {
                 self.spawn(async move {
                     session.stop_job(&key).await.err().map(|error| {
@@ -2508,7 +2500,6 @@ fn sibling_setup(
         local_host: local_host.to_vec(),
         worktree: false,
         copied: (None, None),
-        host_kind: wire::Kind::Unspecified,
         folders: None,
     }
 }

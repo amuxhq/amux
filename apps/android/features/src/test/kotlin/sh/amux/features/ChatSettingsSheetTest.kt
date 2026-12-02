@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,7 +17,6 @@ import org.robolectric.annotation.GraphicsMode
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.values.Changeability
-import sh.amux.values.Changeable
 import sh.amux.values.CommandView
 import sh.amux.values.ContextView
 import sh.amux.values.EffortChoice
@@ -52,14 +52,14 @@ class ChatSettingsSheetTest {
                 PermissionChoice("auto", "Auto-approve", custom = false, current = false, unlisted = false, normal = false, neverAsks = true, settable = true),
             ),
             modes = listOf(
-                ModeChoice("default", "Default", current = true, unlisted = false, normal = true, settable = true),
-                ModeChoice("plan", "Plan", current = false, unlisted = false, normal = false, settable = true),
+                ModeChoice("default", "Default", current = true, unlisted = false, normal = true),
+                ModeChoice("plan", "Plan", current = false, unlisted = false, normal = false),
             ),
             changeable = Changeability(
-                model = Changeable.Pick,
-                effort = Changeable.Pick,
-                permission = Changeable.Pick,
-                mode = Changeable.Pick,
+                model = true,
+                effort = true,
+                permission = true,
+                mode = true,
             ),
             commands = listOf(
                 CommandView("compact", "Compact conversation", "", "builtin", "/", anywhere = false),
@@ -100,7 +100,7 @@ class ChatSettingsSheetTest {
     }
 
     @Test
-    fun byTypingAndCycleSettingsRenderHintsAndCycleAction() {
+    fun settingsNoPickChangesShowTheirCurrentValuesOnly() {
         val changes = mutableListOf<SettingChange>()
         val settings = SettingsView(
             models = listOf(
@@ -113,12 +113,7 @@ class ChatSettingsSheetTest {
                 PermissionChoice("default", "Ask before editing", custom = false, current = true, unlisted = false, normal = true, neverAsks = false, settable = false),
             ),
             modes = emptyList(),
-            changeable = Changeability(
-                model = Changeable.ByTyping("/model"),
-                effort = Changeable.ByTyping("/effort"),
-                permission = Changeable.Cycle,
-                mode = Changeable.NotOffered,
-            ),
+            changeable = Changeability(model = false, effort = false, permission = false, mode = false),
             commands = emptyList(),
         )
 
@@ -132,11 +127,9 @@ class ChatSettingsSheetTest {
             }
         }
 
-        composeRule.onNodeWithTag(AskReviewTags.CHAT_SETTINGS_TYPING_HINT).assertIsDisplayed()
-        composeRule.onNodeWithText("To change the model or effort, type /model <name> or /effort <level> in the composer.").assertIsDisplayed()
-        composeRule.onNodeWithTag(AskReviewTags.CHAT_SETTINGS_CYCLES_HINT).assertIsDisplayed()
-
-        composeRule.onNodeWithTag(AskReviewTags.CHAT_SETTINGS_CYCLE).performClick()
-        assertEquals(SettingChange.CyclePermission, changes.last())
+        composeRule.onNodeWithTag(AskReviewTags.chatSettingsModel("sonnet")).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(AskReviewTags.chatSettingsEffort("medium")).assertIsDisplayed()
+        composeRule.onNodeWithText("Ask before editing").assertIsDisplayed()
+        assertTrue("a value no pick changes takes no pick: $changes", changes.isEmpty())
     }
 }

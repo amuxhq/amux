@@ -60,7 +60,7 @@
   permission  "auto" "Auto"
   mode* "default" "Normal" normal
   mode  "plan" "Plan"
-  changes: model Pick · effort Pick · permission Pick · mode Pick
+  changes: model effort permission mode
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /effort source="" hint="[effort]" "Choose how hard the model thinks"
   command /rename source="" hint="<name>" "Rename the agent"
@@ -119,4 +119,4 @@
      2 toolu_01Szjxjf9THu328vAisosVTS Command { command: "touch asked.txt", description: "Create empty file asked.txt in working directory", state: Succeeded, exit_code: None, output_trimmed: false, output_tail: ["(Bash completed with no output)"], output_lines: 1, duration_ms: Some(145) } run[toolu_01Szjxjf9THu328vAisosVTS..toolu_01Szjxjf9THu328vAisosVTS x1 recent=0 RunCounts { commands: 1, edits: …
      3 msg_011Ch5daBuXTCh99n7kXW94G:0 Prose { text: [Text("I ran `touch asked.txt` once in `<MACHINE_PATH> It completed with no output. Done.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-  changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0
+  changes: none commands=0

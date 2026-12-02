@@ -24,7 +24,7 @@ pub fn agent(kind: Kind) -> wire::Agent {
     }
 }
 
-/// What the shared agent's host offers: Claude, here headless, and Codex,
+/// What the shared agent's host offers: Claude and Codex,
 /// each signed in, with the sign-in words their hosts give.
 pub fn offered_providers() -> Vec<wire::ProviderOnHost> {
     vec![
@@ -44,26 +44,13 @@ pub fn offered(id: &str, name: &str, kind: Kind) -> wire::ProviderOnHost {
         signed_in: true,
         descriptor: Some(wire::ProviderDescriptor {
             name: name.into(),
-            kind: kind as i32,
             ..Default::default()
         }),
-        // As a host lists them: Claude runs as both its kinds whichever it
-        // starts.
-        kinds: match kind {
-            Kind::ClaudePty | Kind::ClaudeSdk => vec![Kind::ClaudePty, Kind::ClaudeSdk],
-            kind => vec![kind],
-        }
-        .into_iter()
-        .map(|kind| wire::KindOnHost {
-            kind: kind as i32,
-            capabilities: Some(match kind {
-                Kind::ClaudePty => wire::AgentCapabilities::claude_pty(),
-                Kind::ClaudeSdk => wire::AgentCapabilities::claude_sdk(),
-                Kind::Codex => wire::AgentCapabilities::codex(),
-                _ => wire::AgentCapabilities::acp(true, true, false),
-            }),
-        })
-        .collect(),
+        capabilities: Some(match kind {
+            Kind::ClaudeSdk => wire::AgentCapabilities::claude_sdk(),
+            Kind::Codex => wire::AgentCapabilities::codex(),
+            _ => wire::AgentCapabilities::acp(true, true, false),
+        }),
     }
 }
 

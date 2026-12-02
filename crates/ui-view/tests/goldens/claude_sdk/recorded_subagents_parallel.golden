@@ -79,7 +79,7 @@
   permission  "auto" "Auto"
   mode* "default" "Normal" normal
   mode  "plan" "Plan"
-  changes: model Pick · effort Pick · permission Pick · mode Pick
+  changes: model effort permission mode
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /effort source="" hint="[effort]" "Choose how hard the model thinks"
   command /rename source="" hint="<name>" "Rename the agent"
@@ -139,7 +139,7 @@
      3 msg_011Ch5dUdPnAH6wCG9fRY8BW:0 Thinking { text: "", open: false, duration_ms: Some(5539) }
      4 msg_011Ch5dUdPnAH6wCG9fRY8BW:1 Prose { text: [Text("The command `sleep 4; echo RED` printed exactly:\n\n```\nRED\n```")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-  changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0
+  changes: none commands=0
 == agent sub-d04df506 "Run sleep then echo GREEN" started by host/toolu_016TnZ9tUY4YP6EzRwAhZv5Q
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
@@ -149,7 +149,7 @@
      3 msg_011Ch5dUeGcnjt4iehTM4Sph:0 Thinking { text: "", open: false, duration_ms: Some(5648) }
      4 msg_011Ch5dUeGcnjt4iehTM4Sph:1 Prose { text: [Text("The command printed exactly: `GREEN`")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-  changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0
+  changes: none commands=0
 == agent sub-9d12cfeb "Run sleep then echo BLUE" started by host/toolu_01X8WTkZ9fKYbN6Ltm9mtS2s
   composer Native { stop: Unavailable } phase=Exited { cause: Finished }
 == chat
@@ -159,4 +159,4 @@
      3 msg_011Ch5dUjCHaa5pELVFfVTru:0 Thinking { text: "", open: false, duration_ms: Some(5799) }
      4 msg_011Ch5dUjCHaa5pELVFfVTru:1 Prose { text: [Text("The command printed `BLUE`.")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-  changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0
+  changes: none commands=0

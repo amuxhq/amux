@@ -11,24 +11,6 @@ use tokio::sync::mpsc;
 
 #[tokio::main]
 pub(super) async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // out of scope on Windows: terminal Claude, whose hooks, tool servers
-    // and terminal the capture wraps.
-    #[cfg(unix)]
-    if std::env::args().nth(1).as_deref() == Some(super::capture::HOOK) {
-        let mut command = std::env::args().skip(2);
-        let program = command.next().ok_or("a wrapped hook names its command")?;
-        return super::capture::hook(&program, &command.collect::<Vec<_>>());
-    }
-    // out of scope on Windows: terminal Claude.
-    #[cfg(unix)]
-    if std::env::args().nth(1).as_deref() == Some(super::capture::MCP_TAP) {
-        let mut command = std::env::args().skip(2);
-        let name = command.next().ok_or("a tapped tool server has a name")?;
-        let program = command
-            .next()
-            .ok_or("a tapped tool server names its command")?;
-        return super::capture::tool_server(&name, &program, &command.collect::<Vec<_>>());
-    }
     // The tool server the live lane's form scenarios hand Claude; it runs
     // under the capture proxy's environment, so it is told apart first.
     if std::env::args().nth(1).as_deref() == Some("__tool-server") {
@@ -74,58 +56,8 @@ fn scrub_settings(events: &mut [qualification::recording::IoEvent]) -> io::Resul
     Ok(())
 }
 
-/// Numbers each transcript a terminal recording names, `<TRANSCRIPT_1>`
-/// on, and names each subagent file by its session's transcript:
-/// `<TRANSCRIPT_1>/subagents/agent-<id>.jsonl`, as Claude lays them out
-/// beside `<session>.jsonl`. A player puts them where its own session's
-/// transcript is.
-fn stabilize_pty_transcript_paths(
-    events: &mut [qualification::recording::IoEvent],
-) -> io::Result<()> {
-    let mut labels = BTreeMap::<String, String>::new();
-    fn label(labels: &mut BTreeMap<String, String>, path: &str) -> String {
-        let next = labels.len() + 1;
-        labels
-            .entry(path.to_owned())
-            .or_insert_with(|| format!("<TRANSCRIPT_{next}>"))
-            .clone()
-    }
-    for event in events {
-        let keys: &[&str] = match event.transport_id.as_deref() {
-            Some("hook") => &["transcript_path", "agent_transcript_path"],
-            Some("transcript" | "subagent") => &["path"],
-            _ => continue,
-        };
-        let subagent_file = event.transport_id.as_deref() == Some("subagent");
-        let mut frame: serde_json::Value =
-            serde_json::from_str(&event.line).map_err(io::Error::other)?;
-        for key in keys {
-            let Some(serde_json::Value::String(path)) = frame.get_mut(*key) else {
-                continue;
-            };
-            if subagent_file || *key == "agent_transcript_path" {
-                // `<folder>/<session>/subagents/<file>`.
-                if let Some((session, file)) = path.clone().split_once("/subagents/") {
-                    let session = label(&mut labels, &format!("{session}.jsonl"));
-                    *path = format!("{session}/subagents/{file}");
-                }
-            } else {
-                *path = label(&mut labels, path);
-            }
-        }
-        event.line = serde_json::to_string(&frame).map_err(io::Error::other)?;
-    }
-    Ok(())
-}
-
-/// Whether a terminal capture's transport is the session's own: its
-/// terminal, transcript, subagent files, hooks and tool servers.
-fn session_transport(id: &str) -> bool {
-    matches!(id, "pty" | "transcript" | "subagent" | "hook") || id.starts_with("mcp:")
-}
-
 /// Join one live qualification capture to the live corpus as
-/// `crates/interpret/fixtures/{claude_sdk,claude_pty}/live/<name>`. The
+/// `crates/interpret/fixtures/claude_sdk/live/<name>`. The
 /// capture is a folder the live lane wrote: one provider process's
 /// `io.jsonl` and `spawn.jsonl`, and the `fixture.json` that names its
 /// format. It is sanitized as a recording is,
@@ -133,17 +65,13 @@ fn session_transport(id: &str) -> bool {
 fn join(capture: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
     let fixture: serde_json::Value =
         serde_json::from_slice(&std::fs::read(capture.join("fixture.json"))?)?;
-    let pty = match fixture
+    let format = fixture
         .pointer("/recording/format")
-        .and_then(|f| f.as_str())
-    {
-        Some("claude_sdk_io") => false,
-        Some("claude_pty_io") => true,
-        other => {
-            return Err(format!("{}: not a Claude capture ({other:?})", capture.display()).into());
-        }
-    };
-    let (mut spawns, mut events) = live::read_capture(capture)?;
+        .and_then(|f| f.as_str());
+    if format != Some("claude_sdk_io") {
+        return Err(format!("{}: not a Claude capture ({format:?})", capture.display()).into());
+    }
+    let (spawns, mut events) = live::read_capture(capture)?;
     // A session whose every request failed writes no row naming its model:
     // the one it was launched on stands in.
     let launched = spawns.iter().find_map(|row| {
@@ -151,32 +79,7 @@ fn join(capture: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
         let at = argv.iter().position(|arg| arg == "--model")?;
         argv.get(at + 1)?.as_str().map(str::to_owned)
     });
-    if pty {
-        // A terminal capture is the terminal session. The headless Claude
-        // the agent asks for the host's catalogue runs beside it under its
-        // own transport, with the owner's settings: its answer lists their
-        // plugins, skills and agents, so it stays out.
-        let beside: Vec<String> = events
-            .iter()
-            .filter_map(|event| event.transport_id.clone())
-            .filter(|id| !session_transport(id))
-            .collect();
-        events.retain(|event| {
-            event
-                .transport_id
-                .as_ref()
-                .is_none_or(|id| !beside.contains(id))
-        });
-        spawns.retain(|row| {
-            row["transport_id"]
-                .as_str()
-                .is_none_or(|id| !beside.iter().any(|beside| beside == id))
-        });
-        stabilize_pty_transcript_paths(&mut events)?;
-        crate::scrub::transcript(&mut events)?;
-    } else {
-        scrub_settings(&mut events)?;
-    }
+    scrub_settings(&mut events)?;
     let rules = Redaction {
         home: owner_home(),
         extra_paths: live::live_scratch(&spawns),
@@ -186,13 +89,11 @@ fn join(capture: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
         extra_personal_identifiers: Vec::new(),
         personal_identifier_keys: Vec::new(),
     };
-    // A terminal process's channels are all `pty`; a stdio process is
-    // named by its transport.
     let spawns = spawns
         .into_iter()
         .map(|mut row| {
             serde_json::json!({
-                "transport_id": if pty { "pty".into() } else { row["transport_id"].take() },
+                "transport_id": row["transport_id"].take(),
                 "argv": row["argv"].take(),
                 "cwd": row["cwd"].take(),
             })
@@ -201,10 +102,10 @@ fn join(capture: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
     // The corpus lives beside the interpreter goldens that replay it.
     let root = source_tree::crate_dir!()
         .join("../interpret/fixtures")
-        .join(if pty { "claude_pty" } else { "claude_sdk" })
+        .join("claude_sdk")
         .join("live");
     let destination = live::join(&root, name, "claude", events, spawns, &rules, |events| {
-        let facts = captured_facts(events, pty, launched)?;
+        let facts = captured_facts(events, launched)?;
         let mut extra = serde_json::Map::new();
         if facts.models.len() > 1 {
             extra.insert("models".to_owned(), facts.models.into());
@@ -228,11 +129,10 @@ struct CapturedFacts {
     session_ids: Vec<String>,
 }
 
-/// The Claude version, model and sessions a capture shows: the SDK's init
-/// message, or a terminal session's transcript rows.
+/// The Claude version, model and sessions a capture shows: its init
+/// messages.
 fn captured_facts(
     events: &[qualification::recording::IoEvent],
-    pty: bool,
     launched: Option<String>,
 ) -> Result<CapturedFacts, Box<dyn std::error::Error>> {
     let mut version = None;
@@ -245,28 +145,16 @@ fn captured_facts(
         let Ok(frame) = serde_json::from_str::<serde_json::Value>(&event.line) else {
             continue;
         };
-        let (found_version, found_model, session) = if pty {
-            if event.transport_id.as_deref() != Some("transcript") {
-                continue;
-            }
-            let row = &frame["row"];
-            (
-                row["version"].as_str(),
-                row.pointer("/message/model").and_then(|m| m.as_str()),
-                row["sessionId"].as_str(),
-            )
-        } else {
-            if frame["type"] != "system" || frame["subtype"] != "init" {
-                continue;
-            }
-            (
-                frame["claude_code_version"].as_str(),
-                frame["model"].as_str(),
-                frame["session_id"].as_str(),
-            )
-        };
+        if frame["type"] != "system" || frame["subtype"] != "init" {
+            continue;
+        }
+        let (found_version, found_model, session) = (
+            frame["claude_code_version"].as_str(),
+            frame["model"].as_str(),
+            frame["session_id"].as_str(),
+        );
         version = version.or(found_version.map(str::to_owned));
-        // Claude marks rows it wrote itself with a synthetic model.
+        // A synthetic model (`<synthetic>`) is no session's own.
         if let Some(found) = found_model.filter(|m| !m.starts_with('<')) {
             *models.entry(found.to_owned()).or_insert(0) += 1;
         }
@@ -313,16 +201,6 @@ async fn run_capture_proxy() -> Result<(), Box<dyn std::error::Error>> {
             "cwd": std::env::current_dir()?,
         }),
     )?;
-    // out of scope on Windows: terminal Claude, run in a terminal of the
-    // proxy's own.
-    #[cfg(unix)]
-    if super::capture::in_terminal() {
-        let args = args
-            .iter()
-            .map(|arg| arg.to_string_lossy().into_owned())
-            .collect();
-        return super::capture::terminal(capture_dir, real, args, transport_id).await;
-    }
     let mut child = tokio::process::Command::new(real)
         .args(&args)
         .stdin(std::process::Stdio::piped())

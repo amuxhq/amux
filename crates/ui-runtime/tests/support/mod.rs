@@ -719,7 +719,6 @@ pub fn snapshot(kind: Kind, revision: u64, queue: &[&[u8]]) -> SessionEvent {
 /// snapshot (an ACP agent here is one that offered nothing at `initialize`).
 pub fn capabilities(kind: Kind) -> wire::AgentCapabilities {
     match kind {
-        Kind::ClaudePty => wire::AgentCapabilities::claude_pty(),
         Kind::ClaudeSdk => wire::AgentCapabilities::claude_sdk(),
         Kind::Codex => wire::AgentCapabilities::codex(),
         _ => wire::AgentCapabilities::acp(false, false, false),

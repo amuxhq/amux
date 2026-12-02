@@ -46,8 +46,6 @@ impl Host {
                     "5e55e55e-0000-4000-8000-000000000001",
                     "--replay-user-messages",
                     "--include-partial-messages",
-                    "--messaging-socket-path",
-                    "/tmp/fake-claude-sdk.sock",
                 ],
                 script,
                 EXEMPT,
@@ -1006,9 +1004,8 @@ async fn a_background_subagent_plays_on_whole_after_its_parents_turn_is_interrup
 }
 
 /// An interrupt cuts a subagent the parent's turn waits on, with no notice:
-/// the Agent call that started it returns refused, as terminal Claude's
-/// `subagent_stopped_foreground` recording shows Claude refusing every call
-/// an interrupt cuts.
+/// the Agent call that started it returns refused, as Claude refuses every
+/// call an interrupt cuts.
 #[tokio::test]
 async fn an_interrupt_cuts_a_foreground_subagent_and_refuses_its_call_with_no_notice() {
     let dir = tempfile::tempdir().unwrap();

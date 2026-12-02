@@ -30,8 +30,8 @@ use uuid::Uuid;
 use wire::installation_service_client::InstallationServiceClient;
 use wire::profile_admin_service_client::ProfileAdminServiceClient;
 use wire::{
-    AgentRef, ClaudePtyInput, ClaudeSdkInput, CodexInput, CreateAgentRequest, Input, Interrupt,
-    PromptInput, SendQueuedNow, WithdrawQueued, claude_pty_input, claude_sdk_input, codex_input,
+    AgentRef, ClaudeSdkInput, CodexInput, CreateAgentRequest, Input, Interrupt, PromptInput,
+    SendQueuedNow, WithdrawQueued, claude_sdk_input, codex_input,
 };
 
 use crate::binaries::Binaries;
@@ -1785,9 +1785,9 @@ impl Net {
         if provider == Provider::Real {
             // The host's own commands run the real provider through its
             // probe: a client's create or an agent's spawn tool carries no
-            // arguments of the net's, and terminal Claude's version check
-            // runs the command bare, so the command is the one place every
-            // start passes.
+            // arguments of the net's, and the host's version check runs the
+            // command bare, so the command is the one place every start
+            // passes.
             launch.claude_command = own.commands.claude.to_string_lossy().into_owned();
             launch.codex_command = own.commands.codex.to_string_lossy().into_owned();
         } else {
@@ -1804,10 +1804,7 @@ impl Net {
             let fake = agent.map(|(kind, script, _)| (kind, script)).or(host_script
                 .as_deref()
                 .map(|script| (FakeKind::ClaudeSdk, script)));
-            if let Some((kind, script)) = fake {
-                if kind == FakeKind::ClaudePty {
-                    launch.claude_command = self.binaries.fake(kind).to_string_lossy().into_owned();
-                }
+            if let Some((_, script)) = fake {
                 launch
                     .provider_env
                     .insert(SCRIPT_ENV.to_owned(), script.to_string_lossy().into_owned());
@@ -2146,7 +2143,7 @@ impl Net {
         let decl = &host.decl;
         let mut edge = EdgeOptions {
             host_name: decl.name.clone(),
-            kinds: node::local_kinds(),
+            runs_agents: true,
             lan: decl.lan.then(|| LanOptions {
                 bind: SocketAddr::new(loopback(decl), 0),
                 socket: None,
@@ -2557,7 +2554,6 @@ impl Net {
                 name: Some(name.to_owned()),
                 cwd: work,
                 provider: "claude".into(),
-                kind: wire::Kind::ClaudeSdk as i32,
                 ..wire::CreateAgentRequest::default()
             })
             .await?)
@@ -4128,9 +4124,6 @@ pub fn prompt(kind: FakeKind, id: &[u8], text: &str) -> Input {
     Input::new(
         id.to_vec(),
         match kind {
-            FakeKind::ClaudePty => wire::KindInput::ClaudePty(ClaudePtyInput {
-                of: Some(claude_pty_input::Of::Prompt(prompt)),
-            }),
             FakeKind::ClaudeSdk => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
                 of: Some(claude_sdk_input::Of::Prompt(prompt)),
             }),
@@ -4147,9 +4140,6 @@ pub fn interrupt(kind: FakeKind, id: &[u8]) -> Input {
     Input::new(
         id.to_vec(),
         match kind {
-            FakeKind::ClaudePty => wire::KindInput::ClaudePty(ClaudePtyInput {
-                of: Some(claude_pty_input::Of::Interrupt(Interrupt {})),
-            }),
             FakeKind::ClaudeSdk => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
                 of: Some(claude_sdk_input::Of::Interrupt(Interrupt {})),
             }),
@@ -4169,9 +4159,6 @@ pub fn send_now(kind: FakeKind, id: &[u8], queued: &[u8]) -> Input {
     Input::new(
         id.to_vec(),
         match kind {
-            FakeKind::ClaudePty => wire::KindInput::ClaudePty(ClaudePtyInput {
-                of: Some(claude_pty_input::Of::SendNow(now)),
-            }),
             FakeKind::ClaudeSdk => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
                 of: Some(claude_sdk_input::Of::SendNow(now)),
             }),
@@ -4190,9 +4177,6 @@ pub fn withdraw(kind: FakeKind, id: &[u8], queued: &[u8]) -> Input {
     Input::new(
         id.to_vec(),
         match kind {
-            FakeKind::ClaudePty => wire::KindInput::ClaudePty(ClaudePtyInput {
-                of: Some(claude_pty_input::Of::Withdraw(withdraw)),
-            }),
             FakeKind::ClaudeSdk => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
                 of: Some(claude_sdk_input::Of::Withdraw(withdraw)),
             }),
@@ -4392,18 +4376,16 @@ fn create_config(decl: &AgentDecl, provider: Provider) -> CreateAgentRequest {
     let model = decl.model.clone().or_else(|| {
         (provider == Provider::Real).then(|| match decl.kind {
             FakeKind::Codex => SMALL_CODEX.to_owned(),
-            FakeKind::ClaudePty | FakeKind::ClaudeSdk => SMALL_CLAUDE.to_owned(),
+            FakeKind::ClaudeSdk => SMALL_CLAUDE.to_owned(),
         })
     });
-    let (program, kind) = match decl.kind {
-        FakeKind::Codex => (wire::agents::CODEX, wire::Kind::Codex),
-        FakeKind::ClaudePty => (wire::agents::CLAUDE, wire::Kind::ClaudePty),
-        FakeKind::ClaudeSdk => (wire::agents::CLAUDE, wire::Kind::ClaudeSdk),
+    let program = match decl.kind {
+        FakeKind::Codex => wire::agents::CODEX,
+        FakeKind::ClaudeSdk => wire::agents::CLAUDE,
     };
     let mode = decl.mode.clone();
     CreateAgentRequest {
         provider: program.to_owned(),
-        kind: kind as i32,
         settings: Some(wire::AgentSettings {
             model,
             permission,

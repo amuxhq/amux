@@ -59,7 +59,6 @@ pub fn settings() -> wire::Settings {
         host_name: "desk".to_owned(),
         start_at_login: Some(false),
         keep_awake: false,
-        claude_kind: wire::Kind::Unspecified as i32,
         telemetry: true,
         auto_reports: false,
         experiments: Vec::new(),

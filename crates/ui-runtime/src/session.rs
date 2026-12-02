@@ -1129,13 +1129,6 @@ impl Session {
             .await
     }
 
-    /// Takes the agent's own view back to its conversation after it
-    /// switched to another (terminal Claude).
-    pub async fn switch_back(&self) -> Result<(), InputError> {
-        self.act(inputs::switch_back(self.kind(), &self.capabilities()))
-            .await
-    }
-
     /// Forgets an input that was not confirmed.
     pub fn discard(&self, id: &[u8]) {
         self.inner.apply(Msg::Discard(id.to_vec()));

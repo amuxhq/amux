@@ -1,7 +1,7 @@
 //! View invariants over small authored session states, and the authored
 //! goldens for what no interpreter fixture reaches: an input not confirmed,
-//! the exited composer, steering a queued prompt, an unanswerable or
-//! dismissed ask, and the overview and composer facts.
+//! the exited composer, steering a queued prompt, an ask this build cannot
+//! read or a dismissed ask, and the overview and composer facts.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -15,7 +15,7 @@ use ui_state::{AgentKey, Attention, FleetMsg, FleetState, InputOutcome, Key, Msg
 use ui_view::*;
 use wire::{Item, Kind, Phase, SessionEvent, ToolClass, ToolState, session_event};
 
-const KINDS: [Kind; 3] = [Kind::ClaudePty, Kind::ClaudeSdk, Kind::Codex];
+const KINDS: [Kind; 2] = [Kind::ClaudeSdk, Kind::Codex];
 
 /// The window's cap: more rows than any case here delivers.
 const CAP: usize = 200;
@@ -25,7 +25,7 @@ fn event(of: session_event::Of) -> Msg {
 }
 
 fn body(kind: Kind, tool: Option<(&str, bool)>, text: bool) -> Vec<u8> {
-    use wire::{claude_item as pty, claude_item as sdk, codex_item as codex};
+    use wire::{claude_item as sdk, codex_item as codex};
     let class = |explore: bool| if explore { ToolClass::Read } else { ToolClass::Consequential } as i32;
     match (kind, tool) {
         (Kind::Codex, Some((name, explore))) => wire::CodexItem {
@@ -61,26 +61,11 @@ fn body(kind: Kind, tool: Option<(&str, bool)>, text: bool) -> Vec<u8> {
                 )),
                 ..Default::default()
             };
-            if kind == Kind::ClaudePty {
-                wire::ClaudeItem {
-                    kind: Some(pty::Kind::Tool(tool)),
-                }
-                .encode_to_vec()
-            } else {
-                wire::ClaudeItem {
-                    kind: Some(sdk::Kind::Tool(tool)),
-                }
-                .encode_to_vec()
+            wire::ClaudeItem {
+                kind: Some(sdk::Kind::Tool(tool)),
             }
+            .encode_to_vec()
         }
-        (Kind::ClaudePty, None) if text => wire::ClaudeItem {
-            kind: Some(pty::Kind::Message(wire::Text { complete: true })),
-        }
-        .encode_to_vec(),
-        (Kind::ClaudePty, None) => wire::ClaudeItem {
-            kind: Some(pty::Kind::Prompt(wire::Prompt { continued: false })),
-        }
-        .encode_to_vec(),
         (_, None) if text => wire::ClaudeItem {
             kind: Some(sdk::Kind::Message(wire::Text { complete: true })),
         }
@@ -799,18 +784,6 @@ fn full_snapshot(
         window_tokens: Some(200_000),
     };
     let (body, settings) = match kind {
-        Kind::ClaudePty => (
-            wire::ClaudeSnapshot {
-                asks,
-                tasks: Some(tasks),
-                context: Some(context),
-                usage: Some(claude_usage.clone()),
-                servers,
-                ..Default::default()
-            }
-            .encode_to_vec(),
-            picked(Some("opus"), None, Some("default"), None),
-        ),
         Kind::ClaudeSdk => (
             wire::ClaudeSnapshot {
                 asks,
@@ -850,9 +823,6 @@ fn prompt_input(kind: Kind, id: &[u8], text: &str) -> wire::Input {
         attachments: vec![],
     };
     let of = match kind {
-        Kind::ClaudePty => Of::ClaudePty(wire::ClaudePtyInput {
-            of: Some(wire::claude_pty_input::Of::Prompt(prompt)),
-        }),
         Kind::ClaudeSdk => Of::ClaudeSdk(wire::ClaudeSdkInput {
             of: Some(wire::claude_sdk_input::Of::Prompt(prompt)),
         }),
@@ -882,13 +852,9 @@ fn queued(id: &[u8], steer: bool, from_agent: Option<&str>) -> wire::QueuedInput
 fn authored(kind: Kind) -> String {
     let mut out = String::new();
     let mut state = SessionState::new(agent(kind, Phase::Working), CAP);
-    let unanswerable = wire::ClaudeAsk {
+    // An ask whose body this build cannot read: one a newer protocol added.
+    let unknown = wire::ClaudeAsk {
         key: "menu-1".into(),
-        body: Some(wire::claude_ask::Body::Unanswerable(
-            wire::UnanswerableAsk {
-                reason: "a menu this build can't read".into(),
-            },
-        )),
         ..Default::default()
     };
     let codex_question = wire::CodexAsk {
@@ -910,11 +876,10 @@ fn authored(kind: Kind) -> String {
                 allow_other: true,
                 ..Default::default()
             }],
-            ..Default::default()
         })),
         ..Default::default()
     };
-    let body = full_snapshot(kind, vec![unanswerable], vec![codex_question]);
+    let body = full_snapshot(kind, vec![unknown], vec![codex_question]);
     let mut show = |label: &str, state: &SessionState| {
         let _ = writeln!(out, "## {label}");
         let _ = writeln!(out, "  composer {:?}", composer(state, 10_000));
@@ -1089,12 +1054,11 @@ fn a_sent_prompt_the_queue_lists_is_drawn_once() {
     }
 }
 
-/// A refused Send now (terminal Claude too old to steer) leaves the prompt
-/// queued to run at turn end: its row reads queued again with Send now still
+/// A refused Send now leaves the prompt queued to run at turn end: its row reads queued again with Send now still
 /// offered, and nothing is left on its way. The reason is the press's reply.
 #[test]
 fn a_refused_send_now_leaves_the_prompt_queued() {
-    let kind = Kind::ClaudePty;
+    let kind = Kind::ClaudeSdk;
     let mut state = SessionState::new(agent(kind, Phase::Working), CAP);
     state.update(snapshot(
         kind,
@@ -1105,8 +1069,8 @@ fn a_refused_send_now_leaves_the_prompt_queued() {
     state.update(caught_up());
     state.update(Msg::Send(wire::Input::new(
         b"now".to_vec(),
-        wire::ClaudePtyInput {
-            of: Some(wire::claude_pty_input::Of::SendNow(wire::SendQueuedNow {
+        wire::ClaudeSdkInput {
+            of: Some(wire::claude_sdk_input::Of::SendNow(wire::SendQueuedNow {
                 queued_input_id: b"q1".to_vec(),
             })),
         },
@@ -1120,7 +1084,7 @@ fn a_refused_send_now_leaves_the_prompt_queued() {
         InputOutcome::Reply(wire::SendInputResponse {
             of: Some(wire::send_input_response::Of::Rejected(wire::Rejected {
                 refusal: wire::Refusal::Unsupported as i32,
-                detail: Some("Send now needs Claude 2.1.283 or later".into()),
+                detail: Some("the agent cannot take it now".into()),
             })),
         }),
     ));
@@ -1337,14 +1301,12 @@ fn settings_with(kind: Kind, envelope: wire::Snapshot, catalogue: wire::Catalogu
 }
 
 /// What each kind's interpreter offers to set: Claude's permissions (auto
-/// for the `sonnet` model only; terminal Claude's not settable) and its
-/// planning modes, Codex's permissions and modes.
+/// for the `sonnet` model only) and its planning modes, Codex's permissions and modes.
 fn offered_controls(kind: Kind) -> (Vec<wire::OfferedPermission>, Vec<wire::OfferedMode>) {
     let permission = |value: &str, name: &str| wire::OfferedPermission {
         value: value.into(),
         display_name: name.into(),
         normal: value == "default",
-        settable: kind != Kind::ClaudePty,
         ..Default::default()
     };
     match kind {
@@ -1363,13 +1325,11 @@ fn offered_controls(kind: Kind) -> (Vec<wire::OfferedPermission>, Vec<wire::Offe
                     value: "default".into(),
                     display_name: "Default".into(),
                     normal: true,
-                    settable: true,
                 },
                 wire::OfferedMode {
                     value: "plan".into(),
                     display_name: "Plan".into(),
                     normal: false,
-                    settable: true,
                 },
             ],
         ),
@@ -1387,13 +1347,11 @@ fn offered_controls(kind: Kind) -> (Vec<wire::OfferedPermission>, Vec<wire::Offe
                     value: "default".into(),
                     display_name: "Normal".into(),
                     normal: true,
-                    settable: kind != Kind::ClaudePty,
                 },
                 wire::OfferedMode {
                     value: "plan".into(),
                     display_name: "Plan".into(),
                     normal: false,
-                    settable: kind != Kind::ClaudePty,
                 },
             ],
         ),
@@ -1492,15 +1450,14 @@ fn settings_mark_the_current_model_effort_and_permission() {
     assert_eq!(
         view.changeable,
         Changeability {
-            model: Changeable::Pick,
-            effort: Changeable::Pick,
-            permission: Changeable::Pick,
-            mode: Changeable::Pick,
+            model: true,
+            effort: true,
+            permission: true,
+            mode: true,
         },
         "headless Claude takes a model, effort, permission and mode pick"
     );
     assert!(wire::AgentCapabilities::claude_sdk().permission_ends_plan);
-    assert!(wire::AgentCapabilities::claude_pty().permission_ends_plan);
     assert!(!wire::AgentCapabilities::codex().permission_ends_plan);
     assert_eq!(
         setting_input(Kind::ClaudeSdk, &SettingChange::Mode("plan".into()))
@@ -1671,10 +1628,10 @@ fn codex_offers_permissions_and_modes_and_settings_outside_them_read_custom() {
     assert_eq!(
         view.changeable,
         Changeability {
-            model: Changeable::Pick,
-            effort: Changeable::Pick,
-            permission: Changeable::Pick,
-            mode: Changeable::Pick,
+            model: true,
+            effort: true,
+            permission: true,
+            mode: true,
         }
     );
 
@@ -1732,68 +1689,13 @@ fn an_offered_alias_is_marked_for_the_model_id_it_resolves_to() {
 }
 
 #[test]
-fn terminal_claude_shows_what_it_reports_and_says_how_to_type_a_change() {
-    let (permissions, _) = offered_controls(Kind::ClaudePty);
-    let view = settings_with(
-        Kind::ClaudePty,
-        with_settings(
-            vec![],
-            picked(Some("claude-sonnet-5"), None, Some("acceptEdits"), None),
-        ),
-        wire::Catalogue {
-            permissions,
-            ..Default::default()
-        },
-    );
-    assert_eq!(
-        view.models
-            .iter()
-            .map(|model| (model.value.as_str(), model.current, model.unlisted))
-            .collect::<Vec<_>>(),
-        [("claude-sonnet-5", true, true)],
-        "the reported model alone: nothing is offered"
-    );
-    assert!(view.efforts.is_empty(), "nothing reports the effort");
-    assert_eq!(
-        view.commands
-            .iter()
-            .map(|command| command.name.as_str())
-            .collect::<Vec<_>>(),
-        ["rename"],
-        "one model and no efforts offered: renaming is the client's only command"
-    );
-    assert_eq!(
-        view.permissions
-            .iter()
-            .map(|permission| (
-                permission.value.as_str(),
-                permission.current,
-                permission.settable
-            ))
-            .collect::<Vec<_>>(),
-        [
-            ("default", false, false),
-            ("acceptEdits", true, false),
-            ("auto", false, false),
-        ],
-        "listed, but reached only by cycling"
-    );
-    assert_eq!(
-        view.changeable,
-        Changeability {
-            model: Changeable::ByTyping("/model".into()),
-            effort: Changeable::ByTyping("/effort".into()),
-            permission: Changeable::Cycle,
-            mode: Changeable::NotOffered,
-        }
-    );
-
+fn headless_claude_picks_its_permission_and_mode_before_it_lists_models() {
     let sdk = settings_of(Kind::ClaudeSdk, wire::Snapshot::default());
     assert_eq!(
         sdk.changeable,
         Changeability {
-            permission: Changeable::Pick,
-            mode: Changeable::Pick,
+            permission: true,
+            mode: true,
             ..Changeability::default()
         },
         "headless Claude picks its permission and whether it plans, and its model once it \
@@ -1890,11 +1792,11 @@ fn the_running_model_has_one_name_and_only_unusual_controls_are_summarised() {
     );
     assert_eq!((unsaid.permission, unsaid.mode), (None, None));
 
-    // Terminal Claude offers no models: the interpreter's tidied name names
-    // the reported one, in the list as beside the composer.
-    let mut state = SessionState::new(agent(Kind::ClaudePty, Phase::Working), CAP);
+    // With no models offered yet, the interpreter's tidied name names the
+    // reported one, in the list as beside the composer.
+    let mut state = SessionState::new(agent(Kind::ClaudeSdk, Phase::Working), CAP);
     state.update(snapshot_of(
-        Kind::ClaudePty,
+        Kind::ClaudeSdk,
         Phase::Idle,
         wire::Snapshot {
             model_name: Some("Sonnet 5".into()),
@@ -1915,13 +1817,12 @@ fn the_running_model_has_one_name_and_only_unusual_controls_are_summarised() {
 }
 
 /// A host's Codex catalogue: two models, a permission only the first
-/// takes, one never settable, and two modes.
+/// takes, and two modes.
 fn new_agent_catalogue() -> wire::Catalogue {
     let permission = |value: &str, normal: bool, models: &[&str]| wire::OfferedPermission {
         value: value.into(),
         display_name: value.to_uppercase(),
         normal,
-        settable: true,
         models: models.iter().map(|model| (*model).into()).collect(),
         ..Default::default()
     };
@@ -1937,10 +1838,6 @@ fn new_agent_catalogue() -> wire::Catalogue {
         permissions: vec![
             permission("default", true, &[]),
             permission("auto", false, &["astra"]),
-            wire::OfferedPermission {
-                settable: false,
-                ..permission("locked", false, &[])
-            },
         ],
         modes,
         ..Default::default()
@@ -1968,7 +1865,7 @@ fn a_new_agent_lists_what_its_host_offers_for_the_chosen_model() {
             .map(|permission| permission.value.as_str())
             .collect::<Vec<_>>(),
         ["default"],
-        "one naming models waits for one of them; one not settable never shows"
+        "one naming models waits for one of them"
     );
     assert_eq!(
         nothing
@@ -1982,10 +1879,10 @@ fn a_new_agent_lists_what_its_host_offers_for_the_chosen_model() {
     assert_eq!(
         nothing.changeable,
         Changeability {
-            model: Changeable::Pick,
-            effort: Changeable::NotOffered,
-            permission: Changeable::Pick,
-            mode: Changeable::Pick,
+            model: true,
+            effort: false,
+            permission: true,
+            mode: true,
         }
     );
 
@@ -3253,9 +3150,6 @@ fn a_forms_answer_carries_the_checked_values() {
                     }),
                 },
             }],
-            question_note: false,
-            question_skip: false,
-            question_reply: false,
             reply_instead: false,
             stops_turn: true,
             default_to_no: false,
@@ -4186,7 +4080,6 @@ fn the_clients_own_commands_are_listed_once_for_every_kind() {
                 providers_command("compact"),
             ],
         ),
-        (Kind::ClaudePty, vec![providers_command("compact")]),
         (Kind::Codex, vec![providers_command("compact")]),
     ] {
         let view = settings_offering(kind, wire::Snapshot::default(), models(), provider);
@@ -4216,7 +4109,7 @@ fn the_clients_own_commands_are_listed_once_for_every_kind() {
 /// and /effort are not listed, and /rename still is.
 #[test]
 fn model_and_effort_are_listed_only_when_there_is_a_choice() {
-    for kind in [Kind::ClaudeSdk, Kind::ClaudePty, Kind::Codex] {
+    for kind in [Kind::ClaudeSdk, Kind::Codex] {
         let view = settings_offering(
             kind,
             wire::Snapshot::default(),
@@ -4310,38 +4203,6 @@ fn a_steps_time_leaves_out_the_wait_for_approval() {
         })
         .collect();
     assert_eq!(times, vec![Some(2_000), Some(39_000)]);
-}
-
-#[test]
-fn terminal_claude_switched_to_another_conversation_says_so_until_it_is_back() {
-    let snapshot = |switched_away: bool| {
-        snapshot_of(
-            Kind::ClaudePty,
-            Phase::Idle,
-            with_settings(
-                wire::ClaudeSnapshot {
-                    switched_away: Some(switched_away),
-                    ..Default::default()
-                }
-                .encode_to_vec(),
-                picked(None, Some("high"), None, None),
-            ),
-            vec![],
-        )
-    };
-    let mut state = SessionState::new(agent(Kind::ClaudePty, Phase::Working), CAP);
-    state.update(snapshot(true));
-    assert!(composer(&state, 0).switched_away);
-    assert_eq!(
-        state.agent_state().effort.as_deref(),
-        Some("high"),
-        "the snapshot's effort is the one in force"
-    );
-    state.update(snapshot(false));
-    assert!(
-        !composer(&state, 0).switched_away,
-        "back on its own conversation"
-    );
 }
 
 /// A chat whose host went out of reach mid-turn shows no working clock:
@@ -4535,12 +4396,12 @@ fn a_long_paste_is_an_attachment_and_a_short_one_words() {
     assert!(!pastes_as_attachment("two\nlines"));
 }
 
-/// Each background job says whether the person can stop it alone: headless
-/// Claude and Codex stop one job by its key, terminal Claude cannot, and a
-/// job the provider gave no key cannot be named. A stop sent reads
+/// Each background job says whether the person can stop it alone: Claude
+/// and Codex stop one job by its key, and a job the provider gave no key
+/// cannot be named. A stop sent reads
 /// stopping; a refused one carries the provider's words and is offered again.
 #[test]
-fn a_job_offers_its_own_stop_where_the_kind_can_stop_one() {
+fn a_job_offers_its_own_stop_by_its_key() {
     use ui_view::JobStop;
     let job = |key: &str, stopping: bool, stop_error: &str| wire::BackgroundJob {
         command: format!("job {key}"),
@@ -4586,7 +4447,6 @@ fn a_job_offers_its_own_stop_where_the_kind_can_stop_one() {
     ];
     assert_eq!(stops(Kind::ClaudeSdk), offered);
     assert_eq!(stops(Kind::Codex), offered);
-    assert_eq!(stops(Kind::ClaudePty), vec![JobStop::Unavailable; 4]);
 }
 
 /// An image a Claude tool read is no longer attached to its step, but a

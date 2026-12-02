@@ -17,7 +17,7 @@ A desktop-platform conditional is any of:
 Each one is counted where it is written. Three rules hold them:
 
 1. They appear only in the homes (HOMES below: `crates/os`, the local-socket
-   module, pty-host, node's `platform`, the login item and keep-awake, the
+   module, node's `platform`, the login item and keep-awake, the
    terminal client's `platform`, the phone bridges and the launcher). Exempt
    everywhere: the mobile axis (`target_os = "ios"` or `"android"` alone is
    not desktop), `cfg!` read as data (below), and a gate carrying
@@ -115,7 +115,6 @@ HOMES = (
     "crates/os/",
     "crates/agent-dir/src/local_socket/",
     "crates/agent-dir/src/local_socket.rs",
-    "crates/pty-host/",
     "crates/link-layer/src/platform/",
     "crates/link-layer/src/platform.rs",
     "crates/node/src/supervisor/login/",
@@ -134,11 +133,10 @@ HOMES = (
 )
 
 # What Windows leaves out by choice, as words an `out of scope on
-# Windows:` comment names one by: terminal Claude (claude_pty), the wt
-# workspace backend, the browser extension's native host, SSH with a
+# Windows:` comment names one by: the wt workspace backend, the browser extension's native host, SSH with a
 # Windows far end, Arm64 release artifacts, the terminal client.
 FEATURES = re.compile(
-    r"\b(claude_pty|terminal claude|wt|browser|native host|ssh|arm64|tui)\b",
+    r"\b(wt|browser|native host|ssh|arm64|tui)\b",
     re.IGNORECASE,
 )
 MARKER = re.compile(r"out of scope on Windows:\s*(.*)")

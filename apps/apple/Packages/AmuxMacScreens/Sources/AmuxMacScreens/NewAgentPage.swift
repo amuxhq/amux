@@ -380,7 +380,7 @@ public struct NewAgentPage: View {
         var effort: String?
         if let settings = surface.settings, surface.offer == .offered {
             model = fit.model ? settings.models.first(where: \.current)?.displayName : nil
-            effort = fit.effort && settings.changeable.effort == .pick
+            effort = fit.effort && settings.changeable.effort
                 ? settings.efforts.first(where: \.current)?.value.capitalized : nil
         }
         let name = agent?.name ?? "Agent"
@@ -394,7 +394,7 @@ public struct NewAgentPage: View {
     /// The permission the agent starts with, when the host lets it be
     /// picked.
     private var permission: (all: [PermissionChoice], current: PermissionChoice)? {
-        guard let settings = surface.settings, surface.offer == .offered, settings.changeable.permission == .pick,
+        guard let settings = surface.settings, surface.offer == .offered, settings.changeable.permission,
             let current = settings.permissions.first(where: \.current)
         else { return nil }
         return (settings.permissions, current)

@@ -8,7 +8,7 @@
     { "fact": { "channel": "stream", "json": { "type": "tool", "id": "s1", "name": "set_working_on", "server": "amux", "input": { "working_on": "auditing the queue" } } },
       "expect": { "working_on": "auditing the queue" } },
     { "agent_message": { "envelope": "env-1", "from": "reviewer", "text": "also check withdraws" },
-      "expect": { "reply": "queued", "items": ["agent-message:656e762d31"], "effects": ["inject env-1 via Stdin", "reply env-1 queued"] } },
+      "expect": { "reply": "queued", "items": ["agent-message:656e762d31"], "effects": ["inject env-1", "reply env-1 queued"] } },
     { "fact": { "channel": "stream", "json": { "type": "text", "id": "m1", "delta": "Done." } } },
     { "fact": { "channel": "stream", "json": { "type": "text_done", "id": "m1" } } },
     { "fact": { "channel": "stream", "json": { "type": "turn_end" } },

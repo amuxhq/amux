@@ -15,13 +15,17 @@
 //! (each with its effort levels) and the slash commands, and every later
 //! snapshot carries them.
 
+pub(crate) mod answers;
+pub(crate) mod conversation;
 mod facts;
+pub(crate) mod items;
 mod recording;
 mod streamed;
 mod subagents;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use answers::{Answer, AnswerShape, Decided};
 use claude_protocol::stream::control::{
     ApplyFlagSettingsRequest, InterruptRequest, SetModelRequest, SetPermissionModeRequest,
 };
@@ -29,6 +33,10 @@ use claude_protocol::stream::{
     self as claude_stream, ControlRequest, ControlRequestBody, ControlResponse, FlagSettings,
     GenerateSessionTitleRequest, PermissionMode, PermissionResult, PermissionUpdate,
     PermissionUpdateDestination,
+};
+use items::{
+    Jobs, Task, Verdict, agent_message_item, boundary_item, context_meter, item_body, launch_arg,
+    task_list,
 };
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
@@ -39,18 +47,29 @@ use wire::{
     claude_item, claude_sdk_input,
 };
 
-use crate::claude_answers::{self, Answer, AnswerShape, Decided};
-use crate::claude_common::{
-    Jobs, Task, Verdict, agent_message_item, boundary_item, context_meter, item_body, launch_arg,
-    task_list,
-};
 use crate::{
-    Carrier, Checkpoint, Effect, Emit, Event, FixtureInput, Interpreter, ItemDraft, ItemView,
-    Shared, SnapshotView, Stepped, ask_item, claude_sdk_input, person, serde_pb, unknown,
+    Checkpoint, Effect, Emit, Event, FixtureInput, Interpreter, ItemDraft, ItemView, Shared,
+    SnapshotView, Stepped, ask_item, claude_sdk_input, person, serde_pb, unknown,
 };
 
 /// The interpreter for kind `claude_sdk`.
 pub struct ClaudeSdk;
+
+/// What the agent process tells the interpreter about the Claude it
+/// launched, on the agent channel: amux's own facts, not Claude's.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum AgentFact {
+    /// The agent launched Claude without amux's tool server, which an
+    /// organization's managed MCP config forbids.
+    ToolsWithheld,
+}
+
+/// The fact that Claude was launched without amux's tool server because
+/// the organization manages its MCP servers.
+pub fn tools_withheld_fact() -> Vec<u8> {
+    serde_json::to_vec(&AgentFact::ToolsWithheld).expect("an agent fact serializes")
+}
 
 /// The uuid a user message for this input or envelope id carries. Claude
 /// wants a well-formed uuid, so the id's first sixteen bytes (zero padded)
@@ -85,7 +104,7 @@ struct Client {
 
 /// A call as its stream frames report it: headless Claude keeps nothing
 /// beside what is drawn.
-type Tool = crate::claude_common::Tool<()>;
+type Tool = items::Tool<()>;
 
 /// One subagent Claude's Agent tool started, by Claude's id for it (its
 /// task id, the `agent_id` on its frames and asks). Kept after it ends:
@@ -112,7 +131,7 @@ struct Sub {
     /// drawn again.
     #[serde(default)]
     prompt_drawn: Option<String>,
-    conversation: crate::claude_subagent::Conversation,
+    conversation: conversation::Conversation,
 }
 
 /// What answering an ask needs beyond the wire Ask.
@@ -187,7 +206,7 @@ pub struct State {
     effort: Option<String>,
     /// Claude's permission mode, as its permission and whether it plans.
     #[serde(default)]
-    mode: crate::claude_common::ClaudeMode,
+    mode: items::ClaudeMode,
     /// The models that take the auto permission, once Claude listed its
     /// models.
     auto_models: Option<Vec<String>>,
@@ -349,16 +368,16 @@ pub fn host_catalogue(
     initialized: &claude_protocol::stream::InitializationResult,
     applied: Option<&claude_protocol::stream::init::AppliedSettings>,
 ) -> wire::Catalogue {
-    use crate::claude_common::{auto_models, offered_commands, offered_models, permissions};
+    use items::{auto_models, offered_commands, offered_models, permissions};
     wire::Catalogue {
         models: offered_models(&initialized.models),
         commands: offered_commands(&initialized.commands),
-        permissions: permissions(Some(&auto_models(&initialized.models)), true, true),
-        modes: crate::claude_common::modes(true),
+        permissions: permissions(Some(&auto_models(&initialized.models)), true),
+        modes: items::modes(),
         new_agent: Some({
             // A person whose Claude starts planning starts a new agent
             // planning, with Claude's ordinary permission to go back to.
-            let mut mode = crate::claude_common::ClaudeMode::default();
+            let mut mode = items::ClaudeMode::default();
             if let Some(current) = &initialized.current_permission_mode {
                 mode.seen(current.as_str());
             }
@@ -366,7 +385,7 @@ pub fn host_catalogue(
                 model: applied.and_then(|applied| applied.model.clone()),
                 effort: applied.and_then(|applied| applied.effort.clone()),
                 permission: mode.permission.clone(),
-                mode: mode.planning.then(|| crate::claude_common::PLAN.to_owned()),
+                mode: mode.planning.then(|| items::PLAN.to_owned()),
             }
         }),
         ..Default::default()
@@ -390,14 +409,14 @@ impl State {
             chosen_model: launch_arg(&spec.provider_args, "--model"),
             // The launch argument until Claude says what it applied.
             effort: launch_arg(&spec.provider_args, "--effort"),
-            mode: crate::claude_common::ClaudeMode::at_launch(
+            mode: items::ClaudeMode::at_launch(
                 &spec.provider_args,
                 spec.config
                     .as_ref()
                     .and_then(|config| config.settings.as_ref()),
             ),
             auto_models: None,
-            never_ask: crate::claude_common::allows_never_ask(&spec.provider_args),
+            never_ask: items::allows_never_ask(&spec.provider_args),
             cwd: spec.cwd.clone(),
             models: Vec::new(),
             commands: Vec::new(),
@@ -508,7 +527,7 @@ impl State {
 
     /// The permissions Claude offers this session.
     fn permissions(&self) -> Vec<wire::OfferedPermission> {
-        crate::claude_common::permissions(self.auto_models.as_deref(), self.never_ask, true)
+        items::permissions(self.auto_models.as_deref(), self.never_ask)
     }
 
     /// Says on the snapshot's envelope what every kind says the same way.
@@ -517,7 +536,7 @@ impl State {
             self.model.as_deref(),
             self.chosen_model.as_deref(),
             &self.models,
-            crate::claude_common::tidy_model,
+            items::tidy_model,
         );
         self.shared.report(crate::shared::Report {
             model: self.model.as_deref(),
@@ -548,12 +567,10 @@ impl State {
                 .collect(),
             usage: Some(self.usage.clone().unwrap_or_else(unknown::claude_usage)),
             servers: if self.tools_withheld {
-                crate::claude_common::amux_tools_withheld(self.servers.clone())
+                items::amux_tools_withheld(self.servers.clone())
             } else {
                 self.servers.clone()
             },
-            running_calls: Vec::new(),
-            switched_away: None,
         }
         .encode_to_vec()
     }
@@ -573,7 +590,8 @@ impl State {
     }
 
     /// Asks Claude to title the session from the first prompt that says
-    /// what it is about. A terminal Claude does this by itself.
+    /// what it is about. Claude's own interactive interface does this by
+    /// itself.
     fn ask_title(&mut self, emit: &mut Emit, prompt: &str) {
         let prompt = prompt.trim();
         if self.title_asked
@@ -618,11 +636,10 @@ impl State {
             id: envelope.id.clone(),
             text: crate::shared::carried(&envelope),
             attachments: item.attachments.clone(),
-            via: Carrier::Stdin,
         });
         let key = item.key.clone();
         self.shared.item(emit, item);
-        crate::claude_common::input_written(&mut self.shared, &key);
+        items::input_written(&mut self.shared, &key);
         self.shared.accept(emit, &envelope.id, true);
     }
 
@@ -710,13 +727,13 @@ impl State {
             }
             claude_sdk_input::Of::Mode(mode) => {
                 let planning = match mode.value.as_str() {
-                    crate::claude_common::PLAN => true,
-                    crate::claude_common::NOT_PLANNING => false,
+                    items::PLAN => true,
+                    items::NOT_PLANNING => false,
                     _ => return self.shared.reject(emit, &id, Refusal::Unsupported),
                 };
                 if planning {
                     if !self.mode.planning {
-                        self.set_permission_mode(emit, crate::claude_common::PLAN);
+                        self.set_permission_mode(emit, items::PLAN);
                     }
                 } else if self.mode.planning || self.plan_ask().is_some() {
                     // Out of plan, back to the permission it planned under;
@@ -777,12 +794,11 @@ impl State {
             .map(|(key, meta)| (key.clone(), meta.tool_use_id.clone()))
     }
 
-    /// The agent's permission once an allowance moved Claude's mode, as
-    /// terminal Claude's interpreter records it: at once, confirmed by
-    /// Claude's next report, so the snapshot a resume starts from says it
+    /// The agent's permission once an allowance moved Claude's mode,
+    /// recorded at once and confirmed by Claude's next report, so the snapshot a resume starts from says it
     /// whether or not Claude reports it before the agent suspends.
     fn moved_by(&mut self, result: &claude_protocol::stream::PermissionResult) {
-        if let Some(mode) = claude_answers::mode_set(result) {
+        if let Some(mode) = answers::mode_set(result) {
             self.mode.seen(&mode);
         }
     }
@@ -798,7 +814,7 @@ impl State {
     ) {
         self.asks.remove(key);
         self.shared.close_ask(key);
-        if claude_answers::for_session(&result) {
+        if answers::for_session(&result) {
             self.shared.granted_for_session();
         }
         self.moved_by(&result);
@@ -816,13 +832,7 @@ impl State {
         };
         self.interrupted = true;
         let verdict = Verdict::of(wire::PlanVerdict::Dismissed);
-        self.close_plan(
-            emit,
-            &key,
-            &tool_use_id,
-            claude_answers::plan_dismissed(),
-            verdict,
-        );
+        self.close_plan(emit, &key, &tool_use_id, answers::plan_dismissed(), verdict);
     }
 
     /// The person moved the agent out of plan while its plan waited: the
@@ -952,7 +962,7 @@ impl State {
                 ..Default::default()
             },
         );
-        crate::claude_common::input_written(&mut self.shared, &key);
+        items::input_written(&mut self.shared, &key);
     }
 
     /// An answer through amux, to the agent's own ask or, with `who`, to one
@@ -981,7 +991,7 @@ impl State {
             _ => None,
         };
         let Some((response, decision)) = self.asks.get(&key).and_then(|meta| {
-            claude_answers::decide(
+            answers::decide(
                 &meta.shape,
                 &meta.input,
                 &meta.suggestions,
@@ -994,7 +1004,7 @@ impl State {
         let ask = self.answered(emit, who, id, &key);
         let meta = self.asks.remove(&key);
         if let Answer::Permission(result) = &response {
-            if claude_answers::for_session(result) {
+            if answers::for_session(result) {
                 self.shared.granted_for_session();
             }
             // Claude's mode is its session's, whichever thread asked.
@@ -1086,7 +1096,7 @@ impl State {
         ) {
             return;
         }
-        let Some(draft) = crate::claude_subagent::ask_draft(ask, closed) else {
+        let Some(draft) = conversation::ask_draft(ask, closed) else {
             return;
         };
         match who {
@@ -1181,7 +1191,7 @@ impl State {
             return;
         }
         if let Some(tool) = self.tools.get_mut(tool_use_id) {
-            crate::claude_subagent::apply_decided(tool, decided, now);
+            conversation::apply_decided(tool, decided, now);
             self.emit_tool(emit, tool_use_id);
         }
     }
@@ -1350,10 +1360,6 @@ impl Interpreter for ClaudeSdk {
         }
     }
 
-    fn typed_unrecorded(state: &Self::State) -> bool {
-        state.shared.typed_unrecorded()
-    }
-
     fn holds(state: &Self::State) -> crate::Holds {
         state.shared.holds()
     }
@@ -1375,11 +1381,11 @@ impl Interpreter for ClaudeSdk {
     }
 
     fn describe_item(body: &[u8]) -> ItemView {
-        crate::claude_common::describe_item(body)
+        items::describe_item(body)
     }
 
     fn describe_snapshot(body: &[u8]) -> SnapshotView {
-        crate::claude_common::describe_snapshot(body)
+        items::describe_snapshot(body)
     }
 
     fn fixture_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {

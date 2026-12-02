@@ -28,11 +28,7 @@ TOOLCHAIN = "+nightly-2026-08-30"
 OUT = ROOT / "target" / "fuzz"
 
 # The seeds per target: line-wise from JSONL captures, or whole files.
-CLAUDE_CAPTURES = [
-    "crates/interpret/fixtures/claude_sdk/live",
-    "crates/interpret/fixtures/claude_pty/live",
-    "crates/interpret/fixtures/claude_pty/transcripts",
-]
+CLAUDE_CAPTURES = ["crates/interpret/fixtures/claude_sdk/live"]
 CODEX_CAPTURES = ["crates/interpret/fixtures/codex/live"]
 ACP_CAPTURES = ["crates/interpret/fixtures/acp/live"]
 PROVIDER_LINES = {

@@ -1,7 +1,7 @@
 //! Words for what the agent reports, in the phone's words (its
 //! `ChatWords`): the shared views carry facts, and each client words them.
 
-use ui_view::{Changeable, ControlsSummary, ModeChoice, PermissionChoice};
+use ui_view::{ControlsSummary, ModeChoice, PermissionChoice};
 
 /// A permission or mode by the name a person reads, lowercase as the
 /// terminal's own words are: the catalogue's name, else the provider's
@@ -49,24 +49,6 @@ pub(crate) fn control_words(controls: &ControlsSummary) -> Option<String> {
         .chain(controls.mode.iter().map(mode_words))
         .collect();
     (!words.is_empty()).then(|| words.join(" · "))
-}
-
-/// How a setting that changes only by typing the agent's own command is
-/// changed, "Change the model by typing /model <name>."; both when model
-/// and effort do. Short enough for a one-line notice at 80 columns.
-pub(crate) fn by_typing_words(model: &Changeable, effort: &Changeable) -> Option<String> {
-    match (model, effort) {
-        (Changeable::ByTyping(model), Changeable::ByTyping(effort)) => Some(format!(
-            "Change the model or effort by typing {model} <name> or {effort} <level>."
-        )),
-        (Changeable::ByTyping(model), _) => {
-            Some(format!("Change the model by typing {model} <name>."))
-        }
-        (_, Changeable::ByTyping(effort)) => {
-            Some(format!("Change the effort by typing {effort} <level>."))
-        }
-        _ => None,
-    }
 }
 
 /// Why a typed name will not do.

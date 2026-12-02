@@ -102,8 +102,7 @@ const LINGERING_ENV: &str = "FAKE_PROVIDER_LINGERING";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Command {
-    /// Terminal or headless Claude: one `claude` for both, as on a real
-    /// machine, headless when started with `--input-format`.
+    /// Headless Claude.
     Claude,
     Codex,
     /// The fake ACP agent.
@@ -122,9 +121,8 @@ pub enum Runs {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Choice {
     pub provider: Runs,
-    /// The fake's kind as the net declared it (`claude_pty`, `claude_sdk`,
-    /// `codex`), kept for whoever reads the file: both Claude fakes are one
-    /// program, which plays the terminal or headless by its arguments.
+    /// The fake's kind as the net declared it (`claude_sdk`, `codex`,
+    /// `acp`), kept for whoever reads the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
     /// The script a fake plays, and where its input is logged.
@@ -570,10 +568,7 @@ fn host(command: &HostCommand, args: &[String]) -> i32 {
                 unsafe { std::env::set_var(key, value) };
             }
             match command.command {
-                Command::Claude if args.iter().any(|arg| arg == "--input-format") => {
-                    crate::sdk::main()
-                }
-                Command::Claude => crate::pty::main(),
+                Command::Claude => crate::sdk::main(),
                 Command::Codex => crate::codex::main(),
                 Command::Acp => crate::acp::main(),
             }

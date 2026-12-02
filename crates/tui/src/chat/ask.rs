@@ -581,7 +581,7 @@ impl AskUi {
             AskBody::Link { .. } => return self.link_key(card, key),
             // What this client cannot answer takes no key: only Ctrl+X
             // ends it.
-            AskBody::Unanswerable { .. } => return AskAction::None,
+            AskBody::Unknown => return AskAction::None,
             _ => {}
         }
         let count = box_choices(card).len();
@@ -641,7 +641,7 @@ impl AskUi {
                 return self.question_click(card, &questions, spot);
             }
             AskBody::Link { .. } => return self.link_click(card, spot),
-            AskBody::Unanswerable { .. } => return AskAction::None,
+            AskBody::Unknown => return AskAction::None,
             _ => {}
         }
         match spot {
@@ -744,9 +744,7 @@ impl AskUi {
             } => {
                 return self.link_lines(server, message, url, *local_page, width, theme);
             }
-            AskBody::Unanswerable { reason } => {
-                return self.unanswerable_lines(reason, width, theme);
-            }
+            AskBody::Unknown => return self.unknown_lines(width, theme),
             _ => {}
         }
         let mut head = Line::from(Span::styled("● ", theme.attention()));
@@ -1188,21 +1186,17 @@ impl QuestionRows {
 /// tool server's form can be declined; an agent's questions replied to in
 /// the person's own words.
 fn way_out(card: &AskCard) -> bool {
-    match card.body {
-        AskBody::Form { .. } => true,
-        AskBody::Question(_) => card.question_reply,
-        _ => false,
-    }
+    matches!(card.body, AskBody::Form { .. } | AskBody::Question(_))
 }
 
 /// Whether a boxed question can be left unanswered.
 fn skips(card: &AskCard) -> bool {
-    matches!(card.body, AskBody::Question(_)) && card.question_skip
+    matches!(card.body, AskBody::Question(_))
 }
 
 /// Whether a boxed question takes a note on each question.
 fn takes_notes(card: &AskCard) -> bool {
-    matches!(card.body, AskBody::Question(_)) && card.question_note
+    matches!(card.body, AskBody::Question(_))
 }
 
 /// "The shell", "The fleet, The chat", "The fleet, tmux style": an answer
@@ -1363,14 +1357,11 @@ impl AskUi {
     }
 
     /// The first question that must be answered before sending and is
-    /// not: a form's field with a problem, or with an agent that takes no
-    /// question unanswered, any.
+    /// not: a form's field with a problem. A question may be left
+    /// unanswered.
     fn missing(&self, card: &AskCard) -> Option<usize> {
         match card.body {
             AskBody::Form { .. } => self.form_problems().first().map(|p| p.field as usize),
-            AskBody::Question(_) if !card.question_skip => {
-                self.picks.iter().position(|pick| !pick.answered())
-            }
             _ => None,
         }
     }
@@ -1707,7 +1698,7 @@ impl AskUi {
                 };
                 return Some(keys(&[("enter", enter), STOP, more]));
             }
-            AskBody::Unanswerable { .. } => return Some(keys(&[STOP])),
+            AskBody::Unknown => return Some(keys(&[STOP])),
             _ => return None,
         };
         if !matches!(card.state, CardState::Open | CardState::Rejected(_)) {
@@ -1950,10 +1941,8 @@ impl AskUi {
                     out.lines.push(row);
                 }
                 let words = pick_words(question, &self.picks[at]);
-                let (words, ink) = if words.is_empty() && card.question_skip {
+                let (words, ink) = if words.is_empty() {
                     ("skipped".to_owned(), theme.faint())
-                } else if words.is_empty() {
-                    ("not answered".to_owned(), theme.faint())
                 } else if lit {
                     (words, theme.bright())
                 } else {
@@ -3055,7 +3044,7 @@ impl AskUi {
         out
     }
 
-    fn unanswerable_lines(&self, reason: &str, width: usize, theme: Theme) -> BoxLines {
+    fn unknown_lines(&self, width: usize, theme: Theme) -> BoxLines {
         let mut out = BoxLines {
             lines: Vec::new(),
             cursor: None,
@@ -3065,11 +3054,7 @@ impl AskUi {
         push(&mut head, "Can't answer this here", theme.text(), width);
         out.lines.push(head);
         out.lines.push(Line::default());
-        let reason = if reason.is_empty() {
-            "The agent is showing something this build cannot read."
-        } else {
-            reason
-        };
+        let reason = "The agent is showing something this build cannot read.";
         for part in text::wrap(reason, width.max(1)) {
             let mut line = Line::default();
             push(&mut line, part, theme.muted(), width);
@@ -3109,9 +3094,6 @@ mod tests {
                     ..Default::default()
                 }),
             }],
-            question_note: false,
-            question_skip: false,
-            question_reply: false,
             reply_instead: false,
             stops_turn: true,
             default_to_no: false,

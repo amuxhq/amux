@@ -1,5 +1,5 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files forks model=pick effort=pick permission=pick mode=pick
+snapshot capabilities stops_job resumable sends_now images files forks
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? usage=? servers=[]
 ## 6 recorded 5: fact Rpc "{\"id\":\"agent-thread\",\"result\":{\"activePermissionProfile\":{\"extends\":n…
 effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}"
@@ -18,12 +18,12 @@ snapshot IDLE queue=[] working_on=- at=1794787585764 conversation=01a1e1ad-2ebd-
 ## 16 recorded 15: fact Rpc method=mcpServer/startupStatus/updated
 snapshot IDLE queue=[] working_on=- at=1794787585769 conversation=01a1e1ad-2ebd-7ff2-bab0-3a9c6e81980e model_name="GPT-6.1 Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING,meta:TOOL_SERVER_STATUS_READY]
 ## 18 recorded 17: fact Rpc "{\"id\":\"amux-models-1\",\"result\":{\"data\":[{\"additionalSpeedTiers\":[\"fa…
-effect catalogue 2cd139d5 models=[gpt-6.1-sol{low*/medium/high/xhigh/max/ultra},gpt-6-astra{low/medium*/high/xhigh/max/ultra},gpt-6.1-terra{low*/medium/high/xhigh/max/ultra},gpt-6-sol{low/medium*/high/xhigh/max/ultra},gpt-6-luna{low/medium*/high/xhigh/max},gpt-5.6-sol{low*/medium/high/xhigh/max/ultra},gpt-5.6-terra{low/medium*/high/xhigh/max/ultra},gpt-5.6-luna{low/medium*/high/xhigh/max}] commands=5 permissions=[read-only,default,auto,full-access] modes=[default,plan]
-snapshot catalogue 2cd139d5
+effect catalogue 15f65f53 models=[gpt-6.1-sol{low*/medium/high/xhigh/max/ultra},gpt-6-astra{low/medium*/high/xhigh/max/ultra},gpt-6.1-terra{low*/medium/high/xhigh/max/ultra},gpt-6-sol{low/medium*/high/xhigh/max/ultra},gpt-6-luna{low/medium*/high/xhigh/max},gpt-5.6-sol{low*/medium/high/xhigh/max/ultra},gpt-5.6-terra{low/medium*/high/xhigh/max/ultra},gpt-5.6-luna{low/medium*/high/xhigh/max}] commands=5 permissions=[read-only,default,auto,full-access] modes=[default,plan]
+snapshot catalogue 15f65f53
 snapshot IDLE queue=[] working_on=- at=1794787585781 conversation=01a1e1ad-2ebd-7ff2-bab0-3a9c6e81980e model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING,meta:TOOL_SERVER_STATUS_READY]
 ## 20 recorded 19: fact Rpc "{\"id\":\"amux-skills\",\"result\":{\"data\":[{\"cwd\":\"<MACHINE_PATH>\",\"err…
-effect catalogue 5d3c8fba models=[gpt-6.1-sol{low*/medium/high/xhigh/max/ultra},gpt-6-astra{low/medium*/high/xhigh/max/ultra},gpt-6.1-terra{low*/medium/high/xhigh/max/ultra},gpt-6-sol{low/medium*/high/xhigh/max/ultra},gpt-6-luna{low/medium*/high/xhigh/max},gpt-5.6-sol{low*/medium/high/xhigh/max/ultra},gpt-5.6-terra{low/medium*/high/xhigh/max/ultra},gpt-5.6-luna{low/medium*/high/xhigh/max}] commands=5 skills=12 permissions=[read-only,default,auto,full-access] modes=[default,plan]
-snapshot catalogue 5d3c8fba
+effect catalogue 0c9dbbdc models=[gpt-6.1-sol{low*/medium/high/xhigh/max/ultra},gpt-6-astra{low/medium*/high/xhigh/max/ultra},gpt-6.1-terra{low*/medium/high/xhigh/max/ultra},gpt-6-sol{low/medium*/high/xhigh/max/ultra},gpt-6-luna{low/medium*/high/xhigh/max},gpt-5.6-sol{low*/medium/high/xhigh/max/ultra},gpt-5.6-terra{low/medium*/high/xhigh/max/ultra},gpt-5.6-luna{low/medium*/high/xhigh/max}] commands=5 skills=12 permissions=[read-only,default,auto,full-access] modes=[default,plan]
+snapshot catalogue 0c9dbbdc
 snapshot IDLE queue=[] working_on=- at=1794787585785 conversation=01a1e1ad-2ebd-7ff2-bab0-3a9c6e81980e model_name="GPT-6.1-Sol" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_STARTING,meta:TOOL_SERVER_STATUS_READY]
 ## 26 recorded 25: fact Rpc method=deprecationNotice
 effect log "Codex deprecation notice: Full-history hydration is deprecated for paginated threads; omit `includeTurns` or set it to `false`, then page with `thread/turns/list` and `thread/items/list`."
@@ -124,7 +124,7 @@ item call_47bf0946f75343a2964fb444bc5ffe45 work open at=1794787599620 text="" co
 ## 135 recorded 134: tick 1794787601381
 agent sub-06d04fa6 start child=01a1e1ad-5a54-7073-a758-48bae7a27a83 call=host/call_138e12130f6347f5b434da1109111041 title=""
 agent sub-06d04fa6 snapshot settings model=gpt-6.1-sol effort=low permission=? mode=?
-agent sub-06d04fa6 snapshot capabilities stops_job model=- effort=- permission=- mode=-
+agent sub-06d04fa6 snapshot capabilities stops_job
 agent sub-06d04fa6 snapshot WORKING queue=[] working_on=- at=1794787601381 conversation=01a1e1ad-5a54-7073-a758-48bae7a27a83 model_name=? sign_in=? background=[-:"subagent"@1794787596898] asks=[] approval=? context=? plan=? usage=? servers=[]
 agent sub-06d04fa6 turn 1 open at=1794787601381
 ## 143 recorded 142: fact Rpc method=item/started

@@ -415,11 +415,6 @@ struct ChatRow: View {
             GridLine(
                 glyph: "lock-open", accented: resolution == .open, rail: rail, verb: "Asked for access",
                 subject: reason, meta: ChatWords.resolution(resolution, answered: "Granted"))
-        case .unanswerable(let reason, let resolution):
-            GridLine(
-                glyph: "file-question", accented: resolution == .open, rail: rail,
-                verb: "Asked in its terminal", subject: reason,
-                meta: ChatWords.resolution(resolution, answered: "Answered"))
         }
     }
 

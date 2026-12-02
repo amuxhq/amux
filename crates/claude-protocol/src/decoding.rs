@@ -3,10 +3,6 @@
 
 use std::fmt;
 
-use serde_json::{Map, Value};
-
-use crate::strictness;
-
 /// A line that is not a JSON object.
 #[derive(Debug)]
 pub struct DecodeError(serde_json::Error);
@@ -51,27 +47,3 @@ impl fmt::Display for Drift {
 }
 
 impl std::error::Error for Drift {}
-
-/// The line as a JSON object.
-pub(crate) fn object(line: &[u8]) -> Result<Value, DecodeError> {
-    serde_json::from_slice::<Map<String, Value>>(line)
-        .map(Value::Object)
-        .map_err(DecodeError::new)
-}
-
-/// Decodes an object told apart by `field`, failing on anything the decode
-/// kept without knowing it.
-pub(crate) fn strict<T>(
-    line: &[u8],
-    field: &str,
-    decode: impl FnOnce(Value) -> T,
-) -> Result<T, Drift> {
-    let object = object(line).map_err(Drift::NotAnObject)?;
-    let kind = object.get(field).and_then(Value::as_str).map(str::to_owned);
-    let (decoded, reasons) = strictness::noticing(|| decode(object));
-    if reasons.is_empty() {
-        Ok(decoded)
-    } else {
-        Err(Drift::Unknown { kind, reasons })
-    }
-}

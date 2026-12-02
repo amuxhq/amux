@@ -302,13 +302,8 @@ fn the_other_kinds_snapshots_say_what_their_kind_can_do() {
         ..Default::default()
     };
     let first = |step: wire::Step| step.snapshot.unwrap().capabilities;
-    use interpret::claude_pty::ClaudePty;
     use interpret::claude_sdk::ClaudeSdk;
     use interpret::codex::Codex;
-    assert_eq!(
-        first(ClaudePty::initial(&spec(wire::Kind::ClaudePty)).1),
-        Some(Box::new(wire::AgentCapabilities::claude_pty()))
-    );
     assert_eq!(
         first(ClaudeSdk::initial(&spec(wire::Kind::ClaudeSdk)).1),
         Some(Box::new(wire::AgentCapabilities::claude_sdk()))

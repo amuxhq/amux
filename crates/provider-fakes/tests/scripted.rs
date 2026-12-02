@@ -2,23 +2,17 @@
 //! scenario of a recording: the host's recorded input, sent at the point
 //! the recording sent it, and a script standing in for the model. What the
 //! fake reports must be the ordered sequence of frame kinds the provider
-//! recorded (message type, subtype, method, row type, lifecycle state,
-//! result subtype and terminal reason). Ids, timestamps and model text are
-//! not compared, nor are frames the fakes do not model at all: rate limits,
-//! hook progress, background task tracking, streaming deltas and the
-//! context attachments Claude writes around a prompt.
-//!
-//! Stdio recordings run until the host closes the provider's input, so the
-//! whole sequence is compared. A terminal recording stops once the recorder
-//! has seen what it waited for, so its transcript rows and hook payloads
-//! must each be a prefix of what the fake writes.
+//! recorded (message type, subtype, method, lifecycle state, result subtype
+//! and terminal reason). Ids, timestamps and model text are not compared,
+//! nor are frames the fakes do not model at all: rate limits, hook
+//! progress, background task tracking and streaming deltas. Recordings run
+//! until the host closes the provider's input, so the whole sequence is
+//! compared.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use patience::until_within;
 use provider_fakes::playback::{self, Channel, Process};
 use provider_fakes::{Kind, SCRIPT_ENV};
 use serde_json::{Value, json};
@@ -29,14 +23,9 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 const SYNC: Duration = Duration::from_secs(10);
 /// How long a finished session may take to end.
 const END: Duration = Duration::from_secs(20);
-/// The fake terminal's first screen.
-const SCREEN: &[u8] = b"Claude Code (scripted)";
 /// Stands for a file the driver creates when the recording's gated frame is
 /// due, releasing a held call.
 const GATE: &str = "$GATE";
-/// Stands for a file that never exists, holding the fake where a terminal
-/// recording stops.
-const NEVER: &str = "$NEVER";
 
 struct Scenario {
     kind: Kind,
@@ -51,7 +40,6 @@ struct Scenario {
 fn root(kind: Kind) -> PathBuf {
     let corpus = match kind {
         Kind::ClaudeSdk => "interpret/fixtures/claude_sdk/live",
-        Kind::ClaudePty => "interpret/fixtures/claude_pty/live",
         Kind::Codex => "interpret/fixtures/codex/live",
         Kind::Acp => "interpret/fixtures/acp/live",
     };
@@ -61,7 +49,6 @@ fn root(kind: Kind) -> PathBuf {
 fn binary(kind: Kind) -> &'static str {
     match kind {
         Kind::ClaudeSdk => source_tree::bin!("fake-claude-sdk"),
-        Kind::ClaudePty => source_tree::bin!("fake-claude-pty"),
         Kind::Codex => source_tree::bin!("fake-codex"),
         Kind::Acp => source_tree::bin!("fake-acp"),
     }
@@ -73,7 +60,6 @@ fn frame_kind(kind: Kind, frame: &Value) -> Option<String> {
     match kind {
         Kind::ClaudeSdk => sdk_kind(frame),
         Kind::Codex => codex_kind(frame),
-        Kind::ClaudePty => unreachable!("terminal sessions report rows and hooks"),
         Kind::Acp => unreachable!("the ACP fake's scenarios are its own suite's"),
     }
 }
@@ -186,55 +172,19 @@ fn codex_kind(frame: &Value) -> Option<String> {
     })
 }
 
-/// The kind of a transcript row terminal Claude wrote, or `None` for rows
-/// no fake models.
-fn row_kind(row: &Value) -> Option<String> {
-    let kind = row["type"].as_str()?;
-    Some(match kind {
-        "last-prompt"
-        | "mode"
-        | "permission-mode"
-        | "atis-latch"
-        | "ai-title"
-        | "file-history-snapshot"
-        | "tools-used"
-        | "api-request"
-        | "api-request-shape"
-        | "api-request-blob"
-        | "bridge-session" => return None,
-        "attachment" => {
-            let attachment = row["attachment"]["type"].as_str()?;
-            if attachment != "queued_command" {
-                return None;
-            }
-            format!("attachment {attachment}")
-        }
-        "queue-operation" => format!("queue-operation {}", row["operation"].as_str()?),
-        // Claude 2.1.312 writes a Stop hook's summary after some turns and
-        // not others alike, so no fake can say when.
-        "system" if row["subtype"] == "stop_hook_summary" => return None,
-        "system" => format!("system {}", row["subtype"].as_str()?),
-        "user" if row["message"]["content"].is_string() => "user prompt".into(),
-        "user" | "assistant" => format!("{kind} {}", blocks(&row["message"]["content"])),
-        other => other.to_owned(),
-    })
-}
-
 /// A script with its placeholders pointing at real files.
 fn script(scenario: &Scenario, dir: &Path) -> (PathBuf, PathBuf) {
     let gate = dir.join("gate");
-    let never = dir.join("never");
-    fn place(value: &mut Value, gate: &Path, never: &Path) {
+    fn place(value: &mut Value, gate: &Path) {
         match value {
             Value::String(text) if text == GATE => *text = gate.display().to_string(),
-            Value::String(text) if text == NEVER => *text = never.display().to_string(),
-            Value::Array(items) => items.iter_mut().for_each(|item| place(item, gate, never)),
-            Value::Object(fields) => fields.values_mut().for_each(|v| place(v, gate, never)),
+            Value::Array(items) => items.iter_mut().for_each(|item| place(item, gate)),
+            Value::Object(fields) => fields.values_mut().for_each(|v| place(v, gate)),
             _ => {}
         }
     }
     let mut script = scenario.script.clone();
-    place(&mut script, &gate, &never);
+    place(&mut script, &gate);
     // The script must load as the fakes load it.
     let script: provider_fakes::Script = serde_json::from_value(script).unwrap();
     let path = dir.join("script.json");
@@ -460,202 +410,8 @@ fn name_the_fakes_thread(
     }
 }
 
-async fn terminal(scenario: &Scenario) -> Result<(), String> {
-    const SESSION: &str = "5e55e55e-0000-4000-8000-0000000000cc";
-    let process = first_process(scenario);
-    let dir = tempfile::tempdir().unwrap();
-    let base = dir.path().canonicalize().unwrap();
-    let (path, gate) = script(scenario, &base);
-    let config = base.join("config");
-    let cwd = base.join("work");
-    std::fs::create_dir_all(&cwd).unwrap();
-    let hook_log = base.join("hooks.jsonl");
-    // The recorded launch, with its hooks pointed at a local recorder.
-    let mut args = Vec::new();
-    let mut hooks = serde_json::Map::new();
-    let mut argv = process.argv.iter();
-    while let Some(arg) = argv.next() {
-        if arg == "--settings" {
-            let settings: Value = serde_json::from_str(argv.next().unwrap()).unwrap();
-            let log = hook_log.display();
-            let command = format!("cat >> '{log}' && printf '\\n' >> '{log}'");
-            for event in settings["hooks"]
-                .as_object()
-                .into_iter()
-                .flatten()
-                .map(|(k, _)| k)
-            {
-                hooks.insert(
-                    event.clone(),
-                    json!([{"hooks": [{"type": "command", "command": command}]}]),
-                );
-            }
-            continue;
-        }
-        // The fake runs on a session of its own and no messaging socket.
-        if arg == "--session-id" || arg == "--messaging-socket-path" {
-            argv.next();
-            continue;
-        }
-        args.push(arg.clone());
-    }
-    args.extend([
-        "--settings".into(),
-        json!({ "hooks": hooks }).to_string(),
-        "--session-id".into(),
-        SESSION.into(),
-    ]);
-    let spawned = pty_host::spawn(pty_host::PtySpawn {
-        command: binary(Kind::ClaudePty).into(),
-        args,
-        cwd: cwd.clone(),
-        env: vec![
-            (OsString::from("CLAUDE_CONFIG_DIR"), config.clone().into()),
-            (OsString::from(SCRIPT_ENV), path.into()),
-        ],
-        env_remove: Vec::new(),
-        size: pty_host::PtySize::default(),
-    })
-    .unwrap();
-    // The fake dies with the test, whichever way it ends: the PTY's
-    // reader and waiter are blocking tasks the runtime waits for on its
-    // way down, and they only return once the child is gone.
-    let reaper = Reaper(spawned.handle);
-    let handle = &reaper.0;
-    let mut output = handle.output();
-    // Keys count once the terminal takes input: from its first screen, after
-    // it resets its input.
-    let mut seen = Vec::new();
-    let live = tokio::time::timeout(END, async {
-        while let Some(bytes) = output.recv().await {
-            seen.extend_from_slice(&bytes);
-            if seen.windows(SCREEN.len()).any(|window| window == SCREEN) {
-                return;
-            }
-        }
-    })
-    .await;
-    assert!(live.is_ok(), "the terminal takes input");
-    tokio::spawn(async move { while output.recv().await.is_some() {} });
-    let transcript = playback::transcript_path(&config, &cwd, SESSION);
-    let read = |path: &Path| -> Vec<Value> {
-        std::fs::read_to_string(path)
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|line| serde_json::from_str(line).ok())
-            .collect()
-    };
-    let fake_rows = || -> Vec<String> { read(&transcript).iter().filter_map(row_kind).collect() };
-    let fake_hooks = || -> Vec<String> {
-        read(&hook_log)
-            .iter()
-            .filter(|hook| compared_hook(hook))
-            .map(|hook| {
-                hook["hook_event_name"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_owned()
-            })
-            .collect()
-    };
-    // Waits for the fake to reach the recording's row and hook counts
-    // before the next input.
-    let catch_up = async |rows: usize, hooks: usize| {
-        until_within("the fake to catch up with the recording", SYNC, || {
-            let (have_rows, have_hooks) = (fake_rows().len(), fake_hooks().len());
-            std::future::ready(if have_rows >= rows && have_hooks >= hooks {
-                Ok(())
-            } else {
-                Err(format!(
-                    "{have_rows} of {rows} rows, {have_hooks} of {hooks} hooks"
-                ))
-            })
-        })
-        .await
-        .unwrap();
-    };
-    let mut rows = Vec::new();
-    let mut hooks = Vec::new();
-    for event in &process.events {
-        match event.channel {
-            Channel::Input => {
-                catch_up(rows.len(), hooks.len()).await;
-                handle.write(&event.bytes).await.unwrap();
-            }
-            Channel::Transcript => {
-                let row: Value = serde_json::from_slice(&event.bytes).unwrap();
-                let Some(kind) = row_kind(&row) else { continue };
-                if scenario.gate_before == Some(kind.as_str()) && !gate.exists() {
-                    // Claude may run a call's hooks before it writes the
-                    // rows ahead of its result, so only rows gate the call.
-                    catch_up(rows.len(), 0).await;
-                    std::fs::write(&gate, "").unwrap();
-                }
-                rows.push(kind);
-            }
-            Channel::Hook => {
-                let hook: Value = serde_json::from_slice(&event.bytes).unwrap();
-                if !compared_hook(&hook) {
-                    continue;
-                }
-                hooks.push(
-                    hook["hook_event_name"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned(),
-                );
-            }
-            // Subagent files are not what the scripted session is compared on.
-            Channel::Output | Channel::Exit | Channel::Subagent => {}
-        }
-    }
-    catch_up(rows.len(), hooks.len()).await;
-    // Anything the fake would still write at this point is past the
-    // recording, and the fake may write more than it (a queued prompt's
-    // fold): the comparison below allows extras, so nothing is asserted on
-    // them. A propagation sleep, so a mismatch report shows them.
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let (fake_rows, fake_hooks) = (fake_rows(), fake_hooks());
-    drop(reaper);
-    if !fake_rows.starts_with(&rows) {
-        return Err(mismatch("transcript rows", &fake_rows, &rows));
-    }
-    if !fake_hooks.starts_with(&hooks) {
-        return Err(mismatch("hook payloads", &fake_hooks, &hooks));
-    }
-    Ok(())
-}
-
-/// Whether a terminal session's hook payload is compared. Claude runs a
-/// reply's MessageDisplay hooks beside the turn's Stop, so either may land
-/// first; and its own helpers (a compaction's summary, a turn's title) stop
-/// as subagents of no type, which no fake runs.
-fn compared_hook(hook: &Value) -> bool {
-    match hook["hook_event_name"].as_str() {
-        Some("MessageDisplay") => false,
-        Some("SubagentStop") => hook["agent_type"] != "",
-        _ => true,
-    }
-}
-
-/// Kills the fake's process group when dropped, so the test's end, by
-/// return or by panic, is the fake's end too.
-struct Reaper(pty_host::PtyHandle);
-
-impl Drop for Reaper {
-    fn drop(&mut self) {
-        let _ = self
-            .0
-            .signal_process_group(pty_host::ProcessGroupSignal::Kill);
-    }
-}
-
 async fn conforms(scenario: Scenario) {
-    let played = match scenario.kind {
-        Kind::ClaudePty => terminal(&scenario).await,
-        Kind::ClaudeSdk | Kind::Codex | Kind::Acp => stdio(&scenario).await,
-    };
-    if let Err(drift) = played {
+    if let Err(drift) = stdio(&scenario).await {
         panic!(
             "{} {}: {drift}",
             scenario.kind.binary_name(),
@@ -734,53 +490,6 @@ mod claude_sdk {
         conforms(scenario(
             "permission_callback",
             json!([permission(), text(), "turn_end"]),
-            None,
-        ))
-        .await;
-    }
-}
-
-// The fake terminal Claude's raw console mode and hooks are Unix-only in
-// this build; see docs/ARCHITECTURE.md, "Windows, as a stated cost".
-// out of scope on Windows: terminal Claude.
-#[cfg(unix)]
-mod claude_pty {
-    use super::*;
-
-    fn scenario(recording: &'static str, steps: Value, gate: Option<&'static str>) -> Scenario {
-        Scenario {
-            kind: Kind::ClaudePty,
-            recording,
-            script: json!({ "steps": steps }),
-            gate_before: gate,
-        }
-    }
-
-    /// A message amux typed while a command ran folds into the turn at
-    /// the next call; another typed after the turn runs as its own.
-    #[tokio::test]
-    async fn steer_folded() {
-        conforms(scenario(
-            "steer_folded",
-            json!([
-                bash(Some(GATE)),
-                bash(None),
-                text(),
-                "turn_end",
-                text(),
-                "turn_end"
-            ]),
-            Some("queue-operation remove"),
-        ))
-        .await;
-    }
-
-    /// Escape on the permission menu refuses the call and ends the turn.
-    #[tokio::test]
-    async fn terminal_escape() {
-        conforms(scenario(
-            "terminal_escape",
-            json!([permission(), "turn_end"]),
             None,
         ))
         .await;

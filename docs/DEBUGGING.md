@@ -63,8 +63,8 @@ checkpoint is not extra machinery: it is exactly what a resume starts from (the 
 segment's entries fed through the interpreter again), and so it is also what a replay starts from. Each
 incarnation starts a new segment from the state it resumed.
 
-For terminal Claude and Codex the provider's own transcript is also a complete record of what it said; the ring
-adds what that transcript lacks (hooks, inputs, ticks). For headless Claude the ring is the only record.
+For Codex the provider's own transcript is also a complete record of what it said; the ring adds what that
+transcript lacks (inputs, ticks). For Claude the ring is the only record.
 
 **The daemon** keeps each agent's journal and its rows in the store. Each profile's core takes a checkpoint a
 minute after any step that changed a row: its state, serialized once the store's WAL is in its main file. Its
@@ -264,10 +264,9 @@ A chat's rows reach a client already interpreted, so its session can be recorded
 rather than what anybody wrote. A record is the session's history with every body emptied to its arm (prompt,
 message, tool call, ask and so on) and the few fields the model reads from it: whether a message, thinking or
 reasoning block is complete; a tool call's state, its parent's key, whether its subagent finished and whether its
-input is a task list; an error's retry, attempt, limit and retry time; headless Claude's status; whether Codex's
+input is a task list; an error's retry, attempt, limit and retry time; Claude's status; whether Codex's
 safety check runs; and the kind of Codex's work. A snapshot keeps its envelope (phase, queue by input id, times,
-catalogue hash) and of its body the open asks' keys, terminal Claude's announced calls by id and time, headless
-Claude's tasks by id and state, and whether its view switched away. A row keeps its key, order, revision, kind,
+catalogue hash) and of its body the open asks' keys and Claude's tasks by id and state. A row keeps its key, order, revision, kind,
 input id, time and its attachments' hashes as aliases of their length, the same hash the same alias throughout the
 record, so a row still matches the blob that arrives for it; an input its arm and the ask key or queued input it names; the agent and host
 their ids, kind and states. Every text, name, path and an agent's own words for a refusal or an exit are emptied,

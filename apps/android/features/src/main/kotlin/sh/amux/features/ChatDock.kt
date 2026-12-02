@@ -61,10 +61,6 @@ internal fun ChatBottomDock(
             )
         }
 
-        if (frame?.composer?.switchedAway == true) {
-            SwitchedAwayBanner(onSwitchBack = callbacks.onSwitchBack)
-        }
-
         val notice = state.notice
         if (!notice.isNullOrEmpty()) {
             // Every notice is something that did not happen, so it reads in
@@ -120,7 +116,6 @@ internal fun ChatBottomDock(
 
         val composerView = frame?.composer ?: ComposerView(
             mode = Composer.Send,
-            switchedAway = false,
             activity = null,
         )
         val nativeMode = composerView.mode is Composer.Native
@@ -178,7 +173,6 @@ internal fun ChatBottomDock(
                 onResend = callbacks.onResend,
                 onDiscard = callbacks.onDiscard,
                 onDismissRefused = callbacks.onDismissRefused,
-                onSwitchBack = callbacks.onSwitchBack,
                 onStopNative = callbacks.onStopJob,
                 onOpenSettings = onOpenSettings,
                 onOpenOverview = onOpenOverview,

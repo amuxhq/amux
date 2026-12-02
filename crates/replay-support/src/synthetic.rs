@@ -24,7 +24,6 @@ use std::collections::{HashMap, HashSet};
 
 use interpret::acp::Acp;
 use interpret::checks::Violation;
-use interpret::claude_pty::ClaudePty;
 use interpret::claude_sdk::ClaudeSdk;
 use interpret::codex::Codex;
 use interpret::ring::Entry;
@@ -77,7 +76,6 @@ pub fn reproduce(record: &Value) -> Result<Reproduction, String> {
     let kind = record["settings"]["kind"].as_str().unwrap_or_default();
     match wire::Kind::from_str_name(kind) {
         Some(wire::Kind::ClaudeSdk) => Ok(reproduce_as::<ClaudeSdk>(record)),
-        Some(wire::Kind::ClaudePty) => Ok(reproduce_as::<ClaudePty>(record)),
         Some(wire::Kind::Codex) => Ok(reproduce_as::<Codex>(record)),
         Some(wire::Kind::Acp) => Ok(reproduce_as::<Acp>(record)),
         _ => Err(format!("a record of kind {kind:?} has no interpreter")),
@@ -713,9 +711,6 @@ fn scalar(ty: Type, value: &Value, out: &mut Vec<u8>) {
 pub fn drift(kind: wire::Kind, channel: Channel, frame: &Value) -> Option<String> {
     let kind = match (kind, channel) {
         (wire::Kind::ClaudeSdk, Channel::Stream) => provider_fakes::Kind::ClaudeSdk,
-        (wire::Kind::ClaudePty, Channel::Transcript | Channel::Hook) => {
-            provider_fakes::Kind::ClaudePty
-        }
         (wire::Kind::Codex, Channel::Rpc) => provider_fakes::Kind::Codex,
         (wire::Kind::Acp, Channel::Rpc) => provider_fakes::Kind::Acp,
         _ => return None,

@@ -425,12 +425,6 @@ pub enum AskRow {
         granted: Option<Granted>,
         resolution: Resolution,
     },
-    /// A dialog the provider showed that this build could not read: it was
-    /// answered in the provider's own terminal or ended by a stop.
-    Unanswerable {
-        reason: String,
-        resolution: Resolution,
-    },
 }
 
 /// How an ask that is the work closed.
@@ -877,8 +871,7 @@ fn settle_ask(ask: &mut AskRow, held: &Held) {
         AskRow::Questions { resolution, .. }
         | AskRow::Form { resolution, .. }
         | AskRow::Link { resolution, .. }
-        | AskRow::Grant { resolution, .. }
-        | AskRow::Unanswerable { resolution, .. } => {
+        | AskRow::Grant { resolution, .. } => {
             if *resolution == Resolution::Open {
                 *resolution = Resolution::Dismissed;
             }
@@ -1064,10 +1057,6 @@ fn ask_row(item: &wire::AskItem) -> RowKind {
             }),
             resolution,
         },
-        Some(Ask::Unanswerable(unanswerable)) => AskRow::Unanswerable {
-            reason: unanswerable.reason.clone(),
-            resolution,
-        },
         None => {
             return RowKind::Unrecognized {
                 what: "ask".into(),
@@ -1167,9 +1156,7 @@ fn thinking(state: &SessionState, held: &Held, complete: bool) -> RowKind {
 /// passing over headless Claude's status items. Claude records one as each
 /// request goes out, and timing from it would leave out the time between
 /// the person's prompt or the last tool result and that request. None when
-/// there is no item before it: terminal Claude's thinking row lands with
-/// the item before it, so the two times say nothing about how long it
-/// thought.
+/// there is no item before it.
 fn thinking_duration(state: &SessionState, held: &Held, complete: bool) -> Option<i64> {
     if !complete {
         return None;

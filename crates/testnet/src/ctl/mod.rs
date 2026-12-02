@@ -368,7 +368,7 @@ pub struct SpawnArgs {
     /// The host it runs on.
     #[arg(long)]
     pub host: String,
-    /// Headless Claude (claude-sdk), terminal Claude (claude-pty) or Codex.
+    /// Claude (claude-sdk) or Codex.
     #[arg(long, value_enum, default_value_t = KindArg::ClaudeSdk)]
     pub kind: KindArg,
     /// The host's provider when not given.
@@ -447,7 +447,6 @@ pub enum ProviderArg {
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum KindArg {
     ClaudeSdk,
-    ClaudePty,
     Codex,
 }
 
@@ -464,7 +463,6 @@ impl KindArg {
     fn word(self) -> &'static str {
         match self {
             Self::ClaudeSdk => "claude_sdk",
-            Self::ClaudePty => "claude_pty",
             Self::Codex => "codex",
         }
     }

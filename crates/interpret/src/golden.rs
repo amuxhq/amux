@@ -8,7 +8,7 @@
 //!   "about": "what this fixture shows",
 //!   "spec": { "agent_id": "a1", "created_at_ms": 1000, "initial_prompt": "fix it",
 //!             "provider_args": ["--effort", "low"] },
-//!   "recording": { "path": "corpus.jsonl", "format": "transcript" },
+//!   "recording": { "path": "corpus.jsonl", "format": "claude_sdk_io" },
 //!   "events": [
 //!     { "tick": 1500 },
 //!     { "fact": { "channel": "stream", "json": { "type": "ready" } } },
@@ -65,8 +65,7 @@ use serde_json::Value;
 use wire::{
     AgentSpec, ClaudeAnswer, CodexAnswer, Envelope, Input, Item, Phase, PromptInput,
     SendInputResponse, SendQueuedNow, Sender, SessionEvent, Snapshot, Step, WithdrawQueued,
-    claude_answer, claude_pty_input, claude_sdk_input, codex_input, send_input_response, sender,
-    session_event,
+    claude_answer, claude_sdk_input, codex_input, send_input_response, sender, session_event,
 };
 
 pub use self::turns::TurnCoverage;
@@ -133,8 +132,6 @@ pub enum FixtureInput {
         #[serde(default)]
         answer: Value,
     },
-    /// Terminal Claude's permission-mode cycle.
-    CyclePermissionMode {},
     /// Change the model; null restores the launch model.
     Model {
         #[serde(default)]
@@ -1072,29 +1069,6 @@ fn claude_answer(ask: &str, answer: &Value) -> Option<ClaudeAnswer> {
     })
 }
 
-/// The shared fixture vocabulary as a Claude PTY input.
-pub fn claude_pty_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
-    use claude_pty_input::Of;
-    let of = match input {
-        FixtureInput::Prompt { text } => Of::Prompt(prompt(text)),
-        FixtureInput::Withdraw { target } => Of::Withdraw(withdraw(target)),
-        FixtureInput::SendNow { target } => Of::SendNow(send_now(target)),
-        FixtureInput::Interrupt {} => Of::Interrupt(wire::Interrupt {}),
-        FixtureInput::Clear {} => Of::Clear(wire::Clear {}),
-        FixtureInput::Answer { ask, answer } => Of::Answer(claude_answer(ask, answer)?),
-        FixtureInput::CyclePermissionMode {} => {
-            Of::CyclePermissionMode(wire::CyclePermissionMode {})
-        }
-        FixtureInput::Raw { .. }
-        | FixtureInput::Model { .. }
-        | FixtureInput::Permission { .. }
-        | FixtureInput::Mode { .. }
-        | FixtureInput::Effort { .. }
-        | FixtureInput::StopJob { .. } => return None,
-    };
-    Some(Input::new(input_id, wire::ClaudePtyInput { of: Some(of) }))
-}
-
 /// The shared fixture vocabulary as a Claude SDK input.
 pub fn claude_sdk_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
     use claude_sdk_input::Of;
@@ -1118,7 +1092,7 @@ pub fn claude_sdk_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input
             effort: effort.clone(),
         }),
         FixtureInput::StopJob { key } => Of::StopJob(wire::StopJob { key: key.clone() }),
-        FixtureInput::CyclePermissionMode {} | FixtureInput::Raw { .. } => return None,
+        FixtureInput::Raw { .. } => return None,
     };
     Some(Input::new(input_id, wire::ClaudeSdkInput { of: Some(of) }))
 }
@@ -1145,9 +1119,7 @@ pub fn codex_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
             value: value.clone(),
         }),
         FixtureInput::StopJob { key } => Of::StopJob(wire::StopJob { key: key.clone() }),
-        FixtureInput::Clear {}
-        | FixtureInput::CyclePermissionMode {}
-        | FixtureInput::Raw { .. } => return None,
+        FixtureInput::Clear {} | FixtureInput::Raw { .. } => return None,
     };
     Some(Input::new(input_id, wire::CodexInput { of: Some(of) }))
 }
@@ -1173,7 +1145,6 @@ pub fn acp_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
             value: value.clone(),
         }),
         FixtureInput::Clear {}
-        | FixtureInput::CyclePermissionMode {}
         | FixtureInput::Permission { .. }
         | FixtureInput::StopJob { .. }
         | FixtureInput::Raw { .. } => return None,
@@ -2363,12 +2334,10 @@ fn render_part<'a, I: Interpreter>(
     }
 }
 
-/// What an agent can do, as a golden prints it: each ability it has, then
-/// how each setting is changed.
+/// What an agent can do, as a golden prints it: each ability it has.
 fn describe_capabilities(capabilities: &wire::AgentCapabilities) -> String {
     let abilities = [
         ("stops_job", capabilities.stops_job),
-        ("switches_back", capabilities.switches_back),
         ("resumable", capabilities.resumable),
         ("sends_now", capabilities.sends_now),
         ("images", capabilities.images),
@@ -2380,30 +2349,12 @@ fn describe_capabilities(capabilities: &wire::AgentCapabilities) -> String {
         ("forks", capabilities.forks),
         ("permission_ends_plan", capabilities.permission_ends_plan),
     ];
-    let mut words: Vec<String> = abilities
+    abilities
         .iter()
         .filter(|(_, has)| *has)
-        .map(|(name, _)| (*name).to_owned())
-        .collect();
-    let change = |name: &str, change: Option<&wire::SettingChange>| {
-        let Some(change) = change else {
-            return format!("{name}=-");
-        };
-        let control = change.control();
-        let word = control
-            .as_str_name()
-            .trim_start_matches("SETTING_CONTROL_")
-            .to_ascii_lowercase();
-        match control {
-            wire::SettingControl::Command => format!("{name}={word}:{}", change.command),
-            _ => format!("{name}={word}"),
-        }
-    };
-    words.push(change("model", capabilities.model.as_ref()));
-    words.push(change("effort", capabilities.effort.as_ref()));
-    words.push(change("permission", capabilities.permission.as_ref()));
-    words.push(change("mode", capabilities.mode.as_ref()));
-    words.join(" ")
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The sign-in as a golden prints it: its state, account and words, or
@@ -2456,9 +2407,7 @@ fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
         Effect::Reply { input_id, verdict } => {
             format!("reply {} {}", display_id(input_id), verdict_name(verdict))
         }
-        Effect::Inject { id, via, .. } => {
-            format!("inject {} via {via:?}", display_id(id))
-        }
+        Effect::Inject { id, .. } => format!("inject {}", display_id(id)),
         Effect::CodexTurnInput {
             request,
             attachments,
@@ -2504,23 +2453,6 @@ fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
         }
         Effect::Exit { cause } => format!("exit {}", Value::String(cause.clone())),
         Effect::Log { line } => format!("log {}", Value::String(line.clone())),
-        Effect::Terminal(input) => format!("terminal {input}"),
-        Effect::HookAnswer { id, answer } if answer.is_empty() => format!("hook {id} released"),
-        Effect::HookAnswer { id, answer } => {
-            format!("hook {id} answered {}", String::from_utf8_lossy(answer))
-        }
-        Effect::FollowTranscript { path } => format!("follow {}", Value::String(path.clone())),
-        Effect::FollowSubagent { agent_id } => format!("follow subagent {agent_id}"),
-        Effect::DrainSubagent {
-            agent_id,
-            last_reply,
-        } => format!(
-            "drain subagent {agent_id}{}",
-            last_reply
-                .as_ref()
-                .map(|reply| format!(" until {}", Value::String(reply.clone())))
-                .unwrap_or_default()
-        ),
         Effect::ProviderSession { id } => format!("session {}", Value::String(id.clone())),
         Effect::UserMessage {
             uuid,

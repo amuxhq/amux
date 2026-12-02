@@ -38,8 +38,8 @@ use wire::{
 };
 
 use crate::{
-    Carrier, Channel, Checkpoint, Effect, Emit, Event, Fact, FixtureInput, Interpreter, ItemDraft,
-    ItemView, Shared, SnapshotView, Stepped, Subagent, agent_message_body, agent_message_key,
+    Channel, Checkpoint, Effect, Emit, Event, Fact, FixtureInput, Interpreter, ItemDraft, ItemView,
+    Shared, SnapshotView, Stepped, Subagent, agent_message_body, agent_message_key,
     claude_sdk_input, is_status_tool, person, status_working_on, unknown,
 };
 
@@ -204,7 +204,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     ItemDraft {
                         key: id,
                         body: body(claude_item::Kind::Tool(ClaudeToolCall {
-                            input: Some(crate::claude_common::tool_input(
+                            input: Some(crate::claude_sdk::items::tool_input(
                                 &name, &server, &input, "",
                             )),
                             name,
@@ -420,7 +420,6 @@ impl<const FORGET: bool> TestKind<FORGET> {
             id: envelope.id.clone(),
             text: crate::shared::words(&envelope),
             attachments: crate::shared::attachments(&envelope).to_vec(),
-            via: Carrier::Stdin,
         });
         shared.item(
             emit,
@@ -671,10 +670,6 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
                     crate::Housekeeping::Due { at_ms }
                 })
         }
-    }
-
-    fn typed_unrecorded(state: &Self::State) -> bool {
-        state.shared.typed_unrecorded()
     }
 
     fn holds(state: &Self::State) -> crate::Holds {
@@ -1144,7 +1139,10 @@ mod tests {
             assert!(check(&[Step::default()])[0].contains("not a Snapshot"));
             let mut known = first();
             known.snapshot.as_mut().unwrap().body = ClaudeSnapshot {
-                switched_away: Some(false),
+                tasks: Some(wire::TaskList {
+                    known: true,
+                    entries: Vec::new(),
+                }),
                 ..unknown::claude()
             }
             .encode_to_vec();

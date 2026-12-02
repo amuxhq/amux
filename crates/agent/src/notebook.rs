@@ -11,38 +11,6 @@ use serde_json::Value;
 
 const TOOL: &str = "NotebookEdit";
 
-/// A terminal Claude hook payload, with the cell its notebook edit replaces
-/// when it is a permission request for one. Any other payload is returned
-/// as it came.
-pub(crate) fn annotate_hook(payload: Vec<u8>) -> Vec<u8> {
-    if !mentions_tool(&payload) {
-        return payload;
-    }
-    let Ok(Value::Object(mut fields)) = serde_json::from_slice::<Value>(&payload) else {
-        return payload;
-    };
-    if fields.get("hook_event_name").and_then(Value::as_str) != Some("PermissionRequest")
-        || fields.get("tool_name").and_then(Value::as_str) != Some(TOOL)
-    {
-        return payload;
-    }
-    let cwd = fields
-        .get("cwd")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let Some(old) = fields
-        .get("tool_input")
-        .and_then(|input| old_source(input, Path::new(cwd)))
-    else {
-        return payload;
-    };
-    fields.insert(
-        interpret::NOTEBOOK_OLD_SOURCE.to_owned(),
-        Value::String(old),
-    );
-    serde_json::to_vec(&fields).unwrap_or(payload)
-}
-
 /// A line of Claude's stream-json output, with the cell its notebook edit
 /// replaces when it is a request to use the notebook tool. Any other line
 /// is returned as it came.
@@ -139,28 +107,31 @@ mod tests {
     fn a_notebook_edit_request_carries_the_cell_it_replaces() {
         let dir = tempfile::tempdir().unwrap();
         notebook(dir.path());
-        let hook = |cell: &str, mode: &str| {
+        let request = |cell: &str, mode: &str| {
             json!({
-                "hook_event_name": "PermissionRequest",
-                "cwd": dir.path(),
-                "tool_name": "NotebookEdit",
-                "tool_input": {"notebook_path": "n.ipynb", "cell_id": cell,
-                    "new_source": "print(10)", "edit_mode": mode},
+                "type": "control_request",
+                "request_id": "r1",
+                "request": {"subtype": "can_use_tool", "tool_name": "NotebookEdit",
+                    "tool_use_id": "t1",
+                    "input": {"notebook_path": "n.ipynb", "cell_id": cell,
+                        "new_source": "print(10)", "edit_mode": mode}},
             })
             .to_string()
-            .into_bytes()
         };
+        let old = |line: String| old_of(annotate_stream(line, dir.path()).as_bytes(), &["request"]);
         assert_eq!(
-            old_of(&annotate_hook(hook("cell-0", "replace")), &[]).as_deref(),
+            old(request("cell-0", "replace")).as_deref(),
             Some("print(1)")
         );
         assert_eq!(
-            old_of(&annotate_hook(hook("b2", "delete")), &[]).as_deref(),
+            old(request("b2", "delete")).as_deref(),
             Some("x = 2\nprint(x)")
         );
-        assert_eq!(old_of(&annotate_hook(hook("b2", "insert")), &[]), None);
-        let other = br#"{"hook_event_name":"PreToolUse","tool_name":"NotebookEdit"}"#.to_vec();
-        assert_eq!(annotate_hook(other.clone()), other);
+        assert_eq!(old(request("b2", "insert")), None);
+        let other = json!({"type": "control_request", "request": {
+            "subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "NotebookEdit"}}})
+        .to_string();
+        assert_eq!(annotate_stream(other.clone(), dir.path()), other);
 
         let line = json!({
             "type": "control_request",

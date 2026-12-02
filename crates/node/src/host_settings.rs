@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::time::SystemTime;
 
 use settings::edit::Change;
-use settings::{ClaudeKindSetting, ConfigError, InstallationConfig};
+use settings::{ConfigError, InstallationConfig};
 use wire::{ErrorCode, UpdateSettingsRequest};
 
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -49,14 +49,6 @@ pub struct SettingsOptions {
     /// Where repository suggestions read the session logs: the person's home
     /// when none.
     pub home: Option<PathBuf>,
-}
-
-/// The kind a host's settings resolve to for a new Claude agent.
-pub fn claude_kind(config: &InstallationConfig) -> wire::Kind {
-    match config.claude_kind() {
-        ClaudeKindSetting::Sdk => wire::Kind::ClaudeSdk,
-        ClaudeKindSetting::Terminal => wire::Kind::ClaudePty,
-    }
 }
 
 /// Why a change was refused.
@@ -359,11 +351,6 @@ pub(crate) fn to_wire(
         host_name: host_name.to_owned(),
         start_at_login: supervised.then_some(config.start_at_login),
         keep_awake: config.keep_awake,
-        claude_kind: match config.new_agent.claude_kind {
-            None => wire::Kind::Unspecified,
-            Some(ClaudeKindSetting::Sdk) => wire::Kind::ClaudeSdk,
-            Some(ClaudeKindSetting::Terminal) => wire::Kind::ClaudePty,
-        } as i32,
         telemetry: config.telemetry,
         auto_reports: config.auto_reports,
         repositories: config
@@ -404,19 +391,6 @@ fn changes(
     }
     if let Some(on) = request.keep_awake {
         changes.push(("keep_awake", Some(on.into())));
-    }
-    if let Some(kind) = request.claude_kind {
-        let word = match wire::Kind::try_from(kind) {
-            Ok(wire::Kind::Unspecified) => None,
-            Ok(wire::Kind::ClaudeSdk) => Some("sdk"),
-            Ok(wire::Kind::ClaudePty) => Some("terminal"),
-            _ => {
-                return Err(SettingsError::Invalid(
-                    "claude_kind is a Claude kind, or unspecified for headless Claude".into(),
-                ));
-            }
-        };
-        changes.push(("new_agent.claude.kind", word.map(Into::into)));
     }
     if let Some(on) = request.telemetry {
         changes.push(("telemetry", Some(on.into())));
@@ -704,13 +678,11 @@ mod tests {
         let config = settings
             .update(&UpdateSettingsRequest {
                 keep_awake: Some(false),
-                claude_kind: Some(wire::Kind::ClaudePty as i32),
                 host_name: Some("desk".into()),
                 ..request()
             })
             .unwrap();
         assert!(!config.keep_awake);
-        assert_eq!(claude_kind(&config), wire::Kind::ClaudePty);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
             text.starts_with("# mine\nchannel = \"preview\"\n"),
@@ -724,31 +696,22 @@ mod tests {
 
         let wire = to_wire(&config, "desk", false, &InEffect::default());
         assert_eq!(wire.start_at_login, None);
-        assert_eq!(wire.claude_kind, wire::Kind::ClaudePty as i32);
+        assert!(!wire.keep_awake);
 
-        // Back to following the interface, and to the default name.
+        // Back to the default name.
         let config = settings
             .update(&UpdateSettingsRequest {
-                claude_kind: Some(wire::Kind::Unspecified as i32),
                 host_name: Some(String::new()),
                 ..request()
             })
             .unwrap();
-        assert_eq!(config.new_agent.claude_kind, None);
         assert_eq!(config.host_name, None);
 
-        for refused in [
-            UpdateSettingsRequest {
-                claude_kind: Some(wire::Kind::Codex as i32),
-                ..request()
-            },
-            UpdateSettingsRequest {
-                host_name: Some("desk\u{7}".into()),
-                ..request()
-            },
-        ] {
-            assert!(settings.update(&refused).is_err(), "{refused:?}");
-        }
+        let refused = UpdateSettingsRequest {
+            host_name: Some("desk\u{7}".into()),
+            ..request()
+        };
+        assert!(settings.update(&refused).is_err(), "{refused:?}");
     }
 
     /// Switching an experiment writes `experiments.enabled` and keeps the
@@ -951,12 +914,10 @@ mod tests {
         let config = settings
             .update(&UpdateSettingsRequest {
                 telemetry: Some(false),
-                claude_kind: Some(wire::Kind::ClaudePty as i32),
                 ..request()
             })
             .unwrap();
         assert!(!config.telemetry);
-        assert_eq!(claude_kind(&config), wire::Kind::ClaudePty);
         assert!(!settings.current().telemetry);
         assert!(settings.reread().is_none());
     }

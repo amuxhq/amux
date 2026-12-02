@@ -1096,9 +1096,6 @@ fn item_body(item: &wire::Item) -> String {
         Ok(wire::Kind::ClaudeSdk) => {
             wire::ClaudeItem::decode(body).map(|item| format!("{:?}", item.kind))
         }
-        Ok(wire::Kind::ClaudePty) => {
-            wire::ClaudeItem::decode(body).map(|item| format!("{:?}", item.kind))
-        }
         Ok(wire::Kind::Codex) => {
             wire::CodexItem::decode(body).map(|item| format!("{:?}", item.kind))
         }
@@ -1115,9 +1112,6 @@ fn pending_asks(snapshot: &wire::Snapshot) -> Vec<String> {
     let body = snapshot.body.as_slice();
     let asks: Vec<String> = match wire::Kind::try_from(snapshot.kind) {
         Ok(wire::Kind::ClaudeSdk) => wire::ClaudeSnapshot::decode(body)
-            .map(|snapshot| snapshot.asks.iter().map(|ask| format!("{ask:?}")).collect())
-            .unwrap_or_default(),
-        Ok(wire::Kind::ClaudePty) => wire::ClaudeSnapshot::decode(body)
             .map(|snapshot| snapshot.asks.iter().map(|ask| format!("{ask:?}")).collect())
             .unwrap_or_default(),
         Ok(wire::Kind::Codex) => wire::CodexSnapshot::decode(body)

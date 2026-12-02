@@ -136,7 +136,7 @@ Kotlin owns the loop (`CoreLoop` in `:core:runtime`):
 `ChatModel` maintains the windowed row keys, `following` and `arrivalsHeld`
 state, top-edge paging, reset reloads, per-key row invalidation, persisted
 drafts, 64 MB attachment checks, slash-command autocomplete (`command_matches`),
-paste-as-attachment, `switch_back`, held stops, subagent status stamping from
+paste-as-attachment, held stops, subagent status stamping from
 `ChatAgents`. Active chats are retained
 through refcounted viewer leases plus a five-minute cache so moving between a
 chat and its Changes view never evicts a live chat. A route takes its lease in a `RememberObserver`, so a composition

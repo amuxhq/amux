@@ -1,12 +1,12 @@
 ## 0 initial
-snapshot capabilities resumable files passes_unknown_commands model=pick effort=pick permission=pick mode=pick
+snapshot capabilities resumable files passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 1 fact {"channel":"rpc","json":{"id":"agent-initialize","jsonrpc":"2.0","result":{"agentCapabilities":{"loadSession":true},"protocolVersion":1}}}
 ## 2 fact {"channel":"rpc","json":{"id":"agent-session","jsonrpc":"2.0","result":{"modes":{"availableModes":[{"id":"ask","name":"Ask"},{"id":"code","name":"Code"}],"currentModeId":"ask"},"sessionId":"s1"}}}
 effect session "s1"
-effect catalogue 7ec4ca40 models=[] commands=0 permissions=[] modes=[ask,code]
+effect catalogue b2573d51 models=[] commands=0 permissions=[] modes=[ask,code]
 item boundary:1 boundary final at=1800000000000 text="" BOUNDARY_KIND_STARTED
-snapshot catalogue 7ec4ca40
+snapshot catalogue b2573d51
 snapshot settings model=? effort=? permission=? mode=ask
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=s1 model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 3 input {"id":"i1","mode":{"value":"code"}}

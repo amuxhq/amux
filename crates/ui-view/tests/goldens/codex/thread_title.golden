@@ -9,6 +9,6 @@
   model* unlisted gpt-6-astra "GPT-6 Astra" efforts=[]
   effort* unlisted medium
   permission* unlisted "default" "default" unsettable
-  changes: model NotOffered · effort NotOffered · permission NotOffered · mode NotOffered
+  changes: none
   command /rename source="" hint="<name>" "Rename the agent"
   controls: model=Some("GPT-6 Astra") effort=Some("medium") permission=None mode=None

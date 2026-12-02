@@ -427,7 +427,8 @@ fn a_codex_spawn_is_named_by_its_child_not_its_task() {
 
 /// A provider subagent's chat has no text box: its composer offers its own
 /// Stop while its snapshot lists its job as stoppable, says so while a stop
-/// is on its way, and offers nothing once it ended or on terminal Claude.
+/// is on its way, and offers nothing once it ended or for an agent that
+/// stops no single job.
 #[test]
 fn a_subagents_composer_offers_only_its_own_stop() {
     let job = |stopping: bool| wire::BackgroundJob {
@@ -479,10 +480,10 @@ fn a_subagents_composer_offers_only_its_own_stop() {
         }
     );
 
-    let mut pty = subagent(1, Phase::Working, None);
-    pty.kind = Kind::ClaudePty as i32;
-    let mut state = session(pty);
-    state.update(snapshot(Kind::ClaudePty, vec![job(false)]));
+    let mut acp = subagent(1, Phase::Working, None);
+    acp.kind = Kind::Acp as i32;
+    let mut state = session(acp);
+    state.update(snapshot(Kind::Acp, vec![job(false)]));
     assert_eq!(
         state.composer(),
         Composer::Native {

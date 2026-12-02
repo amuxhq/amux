@@ -11,8 +11,8 @@ use ui_runtime::{
 };
 use ui_state::{Composer, Connection, InputOutcome, InputState, Refusal, Waiting};
 use wire::{
-    ErrorCode, GetBlobResponse, Input, Kind, ListItemsResponse, SendInputRequest, claude_pty_input,
-    claude_sdk_input, codex_input,
+    ErrorCode, GetBlobResponse, Input, Kind, ListItemsResponse, SendInputRequest, claude_sdk_input,
+    codex_input,
 };
 
 use crate::support;
@@ -297,9 +297,6 @@ fn answering(kind: Kind) -> Input {
         of: None,
     };
     let of = match kind {
-        Kind::ClaudePty => wire::KindInput::ClaudePty(wire::ClaudePtyInput {
-            of: Some(claude_pty_input::Of::Answer(answer)),
-        }),
         Kind::ClaudeSdk => wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
             of: Some(claude_sdk_input::Of::Answer(answer)),
         }),
@@ -318,13 +315,6 @@ fn answering(kind: Kind) -> Input {
 fn act_arm(request: &SendInputRequest) -> String {
     let of = request.input.as_ref().unwrap().decode_body();
     match of.as_ref().unwrap() {
-        wire::KindInput::ClaudePty(pty) => match pty.of.as_ref().unwrap() {
-            claude_pty_input::Of::Withdraw(_) => "withdraw",
-            claude_pty_input::Of::SendNow(_) => "send_now",
-            claude_pty_input::Of::Interrupt(_) => "interrupt",
-            claude_pty_input::Of::Answer(_) => "answer",
-            _ => "other",
-        },
         wire::KindInput::ClaudeSdk(sdk) => match sdk.of.as_ref().unwrap() {
             claude_sdk_input::Of::Withdraw(_) => "withdraw",
             claude_sdk_input::Of::SendNow(_) => "send_now",
@@ -352,7 +342,7 @@ fn act_arm(request: &SendInputRequest) -> String {
 
 #[tokio::test]
 async fn acts_on_the_chat_go_in_the_kinds_own_arm_and_return_the_verdict() {
-    for kind in [Kind::ClaudePty, Kind::ClaudeSdk, Kind::Codex] {
+    for kind in [Kind::ClaudeSdk, Kind::Codex] {
         let (client, mut calls) = runtime();
         let open = tokio::spawn(Session::open(
             client,

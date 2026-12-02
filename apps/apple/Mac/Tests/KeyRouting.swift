@@ -311,7 +311,7 @@ final class KeyRouting: XCTestCase {
             Choice(outcome: .deny, primary: false, takesNote: false),
             Choice(outcome: .denyAndStop, primary: false, takesNote: true),
         ],
-        questionNote: false, questionSkip: false, questionReply: false, replyInstead: false, stopsTurn: true,
+        replyInstead: false, stopsTurn: true,
         defaultToNo: false, state: .open)
 
     private static func png() -> Data? {

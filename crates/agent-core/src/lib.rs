@@ -178,8 +178,8 @@ pub enum Output {
     /// Append the step to the journal. Boxed: a step is several times the
     /// size of every other output, which would otherwise all take its room.
     AppendJournal(Box<Step>),
-    /// Hand the provider what the interpreter asked of it: bytes, keys, an
-    /// injected message, a transcript to follow. Never a reply, a blob, a
+    /// Hand the provider what the interpreter asked of it: bytes, a user
+    /// message, an injected message. Never a reply, a blob, a
     /// log line or an exit, which are outputs of their own.
     WriteProvider(Effect),
     WriteControl {
@@ -1248,22 +1248,17 @@ impl<I: Interpreter> Agent<I> {
             && self.nothing_pending()
     }
 
-    /// No accepted agent message waits to be consumed, no typed prompt
-    /// waits for the provider to record it, no child asked for is still
-    /// unsettled, no child's last report is still to come, and no provider
-    /// subagent runs. A provider subagent hands its answer back through the
-    /// provider, as a later turn of this agent (Claude's task notification)
-    /// or within the running one (Codex's wait), so a one-shot agent that
-    /// left while one ran would kill it and report the launch as its
-    /// answer. A prompt
-    /// typed into one of terminal Claude's own
-    /// screens is never recorded, so a one-shot child stays, idle, until a
-    /// later prompt row takes it, a stop ends it or its daemon is lost.
+    /// No accepted agent message waits to be consumed, no child asked for
+    /// is still unsettled, no child's last report is still to come, and no
+    /// provider subagent runs. A provider subagent hands its answer back
+    /// through the provider, as a later turn of this agent (Claude's task
+    /// notification) or within the running one (Codex's wait), so a
+    /// one-shot agent that left while one ran would kill it and report the
+    /// launch as its answer.
     fn nothing_pending(&self) -> bool {
         self.life.awaited.none()
             && self.life.subagents.is_empty()
             && I::pending_messages(&self.interpreter).is_empty()
-            && !I::typed_unrecorded(&self.interpreter)
     }
 
     /// Whether the incarnation exits after a turn end in `step`: a

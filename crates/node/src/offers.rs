@@ -4,7 +4,7 @@
 //! the hidden helper `amux catalogue <provider>` the way it starts an agent
 //! process, and the helper runs the provider just long enough to ask. One
 //! copy per provider, kept in `providers/<provider>` under the profile, so
-//! it outlives a restart; both Claude kinds share Claude's.
+//! it outlives a restart.
 //!
 //! A copy is asked again when it is old, when it says signed out and a
 //! recheck is due (signing in should show soon), or when the provider's
@@ -91,19 +91,6 @@ const VERSION_PATIENCE: Duration = Duration::from_secs(10);
 /// The providers that are not ACP agents, which the host asks with their
 /// own commands: what `amux catalogue` takes and their copies are named.
 pub const OWN: [&str; 2] = [CLAUDE, CODEX];
-
-/// The kinds amux's own provider runs as on this host: Claude in its own
-/// terminal, except on Windows, which hosts no terminal Claude, and
-/// headless; Codex as Codex ([`wire::Kind::hosted_on`] this platform).
-pub fn own_kinds(provider: &str) -> &'static [wire::Kind] {
-    match provider {
-        CLAUDE if !wire::Kind::ClaudePty.hosted_on(wire::Platform::here()) => {
-            &[wire::Kind::ClaudeSdk]
-        }
-        CLAUDE => &[wire::Kind::ClaudePty, wire::Kind::ClaudeSdk],
-        _ => &[wire::Kind::Codex],
-    }
-}
 
 fn own_command<'a>(provider: &str, launch: &'a Launch) -> &'a str {
     if provider == CLAUDE {
@@ -205,9 +192,6 @@ pub(crate) struct Offers {
     held: Mutex<HashMap<String, Held>>,
     /// One helper run at a time per provider.
     runs: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// What each provider offered when asked from inside a folder an agent
-    /// works in, kept in memory only.
-    folders: Mutex<HashMap<(String, PathBuf), Held>>,
 }
 
 impl Offers {
@@ -223,13 +207,12 @@ impl Offers {
             let Ok(offer) = ProviderOffer::decode(bytes.as_slice()) else {
                 continue;
             };
-            let catalogue = host_catalogue(offer.clone(), &remembered(provider, launch));
+            let catalogue = host_catalogue(offer.clone(), &launch.new_agent.of(provider));
             held.insert(provider.to_owned(), Held::of(offer, catalogue, i64::MIN));
         }
         Self {
             held: Mutex::new(held),
             runs: Mutex::new(HashMap::new()),
-            folders: Mutex::new(HashMap::new()),
         }
     }
 
@@ -305,7 +288,7 @@ impl Offers {
     pub(crate) fn remembered_changed(&self, launch: &Launch) {
         for (provider, held) in self.held.lock().unwrap().iter_mut() {
             if OWN.contains(&provider.as_str()) {
-                held.offer = host_catalogue(held.asked.clone(), &remembered(provider, launch));
+                held.offer = host_catalogue(held.asked.clone(), &launch.new_agent.of(provider));
             }
         }
     }
@@ -319,41 +302,29 @@ impl Offers {
     /// Per provider, how clients name it and what its agents can do, and
     /// once asked its hash and whether it is signed in: what this host's
     /// entry in the fleet list says. Claude and Codex always, so a client
-    /// knows the kind a new Claude agent starts as before it asks; then the
-    /// ACP agents the config names that have been asked, in its order. An
-    /// agent no longer named is left out.
+    /// can offer them before it asks; then the ACP agents the config names
+    /// that have been asked, in its order. An agent no longer named is left
+    /// out.
     pub(crate) fn on_host(&self, launch: &Launch) -> Vec<ProviderOnHost> {
         let held = self.held.lock().unwrap();
         let own = OWN.into_iter().map(|provider| {
             let held = held.get(provider);
-            let kind = if provider == CLAUDE {
-                launch.claude_kind
-            } else {
-                wire::Kind::Codex
-            };
             ProviderOnHost {
                 provider: provider.to_owned(),
                 catalogue: held.map(|held| held.offer.blob.hash.clone()),
                 signed_in: held.is_some_and(|held| held.offer.signed_in),
                 descriptor: Some(ProviderDescriptor {
                     name: wire::agents::name_or_id(provider).to_owned(),
-                    kind: kind as i32,
                     sign_in_hint: own_sign_in_hint(provider).to_owned(),
                     version: held
                         .map(|held| held.offer.provider_version.clone())
                         .unwrap_or_default(),
                 }),
-                kinds: own_kinds(provider)
-                    .iter()
-                    .map(|kind| wire::KindOnHost {
-                        kind: *kind as i32,
-                        capabilities: Some(match kind {
-                            wire::Kind::ClaudePty => AgentCapabilities::claude_pty(),
-                            wire::Kind::ClaudeSdk => AgentCapabilities::claude_sdk(),
-                            _ => AgentCapabilities::codex(),
-                        }),
-                    })
-                    .collect(),
+                capabilities: Some(if provider == CLAUDE {
+                    AgentCapabilities::claude_sdk()
+                } else {
+                    AgentCapabilities::codex()
+                }),
             }
         });
         let agents = launch.agents.iter().filter_map(|program| {
@@ -364,21 +335,16 @@ impl Offers {
                 signed_in: held.offer.signed_in,
                 descriptor: Some(ProviderDescriptor {
                     name: program.name.clone(),
-                    kind: wire::Kind::Acp as i32,
                     sign_in_hint: agent_sign_in_hint(&program.id, held.offer.acp.as_ref()),
                     version: held.offer.provider_version.clone(),
                 }),
                 // An answer that said nothing of them reads as able to do
                 // nothing beyond what every agent can.
-                kinds: vec![wire::KindOnHost {
-                    kind: wire::Kind::Acp as i32,
-                    capabilities: Some(
-                        held.asked
-                            .capabilities
-                            .clone()
-                            .unwrap_or_else(|| AgentCapabilities::acp(false, false, false)),
-                    ),
-                }],
+                capabilities: Some(
+                    held.asked
+                        .capabilities
+                        .unwrap_or_else(|| AgentCapabilities::acp(false, false, false)),
+                ),
             })
         });
         own.chain(agents).collect()
@@ -431,15 +397,6 @@ fn launched(command: &str, args: &[String], env: &HashMap<String, String>) -> Ve
 /// `claude` or `codex`, which the config refuses.
 fn copy_path(profile_dir: &Path, provider: &str) -> PathBuf {
     profile_dir.join(PROVIDERS).join(provider)
-}
-
-/// The picks a new agent of `provider` starts with on this host. A host that
-/// runs Claude in its own terminal keeps to Claude's own settings.
-fn remembered(provider: &str, launch: &Launch) -> settings::NewAgentDefaults {
-    if provider == CLAUDE && launch.claude_kind == wire::Kind::ClaudePty {
-        return settings::NewAgentDefaults::default();
-    }
-    launch.new_agent.of(provider)
 }
 
 /// Encodes the helper's catalogue once, with the host's remembered picks
@@ -647,7 +604,7 @@ impl ProfileRuntime {
             ..asked
         };
         self.keep_copy(provider, &offer).await?;
-        let answer = host_catalogue(offer.clone(), &remembered(provider, &launch));
+        let answer = host_catalogue(offer.clone(), &launch.new_agent.of(provider));
         let listed = offers.listed(provider, &launch);
         offers
             .held
@@ -668,63 +625,6 @@ impl ProfileRuntime {
             .await
             .map_err(|error| CatalogueError::Write(io::Error::other(error)))?
             .map_err(CatalogueError::Write)
-    }
-
-    /// What `provider` offers an agent working in `folder`. Claude lists a
-    /// project's own commands and skills only when asked from inside the
-    /// project, so the host's copy, asked in the profile's directory, would
-    /// miss them. Asked there and kept in memory as long as the host's copy
-    /// would be; an ask that fails answers with the host's catalogue.
-    pub async fn folder_catalogue(
-        &self,
-        provider: &'static str,
-        folder: &Path,
-    ) -> Result<HostCatalogue, CatalogueError> {
-        let offers = self.offers();
-        let launch = self.launch();
-        let now = self.clock_now();
-        let key = (provider.to_owned(), folder.to_owned());
-        if let Some(held) = offers.folders.lock().unwrap().get(&key) {
-            let age = now.saturating_sub(held.asked_at_ms);
-            if age < launch.catalogue_max_age_ms
-                && (held.offer.signed_in || age < launch.catalogue_recheck_ms)
-            {
-                return Ok(held.offer.clone());
-            }
-        }
-        let command = own_command(provider, &launch).to_owned();
-        let asked = {
-            let run = offers.run(provider);
-            let _run = run.lock().await;
-            self.run_helper(
-                provider,
-                &command,
-                &[],
-                &launch.provider_env,
-                &launch,
-                folder,
-            )
-            .await
-        };
-        match asked {
-            Ok(asked) => {
-                let asked = ProviderOffer {
-                    asked_at_ms: now,
-                    ..asked
-                };
-                let answer = host_catalogue(asked.clone(), &Default::default());
-                offers
-                    .folders
-                    .lock()
-                    .unwrap()
-                    .insert(key, Held::of(asked, answer.clone(), now));
-                Ok(answer)
-            }
-            Err(error) => {
-                tracing::warn!(provider, %error, "asking what the provider offers in a folder failed");
-                self.host_catalogue(provider).await
-            }
-        }
     }
 
     /// Runs `amux internal catalogue <word> --command <command> [--arg
@@ -987,7 +887,7 @@ impl ProfileRuntime {
         };
         let learned = self.learned(agent).await?;
         let learned_hash = learned.hash.clone();
-        let answer = agent_catalogue(&asked, learned, &remembered(agent, &launch));
+        let answer = agent_catalogue(&asked, learned, &launch.new_agent.of(agent));
         let asked_at = asked.asked_at_ms;
         let answer = {
             let mut held = offers.held.lock().unwrap();

@@ -3,7 +3,6 @@
 
 mod acp;
 mod checks;
-mod claude_pty;
 mod claude_sdk;
 mod codex;
 mod coverage;

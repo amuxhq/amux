@@ -9,7 +9,6 @@
 
 use std::path::PathBuf;
 
-use interpret::claude_pty::ClaudePty;
 use interpret::claude_sdk::ClaudeSdk;
 use interpret::codex::Codex;
 use interpret::{Committer, Interpreter, Replayed, replay};
@@ -216,11 +215,6 @@ fn run_all<I: Interpreter>(kind: Kind, dir: &str) -> usize {
 }
 
 #[test]
-fn every_claude_pty_session_replays_alike_from_its_record() {
-    assert!(run_all::<ClaudePty>(Kind::ClaudePty, "claude_pty") > 0);
-}
-
-#[test]
 fn every_claude_sdk_session_replays_alike_from_its_record() {
     assert!(run_all::<ClaudeSdk>(Kind::ClaudeSdk, "claude_sdk") > 0);
 }
@@ -356,11 +350,6 @@ fn marked_history() -> ClientSessionHistory {
                 ..Default::default()
             })),
             ..Default::default()
-        }],
-        running_calls: vec![wire::RunningCall {
-            tool_use_id: "call".into(),
-            tool_name: marked(),
-            since_ms: 1,
         }],
         active_tasks: vec![wire::ClaudeTask {
             task_id: "task".into(),

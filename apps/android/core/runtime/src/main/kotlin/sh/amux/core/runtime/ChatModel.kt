@@ -74,7 +74,6 @@ import sh.amux.words.EMPTY_GROUP_STATE
  * host previews without JNI loaded may pass a lightweight stand-in.
  */
 interface ChatBridge {
-    val attachmentLimit: Long
     fun commandMatches(commands: List<CommandView>, draft: String): List<CommandMatch>
     fun pastesAsAttachment(text: String): Boolean
     fun formProblems(fields: List<FormField>, values: List<FormValue>): List<FormProblem>?
@@ -82,9 +81,6 @@ interface ChatBridge {
 
 /** Production [ChatBridge] backed by [Bridge] / Rust JNI. */
 object NativeChatBridge : ChatBridge {
-    override val attachmentLimit: Long
-        get() = Bridge.attachmentLimit
-
     override fun commandMatches(commands: List<CommandView>, draft: String): List<CommandMatch> =
         Bridge.commandMatches(commands, draft)
 
@@ -1313,17 +1309,15 @@ class ChatModel(
     }
 
     /**
-     * Checks whether a file of [size] bytes may be attached before reading or
-     * uploading it. Refuses oversized files with a notice naming the file and
-     * the limit.
+     * Whether the shared layer refuses an attachment before anything of it is
+     * read or uploaded: too large, or a kind the agent takes none of. Its
+     * words, naming the file, go in the notice.
      */
-    fun admits(name: String, size: Long): Boolean {
-        val limit = bridge.attachmentLimit
-        if (size <= limit) return true
-        val megabytes = limit / (1024L * 1024L)
-        notice = ChatNotices.overLimit(name, megabytes)
+    fun refuses(name: String, mime: String, size: Long): Boolean {
+        val refusal = source.attachmentRefusal(name, mime, size) ?: return false
+        notice = refusal
         publish()
-        return false
+        return true
     }
 
     fun attach(attachment: PickedAttachment): Job? =
@@ -1343,8 +1337,9 @@ class ChatModel(
     )
 
     /**
-     * Validates [size] against [ChatBridge.attachmentLimit] BEFORE invoking
-     * [readBytes] or uploading via [ChatSource.putBlob].
+     * Asks the shared layer whether it refuses the attachment ([refuses])
+     * BEFORE invoking [readBytes] or uploading via [ChatSource.putBlob], and
+     * again with the size read.
      */
     fun attachCheckingSize(
         name: String,
@@ -1353,7 +1348,7 @@ class ChatModel(
         image: Boolean,
         readBytes: suspend () -> ByteArray,
     ): Job? {
-        if (!admits(name, size)) return null
+        if (refuses(name, mime, size)) return null
         uploading += 1
         notice = null
         publish()
@@ -1369,7 +1364,7 @@ class ChatModel(
                 publish()
                 return@launch
             }
-            if (!admits(name, bytes.size.toLong())) {
+            if (refuses(name, mime, bytes.size.toLong())) {
                 uploading -= 1
                 publish()
                 return@launch
@@ -1882,9 +1877,6 @@ class ChatModel(
 
         /** Maximum slash-command or skill autocomplete suggestions shown at once. */
         const val SLASH_ROWS: Int = 5
-
-        /** Standard attachment byte cap (64 MiB), matching the Rust runtime limit. */
-        const val ATTACHMENT_LIMIT_BYTES: Long = 64L * 1024L * 1024L
 
         /** Default in-memory LRU cache budget for fetched attachment blobs (32 MiB). */
         const val DEFAULT_BLOB_CACHE_BYTES: Long = 32L * 1024L * 1024L

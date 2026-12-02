@@ -31,7 +31,6 @@ import sh.amux.values.ProsePart
 
 class ScriptedChatTest {
     private val noJniBridge = object : ChatBridge {
-        override val attachmentLimit: Long = 64L * 1024L * 1024L
         override fun commandMatches(commands: List<CommandView>, draft: String): List<CommandMatch> = emptyList()
         override fun pastesAsAttachment(text: String): Boolean = text.lines().size >= 8
         override fun formProblems(fields: List<FormField>, values: List<FormValue>): List<FormProblem> = emptyList()

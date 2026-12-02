@@ -135,7 +135,9 @@ Kotlin owns the loop (`CoreLoop` in `:core:runtime`):
 `NewAgentStore`, `SignInOffers` and open `ChatModel` instances for one account.
 `ChatModel` maintains the windowed row keys, `following` and `arrivalsHeld`
 state, top-edge paging, reset reloads, per-key row invalidation, persisted
-drafts, 64 MB attachment checks, slash-command autocomplete (`command_matches`),
+drafts, attachment checks (the shared layer's `Chat::attachment_refusal`: one
+too large, or of a kind the agent takes none of, is refused in its words before
+anything is read or stored), slash-command autocomplete (`command_matches`),
 paste-as-attachment, held stops, subagent status stamping from
 `ChatAgents`. Active chats are retained
 through refcounted viewer leases plus a five-minute cache so moving between a
@@ -270,7 +272,8 @@ re-read its credential whenever entitlement changes.
   the chat or backgrounding the activity).
 - **Attachments and diagnostics sharing (`ShellPlatform`):** Chat attachments
   use Android's `PickVisualMedia` and `OpenDocument` contracts with a pre-read
-  64 MB size check (`wire::ATTACHMENT_SIZE_LIMIT`), image format allowlisting
+  check by the shared layer (its size and its kind, the read itself bounded by
+  `wire::ATTACHMENT_SIZE_LIMIT`), image format allowlisting
   with byte sniffing, and cached downloads under `cacheDir/amux-attachments`.
   Non-image attachments and **Export Diagnostics** zip archives share through
   `FileProvider` (`${applicationId}.fileprovider`, scoped to `exports/` for

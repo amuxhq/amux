@@ -227,6 +227,8 @@ object NativeBridge {
 
     @JvmStatic external fun sessionKeptDraft(handle: Long): String?
 
+    @JvmStatic external fun sessionAttachmentRefusal(handle: Long, name: String, mime: String, size: Long): String?
+
     @JvmStatic external fun sessionKeepDraft(handle: Long, draftJson: String)
 
     @JvmStatic external fun sessionRowsFor(handle: Long, keysJson: String): String?

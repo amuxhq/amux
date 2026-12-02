@@ -1691,6 +1691,28 @@ pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_reviewClose(
     });
 }
 
+/// Why an attachment of `size` bytes would be refused before anything of it
+/// is read or stored (too large, or a kind the agent takes none of), as a
+/// JSON string naming the file; JSON `null` when it may go.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionAttachmentRefusal(
+    mut env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    name: JString,
+    mime: JString,
+    size: jlong,
+) -> jstring {
+    guard_jni(&mut env, std::ptr::null_mut(), |env| {
+        let name = opt_string(env, name)?.unwrap_or_default();
+        let mime = opt_string(env, mime)?.unwrap_or_default();
+        let size = u64::try_from(size).unwrap_or(0);
+        let refusal =
+            with_chat(handle, |chat| chat.attachment_refusal(&name, &mime, size)).flatten();
+        into_jstring(env, refusal)
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_sessionPutBlob(
     mut env: JNIEnv,

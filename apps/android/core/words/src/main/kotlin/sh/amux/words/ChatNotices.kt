@@ -15,9 +15,6 @@ object ChatNotices {
     /** The name a long paste takes as an attachment. */
     const val PASTED_TEXT: String = "Pasted text"
 
-    fun overLimit(name: String, megabytes: Long): String =
-        "$name is not attached because it is over the $megabytes MB limit for attachments."
-
     fun notAttached(name: String, why: String): String = "$name is not attached: $why"
 
     fun notSent(refused: Refusal): String = "Not sent: ${refusal(refused)}"

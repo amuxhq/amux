@@ -64,6 +64,13 @@ interface ChatSource {
     suspend fun openOverview(comparison: Comparison): Result<Overview>
     suspend fun command(draft: Draft): CommandOutcome? = CommandOutcome.Send
     fun keptDraft(): Draft? = null
+
+    /**
+     * Why the shared layer refuses an attachment of [size] bytes before
+     * anything of it is read or stored (too large, or a kind the agent takes
+     * none of), in words naming the file; null when it may go.
+     */
+    fun attachmentRefusal(name: String, mime: String, size: Long): String? = null
     fun keep(draft: Draft) {}
 
     // The agent's review, read and changed at the agent's host. The page
@@ -170,6 +177,10 @@ class Chat internal constructor(
 
     override fun keptDraft(): Draft? = withOpen(null) { live ->
         NativeBridge.sessionKeptDraft(live)?.let { Bridge.decodeNullable<Draft>(it) }
+    }
+
+    override fun attachmentRefusal(name: String, mime: String, size: Long): String? = withOpen(null) { live ->
+        NativeBridge.sessionAttachmentRefusal(live, name, mime, size)?.let { Bridge.decodeNullable<String>(it) }
     }
 
     override fun keep(draft: Draft) {

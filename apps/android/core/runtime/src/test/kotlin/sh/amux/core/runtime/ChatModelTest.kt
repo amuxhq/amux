@@ -161,6 +161,8 @@ class ChatModelTest {
         val held = mutableListOf<Row>()
         var pageOutcomeOverride: PageOutcome? = null
         var blobFailure: RuntimeFailure? = null
+        /** What the shared layer would say refusing an attachment, by its name. */
+        val refusals = mutableMapOf<String, String>()
         val stored = mutableListOf<String>()
         val landed = mutableMapOf<List<Int>, ByteArray>()
         val failedFetches = mutableSetOf<List<Int>>()
@@ -433,6 +435,8 @@ class ChatModelTest {
             facts = updated
             return Result.success(updated)
         }
+
+        override fun attachmentRefusal(name: String, mime: String, size: Long): String? = refusals[name]
 
         override fun keptDraft(): Draft? = initialKeptDraft
         override fun keep(draft: Draft) {
@@ -867,15 +871,16 @@ class ChatModelTest {
     }
 
     @Test
-    fun attachmentValidationRefusesOver64MbBeforeReadingOrUploading() = runTest {
+    fun anAttachmentTheSharedLayerRefusesIsRefusedBeforeReadingOrUploading() = runTest {
         val source = FakeChat(emptyList(), chatFrame())
         val model = ChatModel(source = source, scope = this, loadingHintAfterMs = -1L)
+        val refusal = "huge.bin is not attached because it is over the 64 MB limit for attachments."
+        source.refusals["huge.bin"] = refusal
 
         var readCalled = false
-        val overLimit = 64L * 1024L * 1024L + 1L
         val rejectedJob = model.attachCheckingSize(
             name = "huge.bin",
-            size = overLimit,
+            size = 64L * 1024L * 1024L + 1L,
             mime = "application/octet-stream",
             image = false,
         ) {
@@ -887,9 +892,7 @@ class ChatModelTest {
         assertFalse("oversized file must be refused before reading bytes", readCalled)
         assertTrue("oversized file must not be uploaded", source.stored.isEmpty())
         assertTrue(model.attachments.isEmpty())
-        val notice = model.snapshot.notice.orEmpty()
-        assertTrue("notice names file: $notice", "huge.bin" in notice)
-        assertTrue("notice names 64 MB limit: $notice", "64 MB" in notice)
+        assertEquals("the shared layer's words are the notice", refusal, model.snapshot.notice)
 
         // Upload failure names file and reason.
         source.blobFailure = RuntimeFailure("desk stopped answering")

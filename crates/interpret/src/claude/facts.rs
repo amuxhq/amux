@@ -1332,8 +1332,14 @@ impl State {
             tool.finish_as_launched(now);
             return self.emit_tool(emit, id);
         }
+        // A call the person interrupted, or one amux's own rejection
+        // refused, was cancelled rather than failed: neither is the tool
+        // going wrong. A subagent's calls read the same way.
+        let refused = is_error && output.starts_with(super::answers::REJECTED);
         tool.state = if denied {
             ToolState::Denied
+        } else if refused || (is_error && output.starts_with(INTERRUPTED)) {
+            ToolState::Cancelled
         } else if is_error {
             ToolState::Failed
         } else {
@@ -1352,11 +1358,16 @@ impl State {
         // A question nothing here closed: Claude's own record says how.
         if tool.question && tool.asked.is_none() {
             tool.asked = Some(match result.map(AnsweredResult::deserialize) {
-                Some(Ok(answered)) if !is_error => ask_item::recorded_by_claude(
-                    &question_ask_text(&tool.input),
-                    &answered.answers,
-                    &answered.annotations,
-                ),
+                // A record with no answers in it answered nothing: every
+                // field of Claude's record is optional, so any object reads
+                // as one.
+                Some(Ok(answered)) if !is_error && !answered.answers.is_empty() => {
+                    ask_item::recorded_by_claude(
+                        &question_ask_text(&tool.input),
+                        &answered.answers,
+                        &answered.annotations,
+                    )
+                }
                 _ => ask_item::dismissed(),
             });
         }

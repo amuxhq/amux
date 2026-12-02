@@ -1694,6 +1694,80 @@ fn a_subagents_interruption_does_not_mark_the_turn() {
     assert_eq!(turn_outcomes(&ended), [wire::TurnOutcome::Completed]);
 }
 
+/// A call the person interrupted ends cancelled, not failed, on the main
+/// thread as in a subagent: its failed result is the interruption, not the
+/// tool going wrong.
+#[test]
+fn an_interrupted_call_ends_cancelled_on_the_main_thread_as_in_a_subagent() {
+    use prost::Message as _;
+    let interrupted = "[Request interrupted by user for tool use]";
+    let mut state = idle_on_root();
+    let prompt = wire::claude_input::Of::Prompt(wire::PromptInput {
+        text: "go".into(),
+        ..Default::default()
+    });
+    Claude::step(&mut state, claude_input(b"p1", prompt));
+    Claude::step(
+        &mut state,
+        stream(json!({
+            "type": "assistant", "uuid": "ra1", "session_id": "s", "parent_tool_use_id": null,
+            "message": {
+                "id": "msg-ra1", "type": "message", "role": "assistant", "model": "claude-root",
+                "content": [
+                    {"type": "tool_use", "id": "toolu_main", "name": "Bash", "input": {"command": "sleep 60"}},
+                    {"type": "tool_use", "id": "toolu_agent", "name": "Agent",
+                        "input": {"description": "wait", "prompt": "Wait.", "subagent_type": "general-purpose"}},
+                ],
+                "usage": {"input_tokens": 10, "output_tokens": 5},
+            },
+        })),
+    );
+    Claude::step(
+        &mut state,
+        stream(json!({
+            "type": "system", "subtype": "task_started", "uuid": "t1", "session_id": "s",
+            "task_id": "a1", "task_type": "local_agent", "tool_use_id": "toolu_agent",
+            "description": "wait",
+        })),
+    );
+    Claude::step(
+        &mut state,
+        subagent_assistant(
+            "sa1",
+            json!([{"type": "tool_use", "id": "toolu_child", "name": "Bash", "input": {"command": "sleep 60"}}]),
+        ),
+    );
+    let result = |id: &str| {
+        json!({
+            "type": "user", "uuid": format!("u-{id}"), "session_id": "s",
+            "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": id, "content": interrupted, "is_error": true},
+            ]},
+        })
+    };
+    let ended = Claude::step(&mut state, subagent(result("toolu_child")));
+    assert_eq!(
+        part_tool_states(&ended),
+        [("toolu_child".to_owned(), wire::ToolState::Cancelled)]
+    );
+    let mut main = result("toolu_main");
+    main["parent_tool_use_id"] = Value::Null;
+    let ended = Claude::step(&mut state, stream(main));
+    let main_states: Vec<_> = ended
+        .step
+        .items
+        .iter()
+        .filter(|item| item.key == "toolu_main")
+        .filter_map(
+            |item| match wire::ClaudeItem::decode(&item.body[..]).ok()?.kind? {
+                wire::claude_item::Kind::Tool(tool) => Some(tool.state()),
+                _ => None,
+            },
+        )
+        .collect();
+    assert_eq!(main_states, [wire::ToolState::Cancelled]);
+}
+
 /// Claude names the subagent that asks: the ask and the call it is for
 /// are in that subagent's chat, even before its own frame names the call.
 #[test]

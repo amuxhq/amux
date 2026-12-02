@@ -1497,7 +1497,6 @@ async fn retention_sweep() {
                     host_id: runtime.host().as_bytes().to_vec(),
                     agent_id: child.as_bytes().to_vec(),
                 }),
-                context: None,
                 body: Some(wire::envelope::Body::Message(wire::MessageBody {
                     text: "one more thing".into(),
                     attachments: Vec::new(),

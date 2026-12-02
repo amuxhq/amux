@@ -249,7 +249,6 @@ async fn a_person_on_another_host_reviews_an_agent_through_the_carrier() {
         .agent(&coder)
         .send_message(
             uuid::Uuid::new_v4().as_bytes().to_vec(),
-            None,
             MessageBody {
                 text: "Two small things.".to_owned(),
                 attachments: vec![sending],

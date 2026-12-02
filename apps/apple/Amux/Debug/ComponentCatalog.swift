@@ -1809,7 +1809,7 @@ extension CatalogFixtures {
     static func capabilities(acp: Bool, images: Bool = true) -> Capabilities {
         Capabilities(
             stopsJob: !acp, resumable: true, sendsNow: !acp,
-            images: images, files: true, passesUnknownCommands: true)
+            images: images, passesUnknownCommands: true)
     }
 
     /// What desk offers: Claude, Codex, two of the agents that speak ACP,

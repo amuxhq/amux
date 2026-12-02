@@ -1350,13 +1350,7 @@ fn claude_tool(
     // Paths in the agent's folder are named from it.
     let subject = within(&state.agent().cwd, named);
     let duration_ms = duration(claude_started(held, tool), tool.ended_at_ms);
-    let kind = if let Some(image) = image_of(&tool.attachments) {
-        RowKind::Image {
-            image: Some(image),
-            path: subject,
-            generated: false,
-        }
-    } else if !tool.server.is_empty() {
+    let kind = if !tool.server.is_empty() {
         // Any other tool's input is Claude's own JSON, which amux's calls
         // are read from.
         let input = match of {
@@ -1401,7 +1395,8 @@ fn claude_tool(
                     command: named.to_owned(),
                     description: shell.description.clone(),
                     state: view,
-                    exit_code: tool.exit_code,
+                    // Claude's shell result does not say its exit code.
+                    exit_code: None,
                     output_trimmed: false,
                     output_tail: output.tail,
                     output_lines: output.lines,

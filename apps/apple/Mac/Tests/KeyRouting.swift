@@ -180,7 +180,6 @@ final class KeyRouting: XCTestCase {
         let watch = PasteWatch()
         watch.pasteboard = board
         watch.window = stage.window
-        watch.attaches = true
         var attached: [[URL]] = []
         var read: [Data] = []
         watch.attach = { urls in
@@ -196,9 +195,6 @@ final class KeyRouting: XCTestCase {
         XCTAssertEqual(attached.map { $0.map(\.lastPathComponent) }, [["Pasted image.png"]])
         XCTAssertEqual(read.count, 1, "the image was there to read as it was attached")
         XCTAssertFalse(FileManager.default.fileExists(atPath: attached[0][0].path), "and is gone after")
-        watch.attaches = false
-        NSApp.sendEvent(Self.paste.event(stage.window))
-        XCTAssertEqual(attached.count, 1, "not for an agent that takes no attachments")
     }
 
     // MARK: - Views

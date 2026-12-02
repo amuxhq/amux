@@ -211,8 +211,6 @@ message SendMessageRequest {
   bytes id = 1;
   // The recipient.
   bytes agent_id = 2;
-  // A thread label the recipient sees with the message.
-  optional bytes context = 3;
   // The words and attachments; an attachment names a file on the
   // sender's host, which the recipient's host fetches.
   MessageBody message = 4;

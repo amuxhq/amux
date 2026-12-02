@@ -1081,17 +1081,12 @@ struct PlusCard: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            let photos = capabilities?.images ?? true
-            let files = capabilities?.files ?? true
-            if photos || files {
-                HStack(spacing: 10) {
-                    if photos {
-                        tile(String(localized: "Photo"), glyph: "photo", id: "chat.attach.photo") { attach(.photo) }
-                    }
-                    if files {
-                        tile(String(localized: "File"), glyph: "doc", id: "chat.attach.file") { attach(.file) }
-                    }
+            // Every agent's prompts carry files; images only where it says.
+            HStack(spacing: 10) {
+                if capabilities?.images ?? true {
+                    tile(String(localized: "Photo"), glyph: "photo", id: "chat.attach.photo") { attach(.photo) }
                 }
+                tile(String(localized: "File"), glyph: "doc", id: "chat.attach.file") { attach(.file) }
             }
             if let settings, !settings.permissions.isEmpty {
                 permissions(settings)

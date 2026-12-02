@@ -256,12 +256,11 @@ fn notification(description: &str, state: wire::TaskState, result: &str) -> Item
 }
 
 /// A described command with its output, failed or not.
-fn command(description: &'static str, output: &str, state: ToolState, exit: i32) -> Item {
+fn command(description: &'static str, output: &str, state: ToolState) -> Item {
     let mut call = item(0, &It::Described("cargo test -p store", description));
     let mut body = wire::ClaudeItem::decode(call.body.as_slice()).unwrap();
     if let Some(wire::claude_item::Kind::Tool(tool)) = &mut body.kind {
         tool.state = state as i32;
-        tool.exit_code = (!matches!(state, ToolState::Running)).then_some(exit);
         tool.outcome_text = output.into();
     }
     call.body = body.encode_to_vec();
@@ -572,7 +571,7 @@ fn a_turn_opened_by_a_notification_folds_under_its_task_row() {
     let mut chat = Chat::new();
     chat.open();
     chat.add(It::Prompt("run the tests in the background"));
-    let mut launch = command("Run the tests", "", ToolState::Succeeded, 0);
+    let mut launch = command("Run the tests", "", ToolState::Succeeded);
     let mut body = wire::ClaudeItem::decode(launch.body.as_slice()).unwrap();
     if let Some(wire::claude_item::Kind::Tool(tool)) = &mut body.kind {
         tool.background = true;
@@ -810,7 +809,6 @@ fn a_described_command_reads_as_its_description() {
         "Run the store's tests",
         &output,
         ToolState::Succeeded,
-        101,
     ));
     let feed = chat.feed(&FoldState::default());
     let RowKind::Command {
@@ -818,7 +816,6 @@ fn a_described_command_reads_as_its_description() {
         description,
         output_lines,
         output_tail,
-        exit_code,
         ..
     } = &row(&feed, "k2").kind
     else {
@@ -826,7 +823,6 @@ fn a_described_command_reads_as_its_description() {
     };
     assert_eq!(description, "Run the store's tests");
     assert_eq!(command, "cargo test -p store");
-    assert_eq!(*exit_code, Some(101));
     // The row carries how much output there is and its tail, for the step
     // opened; none of it draws in the list.
     assert_eq!(*output_lines, 40);
@@ -838,7 +834,7 @@ fn the_fleet_row_names_a_running_command_by_its_description() {
     let mut chat = Chat::new();
     chat.open();
     chat.add(It::Prompt("test"));
-    chat.put(command("Run the store's tests", "", ToolState::Running, 0));
+    chat.put(command("Run the store's tests", "", ToolState::Running));
     let line = ui_view::session_line(&chat.state, 10_000);
     assert_eq!(
         line.step.and_then(|step| step.step).as_deref(),

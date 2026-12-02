@@ -114,16 +114,10 @@ impl Agent {
 
     /// A message to the agent from the caller, under `id` (16 bytes), so a
     /// resend of the same message is dropped.
-    pub async fn send_message(
-        &self,
-        id: Vec<u8>,
-        context: Option<Vec<u8>>,
-        message: MessageBody,
-    ) -> Result<(), RpcError> {
+    pub async fn send_message(&self, id: Vec<u8>, message: MessageBody) -> Result<(), RpcError> {
         let request = wire::SendMessageRequest {
             id,
             agent_id: self.id_owned(),
-            context,
             message: Some(message),
         };
         self.agents()?.send_message(request).await?;

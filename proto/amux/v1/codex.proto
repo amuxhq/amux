@@ -143,11 +143,8 @@ message ImageWork {
 // A child thread: spawn, message, wait, close.
 message CollabWork {
   string tool = 1;
-  repeated string thread_ids = 2;
   string prompt = 3;
-  // The amux agent each child thread is, in the order of `thread_ids`, so
-  // the row opens the child's chat. Empty on work from before child threads
-  // were agents of their own.
+  // The amux agent each child thread is, so the row opens the child's chat.
   repeated bytes agent_ids = 4;
 }
 

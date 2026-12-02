@@ -7,7 +7,7 @@
 use acp_protocol::agent::InitializeResponse;
 use acp_protocol::update::AvailableCommand;
 use serde::Deserialize;
-use wire::{AcpOffer, AcpReopen, AcpSignInMethod, AgentSettings, Catalogue, OfferedModel};
+use wire::{AcpOffer, AcpSignInMethod, AgentSettings, Catalogue, OfferedModel};
 
 use super::{ModelListing, Printed, Reopens, quirks};
 
@@ -86,16 +86,7 @@ struct MetaEffort {
 /// What agent `agent` offers by its `initialize` answer.
 pub fn host_offer(agent: &str, init: &InitializeResponse) -> HostOffer {
     let quirks = quirks(agent);
-    let caps = init.agent_capabilities.clone().unwrap_or_default();
-    let prompt = caps.prompt_capabilities.clone().unwrap_or_default();
     let reopens = Reopens::of(init);
-    let reopen = if reopens.resume {
-        AcpReopen::Resume
-    } else if reopens.load {
-        AcpReopen::Load
-    } else {
-        AcpReopen::None
-    };
     let methods: Vec<_> = init.auth_methods.iter().flatten().collect();
     let sign_in = match quirks.signed_in_method {
         Some(method) if methods.iter().any(|offered| offered.id() == Some(method)) => {
@@ -127,10 +118,6 @@ pub fn host_offer(agent: &str, init: &InitializeResponse) -> HostOffer {
         // an agent of it settled or exited has to lose.
         capabilities: super::capabilities(agent, true, Some(reopens), Some(super::Takes::of(init))),
         acp: AcpOffer {
-            name: agent_info.map(|info| info.name).unwrap_or_default(),
-            reopen: reopen as i32,
-            images: prompt.image == Some(true),
-            embedded_context: prompt.embedded_context == Some(true),
             sign_in_methods: methods
                 .iter()
                 .filter_map(|method| {

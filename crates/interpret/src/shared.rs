@@ -2610,7 +2610,6 @@ pub fn sent_message(arguments_json: &[u8], outcome: SendOutcome<'_>) -> (String,
     let mut body = AgentMessage {
         kind: wire::EnvelopeKind::Message as i32,
         to: field("to"),
-        context: field("context").into_bytes(),
         send_state: wire::SendState::Sending as i32,
         ..Default::default()
     };
@@ -2885,7 +2884,6 @@ pub fn agent_message_body(envelope: &Envelope) -> AgentMessage {
     AgentMessage {
         kind: kind as i32,
         from: envelope.from.clone(),
-        context: envelope.context.clone().unwrap_or_default(),
         ..Default::default()
     }
 }

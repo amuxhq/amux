@@ -18,8 +18,7 @@ use wire::{
     EditInput, Envelope, IncarnationEnd, Limit, NotebookCell, NotebookEditMode, OfferedCommand,
     OfferedModel, OfferedPermission, PatchHunk, Question, QuestionAsk, QuestionOption, Replacement,
     ScopeDestination, ShellInput, TaskList, TaskListEntry, TaskListStatus, ToolClass, ToolDecision,
-    ToolServer, ToolServerStatus, ToolState, UsageState, attachment, claude_item,
-    claude_tool_input,
+    ToolServer, ToolServerStatus, ToolState, UsageState, claude_item, claude_tool_input,
 };
 
 use crate::ask_item::AnswerNote;
@@ -412,15 +411,6 @@ pub(crate) fn describe_tool(tool: &ClaudeToolCall) -> String {
             crate::to_hex(&id[..id.len().min(4)])
         ));
     }
-    if let Some(subagent) = &tool.subagent {
-        text.push_str(&format!(" subagent={}", subagent.tool_count));
-        if !subagent.last_tool.is_empty() {
-            text.push_str(&format!(" last={}", subagent.last_tool));
-        }
-        if subagent.finished {
-            text.push_str(" finished");
-        }
-    }
     if let Some(decision) = &tool.decision {
         text.push_str(&format!(
             " decision={}{}{}",
@@ -445,16 +435,6 @@ pub(crate) fn describe_tool(tool: &ClaudeToolCall) -> String {
     }
     if let Some(line) = tool.line {
         text.push_str(&format!(" line={line}"));
-    }
-    for attachment in &tool.attachments {
-        if let Some(attachment::Of::Image(image)) = &attachment.of {
-            text.push_str(&format!(
-                " image={}:{}:{}",
-                image.mime,
-                image.size,
-                crate::to_hex(&image.hash[..image.hash.len().min(4)])
-            ));
-        }
     }
     if let Some(input) = &tool.input {
         text.push_str(&format!(" input={}", describe_input(input)));
@@ -1773,17 +1753,10 @@ impl<T> Tool<T> {
                 input: Some(tool_input(&self.name, &self.server, &input, "")),
                 state: self.state,
                 outcome_text: self.outcome_text.clone(),
-                // What a tool read is not presented; a call recorded before
-                // this rule may still carry its images, and draws them.
-                attachments: Vec::new(),
                 class: self.class,
                 decision: self.decision.clone(),
                 background: self.background,
-                // A provider subagent's live state is its own row's: a call
-                // names it by `child_agent_id`.
-                subagent: None,
                 server: self.server.clone(),
-                exit_code: None,
                 ended_at_ms: self.ended_at_ms,
                 created: step.created,
                 line: step.line,

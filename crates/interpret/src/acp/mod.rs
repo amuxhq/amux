@@ -180,9 +180,6 @@ pub struct Quirks {
     /// prompts together (`opencode-mid_turn`) and Grok queues the second
     /// itself (`grok-mid_turn`), so neither steers.
     pub steers: bool,
-    /// The turn's tokens come in the `session/prompt` answer's `_meta`
-    /// rather than ACP's `usage`. Seen in `grok-prompt`.
-    pub usage_in_answer_meta: bool,
     /// The auth method `initialize` lists only while the agent holds a
     /// sign-in, so its presence says signed in and its absence signed out.
     /// Grok lists `cached_token` signed in (`grok-catalogue`) and not
@@ -353,7 +350,6 @@ pub fn quirks(agent: &str) -> Quirks {
             ..Quirks::default()
         },
         "grok" => Quirks {
-            usage_in_answer_meta: true,
             signed_in_method: Some("cached_token"),
             lists_models: ModelListing::Initialize,
             tool_naming: ToolNaming::DoubleUnderscore,
@@ -788,8 +784,6 @@ pub struct State {
     #[serde(default)]
     settled: std::collections::BTreeSet<String>,
     #[serde(with = "serde_pb::opt_msg")]
-    usage: Option<wire::AcpUsage>,
-    #[serde(with = "serde_pb::opt_msg")]
     sign_in: Option<wire::SignIn>,
     plan: Option<Vec<(String, i32)>>,
     #[serde(with = "serde_pb::msgs")]
@@ -979,7 +973,6 @@ impl State {
             reviewing: Default::default(),
             step_tools: Default::default(),
             settled: Default::default(),
-            usage: None,
             sign_in: None,
             plan: None,
             commands: Vec::new(),
@@ -1090,7 +1083,6 @@ impl State {
                     window_tokens: Some(window),
                 },
             }),
-            usage: Some(self.usage.clone().unwrap_or_else(unknown::acp_usage)),
             plan: Some(match &self.plan {
                 None => unknown::task_list(),
                 Some(entries) => TaskList {
@@ -2506,7 +2498,6 @@ fn describe_ask(ask: &AcpAsk) -> String {
 fn describe_snapshot(body: &[u8]) -> SnapshotView {
     let snapshot = AcpSnapshot::decode(body).unwrap_or_default();
     let context = snapshot.context.unwrap_or_default();
-    let usage = snapshot.usage.clone().unwrap_or_default();
     let tokens = |value: Option<u64>| value.map_or("?".to_owned(), |tokens| tokens.to_string());
     SnapshotView {
         asks: snapshot
@@ -2515,7 +2506,7 @@ fn describe_snapshot(body: &[u8]) -> SnapshotView {
             .map(|ask| (ask.key.clone(), ask.item_key.clone()))
             .collect(),
         text: format!(
-            "asks=[{}] context={} plan={} usage=in:{}/out:{}/thought:{}/total:{} cost={}",
+            "asks=[{}] context={} plan={}",
             snapshot
                 .asks
                 .iter()
@@ -2531,13 +2522,6 @@ fn describe_snapshot(body: &[u8]) -> SnapshotView {
                 .plan
                 .as_ref()
                 .map_or("?".to_owned(), crate::describe::describe_tasks),
-            tokens(usage.input_tokens),
-            tokens(usage.output_tokens),
-            tokens(usage.thought_tokens),
-            tokens(usage.total_tokens),
-            usage
-                .cost
-                .map_or("?".to_owned(), |cost| format!("{cost}{}", usage.currency)),
         ) + &describe_servers(&snapshot.servers),
     }
 }

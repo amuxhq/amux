@@ -14,22 +14,22 @@ object FixtureProviders {
     fun of(kind: Kind): Pair<ProviderLabel, Capabilities> = when (kind) {
         Kind.Codex -> ProviderLabel(provider = "codex", name = "Codex") to Capabilities(
             stopsJob = true, resumable = true, sendsNow = true,
-            images = true, files = true, passesUnknownCommands = false,
+            images = true, passesUnknownCommands = false,
         )
         Kind.Acp -> ProviderLabel(provider = "opencode", name = "OpenCode") to Capabilities(
             stopsJob = false, resumable = true, sendsNow = false,
-            images = true, files = true, passesUnknownCommands = true,
+            images = true, passesUnknownCommands = true,
         )
         Kind.Claude, Kind.Unspecified -> ProviderLabel(provider = "claude", name = "Claude") to Capabilities(
             stopsJob = true, resumable = true, sendsNow = true,
-            images = true, files = true, passesUnknownCommands = true,
+            images = true, passesUnknownCommands = true,
         )
     }
 
     /** What an agent a host offers can do once started there. */
     fun capabilities(acp: Boolean, images: Boolean = true): Capabilities = Capabilities(
         stopsJob = !acp, resumable = true, sendsNow = !acp,
-        images = images, files = true, passesUnknownCommands = true,
+        images = images, passesUnknownCommands = true,
     )
 
     fun claude(signedIn: Boolean?): HostProvider = HostProvider(

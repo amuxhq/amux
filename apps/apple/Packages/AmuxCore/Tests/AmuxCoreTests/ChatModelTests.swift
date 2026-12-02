@@ -428,7 +428,7 @@ private func frame(
         provider: ProviderLabel(provider: "claude", name: "Claude"),
         capabilities: Capabilities(
             stopsJob: true, resumable: true, sendsNow: true, images: true,
-            files: true, passesUnknownCommands: true), phase: phase,
+            passesUnknownCommands: true), phase: phase,
         composer: ComposerView(mode: mode, activity: nil), controls: ControlsSummary(effort: nil, mode: nil, model: nil, permission: nil), connection: .live, caughtUp: caughtUp,
         hasOlder: hasOlder, arrivalsHeld: false, queue: [], underway: [], refused: [], askInput: nil, context: nil, ended: nil, git: nil,
         reviewChip: reviewChip, signIn: nil)

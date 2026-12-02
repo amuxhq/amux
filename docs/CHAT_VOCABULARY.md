@@ -65,7 +65,7 @@ kind is the [`ui_view::RowKind`](../crates/ui-view/src/rows.rs) variant the view
 | Item | Row kind | How it is drawn | claude | codex |
 |---|---|---|---|---|
 | Exploring | `Explore { verb, subject, state, result }` | Reads, searches, listings, fetches and web searches; each is a step of its run and folds with it. `result` is why it failed or what a search, listing or fetch found, in the provider's words; a read's result is the file, which the row does not carry. A file in the agent's folder is named from it. Codex's opened page reads as a fetch of its address, a find within a page as a search for its words. | full | partial: web search is its own item; reads and searches are shell commands Codex labels |
-| Command | `Command { command, description, state, exit_code, output_trimmed, output_tail, output_lines, duration_ms }` | "Ran cmd · time" (or, when the agent said what the command is for, `description` in Claude's own words, which Codex never gives: those words · time, the command faint under them) with no output in the list, opening to how it ended: the output's last lines (`OUTPUT_TAIL_LINES` = 12) under a count of the lines before them. The output is as a terminal leaves it on screen: no colour codes, and what follows a carriage return writes over the line. The time runs from when the call started running, after any wait for approval, where the provider says (the call's `started_at_ms`: Claude's allow, Codex's duration). When a long command's output lost its start to the bound, `output_trimmed` is set and the opened step says its earlier output was trimmed. A failure shows its exit code where the provider gives one. | partial | full: exit code, duration, streamed output |
+| Command | `Command { command, description, state, exit_code, output_trimmed, output_tail, output_lines, duration_ms }` | "Ran cmd · time" (or, when the agent said what the command is for, `description` in Claude's own words, which Codex never gives: those words · time, the command faint under them) with no output in the list, opening to how it ended: the output's last lines (`OUTPUT_TAIL_LINES` = 12) under a count of the lines before them. The output is as a terminal leaves it on screen: no colour codes, and what follows a carriage return writes over the line. The time runs from when the call started running, after any wait for approval, where the provider says (the call's `started_at_ms`: Claude's allow, Codex's duration). When a long command's output lost its start to the bound, `output_trimmed` is set and the opened step says its earlier output was trimmed. A failure shows its exit code where the provider gives one (Codex does; Claude says only that it failed). | partial | full: exit code, duration, streamed output |
 | File edit | `FileChange { files, state }` | Each `FileRow` as path +N −N, opening that file's diff. A file in the agent's folder is named from it. A Codex patch that did not land made no file, so a file it would have added reads `Writing`, never `Created`. | full | partial: per-file diff |
 | File created, deleted, moved | `FileChange` with `Created { lines }`, `Deleted`, `Moved { to }` | "Created path · 38 lines", "Deleted path", "Moved a → b". | partial | full |
 | Tool call | `ToolCall { server, tool, fact, state, result }` | "Used github · create_issue" plus one fact, opening to input and result. | full | full |
@@ -279,12 +279,12 @@ agent says each one is:
   `Questions` row: each question with its options, one answer or several as Grok says, and your own words allowed
   for each. Skipping every question declines them, and Grok goes on with its own judgment. Its call is `Hidden`,
   as a form's is.
-- **Session facts.** Usage has no windows or credits; settings are picks of the agent's models, efforts and modes.
+- **Session facts.** No usage limits are shown; settings are picks of the agent's models, efforts and modes.
   A new agent starts on the agent's own mode unless the person picks one: the agent marks none of its modes
   normal, so none is chosen for it.
 - **An exited ACP agent** that offered no way to reopen a session has no Resume: its composer is `Ended`.
-- **Attachments** go only where the agent takes them: an image to an agent that takes images, a file to one that
-  takes files. A client refuses one it would not take before storing it.
+- **Attachments**: an image goes only to an agent that takes images, and a client refuses one before storing it.
+  Every agent takes files.
 
 ![What an ACP agent says about its own session: a note, a warning, a turn that reached the model's token limit, and an error with what to do.](figures/vocabulary/row_notice.light.png)
 

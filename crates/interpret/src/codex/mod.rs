@@ -2425,9 +2425,8 @@ fn describe_work(work: &Work) -> String {
             image.path
         ),
         Some(work::Of::Collab(collab)) => format!(
-            "collab {} threads=[{}] prompt={}{}",
+            "collab {} prompt={}{}",
             collab.tool,
-            collab.thread_ids.join(","),
             clip(&collab.prompt, 40),
             if collab.agent_ids.is_empty() {
                 String::new()

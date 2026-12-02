@@ -1036,7 +1036,6 @@ impl ChatView {
             Clip::File { mime, .. } if let Some(untaken) = ui_view::untaken_file(state, &mime) => {
                 let what = match untaken {
                     ui_view::Untaken::Images => "images",
-                    ui_view::Untaken::Files => "files",
                 };
                 Err(format!("{} can't take {what}", state.provider_name()))
             }

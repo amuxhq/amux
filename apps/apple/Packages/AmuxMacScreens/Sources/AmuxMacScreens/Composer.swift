@@ -49,18 +49,16 @@ struct Composer: View {
                 .padding(.top, 10)
             }
         } controls: {
-            // Only where the agent's prompts carry something attached.
-            if attaches {
-                Button(action: pickFiles) {
-                    Icon("paperclip", size: 16, optical: false)
-                        .foregroundStyle(Palette.textSecondary)
-                        .frame(width: Metrics.control, height: Metrics.control)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(HoverButtonStyle())
-                .help("Attach files")
-                .accessibilityLabel("Attach files")
+            // Every agent's prompts carry files.
+            Button(action: pickFiles) {
+                Icon("paperclip", size: 16, optical: false)
+                    .foregroundStyle(Palette.textSecondary)
+                    .frame(width: Metrics.control, height: Metrics.control)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(HoverButtonStyle())
+            .help("Attach files")
+            .accessibilityLabel("Attach files")
             Spacer(minLength: 8)
             model
             permission
@@ -90,13 +88,11 @@ struct Composer: View {
         // there, so the next arrow goes on down the list.
         .onAppear { if browsing != true { focused = true } }
         .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
-            guard attaches else { return false }
             Self.urls(from: providers) { chat.attach(files: $0) }
             return true
         }
         .onChange(of: chat.slashMatches.map(\.picked)) { highlighted = 0 }
         .onChange(of: focused, initial: true) { _, now in paste.focused = now }
-        .onChange(of: attaches, initial: true) { _, now in paste.attaches = now }
         .onAppear {
             paste.attach = { [chat] in chat.attach(files: $0) }
             paste.start()
@@ -118,11 +114,6 @@ struct Composer: View {
         default: return .ignored
         }
         return .handled
-    }
-
-    /// Whether the agent's prompts carry images or files.
-    private var attaches: Bool {
-        chat.frame.map { $0.capabilities.images || $0.capabilities.files } ?? true
     }
 
     /// The permission the agent works under: a menu where it can be picked
@@ -537,8 +528,6 @@ extension String {
 final class PasteWatch {
     /// The composer's field has the keys.
     var focused = false
-    /// The agent's prompts carry images or files.
-    var attaches = false
     /// The composer's window: ⌘V in another is that window's.
     weak var window: NSWindow?
     var attach: ([URL]) -> Void = { _ in }
@@ -561,7 +550,7 @@ final class PasteWatch {
     /// composer takes them; says whether it did.
     func take(_ event: NSEvent) -> Bool {
         guard event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command,
-            event.charactersIgnoringModifiers?.lowercased() == "v", event.window === window, focused, attaches
+            event.charactersIgnoringModifiers?.lowercased() == "v", event.window === window, focused
         else { return false }
         switch Self.pasted(pasteboard) {
         case .files(let urls):

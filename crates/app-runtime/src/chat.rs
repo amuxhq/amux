@@ -918,7 +918,6 @@ fn worded(state: &SessionState, input_id: &[u8], refusal: Refusal) -> Refusal {
 fn cannot_take(state: &SessionState, what: ui_view::Untaken) -> String {
     let what = match what {
         ui_view::Untaken::Images => "images",
-        ui_view::Untaken::Files => "files",
     };
     format!("{} can’t take {what}", state.provider_name())
 }

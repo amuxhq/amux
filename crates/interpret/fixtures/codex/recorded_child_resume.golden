@@ -1,5 +1,5 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files forks
+snapshot capabilities stops_job resumable sends_now images forks
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? usage=? servers=[]
 ## 6 recorded 5: fact Rpc "{\"id\":\"agent-thread\",\"result\":{\"activePermissionProfile\":{\"extends\":n…
 effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}"
@@ -35,15 +35,15 @@ snapshot WORKING queue=[] working_on=- at=1794788104397 conversation=01a1e1b5-17
 snapshot WORKING queue=[] working_on=- at=1794788106214 conversation=01a1e1b5-1788-7713-a163-d9e28d7076ba model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=? plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 42 recorded 41: fact Rpc method=item/started
 effect write "{\"id\":\"amux-read-1\",\"method\":\"thread/read\",\"params\":{\"includeTurns\":false,\"threadId\":\"01a1e1b5-2899-7e30-b28e-9de74e8c6a81\"}}"
-item call_d0fc3feebb44412a99b44b3458f10d01 work open at=1794788108568 text="" collab spawnAgent threads=[01a1e1b5-2899-7e30-b28e-9de74e8c6a81] prompt="" agents=[sub-8bbf8e46] TOOL_STATE_RUNNING turn=1
+item call_d0fc3feebb44412a99b44b3458f10d01 work open at=1794788108568 text="" collab spawnAgent prompt="" agents=[sub-8bbf8e46] TOOL_STATE_RUNNING turn=1
 ## 44 recorded 43: fact Rpc method=item/completed
-item call_d0fc3feebb44412a99b44b3458f10d01 work final at=1794788108568 text="" collab spawnAgent threads=[01a1e1b5-2899-7e30-b28e-9de74e8c6a81] prompt="" agents=[sub-8bbf8e46] TOOL_STATE_SUCCEEDED ended=1794788108568 turn=1
+item call_d0fc3feebb44412a99b44b3458f10d01 work final at=1794788108568 text="" collab spawnAgent prompt="" agents=[sub-8bbf8e46] TOOL_STATE_SUCCEEDED ended=1794788108568 turn=1
 ## 50 recorded 49: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1794788108582 conversation=01a1e1b5-1788-7713-a163-d9e28d7076ba model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15428/475000 plan=? usage=? servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 51 recorded 50: fact Rpc method=account/rateLimits/updated
 snapshot WORKING queue=[] working_on=- at=1794788108582 conversation=01a1e1b5-1788-7713-a163-d9e28d7076ba model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15428/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 59 recorded 58: fact Rpc method=item/started
-item call_0c163a626896459da1484422b1c59da4 work open at=1794788110014 text="" collab wait threads=[] prompt="" TOOL_STATE_RUNNING turn=1
+item call_0c163a626896459da1484422b1c59da4 work open at=1794788110014 text="" collab wait prompt="" TOOL_STATE_RUNNING turn=1
 ## 60 recorded 59: tick 1794788112271
 agent sub-8bbf8e46 start child=01a1e1b5-2899-7e30-b28e-9de74e8c6a81 call=host/call_d0fc3feebb44412a99b44b3458f10d01 title=""
 agent sub-8bbf8e46 snapshot settings model=gpt-6.1-sol effort=low permission=? mode=?
@@ -67,7 +67,7 @@ agent sub-8bbf8e46 snapshot WORKING queue=[] working_on=- at=1794788112361 conve
 agent sub-8bbf8e46 turn 1 ended completed at=1794788112361 started=1794788112271 opened_by=[] steers=[] answer=[msg_09d20231b504d44b016afa4b0f7d1487d2a4f8463ed3552877]
 agent sub-8bbf8e46 end FINISHED
 ## 82 recorded 81: fact Rpc method=item/completed
-item call_0c163a626896459da1484422b1c59da4 work final at=1794788110014 text="" collab wait threads=[] prompt="" TOOL_STATE_SUCCEEDED ended=1794788112378 turn=1
+item call_0c163a626896459da1484422b1c59da4 work final at=1794788110014 text="" collab wait prompt="" TOOL_STATE_SUCCEEDED ended=1794788112378 turn=1
 ## 84 recorded 83: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1794788112381 conversation=01a1e1b5-1788-7713-a163-d9e28d7076ba model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15471/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 88 recorded 87: fact Rpc method=item/started
@@ -107,18 +107,18 @@ turn 2 open at=1794788113918 opened_by=[prompt:a529eb95731b43c8b32de58185898415]
 snapshot WORKING queue=[] working_on=- at=1794788113918 conversation=01a1e1b5-1788-7713-a163-d9e28d7076ba model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15542/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 124 recorded 123: fact Rpc method=item/started
 effect write "{\"id\":\"amux-read-2\",\"method\":\"thread/read\",\"params\":{\"includeTurns\":false,\"threadId\":\"01a1e1b5-2899-7e30-b28e-9de74e8c6a81\"}}"
-item call_143c126db12847ee8bce95540e5efcb9 work open at=1794788118156 text="" collab sendInput threads=[01a1e1b5-2899-7e30-b28e-9de74e8c6a81] prompt="" agents=[sub-8bbf8e46] TOOL_STATE_RUNNING turn=2
+item call_143c126db12847ee8bce95540e5efcb9 work open at=1794788118156 text="" collab sendInput prompt="" agents=[sub-8bbf8e46] TOOL_STATE_RUNNING turn=2
 agent sub-8bbf8e46 start child=01a1e1b5-2899-7e30-b28e-9de74e8c6a81 call=host/call_143c126db12847ee8bce95540e5efcb9 title=""
 agent sub-8bbf8e46 snapshot said "-"
 agent sub-8bbf8e46 snapshot settings none
 agent sub-8bbf8e46 snapshot WORKING queue=[] working_on=- at=1794788113918 conversation=01a1e1b5-2899-7e30-b28e-9de74e8c6a81 model_name=? sign_in=? background=[-:"subagent"@1794788113918] asks=[] approval=? context=? plan=? usage=? servers=[]
 agent sub-8bbf8e46 turn 2 open at=1794788113918
 ## 127 recorded 126: fact Rpc method=item/completed
-item call_143c126db12847ee8bce95540e5efcb9 work final at=1794788118156 text="" collab sendInput threads=[01a1e1b5-2899-7e30-b28e-9de74e8c6a81] prompt="" agents=[sub-8bbf8e46] TOOL_STATE_SUCCEEDED ended=1794788118156 turn=2
+item call_143c126db12847ee8bce95540e5efcb9 work final at=1794788118156 text="" collab sendInput prompt="" agents=[sub-8bbf8e46] TOOL_STATE_SUCCEEDED ended=1794788118156 turn=2
 ## 130 recorded 129: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1794788113918 conversation=01a1e1b5-1788-7713-a163-d9e28d7076ba model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15610/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 133 recorded 132: fact Rpc method=item/started
-item call_35753a06f35d458baa4b4dddaab1f8d9 work open at=1794788120076 text="" collab wait threads=[] prompt="" TOOL_STATE_RUNNING turn=2
+item call_35753a06f35d458baa4b4dddaab1f8d9 work open at=1794788120076 text="" collab wait prompt="" TOOL_STATE_RUNNING turn=2
 ## 134 recorded 133: fact Rpc method=item/started
 agent sub-8bbf8e46 item msg_087a71a94f6a7ebf016afa4b1953c487d29210f094e4decbbd message open at=1794788121288 text="" turn=2
 ## 135 recorded 134: fact Rpc method=item/agentMessage/delta
@@ -136,7 +136,7 @@ agent sub-8bbf8e46 snapshot WORKING queue=[] working_on=- at=1794788113918 conve
 agent sub-8bbf8e46 turn 2 ended completed at=1794788113918 started=1794788113918 opened_by=[] steers=[] answer=[msg_087a71a94f6a7ebf016afa4b1953c487d29210f094e4decbbd]
 agent sub-8bbf8e46 end FINISHED
 ## 145 recorded 144: fact Rpc method=item/completed
-item call_35753a06f35d458baa4b4dddaab1f8d9 work final at=1794788120076 text="" collab wait threads=[] prompt="" TOOL_STATE_SUCCEEDED ended=1794788121333 turn=2
+item call_35753a06f35d458baa4b4dddaab1f8d9 work final at=1794788120076 text="" collab wait prompt="" TOOL_STATE_SUCCEEDED ended=1794788121333 turn=2
 ## 146 recorded 145: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on=- at=1794788113918 conversation=01a1e1b5-1788-7713-a163-d9e28d7076ba model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=[] asks=[] approval=on-request context=15644/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[codex_apps:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 148 recorded 147: fact Rpc method=item/started

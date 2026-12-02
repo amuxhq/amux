@@ -18,7 +18,6 @@ impl AgentCapabilities {
             resumable: true,
             sends_now: true,
             images: true,
-            files: true,
             passes_unknown_commands: true,
             forks: true,
             // Claude holds plan in its permission mode.
@@ -34,7 +33,6 @@ impl AgentCapabilities {
             resumable: true,
             sends_now: true,
             images: true,
-            files: true,
             passes_unknown_commands: false,
             forks: true,
             // Codex's collaboration mode is apart from its sandbox.
@@ -45,9 +43,7 @@ impl AgentCapabilities {
     /// An ACP agent: `resumable` when its `initialize` answer offered to
     /// resume or load a session (unknown counts as no), `images` when its
     /// prompt capabilities take them, and `sends_now` only for an agent
-    /// known to fold a prompt into its running turn. Files always go, as a
-    /// reference in the prompt's text and embedded where the agent takes
-    /// that. ACP has no input that stops one job, and a prompt's slash
+    /// known to fold a prompt into its running turn. ACP has no input that stops one job, and a prompt's slash
     /// command is the agent's to read. It forks only where its `initialize` answer offered
     /// `session/fork`, which the caller says by setting `forks`.
     pub fn acp(resumable: bool, images: bool, sends_now: bool) -> Self {
@@ -56,7 +52,6 @@ impl AgentCapabilities {
             resumable,
             sends_now,
             images,
-            files: true,
             passes_unknown_commands: true,
             forks: false,
             // Where plan shares the agent's one ACP mode with its
@@ -77,7 +72,7 @@ mod tests {
     fn an_acp_agent_that_said_nothing_can_do_the_least() {
         let unknown = AgentCapabilities::acp(false, false, false);
         assert!(!unknown.resumable && !unknown.images && !unknown.sends_now && !unknown.forks);
-        assert!(unknown.files && unknown.passes_unknown_commands);
+        assert!(unknown.passes_unknown_commands);
     }
 
     /// Every platform amux is tested on names itself.

@@ -148,7 +148,7 @@ as a `ProviderOnHost` with:
 - a `ProviderDescriptor`: the name people see (the built-in's, or the `name` of a person's entry, else its id),
   the sign-in hint and the version;
 - its `AgentCapabilities` there (`capabilities`): whether it stops one background job, is resumable (and so
-  suspendable), takes a queued prompt into a running turn, takes images, takes files, passes slash commands it does
+  suspendable), takes a queued prompt into a running turn, takes images, passes slash commands it does
   not list, and forks.
 
 Every Claude agent can do the same, as can every Codex agent, so the interpreter and the host fill the same values

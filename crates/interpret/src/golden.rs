@@ -949,7 +949,6 @@ fn agent_message(body: &Value) -> Result<Envelope, String> {
         serde_json::from_value(body.clone()).map_err(|error| format!("agent_message: {error}"))?;
     Ok(Envelope {
         id: message.envelope.into_bytes(),
-        context: None,
         from: Some(Sender {
             value: Some(sender::Value::Agent(wire::AgentSender {
                 agent: Some(wire::AgentRef {
@@ -2341,7 +2340,6 @@ fn describe_capabilities(capabilities: &wire::AgentCapabilities) -> String {
         ("resumable", capabilities.resumable),
         ("sends_now", capabilities.sends_now),
         ("images", capabilities.images),
-        ("files", capabilities.files),
         (
             "passes_unknown_commands",
             capabilities.passes_unknown_commands,

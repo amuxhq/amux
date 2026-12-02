@@ -33,7 +33,7 @@ pub(crate) enum It {
 
 pub(crate) fn item(order: u64, it: &It) -> Item {
     use wire::claude_item::Kind as K;
-    let tool = |name: &str, input: String, state: ToolState, reads: bool, exit: Option<i32>| {
+    let tool = |name: &str, input: String, state: ToolState, reads: bool| {
         K::Tool(wire::ClaudeToolCall {
             name: name.into(),
             input: Some(interpret::tool_input(
@@ -48,7 +48,6 @@ pub(crate) fn item(order: u64, it: &It) -> Item {
             } else {
                 ToolClass::Consequential
             } as i32,
-            exit_code: exit,
             ..Default::default()
         })
     };
@@ -62,7 +61,6 @@ pub(crate) fn item(order: u64, it: &It) -> Item {
                 format!(r#"{{"file_path":"{path}"}}"#),
                 ToolState::Succeeded,
                 true,
-                None,
             ),
             "",
         ),
@@ -70,9 +68,13 @@ pub(crate) fn item(order: u64, it: &It) -> Item {
             tool(
                 "Bash",
                 format!(r#"{{"command":"{command}"}}"#),
-                ToolState::Succeeded,
+                // Claude ends a command that exited non-zero as failed.
+                if *exit == 0 {
+                    ToolState::Succeeded
+                } else {
+                    ToolState::Failed
+                },
                 false,
-                Some(*exit),
             ),
             "",
         ),
@@ -82,7 +84,6 @@ pub(crate) fn item(order: u64, it: &It) -> Item {
                 format!(r#"{{"command":"{command}","description":"{description}"}}"#),
                 ToolState::Succeeded,
                 false,
-                Some(0),
             ),
             "",
         ),
@@ -92,7 +93,6 @@ pub(crate) fn item(order: u64, it: &It) -> Item {
                 format!(r#"{{"command":"{command}"}}"#),
                 ToolState::Running,
                 false,
-                None,
             ),
             "",
         ),
@@ -102,7 +102,6 @@ pub(crate) fn item(order: u64, it: &It) -> Item {
                 format!(r#"{{"file_path":"{path}","old_string":"a","new_string":"b"}}"#),
                 ToolState::Succeeded,
                 false,
-                None,
             ),
             "",
         ),
@@ -112,7 +111,6 @@ pub(crate) fn item(order: u64, it: &It) -> Item {
                 format!(r#"{{"description":"{description}","prompt":"go"}}"#),
                 ToolState::Succeeded,
                 false,
-                None,
             ),
             "",
         ),

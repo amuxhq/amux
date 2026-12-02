@@ -177,7 +177,6 @@ impl Install {
             })
             .send_message(
                 uuid::Uuid::new_v4().as_bytes().to_vec(),
-                None,
                 MessageBody {
                     text: text.into(),
                     attachments: Vec::new(),

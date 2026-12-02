@@ -856,7 +856,6 @@ async fn send_resolves_the_recipient_and_addresses_its_host() {
             .map(|message| message.text.as_str()),
         Some("Please review.")
     );
-    assert_eq!(request.context.as_deref(), Some(b"parser".as_slice()));
 }
 
 #[tokio::test(flavor = "multi_thread")]

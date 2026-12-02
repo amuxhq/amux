@@ -134,15 +134,12 @@ enum AcpNoticeSeverity {
   ACP_NOTICE_SEVERITY_ERROR = 3;
 }
 
-// Phase lives in the Snapshot envelope, once. What the agent offers is in
-// the catalogue the Snapshot names.
 // What only an ACP agent says about its session. Its phase, settings,
 // sign-in, session id and the rest every kind says are in the Snapshot
 // envelope; what it offers is in the catalogue the Snapshot names.
 message AcpSnapshot {
   repeated AcpAsk asks = 1;
   ContextMeter context = 2;
-  AcpUsage usage = 3;
   // The agent's plan, entry by entry.
   TaskList plan = 4;
   // The agent's tool servers and how each stands, where the agent reports
@@ -150,20 +147,6 @@ message AcpSnapshot {
   repeated ToolServer servers = 5;
 }
 
-// What the agent says the session has used. Every field is absent until it
-// says.
-message AcpUsage {
-  // What the session has cost so far, in `currency`.
-  optional double cost = 1;
-  string currency = 2;
-  // The newest turn's tokens.
-  optional uint64 input_tokens = 3;
-  optional uint64 output_tokens = 4;
-  optional uint64 thought_tokens = 5;
-  optional uint64 cached_read_tokens = 6;
-  optional uint64 cached_write_tokens = 7;
-  optional uint64 total_tokens = 8;
-}
 
 message AcpAsk {
   // The agent's request id, JSON-encoded as the agent sent it ("\"1\"",
@@ -261,13 +244,6 @@ message AcpAnswer {
 // answer, beyond its catalogue. Asking leaves no conversation in the
 // agent's history.
 message AcpOffer {
-  // The agent's own name for itself; empty where it gives none (Grok).
-  string name = 1;
-  // How a later process reopens one of its conversations.
-  AcpReopen reopen = 2;
-  // Whether a prompt may carry images, and files' contents embedded in it.
-  bool images = 3;
-  bool embedded_context = 4;
   // The ways the agent says it can be signed in to, as it lists them.
   repeated AcpSignInMethod sign_in_methods = 5;
   // Signed in or out where `initialize` alone shows it (Grok); unspecified
@@ -275,16 +251,6 @@ message AcpOffer {
   SignInState sign_in = 6;
 }
 
-enum AcpReopen {
-  ACP_REOPEN_UNSPECIFIED = 0;
-  // `session/resume`, which replays nothing.
-  ACP_REOPEN_RESUME = 1;
-  // `session/load`, which replays the conversation first.
-  ACP_REOPEN_LOAD = 2;
-  // Neither: a conversation ends with the process that had it, so the
-  // agent never suspends and is never resumed.
-  ACP_REOPEN_NONE = 3;
-}
 
 message AcpSignInMethod {
   // The id `authenticate` names it by.

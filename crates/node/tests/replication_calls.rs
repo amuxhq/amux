@@ -258,7 +258,6 @@ async fn a_daemon_asks_a_paired_one_only_on_the_peer_service() {
             wire::SendMessageRequest {
                 id: uuid::Uuid::new_v4().as_bytes().to_vec(),
                 agent_id: pair.notes.id.as_bytes().to_vec(),
-                context: None,
                 message: Some(wire::MessageBody {
                     text: "read this".to_owned(),
                     attachments: vec![wire::Attachment {

@@ -1120,7 +1120,6 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
             .as_deref(),
         Some("huge.log is not attached because it is over the 64 MB limit for attachments.")
     );
-    assert!(frame.capabilities.files, "{:?}", frame.capabilities);
     assert_eq!(chat.attachment_refusal("notes.txt", "text/plain", 16), None);
 
     // A prompt carrying a picture all the same is refused at once, and says

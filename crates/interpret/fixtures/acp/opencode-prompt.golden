@@ -1,16 +1,16 @@
 ## 0 initial
-snapshot capabilities resumable files passes_unknown_commands
-snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
+snapshot capabilities resumable passes_unknown_commands
+snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"agentCapabilitie…
-snapshot capabilities resumable images files passes_unknown_commands forks
-snapshot STARTING queue=[] working_on=- at=2418 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
+snapshot capabilities resumable images passes_unknown_commands forks
+snapshot STARTING queue=[] working_on=- at=2418 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=?
 ## 4 recorded 3: fact Rpc "{\"id\":\"agent-session\",\"jsonrpc\":\"2.0\",\"result\":{\"configOptions\":[{\…
 effect session "ses_e059e8669ffeW1cbsE367IcFWe"
 effect catalogue 44854d67 models=[opencode/beam-free,opencode/big-pickle,opencode/deepseek-v4.1-flash-free,opencode/flint-40b-free,opencode/hy4-flash-free,opencode/iceman-free,opencode/longcat-2.5-free,opencode/mimo-v2.6-flash-free,opencode/nemotron-3.5-lightning-free,opencode/nemotron-3.5-super-vl-free,opencode/tidepool-alpha-free] commands=0 permissions=[] modes=[build,plan]
 item boundary:1 boundary final at=2883 text="" BOUNDARY_KIND_STARTED
 snapshot catalogue 44854d67
 snapshot settings model=opencode/big-pickle effort=? permission=? mode=build
-snapshot IDLE queue=[] working_on=- at=2883 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/Big Pickle" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
+snapshot IDLE queue=[] working_on=- at=2883 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/Big Pickle" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 5 recorded 4: input p1-1
 effect write "{\"id\":\"amux-set-1\",\"jsonrpc\":\"2.0\",\"method\":\"session/set_config_option\",\"params\":{\"configId\":\"model\",\"sessionId\":\"ses_e059e8669ffeW1cbsE367IcFWe\",\"value\":\"opencode/deepseek-v4.1-flash-free\"}}"
 effect reply p1-1 accepted
@@ -18,28 +18,28 @@ effect reply p1-1 accepted
 effect catalogue d3f078da models=[opencode/beam-free{low/high/max/default},opencode/big-pickle{low/high/max/default},opencode/deepseek-v4.1-flash-free{low/high/max/default},opencode/flint-40b-free{low/high/max/default},opencode/hy4-flash-free{low/high/max/default},opencode/iceman-free{low/high/max/default},opencode/longcat-2.5-free{low/high/max/default},opencode/mimo-v2.6-flash-free{low/high/max/default},opencode/nemotron-3.5-lightning-free{low/high/max/default},opencode/nemotron-3.5-super-vl-free{low/high/max/default},opencode/tidepool-alpha-free{low/high/max/default}] commands=0 permissions=[] modes=[build,plan]
 snapshot catalogue d3f078da
 snapshot settings model=opencode/deepseek-v4.1-flash-free effort=low permission=? mode=build
-snapshot IDLE queue=[] working_on=- at=2888 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
+snapshot IDLE queue=[] working_on=- at=2888 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 11 recorded 10: input p1-2
 effect reply p1-2 accepted
 effect write "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"method\":\"session/prompt\",\"params\":{\"prompt\":[{\"text\":\"Reply with exactly the word: pong\",\"type\":\"text\"}],\"sessionId\":\"ses_e059e8669ffeW1cbsE367IcFWe\"}}"
 item prompt:70312d32 prompt final input=p1-2 at=2894 text="Reply with exactly the word: pong" turn=1
-snapshot WORKING queue=[] working_on=- at=2894 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
+snapshot WORKING queue=[] working_on=- at=2894 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 turn 1 open at=2894 opened_by=[prompt:70312d32]
 ## 12 recorded 11: fact Rpc method=session/update
 effect catalogue 4c92851e models=[opencode/beam-free{low/high/max/default},opencode/big-pickle{low/high/max/default},opencode/deepseek-v4.1-flash-free{low/high/max/default},opencode/flint-40b-free{low/high/max/default},opencode/hy4-flash-free{low/high/max/default},opencode/iceman-free{low/high/max/default},opencode/longcat-2.5-free{low/high/max/default},opencode/mimo-v2.6-flash-free{low/high/max/default},opencode/nemotron-3.5-lightning-free{low/high/max/default},opencode/nemotron-3.5-super-vl-free{low/high/max/default},opencode/tidepool-alpha-free{low/high/max/default}] commands=23 permissions=[] modes=[build,plan]
 snapshot catalogue 4c92851e
-snapshot WORKING queue=[] working_on=- at=2894 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
+snapshot WORKING queue=[] working_on=- at=2894 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=? plan=?
 ## 14 recorded 13: fact Rpc method=session/update
 item message:1 message open at=4863 text="pong" turn=1
 ## 16 recorded 15: fact Rpc method=session/update
-snapshot WORKING queue=[] working_on=- at=4868 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12899/200000 plan=? usage=in:?/out:?/thought:?/total:? cost=0USD
+snapshot WORKING queue=[] working_on=- at=4868 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12899/200000 plan=?
 ## 17 recorded 16: fact Rpc "{\"id\":\"amux-prompt-70312d32\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{},\…
 item message:1 message final at=4863 text="pong" turn=1
 snapshot said "pong"
-snapshot IDLE queue=[] working_on=- at=4868 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12899/200000 plan=? usage=in:11107/out:4/thought:?/total:12903 cost=0USD
+snapshot IDLE queue=[] working_on=- at=4868 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=? asks=[] context=12899/200000 plan=?
 turn 1 ended completed at=4868 started=2894 opened_by=[prompt:70312d32] steers=[] answer=[message:1]
 report 1
 ## 20 recorded 19: provider_exit Some(0)
 item boundary:2 boundary final at=6874 text="" BOUNDARY_KIND_EXITED cause=QUIT
-snapshot IDLE queue=[] working_on=- at=6874 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=[] asks=[] context=12899/200000 plan=? usage=in:11107/out:4/thought:?/total:12903 cost=0USD
+snapshot IDLE queue=[] working_on=- at=6874 conversation=ses_e059e8669ffeW1cbsE367IcFWe model_name="OpenCode/DeepSeek V4.1 Flash Free" sign_in=SIGNED_IN - background=[] asks=[] context=12899/200000 plan=?
 incarnation_end QUIT

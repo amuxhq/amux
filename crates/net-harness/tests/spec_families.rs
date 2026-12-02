@@ -85,7 +85,7 @@ async fn send_as(
         .await
         .unwrap()
         .agent(to)
-        .send_message(message_id(label), None, words(text))
+        .send_message(message_id(label), words(text))
         .await
 }
 
@@ -660,16 +660,8 @@ async fn concurrent_duplicate_sends_across_hosts_yield_one_item() {
     let to = net.agent("reviewer").unwrap().parent();
     let reviewer = net.tools("lead").await.unwrap().agent(&to);
     let (first, second) = tokio::join!(
-        reviewer.send_message(
-            message_id("twice"),
-            None,
-            words("Please review the survey.")
-        ),
-        reviewer.send_message(
-            message_id("twice"),
-            None,
-            words("Please review the survey.")
-        ),
+        reviewer.send_message(message_id("twice"), words("Please review the survey.")),
+        reviewer.send_message(message_id("twice"), words("Please review the survey.")),
     );
     first.expect("the first send");
     second.expect("the duplicate is answered as sent");

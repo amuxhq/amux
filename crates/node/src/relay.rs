@@ -468,7 +468,6 @@ impl ProfileRuntime {
                 agent_id: request.agent_id,
             }),
             body: request.message.map(envelope::Body::Message),
-            context: request.context,
         };
         self.send_envelope(envelope).await
     }

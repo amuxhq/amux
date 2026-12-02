@@ -11,7 +11,7 @@
 //! is present with its own unknown state.
 
 use wire::{
-    AcpSnapshot, AcpUsage, BackgroundJobs, ClaudeSnapshot, ClaudeUsage, CodexSnapshot, CodexUsage,
+    AcpSnapshot, BackgroundJobs, ClaudeSnapshot, ClaudeUsage, CodexSnapshot, CodexUsage,
     ContextMeter, SignIn, SignInState, TaskList, UsageState,
 };
 
@@ -84,24 +84,10 @@ pub fn codex() -> CodexSnapshot {
     }
 }
 
-pub fn acp_usage() -> AcpUsage {
-    AcpUsage {
-        cost: None,
-        currency: String::new(),
-        input_tokens: None,
-        output_tokens: None,
-        thought_tokens: None,
-        cached_read_tokens: None,
-        cached_write_tokens: None,
-        total_tokens: None,
-    }
-}
-
 pub fn acp() -> AcpSnapshot {
     AcpSnapshot {
         asks: Vec::new(),
         context: Some(context_meter()),
-        usage: Some(acp_usage()),
         plan: Some(task_list()),
         servers: Vec::new(),
     }

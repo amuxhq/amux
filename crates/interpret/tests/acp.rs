@@ -1578,7 +1578,6 @@ fn each_built_in_lists_its_models_its_own_way() {
 fn the_hosts_copy_comes_from_initialize_alone() {
     let grok = interpret::acp::host_offer("grok", &recorded_initialize("grok-catalogue"));
     assert_eq!(grok.version, "1.0.89");
-    assert_eq!(grok.acp.reopen, wire::AcpReopen::Resume as i32);
     assert_eq!(grok.acp.sign_in, wire::SignInState::SignedIn as i32);
     assert!(grok.signed_in());
     let models: Vec<&str> = grok
@@ -1615,15 +1614,12 @@ fn the_hosts_copy_comes_from_initialize_alone() {
     assert_eq!(signed_out.acp.sign_in, wire::SignInState::SignedOut as i32);
     assert!(!signed_out.signed_in());
 
-    for (agent, recording, name) in [
-        ("antigravity", "agy-catalogue", "Antigravity ACP Server"),
-        ("opencode", "opencode-catalogue", "OpenCode"),
+    for (agent, recording) in [
+        ("antigravity", "agy-catalogue"),
+        ("opencode", "opencode-catalogue"),
     ] {
         let offer = interpret::acp::host_offer(agent, &recorded_initialize(recording));
-        assert_eq!(offer.acp.name, name);
         assert!(!offer.version.is_empty());
-        assert_eq!(offer.acp.reopen, wire::AcpReopen::Resume as i32);
-        assert!(offer.acp.images && offer.acp.embedded_context);
         assert_eq!(
             offer.capabilities,
             wire::AgentCapabilities {

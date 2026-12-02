@@ -1022,7 +1022,6 @@ beyond ACP.
 |---|---|---|
 | `antigravity` | A prompt sent mid-turn is folded into the running turn, so only it is offered send-now | `agy-mid_turn` |
 | `antigravity` | Its task checklist arrives as `update_steps` tool calls rather than ACP `plan` updates; its `steps` input fills the plan and no tool row is drawn | |
-| `grok` | The turn's tokens are in the prompt answer's `_meta` | `grok-prompt` |
 | `grok` | `initialize` lists the `cached_token` auth method only while signed in | `grok-catalogue`, `grok-signed_out` |
 | `grok` | `initialize`'s `_meta` lists the models with their efforts, and the commands, so the host's copy has them without a session | `grok-catalogue` |
 | `grok` | Its question tool asks in Grok's own `_x.ai/ask_user_question`, answered with the labels picked (or the words typed) by question text | `grok-question` |
@@ -1154,10 +1153,9 @@ completes it with a refusal notice, `max_tokens` and `max_turn_requests`
 complete it with a notice saying which limit stopped it (a stop at a limit
 is not a failure), an error fails it with an error row and the error's
 words on the turn's record. The prompt or agent message sent is the
-turn's opener, and each steer the agent took into it is named on its record. Usage comes
-from the answer (`usage`, or Grok's `_meta`); an answer with neither
-clears the turn's token counts and keeps the session's cost. The context
-meter comes from `usage_update`. Calls still running at the turn's end are cancelled and
+turn's opener, and each steer the agent took into it is named on its record. The context
+meter comes from `usage_update`; the turn's token counts and the session's cost are not
+read, since no client shows them. Calls still running at the turn's end are cancelled and
 its asks dismissed.
 
 **Cancel.** An interrupt or stop sends `session/cancel`, a notification,

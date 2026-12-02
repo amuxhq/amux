@@ -314,10 +314,6 @@ fn marked_history() -> ClientSessionHistory {
                 outcome_text: marked(),
                 server: marked(),
                 input: Some(text(marked())),
-                subagent: Some(wire::SubagentProgress {
-                    last_tool: marked(),
-                    ..Default::default()
-                }),
                 ..Default::default()
             }),
         ),
@@ -612,10 +608,6 @@ fn every_conclusion_the_model_draws_from_a_body_survives_the_record() {
         tool(wire::ClaudeToolCall {
             name: "Task".into(),
             state: running,
-            subagent: Some(wire::SubagentProgress {
-                finished: false,
-                ..Default::default()
-            }),
             ..Default::default()
         }),
         tool(wire::ClaudeToolCall {

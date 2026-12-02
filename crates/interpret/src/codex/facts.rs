@@ -2552,7 +2552,6 @@ impl State {
             ThreadItem::CollabAgentToolCall(call) => (
                 work::Of::Collab(wire::CollabWork {
                     tool: call.tool.as_str().to_owned(),
-                    thread_ids: call.receiver_thread_ids.clone(),
                     prompt: call.prompt.clone().unwrap_or_default(),
                     agent_ids: call
                         .receiver_thread_ids
@@ -2571,7 +2570,6 @@ impl State {
                         _ => "spawnAgent",
                     }
                     .to_owned(),
-                    thread_ids: vec![activity.agent_thread_id.clone()],
                     prompt: String::new(),
                     agent_ids: vec![self.shared.subagent_id(&activity.agent_thread_id)],
                 }),

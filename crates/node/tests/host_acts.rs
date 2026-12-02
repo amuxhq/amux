@@ -273,7 +273,6 @@ pub fn message(to: uuid::Uuid, text: &str) -> wire::SendMessageRequest {
     wire::SendMessageRequest {
         id: uuid::Uuid::new_v4().as_bytes().to_vec(),
         agent_id: to.as_bytes().to_vec(),
-        context: None,
         message: Some(wire::MessageBody {
             text: text.to_owned(),
             attachments: Vec::new(),

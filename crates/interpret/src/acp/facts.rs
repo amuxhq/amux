@@ -57,22 +57,6 @@ pub(super) struct UseTool {
     pub(super) tool_name: String,
 }
 
-/// Grok's turn tokens, in its prompt answer's `_meta` (`grok-prompt`).
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct MetaTokens {
-    #[serde(default)]
-    input_tokens: Option<u64>,
-    #[serde(default)]
-    output_tokens: Option<u64>,
-    #[serde(default)]
-    cached_read_tokens: Option<u64>,
-    #[serde(default)]
-    reasoning_tokens: Option<u64>,
-    #[serde(default)]
-    total_tokens: Option<u64>,
-}
-
 fn tool_state(status: Option<&ToolCallStatus>) -> wire::ToolState {
     match status {
         Some(ToolCallStatus::Pending) => wire::ToolState::Pending,
@@ -712,11 +696,6 @@ impl State {
             }
             SessionUpdate::UsageUpdate(update) => {
                 self.context = Some((update.used, update.size));
-                if let Some(Some(cost)) = update.cost {
-                    let usage = self.usage.get_or_insert_with(unknown::acp_usage);
-                    usage.cost = cost.amount.as_f64();
-                    usage.currency = cost.currency;
-                }
             }
             SessionUpdate::Unknown(_) if self.opened => self.unrecognized(
                 emit,
@@ -1667,7 +1646,6 @@ impl State {
                 return;
             }
         }
-        self.read_usage(&result);
         if steer && result.is_ok() {
             self.steer_reflected(emit, &input_id);
         }
@@ -1716,40 +1694,6 @@ impl State {
             }
         };
         self.shared.steered(&key);
-    }
-
-    fn read_usage(&mut self, result: &Result<Value, RpcError>) {
-        let Ok(result) = result else {
-            return;
-        };
-        let Ok(answer) = serde_json::from_value::<PromptResponse>(result.clone()) else {
-            return;
-        };
-        let from_meta = quirk_meta(self.quirks().usage_in_answer_meta, answer.meta.clone());
-        let usage = self.usage.get_or_insert_with(unknown::acp_usage);
-        if let Some(Some(tokens)) = answer.usage {
-            usage.input_tokens = Some(tokens.input_tokens);
-            usage.output_tokens = Some(tokens.output_tokens);
-            usage.total_tokens = Some(tokens.total_tokens);
-            usage.thought_tokens = tokens.thought_tokens.flatten();
-            usage.cached_read_tokens = tokens.cached_read_tokens.flatten();
-            usage.cached_write_tokens = tokens.cached_write_tokens.flatten();
-        } else if let Some(tokens) = from_meta {
-            usage.input_tokens = tokens.input_tokens;
-            usage.output_tokens = tokens.output_tokens;
-            usage.total_tokens = tokens.total_tokens;
-            usage.thought_tokens = tokens.reasoning_tokens;
-            usage.cached_read_tokens = tokens.cached_read_tokens;
-            usage.cached_write_tokens = None;
-        } else {
-            // The turn's tokens are unknown; the session's cost stands.
-            usage.input_tokens = None;
-            usage.output_tokens = None;
-            usage.total_tokens = None;
-            usage.thought_tokens = None;
-            usage.cached_read_tokens = None;
-            usage.cached_write_tokens = None;
-        }
     }
 
     /// The turn is over: the answer to its last prompt came.
@@ -1838,13 +1782,4 @@ impl State {
         self.shared.steers_lost();
         self.shared.turn_ended(emit, outcome, detail);
     }
-}
-
-/// The turn's tokens in a prompt answer's `_meta`, for an agent that puts
-/// them there.
-fn quirk_meta(reads: bool, meta: Option<Value>) -> Option<MetaTokens> {
-    if !reads {
-        return None;
-    }
-    serde_json::from_value::<MetaTokens>(meta?).ok()
 }

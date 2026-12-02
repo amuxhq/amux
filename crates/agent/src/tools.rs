@@ -466,7 +466,6 @@ impl Server {
     async fn send(&self, arguments: &Value) -> Answer {
         let to = required(arguments, "to")?;
         let text = required(arguments, "text")?;
-        let context = arguments["context"].as_str().map(|context| context.into());
         let recipient = self.resolve(&to).await?;
         let host = host_of(&recipient.host_id)?;
         // A file the model attached (the attach tool's element) travels as
@@ -482,7 +481,6 @@ impl Server {
         let request = SendMessageRequest {
             id: Uuid::new_v4().as_bytes().to_vec(),
             agent_id: recipient.agent_id,
-            context,
             message: Some(wire::MessageBody {
                 text: positioned.text,
                 attachments: positioned.attachments,
@@ -1284,7 +1282,6 @@ fn definitions() -> Value {
         { "name": wire::MESSAGE_TOOL, "description": SEND, "inputSchema": object(json!({
             "to": { "type": "string", "description": "The recipient agent's name." },
             "text": { "type": "string" },
-            "context": { "type": "string", "description": "An optional thread label the recipient sees with the message." },
           }), &["to", "text"]) },
         { "name": wire::AGENTS_TOOL, "description": AGENTS, "inputSchema": object(json!({}), &[]),
           "annotations": read_only },

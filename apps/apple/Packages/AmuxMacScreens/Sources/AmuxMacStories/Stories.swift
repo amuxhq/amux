@@ -1466,11 +1466,11 @@ extension Capabilities {
     /// conversations can do, for the stories.
     static let claude = Capabilities(
         stopsJob: true, resumable: true, sendsNow: true, images: true,
-        files: true, passesUnknownCommands: true)
+        passesUnknownCommands: true)
     static let codex = Capabilities(
         stopsJob: true, resumable: true, sendsNow: true, images: true,
-        files: true, passesUnknownCommands: false)
+        passesUnknownCommands: false)
     static let acp = Capabilities(
         stopsJob: false, resumable: true, sendsNow: false, images: true,
-        files: true, passesUnknownCommands: true)
+        passesUnknownCommands: true)
 }

@@ -164,7 +164,6 @@ class NewAgentStoreTest {
             resumable = true,
             sendsNow = true,
             images = true,
-            files = true,
             passesUnknownCommands = true,
         ),
         signedIn = signedIn,

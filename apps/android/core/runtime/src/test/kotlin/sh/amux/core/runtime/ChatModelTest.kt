@@ -663,7 +663,6 @@ class ChatModelTest {
             resumable = true,
             sendsNow = true,
             images = true,
-            files = true,
             passesUnknownCommands = kind != Kind.Codex,
         ),
         phase = phase,

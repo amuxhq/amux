@@ -136,8 +136,8 @@ fn an_exited_agent_is_resumed_only_where_its_program_reopens_conversations() {
 }
 
 /// What a prompt may carry follows what the agent takes: an image to an
-/// agent that takes none is refused before it is stored or sent, as is a
-/// file to one that takes no files; pasted words always go.
+/// agent that takes none is refused before it is stored or sent; files and
+/// pasted words always go.
 #[test]
 fn attachments_follow_what_the_agent_takes() {
     let blob = |mime: &str| wire::BlobRef {
@@ -160,10 +160,7 @@ fn attachments_follow_what_the_agent_takes() {
         })),
         ..Default::default()
     };
-    let takes_none = wire::AgentCapabilities {
-        files: false,
-        ..wire::AgentCapabilities::acp(true, false, false)
-    };
+    let takes_none = wire::AgentCapabilities::acp(true, false, false);
     let state = session(
         wire::Lifecycle::Live,
         takes_none,
@@ -171,15 +168,12 @@ fn attachments_follow_what_the_agent_takes() {
         Vec::new(),
     );
     assert_eq!(untaken_file(&state, "image/png"), Some(Untaken::Images));
-    assert_eq!(untaken_file(&state, "text/plain"), Some(Untaken::Files));
+    assert_eq!(untaken_file(&state, "text/plain"), None);
     assert_eq!(
         untaken(&state, &[text.clone(), image.clone()]),
         Some(Untaken::Images)
     );
-    assert_eq!(
-        untaken(&state, std::slice::from_ref(&file)),
-        Some(Untaken::Files)
-    );
+    assert_eq!(untaken(&state, std::slice::from_ref(&file)), None);
     assert_eq!(untaken(&state, std::slice::from_ref(&text)), None);
     let takes_all = session(
         wire::Lifecycle::Live,

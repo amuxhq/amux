@@ -105,7 +105,6 @@ class StoreBundleChatCacheTest {
             resumable = true,
             sendsNow = true,
             images = true,
-            files = true,
             passesUnknownCommands = true,
         ),
         phase = PhaseView.Idle,

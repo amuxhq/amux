@@ -83,17 +83,17 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
             (ProviderLabel(provider: "codex", name: "Codex"),
              Capabilities(
                 stopsJob: true, resumable: true, sendsNow: true,
-                images: true, files: true, passesUnknownCommands: false))
+                images: true, passesUnknownCommands: false))
         case .acp:
             (ProviderLabel(provider: "opencode", name: "OpenCode"),
              Capabilities(
                 stopsJob: false, resumable: true, sendsNow: false,
-                images: true, files: true, passesUnknownCommands: true))
+                images: true, passesUnknownCommands: true))
         case .claude, .unspecified:
             (ProviderLabel(provider: "claude", name: "Claude"),
              Capabilities(
                 stopsJob: true, resumable: true, sendsNow: true,
-                images: true, files: true, passesUnknownCommands: true))
+                images: true, passesUnknownCommands: true))
         }
     }
 

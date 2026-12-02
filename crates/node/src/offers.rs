@@ -1043,7 +1043,7 @@ async fn version_of(
 
 #[cfg(test)]
 mod tests {
-    use wire::{AcpOffer, AcpReopen, OfferedModel, SignInState};
+    use wire::{AcpOffer, OfferedModel, SignInState};
 
     use super::*;
 
@@ -1064,7 +1064,6 @@ mod tests {
             provider_version: "1.0".into(),
             asked_at_ms: 1,
             acp: Some(AcpOffer {
-                reopen: AcpReopen::Resume as i32,
                 sign_in: sign_in as i32,
                 ..Default::default()
             }),

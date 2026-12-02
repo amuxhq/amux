@@ -1,5 +1,5 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files forks
+snapshot capabilities stops_job resumable sends_now images forks
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? usage=? servers=[]
 ## 6 recorded 5: fact Rpc "{\"id\":\"agent-thread\",\"result\":{\"activePermissionProfile\":{\"extends\":n…
 effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}"
@@ -114,13 +114,13 @@ snapshot WORKING queue=[] working_on="parent-checking" at=1794787593751 conversa
 snapshot WORKING queue=[] working_on="parent-checking" at=1794787593756 conversation=01a1e1ad-2ebd-7ff2-bab0-3a9c6e81980e model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15853/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY,meta:TOOL_SERVER_STATUS_READY]
 ## 116 recorded 115: fact Rpc method=item/started
 effect write "{\"id\":\"amux-read-1\",\"method\":\"thread/read\",\"params\":{\"includeTurns\":false,\"threadId\":\"01a1e1ad-5a54-7073-a758-48bae7a27a83\"}}"
-item call_138e12130f6347f5b434da1109111041 work open at=1794787596902 text="" collab spawnAgent threads=[01a1e1ad-5a54-7073-a758-48bae7a27a83] prompt="" agents=[sub-06d04fa6] TOOL_STATE_RUNNING turn=1
+item call_138e12130f6347f5b434da1109111041 work open at=1794787596902 text="" collab spawnAgent prompt="" agents=[sub-06d04fa6] TOOL_STATE_RUNNING turn=1
 ## 118 recorded 117: fact Rpc method=item/completed
-item call_138e12130f6347f5b434da1109111041 work final at=1794787596902 text="" collab spawnAgent threads=[01a1e1ad-5a54-7073-a758-48bae7a27a83] prompt="" agents=[sub-06d04fa6] TOOL_STATE_SUCCEEDED ended=1794787596902 turn=1
+item call_138e12130f6347f5b434da1109111041 work final at=1794787596902 text="" collab spawnAgent prompt="" agents=[sub-06d04fa6] TOOL_STATE_SUCCEEDED ended=1794787596902 turn=1
 ## 128 recorded 127: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on="parent-checking" at=1794787596932 conversation=01a1e1ad-2ebd-7ff2-bab0-3a9c6e81980e model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=15998/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY,meta:TOOL_SERVER_STATUS_READY]
 ## 134 recorded 133: fact Rpc method=item/started
-item call_47bf0946f75343a2964fb444bc5ffe45 work open at=1794787599620 text="" collab wait threads=[] prompt="" TOOL_STATE_RUNNING turn=1
+item call_47bf0946f75343a2964fb444bc5ffe45 work open at=1794787599620 text="" collab wait prompt="" TOOL_STATE_RUNNING turn=1
 ## 135 recorded 134: tick 1794787601381
 agent sub-06d04fa6 start child=01a1e1ad-5a54-7073-a758-48bae7a27a83 call=host/call_138e12130f6347f5b434da1109111041 title=""
 agent sub-06d04fa6 snapshot settings model=gpt-6.1-sol effort=low permission=? mode=?
@@ -171,7 +171,7 @@ agent sub-06d04fa6 snapshot WORKING queue=[] working_on="child-checking" at=1794
 agent sub-06d04fa6 turn 1 ended completed at=1794787605264 started=1794787601381 opened_by=[] steers=[] answer=[msg_0f3c585ed1d4184b016afa491546c487d2ad1e82ef70072151]
 agent sub-06d04fa6 end FINISHED
 ## 192 recorded 191: fact Rpc method=item/completed
-item call_47bf0946f75343a2964fb444bc5ffe45 work final at=1794787599620 text="" collab wait threads=[] prompt="" TOOL_STATE_SUCCEEDED ended=1794787605269 turn=1
+item call_47bf0946f75343a2964fb444bc5ffe45 work final at=1794787599620 text="" collab wait prompt="" TOOL_STATE_SUCCEEDED ended=1794787605269 turn=1
 ## 194 recorded 193: fact Rpc method=thread/tokenUsage/updated
 snapshot WORKING queue=[] working_on="parent-checking" at=1794787605267 conversation=01a1e1ad-2ebd-7ff2-bab0-3a9c6e81980e model_name="GPT-6.1-Sol" sign_in=SIGNED_IN chatgpt pro background=? asks=[] approval=on-request context=16041/475000 plan=? usage=ok 7d:1%(ok) credits=50424.9304125000 servers=[amux:TOOL_SERVER_STATUS_READY,codex_apps:TOOL_SERVER_STATUS_READY,meta:TOOL_SERVER_STATUS_READY]
 ## 197 recorded 196: fact Rpc method=item/started

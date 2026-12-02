@@ -1247,7 +1247,6 @@ mod sent {
         let request = SendMessageRequest {
             id: uuid::Uuid::new_v4().as_bytes().to_vec(),
             agent_id: agent.id.as_bytes().to_vec(),
-            context: None,
             message: Some(MessageBody {
                 text: text.to_owned(),
                 attachments,

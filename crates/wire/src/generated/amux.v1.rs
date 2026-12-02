@@ -570,8 +570,6 @@ impl ::prost::Name for AgentRef {
 pub struct Envelope {
     #[prost(bytes = "vec", tag = "1")]
     pub id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(bytes = "vec", optional, tag = "2")]
-    pub context: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     #[prost(message, optional, tag = "3")]
     pub from: ::core::option::Option<Sender>,
     #[prost(message, optional, tag = "4")]
@@ -1178,9 +1176,6 @@ pub struct AgentCapabilities {
     /// A prompt may carry images that the provider sees as images.
     #[prost(bool, tag = "6")]
     pub images: bool,
-    /// A prompt may carry files.
-    #[prost(bool, tag = "7")]
-    pub files: bool,
     /// A slash command the agent does not list goes to it as typed; false: a
     /// client refuses it before sending.
     #[prost(bool, tag = "8")]
@@ -2318,8 +2313,6 @@ pub struct ClaudeToolCall {
     pub state: i32,
     #[prost(string, tag = "3")]
     pub outcome_text: ::prost::alloc::string::String,
-    #[prost(message, repeated, tag = "4")]
-    pub attachments: ::prost::alloc::vec::Vec<Attachment>,
     #[prost(enumeration = "ToolClass", tag = "5")]
     pub class: i32,
     /// A permission decision is meta on the tool call's own row.
@@ -2328,14 +2321,9 @@ pub struct ClaudeToolCall {
     /// Started in the background: a shell or task that outlives the call.
     #[prost(bool, tag = "7")]
     pub background: bool,
-    /// Live progress of a subagent call.
-    #[prost(message, optional, tag = "9")]
-    pub subagent: ::core::option::Option<SubagentProgress>,
     /// The tool server, for a tool-server call.
     #[prost(string, tag = "10")]
     pub server: ::prost::alloc::string::String,
-    #[prost(int32, optional, tag = "11")]
-    pub exit_code: ::core::option::Option<i32>,
     /// When the call finished, the provider's timestamp where it has one.
     #[prost(int64, optional, tag = "12")]
     pub ended_at_ms: ::core::option::Option<i64>,
@@ -2647,25 +2635,6 @@ impl ::prost::Name for NetworkHosts {
     }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SubagentProgress {
-    #[prost(uint32, tag = "1")]
-    pub tool_count: u32,
-    #[prost(string, tag = "2")]
-    pub last_tool: ::prost::alloc::string::String,
-    #[prost(bool, tag = "3")]
-    pub finished: bool,
-}
-impl ::prost::Name for SubagentProgress {
-    const NAME: &'static str = "SubagentProgress";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SubagentProgress".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SubagentProgress".into()
-    }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Boundary {
     #[prost(enumeration = "BoundaryKind", tag = "1")]
     pub kind: i32,
@@ -2690,8 +2659,6 @@ pub struct AgentMessage {
     pub kind: i32,
     #[prost(message, optional, tag = "2")]
     pub from: ::core::option::Option<Sender>,
-    #[prost(bytes = "vec", tag = "3")]
-    pub context: ::prost::alloc::vec::Vec<u8>,
     /// Set on a message this agent sent with amux's send tool: the recipient as
     /// the model named it. Empty on a message this agent received.
     #[prost(string, tag = "4")]
@@ -7645,9 +7612,6 @@ pub struct SendMessageRequest {
     /// The recipient.
     #[prost(bytes = "vec", tag = "2")]
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
-    /// A thread label the recipient sees with the message.
-    #[prost(bytes = "vec", optional, tag = "3")]
-    pub context: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
     /// The words and attachments; an attachment names a file on the
     /// sender's host, which the recipient's host fetches.
     #[prost(message, optional, tag = "4")]
@@ -15749,8 +15713,6 @@ impl ::prost::Name for AcpNotice {
         "type.googleapis.com/amux.v1.AcpNotice".into()
     }
 }
-/// Phase lives in the Snapshot envelope, once. What the agent offers is in
-/// the catalogue the Snapshot names.
 /// What only an ACP agent says about its session. Its phase, settings,
 /// sign-in, session id and the rest every kind says are in the Snapshot
 /// envelope; what it offers is in the catalogue the Snapshot names.
@@ -15760,8 +15722,6 @@ pub struct AcpSnapshot {
     pub asks: ::prost::alloc::vec::Vec<AcpAsk>,
     #[prost(message, optional, tag = "2")]
     pub context: ::core::option::Option<ContextMeter>,
-    #[prost(message, optional, tag = "3")]
-    pub usage: ::core::option::Option<AcpUsage>,
     /// The agent's plan, entry by entry.
     #[prost(message, optional, tag = "4")]
     pub plan: ::core::option::Option<TaskList>,
@@ -15778,39 +15738,6 @@ impl ::prost::Name for AcpSnapshot {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AcpSnapshot".into()
-    }
-}
-/// What the agent says the session has used. Every field is absent until it
-/// says.
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct AcpUsage {
-    /// What the session has cost so far, in `currency`.
-    #[prost(double, optional, tag = "1")]
-    pub cost: ::core::option::Option<f64>,
-    #[prost(string, tag = "2")]
-    pub currency: ::prost::alloc::string::String,
-    /// The newest turn's tokens.
-    #[prost(uint64, optional, tag = "3")]
-    pub input_tokens: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "4")]
-    pub output_tokens: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "5")]
-    pub thought_tokens: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "6")]
-    pub cached_read_tokens: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "7")]
-    pub cached_write_tokens: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "8")]
-    pub total_tokens: ::core::option::Option<u64>,
-}
-impl ::prost::Name for AcpUsage {
-    const NAME: &'static str = "AcpUsage";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.AcpUsage".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.AcpUsage".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -15986,17 +15913,6 @@ impl ::prost::Name for AcpAnswer {
 /// agent's history.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AcpOffer {
-    /// The agent's own name for itself; empty where it gives none (Grok).
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    /// How a later process reopens one of its conversations.
-    #[prost(enumeration = "AcpReopen", tag = "2")]
-    pub reopen: i32,
-    /// Whether a prompt may carry images, and files' contents embedded in it.
-    #[prost(bool, tag = "3")]
-    pub images: bool,
-    #[prost(bool, tag = "4")]
-    pub embedded_context: bool,
     /// The ways the agent says it can be signed in to, as it lists them.
     #[prost(message, repeated, tag = "5")]
     pub sign_in_methods: ::prost::alloc::vec::Vec<AcpSignInMethod>,
@@ -16197,42 +16113,6 @@ impl AcpPermissionKind {
             "ACP_PERMISSION_KIND_ALLOW_ALWAYS" => Some(Self::AllowAlways),
             "ACP_PERMISSION_KIND_REJECT_ONCE" => Some(Self::RejectOnce),
             "ACP_PERMISSION_KIND_REJECT_ALWAYS" => Some(Self::RejectAlways),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum AcpReopen {
-    Unspecified = 0,
-    /// `session/resume`, which replays nothing.
-    Resume = 1,
-    /// `session/load`, which replays the conversation first.
-    Load = 2,
-    /// Neither: a conversation ends with the process that had it, so the
-    /// agent never suspends and is never resumed.
-    None = 3,
-}
-impl AcpReopen {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "ACP_REOPEN_UNSPECIFIED",
-            Self::Resume => "ACP_REOPEN_RESUME",
-            Self::Load => "ACP_REOPEN_LOAD",
-            Self::None => "ACP_REOPEN_NONE",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "ACP_REOPEN_UNSPECIFIED" => Some(Self::Unspecified),
-            "ACP_REOPEN_RESUME" => Some(Self::Resume),
-            "ACP_REOPEN_LOAD" => Some(Self::Load),
-            "ACP_REOPEN_NONE" => Some(Self::None),
             _ => None,
         }
     }
@@ -17487,13 +17367,9 @@ impl ::prost::Name for ImageWork {
 pub struct CollabWork {
     #[prost(string, tag = "1")]
     pub tool: ::prost::alloc::string::String,
-    #[prost(string, repeated, tag = "2")]
-    pub thread_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, tag = "3")]
     pub prompt: ::prost::alloc::string::String,
-    /// The amux agent each child thread is, in the order of `thread_ids`, so
-    /// the row opens the child's chat. Empty on work from before child threads
-    /// were agents of their own.
+    /// The amux agent each child thread is, so the row opens the child's chat.
     #[prost(bytes = "vec", repeated, tag = "4")]
     pub agent_ids: ::prost::alloc::vec::Vec<::prost::alloc::vec::Vec<u8>>,
 }

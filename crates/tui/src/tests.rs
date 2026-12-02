@@ -3812,7 +3812,12 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
         item.body = wire::ClaudeItem {
             kind: Some(K::Tool(wire::ClaudeToolCall {
                 name: "Bash".into(),
-                state: ToolState::Succeeded as i32,
+                // Claude ends a command that exited non-zero as failed.
+                state: if exit == 0 {
+                    ToolState::Succeeded
+                } else {
+                    ToolState::Failed
+                } as i32,
                 class: ToolClass::Consequential as i32,
                 input: Some(interpret::tool_input(
                     "Bash",
@@ -3820,7 +3825,6 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
                     &serde_json::json!({ "command": line }),
                     "",
                 )),
-                exit_code: Some(exit),
                 ..Default::default()
             })),
         }
@@ -3855,7 +3859,7 @@ fn a_folded_run_keeps_a_failure_its_turn_left_unresolved() {
     );
     let (screen, _) = feed(&mut view, &state);
     assert!(
-        screen.contains("✗ Ran just docs-check · exit 1"),
+        screen.contains("✗ Ran just docs-check · failed"),
         "{screen}"
     );
     assert!(!screen.contains("just lint"), "{screen}");
@@ -4422,7 +4426,7 @@ fn a_failed_turn_with_no_answer_keeps_its_words_under_its_line_when_opened() {
 #[test]
 fn a_described_command_reads_as_its_description_over_the_command() {
     use wire::claude_item::Kind as K;
-    let described = |order: u64, line: &str, said: &str, state: ToolState, exit| {
+    let described = |order: u64, line: &str, said: &str, state: ToolState| {
         let mut item = item(order, Some("unused"));
         item.body = wire::ClaudeItem {
             kind: Some(K::Tool(wire::ClaudeToolCall {
@@ -4435,7 +4439,6 @@ fn a_described_command_reads_as_its_description_over_the_command() {
                     &serde_json::json!({ "command": line, "description": said }),
                     "",
                 )),
-                exit_code: exit,
                 ..Default::default()
             })),
         }
@@ -4450,7 +4453,6 @@ fn a_described_command_reads_as_its_description_over_the_command() {
         "timeout 900 just premerge",
         "Run the quick checks",
         ToolState::Running,
-        None,
     ));
     let state = chat(items.clone());
     let mut view = ChatView::new(b"agent".to_vec(), 0);
@@ -4467,8 +4469,7 @@ fn a_described_command_reads_as_its_description_over_the_command() {
         4,
         "timeout 900 just premerge",
         "Run the quick checks",
-        ToolState::Succeeded,
-        Some(1),
+        ToolState::Failed,
     ));
     items.extend(replies(5, 5));
     let state = turned_chat(vec![Turned::new(1, items, wire::TurnOutcome::Completed)]);
@@ -4484,7 +4485,7 @@ fn a_described_command_reads_as_its_description_over_the_command() {
     let (screen, _) = feed(&mut view, &state);
     assert!(screen.contains("▸ Read 2 files, ran 1 command"), "{screen}");
     assert!(
-        screen.contains("✗ Run the quick checks · exit 1"),
+        screen.contains("✗ Run the quick checks · failed"),
         "{screen}"
     );
     assert!(screen.contains("$ timeout 900 just premerge"), "{screen}");

@@ -567,7 +567,6 @@ reading of each: a client that leaves a control out loses only that control.
 | `resumable` | a later process reopens its conversation, so it can suspend and be resumed after it exits | yes | yes | when its `initialize` offered `session/resume` or `session/load`; unknown is no |
 | `sends_now` | a queued prompt can go into the running turn (`SendQueuedNow`) | yes | yes | only an agent known to fold a prompt into its turn (Antigravity) |
 | `images` | a prompt may carry images | yes | yes | when its prompt capabilities take them |
-| `files` | a prompt may carry files | yes | yes | yes |
 | `passes_unknown_commands` | a slash command it does not list goes to it as typed | yes | no | yes |
 | `forks` | a create can start a child from a copy of its conversation (`CreateAgentRequest.fork`) | yes | yes | where its `initialize` offered `session/fork` |
 

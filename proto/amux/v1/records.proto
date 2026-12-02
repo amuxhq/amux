@@ -35,7 +35,6 @@ message AgentRef {
 // the recipient's items.
 message Envelope {
   bytes id = 1;
-  optional bytes context = 2;
   Sender from = 3;
   AgentRef to = 4;
   oneof body {
@@ -331,9 +330,6 @@ message AgentStatus {
 // asks for, what a spec starts with, what a catalogue starts a new agent
 // on, what a person's pick kept, and what an agent runs with.
 message AgentSettings {
-  // Once where the permission sat on a scale shared by every provider.
-  reserved 4;
-  reserved "permission_level";
   optional string model = 1;
   optional string effort = 2;
   // A permission the catalogue lists, by the provider's own value: how
@@ -370,8 +366,6 @@ message AgentCapabilities {
   bool sends_now = 5;
   // A prompt may carry images that the provider sees as images.
   bool images = 6;
-  // A prompt may carry files.
-  bool files = 7;
   // A slash command the agent does not list goes to it as typed; false: a
   // client refuses it before sending.
   bool passes_unknown_commands = 8;

@@ -60,17 +60,13 @@ message ClaudeToolCall {
   string name = 1;
   ToolState state = 2;
   string outcome_text = 3;
-  repeated Attachment attachments = 4;
   ToolClass class = 5;
   // A permission decision is meta on the tool call's own row.
   ToolDecision decision = 6;
   // Started in the background: a shell or task that outlives the call.
   bool background = 7;
-  // Live progress of a subagent call.
-  SubagentProgress subagent = 9;
   // The tool server, for a tool-server call.
   string server = 10;
-  optional int32 exit_code = 11;
   // When the call finished, the provider's timestamp where it has one.
   optional int64 ended_at_ms = 12;
   // A file write that finished: whether it made the file (else it
@@ -251,12 +247,6 @@ enum DecisionOutcome {
   DECISION_OUTCOME_UNKNOWN = 4;
 }
 
-message SubagentProgress {
-  uint32 tool_count = 1;
-  string last_tool = 2;
-  bool finished = 3;
-}
-
 message Boundary {
   BoundaryKind kind = 1;
   // For EXITED: why, and the cause's own words.
@@ -279,7 +269,6 @@ enum BoundaryKind {
 message AgentMessage {
   EnvelopeKind kind = 1;
   Sender from = 2;
-  bytes context = 3;
   // Set on a message this agent sent with amux's send tool: the recipient as
   // the model named it. Empty on a message this agent received.
   string to = 4;
@@ -410,10 +399,6 @@ message OfferedPermission {
   bool never_asks = 4;
   // Empty: every model. Otherwise only these.
   repeated string models = 6;
-  // Once where the value sat on a permission scale shared by every
-  // provider.
-  reserved 7;
-  reserved "level";
 }
 
 message OfferedMode {

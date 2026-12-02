@@ -1757,7 +1757,6 @@ impl<'a> Transition<'a> {
                 );
                 let envelope = wire::Envelope {
                     id,
-                    context: None,
                     from: Some(wire::Sender {
                         value: Some(wire::sender::Value::Agent(wire::AgentSender {
                             agent: Some(wire::AgentRef {

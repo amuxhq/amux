@@ -250,10 +250,6 @@ fn tool_structure(tool: wire::ClaudeToolCall) -> wire::ClaudeToolCall {
     };
     wire::ClaudeToolCall {
         state: tool.state,
-        subagent: tool.subagent.map(|progress| wire::SubagentProgress {
-            finished: progress.finished,
-            ..Default::default()
-        }),
         input: input.map(|of| wire::ClaudeToolInput {
             of: Some(of),
             ..Default::default()
@@ -395,15 +391,9 @@ fn in_flight(state: i32) -> bool {
 fn claude_tool(tool: &wire::ClaudeToolCall) -> ItemClass {
     use wire::claude_tool_input::Of;
     let input = tool.input.as_ref().and_then(|input| input.of.as_ref());
-    // History's background subagent outlived its call; its progress said
-    // when it finished.
-    let finished = tool
-        .subagent
-        .as_ref()
-        .is_some_and(|progress| progress.finished);
     ItemClass::Tool(ToolFacts {
         in_flight: in_flight(tool.state),
-        subagent: matches!(input, Some(Of::Subagent(_))) && !finished && in_flight(tool.state),
+        subagent: matches!(input, Some(Of::Subagent(_))) && in_flight(tool.state),
         hidden: matches!(input, Some(Of::TaskList(_))),
         opens: !tool.child_agent_id.is_empty(),
     })
@@ -581,9 +571,6 @@ pub enum Usage {
     Unknown,
     Claude(wire::ClaudeUsage),
     Codex(wire::CodexUsage),
-    /// What an ACP agent says its session has used: tokens and cost, never
-    /// a limit.
-    Acp(wire::AcpUsage),
 }
 
 impl Usage {
@@ -593,7 +580,6 @@ impl Usage {
             Usage::Unknown => UsageState::Unspecified,
             Usage::Claude(usage) => usage.state(),
             Usage::Codex(usage) => usage.state(),
-            Usage::Acp(_) => UsageState::Unspecified,
         }
     }
 }
@@ -643,7 +629,6 @@ pub fn decode_snapshot(kind: Kind, body: &[u8]) -> AgentState {
                 return state;
             };
             state.asks = snapshot.asks.into_iter().map(OpenAsk::Acp).collect();
-            state.usage = snapshot.usage.map_or(Usage::Unknown, Usage::Acp);
             state.tasks = snapshot.plan.unwrap_or_default();
             state.context = snapshot.context.unwrap_or_default();
             state.servers = snapshot.servers;

@@ -2314,7 +2314,6 @@ fn a_spawn_starts_the_subagent_from_its_call_row_once_its_nickname_is_read() {
     let Some(wire::work::Of::Collab(collab)) = work.of else {
         panic!("a collab row: {work:?}");
     };
-    assert_eq!(collab.thread_ids, ["child"]);
     assert_eq!(collab.agent_ids, std::slice::from_ref(&child_id));
     assert!(
         spawn.step.agents.is_empty(),

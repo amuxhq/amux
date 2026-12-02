@@ -388,7 +388,6 @@ fn a_codex_spawn_is_named_by_its_child_not_its_task() {
             ended_at_ms: Some(1_005),
             of: Some(wire::work::Of::Collab(wire::CollabWork {
                 tool: "spawnAgent".into(),
-                thread_ids: vec!["child".into()],
                 prompt: "You are agent \"count files\". Run ls -la and report.".into(),
                 agent_ids: if opens { vec![subagent_id(0)] } else { vec![] },
             })),

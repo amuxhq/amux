@@ -1518,7 +1518,6 @@ impl Net {
             .agent(&recipient)
             .send_message(
                 message_id(label),
-                None,
                 wire::MessageBody {
                     text: text.to_owned(),
                     attachments: Vec::new(),

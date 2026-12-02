@@ -544,8 +544,6 @@ pub struct Capabilities {
     pub sends_now: bool,
     /// A prompt may carry images.
     pub images: bool,
-    /// A prompt may carry files.
-    pub files: bool,
     /// A slash command it does not list goes to it as typed.
     pub passes_unknown_commands: bool,
 }
@@ -557,7 +555,6 @@ impl From<wire::AgentCapabilities> for Capabilities {
             resumable: can.resumable,
             sends_now: can.sends_now,
             images: can.images,
-            files: can.files,
             passes_unknown_commands: can.passes_unknown_commands,
         }
     }

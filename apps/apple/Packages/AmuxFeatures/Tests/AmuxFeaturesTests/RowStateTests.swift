@@ -16,7 +16,7 @@ final class RowStateTests: XCTestCase {
     private let machine = HostId(UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!)
 
     private func row(
-        _ attention: Attention, kind: Kind = .claudeSdk, reach: Reach = .online(.direct),
+        _ attention: Attention, kind: Kind = .claude, reach: Reach = .online(.direct),
         exitCause: ExitCause? = nil, filing: Filing = .open
     ) -> FleetRow {
         FleetRow(

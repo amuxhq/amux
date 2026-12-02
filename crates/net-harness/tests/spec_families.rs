@@ -19,9 +19,7 @@ use provider_fakes::script::{Ask, Question, Script, Step};
 use store::AgentRow;
 use ui_state::{Attention, FleetMsg, FleetState};
 use uuid::Uuid;
-use wire::{
-    AgentRef, ClaudeSdkInput, ErrorCode, InventoryEvent, Lifecycle, Phase, claude_sdk_input,
-};
+use wire::{AgentRef, ClaudeInput, ErrorCode, InventoryEvent, Lifecycle, Phase, claude_input};
 
 fn text(text: &str) -> Step {
     Step::Text {
@@ -101,8 +99,8 @@ fn words(text: &str) -> wire::MessageBody {
 fn interrupt() -> wire::Input {
     wire::Input::new(
         Uuid::new_v4().as_bytes().to_vec(),
-        ClaudeSdkInput {
-            of: Some(claude_sdk_input::Of::Interrupt(wire::Interrupt {})),
+        ClaudeInput {
+            of: Some(claude_input::Of::Interrupt(wire::Interrupt {})),
         },
     )
 }
@@ -229,7 +227,7 @@ async fn lifecycle(net: &Net, host: &str, agent: &str) -> Option<Lifecycle> {
         .and_then(|row| Lifecycle::try_from(row.lifecycle).ok())
 }
 
-/// The key of the ask a headless Claude `agent` holds open, from the
+/// The key of the ask a Claude `agent` holds open, from the
 /// snapshot its own host holds.
 async fn open_ask(net: &Net, agent: &str) -> String {
     let at = net.agent(agent).unwrap().clone();
@@ -765,7 +763,7 @@ async fn cross_host_family_journey() {
     // when the finished message comes: its process is frozen.
     net.freeze("lead").unwrap();
     let ask = open_ask(&net, "helper").await;
-    let answer = interpret::claude_sdk_input(
+    let answer = interpret::claude_input(
         Uuid::new_v4().as_bytes().to_vec(),
         &interpret::FixtureInput::Answer {
             ask,
@@ -937,13 +935,13 @@ async fn cross_host_family_journey() {
     net.shutdown().await.unwrap();
 }
 
-/// A headless Claude parent is told who a report comes from and what it
+/// A Claude parent is told who a report comes from and what it
 /// is, as a Codex parent is (`[agent <name> finished its turn]`). The
 /// envelope carries the sender and the kind; the line Claude reads on its
 /// stdin must carry them too, or the model takes the child's last words
 /// for its person's and cannot tell its child has finished.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_headless_claude_parent_reads_which_child_finished() {
+async fn a_claude_parent_reads_which_child_finished() {
     let mut net = Net::start(
         Topology::new()
             .host("desk")

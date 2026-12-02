@@ -20,7 +20,7 @@ change, and plan before big edits.
 - Codex planning: `ctl spawn --kind codex --mode plan`, and Shift+Tab to step Codex's mode in the terminal client.
 - amux's chat beside the host's record: `ctl tui open desk`, open the agent's chat, and compare with
   `ctl chat desk AGENT`.
-- Now and then a Claude agent (`--kind claude-sdk`) in the same fleet.
+- Now and then a Claude agent (`--kind claude`) in the same fleet.
 
 ## What would make them unhappy
 

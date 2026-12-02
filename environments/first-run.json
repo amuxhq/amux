@@ -5,7 +5,7 @@
   ],
   "agents": [
     {
-      "name": "greeter", "host": "studio", "kind": "claude_sdk",
+      "name": "greeter", "host": "studio", "kind": "claude",
       "prompt": "Say hello and name the folder you are working in."
     }
   ],

@@ -32,7 +32,7 @@ use crate::playback::{self, Channel};
 /// schema, per-model tallies, a turn's items), compared by type only.
 fn opaque(kind: Kind) -> [&'static [&'static str]; 2] {
     match kind {
-        Kind::ClaudeSdk => [claude_protocol::DATA_SUBTREES, &[]],
+        Kind::Claude => [claude_protocol::DATA_SUBTREES, &[]],
         Kind::Codex => [codex_protocol::DATA_SUBTREES, codex_protocol::ITEM_LISTS],
         Kind::Acp => [acp_protocol::DATA_SUBTREES, acp_protocol::ITEM_LISTS],
     }
@@ -45,7 +45,7 @@ fn keyed_by_data(kind: Kind) -> &'static [&'static str] {
         Kind::Acp => acp_protocol::DATA_MAPS,
         // Their shapes were recorded before maps were told apart, and
         // their maps' keys are few and fixed enough to be recorded.
-        Kind::ClaudeSdk | Kind::Codex => &[],
+        Kind::Claude | Kind::Codex => &[],
     }
 }
 
@@ -139,7 +139,7 @@ impl Classifier {
     /// Note a frame the host sent.
     pub fn host(&mut self, kind: Kind, frame: &Value) {
         match kind {
-            Kind::ClaudeSdk => {
+            Kind::Claude => {
                 if frame["type"] == "control_request" {
                     self.requests.insert(
                         id(&frame["request_id"]),
@@ -159,7 +159,7 @@ impl Classifier {
     /// The group of a frame the provider sent.
     pub fn provider(&mut self, kind: Kind, frame: &Value) -> String {
         match kind {
-            Kind::ClaudeSdk => sdk_group(&self.requests, frame),
+            Kind::Claude => sdk_group(&self.requests, frame),
             Kind::Codex => codex_group(&self.requests, frame),
             Kind::Acp => acp_group(&self.requests, frame),
         }
@@ -211,7 +211,7 @@ fn content_kind(message: &Value) -> String {
 
 fn sdk_group(requests: &BTreeMap<String, String>, frame: &Value) -> String {
     let group = session_sdk_group(requests, frame);
-    // What headless Claude forwards of a subagent's names it: shaped as the
+    // What Claude forwards of a subagent's names it: shaped as the
     // session's own frames are, apart from them.
     if frame["agent_id"].is_string() || frame["request"]["agent_id"].is_string() {
         format!("subagent/{group}")
@@ -447,7 +447,7 @@ pub fn typed(kind: Kind, frame: &Value) -> Result<(), String> {
         Kind::Codex => codex_protocol::strict(&line)
             .map(drop)
             .map_err(|drift| drift.to_string()),
-        Kind::ClaudeSdk => claude_protocol::stream::strict(&line)
+        Kind::Claude => claude_protocol::stream::strict(&line)
             .map(drop)
             .map_err(|drift| drift.to_string()),
         Kind::Acp => acp_protocol::strict(&line)
@@ -585,6 +585,6 @@ mod tests {
     #[test]
     fn a_claude_frame_is_read_by_its_protocols_types() {
         let result = json!({"type": "result", "subtype": "invented"});
-        assert!(typed(Kind::ClaudeSdk, &result).is_err());
+        assert!(typed(Kind::Claude, &result).is_err());
     }
 }

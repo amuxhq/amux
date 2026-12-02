@@ -68,7 +68,7 @@ pub struct InitializeRequestBody {
 }
 
 /// Asks Claude for a title for the session, which it writes to the
-/// transcript when `persist` is set. A headless Claude titles nothing by
+/// transcript when `persist` is set. A Claude titles nothing by
 /// itself.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GenerateSessionTitleRequest {

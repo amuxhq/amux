@@ -185,7 +185,7 @@ mod tests {
             cut: false,
         };
         let card = ui_view::AskCard {
-            kind: wire::Kind::ClaudeSdk,
+            kind: wire::Kind::Claude,
             key: "ask".into(),
             item_key: "item".into(),
             position: 1,

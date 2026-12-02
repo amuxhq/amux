@@ -255,7 +255,7 @@ pub const PROVIDER_EXIT_CODE: &str = "exit code ";
 /// Whether a provider's own end, by its detail, was a signal: killed by one
 /// (see [`PROVIDER_SIGNALLED`]), or exiting with the status a shell gives for
 /// one, 128 and its number, as a provider that catches the signal does
-/// (headless Claude exits 143 on SIGTERM). Only the signals a machine
+/// (Claude exits 143 on SIGTERM). Only the signals a machine
 /// shutting down or a closed terminal sends count: SIGHUP, SIGINT, SIGKILL
 /// and SIGTERM.
 pub fn provider_signalled(detail: Option<&str>) -> bool {
@@ -279,7 +279,7 @@ pub const HOST_NEEDS_UPDATE: &str = "that device needs updating to do this";
 /// what the agent of that kind decodes from [`Input::body`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum KindInput {
-    ClaudeSdk(ClaudeSdkInput),
+    Claude(ClaudeInput),
     Codex(CodexInput),
     Acp(AcpInput),
 }
@@ -287,7 +287,7 @@ pub enum KindInput {
 impl KindInput {
     pub fn kind(&self) -> Kind {
         match self {
-            Self::ClaudeSdk(_) => Kind::ClaudeSdk,
+            Self::Claude(_) => Kind::Claude,
             Self::Codex(_) => Kind::Codex,
             Self::Acp(_) => Kind::Acp,
         }
@@ -296,16 +296,16 @@ impl KindInput {
     fn encode(&self) -> Vec<u8> {
         use prost::Message as _;
         match self {
-            Self::ClaudeSdk(input) => input.encode_to_vec(),
+            Self::Claude(input) => input.encode_to_vec(),
             Self::Codex(input) => input.encode_to_vec(),
             Self::Acp(input) => input.encode_to_vec(),
         }
     }
 }
 
-impl From<ClaudeSdkInput> for KindInput {
-    fn from(input: ClaudeSdkInput) -> Self {
-        Self::ClaudeSdk(input)
+impl From<ClaudeInput> for KindInput {
+    fn from(input: ClaudeInput) -> Self {
+        Self::Claude(input)
     }
 }
 
@@ -339,7 +339,7 @@ impl Input {
         use prost::Message as _;
         let body = self.body.as_slice();
         match Kind::try_from(self.kind).ok()? {
-            Kind::ClaudeSdk => ClaudeSdkInput::decode(body).ok().map(KindInput::ClaudeSdk),
+            Kind::Claude => ClaudeInput::decode(body).ok().map(KindInput::Claude),
             Kind::Codex => CodexInput::decode(body).ok().map(KindInput::Codex),
             Kind::Acp => AcpInput::decode(body).ok().map(KindInput::Acp),
             Kind::Unspecified => None,
@@ -887,7 +887,7 @@ mod tests {
         "ErrorReason",
         "ClaudeItem",
         "ClaudeSnapshot",
-        "ClaudeSdkInput",
+        "ClaudeInput",
         "CodexItem",
         "CodexInput",
         "CodexSnapshot",

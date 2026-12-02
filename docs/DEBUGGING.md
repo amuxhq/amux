@@ -464,7 +464,7 @@ relay core   FAILS   fails at step 2 (Packet { from: LinkId(1), dst: HostId([…
 
 A report becomes a test where the stage that failed is tested: a report's folder under
 `crates/replay-support/tests/fixtures/` replayed with `Bundle::open(..).replay_all()`, an agent's record alone with
-`synthetic::reproduce` (as `crates/replay-support/tests/synthetic.rs` replays `claude_sdk_died_mid_message.json`), a
+`synthetic::reproduce` (as `crates/replay-support/tests/synthetic.rs` replays `claude_died_mid_message.json`), a
 relay's or supervisor's report with `window::replay`, or, once the step is understood, the step itself as a test of
 the core or a fixture of the interpreter.
 

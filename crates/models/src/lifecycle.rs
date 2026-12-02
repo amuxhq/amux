@@ -946,8 +946,8 @@ impl AgentLifecycle {
                 state.seen.grants += 1;
                 let answer = wire::Input::new(
                     format!("g{}", state.seen.grants).into_bytes(),
-                    wire::ClaudeSdkInput {
-                        of: Some(wire::claude_sdk_input::Of::Answer(wire::ClaudeAnswer {
+                    wire::ClaudeInput {
+                        of: Some(wire::claude_input::Of::Answer(wire::ClaudeAnswer {
                             ask_key: format!("a{}", state.seen.asks),
                             of: Some(wire::claude_answer::Of::Permission(
                                 wire::PermissionAnswer {
@@ -1010,7 +1010,7 @@ impl AgentLifecycle {
             Action::Input => {
                 state.daemon.inputs += 1;
                 let id = format!("i{}", state.daemon.inputs);
-                let input = interpret::claude_sdk_input(
+                let input = interpret::claude_input(
                     id.clone().into_bytes(),
                     &FixtureInput::Prompt {
                         text: format!("input {id}"),

@@ -524,7 +524,7 @@ pub const MARKERS: &[&str] = &[
 /// with its closing one.
 const FRAMES: &[(&str, &str)] = &[
     (
-        crate::claude_sdk::answers::REJECTED,
+        crate::claude::answers::REJECTED,
         " To tell you how to proceed, the user said:\n",
     ),
     (
@@ -1429,7 +1429,7 @@ impl Frame {
     /// A provider's frames, or what amux writes to it.
     pub fn of(kind: wire::Kind) -> Self {
         match kind {
-            wire::Kind::ClaudeSdk => Frame {
+            wire::Kind::Claude => Frame {
                 data: claude_protocol::DATA_SUBTREES,
                 items: &[],
                 maps: claude_protocol::DATA_MAPS,
@@ -1568,17 +1568,15 @@ impl Skeleton {
         };
         let typed = match (kind, channel) {
             (_, Some(Channel::Agent)) => None,
-            (wire::Kind::ClaudeSdk, Some(Channel::Stream)) => {
-                claude_protocol::stream::fields(payload)
-            }
-            (wire::Kind::ClaudeSdk, None) => claude_protocol::stream::input_fields(payload),
+            (wire::Kind::Claude, Some(Channel::Stream)) => claude_protocol::stream::fields(payload),
+            (wire::Kind::Claude, None) => claude_protocol::stream::input_fields(payload),
             (wire::Kind::Codex, Some(Channel::Rpc)) => codex_protocol::fields(payload),
             (wire::Kind::Codex, None) => codex_protocol::client_fields(payload),
             (wire::Kind::Acp, Some(Channel::Rpc)) => acp_protocol::fields(payload),
             (wire::Kind::Acp, None) => acp_protocol::client_fields(payload),
             // A channel the kind's provider does not write on, or no kind:
             // nothing on it is typed, so every name is aliased.
-            (wire::Kind::ClaudeSdk, Some(Channel::Rpc))
+            (wire::Kind::Claude, Some(Channel::Rpc))
             | (wire::Kind::Codex | wire::Kind::Acp, Some(Channel::Stream))
             | (wire::Kind::Unspecified, _) => Some(Fields::new()),
         };
@@ -1964,7 +1962,7 @@ impl Skeleton {
     /// A tool's name as Claude writes it: a built-in tool's, or amux's own
     /// server's, kept; a tool server's aliased behind its `mcp__`.
     fn tool_name(&self, name: &str) -> String {
-        let (server, _) = crate::claude_sdk::items::split_tool_name(name);
+        let (server, _) = crate::claude::items::split_tool_name(name);
         if (server.is_empty() || server == crate::AMUX_TOOL_SERVER) && schema_name(name) {
             format!("={name}")
         } else if name.starts_with("mcp__") {
@@ -2217,7 +2215,7 @@ fn server_tool(fields: &Map<String, Value>, kind: Option<&str>) -> bool {
             .get(*field)
             .and_then(Value::as_str)
             .is_some_and(|name| {
-                let (server, _) = crate::claude_sdk::items::split_tool_name(name);
+                let (server, _) = crate::claude::items::split_tool_name(name);
                 !server.is_empty() && server != crate::AMUX_TOOL_SERVER
             })
     })
@@ -2226,7 +2224,7 @@ fn server_tool(fields: &Map<String, Value>, kind: Option<&str>) -> bool {
 /// The full name of a kind's input message.
 pub fn input_message(kind: wire::Kind) -> &'static str {
     match kind {
-        wire::Kind::ClaudeSdk => "amux.v1.ClaudeSdkInput",
+        wire::Kind::Claude => "amux.v1.ClaudeInput",
         wire::Kind::Codex => "amux.v1.CodexInput",
         wire::Kind::Acp => "amux.v1.AcpInput",
         // No interpreter has no kind, so no input message is its; the
@@ -2389,7 +2387,7 @@ mod tests {
              "input": {"file_path": "/x", "offset": 120}},
         ]}});
         let out = SKELETON.fact(
-            wire::Kind::ClaudeSdk,
+            wire::Kind::Claude,
             Channel::Stream,
             &serde_json::to_vec(&fact).unwrap(),
         );

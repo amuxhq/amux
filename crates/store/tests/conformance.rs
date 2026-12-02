@@ -49,7 +49,7 @@ fn item(key: &str, text: &str) -> Item {
     Item {
         key: key.into(),
         text: text.into(),
-        kind: wire::Kind::ClaudeSdk as i32,
+        kind: wire::Kind::Claude as i32,
         body: vec![1, 2, 3],
         at_ms: 5,
         ..Default::default()
@@ -67,7 +67,7 @@ fn origin_item(key: &str, order: u64, revision: u64, text: &str) -> Item {
 
 fn snapshot(phase: Phase, working_on: Option<&str>, at_ms: i64) -> Snapshot {
     Snapshot {
-        kind: wire::Kind::ClaudeSdk as i32,
+        kind: wire::Kind::Claude as i32,
         body: vec![9],
         status: Some(Box::new(wire::AgentStatus {
             phase: phase as i32,
@@ -125,7 +125,7 @@ fn fresh() -> Fresh {
 }
 
 fn with_agent(mut store: Fresh, agent: &AgentKey) -> Fresh {
-    let mut row = AgentRow::new(agent.clone(), wire::Kind::ClaudeSdk, "/src/amux");
+    let mut row = AgentRow::new(agent.clone(), wire::Kind::Claude, "/src/amux");
     row.name = "worker".into();
     store.put_agent(&row).unwrap();
     store
@@ -338,7 +338,7 @@ fn live_descendants_walk_own_rows_and_take_a_replicas_own_count() {
     let mut store = fresh();
     let lead = own("lead");
     let put = |store: &mut Fresh, key: &AgentKey, parent: &AgentKey, live: bool, below: u32| {
-        let mut row = AgentRow::new(key.clone(), wire::Kind::ClaudeSdk, "/src/amux");
+        let mut row = AgentRow::new(key.clone(), wire::Kind::Claude, "/src/amux");
         row.name = String::from_utf8_lossy(&key.agent).into_owned();
         row.parent = Some(parent.clone());
         row.descendants = below;
@@ -372,7 +372,7 @@ fn live_descendants_walk_own_rows_and_take_a_replicas_own_count() {
 #[test]
 fn a_replica_takes_its_last_words_from_its_inventory_row() {
     let mut store = fresh();
-    let mut row = AgentRow::new(peer("helper"), wire::Kind::ClaudeSdk, "/src/amux");
+    let mut row = AgentRow::new(peer("helper"), wire::Kind::Claude, "/src/amux");
     row.status.last_said = Some("Merged.".into());
     store.put_agent(&row).unwrap();
     assert_eq!(
@@ -739,7 +739,7 @@ fn put_agent_keeps_committed_state() {
         ..Default::default()
     };
     store.commit(&agent, &[(42, step)], CLOCK).unwrap();
-    let mut rename = AgentRow::new(agent.clone(), wire::Kind::ClaudeSdk, "/src/amux");
+    let mut rename = AgentRow::new(agent.clone(), wire::Kind::Claude, "/src/amux");
     rename.name = "renamed".into();
     rename.lifecycle = wire::Lifecycle::Exited as i32;
     rename.exit_cause = wire::ExitCause::Stopped as i32;
@@ -1257,7 +1257,7 @@ fn an_inventory_put_keeps_a_replicas_last_activity() {
             },
         )
         .unwrap();
-    let mut listed = AgentRow::new(agent.clone(), wire::Kind::ClaudeSdk, "/src/amux");
+    let mut listed = AgentRow::new(agent.clone(), wire::Kind::Claude, "/src/amux");
     listed.name = "worker".into();
     listed.status.phase = Phase::Working as i32;
     listed.status.phase_since_ms = 4_500;

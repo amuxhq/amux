@@ -12,8 +12,8 @@ use support::synthetic::*;
 use support::*;
 use uuid::Uuid;
 use wire::{
-    AgentStep, ClaudeAnswer, ClaudeSdkInput, Input, Lifecycle, NativeStart, PromptInput,
-    QuestionAnswer, SendInputRequest, SendInputResponse, Step, claude_answer, claude_sdk_input,
+    AgentStep, ClaudeAnswer, ClaudeInput, Input, Lifecycle, NativeStart, PromptInput,
+    QuestionAnswer, SendInputRequest, SendInputResponse, Step, claude_answer, claude_input,
     send_input_response,
 };
 
@@ -44,8 +44,8 @@ fn starts(host: &SyntheticAgent, sub: Uuid) -> Step {
     }
 }
 
-fn input(id: &[u8], of: claude_sdk_input::Of) -> Input {
-    Input::new(id.to_vec(), ClaudeSdkInput { of: Some(of) })
+fn input(id: &[u8], of: claude_input::Of) -> Input {
+    Input::new(id.to_vec(), ClaudeInput { of: Some(of) })
 }
 
 fn verdict(response: &SendInputResponse) -> String {
@@ -73,13 +73,13 @@ async fn an_answer_or_a_job_stop_for_a_subagent_goes_to_its_hosts_process_and_no
         input: Some(input(id, of)),
     };
 
-    let answer = claude_sdk_input::Of::Answer(ClaudeAnswer {
+    let answer = claude_input::Of::Answer(ClaudeAnswer {
         ask_key: "ask-1".into(),
         of: Some(claude_answer::Of::Question(QuestionAnswer::default())),
     });
     let verdict_of = runtime.send_input(&send(b"i1", answer)).await.unwrap();
     assert_eq!(verdict(&verdict_of), "accepted", "the host's verdict");
-    let stop = claude_sdk_input::Of::StopJob(wire::StopJob {
+    let stop = claude_input::Of::StopJob(wire::StopJob {
         key: "task-1".into(),
     });
     runtime.send_input(&send(b"i2", stop)).await.unwrap();
@@ -93,13 +93,13 @@ async fn an_answer_or_a_job_stop_for_a_subagent_goes_to_its_hosts_process_and_no
     );
 
     // A prompt, or anything else, is refused before it reaches anyone.
-    let prompt = claude_sdk_input::Of::Prompt(PromptInput {
+    let prompt = claude_input::Of::Prompt(PromptInput {
         text: "hello".into(),
         attachments: Vec::new(),
     });
     let refused = runtime.send_input(&send(b"i3", prompt)).await.unwrap();
     assert_eq!(verdict(&refused), "rejected Unsupported");
-    let interrupt = claude_sdk_input::Of::Interrupt(wire::Interrupt {});
+    let interrupt = claude_input::Of::Interrupt(wire::Interrupt {});
     let refused = runtime.send_input(&send(b"i4", interrupt)).await.unwrap();
     assert_eq!(verdict(&refused), "rejected Unsupported");
     assert_eq!(
@@ -121,7 +121,7 @@ async fn an_answer_or_a_job_stop_for_a_subagent_goes_to_its_hosts_process_and_no
         ..Step::default()
     });
     runtime.ingest(host.id).await.unwrap();
-    let late = claude_sdk_input::Of::StopJob(wire::StopJob {
+    let late = claude_input::Of::StopJob(wire::StopJob {
         key: "task-1".into(),
     });
     let refused = runtime.send_input(&send(b"i5", late)).await.unwrap();

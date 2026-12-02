@@ -174,7 +174,7 @@ class NewAgentStoreTest {
         host: HostId,
         name: String,
         cwd: String,
-        kind: Kind = Kind.ClaudeSdk,
+        kind: Kind = Kind.Claude,
         phaseSinceMs: Long = 1000L,
     ): FleetRow = FleetRow(
         card = FleetCard(

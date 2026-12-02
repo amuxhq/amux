@@ -299,7 +299,7 @@ class ChatRowsTest {
         val opened = OpenedAgent(
             agent = agentKey,
             name = "audit-pass",
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             phase = PhaseView.NeedsYou,
         )
 

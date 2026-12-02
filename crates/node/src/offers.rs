@@ -321,7 +321,7 @@ impl Offers {
                         .unwrap_or_default(),
                 }),
                 capabilities: Some(if provider == CLAUDE {
-                    AgentCapabilities::claude_sdk()
+                    AgentCapabilities::claude()
                 } else {
                     AgentCapabilities::codex()
                 }),

@@ -194,7 +194,7 @@ So that a test needs no gate, the harness does each platform-shaped thing one wa
 
 A test that needs a program where a command is expected (a provider on the PATH, an SSH login, a wrapper, a
 stand-in agent, a build that cannot run) writes no `#!/bin/sh` script, which Windows cannot run, and makes no file
-executable or symlinked: it links a fake provider (`fake-claude-sdk`, `fake-codex`, `fake-acp`) under the command's
+executable or symlinked: it links a fake provider (`fake-claude`, `fake-codex`, `fake-acp`) under the command's
 name, or installs `fake-provider` with a plan beside it (`provider_fakes::dispatch::install`), which runs another
 program, answers and exits, runs the next program of its name on the PATH, or is a testnet host's provider command.
 `dispatch::link` links the file a built binary resolves to: Buck hands a Unix test its binaries as relative symbolic
@@ -298,7 +298,7 @@ just android storybook                     # Android headless PNG gallery for vi
 just android accessibility                 # Android Robolectric Compose semantics, bounds, touch-target, heading and WCAG contrast audit
 just android scope-audit                   # Android Release APK debug-surface and SQLite linkage audit
 just android journey                       # Android stories on amux-android-1; `<story>` for one
-just live claude_sdk all                   # live compatibility for one kind (qualification)
+just live claude all                   # live compatibility for one kind (qualification)
 just perf                                  # performance qualification (see Performance)
 just coverage                              # every workspace test with line coverage per crate
 just flaky <target> <test> 200             # one test 200 times in a row, stopping at its first failure
@@ -378,7 +378,7 @@ targets re-records every Rust golden in the table.
 
 | Fixture | Where | Updated by |
 | --- | --- | --- |
-| Live-run captures: sessions amux's own agent drove on the installed provider; each kind's folder is its whole corpus | `crates/interpret/fixtures/{claude_sdk,codex}/live` | `just live <kind>`, then `claude-probe join` or `codex-probe join` from `target/live/recordings/<kind>/<scenario>`; see each README |
+| Live-run captures: sessions amux's own agent drove on the installed provider; each kind's folder is its whole corpus | `crates/interpret/fixtures/{claude,codex}/live` | `just live <kind>`, then `claude-probe join` or `codex-probe join` from `target/live/recordings/<kind>/<scenario>`; see each README |
 | Agent-process replays cut from those recordings | `crates/agent/tests/replay` | by hand; see its README |
 | Interpreter emission goldens (`*.json` input, `*.golden` output) per kind | `crates/interpret/fixtures` | `just goldens //crates/interpret:unit //crates/interpret:integration` |
 | View data goldens | `crates/ui-view/tests/goldens` | `just goldens //crates/ui-view:integration` |
@@ -400,7 +400,7 @@ terminal and the phone enact the same story each in their own way. The terminal 
 installation set up long ago (setting up dismissed), so its client opens on home;
 a story marked `first_run` keeps them new.
 
-The shared stories are `reach-host`, `conversation-decision-claude-sdk`,
+The shared stories are `reach-host`, `conversation-decision-claude`,
 `conversation-decision-codex`, `leave-and-recover`, `manage-agent`, `attachment-or-review` and `keep-authority`.
 The terminal has `first-run` of its own: a first `amux` walked through setting up, another machine pairing
 with the PIN it shows, a browser sign-in at the net's account service, quitting half way and resuming. The

@@ -26,7 +26,7 @@ pub enum ItemBody {
 impl ItemBody {
     pub fn decode(kind: Kind, body: &[u8]) -> ItemBody {
         let decoded = match kind {
-            Kind::ClaudeSdk => ClaudeItem::decode(body)
+            Kind::Claude => ClaudeItem::decode(body)
                 .ok()
                 .and_then(|item| item.kind)
                 .map(ItemBody::Claude),
@@ -133,7 +133,7 @@ fn acp_class(kind: &wire::acp_item::Kind) -> ItemClass {
 /// Those fields are whether a message or thinking block is complete; a
 /// tool call's state, its parent's key, whether its subagent finished,
 /// whether its input is a task list or a subagent, and the agent it opens; an error's retry, attempt, limit and
-/// time; headless Claude's status; whether Codex's safety check runs; and
+/// time; Claude's status; whether Codex's safety check runs; and
 /// the arm of Codex's work, with the agent a spawn opens and a collab
 /// call's tool. Every other field, text and value is emptied.
 /// A body this build cannot decode becomes an empty one, which reads the
@@ -616,7 +616,7 @@ pub fn decode_snapshot(kind: Kind, body: &[u8]) -> AgentState {
         return state;
     }
     match kind {
-        Kind::ClaudeSdk => {
+        Kind::Claude => {
             let Ok(snapshot) = ClaudeSnapshot::decode(body) else {
                 return state;
             };
@@ -655,12 +655,12 @@ pub fn decode_snapshot(kind: Kind, body: &[u8]) -> AgentState {
 
 /// A snapshot body as a session's record carries it: of its fields only
 /// those the session model reads, an ask's key and the item it points at,
-/// and headless Claude's tasks by id and state. What a
+/// and Claude's tasks by id and state. What a
 /// client draws from the rest (the model's name, the meters, the task
 /// list) is out of the record.
 pub fn snapshot_structure(kind: Kind, body: &[u8]) -> Vec<u8> {
     match kind {
-        Kind::ClaudeSdk => {
+        Kind::Claude => {
             let Ok(snapshot) = ClaudeSnapshot::decode(body) else {
                 return Vec::new();
             };

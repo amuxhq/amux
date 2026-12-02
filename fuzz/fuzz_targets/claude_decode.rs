@@ -1,4 +1,4 @@
-//! Any line from headless Claude, or to it: the tolerant decoders return a
+//! Any line from Claude, or to it: the tolerant decoders return a
 //! value or an error, never panic.
 
 #![no_main]

@@ -54,7 +54,7 @@ export function makeDesk(): Desk {
   const work = join(root, "work");
   mkdirSync(bin);
   mkdirSync(work);
-  symlinkSync(join(binaries, "fake-claude-sdk"), join(bin, "claude"));
+  symlinkSync(join(binaries, "fake-claude"), join(bin, "claude"));
   symlinkSync(join(binaries, "fake-codex"), join(bin, "codex"));
   const script = join(root, "script.json");
   writeFileSync(

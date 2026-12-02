@@ -50,7 +50,7 @@ impl Desk {
         std::fs::create_dir_all(&work).unwrap();
         node::release::restamp(amux_binary(), &program(&bin, "amux"), installed_version).unwrap();
         // The providers on PATH by their own names, as on a real machine.
-        for (name, fake) in [("claude", "fake-claude-sdk"), ("codex", "fake-codex")] {
+        for (name, fake) in [("claude", "fake-claude"), ("codex", "fake-codex")] {
             dispatch::link(&program(binaries(), fake), &program(&bin, name)).unwrap();
         }
         std::fs::write(

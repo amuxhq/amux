@@ -16,7 +16,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use interpret::acp::Acp;
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
 use interpret::{Interpreter, TurnCoverage, turn_coverage};
 
@@ -25,7 +25,7 @@ use interpret::{Interpreter, TurnCoverage, turn_coverage};
 /// sessions they record hold nothing about turns another recording lacks.
 const UNREPLAYED: &[(&str, &str, &str)] = &[
     (
-        "claude_sdk",
+        "claude",
         "review_attachment",
         "what a sent review hands Claude, for the provider fakes; one plain turn",
     ),
@@ -213,7 +213,7 @@ fn table<I: Interpreter>(kind: &str) -> (String, usize) {
 #[test]
 fn every_recorded_session_keeps_the_providers_turns() {
     let tables = [
-        ("claude_sdk", table::<ClaudeSdk>("claude_sdk")),
+        ("claude", table::<Claude>("claude")),
         ("codex", table::<Codex>("codex")),
         ("acp", table::<Acp>("acp")),
     ];
@@ -247,8 +247,8 @@ fn a_first_prompt_drawn_while_the_provider_starts_opens_its_turn_in_every_kind()
         ),
         ("codex", turn_coverage::<Codex>(&fixture("codex", "inputs"))),
         (
-            "claude_sdk",
-            turn_coverage::<ClaudeSdk>(&fixture("claude_sdk", "inputs")),
+            "claude",
+            turn_coverage::<Claude>(&fixture("claude", "inputs")),
         ),
     ];
     for (kind, coverage) in runs {

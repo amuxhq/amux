@@ -233,8 +233,8 @@ mod tests {
                 "checked_in",
                 json!({
                     "agents_running": {"codex": 1, "custom": 1},
-                    "agents_created_24h": {"claude_sdk": 2},
-                    "turns_24h": {"claude_sdk": 7, "opencode": 3},
+                    "agents_created_24h": {"claude": 2},
+                    "turns_24h": {"claude": 7, "opencode": 3},
                     "paired_hosts": 2,
                     "hosts_by_route": {"direct": 1, "relay": 1},
                     "relay_carrier": "quic",
@@ -254,7 +254,7 @@ mod tests {
             ("client_opened", json!({"surface": "terminal"})),
             (
                 "agent_created",
-                json!({"kind": "claude_sdk", "from": "here", "by": "person", "surface": "mac"}),
+                json!({"kind": "claude", "from": "here", "by": "person", "surface": "mac"}),
             ),
             (
                 "prompt_sent",
@@ -262,7 +262,7 @@ mod tests {
             ),
             (
                 "ask_answered",
-                json!({"kind": "claude_sdk", "from": "paired_host", "remote_host": host, "surface": "ios", "ask": "permission"}),
+                json!({"kind": "claude", "from": "paired_host", "remote_host": host, "surface": "ios", "ask": "permission"}),
             ),
             ("pairing_started", json!({"role": "joiner", "method": "qr"})),
             (

@@ -57,14 +57,14 @@ HOSTS = {
 # state, oldest first, so the fleet lists them as a day's work would.
 AGENTS = [
     ("deps-bump", "build", "codex", {}),
-    ("api-docs", "laptop", "claude_sdk", {"permission": "acceptEdits"}),
-    ("checkout-redesign", "studio", "claude_sdk", {
+    ("api-docs", "laptop", "claude", {"permission": "acceptEdits"}),
+    ("checkout-redesign", "studio", "claude", {
         "permission": "acceptEdits",
         "prompt": "Redesign checkout as a single page that pays with the client's saved card, "
                   "with clearer errors. Have Codex on build write the payment tests while you work, "
                   "and start a subagent to rewrite the error copy.",
     }),
-    ("db-migration", "laptop", "claude_sdk", {
+    ("db-migration", "laptop", "claude", {
         "mode": "plan",
         "prompt": "Plan moving invoice line items out of the JSONB column into their own table.",
     }),

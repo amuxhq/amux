@@ -104,7 +104,7 @@ message Draft {
 message Input {
   bytes input_id = 1;
   Kind kind = 2;
-  // ClaudeSdkInput, CodexInput or AcpInput, as `kind` names.
+  // ClaudeInput, CodexInput or AcpInput, as `kind` names.
   bytes body = 3;
 }
 

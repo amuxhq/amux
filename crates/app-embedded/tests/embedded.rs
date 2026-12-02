@@ -30,7 +30,7 @@ fn text(text: &str) -> Step {
 
 fn worker() -> AgentDecl {
     AgentDecl::new("worker", "desk")
-        .kind(FakeKind::ClaudeSdk)
+        .kind(FakeKind::Claude)
         .steps(vec![
             text("turn one"),
             Step::TurnEnd,

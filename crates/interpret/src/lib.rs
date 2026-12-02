@@ -14,7 +14,7 @@
 pub mod acp;
 mod ask_item;
 pub mod checks;
-pub mod claude_sdk;
+pub mod claude;
 pub mod codex;
 mod describe;
 mod golden;
@@ -31,10 +31,10 @@ pub mod unknown;
 #[cfg(any(test, feature = "testkind"))]
 pub mod testkind;
 
-pub use claude_sdk::items::{FileStep, NOTEBOOK_OLD_SOURCE, file_step, tool_input};
+pub use claude::items::{FileStep, NOTEBOOK_OLD_SOURCE, file_step, tool_input};
 pub use golden::{
     Committer, EndRules, FixtureInput, FixtureScript, GoldenReport, Replayed, TurnCoverage,
-    UPDATE_GOLDENS_ENV, acp_input, check_invariants, claude_sdk_input, codex_input, fixture_script,
+    UPDATE_GOLDENS_ENV, acp_input, check_invariants, claude_input, codex_input, fixture_script,
     render_item, render_steps, replay, run_golden, run_until, turn_coverage,
 };
 use serde::Serialize;
@@ -281,7 +281,7 @@ pub struct Fact {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Channel {
-    /// A line of stream-JSON from headless Claude's stdout.
+    /// A line of stream-JSON from Claude's stdout.
     Stream,
     /// A JSON-RPC message from the Codex app server, or from an ACP agent.
     Rpc,
@@ -331,7 +331,7 @@ pub enum Effect {
     /// snapshot in this step names. The agent process writes it before it
     /// journals the step.
     WriteBlob { hash: Vec<u8>, bytes: Vec<u8> },
-    /// Headless Claude: a user message on stdin carrying `uuid`, which
+    /// Claude: a user message on stdin carrying `uuid`, which
     /// Claude echoes on everything it reports about the message. The agent
     /// process encodes the attachments as content blocks.
     UserMessage {
@@ -339,7 +339,7 @@ pub enum Effect {
         text: String,
         attachments: Vec<wire::Attachment>,
     },
-    /// Headless Claude or an ACP agent: the provider's session is now `id`,
+    /// Claude or an ACP agent: the provider's session is now `id`,
     /// which the next incarnation resumes (and, for Claude, later user
     /// messages name).
     ProviderSession { id: String },

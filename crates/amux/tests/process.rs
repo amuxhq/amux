@@ -58,7 +58,7 @@ impl Install {
         let work = root.path().join("work");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::create_dir_all(&work).unwrap();
-        for (name, fake) in [("claude", "fake-claude-sdk"), ("codex", "fake-codex")] {
+        for (name, fake) in [("claude", "fake-claude"), ("codex", "fake-codex")] {
             dispatch::link(
                 &dispatch::program(binaries(), fake),
                 &dispatch::program(&bin, name),

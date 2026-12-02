@@ -148,7 +148,7 @@ impl Capture {
         std::fs::write(out.join("spawn.jsonl"), kept).map_err(|error| error.to_string())?;
         let format = match self.kind {
             Kind::Codex => "codex_io",
-            _ => "claude_sdk_io",
+            _ => "claude_io",
         };
         let fixture = serde_json::json!({
             "about": format!("The live {} scenario's provider traffic.", scenario.name()),

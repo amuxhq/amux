@@ -92,8 +92,8 @@ class ChatScreenTest {
     ): ChatFrame = ChatFrame(
         agent = agentKey,
         name = name,
-        provider = FixtureProviders.of(Kind.ClaudeSdk).first,
-        capabilities = FixtureProviders.of(Kind.ClaudeSdk).second,
+        provider = FixtureProviders.of(Kind.Claude).first,
+        capabilities = FixtureProviders.of(Kind.Claude).second,
         phase = phase,
         composer = ComposerView(mode = mode, activity = null),
         controls = ControlsSummary(effort = null, mode = null, model = "Opus 4.6", permission = null),
@@ -154,7 +154,7 @@ class ChatScreenTest {
         agent = agent,
         name = name,
         handle = name,
-        kind = Kind.ClaudeSdk,
+        kind = Kind.Claude,
         provider = "claude",
         providerName = "Claude",
         attention = attention,
@@ -423,7 +423,7 @@ class ChatScreenTest {
         val askActions = mutableListOf<AskAction>()
         val rows = sampleRows()
         val ask = AskCard(
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             key = "ask-1",
             itemKey = "item-1",
             position = 1L,
@@ -466,7 +466,7 @@ class ChatScreenTest {
     }
 
     private fun accessAsk(paths: Int): AskCard = AskCard(
-        kind = Kind.ClaudeSdk,
+        kind = Kind.Claude,
         key = "ask-access",
         itemKey = "item-access",
         position = 1L,

@@ -66,7 +66,7 @@ class ClientKindCheckTest(unittest.TestCase):
 
     def test_each_way_of_deciding_by_kind_fails(self):
         for line in [
-            "let headless = agent.kind() == wire::Kind::ClaudeSdk;",
+            "let headless = agent.kind() == wire::Kind::Claude;",
             "match kind { Kind::Acp => {} _ => {} }",
             'let codex = provider == "codex";',
             'let opencode = provider == "opencode";',
@@ -129,7 +129,7 @@ class ClientKindCheckTest(unittest.TestCase):
 
     def test_each_way_of_deciding_by_kind_in_swift_fails(self):
         for line in [
-            "let headless = row.card.kind == .claudeSdk",
+            "let headless = row.card.kind == .claude",
             "if case .acp = kind { return }",
             "switch kind { case .codex: break default: break }",
             'let codex = provider == "codex"',

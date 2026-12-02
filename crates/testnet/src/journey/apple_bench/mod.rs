@@ -50,7 +50,7 @@ pub(crate) struct Sample {
 }
 
 /// The served host: the three chats on one machine with a LAN listener, so
-/// a phone can pair with it, each agent on the fake headless Claude with
+/// a phone can pair with it, each agent on the fake Claude with
 /// its script in a file beside the topology. The streaming agent's script
 /// holds one streaming turn for each of `runs` runs after its history.
 pub(crate) fn write_topology(work: &Path, runs: usize) -> Result<PathBuf, String> {
@@ -75,7 +75,7 @@ pub(crate) fn write_topology(work: &Path, runs: usize) -> Result<PathBuf, String
             serde_json::to_vec(&script).map_err(|error| error.to_string())?,
         )
         .map_err(|error| error.to_string())?;
-        let mut decl = AgentDecl::new(agent, HOST).kind(FakeKind::ClaudeSdk);
+        let mut decl = AgentDecl::new(agent, HOST).kind(FakeKind::Claude);
         decl.script_file = Some(file);
         topology = topology.agent(decl);
     }

@@ -1153,7 +1153,7 @@ fn thinking(state: &SessionState, held: &Held, complete: bool) -> RowKind {
 }
 
 /// "Thought for 8s": the thinking item's time minus the item before it,
-/// passing over headless Claude's status items. Claude records one as each
+/// passing over Claude's status items. Claude records one as each
 /// request goes out, and timing from it would leave out the time between
 /// the person's prompt or the last tool result and that request. None when
 /// there is no item before it.

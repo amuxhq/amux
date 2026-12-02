@@ -39,13 +39,13 @@ pub(crate) type Tell<D> = fn(&mut D) -> Proved;
 pub(crate) fn shared<D: Driver>() -> Vec<(&'static str, Tell<D>)> {
     vec![
         ("reach-host", reach_host),
-        ("conversation-decision-claude-sdk", |j| {
+        ("conversation-decision-claude", |j| {
             conversation_decision(j, "decision-sdk")
         }),
         ("conversation-decision-codex", |j| {
             conversation_decision(j, "decision-codex")
         }),
-        ("decide-plan-claude-sdk", decide_plan),
+        ("decide-plan-claude", decide_plan),
         ("decide-plan-codex", decide_plan_codex),
         ("answer-questions", answer_questions),
         ("tool-server-asks", tool_server_asks),

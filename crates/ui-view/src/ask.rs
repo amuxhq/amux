@@ -1169,7 +1169,7 @@ pub fn question_answer(card: &AskCard, given: &[QuestionResponse]) -> Answer {
             ..Default::default()
         }),
         wire::Kind::Unspecified => Answer::Acp(wire::AcpAnswer::default()),
-        wire::Kind::ClaudeSdk => Answer::Claude(ClaudeAnswer {
+        wire::Kind::Claude => Answer::Claude(ClaudeAnswer {
             of: Some(claude_answer::Of::Question(answers)),
             ..Default::default()
         }),
@@ -1195,7 +1195,7 @@ pub fn reply_answer(card: &AskCard, text: &str, so_far: &[QuestionResponse]) -> 
             ..Default::default()
         }),
         wire::Kind::Unspecified => Answer::Acp(wire::AcpAnswer::default()),
-        wire::Kind::ClaudeSdk => Answer::Claude(ClaudeAnswer {
+        wire::Kind::Claude => Answer::Claude(ClaudeAnswer {
             of: Some(claude_answer::Of::Reply(reply)),
             ..Default::default()
         }),
@@ -1208,16 +1208,14 @@ pub fn reply_answer(card: &AskCard, text: &str, so_far: &[QuestionResponse]) -> 
 /// session gives it a fresh one when it sends it. None when the kind does
 /// not take this answer.
 pub fn answer_input(card: &AskCard, answer: &Answer, note: &str) -> Option<wire::Input> {
-    use wire::{KindInput, acp_input, claude_sdk_input, codex_input};
+    use wire::{KindInput, acp_input, claude_input, codex_input};
     let input = match (card.kind, with_note(answer, note)) {
-        (wire::Kind::ClaudeSdk, Answer::Claude(answer)) => {
-            KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Answer(ClaudeAnswer {
-                    ask_key: card.key.clone(),
-                    ..answer
-                })),
-            })
-        }
+        (wire::Kind::Claude, Answer::Claude(answer)) => KindInput::Claude(wire::ClaudeInput {
+            of: Some(claude_input::Of::Answer(ClaudeAnswer {
+                ask_key: card.key.clone(),
+                ..answer
+            })),
+        }),
         (wire::Kind::Codex, Answer::Codex(answer)) => KindInput::Codex(wire::CodexInput {
             of: Some(codex_input::Of::Answer(CodexAnswer {
                 ask_key: card.key.clone(),

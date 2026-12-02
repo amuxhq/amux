@@ -1,4 +1,4 @@
-//! Newline-delimited JSON over stdio, the transport of the headless Claude
+//! Newline-delimited JSON over stdio, the transport of the Claude
 //! and Codex fakes.
 
 use serde_json::Value;

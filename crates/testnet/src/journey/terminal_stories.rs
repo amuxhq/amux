@@ -25,7 +25,7 @@ use crate::ctl::session::pin_in;
 type Tell = fn(&mut TerminalJourney) -> Proved;
 
 const STORIES: &[(&str, Tell)] = &[
-    ("conversation-decision-claude-sdk", |j| {
+    ("conversation-decision-claude", |j| {
         conversation_decision(j, "decision-sdk")
     }),
     ("conversation-decision-codex", |j| {
@@ -36,7 +36,7 @@ const STORIES: &[(&str, Tell)] = &[
     ("reach-host", reach_host),
     ("attachment-or-review", attachment_or_review),
     ("keep-authority", keep_authority),
-    ("decide-plan-claude-sdk", decide_plan),
+    ("decide-plan-claude", decide_plan),
     ("decide-plan-codex", decide_plan_codex),
     ("answer-questions", answer_questions),
     ("tool-server-asks", tool_server_asks),
@@ -636,7 +636,7 @@ fn manage_agent(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "deleted")?;
     journey.quit_client(&pane)?;
     let mut proved = lines(&[
-        "n, a first prompt and enter started a headless Claude the desk lists, and its chat opened on the reply",
+        "n, a first prompt and enter started a Claude the desk lists, and its chat opened on the reply",
         "r renamed it in place; the desk lists the same id as helper",
         "x settled it at once, as it was idle: the desk lists it exited and settled, with its prompt and reply kept, and home folds it under Settled",
     ]);

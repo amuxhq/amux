@@ -23,8 +23,8 @@ tokio = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 
 [[bin]]
-name = "fake-claude-sdk"
-path = "src/bin/fake_claude_sdk.rs"
+name = "fake-claude"
+path = "src/bin/fake_claude.rs"
 
 [[bin]]
 name = "fake-codex"

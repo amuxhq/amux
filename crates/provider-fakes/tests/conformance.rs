@@ -8,7 +8,7 @@ use provider_fakes::{Kind, conformance};
 
 fn binary(kind: Kind) -> &'static str {
     match kind {
-        Kind::ClaudeSdk => source_tree::bin!("fake-claude-sdk"),
+        Kind::Claude => source_tree::bin!("fake-claude"),
         Kind::Codex => source_tree::bin!("fake-codex"),
         Kind::Acp => source_tree::bin!("fake-acp"),
     }
@@ -54,12 +54,12 @@ macro_rules! recordings {
     };
 }
 
-/// Headless Claude's corpus: captures from live runs, driven by amux's own
+/// Claude's corpus: captures from live runs, driven by amux's own
 /// interpreter.
-mod claude_sdk {
+mod claude {
     use super::*;
 
-    recordings!(Kind::ClaudeSdk, "interpret/fixtures/claude_sdk/live", {
+    recordings!(Kind::Claude, "interpret/fixtures/claude/live", {
         background_shell => "background_shell",
         cleared => "cleared",
         compacted => "compacted",

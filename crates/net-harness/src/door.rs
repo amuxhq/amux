@@ -1093,7 +1093,7 @@ fn item_body(item: &wire::Item) -> String {
     use prost::Message;
     let body = item.body.as_slice();
     let text = match wire::Kind::try_from(item.kind) {
-        Ok(wire::Kind::ClaudeSdk) => {
+        Ok(wire::Kind::Claude) => {
             wire::ClaudeItem::decode(body).map(|item| format!("{:?}", item.kind))
         }
         Ok(wire::Kind::Codex) => {
@@ -1111,7 +1111,7 @@ fn pending_asks(snapshot: &wire::Snapshot) -> Vec<String> {
     use prost::Message;
     let body = snapshot.body.as_slice();
     let asks: Vec<String> = match wire::Kind::try_from(snapshot.kind) {
-        Ok(wire::Kind::ClaudeSdk) => wire::ClaudeSnapshot::decode(body)
+        Ok(wire::Kind::Claude) => wire::ClaudeSnapshot::decode(body)
             .map(|snapshot| snapshot.asks.iter().map(|ask| format!("{ask:?}")).collect())
             .unwrap_or_default(),
         Ok(wire::Kind::Codex) => wire::CodexSnapshot::decode(body)

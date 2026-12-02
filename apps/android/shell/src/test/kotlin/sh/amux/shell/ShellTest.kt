@@ -392,7 +392,7 @@ class ShellTest {
                 agent = agentKey,
                 name = "desk-work",
                 handle = "desk-work",
-                kind = Kind.ClaudeSdk,
+                kind = Kind.Claude,
                 provider = "claude",
                 providerName = "Claude",
                 attention = Attention.Idle,
@@ -484,7 +484,7 @@ class ShellTest {
 
         // Deliver an AskCard via runtime event stream and answer it
         val ask = AskCard(
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             key = "ask-shell-1",
             itemKey = "item-1",
             position = 1L,
@@ -547,7 +547,7 @@ class ShellTest {
             agent = agentKey,
             name = name,
             handle = name,
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             provider = "claude",
             providerName = "Claude",
             attention = Attention.Idle,
@@ -826,7 +826,7 @@ class ShellTest {
         }
 
         val askOne = AskCard(
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             key = "ask-one",
             itemKey = "item-1",
             position = 1L,
@@ -1431,8 +1431,8 @@ class ShellTest {
         private val initialFrame = ChatFrame(
             agent = agent,
             name = "desk-work",
-            provider = FixtureProviders.of(Kind.ClaudeSdk).first,
-            capabilities = FixtureProviders.of(Kind.ClaudeSdk).second,
+            provider = FixtureProviders.of(Kind.Claude).first,
+            capabilities = FixtureProviders.of(Kind.Claude).second,
             phase = PhaseView.Idle,
             composer = ComposerView(mode = Composer.Send, activity = null),
             controls = ControlsSummary(effort = null, mode = null, model = "Opus 4.6", permission = null),

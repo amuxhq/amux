@@ -534,7 +534,7 @@ message DiedNotice {
 // The kind is the interpreter.
 enum Kind {
   KIND_UNSPECIFIED = 0;
-  KIND_CLAUDE_SDK = 2;
+  KIND_CLAUDE = 2;
   KIND_CODEX = 3;
   // An agent program that speaks the Agent Client Protocol; which one is
   // the agent's provider id.

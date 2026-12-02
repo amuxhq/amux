@@ -74,7 +74,7 @@ impl analytics::Accounts for Profiles {
 /// `custom`, since its id is theirs to choose and may say anything.
 pub(crate) fn kind(kind: wire::Kind, provider: &str) -> Option<Kind> {
     match kind {
-        wire::Kind::ClaudeSdk => Some(Kind::ClaudeSdk),
+        wire::Kind::Claude => Some(Kind::Claude),
         wire::Kind::Codex => Some(Kind::Codex),
         wire::Kind::Acp => Some(match provider {
             "antigravity" => Kind::Antigravity,
@@ -136,11 +136,11 @@ impl InputShape {
     pub(crate) fn of(input: &wire::Input, provider: &str) -> Option<Self> {
         use wire::KindInput;
         Some(match input.decode_body()? {
-            KindInput::ClaudeSdk(input) => {
-                use wire::claude_sdk_input::Of;
+            KindInput::Claude(input) => {
+                use wire::claude_input::Of;
                 match input.of? {
-                    Of::Prompt(prompt) => Self::Prompt(Kind::ClaudeSdk, pages(&prompt)),
-                    Of::Answer(answer) => Self::Answer(Kind::ClaudeSdk, claude_ask(&answer)?),
+                    Of::Prompt(prompt) => Self::Prompt(Kind::Claude, pages(&prompt)),
+                    Of::Answer(answer) => Self::Answer(Kind::Claude, claude_ask(&answer)?),
                     _ => return None,
                 }
             }
@@ -372,8 +372,8 @@ mod tests {
             })),
             ..Default::default()
         };
-        let prompt = input(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Prompt(wire::PromptInput {
+        let prompt = input(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: "\u{FFFC}\u{FFFC}".into(),
                 attachments: vec![
                     page(vec![
@@ -401,10 +401,8 @@ mod tests {
                 },
             ]
         );
-        let words = input(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Prompt(
-                wire::PromptInput::default(),
-            )),
+        let words = input(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Prompt(wire::PromptInput::default())),
         });
         assert_eq!(InputShape::of(&words, "").unwrap().page_reviews(), []);
     }
@@ -423,8 +421,8 @@ mod tests {
                 queued: true
             })
         );
-        let answer = input(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Answer(wire::ClaudeAnswer {
+        let answer = input(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Answer(wire::ClaudeAnswer {
                 ask_key: "k".into(),
                 of: Some(wire::claude_answer::Of::Plan(wire::PlanAnswer::default())),
             })),
@@ -437,7 +435,7 @@ mod tests {
                 false
             )),
             Some(Event::AskAnswered {
-                kind: Kind::ClaudeSdk,
+                kind: Kind::Claude,
                 from: Origin::PairedHost(peer),
                 surface: Client::Ios,
                 ask: Ask::Plan
@@ -455,8 +453,8 @@ mod tests {
             InputShape::of(&approve, ""),
             Some(InputShape::Answer(Kind::Codex, Ask::Permission))
         );
-        let key = input(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Interrupt(wire::Interrupt {})),
+        let key = input(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Interrupt(wire::Interrupt {})),
         });
         assert_eq!(InputShape::of(&key, ""), None);
     }
@@ -495,6 +493,6 @@ mod tests {
                 agent.id
             );
         }
-        assert_eq!(kind(wire::Kind::ClaudeSdk, "claude"), Some(Kind::ClaudeSdk));
+        assert_eq!(kind(wire::Kind::Claude, "claude"), Some(Kind::Claude));
     }
 }

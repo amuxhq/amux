@@ -79,8 +79,8 @@ async fn dumps_without_its_secrets(kind: Kind) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_headless_claude_agent_dumps_without_its_secrets() {
-    dumps_without_its_secrets(Kind::ClaudeSdk).await;
+async fn a_claude_agent_dumps_without_its_secrets() {
+    dumps_without_its_secrets(Kind::Claude).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

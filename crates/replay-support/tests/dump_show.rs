@@ -32,7 +32,7 @@ fn every_section_of_a_bundle_prints() {
             manifest["dump_id"].as_str().unwrap()
         ),
         "errors none\n",
-        &format!("== agent {agent} (CLAUDE_SDK) ==\n"),
+        &format!("== agent {agent} (CLAUDE) ==\n"),
         &record,
         "\n== daemon core ==\n",
         &format!("-- journal of {agent} ("),
@@ -78,13 +78,13 @@ fn the_daemon_cores_part_prints_its_checkpoint_inputs_and_store() {
     let agent = AgentKey::new(own.clone(), [0x22; 16].to_vec());
     let path = core.join("store.sqlite");
     let mut store = Sqlite::open(&path, own).unwrap();
-    let mut row = AgentRow::new(agent.clone(), wire::Kind::ClaudeSdk, "/src/amux");
+    let mut row = AgentRow::new(agent.clone(), wire::Kind::Claude, "/src/amux");
     row.name = "worker".into();
     store.put_agent(&row).unwrap();
     let step = wire::Step {
         items: vec![wire::Item {
             key: "k".into(),
-            kind: wire::Kind::ClaudeSdk as i32,
+            kind: wire::Kind::Claude as i32,
             ..Default::default()
         }],
         ..Default::default()
@@ -153,7 +153,7 @@ fn the_binary_prints_one_agent_and_refuses_what_is_not_a_bundle() {
     assert!(printed.status.success());
     let text = String::from_utf8(printed.stdout).unwrap();
     assert_eq!(text, show::show(dumped.path(), Some(prefix)).unwrap());
-    assert!(text.contains(&format!("== agent {agent} (CLAUDE_SDK) ==")));
+    assert!(text.contains(&format!("== agent {agent} (CLAUDE) ==")));
 
     let unknown = run(&[
         dumped.path().as_os_str(),

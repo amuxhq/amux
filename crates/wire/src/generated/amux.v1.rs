@@ -2028,7 +2028,7 @@ impl BackgroundKind {
 #[repr(i32)]
 pub enum Kind {
     Unspecified = 0,
-    ClaudeSdk = 2,
+    Claude = 2,
     Codex = 3,
     /// An agent program that speaks the Agent Client Protocol; which one is
     /// the agent's provider id.
@@ -2042,7 +2042,7 @@ impl Kind {
     pub fn as_str_name(&self) -> &'static str {
         match self {
             Self::Unspecified => "KIND_UNSPECIFIED",
-            Self::ClaudeSdk => "KIND_CLAUDE_SDK",
+            Self::Claude => "KIND_CLAUDE",
             Self::Codex => "KIND_CODEX",
             Self::Acp => "KIND_ACP",
         }
@@ -2051,7 +2051,7 @@ impl Kind {
     pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
         match value {
             "KIND_UNSPECIFIED" => Some(Self::Unspecified),
-            "KIND_CLAUDE_SDK" => Some(Self::ClaudeSdk),
+            "KIND_CLAUDE" => Some(Self::Claude),
             "KIND_CODEX" => Some(Self::Codex),
             "KIND_ACP" => Some(Self::Acp),
             _ => None,
@@ -5318,7 +5318,7 @@ pub struct Input {
     pub input_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(enumeration = "Kind", tag = "2")]
     pub kind: i32,
-    /// ClaudeSdkInput, CodexInput or AcpInput, as `kind` names.
+    /// ClaudeInput, CodexInput or AcpInput, as `kind` names.
     #[prost(bytes = "vec", tag = "3")]
     pub body: ::prost::alloc::vec::Vec<u8>,
 }
@@ -16884,7 +16884,7 @@ impl ::prost::Name for ClaudeItem {
         "type.googleapis.com/amux.v1.ClaudeItem".into()
     }
 }
-/// A task headless Claude reports whose starting call it never showed; a
+/// A task Claude reports whose starting call it never showed; a
 /// task of a known call is progress on that call instead.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ClaudeTask {
@@ -16911,7 +16911,7 @@ impl ::prost::Name for ClaudeTask {
         "type.googleapis.com/amux.v1.ClaudeTask".into()
     }
 }
-/// A status headless Claude reports as an event worth a row; drawn hidden,
+/// A status Claude reports as an event worth a row; drawn hidden,
 /// read by the activity line until the compaction row lands.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ClaudeStatus {
@@ -16946,7 +16946,7 @@ pub struct ClaudeSnapshot {
     pub usage: ::core::option::Option<ClaudeUsage>,
     #[prost(message, repeated, tag = "5")]
     pub servers: ::prost::alloc::vec::Vec<ToolServer>,
-    /// The subagents and tasks headless Claude reports running.
+    /// The subagents and tasks Claude reports running.
     #[prost(message, repeated, tag = "8")]
     pub active_tasks: ::prost::alloc::vec::Vec<ClaudeTask>,
 }
@@ -16961,12 +16961,12 @@ impl ::prost::Name for ClaudeSnapshot {
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ClaudeSdkInput {
-    #[prost(oneof = "claude_sdk_input::Of", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11")]
-    pub of: ::core::option::Option<claude_sdk_input::Of>,
+pub struct ClaudeInput {
+    #[prost(oneof = "claude_input::Of", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11")]
+    pub of: ::core::option::Option<claude_input::Of>,
 }
-/// Nested message and enum types in `ClaudeSdkInput`.
-pub mod claude_sdk_input {
+/// Nested message and enum types in `ClaudeInput`.
+pub mod claude_input {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Of {
         #[prost(message, tag = "1")]
@@ -16993,14 +16993,14 @@ pub mod claude_sdk_input {
         Mode(super::SetMode),
     }
 }
-impl ::prost::Name for ClaudeSdkInput {
-    const NAME: &'static str = "ClaudeSdkInput";
+impl ::prost::Name for ClaudeInput {
+    const NAME: &'static str = "ClaudeInput";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ClaudeSdkInput".into()
+        "amux.v1.ClaudeInput".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ClaudeSdkInput".into()
+        "type.googleapis.com/amux.v1.ClaudeInput".into()
     }
 }
 /// Claude's usage limits. `state` says whether the agent can work at all,

@@ -91,7 +91,7 @@ fn every_kind_decodes_its_snapshot_including_the_four_strip_facts() {
     };
     let bodies = [
         (
-            Kind::ClaudeSdk,
+            Kind::Claude,
             wire::ClaudeSnapshot {
                 tasks: Some(tasks.clone()),
                 context: Some(context),
@@ -269,7 +269,7 @@ fn an_older_catalogue_answering_late_never_replaces_the_one_the_snapshot_names()
             vec!["b".to_owned()],
         )
     };
-    for kind in [Kind::ClaudeSdk, Kind::Codex] {
+    for kind in [Kind::Claude, Kind::Codex] {
         let naming = |revision, hash: &[u8]| {
             let mut snap = snapshot(kind, revision, Phase::Idle, &[], &[]);
             snap.catalogue = Some(hash.to_vec());
@@ -313,7 +313,7 @@ fn what_the_fetched_catalogue_offers_shows_while_the_snapshot_names_it() {
         commands: commands.clone(),
         ..Default::default()
     };
-    for kind in [Kind::ClaudeSdk, Kind::Codex] {
+    for kind in [Kind::Claude, Kind::Codex] {
         let naming = |revision, hash: &[u8]| {
             let mut snap = snapshot(kind, revision, Phase::Idle, &[], &[]);
             snap.catalogue = Some(hash.to_vec());

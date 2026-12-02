@@ -1,0 +1,10 @@
+{
+  "about": "An image attached to a prompt, then the same image read from the project: the prompt and the Read row carry it.",
+  "spec": {
+    "created_at_ms": 0
+  },
+  "recording": {
+    "path": "live/image/io.jsonl",
+    "format": "claude_io"
+  }
+}

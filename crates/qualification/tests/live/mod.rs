@@ -47,8 +47,8 @@ use tonic::transport::{Channel, Endpoint};
 use ui_state::{AgentState, ItemBody, OpenAsk};
 use wire::installation_service_client::InstallationServiceClient;
 use wire::{
-    AgentSettings, ClaudeAnswer, ClaudeSdkInput, CodexInput, Input, Item, Kind, Phase, Snapshot,
-    claude_answer, claude_sdk_input, codex_input, permission_answer, send_input_response,
+    AgentSettings, ClaudeAnswer, ClaudeInput, CodexInput, Input, Item, Kind, Phase, Snapshot,
+    claude_answer, claude_input, codex_input, permission_answer, send_input_response,
     session_event,
 };
 
@@ -338,7 +338,7 @@ impl Scenario {
             | Scenario::SubagentContinued
             | Scenario::SubagentResumed
             | Scenario::SubagentAmuxTools
-            | Scenario::SubagentElicitation => kind == Kind::ClaudeSdk,
+            | Scenario::SubagentElicitation => kind == Kind::Claude,
             Scenario::MultiTurn
             | Scenario::Compacted
             | Scenario::Cleared
@@ -403,7 +403,7 @@ impl Driver {
 
     fn tag(&self) -> &'static str {
         match self.kind {
-            Kind::ClaudeSdk => "claude_sdk",
+            Kind::Claude => "claude",
             Kind::Codex => "codex",
             Kind::Acp => "acp",
             Kind::Unspecified => "unknown",
@@ -1154,8 +1154,8 @@ impl Install {
             Kind::Codex => wire::KindInput::Codex(CodexInput {
                 of: Some(codex_input::Of::Interrupt(wire::Interrupt {})),
             }),
-            _ => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Interrupt(wire::Interrupt {})),
+            _ => wire::KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::Interrupt(wire::Interrupt {})),
             }),
         }
     }
@@ -1178,8 +1178,8 @@ impl Install {
                         })),
                     })),
                 };
-                Ok(wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                    of: Some(claude_sdk_input::Of::Answer(answer)),
+                Ok(wire::KindInput::Claude(ClaudeInput {
+                    of: Some(claude_input::Of::Answer(answer)),
                 }))
             }
             OpenAsk::Codex(ask) => {
@@ -1630,7 +1630,7 @@ impl Log {
     }
 
     /// Something of the provider's own follows the prompt: more than the
-    /// status headless Claude reports as it sends each request.
+    /// status Claude reports as it sends each request.
     fn under_way(&self, kind: Kind) -> bool {
         let items = self.ordered();
         items

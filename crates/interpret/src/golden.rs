@@ -8,7 +8,7 @@
 //!   "about": "what this fixture shows",
 //!   "spec": { "agent_id": "a1", "created_at_ms": 1000, "initial_prompt": "fix it",
 //!             "provider_args": ["--effort", "low"] },
-//!   "recording": { "path": "corpus.jsonl", "format": "claude_sdk_io" },
+//!   "recording": { "path": "corpus.jsonl", "format": "claude_io" },
 //!   "events": [
 //!     { "tick": 1500 },
 //!     { "fact": { "channel": "stream", "json": { "type": "ready" } } },
@@ -65,7 +65,7 @@ use serde_json::Value;
 use wire::{
     AgentSpec, ClaudeAnswer, CodexAnswer, Envelope, Input, Item, Phase, PromptInput,
     SendInputResponse, SendQueuedNow, Sender, SessionEvent, Snapshot, Step, WithdrawQueued,
-    claude_answer, claude_sdk_input, codex_input, send_input_response, sender, session_event,
+    claude_answer, claude_input, codex_input, send_input_response, sender, session_event,
 };
 
 pub use self::turns::TurnCoverage;
@@ -1069,9 +1069,9 @@ fn claude_answer(ask: &str, answer: &Value) -> Option<ClaudeAnswer> {
     })
 }
 
-/// The shared fixture vocabulary as a Claude SDK input.
-pub fn claude_sdk_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
-    use claude_sdk_input::Of;
+/// The shared fixture vocabulary as a Claude input.
+pub fn claude_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
+    use claude_input::Of;
     let of = match input {
         FixtureInput::Prompt { text } => Of::Prompt(prompt(text)),
         FixtureInput::Withdraw { target } => Of::Withdraw(withdraw(target)),
@@ -1094,7 +1094,7 @@ pub fn claude_sdk_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input
         FixtureInput::StopJob { key } => Of::StopJob(wire::StopJob { key: key.clone() }),
         FixtureInput::Raw { .. } => return None,
     };
-    Some(Input::new(input_id, wire::ClaudeSdkInput { of: Some(of) }))
+    Some(Input::new(input_id, wire::ClaudeInput { of: Some(of) }))
 }
 
 /// The shared fixture vocabulary as a Codex input.

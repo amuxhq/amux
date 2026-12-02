@@ -396,7 +396,7 @@ private func call(_ id: String, _ order: UInt64, opens agent: UInt8, group: Suba
 private func agents(_ standing: [(UInt8, PhaseView)]) -> ChatAgents {
     ChatAgents(
         agents: standing.map {
-            OpenedAgent(agent: AgentKey(host: [1], agent: [$0.0]), name: "sub-\($0.0)", kind: .claudeSdk, phase: $0.1)
+            OpenedAgent(agent: AgentKey(host: [1], agent: [$0.0]), name: "sub-\($0.0)", kind: .claude, phase: $0.1)
         },
         groups: [], live: .empty)
 }
@@ -1219,7 +1219,7 @@ final class ChatModelTests: XCTestCase {
 
     /// A prompt's text marks each attachment's place with U+FFFC, one per
     /// attachment in order (`Draft`'s contract, and docs/ATTACHMENTS.md):
-    /// headless Claude reads an attachment only where its placeholder is,
+    /// Claude reads an attachment only where its placeholder is,
     /// so a file, photo or long paste sent without one never reaches the
     /// model. The chips sit above the field, so the words carry none of
     /// their own; the sent draft must still place them.
@@ -1414,7 +1414,7 @@ final class ChatModelTests: XCTestCase {
     func testAQuestionCardsPicksStayUntilItsAskCloses() async {
         func card(_ key: String) -> AskCard {
             AskCard(
-                kind: .claudeSdk, key: key, itemKey: "", position: 1, count: 1, body: .question([]),
+                kind: .claude, key: key, itemKey: "", position: 1, count: 1, body: .question([]),
                 choices: [], replyInstead: false,
                 stopsTurn: true, defaultToNo: false, state: .open)
         }
@@ -1446,7 +1446,7 @@ final class ChatModelTests: XCTestCase {
     func testAFormsValuesStayUntilItsAskCloses() async {
         func card(_ key: String) -> AskCard {
             AskCard(
-                kind: .claudeSdk, key: key, itemKey: "", position: 1, count: 1,
+                kind: .claude, key: key, itemKey: "", position: 1, count: 1,
                 body: .form(server: "linear", message: "File an issue", fields: []),
                 choices: [], replyInstead: false,
                 stopsTurn: true, defaultToNo: false, state: .open)

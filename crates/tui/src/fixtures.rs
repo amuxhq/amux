@@ -4,7 +4,7 @@
 
 pub use interpret::Committer;
 use interpret::acp::Acp;
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
 use interpret::{Replayed, replay};
 use ratatui::Terminal;
@@ -21,7 +21,7 @@ use crate::theme::Theme;
 /// newest item time: caught up after the first frame, as a live chat is.
 pub fn frames(kind: Kind, name: &str) -> Vec<(String, SessionState, i64)> {
     let dir = match kind {
-        Kind::ClaudeSdk => "claude_sdk",
+        Kind::Claude => "claude",
         Kind::Acp => "acp",
         _ => "codex",
     };
@@ -30,7 +30,7 @@ pub fn frames(kind: Kind, name: &str) -> Vec<(String, SessionState, i64)> {
         .join(dir)
         .join(format!("{name}.json"));
     let replayed: Vec<Replayed> = match kind {
-        Kind::ClaudeSdk => replay::<ClaudeSdk>(&path),
+        Kind::Claude => replay::<Claude>(&path),
         Kind::Acp => replay::<Acp>(&path),
         _ => replay::<Codex>(&path),
     }
@@ -139,11 +139,11 @@ impl Named {
 
     pub fn state(self) -> (SessionState, i64) {
         match self {
-            Named::ClaudeWorking => frame_where(Kind::ClaudeSdk, "recorded_multi_turn", |state| {
+            Named::ClaudeWorking => frame_where(Kind::Claude, "recorded_multi_turn", |state| {
                 state.phase() == ui_state::PhaseView::Working && state.transcript().len() > 2
             }),
             Named::ClaudePermissionAsk => {
-                frame_where(Kind::ClaudeSdk, "recorded_permission_callback", |state| {
+                frame_where(Kind::Claude, "recorded_permission_callback", |state| {
                     ui_view::ask_card(state).is_some()
                 })
             }
@@ -199,7 +199,7 @@ fn listed(agent: &wire::Agent) -> ui_state::FleetMsg {
 /// phases and ends with it, as the daemon files them.
 pub fn family_frames(kind: Kind, name: &str) -> Vec<Family> {
     let dir = match kind {
-        Kind::ClaudeSdk => "claude_sdk",
+        Kind::Claude => "claude",
         _ => "codex",
     };
     let path = source_tree::crate_dir!()
@@ -207,7 +207,7 @@ pub fn family_frames(kind: Kind, name: &str) -> Vec<Family> {
         .join(dir)
         .join(format!("{name}.json"));
     let replayed: Vec<Replayed> = match kind {
-        Kind::ClaudeSdk => replay::<ClaudeSdk>(&path),
+        Kind::Claude => replay::<Claude>(&path),
         _ => replay::<Codex>(&path),
     }
     .unwrap_or_else(|error| panic!("{dir}/{name}: {error}"));

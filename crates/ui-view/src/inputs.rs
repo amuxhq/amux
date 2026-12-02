@@ -4,8 +4,8 @@
 //! caller gives each its id.
 
 use wire::{
-    ClaudeSdkInput, CodexInput, CreateAgentRequest, Interrupt, Kind, KindInput, PromptInput,
-    SendQueuedNow, StopJob, WithdrawQueued, claude_sdk_input, codex_input,
+    ClaudeInput, CodexInput, CreateAgentRequest, Interrupt, Kind, KindInput, PromptInput,
+    SendQueuedNow, StopJob, WithdrawQueued, claude_input, codex_input,
 };
 
 /// One act, before it is put in a kind's arm.
@@ -23,13 +23,13 @@ pub enum Act {
 /// never the kind's.
 pub fn act_input(kind: Kind, act: Act) -> Option<KindInput> {
     let of = match kind {
-        Kind::ClaudeSdk => KindInput::ClaudeSdk(ClaudeSdkInput {
+        Kind::Claude => KindInput::Claude(ClaudeInput {
             of: Some(match act {
-                Act::Prompt(prompt) => claude_sdk_input::Of::Prompt(prompt),
-                Act::Withdraw(withdraw) => claude_sdk_input::Of::Withdraw(withdraw),
-                Act::SendNow(now) => claude_sdk_input::Of::SendNow(now),
-                Act::Interrupt => claude_sdk_input::Of::Interrupt(Interrupt {}),
-                Act::StopJob(stop) => claude_sdk_input::Of::StopJob(stop),
+                Act::Prompt(prompt) => claude_input::Of::Prompt(prompt),
+                Act::Withdraw(withdraw) => claude_input::Of::Withdraw(withdraw),
+                Act::SendNow(now) => claude_input::Of::SendNow(now),
+                Act::Interrupt => claude_input::Of::Interrupt(Interrupt {}),
+                Act::StopJob(stop) => claude_input::Of::StopJob(stop),
             }),
         }),
         Kind::Codex => KindInput::Codex(CodexInput {

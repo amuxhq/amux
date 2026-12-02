@@ -116,7 +116,7 @@ pub fn main(provider: &str, command: &str, args: &[String], out: &Path) -> i32 {
     }
 }
 
-/// Headless Claude's initialize answer lists its models and commands and
+/// Claude's initialize answer lists its models and commands and
 /// names the account. Claude starts no tool server and runs no hook for it,
 /// except where the organization manages its MCP servers: Claude there
 /// refuses to be told to start none, and starts the organization's.
@@ -194,7 +194,7 @@ async fn ask_claude(command: &Path) -> Result<(Catalogue, bool), String> {
         }
     };
     Ok((
-        interpret::claude_sdk::host_catalogue(&initialized, applied.as_ref()),
+        interpret::claude::host_catalogue(&initialized, applied.as_ref()),
         claude_signed_in(&initialized.account),
     ))
 }

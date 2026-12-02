@@ -49,7 +49,7 @@ pub enum InputWhat {
 
 impl InputWhat {
     pub fn of(input: &Input) -> InputWhat {
-        use wire::{KindInput, acp_input as acp, claude_sdk_input as sdk, codex_input as codex};
+        use wire::{KindInput, acp_input as acp, claude_input as sdk, codex_input as codex};
         let prompt = |prompt: &wire::PromptInput| InputWhat::Prompt {
             text: prompt.text.clone(),
             attachments: prompt.attachments.clone(),
@@ -64,7 +64,7 @@ impl InputWhat {
             target: now.queued_input_id.clone(),
         };
         match &input.decode_body() {
-            Some(KindInput::ClaudeSdk(input)) => match &input.of {
+            Some(KindInput::Claude(input)) => match &input.of {
                 Some(sdk::Of::Prompt(p)) => prompt(p),
                 Some(sdk::Of::Answer(a)) => answer(&a.ask_key),
                 Some(sdk::Of::Withdraw(w)) => withdraw(w),

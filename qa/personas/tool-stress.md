@@ -33,7 +33,7 @@ amux.
 
 - A desk and a laptop with real providers, linked: `ctl host add desk --lan --provider real`,
   `ctl host add laptop --lan --provider real`, `ctl link desk laptop`.
-- Mostly Claude (`--kind claude-sdk`), with Codex beside it for comparison.
+- Mostly Claude (`--kind claude`), with Codex beside it for comparison.
 - When they hold a phone: agents created on the desk, then asked and answered from the phone.
 - The host's record (`ctl chat desk AGENT`) to see what the agent itself received.
 

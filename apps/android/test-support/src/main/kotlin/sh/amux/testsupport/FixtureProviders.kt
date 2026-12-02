@@ -20,7 +20,7 @@ object FixtureProviders {
             stopsJob = false, resumable = true, sendsNow = false,
             images = true, files = true, passesUnknownCommands = true,
         )
-        Kind.ClaudeSdk, Kind.Unspecified -> ProviderLabel(provider = "claude", name = "Claude") to Capabilities(
+        Kind.Claude, Kind.Unspecified -> ProviderLabel(provider = "claude", name = "Claude") to Capabilities(
             stopsJob = true, resumable = true, sendsNow = true,
             images = true, files = true, passesUnknownCommands = true,
         )

@@ -18,7 +18,7 @@
       "name": "planner",
       "host": "desk",
       "mode": "plan",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {
         "steps": [
           {
@@ -115,7 +115,7 @@
     {
       "name": "asker",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {
         "steps": [
           {
@@ -214,7 +214,7 @@
     {
       "name": "filer",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {
         "steps": [
           {
@@ -291,7 +291,7 @@
     {
       "name": "worker",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {
         "steps": [
           {
@@ -337,7 +337,7 @@
     {
       "name": "limited",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "prompt": "Rewrite the pricing page's FAQ.",
       "script": {
         "steps": [
@@ -380,7 +380,7 @@
     {
       "name": "expired",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "prompt": "Tidy the pairing section.",
       "script": {
         "steps": [
@@ -411,7 +411,7 @@
     {
       "name": "backups",
       "host": "cabin",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {
         "steps": [
           {

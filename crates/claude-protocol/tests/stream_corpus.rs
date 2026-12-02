@@ -1,4 +1,4 @@
-//! Every line of every headless Claude recording, in both directions,
+//! Every line of every Claude recording, in both directions,
 //! decodes with nothing left unknown. A failure here is provider drift, or a
 //! type that does not match what Claude writes.
 
@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::{differ, fixtures};
 
 /// The headless corpus: the live lane's captures.
-const ROOT: &str = "claude_sdk/live";
+const ROOT: &str = "claude/live";
 
 /// One recording's lines: where each came from, whether Claude wrote it,
 /// and the line.

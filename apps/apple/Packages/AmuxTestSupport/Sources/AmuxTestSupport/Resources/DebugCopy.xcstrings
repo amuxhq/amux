@@ -4201,14 +4201,14 @@
         }
       }
     },
-    "settings-claude-sdk" : {
+    "settings-claude" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "settings-claude-sdk"
+            "value" : "settings-claude"
           }
         }
       }
@@ -4321,14 +4321,14 @@
         }
       }
     },
-    "strip-claude-sdk" : {
+    "strip-claude" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "strip-claude-sdk"
+            "value" : "strip-claude"
           }
         }
       }

@@ -78,7 +78,7 @@ class AskCardViewTest {
         count: Long = 1L,
         stopsTurn: Boolean = true,
     ): AskCard = AskCard(
-        kind = Kind.ClaudeSdk,
+        kind = Kind.Claude,
         key = "ask-1",
         itemKey = "item-1",
         position = position,

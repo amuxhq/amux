@@ -89,7 +89,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
              Capabilities(
                 stopsJob: false, resumable: true, sendsNow: false,
                 images: true, files: true, passesUnknownCommands: true))
-        case .claudeSdk, .unspecified:
+        case .claude, .unspecified:
             (ProviderLabel(provider: "claude", name: "Claude"),
              Capabilities(
                 stopsJob: true, resumable: true, sendsNow: true,
@@ -98,7 +98,7 @@ public final class ScriptedChat: ChatSource, @unchecked Sendable {
     }
 
     public static func frame(
-        name: String = "refactor-auth", kind: Kind = .claudeSdk, phase: PhaseView = .idle,
+        name: String = "refactor-auth", kind: Kind = .claude, phase: PhaseView = .idle,
         mode: Composer = .send, activity: Activity? = nil, caughtUp: Bool = true,
         hasOlder: Bool = false, queue: [QueuedRow] = [], underway: [SentPrompt] = [],
         refused: [RefusedPrompt] = [], reviewChip: ReviewChip? = nil

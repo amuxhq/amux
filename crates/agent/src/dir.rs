@@ -12,7 +12,7 @@ pub const FACTS: &str = "facts";
 pub const PROVIDER_SESSION: &str = "provider-session";
 /// What the provider wrote to stderr.
 pub const PROVIDER_LOG: &str = "provider.log";
-/// Headless Claude's launch values, under private/, for a Claude behind a
+/// Claude's launch values, under private/, for a Claude behind a
 /// `.cmd` shim, whose shell can't carry them on its command line: the
 /// settings, the tool server's configuration and the system prompt it
 /// appends.

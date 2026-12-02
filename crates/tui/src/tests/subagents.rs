@@ -29,15 +29,11 @@ fn frame_at(kind: Kind, name: &str, label: &str) -> Family {
 /// The parallel fixture while its three subagents run, and once all three
 /// are done.
 fn running() -> Family {
-    frame_at(
-        Kind::ClaudeSdk,
-        "recorded_subagents_parallel",
-        "recorded 120:",
-    )
+    frame_at(Kind::Claude, "recorded_subagents_parallel", "recorded 120:")
 }
 
 fn finished() -> Family {
-    family_frames(Kind::ClaudeSdk, "recorded_subagents_parallel")
+    family_frames(Kind::Claude, "recorded_subagents_parallel")
         .pop()
         .unwrap()
 }
@@ -210,7 +206,7 @@ fn the_leader_opens_a_group_in_place_and_enter_opens_a_subagents_chat() {
 /// knows nothing of.
 #[test]
 fn a_subagent_waiting_on_you_reads_so_on_its_parents_row() {
-    let family = frame_at(Kind::ClaudeSdk, "recorded_subagent_ask", "recorded 57:");
+    let family = frame_at(Kind::Claude, "recorded_subagent_ask", "recorded 57:");
     let screen = chat_screen(&mut parent_view(&family), &family.state, &family);
     assert!(
         screen.contains("● Started in background Create asked.txt file · waiting on you"),
@@ -232,7 +228,7 @@ fn a_subagent_waiting_on_you_reads_so_on_its_parents_row() {
 /// digit answers it. A paste goes nowhere.
 #[test]
 fn keys_pressed_as_a_subagents_ask_appears_never_land_in_a_hidden_draft() {
-    let family = frame_at(Kind::ClaudeSdk, "recorded_subagent_ask", "recorded 57:");
+    let family = frame_at(Kind::Claude, "recorded_subagent_ask", "recorded 57:");
     let sub = &family.sub(0).state;
     let mut view = sub_view(&family, 0);
     let at = family.at;

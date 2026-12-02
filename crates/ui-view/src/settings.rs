@@ -674,31 +674,31 @@ fn picks(
 /// no such pick. The id is the sender's to fill.
 pub fn setting_input(kind: Kind, change: &SettingChange) -> Option<wire::Input> {
     use wire::{
-        AcpInput, ClaudeSdkInput, CodexInput, KindInput, SetEffort, SetMode, SetModel,
-        SetPermission, acp_input, claude_sdk_input, codex_input,
+        AcpInput, ClaudeInput, CodexInput, KindInput, SetEffort, SetMode, SetModel, SetPermission,
+        acp_input, claude_input, codex_input,
     };
     let model = |model: &String| SetModel {
         model: Some(model.clone()),
     };
     let of = match (kind, change) {
-        (Kind::ClaudeSdk, SettingChange::Model(name)) => KindInput::ClaudeSdk(ClaudeSdkInput {
-            of: Some(claude_sdk_input::Of::Model(model(name))),
+        (Kind::Claude, SettingChange::Model(name)) => KindInput::Claude(ClaudeInput {
+            of: Some(claude_input::Of::Model(model(name))),
         }),
-        (Kind::ClaudeSdk, SettingChange::Effort(effort)) => KindInput::ClaudeSdk(ClaudeSdkInput {
-            of: Some(claude_sdk_input::Of::Effort(SetEffort {
+        (Kind::Claude, SettingChange::Effort(effort)) => KindInput::Claude(ClaudeInput {
+            of: Some(claude_input::Of::Effort(SetEffort {
                 effort: Some(effort.clone()),
             })),
         }),
-        (Kind::ClaudeSdk, SettingChange::Permission(value)) if !value.is_empty() => {
-            KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Permission(SetPermission {
+        (Kind::Claude, SettingChange::Permission(value)) if !value.is_empty() => {
+            KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::Permission(SetPermission {
                     value: value.clone(),
                 })),
             })
         }
-        (Kind::ClaudeSdk, SettingChange::Mode(value)) if !value.is_empty() => {
-            KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Mode(SetMode {
+        (Kind::Claude, SettingChange::Mode(value)) if !value.is_empty() => {
+            KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::Mode(SetMode {
                     value: value.clone(),
                 })),
             })

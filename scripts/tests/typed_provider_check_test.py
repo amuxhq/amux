@@ -18,7 +18,7 @@ typed = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = typed
 SPEC.loader.exec_module(typed)
 
-FACTS = "crates/interpret/src/claude_sdk/facts.rs"
+FACTS = "crates/interpret/src/claude/facts.rs"
 
 
 class TypedProviderCheckTest(unittest.TestCase):

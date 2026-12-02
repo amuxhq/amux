@@ -946,7 +946,7 @@ mod tests {
         });
 
         let kept = settings
-            .remember(&picked(wire::Kind::ClaudeSdk, Some("sonnet"), Some("low")))
+            .remember(&picked(wire::Kind::Claude, Some("sonnet"), Some("low")))
             .unwrap()
             .expect("a change");
         assert_eq!(kept.new_agent.of("claude").model.as_deref(), Some("sonnet"));
@@ -957,7 +957,7 @@ mod tests {
 
         assert!(
             settings
-                .remember(&picked(wire::Kind::ClaudeSdk, Some("sonnet"), None))
+                .remember(&picked(wire::Kind::Claude, Some("sonnet"), None))
                 .unwrap()
                 .is_none(),
             "already so: the file is left alone"

@@ -3056,7 +3056,7 @@ pub(crate) fn subagent_capabilities(stops_job: bool) -> wire::AgentCapabilities 
 /// agent's own host, so it says what the agent can do there.
 fn fixed_capabilities(kind: wire::Kind) -> Option<wire::AgentCapabilities> {
     match kind {
-        wire::Kind::ClaudeSdk => Some(wire::AgentCapabilities::claude_sdk()),
+        wire::Kind::Claude => Some(wire::AgentCapabilities::claude()),
         wire::Kind::Codex => Some(wire::AgentCapabilities::codex()),
         wire::Kind::Acp | wire::Kind::Unspecified => None,
     }

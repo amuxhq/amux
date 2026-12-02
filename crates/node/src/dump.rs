@@ -1129,7 +1129,7 @@ mod tests {
             }
             let row = AgentRow::new(
                 store::AgentKey::new(host.clone(), agent),
-                wire::Kind::ClaudeSdk,
+                wire::Kind::Claude,
                 "/src/amux",
             );
             store.put_agent(&row).unwrap();

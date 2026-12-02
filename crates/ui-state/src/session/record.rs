@@ -360,14 +360,14 @@ fn queued(queued: QueuedInput) -> QueuedInput {
 /// An input by its arm, with the ask it answers and the queued input it
 /// withdraws or sends now; a prompt's text and attachments are emptied.
 fn input(input: Input) -> Input {
-    use wire::{KindInput, acp_input as acp, claude_sdk_input as sdk, codex_input as codex};
+    use wire::{KindInput, acp_input as acp, claude_input as sdk, codex_input as codex};
     let prompt = || wire::PromptInput::default();
     let claude_answer = |answer: wire::ClaudeAnswer| wire::ClaudeAnswer {
         ask_key: answer.ask_key,
         of: None,
     };
     let outline = match input.decode_body() {
-        Some(KindInput::ClaudeSdk(held)) => KindInput::ClaudeSdk(wire::ClaudeSdkInput {
+        Some(KindInput::Claude(held)) => KindInput::Claude(wire::ClaudeInput {
             of: held.of.map(|of| match of {
                 sdk::Of::Prompt(_) => sdk::Of::Prompt(prompt()),
                 sdk::Of::Answer(answer) => sdk::Of::Answer(claude_answer(answer)),

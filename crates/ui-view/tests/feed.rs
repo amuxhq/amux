@@ -39,7 +39,7 @@ impl Chat {
         let agent = wire::Agent {
             agent_id: b"agent".to_vec(),
             host_id: b"host".to_vec(),
-            kind: wire::Kind::ClaudeSdk as i32,
+            kind: wire::Kind::Claude as i32,
             provider: wire::agents::CLAUDE.into(),
             name: "worker".into(),
             lifecycle: wire::Lifecycle::Live as i32,

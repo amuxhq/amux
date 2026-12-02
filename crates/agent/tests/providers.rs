@@ -134,7 +134,7 @@ async fn the_catalogue_a_snapshot_names_is_in_the_agent_directory() {
     use prost::Message as _;
     use sha2::Digest as _;
 
-    for kind in [Kind::ClaudeSdk, Kind::Codex] {
+    for kind in [Kind::Claude, Kind::Codex] {
         let agent = Agent::start(Setup {
             kind,
             ..Setup::sdk()
@@ -164,10 +164,10 @@ async fn the_catalogue_a_snapshot_names_is_in_the_agent_directory() {
     }
 }
 
-/// A person's image reaches headless Claude as a native image block with
+/// A person's image reaches Claude as a native image block with
 /// the blob's bytes, right after the attachment's element in the text.
 #[tokio::test(flavor = "multi_thread")]
-async fn headless_claude_gets_a_persons_image_as_an_image_block() {
+async fn claude_gets_a_persons_image_as_an_image_block() {
     use sha2::Digest as _;
 
     let agent = Agent::start(Setup {
@@ -197,8 +197,8 @@ async fn headless_claude_gets_a_persons_image_as_an_image_block() {
     };
     let input = wire::Input::new(
         b"p1".to_vec(),
-        wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Prompt(wire::PromptInput {
+        wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: format!("What colour is {} here?", attachments::PLACEHOLDER),
                 attachments: vec![image.clone()],
             })),
@@ -308,7 +308,7 @@ async fn a_restart_from_the_checkpoint_re_emits_open_items_and_carries_keys_on()
         .await;
     let after = agent.log();
     // A key names one boundary: a later emission of it only fills that
-    // boundary in (headless Claude's first init), never another's.
+    // boundary in (Claude's first init), never another's.
     let mut kinds = std::collections::BTreeMap::<String, std::collections::BTreeSet<String>>::new();
     for (_, item) in after.items() {
         if let Some(kind) = boundary(&item) {
@@ -356,7 +356,7 @@ fn held_turn() -> Vec<Step> {
 }
 
 /// A parent's message reaches a one-shot child through the provider's own
-/// channel while its turn runs: headless Claude's stdin, Codex's injected
+/// channel while its turn runs: Claude's stdin, Codex's injected
 /// items. The child counts it accepted but unconsumed until the provider's
 /// record shows it taken, so the turn's end does not let the child exit
 /// under it; once consumed and answered, the child finishes.
@@ -398,7 +398,7 @@ async fn a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(kind: Kind
         "the message has its item"
     );
     // The provider's own record of taking the message comes before the
-    // agent's exit: headless Claude's reflection of it. Codex drains an item injected mid-turn into that
+    // agent's exit: Claude's reflection of it. Codex drains an item injected mid-turn into that
     // turn, so the message is consumed at the inject's acknowledgement and
     // no turn is started for it.
     let facts = agent.facts();
@@ -419,7 +419,7 @@ async fn a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(kind: Kind
         })
     };
     match kind {
-        Kind::ClaudeSdk => assert!(
+        Kind::Claude => assert!(
             taken("stream", &|line| line["type"] == "user"
                 && line["isReplay"] == true),
             "Claude reflected the message before the exit"
@@ -433,8 +433,8 @@ async fn a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(kind: Kind
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn headless_claude_takes_an_agent_message_on_stdin() {
-    a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(Kind::ClaudeSdk).await;
+async fn claude_takes_an_agent_message_on_stdin() {
+    a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(Kind::Claude).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -463,7 +463,7 @@ async fn answer(agent: &Agent, daemon: &mut Daemon, id: &[u8], answer: serde_jso
     let input = interpret::FixtureInput::Answer { ask, answer };
     let input = match agent.kind() {
         Kind::Codex => interpret::codex_input(id.to_vec(), &input),
-        _ => interpret::claude_sdk_input(id.to_vec(), &input),
+        _ => interpret::claude_input(id.to_vec(), &input),
     }
     .expect("an answer input");
     assert_eq!(daemon.input(input).await, Verdict::Accepted);
@@ -480,11 +480,11 @@ fn assert_no_drift(agent: &Agent) {
 const SDK_SESSION: &str = "d34066a8-442f-45df-b6b9-8c7054bd21c6";
 const SDK_PROMPT: &str = "Use AskUserQuestion to ask exactly one single-select question with header Color, question 'Which color do you prefer?', and options Red and Blue. Then repeat my answer.";
 
-/// Headless Claude: the initialize exchange, a turn whose thinking, tool
+/// Claude: the initialize exchange, a turn whose thinking, tool
 /// call and permission request interleave, the answer as a control reply,
 /// the turn's result, and the end of input when the agent stops.
 #[tokio::test(flavor = "multi_thread")]
-async fn headless_claude_replays_initialization_a_control_reply_and_the_end_of_input() {
+async fn claude_replays_initialization_a_control_reply_and_the_end_of_input() {
     let agent = Agent::start(Setup {
         replay: Some("sdk_question"),
         session: Some(SDK_SESSION),
@@ -514,10 +514,10 @@ async fn headless_claude_replays_initialization_a_control_reply_and_the_end_of_i
     assert_no_drift(&agent);
 }
 
-/// Headless Claude dies while its question is open: the agent records the
+/// Claude dies while its question is open: the agent records the
 /// exit, closes the ask and ends.
 #[tokio::test(flavor = "multi_thread")]
-async fn headless_claude_replays_transport_loss_mid_turn() {
+async fn claude_replays_transport_loss_mid_turn() {
     let agent = Agent::start(Setup {
         replay: Some("sdk_lost"),
         session: Some(SDK_SESSION),
@@ -592,7 +592,7 @@ async fn codex_replays_transport_loss_mid_turn() {
     assert_no_drift(&agent);
 }
 
-/// Headless Claude stopped before its first prompt never began its
+/// Claude stopped before its first prompt never began its
 /// session, so Claude has no transcript to resume: the next incarnation
 /// starts the session under the same id instead, and takes a prompt.
 #[tokio::test(flavor = "multi_thread")]
@@ -626,7 +626,7 @@ async fn a_headless_session_that_never_began_is_started_not_resumed() {
     assert_eq!(agent.exit().await, ExitCause::Stopped);
 }
 
-/// A `/clear` gives headless Claude a new session, which the next
+/// A `/clear` gives Claude a new session, which the next
 /// incarnation resumes: the conversation after the clear, not before it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_headless_clear_is_the_session_the_next_incarnation_resumes() {
@@ -734,7 +734,7 @@ async fn a_session_file_with_no_conversation_is_replaced_by_a_new_session() {
     assert_eq!(agent.exit().await, ExitCause::Stopped);
 }
 
-/// Headless Claude that ran a turn began its session: the next incarnation
+/// Claude that ran a turn began its session: the next incarnation
 /// resumes it (Claude refuses to start a session under an id it has).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_headless_session_that_began_is_resumed() {
@@ -770,13 +770,13 @@ async fn a_headless_session_that_began_is_resumed() {
     assert_eq!(agent.exit().await, ExitCause::Stopped);
 }
 
-/// Headless Claude spares its background subagents on an interrupt, as it
+/// Claude spares its background subagents on an interrupt, as it
 /// spares background shells, only when its host declares at initialize that
 /// it can stop each background task on its own. amux's interrupt ends the
 /// turn and leaves background work running on every kind, so the agent
 /// declares it.
 #[tokio::test(flavor = "multi_thread")]
-async fn headless_claude_is_told_at_initialize_that_amux_stops_each_task_on_its_own() {
+async fn claude_is_told_at_initialize_that_amux_stops_each_task_on_its_own() {
     let agent = Agent::start(Setup::sdk()).await;
     let _daemon = agent.dial().await;
     agent.ready().await;
@@ -792,11 +792,11 @@ async fn headless_claude_is_told_at_initialize_that_amux_stops_each_task_on_its_
     );
 }
 
-/// Headless Claude streams its subagents' text, thinking and prompts, and
+/// Claude streams its subagents' text, thinking and prompts, and
 /// its subagents' own subagents, only for a host whose initialize asks for
 /// them.
 #[tokio::test(flavor = "multi_thread")]
-async fn headless_claude_is_asked_at_initialize_to_forward_its_subagents_conversations() {
+async fn claude_is_asked_at_initialize_to_forward_its_subagents_conversations() {
     let agent = Agent::start(Setup::sdk()).await;
     let _daemon = agent.dial().await;
     agent.ready().await;
@@ -859,11 +859,11 @@ async fn a_headless_agent_under_a_managed_mcp_config_runs_and_says_its_tools_are
     assert_eq!(agent.exit().await, ExitCause::Stopped);
 }
 
-/// Headless Claude gets an image block only for bytes it reads natively,
+/// Claude gets an image block only for bytes it reads natively,
 /// typed by the bytes rather than the label; anything else goes as the
 /// file its element names.
 #[tokio::test(flavor = "multi_thread")]
-async fn headless_claude_gets_an_image_block_typed_by_its_bytes_and_anything_else_as_a_file() {
+async fn claude_gets_an_image_block_typed_by_its_bytes_and_anything_else_as_a_file() {
     use sha2::Digest as _;
 
     let agent = Agent::start(Setup {
@@ -900,8 +900,8 @@ async fn headless_claude_gets_an_image_block_typed_by_its_bytes_and_anything_els
     );
     let input = wire::Input::new(
         b"p1".to_vec(),
-        wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Prompt(wire::PromptInput {
+        wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: format!("{0} and {0}", attachments::PLACEHOLDER),
                 attachments: vec![png, svg],
             })),
@@ -970,8 +970,8 @@ async fn one_job_stops(kind: Kind) {
         ),
         _ => wire::Input::new(
             b"s1".to_vec(),
-            wire::ClaudeSdkInput {
-                of: Some(wire::claude_sdk_input::Of::StopJob(stop)),
+            wire::ClaudeInput {
+                of: Some(wire::claude_input::Of::StopJob(stop)),
             },
         ),
     };
@@ -998,8 +998,8 @@ async fn one_job_stops(kind: Kind) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn headless_claude_stops_one_background_job() {
-    one_job_stops(Kind::ClaudeSdk).await;
+async fn claude_stops_one_background_job() {
+    one_job_stops(Kind::Claude).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1,4 +1,4 @@
-//! fake-claude-sdk as a host sees it: every frame it composes has a recorded
+//! fake-claude as a host sees it: every frame it composes has a recorded
 //! shape, and it echoes, queues, folds and cancels the way Claude does.
 
 use std::process::Stdio;
@@ -33,8 +33,8 @@ impl Host {
     async fn start(script: Value) -> Self {
         let mut host = Host(
             Line::spawn(
-                Kind::ClaudeSdk,
-                source_tree::bin!("fake-claude-sdk"),
+                Kind::Claude,
+                source_tree::bin!("fake-claude"),
                 &[
                     "--print",
                     "--input-format",
@@ -383,7 +383,7 @@ async fn exit_ends_the_process_with_its_code_mid_turn() {
 }
 
 #[tokio::test]
-async fn a_script_asking_for_an_ask_headless_claude_cannot_raise_fails_to_start() {
+async fn a_script_asking_for_an_ask_claude_cannot_raise_fails_to_start() {
     crate::support::ready();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("script.json");
@@ -393,7 +393,7 @@ async fn a_script_asking_for_an_ask_headless_claude_cannot_raise_fails_to_start(
             .to_string(),
     )
     .unwrap();
-    let status = tokio::process::Command::new(source_tree::bin!("fake-claude-sdk"))
+    let status = tokio::process::Command::new(source_tree::bin!("fake-claude"))
         .env(provider_fakes::SCRIPT_ENV, &path)
         .stdin(Stdio::null())
         .status()

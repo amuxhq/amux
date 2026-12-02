@@ -419,7 +419,7 @@ internal object CatalogFixtures {
     fun subagent(index: Int): AgentKey = AgentKey(host = List(16) { 1 }, agent = List(16) { index })
 
     private fun opened(index: Int, title: String, phase: PhaseView): OpenedAgent =
-        OpenedAgent(agent = subagent(index), name = title, kind = Kind.ClaudeSdk, phase = phase)
+        OpenedAgent(agent = subagent(index), name = title, kind = Kind.Claude, phase = phase)
 
     /** The Agent call that started subagent [agent]. */
     private fun call(id: String, order: Long, description: String, agent: Int, state: CallPhase): Row = ScriptedChat.row(
@@ -478,7 +478,7 @@ internal object CatalogFixtures {
 
     fun nativeFrame(stop: JobStop): ChatFrame = ScriptedChat.frame(
         name = "sub-3f9a01c2",
-        kind = Kind.ClaudeSdk,
+        kind = Kind.Claude,
         phase = PhaseView.Working,
         mode = Composer.Native(stop),
         activity = Activity(kind = ActivityKind.Running("s07"), sinceMs = 0L, elapsedMs = 19_000L, turnElapsedMs = 19_000L),
@@ -502,7 +502,7 @@ internal object CatalogFixtures {
             agent = AgentKey(host = List(16) { 1 }, agent = List(16) { 2 }),
             name = "pairing-audit",
             handle = "pairing-audit",
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             provider = "claude",
             providerName = "Claude",
             attention = Attention.Working,
@@ -573,14 +573,14 @@ internal object CatalogFixtures {
     /** The agents a parent started: one waiting on the person, one working. */
     val family = FamilyHeader(
         children = listOf(
-            startedCard(3, "worker-2", Kind.ClaudeSdk, Attention.NeedsYou, "Laptop"),
+            startedCard(3, "worker-2", Kind.Claude, Attention.NeedsYou, "Laptop"),
             startedCard(4, "worker-3", Kind.Codex, Attention.Working, "Studio"),
         ),
         attention = Attention.NeedsYou,
         needYou = 1,
     )
 
-    val docsSweep = startedCard(5, "docs-sweep", Kind.ClaudeSdk, Attention.Exited, "Studio", ExitCause.Finished)
+    val docsSweep = startedCard(5, "docs-sweep", Kind.Claude, Attention.Exited, "Studio", ExitCause.Finished)
 
     // --- Settings -----------------------------------------------------------
 
@@ -592,7 +592,7 @@ internal object CatalogFixtures {
         "bypassPermissions" to "Bypass permissions",
     )
 
-    fun claudeSdkSettings(mode: String = "plan"): SettingsView {
+    fun claudeSettings(mode: String = "plan"): SettingsView {
         val efforts = listOf("low", "medium", "high", "xhigh", "max")
         return SettingsView(
             models = listOf(

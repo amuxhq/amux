@@ -821,7 +821,7 @@ mod tests {
         }
     }
 
-    /// Claude's permissions as headless Claude lists them, auto on the
+    /// Claude's permissions as Claude lists them, auto on the
     /// models that take it.
     fn claude_catalogue() -> Catalogue {
         let mut catalogue = offering(&["default", "acceptEdits", "auto", "bypassPermissions"]);

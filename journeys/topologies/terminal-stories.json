@@ -13,7 +13,7 @@
     {
       "name": "decision-sdk",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {"steps": [
         {"ask": {"permission": {"name": "Bash", "class": "consequential", "input": {"command": "deploy --check"}, "outcome": {"output": "deploy check: ok"}}}},
         {"text": {"chunks": ["The deploy check passed."]}},
@@ -33,7 +33,7 @@
     {
       "name": "keeper",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "prompt": "Remember this recovery turn.",
       "script": {"steps": [
         {"text": {"chunks": ["The recovery state is safely stored."]}},
@@ -47,7 +47,7 @@
     {
       "name": "reviewer",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {"steps": [
         {"text": {"chunks": ["I read the review."]}},
         "turn_end"

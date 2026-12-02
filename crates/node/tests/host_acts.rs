@@ -205,7 +205,7 @@ impl Host {
     pub fn copy(&self, name: &str) -> uuid::Uuid {
         let id = uuid::Uuid::new_v4();
         let key = AgentKey::new(peer().as_bytes().to_vec(), id.as_bytes().to_vec());
-        let mut row = AgentRow::new(key, wire::Kind::ClaudeSdk, "/");
+        let mut row = AgentRow::new(key, wire::Kind::Claude, "/");
         row.name = name.to_owned();
         self.install.store().put_agent(&row).unwrap();
         id
@@ -941,7 +941,7 @@ async fn a_subagents_authority_is_settled_against_the_permission_its_parents_hos
     // states on the call is what counts.
     let mut there = AgentRow::new(
         AgentKey::new(peer().as_bytes().to_vec(), host.there.as_bytes().to_vec()),
-        wire::Kind::ClaudeSdk,
+        wire::Kind::Claude,
         "/",
     );
     there.name = "caller-there".to_owned();

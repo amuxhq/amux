@@ -13,7 +13,7 @@ to them.
 | Layer | Claude | Codex | ACP agents | Holds |
 |---|---|---|---|---|
 | Protocol crate | [`claude-protocol`](../crates/claude-protocol/src/lib.rs) | [`codex-protocol`](../crates/codex-protocol/src/lib.rs) | [`acp-protocol`](../crates/acp-protocol/src/lib.rs) | Every message in both directions, as types, with a decoder and an encoder. Nothing else. |
-| Interpreter module | [`interpret::claude_sdk`](../crates/interpret/src/claude_sdk/mod.rs) | [`interpret::codex`](../crates/interpret/src/codex/mod.rs) | [`interpret::acp`](../crates/interpret/src/acp/mod.rs) | Deciding what to send and what what was received means. |
+| Interpreter module | [`interpret::claude`](../crates/interpret/src/claude/mod.rs) | [`interpret::codex`](../crates/interpret/src/codex/mod.rs) | [`interpret::acp`](../crates/interpret/src/acp/mod.rs) | Deciding what to send and what what was received means. |
 | Agent host module | [`agent::claude`](../crates/agent/src/claude.rs) | [`agent::provider`](../crates/agent/src/provider.rs) | [`agent::acp`](../crates/agent/src/acp.rs) | Starting the provider and carrying its bytes: launch arguments, the process, its stdin and stdout. |
 
 ## Protocol
@@ -74,7 +74,7 @@ takes every message type from its protocol crate.
 - `agent::claude` builds Claude Code's launch settings and the environment
   it scrubs, and checks whether a session exists to resume, which decides
   between resuming and starting afresh.
-- `agent::provider` starts headless Claude and `codex app-server` on their
+- `agent::provider` starts Claude and `codex app-server` on their
   stdin and stdout and carries whole messages to and from them as bytes,
   one per line; the agent process and its interpreter build and read them
   with `claude-protocol` and `codex-protocol`. The agent process uses it for

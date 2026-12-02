@@ -49,7 +49,7 @@ class ScriptedChatTest {
             rows = runRows,
             frame = ScriptedChat.frame(hasOlder = true),
             card = AskCard(
-                kind = Kind.ClaudeSdk,
+                kind = Kind.Claude,
                 key = "ask:1",
                 itemKey = "s2",
                 position = 1L,

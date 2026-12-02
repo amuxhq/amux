@@ -10,7 +10,7 @@ use wire::{
     SendInputResponse, SessionEvent, Snapshot, ToolClass, ToolState, session_event,
 };
 
-pub const KINDS: [Kind; 2] = [Kind::ClaudeSdk, Kind::Codex];
+pub const KINDS: [Kind; 2] = [Kind::Claude, Kind::Codex];
 
 /// The window's cap in cases about something else: more rows than any of
 /// them delivers.
@@ -100,7 +100,7 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
         ..wire::ApiError::default()
     };
     match kind {
-        Kind::ClaudeSdk => {
+        Kind::Claude => {
             let kind = match body.clone() {
                 Body::Prompt => sdk::Kind::Prompt(wire::Prompt { continued: false }),
                 Body::Text { complete } => sdk::Kind::Message(wire::Text { complete }),
@@ -265,7 +265,7 @@ pub fn ask(kind: Kind, key: &str) -> Vec<u8> {
 /// explicit unknown.
 pub fn snapshot_body(kind: Kind, asks: &[&str]) -> Vec<u8> {
     match kind {
-        Kind::ClaudeSdk => wire::ClaudeSnapshot {
+        Kind::Claude => wire::ClaudeSnapshot {
             asks: asks
                 .iter()
                 .map(|key| ClaudeAsk::decode(&ask(kind, key)[..]).unwrap())
@@ -317,7 +317,7 @@ pub fn snapshot(
 /// snapshot (an ACP agent here is one that offered nothing at `initialize`).
 pub fn capabilities(kind: Kind) -> wire::AgentCapabilities {
     match kind {
-        Kind::ClaudeSdk => wire::AgentCapabilities::claude_sdk(),
+        Kind::Claude => wire::AgentCapabilities::claude(),
         Kind::Codex => wire::AgentCapabilities::codex(),
         _ => wire::AgentCapabilities::acp(false, false, false),
     }
@@ -525,8 +525,8 @@ pub fn prompt_input(kind: Kind, id: &[u8], text: &str) -> Input {
         attachments: vec![],
     };
     let of = match kind {
-        Kind::ClaudeSdk => Of::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Prompt(prompt)),
+        Kind::Claude => Of::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Prompt(prompt)),
         }),
         _ => Of::Codex(wire::CodexInput {
             of: Some(wire::codex_input::Of::Prompt(prompt)),
@@ -542,8 +542,8 @@ pub fn answer_input(kind: Kind, id: &[u8], ask_key: &str) -> Input {
         of: None,
     };
     let of = match kind {
-        Kind::ClaudeSdk => Of::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Answer(answer)),
+        Kind::Claude => Of::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Answer(answer)),
         }),
         _ => Of::Codex(wire::CodexInput {
             of: Some(wire::codex_input::Of::Answer(wire::CodexAnswer {
@@ -563,8 +563,8 @@ pub fn send_now_input(kind: Kind, id: &[u8], target: &[u8]) -> Input {
         queued_input_id: target.to_vec(),
     };
     let of = match kind {
-        Kind::ClaudeSdk => Of::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::SendNow(now)),
+        Kind::Claude => Of::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::SendNow(now)),
         }),
         _ => Of::Codex(wire::CodexInput {
             of: Some(wire::codex_input::Of::SendNow(now)),

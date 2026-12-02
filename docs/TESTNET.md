@@ -16,7 +16,7 @@ the other suites is on [Testing](TESTING.md).
 
 Each host is a production daemon runtime (`node`) started inside the harness process, on its own temporary
 installation with its own identity, trust store, profile store and front door socket. Agents are real `amux
-agent` processes, running the scripted fake providers from `crates/provider-fakes` (`fake-claude-sdk`,
+agent` processes, running the scripted fake providers from `crates/provider-fakes` (`fake-claude`,
 `fake-codex`) in place of Claude and Codex. Links between hosts are real authenticated QUIC
 links over loopback. A declared relay is the production relay server on loopback, beside a stand-in for the
 account service that signs accounts in and mints relay credentials.
@@ -125,7 +125,7 @@ The same network as JSON, as `testnet serve` reads it:
 | `relay.accounts[]` | `{"name", "tier"}`, tier `pro` (the default: relayed tunnels) or `free` (hosts are listed; the relay opens no tunnels). |
 | `settle` | Start each declared agent only once the one before it has settled (see `settle(name)` below), so agents that come to rest in the same standing are listed in declaration order, the last declared as most recently active. Every declared agent must come to rest. Without it the agents start together and which first turn ends last is a race. |
 | `agents[].name`, `host` | Unique name; the host it runs on. |
-| `agents[].kind` | `claude_sdk` (the default) or `codex`: which fake runs and which interpreter reads it. |
+| `agents[].kind` | `claude` (the default) or `codex`: which fake runs and which interpreter reads it. |
 | `agents[].script` or `script_file` | What the fake plays, inline or from a file relative to the topology file; not both. |
 | `agents[].prompt` | The first prompt, sent at creation. |
 | `agents[].parent` | An agent declared earlier, on any host. The child is made as the parent's `start_subagent` tool makes one, by asking the parent's agent process: no client names a parent. |
@@ -516,7 +516,7 @@ empty net. With `RUST_LOG` set, the daemons' tracing goes to standard error.
      "dir": "/tmp/testnetAbc123/desk", "process": false, "supervised": false,
      "provider": "fake", "up": true, "lan_port": 53990}
   ],
-  "agents": [{"name": "worker", "host": "desk", "id": "…", "kind": "claude_sdk", "provider": "fake"}],
+  "agents": [{"name": "worker", "host": "desk", "id": "…", "kind": "claude", "provider": "fake"}],
   "cloud_url": "http://127.0.0.1:53212",
   "relay_tcp": "127.0.0.1:53213"
 }
@@ -631,7 +631,7 @@ what holds the port.
 | Topology | `host add NAME [--lan] [--discovery] [--bonjour] [--account A] [--process] [--supervised] [--provider real\|fake] [--script FILE] [--first-run]`, `host remove NAME`, `link A B`, `unlink A B`, `account add NAME [--tier pro\|free]` |
 | Faults | `sever A B`, `restore A B`, `flap A B --down D --up U`, `flap stop`, `net HOST\|relay [--loss P] [--delay D] [--jitter D] [--reorder P] [--rate R]`, `block-udp HOST on\|off`, `kill HOST`, `stop HOST`, `restart HOST`, `freeze AGENT`, `thaw AGENT` |
 | Accounts and releases | `sign-in HOST ACCOUNT`, `tier ACCOUNT pro\|free`, `release publish VERSION [--channel C] [--rollout P] [--broken]` |
-| Agents | `spawn NAME --host H [--kind claude-sdk\|codex] [--provider real\|fake] [--script FILE] [--prompt P] [--model M] [--permission P] [--mode M] [--parent A] [--cwd D] [--wait] [--timeout S]`, `send AGENT TEXT [--wait]`, `wait AGENT`, `settle-agent AGENT`, `resume AGENT [TEXT]`, `gate open NAME` |
+| Agents | `spawn NAME --host H [--kind claude\|codex] [--provider real\|fake] [--script FILE] [--prompt P] [--model M] [--permission P] [--mode M] [--parent A] [--cwd D] [--wait] [--timeout S]`, `send AGENT TEXT [--wait]`, `wait AGENT`, `settle-agent AGENT`, `resume AGENT [TEXT]`, `gate open NAME` |
 | A host's own record | `fleet HOST` (its own agents and its trusted peers', as its clients show them; rows a host it no longer trusts left behind are listed apart), `chat HOST AGENT` (each item with what its body decodes as, and the asks waiting on a person), `block HOST AGENT`, `provider-input AGENT` |
 | The real CLI | `amux HOST -- ARGS…`, with standard input passed through; bare `pair` runs in the background and prints its PIN and address, and `pair ADDRESS` naming one of the net's hosts goes through the pair's gate |
 | Terminal client | `tui open HOST [--size COLSxROWS] [--theme light\|dark \| --palette FILE] [--name N]`, `tui keys PANE KEY…`, `tui type PANE TEXT`, `tui paste PANE TEXT\|--file FILE\|--file -`, `tui clip PANE FILE [--image]`, `tui screen PANE`, `tui shot PANE`, `tui record PANE FILE [--every D] [--for D]`, `tui resize PANE COLSxROWS`, `tui watch PANE`, `tui close PANE`, `tui list` |

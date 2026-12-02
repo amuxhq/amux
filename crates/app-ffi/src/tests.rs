@@ -85,7 +85,7 @@ fn topology() -> Topology {
         })
         .agent(
             AgentDecl::new("worker", "desk")
-                .kind(FakeKind::ClaudeSdk)
+                .kind(FakeKind::Claude)
                 .steps(steps)
                 .prompt("go"),
         )

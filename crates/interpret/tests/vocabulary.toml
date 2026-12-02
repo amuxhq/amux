@@ -21,28 +21,28 @@
 [[row]]
 id = "C1"
 item = "Your message"
-claude_sdk = { mark = "full", carriers = ["item:prompt"], golden = [" prompt final "] }
+claude = { mark = "full", carriers = ["item:prompt"], golden = [" prompt final "] }
 codex = { mark = "full", carriers = ["item:prompt"], golden = [" prompt final "] }
 acp = { mark = "full", carriers = ["item:prompt"], golden = [" prompt final "] }
 
 [[row]]
 id = "C2"
 item = "Agent reply"
-claude_sdk = { mark = "full", carriers = ["item:message"], golden = [" message open "] }
+claude = { mark = "full", carriers = ["item:message"], golden = [" message open "] }
 codex = { mark = "full", carriers = ["item:message", "item:working_note"], golden = [" working_note "] }
 acp = { mark = "full", carriers = ["item:message"], golden = [" message open "] }
 
 [[row]]
 id = "C3"
 item = "Thinking"
-claude_sdk = { mark = "full", carriers = ["item:thinking"], golden = [" thinking ", "text=\"The user"] }
+claude = { mark = "full", carriers = ["item:thinking"], golden = [" thinking ", "text=\"The user"] }
 codex = { mark = "full", carriers = ["item:reasoning"], golden = [" reasoning ", " summary"] }
 acp = { mark = "full", carriers = ["item:thought"], golden = [" thought open "] }
 
 [[row]]
 id = "C4"
 item = "Message between agents"
-claude_sdk = { mark = "full", carriers = ["item:agent_message"], golden = [" agent_message "] }
+claude = { mark = "full", carriers = ["item:agent_message"], golden = [" agent_message "] }
 codex = { mark = "full", carriers = ["item:agent_message"], golden = [" agent_message "] }
 # An agent message is sent as a prompt of its own, labelled with its sender.
 acp = { mark = "full", carriers = ["item:agent_message"], golden = [" agent_message final "] }
@@ -52,14 +52,14 @@ acp = { mark = "full", carriers = ["item:agent_message"], golden = [" agent_mess
 [[row]]
 id = "C5"
 item = "Exploring"
-claude_sdk = { mark = "full", carriers = ["item:tool"], golden = [" tool final ", "\" Read TOOL_STATE_SUCCEEDED", " read"] }
+claude = { mark = "full", carriers = ["item:tool"], golden = [" tool final ", "\" Read TOOL_STATE_SUCCEEDED", " read"] }
 codex = { mark = "partial", carriers = ["item:work.web_search", "item:work.command"], golden = [" work ", " web_search "] }
 acp = { mark = "full", carriers = ["item:tool"], golden = [" tool final ", " READ SUCCEEDED "] }
 
 [[row]]
 id = "C6"
 item = "Command"
-claude_sdk = { mark = "partial", carriers = ["item:tool"], golden = [" tool final ", "\" Bash TOOL_STATE_SUCCEEDED"] }
+claude = { mark = "partial", carriers = ["item:tool"], golden = [" tool final ", "\" Bash TOOL_STATE_SUCCEEDED"] }
 codex = { mark = "full", carriers = ["item:work.command"], golden = [" work final ", " command ", " exit="] }
 # The command is in the call's title and input, as each agent writes them.
 acp = { mark = "partial", carriers = ["item:tool"], golden = [" tool final ", " EXECUTE SUCCEEDED "] }
@@ -67,14 +67,14 @@ acp = { mark = "partial", carriers = ["item:tool"], golden = [" tool final ", " 
 [[row]]
 id = "C7"
 item = "File edit"
-claude_sdk = { mark = "full", carriers = ["item:tool"], golden = [" tool final ", "\" Edit TOOL_STATE_SUCCEEDED"] }
+claude = { mark = "full", carriers = ["item:tool"], golden = [" tool final ", "\" Edit TOOL_STATE_SUCCEEDED"] }
 codex = { mark = "partial", carriers = ["item:work.file_change"], golden = [" work final ", " file_change "] }
 acp = { mark = "full", carriers = ["item:tool.diffs"], golden = [" tool final ", " EDIT ", " diff="] }
 
 [[row]]
 id = "C8"
 item = "File created, deleted, moved"
-claude_sdk = { mark = "partial", carriers = ["item:tool"], golden = [" tool final ", "\" Write TOOL_STATE_SUCCEEDED"] }
+claude = { mark = "partial", carriers = ["item:tool"], golden = [" tool final ", "\" Write TOOL_STATE_SUCCEEDED"] }
 codex = { mark = "full", carriers = ["item:work.file_change"], golden = [" work final ", " file_change ", " -> "] }
 # ACP's diffs mark a new file (no old text); a delete or a move is only its
 # call's kind.
@@ -83,7 +83,7 @@ acp = { mark = "partial", carriers = ["item:tool.diffs", "item:tool.kind"], gold
 [[row]]
 id = "C9"
 item = "Tool call"
-claude_sdk = { mark = "full", carriers = ["item:tool"], golden = [" tool final ", "·ask_the_operator TOOL_STATE_SUCCEEDED"] }
+claude = { mark = "full", carriers = ["item:tool"], golden = [" tool final ", "·ask_the_operator TOOL_STATE_SUCCEEDED"] }
 codex = { mark = "full", carriers = ["item:work.mcp"], golden = [" work final ", " mcp "] }
 # A tool server's call is a call of kind other, named as each agent names it.
 acp = { mark = "partial", carriers = ["item:tool"], golden = [" tool final ", " OTHER SUCCEEDED "] }
@@ -93,7 +93,7 @@ id = "C10"
 item = "Subagent"
 # Each Claude subagent is an agent of its own, which the call that started
 # it opens.
-claude_sdk = { mark = "full", carriers = ["item:tool", "item:tool.child_agent_id"], golden = [" Agent TOOL_STATE_", " opens=sub-"] }
+claude = { mark = "full", carriers = ["item:tool", "item:tool.child_agent_id"], golden = [" Agent TOOL_STATE_", " opens=sub-"] }
 codex = { mark = "partial", carriers = ["item:work.collab"], golden = [" work ", " collab "] }
 # ACP's subagents are not typed yet.
 acp = { mark = "none" }
@@ -101,21 +101,21 @@ acp = { mark = "none" }
 [[row]]
 id = "C11"
 item = "Background process"
-claude_sdk = { mark = "partial", carriers = ["item:tool", "envelope:jobs"], golden = ["snapshot ", " background=", "!background=?", "!background=[]"] }
+claude = { mark = "partial", carriers = ["item:tool", "envelope:jobs"], golden = ["snapshot ", " background=", "!background=?", "!background=[]"] }
 codex = { mark = "partial", carriers = ["item:work.command", "envelope:jobs"], golden = ["snapshot ", " background=", "!background=?", "!background=[]"] }
 acp = { mark = "none" }
 
 [[row]]
 id = "C12"
 item = "Image"
-claude_sdk = { mark = "none" }
+claude = { mark = "none" }
 codex = { mark = "full", carriers = ["item:work.image"], golden = [" work ", " image "] }
 acp = { mark = "none" }
 
 [[row]]
 id = "C13"
 item = "Slash command output"
-claude_sdk = { mark = "partial", carriers = ["item:slash"], golden = [" slash final "] }
+claude = { mark = "partial", carriers = ["item:slash"], golden = [" slash final "] }
 codex = { mark = "partial", carriers = ["item:command_output"], golden = [" command_output final "] }
 # An agent's slash command answers in its reply.
 acp = { mark = "none" }
@@ -125,14 +125,14 @@ acp = { mark = "none" }
 [[row]]
 id = "C14"
 item = "Permission to use a tool"
-claude_sdk = { mark = "full", carriers = ["ask:permission", "item:tool.decision"], golden = ["asks=[", " permission:"] }
+claude = { mark = "full", carriers = ["ask:permission", "item:tool.decision"], golden = ["asks=[", " permission:"] }
 codex = { mark = "full", carriers = ["ask:command", "ask:file_change", "ask:mcp_tool"], golden = ["asks=[", " command "] }
 acp = { mark = "full", carriers = ["ask:permission"], golden = ["asks=[", ":permission["] }
 
 [[row]]
 id = "C15"
 item = "Question"
-claude_sdk = { mark = "full", carriers = ["ask:question", "item:ask.question", "item:ask.closed.answers"], golden = [" ask final ", " question×", " ASK_OUTCOME_ANSWERED answered "] }
+claude = { mark = "full", carriers = ["ask:question", "item:ask.question", "item:ask.closed.answers"], golden = [" ask final ", " question×", " ASK_OUTCOME_ANSWERED answered "] }
 codex = { mark = "partial", carriers = ["ask:question", "item:ask.question", "item:ask.closed.answers"], golden = [" ask final ", " question×", " ASK_OUTCOME_ANSWERED answered "] }
 # Antigravity asks its questions as a form (C17); Grok's own question
 # request is refused, as the answer it takes was never recorded.
@@ -141,28 +141,28 @@ acp = { mark = "none" }
 [[row]]
 id = "C16"
 item = "Plan review"
-claude_sdk = { mark = "full", carriers = ["item:plan", "ask:plan"], golden = [" plan final ", " PLAN_VERDICT_APPROVED"] }
+claude = { mark = "full", carriers = ["item:plan", "ask:plan"], golden = [" plan final ", " PLAN_VERDICT_APPROVED"] }
 codex = { mark = "full", carriers = ["item:plan", "ask:plan"], golden = [" plan final ", " PLAN_VERDICT_APPROVED"] }
 acp = { mark = "none" }
 
 [[row]]
 id = "C17"
 item = "Form from a tool server"
-claude_sdk = { mark = "full", carriers = ["ask:form", "ask:link", "item:ask.form", "item:ask.link", "item:ask.closed.fields"], golden = [" ask final ", " form ", " ASK_OUTCOME_ANSWERED fields=["] }
+claude = { mark = "full", carriers = ["ask:form", "ask:link", "item:ask.form", "item:ask.link", "item:ask.closed.fields"], golden = [" ask final ", " form ", " ASK_OUTCOME_ANSWERED fields=["] }
 codex = { mark = "full", carriers = ["ask:mcp_form", "ask:mcp_link", "item:ask.form", "item:ask.link", "item:ask.closed.fields"], golden = [" ask final ", " form ", " ASK_OUTCOME_ANSWERED fields=["] }
 acp = { mark = "full", carriers = ["ask:form", "ask:link", "item:ask.form", "item:ask.link", "item:ask.closed.fields"], golden = [" ask final ", " form ", " ASK_OUTCOME_ANSWERED fields=["] }
 
 [[row]]
 id = "C18"
 item = "Access grant"
-claude_sdk = { mark = "na" }
+claude = { mark = "na" }
 codex = { mark = "full", carriers = ["ask:access", "item:ask.access", "item:ask.closed.grant"], golden = [" ask final ", " access ", " ASK_OUTCOME_ANSWERED granted "] }
 acp = { mark = "none" }
 
 [[row]]
 id = "C19"
 item = "Automatic review"
-claude_sdk = { mark = "na" }
+claude = { mark = "na" }
 codex = { mark = "partial", carriers = ["item:verdict"], golden = [" verdict "] }
 acp = { mark = "none" }
 
@@ -171,21 +171,21 @@ acp = { mark = "none" }
 [[row]]
 id = "C20"
 item = "Turn finished"
-claude_sdk = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended completed "] }
+claude = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended completed "] }
 codex = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended completed "] }
 acp = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended completed "] }
 
 [[row]]
 id = "C21"
 item = "Stopped"
-claude_sdk = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended interrupted "] }
+claude = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended interrupted "] }
 codex = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended interrupted "] }
 acp = { mark = "full", carriers = ["step:turns.outcome"], golden = [" ended interrupted "] }
 
 [[row]]
 id = "C22"
 item = "Compaction"
-claude_sdk = { mark = "full", carriers = ["item:compaction"], golden = [" compaction final "] }
+claude = { mark = "full", carriers = ["item:compaction"], golden = [" compaction final "] }
 # Codex says no tokens before or after, nor who started it.
 codex = { mark = "partial", carriers = ["item:compaction"], golden = [" compaction final "] }
 # Tokens before and after only where the agent says (Grok's own report).
@@ -194,7 +194,7 @@ acp = { mark = "partial", carriers = ["item:compaction"], golden = [" compaction
 [[row]]
 id = "C23"
 item = "Error"
-claude_sdk = { mark = "full", carriers = ["item:api_error"], golden = [" api_error "] }
+claude = { mark = "full", carriers = ["item:api_error"], golden = [" api_error "] }
 codex = { mark = "full", carriers = ["item:error"], golden = [" error ", " retry"] }
 # An error answers a prompt once; ACP has no retries to show.
 acp = { mark = "partial", carriers = ["item:error"], golden = [" error final "] }
@@ -202,7 +202,7 @@ acp = { mark = "partial", carriers = ["item:error"], golden = [" error final "] 
 [[row]]
 id = "C24"
 item = "Model switched"
-claude_sdk = { mark = "full", carriers = ["item:model_switch"], golden = [" model_switch "] }
+claude = { mark = "full", carriers = ["item:model_switch"], golden = [" model_switch "] }
 # Codex keeps the chosen model and says it routed one request elsewhere in a
 # warning, which is all its own app shows.
 codex = { mark = "partial", carriers = ["item:error"], golden = [" warning ", "routed to"] }
@@ -211,7 +211,7 @@ acp = { mark = "none" }
 [[row]]
 id = "C25"
 item = "Session boundaries"
-claude_sdk = { mark = "full", carriers = ["item:boundary"], golden = [" boundary ", "BOUNDARY_KIND_CLEARED"] }
+claude = { mark = "full", carriers = ["item:boundary"], golden = [" boundary ", "BOUNDARY_KIND_CLEARED"] }
 codex = { mark = "full", carriers = ["item:boundary"], golden = [" boundary ", "BOUNDARY_KIND_RESUMED"] }
 acp = { mark = "full", carriers = ["item:boundary"], golden = [" boundary ", "BOUNDARY_KIND_RESUMED"] }
 
@@ -220,28 +220,28 @@ acp = { mark = "full", carriers = ["item:boundary"], golden = [" boundary ", "BO
 [[row]]
 id = "C26"
 item = "Task list"
-claude_sdk = { mark = "partial", carriers = ["snapshot:tasks"], golden = ["snapshot ", " tasks=", "!tasks=?"] }
+claude = { mark = "partial", carriers = ["snapshot:tasks"], golden = ["snapshot ", " tasks=", "!tasks=?"] }
 codex = { mark = "full", carriers = ["snapshot:plan"], golden = ["snapshot ", " plan=", "!plan=?"] }
 acp = { mark = "full", carriers = ["snapshot:plan"], golden = ["snapshot ", " plan=", "!plan=?"] }
 
 [[row]]
 id = "C27"
 item = "Context used"
-claude_sdk = { mark = "full", carriers = ["snapshot:context"], golden = ["snapshot ", " context=", "!context=?"] }
+claude = { mark = "full", carriers = ["snapshot:context"], golden = ["snapshot ", " context=", "!context=?"] }
 codex = { mark = "full", carriers = ["snapshot:context"], golden = ["snapshot ", " context=", "!context=?"] }
 acp = { mark = "full", carriers = ["snapshot:context"], golden = ["snapshot ", " context=", "!context=?"] }
 
 [[row]]
 id = "C28"
 item = "Model, effort, mode"
-claude_sdk = { mark = "full", carriers = ["envelope:status.settings.model", "envelope:model_name", "envelope:status.settings.effort", "envelope:status.settings.permission"], golden = ["snapshot settings ", " effort=", "!effort=?", "!model=?"] }
+claude = { mark = "full", carriers = ["envelope:status.settings.model", "envelope:model_name", "envelope:status.settings.effort", "envelope:status.settings.permission"], golden = ["snapshot settings ", " effort=", "!effort=?", "!model=?"] }
 codex = { mark = "full", carriers = ["envelope:status.settings.model", "envelope:model_name", "envelope:status.settings.effort", "envelope:status.settings.mode", "snapshot:approval_policy"], golden = ["snapshot settings ", " effort=", "!effort=?", "!model=?"] }
 acp = { mark = "full", carriers = ["envelope:status.settings.model", "envelope:model_name", "envelope:status.settings.effort", "envelope:status.settings.permission", "envelope:status.settings.mode"], golden = ["snapshot settings ", " effort=", "!effort=?", "!model=?"] }
 
 [[row]]
 id = "C29"
 item = "Usage limits"
-claude_sdk = { mark = "full", carriers = ["snapshot:usage"], golden = ["snapshot ", " usage=", "!usage=?"] }
+claude = { mark = "full", carriers = ["snapshot:usage"], golden = ["snapshot ", " usage=", "!usage=?"] }
 codex = { mark = "full", carriers = ["snapshot:usage"], golden = ["snapshot ", " usage=", "!usage=?"] }
 # ACP reports a session's tokens and cost, not its limits.
 acp = { mark = "none" }
@@ -249,13 +249,13 @@ acp = { mark = "none" }
 [[row]]
 id = "C30"
 item = "Tool server health"
-claude_sdk = { mark = "full", carriers = ["snapshot:servers"], golden = ["snapshot ", " servers=", "!servers=?"] }
+claude = { mark = "full", carriers = ["snapshot:servers"], golden = ["snapshot ", " servers=", "!servers=?"] }
 codex = { mark = "full", carriers = ["snapshot:servers"], golden = ["snapshot ", " servers=", "!servers=?"] }
 acp = { mark = "none" }
 
 [[row]]
 id = "C31"
 item = "Sign-in problem"
-claude_sdk = { mark = "full", carriers = ["envelope:sign_in"], golden = ["snapshot ", " sign_in=", "!sign_in=?", "!sign_in=SIGNED_IN "] }
+claude = { mark = "full", carriers = ["envelope:sign_in"], golden = ["snapshot ", " sign_in=", "!sign_in=?", "!sign_in=SIGNED_IN "] }
 codex = { mark = "full", carriers = ["envelope:sign_in"], golden = ["snapshot ", " sign_in=", "!sign_in=?", "!sign_in=SIGNED_IN "] }
 acp = { mark = "full", carriers = ["envelope:sign_in"], golden = ["snapshot ", " sign_in=SIGNED_OUT"] }

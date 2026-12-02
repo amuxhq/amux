@@ -25,7 +25,7 @@ pub fn agent(kind: Kind, phase: Phase) -> wire::Agent {
         host_id: b"host".to_vec(),
         kind: kind as i32,
         provider: match kind {
-            Kind::ClaudeSdk => wire::agents::CLAUDE,
+            Kind::Claude => wire::agents::CLAUDE,
             Kind::Codex => wire::agents::CODEX,
             _ => "opencode",
         }
@@ -71,7 +71,7 @@ pub fn all_rows(state: &SessionState) -> Vec<Row> {
 /// snapshot (an ACP agent here is one that said nothing at `initialize`).
 pub fn capabilities(kind: Kind) -> wire::AgentCapabilities {
     match kind {
-        Kind::ClaudeSdk => wire::AgentCapabilities::claude_sdk(),
+        Kind::Claude => wire::AgentCapabilities::claude(),
         Kind::Codex => wire::AgentCapabilities::codex(),
         _ => wire::AgentCapabilities::acp(false, false, false),
     }

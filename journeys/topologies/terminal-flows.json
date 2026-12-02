@@ -11,7 +11,7 @@
       "name": "planner",
       "host": "desk",
       "mode": "plan",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {"steps": [
         {"tool": {"name": "Write", "class": "consequential", "input": {"file_path": "/home/person/.claude/plans/move-the-journal.md", "content": "# Move the journal\n\n1. Copy the journal to the new store.\n2. Point the daemon at it.\n3. Delete the old journal."}}},
         {"ask": {"plan": {"markdown": "# Move the journal\n\n1. Copy the journal to the new store.\n2. Point the daemon at it.\n3. Delete the old journal."}}},
@@ -40,7 +40,7 @@
     {
       "name": "asker",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {"steps": [
         {"ask": {"question": {"questions": [
           {"question": "How should the settings screen be laid out?", "header": "Layout", "options": [
@@ -71,7 +71,7 @@
     {
       "name": "filer",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {"steps": [
         {"ask": {"form": {"server": "linear", "message": "Linear needs a few details before it can create the issue.", "schema": {"type": "object", "properties": {"title": {"type": "string", "title": "Title", "description": "One line, as it will read in the backlog."}, "team": {"type": "string", "title": "Team", "enum": ["FOX", "CORE"]}, "estimate": {"type": "integer", "title": "Estimate"}}, "required": ["title", "team"]}}}},
         {"text": {"chunks": ["Filed it in Linear."]}},
@@ -91,7 +91,7 @@
     {
       "name": "worker",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {"steps": [
         {"text": {"chunks": ["Starting the long run."]}},
         {"tool": {"name": "Bash", "class": "consequential", "input": {"command": "scripts/soak --for 1h", "description": "Soak"}, "outcome": {"output": "soak: ok"}, "wait_for": "run-done"}},
@@ -104,7 +104,7 @@
     {
       "name": "limited",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "prompt": "Rewrite the pricing page's FAQ.",
       "script": {"steps": [
         {"text": {"chunks": ["The FAQ is rewritten."]}},
@@ -117,7 +117,7 @@
     {
       "name": "expired",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "prompt": "Tidy the pairing section.",
       "script": {"steps": [
         {"text": {"chunks": ["Tidied."]}},
@@ -130,7 +130,7 @@
     {
       "name": "backups",
       "host": "cabin",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {"steps": [
         {"text": {"chunks": ["Last night's backup finished with no errors."]}},
         "turn_end"

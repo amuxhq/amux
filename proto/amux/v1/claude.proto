@@ -6,7 +6,7 @@ import "amux/v1/chat.proto";
 import "amux/v1/records.proto";
 
 // Claude's bodies: the item and snapshot messages encoded into Item.body
-// and Snapshot.body for kind claude_sdk, the inputs it accepts, and the
+// and Snapshot.body for kind claude, the inputs it accepts, and the
 // answers inside them.
 
 // ---------------------------------------------------------------------------
@@ -37,7 +37,7 @@ message ClaudeItem {
   }
 }
 
-// A task headless Claude reports whose starting call it never showed; a
+// A task Claude reports whose starting call it never showed; a
 // task of a known call is progress on that call instead.
 message ClaudeTask {
   string task_id = 1;
@@ -56,7 +56,7 @@ enum TaskState {
   TASK_STATE_STOPPED = 4;
 }
 
-// A status headless Claude reports as an event worth a row; drawn hidden,
+// A status Claude reports as an event worth a row; drawn hidden,
 // read by the activity line until the compaction row lands.
 message ClaudeStatus {
   SdkStatus status = 1;
@@ -78,15 +78,15 @@ message ClaudeSnapshot {
   ContextMeter context = 3;
   ClaudeUsage usage = 4;
   repeated ToolServer servers = 5;
-  // The subagents and tasks headless Claude reports running.
+  // The subagents and tasks Claude reports running.
   repeated ClaudeTask active_tasks = 8;
 }
 
 // ---------------------------------------------------------------------------
-// Claude through the SDK
+// Claude
 // ---------------------------------------------------------------------------
 
-message ClaudeSdkInput {
+message ClaudeInput {
   oneof of {
     PromptInput prompt = 1;
     ClaudeAnswer answer = 2;

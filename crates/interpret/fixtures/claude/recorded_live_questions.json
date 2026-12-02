@@ -1,0 +1,10 @@
+{
+  "about": "Two questions asked together, the first skipped and the second answered, then a third replied to instead.",
+  "spec": {
+    "created_at_ms": 0
+  },
+  "recording": {
+    "path": "live/questions/io.jsonl",
+    "format": "claude_io"
+  }
+}

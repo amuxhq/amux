@@ -29,7 +29,7 @@ pub fn agent(kind: Kind) -> wire::Agent {
 pub fn offered_providers() -> Vec<wire::ProviderOnHost> {
     vec![
         hinted(
-            offered("claude", "Claude", Kind::ClaudeSdk),
+            offered("claude", "Claude", Kind::Claude),
             "Run claude and sign in with /login.",
         ),
         hinted(offered("codex", "Codex", Kind::Codex), "Run codex login."),
@@ -47,7 +47,7 @@ pub fn offered(id: &str, name: &str, kind: Kind) -> wire::ProviderOnHost {
             ..Default::default()
         }),
         capabilities: Some(match kind {
-            Kind::ClaudeSdk => wire::AgentCapabilities::claude_sdk(),
+            Kind::Claude => wire::AgentCapabilities::claude(),
             Kind::Codex => wire::AgentCapabilities::codex(),
             _ => wire::AgentCapabilities::acp(true, true, false),
         }),

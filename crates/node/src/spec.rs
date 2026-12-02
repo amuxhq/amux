@@ -110,7 +110,7 @@ fn claude_permission_mode(settings: &AgentSettings) -> Option<&String> {
 pub fn resolve(kind: Kind, provider: &str, settings: &AgentSettings, args: &[String]) -> Resolved {
     let settings = settings.clone();
     let provider_args = match kind {
-        Kind::ClaudeSdk => {
+        Kind::Claude => {
             let mut args = args.to_vec();
             for (flag, value) in [
                 ("--model", settings.model.as_ref()),
@@ -178,7 +178,7 @@ impl Picked {
 
     /// The pick a mid-chat input makes as it is accepted, if it makes one:
     /// Codex's alone, which takes a model or effort without asking its
-    /// program. Headless Claude and an ACP agent ask theirs, which may
+    /// program. Claude and an ACP agent ask theirs, which may
     /// refuse, so their picks are kept once the program took them
     /// ([`Picked::taken`]).
     pub fn of_input(input: &wire::Input, provider: &str) -> Option<Self> {
@@ -189,7 +189,7 @@ impl Picked {
                 codex::Of::Effort(set) => (None, set.effort),
                 _ => return None,
             },
-            KindInput::ClaudeSdk(_) | KindInput::Acp(_) => return None,
+            KindInput::Claude(_) | KindInput::Acp(_) => return None,
         };
         Self {
             kind: Kind::Codex,
@@ -313,7 +313,7 @@ fn program(launch: &Launch, kind: Kind, resolved: &Resolved) -> Result<Program, 
     };
     match kind {
         Kind::Codex => Ok(common(&launch.codex_command)),
-        Kind::ClaudeSdk => Ok(common(&launch.claude_command)),
+        Kind::Claude => Ok(common(&launch.claude_command)),
         Kind::Acp => {
             let agent = launch
                 .agents
@@ -494,12 +494,12 @@ mod tests {
     #[test]
     fn a_resume_carries_the_persons_arguments_and_the_settings_last_run_with() {
         let created = resolve(
-            Kind::ClaudeSdk,
+            Kind::Claude,
             "claude",
             &settings(Some("opus"), None, Some("plan"), None),
             &args(&["--verbose", "--add-dir", "/tmp"]),
         );
-        let previous = previous(Kind::ClaudeSdk, created);
+        let previous = previous(Kind::Claude, created);
         let resumed = carry(
             &previous,
             &settings(None, Some("high"), Some("acceptEdits"), None),
@@ -524,7 +524,7 @@ mod tests {
     #[test]
     fn a_resume_keeps_the_persons_own_setting_arguments() {
         let created = resolve(
-            Kind::ClaudeSdk,
+            Kind::Claude,
             "claude",
             &settings(None, Some("high"), None, None),
             &args(&[
@@ -535,7 +535,7 @@ mod tests {
                 "low",
             ]),
         );
-        let previous = previous(Kind::ClaudeSdk, created);
+        let previous = previous(Kind::Claude, created);
         let resumed = carry(&previous, &AgentSettings::NONE);
         assert_eq!(
             resumed.provider_args,
@@ -558,13 +558,13 @@ mod tests {
         use std::time::Duration;
 
         use settings::experiments::{Enabled, SUSPENSION};
-        let resolved = resolve(Kind::ClaudeSdk, "claude", &AgentSettings::NONE, &[]);
+        let resolved = resolve(Kind::Claude, "claude", &AgentSettings::NONE, &[]);
         let spec = |launch: &Launch, parent: Option<AgentRef>| {
             build(
                 launch,
                 Incarnation {
                     agent_id: b"agent",
-                    kind: Kind::ClaudeSdk,
+                    kind: Kind::Claude,
                     cwd: "/tmp",
                     name: "agent",
                     parent,
@@ -727,7 +727,7 @@ mod tests {
     #[test]
     fn a_claude_permission_is_its_permission_mode_argument() {
         let resolved = resolve(
-            Kind::ClaudeSdk,
+            Kind::Claude,
             "claude",
             &settings(None, None, Some("acceptEdits"), None),
             &[],
@@ -743,7 +743,7 @@ mod tests {
     #[test]
     fn a_claude_started_planning_launches_in_plan_and_keeps_its_permission() {
         let resolved = resolve(
-            Kind::ClaudeSdk,
+            Kind::Claude,
             "claude",
             &settings(None, None, Some("acceptEdits"), Some("plan")),
             &[],
@@ -752,7 +752,7 @@ mod tests {
         assert_eq!(resolved.settings.permission.as_deref(), Some("acceptEdits"));
         assert_eq!(resolved.settings.mode.as_deref(), Some("plan"));
         let resumed = carry(
-            &previous(Kind::ClaudeSdk, resolved),
+            &previous(Kind::Claude, resolved),
             &settings(None, None, Some("acceptEdits"), Some("default")),
         );
         assert_eq!(resumed.provider_args, ["--permission-mode", "acceptEdits"]);
@@ -867,11 +867,11 @@ mod tests {
         let chosen = settings(Some("sonnet"), Some("high"), None, None);
         let picked =
             |kind, model, effort| picked_at_creation(kind, "claude", &chosen, model, effort);
-        assert_eq!(picked(Kind::ClaudeSdk, false, false), None);
+        assert_eq!(picked(Kind::Claude, false, false), None);
         assert_eq!(
-            picked(Kind::ClaudeSdk, true, false),
+            picked(Kind::Claude, true, false),
             Some(Picked {
-                kind: Kind::ClaudeSdk,
+                kind: Kind::Claude,
                 provider: "claude".into(),
                 model: Some("sonnet".into()),
                 effort: None,

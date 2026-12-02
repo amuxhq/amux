@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::value::RawValue;
 
-use crate::{Fact, claude_sdk, skeleton};
+use crate::{Fact, claude, skeleton};
 
 /// A name the record keeps.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -179,7 +179,7 @@ fn version(text: &str) -> Option<String> {
 /// A tool named the way Claude names one: a tool server's own as
 /// `mcp__<server>__<tool>`, amux's own server excepted.
 fn claude_tool(name: &str) -> Name {
-    let (server, _) = claude_sdk::items::split_tool_name(name);
+    let (server, _) = claude::items::split_tool_name(name);
     if server.is_empty() || server == crate::AMUX_TOOL_SERVER {
         Name::Own(name.to_owned())
     } else {
@@ -393,10 +393,10 @@ fn claude_answer(answer: wire::ClaudeAnswer) -> InputShape {
     answer_of(answer.ask_key, arm)
 }
 
-/// Headless Claude's input.
-pub fn claude_sdk_input(body: &[u8]) -> InputShape {
-    use wire::claude_sdk_input::Of;
-    match wire::ClaudeSdkInput::decode(body)
+/// Claude's input.
+pub fn claude_input(body: &[u8]) -> InputShape {
+    use wire::claude_input::Of;
+    match wire::ClaudeInput::decode(body)
         .ok()
         .and_then(|input| input.of)
     {

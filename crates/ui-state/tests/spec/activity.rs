@@ -125,7 +125,7 @@ fn a_provider_retry_shows_its_attempt() {
 
 #[test]
 fn compacting_shows_until_the_compaction_lands() {
-    let kind = Kind::ClaudeSdk;
+    let kind = Kind::Claude;
     let mut state = working(kind);
     apply_checked(&mut state, ev_item(item(kind, 2, 2, "", Body::Compacting)));
     assert_eq!(kind_at(&state, 2_000).0, ActivityKind::Compacting);

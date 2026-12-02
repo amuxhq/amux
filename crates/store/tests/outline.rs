@@ -33,7 +33,7 @@ fn origin() -> Origin {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Sqlite::open(&dir.path().join("origin.sqlite"), OWN).unwrap();
     store
-        .put_agent(&AgentRow::new(agent(), wire::Kind::ClaudeSdk, "/src"))
+        .put_agent(&AgentRow::new(agent(), wire::Kind::Claude, "/src"))
         .unwrap();
     Origin {
         store,
@@ -93,7 +93,7 @@ fn item(key: &str, turn: u64) -> Item {
     Item {
         key: key.into(),
         text: format!("text of {key}"),
-        kind: wire::Kind::ClaudeSdk as i32,
+        kind: wire::Kind::Claude as i32,
         body: vec![1],
         at_ms: 10,
         turn,
@@ -149,7 +149,7 @@ fn shapes(entries: &[Entry]) -> Vec<String> {
 fn copy(dir: &tempfile::TempDir) -> Sqlite {
     let mut store = Sqlite::open(&dir.path().join("copy.sqlite"), PEER).unwrap();
     store
-        .put_agent(&AgentRow::new(agent(), wire::Kind::ClaudeSdk, "/src"))
+        .put_agent(&AgentRow::new(agent(), wire::Kind::Claude, "/src"))
         .unwrap();
     store
 }
@@ -841,7 +841,7 @@ fn an_emptied_subagent_leaves_no_turn_rows() {
     let mut host = origin.store.agent(&agent()).unwrap().unwrap();
     host.lifecycle = wire::Lifecycle::Live as i32;
     origin.store.put_agent(&host).unwrap();
-    let mut row = AgentRow::new(sub.clone(), wire::Kind::ClaudeSdk, "/src");
+    let mut row = AgentRow::new(sub.clone(), wire::Kind::Claude, "/src");
     row.parent = Some(agent());
     row.native = Some(wire::NativeChild {
         provider_child_id: "task-1".into(),

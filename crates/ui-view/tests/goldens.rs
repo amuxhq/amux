@@ -26,7 +26,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use interpret::acp::Acp;
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
 use interpret::{Interpreter, Replayed, replay};
 use ui_state::{FleetMsg, FleetState, InputOutcome, Msg, SessionState};
@@ -831,8 +831,8 @@ fn run_all<I: Interpreter>(kind: Kind, dir: &str) {
 }
 
 #[test]
-fn claude_sdk_view_goldens() {
-    run_all::<ClaudeSdk>(Kind::ClaudeSdk, "claude_sdk");
+fn claude_view_goldens() {
+    run_all::<Claude>(Kind::Claude, "claude");
 }
 
 #[test]

@@ -539,10 +539,10 @@ land-log ID:
 merge-main:
     scripts/merge-main.sh
 
-# Run the live provider compatibility lane for one kind (claude_sdk or
+# Run the live provider compatibility lane for one kind (claude or
 # codex) and scenario (initialize, respond, decide, interrupt,
 # resume, plan, questions, usage, catalogue, host_catalogue, permission, mode,
-# a headless-corpus scenario for claude_sdk, or all), under the
+# a headless-corpus scenario for claude, or all), under the
 # operator's existing login. The acp kind takes an agent and a scenario
 # instead (`just live acp grok cancel`, `just live acp all all`; lists may
 # be comma-separated), drives the agent with a scripted ACP client through
@@ -559,7 +559,7 @@ merge-main:
 # report shows when it ends, or when the test is stopped at its bound
 # (inside the recipe's, so what it printed is kept).
 live *ARGS:
-    set -e; if [ "${1-}" = -- ]; then shift; fi; if [ $# -eq 0 ]; then for kind in claude_sdk codex acp; do echo "live $kind: not_run (no scenario selected)"; done; exit 0; fi; kind=$1; shift; case "$kind" in claude_sdk|codex|acp) ;; *) echo "live: unknown kind $kind; known: claude_sdk, codex, acp" >&2; exit 2 ;; esac; if [ "{{os()}}" = windows ]; then passed=; for arg in "$@"; do passed="$passed --test-arg $arg"; done; {{bounded}} 3600 {{buck2}} test "//crates/qualification:${kind}_live" --target-platforms root//build/platforms:{{windows_platform}}-testing-dev -- --timeout 3300 "--test-arg=--checkout=$(pwd -W)" $passed; else {{bounded}} 3600 {{buck2}} run "//crates/qualification:${kind}_live" -- "$@"; fi
+    set -e; if [ "${1-}" = -- ]; then shift; fi; if [ $# -eq 0 ]; then for kind in claude codex acp; do echo "live $kind: not_run (no scenario selected)"; done; exit 0; fi; kind=$1; shift; case "$kind" in claude|codex|acp) ;; *) echo "live: unknown kind $kind; known: claude, codex, acp" >&2; exit 2 ;; esac; if [ "{{os()}}" = windows ]; then passed=; for arg in "$@"; do passed="$passed --test-arg $arg"; done; {{bounded}} 3600 {{buck2}} test "//crates/qualification:${kind}_live" --target-platforms root//build/platforms:{{windows_platform}}-testing-dev -- --timeout 3300 "--test-arg=--checkout=$(pwd -W)" $passed; else {{bounded}} 3600 {{buck2}} run "//crates/qualification:${kind}_live" -- "$@"; fi
 
 # Waves of Sonnet testers, each on a test network of its own with real
 # Claude and Codex agents, keeping evidence of what they find (docs/QA.md).

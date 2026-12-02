@@ -20,7 +20,7 @@ use std::sync::LazyLock;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use interpret::acp::Acp;
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
 use interpret::{Committer, Replayed, replay};
 use ratatui::Frame;
@@ -224,24 +224,24 @@ pub fn all() -> Vec<Story> {
         // Chats.
         story("chat.loading", loading),
         story("chat.working", || {
-            chat(Kind::ClaudeSdk, "recorded_multi_turn", Pick::Working)
+            chat(Kind::Claude, "recorded_multi_turn", Pick::Working)
         }),
         story("chat.conversation", || {
-            chat(Kind::ClaudeSdk, "recorded_multi_turn", Pick::Last)
+            chat(Kind::Claude, "recorded_multi_turn", Pick::Last)
         }),
         story("chat.formatted", || {
             Scene::Chat(Box::new(tui::vocabulary::chat_formatted()))
         }),
         story("chat.asking", || {
-            chat(Kind::ClaudeSdk, "recorded_question_asked", Pick::Asking)
+            chat(Kind::Claude, "recorded_question_asked", Pick::Asking)
         }),
         story("chat.subagents", || subagents(None)),
         story("chat.subagent", || subagents(Some(0))),
         story("chat.plan", || {
-            chat(Kind::ClaudeSdk, "recorded_plan_reviewed", Pick::LastAsking)
+            chat(Kind::Claude, "recorded_plan_reviewed", Pick::LastAsking)
         }),
         story("chat.queued", || {
-            chat(Kind::ClaudeSdk, "recorded_steer_folded", Pick::Queued)
+            chat(Kind::Claude, "recorded_steer_folded", Pick::Queued)
         }),
         story("chat.acp", || chat(Kind::Acp, "opencode-edit", Pick::Last)),
         story("chat.acp-permission", || {
@@ -255,7 +255,7 @@ pub fn all() -> Vec<Story> {
         story("chat.away", draft_while_away),
         story("chat.exited", exited_with_a_draft),
         story("chat.signed-out", || {
-            chat(Kind::ClaudeSdk, "recorded_sign_in_problem", Pick::Last)
+            chat(Kind::Claude, "recorded_sign_in_problem", Pick::Last)
         }),
         story("chat.overview", || {
             Scene::Chat(Box::new(tui::vocabulary::chat_overview()))
@@ -373,7 +373,7 @@ fn hosts() -> Scene {
 /// opened that it says it is loading.
 fn loading() -> Scene {
     let opened = 1_790_000_000_000;
-    let mut state = SessionState::new(agent(Kind::ClaudeSdk), tui::chat::layout::CAP as usize);
+    let mut state = SessionState::new(agent(Kind::Claude), tui::chat::layout::CAP as usize);
     state.update(Msg::Connection(Connection::Live));
     Scene::Chat(Box::new(ChatScene {
         view: ChatView::new(b"agent".to_vec(), opened),
@@ -472,7 +472,7 @@ fn acp_ended() -> Scene {
 }
 
 fn draft_while_away() -> Scene {
-    let mut scene = recorded(Kind::ClaudeSdk, "recorded_multi_turn", Pick::Last);
+    let mut scene = recorded(Kind::Claude, "recorded_multi_turn", Pick::Last);
     scene.state.update(Msg::Host(wire::HostEntry {
         host: Some(wire::Host {
             host_id: b"host".to_vec(),
@@ -494,7 +494,7 @@ fn draft_while_away() -> Scene {
 }
 
 fn exited_with_a_draft() -> Scene {
-    let mut scene = recorded(Kind::ClaudeSdk, "recorded_failing_command", Pick::Last);
+    let mut scene = recorded(Kind::Claude, "recorded_failing_command", Pick::Last);
     let mut exited = scene.state.agent().clone();
     exited.lifecycle = wire::Lifecycle::Exited as i32;
     exited.exit = Some(wire::IncarnationEnd::new(
@@ -525,7 +525,7 @@ fn replayed_as(
     edit: impl Fn(&mut wire::Snapshot),
 ) -> Vec<(SessionState, i64)> {
     let dir = match kind {
-        Kind::ClaudeSdk => "claude_sdk",
+        Kind::Claude => "claude",
         Kind::Acp => "acp",
         _ => "codex",
     };
@@ -534,7 +534,7 @@ fn replayed_as(
         .join(dir)
         .join(format!("{fixture}.json"));
     let frames: Vec<Replayed> = match kind {
-        Kind::ClaudeSdk => replay::<ClaudeSdk>(&path),
+        Kind::Claude => replay::<Claude>(&path),
         Kind::Acp => replay::<Acp>(&path),
         _ => replay::<Codex>(&path),
     }
@@ -592,11 +592,11 @@ fn replayed_as(
     out
 }
 
-/// Three subagents a headless Claude started in one turn, recorded while
+/// Three subagents a Claude started in one turn, recorded while
 /// all three run: the parent's chat with them folded into one row, or
 /// (`Some(n)`) the chat of the `n`th to start, at work, with its Stop.
 fn subagents(sub: Option<usize>) -> Scene {
-    let family = family(Kind::ClaudeSdk, "recorded_subagents_parallel");
+    let family = family(Kind::Claude, "recorded_subagents_parallel");
     let (parent, subs, fleet, now) = family
         .into_iter()
         .find(|(_, subs, fleet, _)| {
@@ -623,7 +623,7 @@ fn subagents(sub: Option<usize>) -> Scene {
 /// phases and ended with it, as the daemon files them.
 fn family(kind: Kind, fixture: &str) -> Vec<(SessionState, Vec<SessionState>, FleetState, i64)> {
     let dir = match kind {
-        Kind::ClaudeSdk => "claude_sdk",
+        Kind::Claude => "claude",
         _ => "codex",
     };
     let path = source_tree::crate_dir!()
@@ -631,7 +631,7 @@ fn family(kind: Kind, fixture: &str) -> Vec<(SessionState, Vec<SessionState>, Fl
         .join(dir)
         .join(format!("{fixture}.json"));
     let frames: Vec<Replayed> = match kind {
-        Kind::ClaudeSdk => replay::<ClaudeSdk>(&path),
+        Kind::Claude => replay::<Claude>(&path),
         _ => replay::<Codex>(&path),
     }
     .unwrap_or_else(|error| panic!("{dir}/{fixture}: {error}"));

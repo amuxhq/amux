@@ -189,8 +189,8 @@ async fn with_the_experiment_off_a_suspended_row_is_still_woken_and_closed() {
 fn prompt(id: &[u8], text: &str) -> wire::Input {
     wire::Input::new(
         id.to_vec(),
-        wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Prompt(wire::PromptInput {
+        wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: text.to_owned(),
                 attachments: Vec::new(),
             })),

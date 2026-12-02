@@ -19,7 +19,7 @@ use provider_fakes::script::Step;
 use serde_json::{Value, json};
 use support::*;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use wire::{ClaudeSdkInput, PromptInput, begin_pair_request, claude_sdk_input};
+use wire::{ClaudeInput, PromptInput, begin_pair_request, claude_input};
 
 use crate::support;
 
@@ -95,8 +95,8 @@ async fn pairing_counts_on_both_sides_and_a_prompt_counts_on_the_agents_host() {
     let prompt = || {
         wire::Input::new(
             uuid::Uuid::new_v4().as_bytes().to_vec(),
-            ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Prompt(PromptInput {
+            ClaudeInput {
+                of: Some(claude_input::Of::Prompt(PromptInput {
                     text: "and the tests?".into(),
                     attachments: Vec::new(),
                 })),
@@ -169,7 +169,7 @@ async fn pairing_counts_on_both_sides_and_a_prompt_counts_on_the_agents_host() {
     // beside the call it carried.
     assert_eq!(
         prompts,
-        [(Kind::ClaudeSdk, Origin::PairedHost(laptop), Client::Ios)]
+        [(Kind::Claude, Origin::PairedHost(laptop), Client::Ios)]
     );
     assert_eq!(
         desk_events
@@ -181,7 +181,7 @@ async fn pairing_counts_on_both_sides_and_a_prompt_counts_on_the_agents_host() {
             Event::Installed,
             // The net makes its declared agent as a person on the desk.
             Event::AgentCreated {
-                kind: Kind::ClaudeSdk,
+                kind: Kind::Claude,
                 from: Origin::Here,
                 by: By::Person(Client::Ios),
             },
@@ -373,8 +373,8 @@ async fn a_page_review_from_the_browser_is_counted_on_the_agents_host() {
     let review = || {
         wire::Input::new(
             uuid::Uuid::new_v4().as_bytes().to_vec(),
-            ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Prompt(PromptInput {
+            ClaudeInput {
+                of: Some(claude_input::Of::Prompt(PromptInput {
                     text: "Fix this \u{FFFC}".into(),
                     attachments: vec![wire::Attachment {
                         of: Some(wire::attachment::Of::Page(wire::PageReview {
@@ -458,7 +458,7 @@ async fn a_page_review_from_the_browser_is_counted_on_the_agents_host() {
     println!("desk: {desk_events:?}");
     let [
         Event::PromptSent {
-            kind: Kind::ClaudeSdk,
+            kind: Kind::Claude,
             from: Origin::PairedHost(from),
             surface: Client::Browser,
             ..

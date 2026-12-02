@@ -186,7 +186,7 @@ fn on_host(provider: &str, asked: &Asked, signed_in: bool) -> ProviderOnHost {
     let (name, capabilities, hint) = match provider {
         "claude" => (
             "Claude",
-            wire::AgentCapabilities::claude_sdk(),
+            wire::AgentCapabilities::claude(),
             "Run claude and sign in with /login.",
         ),
         _ => (

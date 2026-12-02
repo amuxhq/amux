@@ -392,7 +392,7 @@ async fn route_lan_signing_out_keeps_the_direct_link_and_the_session() {
         .unwrap()
         .agent(net.agent("worker").unwrap())
         .send_input(net_harness::prompt(
-            net_harness::FakeKind::ClaudeSdk,
+            net_harness::FakeKind::Claude,
             uuid::Uuid::new_v4().as_bytes(),
             "go",
         ))

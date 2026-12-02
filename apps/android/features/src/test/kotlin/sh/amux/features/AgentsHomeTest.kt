@@ -84,7 +84,7 @@ class AgentsHomeTest {
             agent = AgentKey(host = host.hostId, agent = List(16) { index }),
             name = name,
             handle = name,
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             provider = "claude",
             providerName = "Claude",
             attention = attention,

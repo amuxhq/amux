@@ -72,7 +72,7 @@ amux_rust_binary(
 # The live lanes, which Cargo builds only with `--features live`: the
 # `live` label keeps them out of `just test`, and `just live` runs them.
 amux_rust_test(
-    name = "claude_sdk_live",
+    name = "claude_live",
     deps = DEPS + TEST_DEPS,
     run_env = {
         "TESTNET_BINARIES": "$(location :live-binaries)",

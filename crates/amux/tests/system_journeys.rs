@@ -13,7 +13,7 @@ use support::{
 
 use crate::support;
 
-/// A headless Claude agent and a Codex one are mid-turn when amux is
+/// A Claude agent and a Codex one are mid-turn when amux is
 /// killed. They
 /// finish their turns with nobody reading, outlive their grace and exit.
 /// amux comes back under its supervisor, a newer build is installed and

@@ -33,14 +33,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wire::{
     AgentSpec, ClaudeAsk, ClaudeItem, ClaudePermissionAsk, ClaudeSnapshot, ClaudeToolCall,
-    Envelope, Input, NativeStart, Refusal, Snapshot, Step, ToolState, TurnOutcome, claude_item,
-    claude_sdk_input,
+    Envelope, Input, NativeStart, Refusal, Snapshot, Step, ToolState, TurnOutcome, claude_input,
+    claude_item,
 };
 
 use crate::{
     Channel, Checkpoint, Effect, Emit, Event, Fact, FixtureInput, Interpreter, ItemDraft, ItemView,
-    Shared, SnapshotView, Stepped, Subagent, agent_message_body, agent_message_key,
-    claude_sdk_input, is_status_tool, person, status_working_on, unknown,
+    Shared, SnapshotView, Stepped, Subagent, agent_message_body, agent_message_key, claude_input,
+    is_status_tool, person, status_working_on, unknown,
 };
 
 /// With `FORGET` set, a resume loses the model: the checkpoint property
@@ -204,7 +204,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     ItemDraft {
                         key: id,
                         body: body(claude_item::Kind::Tool(ClaudeToolCall {
-                            input: Some(crate::claude_sdk::items::tool_input(
+                            input: Some(crate::claude::items::tool_input(
                                 &name, &server, &input, "",
                             )),
                             name,
@@ -447,25 +447,25 @@ impl<const FORGET: bool> TestKind<FORGET> {
         let shared = &mut state.shared;
         let id = input.input_id.clone();
         let arm = match input.decode_body() {
-            Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput { of: Some(arm) })) => arm,
+            Some(wire::KindInput::Claude(wire::ClaudeInput { of: Some(arm) })) => arm,
             _ => return shared.reject(emit, &id, Refusal::Unsupported),
         };
         match arm {
-            claude_sdk_input::Of::Prompt(prompt) => {
+            claude_input::Of::Prompt(prompt) => {
                 if let Some(entry) = shared.admit_prompt(emit, &id, prompt, person()) {
                     emit.effect(write(&entry.text));
                 }
             }
-            claude_sdk_input::Of::Withdraw(withdraw) => {
+            claude_input::Of::Withdraw(withdraw) => {
                 shared.withdraw(emit, &id, &withdraw.queued_input_id)
             }
-            claude_sdk_input::Of::Interrupt(_) => {
+            claude_input::Of::Interrupt(_) => {
                 if shared.is_busy() {
                     emit.effect(Effect::ProviderWrite(br#"{"type":"interrupt"}"#.to_vec()));
                 }
                 shared.accept(emit, &id, false);
             }
-            claude_sdk_input::Of::Answer(answer) => {
+            claude_input::Of::Answer(answer) => {
                 let for_session = matches!(
                     &answer.of,
                     Some(wire::claude_answer::Of::Permission(
@@ -504,8 +504,8 @@ impl<const FORGET: bool> TestKind<FORGET> {
         let shared = &mut state.shared;
         let answer = match of {
             wire::child_input::Of::Input(input) => match input.decode_body() {
-                Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-                    of: Some(claude_sdk_input::Of::Answer(answer)),
+                Some(wire::KindInput::Claude(wire::ClaudeInput {
+                    of: Some(claude_input::Of::Answer(answer)),
                 })) => answer,
                 _ => return shared.reject(emit, &id, Refusal::Unsupported),
             },
@@ -681,7 +681,7 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
     }
 
     fn input_shape(input: &wire::Input) -> crate::shape::InputShape {
-        crate::shape::claude_sdk_input(&input.body)
+        crate::shape::claude_input(&input.body)
     }
 
     fn structure(state: &Self::State) -> crate::shape::Structure {
@@ -737,7 +737,7 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
     }
 
     fn fixture_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
-        claude_sdk_input(input_id, input)
+        claude_input(input_id, input)
     }
 }
 

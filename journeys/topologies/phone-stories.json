@@ -28,7 +28,7 @@
     {
       "name": "decision-sdk",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {
         "steps": [
           {
@@ -89,7 +89,7 @@
     {
       "name": "keeper",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "prompt": "Remember this recovery turn.",
       "script": {
         "steps": [
@@ -123,7 +123,7 @@
     {
       "name": "reviewer",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {
         "steps": [
           {

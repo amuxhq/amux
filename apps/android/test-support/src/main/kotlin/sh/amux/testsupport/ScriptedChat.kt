@@ -726,7 +726,7 @@ class ScriptedChat(
 
         fun frame(
             name: String = "refactor-auth",
-            kind: Kind = Kind.ClaudeSdk,
+            kind: Kind = Kind.Claude,
             phase: PhaseView = PhaseView.Idle,
             mode: Composer = Composer.Send,
             activity: Activity? = null,

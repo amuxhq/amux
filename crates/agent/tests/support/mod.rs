@@ -15,9 +15,9 @@ use provider_fakes::{SCRIPT_ENV, Script, Step};
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::task::JoinHandle;
 use wire::{
-    AgentRef, AgentSpec, ClaudeItem, ClaudeSdkInput, ClaudeSnapshot, CodexInput, CodexItem,
-    CtlFrame, EffectiveConfig, Input, Kind, Phase, PromptInput, Stop, claude_item,
-    claude_sdk_input, codex_input, codex_item, ctl_frame, send_input_response,
+    AgentRef, AgentSpec, ClaudeInput, ClaudeItem, ClaudeSnapshot, CodexInput, CodexItem, CtlFrame,
+    EffectiveConfig, Input, Kind, Phase, PromptInput, Stop, claude_input, claude_item, codex_input,
+    codex_item, ctl_frame, send_input_response,
 };
 
 /// When every agent in these tests starts.
@@ -88,7 +88,7 @@ pub struct Setup {
 impl Setup {
     pub fn sdk() -> Self {
         Self {
-            kind: Kind::ClaudeSdk,
+            kind: Kind::Claude,
             provider: "",
             command: None,
             provider_args: Vec::new(),
@@ -226,7 +226,7 @@ impl Agent {
         let fake = fakes().join(match setup.kind {
             Kind::Codex => "fake-codex",
             Kind::Acp => "fake-acp",
-            _ => "fake-claude-sdk",
+            _ => "fake-claude",
         });
         let command = setup
             .command
@@ -548,7 +548,7 @@ async fn run_when_unlocked(
 
 /// A replay fixture with its placeholders filled for this run: `{{cwd}}`
 /// the agent's working directory, `{{version}}` the agent's version, and
-/// `{{uuid:<input id>}}` the uuid headless Claude's message for that input
+/// `{{uuid:<input id>}}` the uuid Claude's message for that input
 /// carries. `{{cwd}}` stands inside a JSON-RPC line the agent writes, which
 /// is itself a string in the fixture's line, so the path is escaped as JSON
 /// once for each.
@@ -560,7 +560,7 @@ fn localize(text: &str, work: &Path) -> String {
     while let Some(start) = text.find("{{uuid:") {
         let end = start + text[start..].find("}}").expect("a closed placeholder");
         let id = &text[start + "{{uuid:".len()..end];
-        let uuid = interpret::claude_sdk::client_uuid(id.as_bytes());
+        let uuid = interpret::claude::client_uuid(id.as_bytes());
         text.replace_range(start..end + 2, &uuid);
     }
     text
@@ -645,8 +645,8 @@ pub fn prompt(kind: Kind, id: &[u8], text: &str) -> Input {
             Kind::Acp => wire::KindInput::Acp(wire::AcpInput {
                 of: Some(wire::acp_input::Of::Prompt(prompt)),
             }),
-            _ => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Prompt(prompt)),
+            _ => wire::KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::Prompt(prompt)),
             }),
         },
     )
@@ -840,7 +840,7 @@ impl Log {
     }
 
     /// Boundaries and turn ends, in the order they were journaled. A
-    /// boundary revised in place (headless Claude's, drawn above the first
+    /// boundary revised in place (Claude's, drawn above the first
     /// prompt before its init fills it in) counts once, where it was first
     /// written.
     pub fn sequence(&self) -> Vec<String> {
@@ -926,7 +926,7 @@ impl Log {
         };
         let keys = |asks: Vec<wire::ClaudeAsk>| asks.into_iter().map(|ask| ask.key).collect();
         match snapshot.kind() {
-            Kind::ClaudeSdk => keys(
+            Kind::Claude => keys(
                 ClaudeSnapshot::decode(snapshot.body.as_slice())
                     .unwrap()
                     .asks,
@@ -994,7 +994,7 @@ impl Log {
             return Vec::new();
         };
         match snapshot.kind() {
-            Kind::ClaudeSdk => {
+            Kind::Claude => {
                 ClaudeSnapshot::decode(snapshot.body.as_slice())
                     .unwrap()
                     .servers
@@ -1006,7 +1006,7 @@ impl Log {
     pub fn open_asks(&self) -> usize {
         let snapshot = self.snapshot().expect("a snapshot");
         match snapshot.kind() {
-            Kind::ClaudeSdk => ClaudeSnapshot::decode(snapshot.body.as_slice())
+            Kind::Claude => ClaudeSnapshot::decode(snapshot.body.as_slice())
                 .unwrap()
                 .asks
                 .len(),
@@ -1018,7 +1018,7 @@ impl Log {
 /// A boundary item's kind and cause as the log prints it.
 pub fn boundary(item: &wire::Item) -> Option<String> {
     let boundary = match item.kind() {
-        Kind::ClaudeSdk => match ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
+        Kind::Claude => match ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
             claude_item::Kind::Boundary(boundary) => boundary,
             _ => return None,
         },

@@ -603,7 +603,7 @@ async fn no_report_carries_a_word_and_an_agents_record_holds_what_its_interprete
 
     let bytes = std::fs::read(bundle.join(&dir).join(node::AGENT_RECORD)).unwrap();
     let record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(record["settings"]["kind"], "KIND_CLAUDE_SDK");
+    assert_eq!(record["settings"]["kind"], "KIND_CLAUDE");
     assert_eq!(record["core"]["mode"], "running", "{}", record["core"]);
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let events: Vec<&serde_json::Value> = record["segments"]

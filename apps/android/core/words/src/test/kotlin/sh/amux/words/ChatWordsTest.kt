@@ -890,7 +890,7 @@ class ChatWordsTest {
         fun opened(phase: PhaseView) = OpenedAgent(
             agent = AgentKey(host = listOf(1), agent = listOf(2)),
             name = "Survey",
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             phase = phase,
         )
         assertEquals("running", AgentStanding.of(opened(PhaseView.Working), CallPhase.Succeeded).words)

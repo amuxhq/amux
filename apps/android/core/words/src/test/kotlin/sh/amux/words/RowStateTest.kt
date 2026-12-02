@@ -24,7 +24,7 @@ class RowStateTest {
 
     private fun row(
         attention: Attention,
-        kind: Kind = Kind.ClaudeSdk,
+        kind: Kind = Kind.Claude,
         reach: Reach = Reach.Online(RouteKind.Direct),
         exitCause: ExitCause? = null,
         filing: Filing = Filing.Open,

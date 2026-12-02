@@ -68,7 +68,7 @@ class FleetStoreTest {
             agent = AgentKey(host, UUID.nameUUIDFromBytes(name.toByteArray())),
             name = name,
             handle = name,
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             provider = "claude",
             providerName = "Claude",
             attention = Attention.Working,

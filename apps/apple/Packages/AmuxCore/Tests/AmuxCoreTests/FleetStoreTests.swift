@@ -17,7 +17,7 @@ enum Cards {
         _ index: Int, _ name: String, attention: Attention = .idle, minutesAgo: Double = 1,
         depth: UInt32 = 0, children: UInt32 = 0, family: Attention? = nil,
         members: UInt32 = 1, expanded: Bool = false, loud: LoudMember? = nil,
-        kind: Kind = .claudeSdk, provider: String? = nil, reach: Reach = .online(.direct), host: HostId = desk,
+        kind: Kind = .claude, provider: String? = nil, reach: Reach = .online(.direct), host: HostId = desk,
         filing: Filing = .open
     ) -> FleetRow {
         FleetRow(

@@ -9,8 +9,8 @@ use anyhow::{Result, anyhow, bail};
 use futures_util::StreamExt as _;
 use uuid::Uuid;
 use wire::{
-    Agent, ClaudeSdkInput, CodexInput, CreateAgentRequest, DumpRequest, Filing, HostEntry, Input,
-    Kind, Lifecycle, Phase, PromptInput, PromptSubmission, Refusal, claude_sdk_input, codex_input,
+    Agent, ClaudeInput, CodexInput, CreateAgentRequest, DumpRequest, Filing, HostEntry, Input,
+    Kind, Lifecycle, Phase, PromptInput, PromptSubmission, Refusal, claude_input, codex_input,
     inventory_event, send_input_response,
 };
 
@@ -287,8 +287,8 @@ pub fn prompt(kind: i32, text: &str) -> Input {
         Kind::Acp => wire::KindInput::Acp(wire::AcpInput {
             of: Some(wire::acp_input::Of::Prompt(prompt)),
         }),
-        Kind::ClaudeSdk | Kind::Unspecified => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-            of: Some(claude_sdk_input::Of::Prompt(prompt)),
+        Kind::Claude | Kind::Unspecified => wire::KindInput::Claude(ClaudeInput {
+            of: Some(claude_input::Of::Prompt(prompt)),
         }),
     };
     Input::new(Uuid::new_v4().as_bytes().to_vec(), of)
@@ -683,7 +683,7 @@ mod tests {
         let table = ls_table(
             &[],
             &[
-                agent(1, "cl", Kind::ClaudeSdk, "claude"),
+                agent(1, "cl", Kind::Claude, "claude"),
                 agent(2, "open", Kind::Acp, "opencode"),
                 agent(3, "cx", Kind::Codex, "codex"),
             ],

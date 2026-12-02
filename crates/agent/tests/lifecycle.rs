@@ -124,7 +124,7 @@ async fn a_daemon_dialling_back_in_cancels_the_grace() {
     )
     .await
     .unwrap();
-    // Headless Claude reports its start with the first prompt; there has
+    // Claude reports its start with the first prompt; there has
     // been none, so any boundary here would be the drain's.
     assert_eq!(agent.log().boundaries(), Vec::<String>::new());
 
@@ -319,7 +319,7 @@ fn the_agent_exits_on_its_child_exit_while_a_straggler_holds_its_output() {
 /// in the middle of a command, and nothing of that command outlives it.
 /// Claude's and Codex's tool shells each lead a session of their own, so a
 /// kill of the provider's process group misses them: QA saw a stopped
-/// headless Claude's command run on for its whole 90 seconds, writing
+/// Claude's command run on for its whole 90 seconds, writing
 /// files, and the stop itself take 30 seconds to report a kill.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_mid_command_ends_stopped_at_once_and_leaves_no_command_running() {
@@ -375,7 +375,7 @@ async fn a_stop_mid_command_ends_stopped_at_once_and_leaves_no_command_running()
 #[tokio::test(flavor = "multi_thread")]
 async fn a_claude_behind_a_shim_is_found_by_its_name_and_runs() {
     let shims = tempfile::tempdir().unwrap();
-    let fake = fakes().join(format!("fake-claude-sdk{}", std::env::consts::EXE_SUFFIX));
+    let fake = fakes().join(format!("fake-claude{}", std::env::consts::EXE_SUFFIX));
     let (name, body) = if cfg!(windows) {
         ("claude.cmd", format!("@\"{}\" %*\r\n", fake.display()))
     } else {

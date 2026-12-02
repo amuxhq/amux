@@ -20,9 +20,9 @@ use prost::Message as _;
 use provider_fakes::{SCRIPT_ENV, Script, Step};
 use tokio::io::{ReadHalf, WriteHalf};
 use wire::{
-    AgentHello, AgentSpec, ClaudeItem, ClaudeSdkInput, CodexInput, CodexItem, CtlFrame,
-    EffectiveConfig, Input, Kind, Phase, PromptInput, Stop, claude_item, claude_sdk_input,
-    codex_input, codex_item, ctl_frame, send_input_response,
+    AgentHello, AgentSpec, ClaudeInput, ClaudeItem, CodexInput, CodexItem, CtlFrame,
+    EffectiveConfig, Input, Kind, Phase, PromptInput, Stop, claude_input, claude_item, codex_input,
+    codex_item, ctl_frame, send_input_response,
 };
 
 use crate::support;
@@ -69,7 +69,7 @@ impl Fixture {
         std::fs::write(&script_path, script).unwrap();
         let fake = provider_fakes::binaries::path(match self.kind {
             Kind::Codex => "fake-codex",
-            _ => "fake-claude-sdk",
+            _ => "fake-claude",
         });
         let spec = AgentSpec {
             agent_id: self.agent_id.clone(),
@@ -255,8 +255,8 @@ impl Daemon {
             Kind::Codex => wire::KindInput::Codex(CodexInput {
                 of: Some(codex_input::Of::Prompt(prompt)),
             }),
-            _ => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Prompt(prompt)),
+            _ => wire::KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::Prompt(prompt)),
             }),
         };
         self.send(ctl_frame::Of::Input(Input::new(id.to_vec(), of)))
@@ -306,7 +306,7 @@ impl Log {
     }
 
     /// Boundaries in order, as `KIND` or `KIND cause`. A boundary revised in
-    /// place (headless Claude's, drawn above the first prompt before its init
+    /// place (Claude's, drawn above the first prompt before its init
     /// fills it in) is one boundary, counted where it was first written.
     fn boundaries(&self) -> Vec<String> {
         let mut seen = std::collections::BTreeSet::new();
@@ -321,7 +321,7 @@ impl Log {
 
 fn boundary(item: &wire::Item) -> Option<String> {
     let boundary = match item.kind() {
-        Kind::ClaudeSdk => match ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
+        Kind::Claude => match ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
             claude_item::Kind::Boundary(boundary) => boundary,
             _ => return None,
         },
@@ -489,8 +489,8 @@ async fn life_of_an_agent(kind: Kind) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_headless_claude_agent_outlives_its_daemon_and_resumes() {
-    life_of_an_agent(Kind::ClaudeSdk).await;
+async fn a_claude_agent_outlives_its_daemon_and_resumes() {
+    life_of_an_agent(Kind::Claude).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -498,7 +498,7 @@ async fn a_codex_agent_outlives_its_daemon_and_resumes() {
     life_of_an_agent(Kind::Codex).await;
 }
 
-/// Headless Claude leads a process group of its own and finishes its turn
+/// Claude leads a process group of its own and finishes its turn
 /// after its input closes, so an agent killed outright mid-turn would leave
 /// it running with no one to answer. In the agent's family, it ends when
 /// its agent dies: on Unix its tether asks it to finish, and kills it if it
@@ -507,9 +507,9 @@ async fn a_codex_agent_outlives_its_daemon_and_resumes() {
 /// goes too where the family holds orphans, which Windows' job does and a
 /// Unix process tree can't.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_killed_agent_takes_its_headless_claude_with_it() {
+async fn a_killed_agent_takes_its_claude_with_it() {
     let holds_orphans = cfg!(windows);
-    let agent = Fixture::new(Kind::ClaudeSdk);
+    let agent = Fixture::new(Kind::Claude);
     // What the command's processes are looked for by: Windows names the
     // sleep itself `"…\sleep.exe" 600.…`.
     let command = format!("600.{}", uuid::Uuid::new_v4().as_u128() % 1_000_000_000);
@@ -551,7 +551,7 @@ async fn a_killed_agent_takes_its_headless_claude_with_it() {
     // The agent alone, at once.
     process.kill().unwrap();
     assert!(!exits(&mut process).await.success());
-    let gone = until("headless Claude to go with its agent", || {
+    let gone = until("Claude to go with its agent", || {
         std::future::ready(
             (!agent.anything_running())
                 .then_some(())

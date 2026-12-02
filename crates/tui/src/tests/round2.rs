@@ -26,7 +26,7 @@ fn said(order: u64, words: &str) -> Item {
         order,
         revision: order,
         text: words.into(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem {
             kind: Some(K::Message(wire::Text { complete: true })),
         }
@@ -44,7 +44,7 @@ fn asked(order: u64, words: &str) -> Item {
         order,
         revision: order,
         text: words.into(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem {
             kind: Some(K::Prompt(wire::Prompt::default())),
         }
@@ -308,8 +308,8 @@ fn the_settings_key_under_an_ask_opens_no_hidden_picker() {
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     let changed_model = matches!(
         sent(&effects),
-        Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Model(_)),
+        Some(wire::KindInput::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Model(_)),
         }))
     );
     assert!(
@@ -889,9 +889,9 @@ fn a_prompt_sent_while_the_host_is_away_stays_in_the_composer() {
 
 // --- decided behaviour: commands the client handles -----------------------
 
-/// A headless Claude chat whose catalogue lists models and efforts.
+/// A Claude chat whose catalogue lists models and efforts.
 fn claude_with_models() -> SessionState {
-    offering(Kind::ClaudeSdk, "recorded_controls", |state| {
+    offering(Kind::Claude, "recorded_controls", |state| {
         ui_view::settings(state).models.len() > 1
     })
 }
@@ -918,8 +918,8 @@ fn slash_model_with_a_value_sets_the_model_and_sends_no_prompt() {
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     let set = matches!(
         sent(&effects),
-        Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Model(ref model)),
+        Some(wire::KindInput::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Model(ref model)),
         })) if model.model.as_deref() == Some(other.value.as_str())
     );
     assert!(
@@ -1116,9 +1116,9 @@ fn a_multi_select_sends_its_ticks_with_the_words_typed_as_something_else() {
             _ => None,
         })
         .unwrap_or_else(|| panic!("no answer from {effects:?}:\n{screen}"));
-    let Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
+    let Some(wire::KindInput::Claude(wire::ClaudeInput {
         of:
-            Some(wire::claude_sdk_input::Of::Answer(wire::ClaudeAnswer {
+            Some(wire::claude_input::Of::Answer(wire::ClaudeAnswer {
                 of: Some(wire::claude_answer::Of::Question(sent)),
                 ..
             })),

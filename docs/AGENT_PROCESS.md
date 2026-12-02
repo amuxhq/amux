@@ -569,7 +569,7 @@ jobs is emptied at the exit ([background jobs](INTERPRETERS.md#background-jobs))
 
 | Kind | Child | Facts | Input |
 |---|---|---|---|
-| `claude_sdk` | `claude --print` over stream-JSON on stdin and stdout | Each stdout line | Stream-JSON lines on stdin |
+| `claude` | `claude --print` over stream-JSON on stdin and stdout | Each stdout line | Stream-JSON lines on stdin |
 | `codex` | `codex app-server` over JSON lines on stdin and stdout | Each JSON-RPC message the server sends | JSON-RPC messages on stdin |
 
 Every kind runs on every OS. An ACP agent's child and handshake are in

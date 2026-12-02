@@ -3712,7 +3712,7 @@ mod tests {
 
     /// A shutdown can end the provider before the agent process: the
     /// journal then says the provider was signalled (killed by the signal,
-    /// or exiting 128 and its number, as headless Claude exits 143 on
+    /// or exiting 128 and its number, as Claude exits 143 on
     /// SIGTERM), or that it quit cleanly, as Codex's app server does on
     /// SIGTERM even mid-turn. Each gets the grace a causeless end gets and
     /// is recorded as it is once the grace is up. A provider that failed is
@@ -3778,7 +3778,7 @@ mod tests {
 
     /// After a reboot, an agent whose provider the shutdown ended first is
     /// treated as one whose journal gave no cause: idle, suspended; cut off
-    /// in its turn, continued. That holds for headless Claude, which exits
+    /// in its turn, continued. That holds for Claude, which exits
     /// 143 on SIGTERM, and for Codex, whose app server exits cleanly on
     /// SIGTERM even mid-turn. A clean quit counts only because the machine
     /// restarted: without a reboot it is a quit. A provider that failed

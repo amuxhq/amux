@@ -62,7 +62,7 @@ fn typed(view: &mut ChatView, state: &SessionState, words: &str) {
     }
 }
 
-/// A Claude SDK item: a reply, or an exploration Read of `path`.
+/// A Claude item: a reply, or an exploration Read of `path`.
 fn item(order: u64, read: Option<&str>) -> Item {
     use wire::claude_item::Kind as K;
     let body = match read {
@@ -93,7 +93,7 @@ fn item(order: u64, read: Option<&str>) -> Item {
         } else {
             String::new()
         },
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: body.encode_to_vec(),
         at_ms: order as i64 * 1_000,
         ..Item::default()
@@ -102,16 +102,16 @@ fn item(order: u64, read: Option<&str>) -> Item {
 
 fn snapshot(phase: Phase, body: Vec<u8>, queue: Vec<wire::QueuedInput>) -> Msg {
     event(session_event::Of::Snapshot(wire::Snapshot {
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body,
         status: wire::AgentStatus::in_phase(phase),
         queue,
-        capabilities: Some(Box::new(wire::AgentCapabilities::claude_sdk())),
+        capabilities: Some(Box::new(wire::AgentCapabilities::claude())),
         ..wire::Snapshot::default()
     }))
 }
 
-/// A Claude SDK snapshot in `phase` whose agent runs `jobs`.
+/// A Claude snapshot in `phase` whose agent runs `jobs`.
 fn jobs_snapshot(phase: Phase, body: Vec<u8>, jobs: wire::BackgroundJobs) -> Msg {
     let Msg::Event(mut event) = snapshot(phase, body, vec![]) else {
         unreachable!()
@@ -122,10 +122,10 @@ fn jobs_snapshot(phase: Phase, body: Vec<u8>, jobs: wire::BackgroundJobs) -> Msg
     Msg::Event(event)
 }
 
-/// A live Claude SDK chat holding `items`, caught up.
+/// A live Claude chat holding `items`, caught up.
 fn chat(items: Vec<Item>) -> SessionState {
     let mut state = SessionState::new(
-        fixtures::agent(Kind::ClaudeSdk),
+        fixtures::agent(Kind::Claude),
         crate::chat::layout::CAP as usize,
     );
     state.update(Msg::Connection(ui_state::Connection::Live));
@@ -342,14 +342,14 @@ fn sent(effects: &[ChatEffect]) -> Option<wire::KindInput> {
     }
 }
 
-/// Headless Claude holds plan and its permission in one setting, so
+/// Claude holds plan and its permission in one setting, so
 /// Shift+Tab steps one cycle through both, as Claude's own does: from
 /// accept edits it moves into plan, a mode, and the composer names the key
 /// as the permission's. The edge names a permission other than its normal
 /// one.
 #[test]
 fn shift_tab_moves_claude_to_the_next_permission_that_still_asks() {
-    let state = offering(Kind::ClaudeSdk, "recorded_controls", |state| {
+    let state = offering(Kind::Claude, "recorded_controls", |state| {
         state.agent_state().permission.as_deref() == Some("acceptEdits")
     });
     let mut view = ChatView::new(b"agent".to_vec(), 0);
@@ -357,8 +357,8 @@ fn shift_tab_moves_claude_to_the_next_permission_that_still_asks() {
     assert!(screen.contains("shift+tab permission"), "{screen}");
     assert!(screen.contains(" accept edits ─╯"), "{screen}");
     let effects = view.key(&state, key(KeyCode::BackTab), theme());
-    let Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-        of: Some(wire::claude_sdk_input::Of::Mode(mode)),
+    let Some(wire::KindInput::Claude(wire::ClaudeInput {
+        of: Some(wire::claude_input::Of::Mode(mode)),
     })) = sent(&effects)
     else {
         panic!("{effects:?}");
@@ -423,14 +423,14 @@ fn codex_moves_mode_with_shift_tab_and_permission_from_the_settings_key() {
     assert!(screen.contains("· full access · plan"), "{screen}");
 }
 
-/// Headless Claude's permission and whether it plans are two settings,
+/// Claude's permission and whether it plans are two settings,
 /// and Ctrl+S then p opens one picker with a section for each, its
 /// current values marked: the key line names the permission, a pick in the mode
 /// section sends the mode, and one in the permission section the
 /// permission, though both sections hold a `default`.
 #[test]
 fn claudes_permission_key_opens_its_permission_and_mode() {
-    let state = offering(Kind::ClaudeSdk, "recorded_controls", |state| {
+    let state = offering(Kind::Claude, "recorded_controls", |state| {
         state.agent_state().permission.as_deref() == Some("acceptEdits")
     });
     let mut view = ChatView::new(b"agent".to_vec(), 0);
@@ -445,8 +445,8 @@ fn claudes_permission_key_opens_its_permission_and_mode() {
     assert!(screen.contains("normal ✓"), "{screen}");
     let plan = crate::tests::acp::number_of(&screen, "plan");
     let effects = view.key(&state, key(KeyCode::Char(plan)), theme());
-    let Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-        of: Some(wire::claude_sdk_input::Of::Mode(mode)),
+    let Some(wire::KindInput::Claude(wire::ClaudeInput {
+        of: Some(wire::claude_input::Of::Mode(mode)),
     })) = sent(&effects)
     else {
         panic!("{effects:?}");
@@ -458,8 +458,8 @@ fn claudes_permission_key_opens_its_permission_and_mode() {
     let (screen, _) = feed(&mut view, &state);
     let ask = crate::tests::acp::number_of(&screen, "ask");
     let effects = view.key(&state, key(KeyCode::Char(ask)), theme());
-    let Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-        of: Some(wire::claude_sdk_input::Of::Permission(permission)),
+    let Some(wire::KindInput::Claude(wire::ClaudeInput {
+        of: Some(wire::claude_input::Of::Permission(permission)),
     })) = sent(&effects)
     else {
         panic!("{effects:?}");
@@ -524,7 +524,7 @@ fn body_name(body: &AskBody) -> &'static str {
     }
 }
 
-/// A Claude SDK chat asking something this build cannot read: an ask
+/// A Claude chat asking something this build cannot read: an ask
 /// whose body is an arm a newer protocol added.
 fn unknown_ask() -> SessionState {
     let body = wire::ClaudeSnapshot {
@@ -563,7 +563,7 @@ fn every_ask_body_draws_in_the_box_with_the_way_to_stop() {
             "{label}: {screen}"
         );
     };
-    for (kind, dir) in [(Kind::ClaudeSdk, "claude_sdk"), (Kind::Codex, "codex")] {
+    for (kind, dir) in [(Kind::Claude, "claude"), (Kind::Codex, "codex")] {
         let fixtures = source_tree::crate_dir!()
             .join("../interpret/fixtures")
             .join(dir);
@@ -661,8 +661,8 @@ fn a_denial_takes_a_note_that_goes_back_to_the_agent() {
     let [ChatEffect::Answer(input)] = effects.as_slice() else {
         panic!("{effects:?}");
     };
-    let Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-        of: Some(wire::claude_sdk_input::Of::Answer(answer)),
+    let Some(wire::KindInput::Claude(wire::ClaudeInput {
+        of: Some(wire::claude_input::Of::Answer(answer)),
     })) = input.decode_body()
     else {
         panic!("{input:?}");
@@ -681,7 +681,7 @@ fn a_denial_takes_a_note_that_goes_back_to_the_agent() {
 /// refusal and takes no digit: a 1 answers nothing, and Enter refuses.
 #[test]
 fn an_ask_that_defaults_to_no_opens_on_deny_and_takes_no_digit() {
-    let (state, at) = fixtures::frame_where(Kind::ClaudeSdk, "flagged_ask", |state| {
+    let (state, at) = fixtures::frame_where(Kind::Claude, "flagged_ask", |state| {
         ask_card(state).is_some()
     });
     let mut view = ChatView::new(b"agent".to_vec(), at);
@@ -694,8 +694,8 @@ fn an_ask_that_defaults_to_no_opens_on_deny_and_takes_no_digit() {
     let [ChatEffect::Answer(input)] = effects.as_slice() else {
         panic!("{effects:?}");
     };
-    let Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-        of: Some(wire::claude_sdk_input::Of::Answer(answer)),
+    let Some(wire::KindInput::Claude(wire::ClaudeInput {
+        of: Some(wire::claude_input::Of::Answer(answer)),
     })) = input.decode_body()
     else {
         panic!("{input:?}");
@@ -737,7 +737,7 @@ fn a_draft_typed_before_an_ask_waits_behind_it_and_comes_back_after() {
 #[test]
 fn questions_answer_through_steps_and_a_review() {
     let (state, at) = fixtures::frame_where(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         "recorded_question_every_shape",
         |state| matches!(ask_card(state).map(|card| card.body), Some(AskBody::Question(questions)) if questions.len() > 1),
     );
@@ -761,8 +761,8 @@ fn questions_answer_through_steps_and_a_review() {
         }
     }
     let input = sent.expect("the review sends the answers");
-    let Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-        of: Some(wire::claude_sdk_input::Of::Answer(answer)),
+    let Some(wire::KindInput::Claude(wire::ClaudeInput {
+        of: Some(wire::claude_input::Of::Answer(answer)),
     })) = input.decode_body()
     else {
         panic!("{input:?}");
@@ -777,7 +777,7 @@ fn questions_answer_through_steps_and_a_review() {
 #[test]
 fn a_form_submits_what_was_typed() {
     let (state, at) =
-        fixtures::frame_where(Kind::ClaudeSdk, "recorded_elicitation_accepted", |state| {
+        fixtures::frame_where(Kind::Claude, "recorded_elicitation_accepted", |state| {
             matches!(
                 ask_card(state).map(|card| card.body),
                 Some(AskBody::Form { .. })
@@ -792,8 +792,8 @@ fn a_form_submits_what_was_typed() {
     let [ChatEffect::Answer(input)] = effects.as_slice() else {
         panic!("{effects:?}");
     };
-    let Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-        of: Some(wire::claude_sdk_input::Of::Answer(answer)),
+    let Some(wire::KindInput::Claude(wire::ClaudeInput {
+        of: Some(wire::claude_input::Of::Answer(answer)),
     })) = input.decode_body()
     else {
         panic!("{input:?}");
@@ -869,7 +869,7 @@ fn an_answer_refused_because_its_host_is_away_opens_the_card_again() {
 #[test]
 fn a_draft_is_taken_any_time_and_sent_only_once_the_chat_is_current() {
     let mut state = SessionState::new(
-        fixtures::agent(Kind::ClaudeSdk),
+        fixtures::agent(Kind::Claude),
         crate::chat::layout::CAP as usize,
     );
     state.update(Msg::Connection(ui_state::Connection::Live));
@@ -898,7 +898,7 @@ fn a_draft_is_taken_any_time_and_sent_only_once_the_chat_is_current() {
 /// the provider's next good answer clears the notice.
 #[test]
 fn a_signed_out_agent_says_how_to_sign_in_and_still_sends() {
-    let (_, state, at) = fixtures::frames(Kind::ClaudeSdk, "recorded_sign_in_problem")
+    let (_, state, at) = fixtures::frames(Kind::Claude, "recorded_sign_in_problem")
         .pop()
         .expect("the recording has frames");
     assert!(
@@ -931,7 +931,7 @@ fn a_signed_out_agent_says_how_to_sign_in_and_still_sends() {
 #[test]
 fn an_exited_entry_offers_resume_with_the_draft() {
     let mut state = chat(replies(1, 3));
-    let mut exited = fixtures::agent(Kind::ClaudeSdk);
+    let mut exited = fixtures::agent(Kind::Claude);
     exited.lifecycle = wire::Lifecycle::Exited as i32;
     exited.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Finished as i32,
@@ -958,7 +958,7 @@ fn an_exited_entry_offers_resume_with_the_draft() {
 }
 
 fn prompt(id: &[u8], words: &str) -> wire::Input {
-    let mut input = ui_runtime::inputs::prompt(Kind::ClaudeSdk, words, vec![]).unwrap();
+    let mut input = ui_runtime::inputs::prompt(Kind::Claude, words, vec![]).unwrap();
     input.input_id = id.to_vec();
     input
 }
@@ -1583,7 +1583,7 @@ fn agent_row(
     wire::inventory_event::Of::Agent(wire::Agent {
         agent_id: id.to_vec(),
         host_id: b"a".to_vec(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         provider: wire::agents::CLAUDE.into(),
         name: name.into(),
         lifecycle: wire::Lifecycle::Live as i32,
@@ -1639,7 +1639,7 @@ fn the_fleet_says_restart_to_update_when_the_daemon_runs_another_build() {
 fn studio_host() -> wire::inventory_event::Of {
     wire::inventory_event::Of::Host(wire::HostEntry {
         providers: vec![
-            crate::sessions::offered("claude", "Claude", Kind::ClaudeSdk),
+            crate::sessions::offered("claude", "Claude", Kind::Claude),
             crate::sessions::offered("codex", "Codex", Kind::Codex),
         ],
         ..wire::HostEntry::trusted_host(
@@ -1654,12 +1654,12 @@ fn studio_host() -> wire::inventory_event::Of {
 fn an_answered_question_row_reads_the_question_and_what_was_picked() {
     for (kind, name, row) in [
         (
-            Kind::ClaudeSdk,
+            Kind::Claude,
             "recorded_question_asked",
             "Which color do you prefer?\n  │   → Blue",
         ),
         (
-            Kind::ClaudeSdk,
+            Kind::Claude,
             "recorded_question_every_shape",
             "Answered 4 questions",
         ),
@@ -2338,7 +2338,7 @@ fn a_call_row_leads_with_what_happened_to_it() {
 #[test]
 fn an_exited_agent_on_an_away_host_names_why_it_is_away() {
     let mut state = chat(replies(1, 3));
-    let mut exited = fixtures::agent(Kind::ClaudeSdk);
+    let mut exited = fixtures::agent(Kind::Claude);
     exited.lifecycle = wire::Lifecycle::Exited as i32;
     exited.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Stopped as i32,
@@ -2379,7 +2379,7 @@ fn an_exited_agent_on_an_away_host_names_why_it_is_away() {
 #[test]
 fn an_agent_that_exited_while_the_daemon_was_away_says_exited_once() {
     let mut state = chat(replies(1, 3));
-    let mut exited = fixtures::agent(Kind::ClaudeSdk);
+    let mut exited = fixtures::agent(Kind::Claude);
     exited.lifecycle = wire::Lifecycle::Exited as i32;
     // The daemon's cause for an agent it found gone when it came back.
     exited.exit = Some(wire::IncarnationEnd {
@@ -2420,7 +2420,7 @@ fn an_agent_that_exited_while_the_daemon_was_away_says_exited_once() {
 #[test]
 fn a_settled_agents_chat_says_settled_unless_it_failed() {
     let mut state = chat(replies(1, 3));
-    let mut settled = fixtures::agent(Kind::ClaudeSdk);
+    let mut settled = fixtures::agent(Kind::Claude);
     settled.lifecycle = wire::Lifecycle::Exited as i32;
     settled.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Stopped as i32,
@@ -2456,7 +2456,7 @@ fn thinking_is_never_drawn() {
         order,
         revision: order,
         text: "weighing it".into(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem {
             kind: Some(K::Thinking(wire::Thinking { complete: true })),
         }
@@ -2477,7 +2477,7 @@ fn thinking_is_never_drawn() {
 #[test]
 fn enter_on_something_else_opens_its_answer() {
     let (state, at) = fixtures::frame_where(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         "recorded_question_every_shape",
         |state| matches!(ask_card(state).map(|card| card.body), Some(AskBody::Question(questions)) if questions.len() > 1),
     );
@@ -2513,14 +2513,14 @@ fn deny_with_note(view: &mut ChatView, state: &SessionState) {
 
 fn multi_question() -> (SessionState, i64) {
     fixtures::frame_where(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         "recorded_question_every_shape",
         |state| matches!(ask_card(state).map(|card| card.body), Some(AskBody::Question(questions)) if questions.len() > 1),
     )
 }
 
 fn form() -> (SessionState, i64) {
-    fixtures::frame_where(Kind::ClaudeSdk, "recorded_elicitation_accepted", |state| {
+    fixtures::frame_where(Kind::Claude, "recorded_elicitation_accepted", |state| {
         matches!(
             ask_card(state).map(|card| card.body),
             Some(AskBody::Form { .. })
@@ -2680,7 +2680,7 @@ fn a_paste_into_a_secret_answer_shows_as_bullets() {
         secret: true,
     };
     let card = ui_view::AskCard {
-        kind: Kind::ClaudeSdk,
+        kind: Kind::Claude,
         key: "ask".into(),
         item_key: "k".into(),
         position: 1,
@@ -3345,7 +3345,7 @@ fn a_new_codex_edge_shows_the_plan_mode_shift_tab_turned_on_at_80_columns() {
     );
 }
 
-/// What a host offers for Claude, as headless Claude says.
+/// What a host offers for Claude, as Claude says.
 fn claude_offer() -> wire::Catalogue {
     let permission = |value: &str, display_name: &str| wire::OfferedPermission {
         value: value.into(),
@@ -3606,7 +3606,7 @@ fn a_new_agent_says_when_its_provider_is_not_signed_in() {
     let mut studio = host(b"a", "studio", Reads::Online);
     if let wire::inventory_event::Of::Host(entry) = &mut studio {
         entry.providers = vec![
-            offered("claude", "Claude", Kind::ClaudeSdk),
+            offered("claude", "Claude", Kind::Claude),
             wire::ProviderOnHost {
                 signed_in: false,
                 ..crate::sessions::hinted(
@@ -4587,7 +4587,7 @@ fn chat_in_git(items: Vec<Item>, base: Option<&str>) -> SessionState {
         added,
         removed,
     };
-    let mut agent = fixtures::agent(Kind::ClaudeSdk);
+    let mut agent = fixtures::agent(Kind::Claude);
     agent.status_mut().git = Some(wire::Git {
         checkout: None,
         branch: Some("topic".into()),
@@ -4896,7 +4896,7 @@ fn prompt_item(order: u64, words: &str) -> Item {
         order,
         revision: order,
         text: words.into(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem {
             kind: Some(K::Prompt(wire::Prompt::default())),
         }
@@ -4934,7 +4934,7 @@ fn the_keys_under_the_composer_follow_what_is_happening() {
     assert!(keys.contains("enter queue"), "{keys}");
     assert!(keys.contains("ctrl+x interrupt"), "{keys}");
     // Exited: Enter resumes.
-    let mut exited = fixtures::agent(Kind::ClaudeSdk);
+    let mut exited = fixtures::agent(Kind::Claude);
     exited.lifecycle = wire::Lifecycle::Exited as i32;
     exited.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Finished as i32,
@@ -5032,7 +5032,7 @@ fn scrolled_back_offers_the_way_to_the_newest() {
     assert_eq!(view.anchor, crate::chat::layout::Anchor::Bottom);
 }
 
-/// Two questions as headless Claude asks them: pick one, then pick several.
+/// Two questions as Claude asks them: pick one, then pick several.
 fn two_questions() -> ui_view::AskCard {
     let option = |label: &str| ui_view::OptionView {
         label_runs: Vec::new(),
@@ -5053,7 +5053,7 @@ fn two_questions() -> ui_view::AskCard {
         secret: false,
     };
     ui_view::AskCard {
-        kind: Kind::ClaudeSdk,
+        kind: Kind::Claude,
         key: "ask".into(),
         item_key: "k".into(),
         position: 1,
@@ -5082,8 +5082,8 @@ fn pressed(card: &ui_view::AskCard, keys: &[KeyEvent]) -> Option<wire::ClaudeAns
     }
     let input = sent?;
     match input.decode_body() {
-        Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Answer(answer)),
+        Some(wire::KindInput::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Answer(answer)),
         })) => Some(answer),
         other => panic!("{other:?}"),
     }
@@ -5155,7 +5155,7 @@ fn a_plan_reads_under_its_heading_and_folds_once_decided() {
     // For each kind, the plan fixture drawn while its last plan waits on
     // the person (its text in the feed, the decision in the composer's
     // box) and once it is decided (folded to its outcome).
-    for (kind, name) in [(Kind::ClaudeSdk, "claude_sdk"), (Kind::Codex, "codex")] {
+    for (kind, name) in [(Kind::Claude, "claude"), (Kind::Codex, "codex")] {
         let frames = fixtures::frames(kind, "plans");
         let plan_card = |state: &SessionState| {
             ask_card(state).filter(|card| {

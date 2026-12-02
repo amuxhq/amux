@@ -9,7 +9,7 @@ fn step(key: &str, text: &str) -> Step {
         items: vec![Item {
             key: key.into(),
             text: text.into(),
-            kind: wire::Kind::ClaudeSdk as i32,
+            kind: wire::Kind::Claude as i32,
             ..Default::default()
         }],
         ..Default::default()
@@ -454,7 +454,7 @@ fn a_step_with_provider_subagent_parts_reads_back_whole() {
             }),
             items: step("sub-prompt", "Read the file").items,
             snapshot: Some(Snapshot {
-                kind: wire::Kind::ClaudeSdk as i32,
+                kind: wire::Kind::Claude as i32,
                 ..Default::default()
             }),
             ..Default::default()

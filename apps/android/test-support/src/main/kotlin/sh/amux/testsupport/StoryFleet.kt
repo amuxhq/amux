@@ -215,7 +215,7 @@ internal object StoryFleet {
         host: HostView,
         attention: Attention,
         minutes: Long,
-        kind: Kind = Kind.ClaudeSdk,
+        kind: Kind = Kind.Claude,
         reach: Reach = Reach.Online(RouteKind.Direct),
         children: Int = 0,
         branch: String? = null,

@@ -3072,7 +3072,7 @@ mod tests {
     /// An authored form card with a Submit that sends Claude's accept.
     fn form_card(schema: &[u8]) -> AskCard {
         AskCard {
-            kind: wire::Kind::ClaudeSdk,
+            kind: wire::Kind::Claude,
             key: "ask".into(),
             item_key: "item".into(),
             position: 1,
@@ -3129,8 +3129,8 @@ mod tests {
         let AskAction::Answer(input) = action else {
             panic!("{action:?}");
         };
-        let Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Answer(answer)),
+        let Some(wire::KindInput::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Answer(answer)),
         })) = input.decode_body()
         else {
             panic!("{input:?}");

@@ -44,7 +44,7 @@ tokens! {
     /// agent by its built-in id. An ACP agent a person added is `custom`,
     /// since its id is theirs to choose and may say anything about them.
     Kind {
-        ClaudeSdk => "claude_sdk",
+        Claude => "claude",
         Codex => "codex",
         Antigravity => "antigravity",
         Opencode => "opencode",
@@ -677,8 +677,8 @@ impl Event {
             ..CheckIn::default()
         };
         check_in.agents_running.add(Kind::Codex, 1);
-        check_in.agents_created_24h.add(Kind::ClaudeSdk, 2);
-        check_in.turns_24h.add(Kind::ClaudeSdk, 7);
+        check_in.agents_created_24h.add(Kind::Claude, 2);
+        check_in.turns_24h.add(Kind::Claude, 7);
         check_in.turns_24h.add(Kind::Opencode, 3);
         check_in.agents_running.add(Kind::Custom, 1);
         check_in.hosts_by_route.add(Route::Relay, 1);
@@ -701,7 +701,7 @@ impl Event {
                 client: Client::Terminal,
             },
             Event::AgentCreated {
-                kind: Kind::ClaudeSdk,
+                kind: Kind::Claude,
                 from: Origin::Here,
                 by: By::Person(Client::Mac),
             },
@@ -712,7 +712,7 @@ impl Event {
                 queued: false,
             },
             Event::AskAnswered {
-                kind: Kind::ClaudeSdk,
+                kind: Kind::Claude,
                 from: Origin::PairedHost(host),
                 surface: Client::Ios,
                 ask: Ask::Permission,

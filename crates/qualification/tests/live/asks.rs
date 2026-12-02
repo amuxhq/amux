@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use ui_state::{ItemBody, OpenAsk};
 use wire::{
-    AgentSettings, ClaudeAnswer, ClaudeSdkInput, CodexAnswer, CodexInput, Kind, Phase,
-    claude_answer, claude_sdk_input, codex_answer, codex_input,
+    AgentSettings, ClaudeAnswer, ClaudeInput, CodexAnswer, CodexInput, Kind, Phase, claude_answer,
+    claude_input, codex_answer, codex_input,
 };
 
 use super::{Install, Log, Scenario, TURN, Verdict, expect_outcome, judge};
@@ -90,8 +90,8 @@ impl Install {
     fn answer_input(&self, ask: &OpenAsk, answer: Answer) -> Result<wire::KindInput, String> {
         let ask_key = ask.key().to_owned();
         Ok(match (self.kind, answer) {
-            (Kind::ClaudeSdk, Answer::Claude(of)) => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Answer(ClaudeAnswer {
+            (Kind::Claude, Answer::Claude(of)) => wire::KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::Answer(ClaudeAnswer {
                     ask_key,
                     of: Some(of),
                 })),

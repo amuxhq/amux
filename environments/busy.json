@@ -22,12 +22,12 @@
   "links": [{"a": "studio", "b": "laptop"}],
   "agents": [
     {
-      "name": "readme", "host": "studio", "kind": "claude_sdk", "repository": "amux",
+      "name": "readme", "host": "studio", "kind": "claude", "repository": "amux",
       "permission": "acceptEdits",
       "prompt": "Read README.md and add a short Getting started section to it."
     },
     {
-      "name": "tide-pools", "host": "studio", "kind": "claude_sdk", "permission": "acceptEdits",
+      "name": "tide-pools", "host": "studio", "kind": "claude", "permission": "acceptEdits",
       "prompt": "Write a poem of thirty short stanzas about tide pools into poem.md. Add one stanza at a time, each with its own edit, rereading the file before each one."
     },
     {
@@ -35,15 +35,15 @@
       "prompt": "Look through this repository and say in three sentences what it is."
     },
     {
-      "name": "notes", "host": "laptop", "kind": "claude_sdk",
+      "name": "notes", "host": "laptop", "kind": "claude",
       "prompt": "Create notes.md with a one-line summary of this folder."
     },
     {
-      "name": "sensor-logger", "host": "pi", "kind": "claude_sdk",
+      "name": "sensor-logger", "host": "pi", "kind": "claude",
       "prompt": "Say hello and name the folder you are working in."
     },
     {
-      "name": "backups", "host": "nas", "kind": "claude_sdk",
+      "name": "backups", "host": "nas", "kind": "claude",
       "prompt": "List the files in this folder and say how many there are."
     }
   ],

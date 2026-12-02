@@ -8,7 +8,7 @@ chat shows. There is one per agent kind, in
 
 | Kind | Provider | Module |
 |---|---|---|
-| `claude_sdk` | Claude Code, headless, over stream-JSON | [`interpret::claude_sdk`](../crates/interpret/src/claude_sdk/mod.rs) |
+| `claude` | Claude Code, headless, over stream-JSON | [`interpret::claude`](../crates/interpret/src/claude/mod.rs) |
 | `codex` | The Codex app server over JSON-RPC | [`interpret::codex`](../crates/interpret/src/codex/mod.rs) |
 | `acp` | Any agent that speaks the Agent Client Protocol over stdio (Antigravity, OpenCode, Grok, or one a person adds) | [`interpret::acp`](../crates/interpret/src/acp/mod.rs) |
 
@@ -18,9 +18,9 @@ kind composes (the person's queue, the asks, step assembly, replies to input) is
 every kind's goldens print are in
 [`describe`](../crates/interpret/src/describe.rs). Claude's own item body,
 tool vocabulary and task list are in
-[`claude_sdk/items.rs`](../crates/interpret/src/claude_sdk/items.rs), its
-answers to asks in `claude_sdk/answers.rs` and a subagent's own
-conversation in `claude_sdk/conversation.rs`.
+[`claude/items.rs`](../crates/interpret/src/claude/items.rs), its
+answers to asks in `claude/answers.rs` and a subagent's own
+conversation in `claude/conversation.rs`.
 
 The interpreters are the only place provider facts are read, and, with the
 client's thin per-kind layer, the only code that decodes an item or snapshot
@@ -86,14 +86,14 @@ process (`Exit`).
 Claude Code's own terminal compacts a long conversation left idle just
 before its hour-long prompt cache expires, so the summary is written from the
 cache and the next prompt sends the summary instead of the whole
-conversation uncached. Headless Claude and Codex do not, so their
+conversation uncached. Claude and Codex do not, so their
 interpreters do it:
 each asks `wake_at` for the moment the agent has been idle long enough, and
 the tick that reaches it starts a compaction.
 
 | Kind | Idle for | Only if | Cache it beats |
 |---|---|---|---|
-| `claude_sdk` | 55 minutes | 200k tokens or more, and the newest request that wrote to the cache wrote its hour-long kind | The hour Claude's subscription cache lives |
+| `claude` | 55 minutes | 200k tokens or more, and the newest request that wrote to the cache wrote its hour-long kind | The hour Claude's subscription cache lives |
 | `codex` | 25 minutes | 100k tokens or more | The half hour OpenAI's cache keeps a thread by default |
 
 Idle means a turn ended and nothing has happened since: no ask, nothing
@@ -632,7 +632,7 @@ too.
 
 ## Claude
 
-`claude_sdk` reads the stream-JSON lines Claude Code writes on stdout when
+`claude` reads the stream-JSON lines Claude Code writes on stdout when
 run headless (`claude --print` with stream-JSON input and output),
 events and control requests alike, each decoded as a
 `claude_protocol::stream::Output`. Asks arrive as named control requests, so
@@ -1235,7 +1235,7 @@ Each kind's corpus sits beside the goldens that replay it, under
 
 | Folder | Recordings |
 |---|---|
-| [`claude_sdk/live/<scenario>/`](../crates/interpret/fixtures/claude_sdk/live/README.md) | The whole Claude corpus |
+| [`claude/live/<scenario>/`](../crates/interpret/fixtures/claude/live/README.md) | The whole Claude corpus |
 | [`codex/live/<scenario>/`](../crates/interpret/fixtures/codex/live/README.md) | The whole Codex corpus |
 | [`acp/live/<agent>-<scenario>/`](../crates/interpret/fixtures/acp/live) | Each built-in ACP agent's corpus, prefixed by its id (`agy`, `opencode`, `grok`) |
 
@@ -1258,7 +1258,7 @@ edit is a plain rename, the content hashes are taken again, and
 provider itself decides is only ever re-recorded.
 
 An interpreter fixture names its recording by a relative path and a format
-(`claude_sdk_io`, `codex_io` or `acp_io`), so the same bytes feed the provider fakes' conformance tests, the protocol crates'
+(`claude_io`, `codex_io` or `acp_io`), so the same bytes feed the provider fakes' conformance tests, the protocol crates'
 corpus checks and the interpreter goldens.
 
 ### Re-recording
@@ -1268,8 +1268,8 @@ part of an ordinary test run.
 
 ```sh
 # Claude: run its live scenarios, then join each passing capture.
-just live claude_sdk <scenario>...
-cargo run -p qualification --bin claude-probe -- join target/live/recordings/claude_sdk/<scenario> <name>
+just live claude <scenario>...
+cargo run -p qualification --bin claude-probe -- join target/live/recordings/claude/<scenario> <name>
 
 # Codex, the same way.
 just live codex <scenario>...

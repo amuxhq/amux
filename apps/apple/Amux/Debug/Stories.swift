@@ -253,7 +253,7 @@ enum StoryFleet {
 
     private static func row(
         _ index: UInt8, _ name: String, on host: HostView, _ attention: Attention, minutes: Double,
-        kind: Kind = .claudeSdk, reach: Reach = .online(.direct), children: UInt32 = 0,
+        kind: Kind = .claude, reach: Reach = .online(.direct), children: UInt32 = 0,
         branch: String? = nil, exit: ExitCause? = nil, filing: Filing = .open, expanded: Bool = false,
         handle: String? = nil, native: Bool = false, _ second: SecondLine
     ) -> FleetRow {

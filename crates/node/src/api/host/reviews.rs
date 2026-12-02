@@ -182,7 +182,7 @@ mod tests {
             for (host, agent, name) in [(here, own, "own"), (paired, away, "away")] {
                 let mut row = AgentRow::new(
                     AgentKey::new(host.as_bytes().to_vec(), agent.as_bytes().to_vec()),
-                    wire::Kind::ClaudeSdk,
+                    wire::Kind::Claude,
                     work.to_string_lossy(),
                 );
                 row.name = name.to_owned();
@@ -205,7 +205,7 @@ mod tests {
             // directory of its own.
             let mut row = AgentRow::new(
                 AgentKey::new(here.as_bytes().to_vec(), native.as_bytes().to_vec()),
-                wire::Kind::ClaudeSdk,
+                wire::Kind::Claude,
                 work.to_string_lossy(),
             );
             row.name = "sub-0000".to_owned();

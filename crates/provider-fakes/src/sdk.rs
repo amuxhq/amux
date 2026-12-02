@@ -1,4 +1,4 @@
-//! `fake-claude-sdk`: headless Claude (`claude -p`) speaking stream-JSON.
+//! `fake-claude`: Claude (`claude -p`) speaking stream-JSON.
 //!
 //! Modelled on what Claude Code 2.1.282 and 2.1.283 do on the wire: a user
 //! message's `uuid` is echoed on its `isReplay` reflection (with
@@ -28,9 +28,9 @@ use crate::lines::Out;
 use crate::script::{Ask, OfferedCommand, OfferedModel, Question, Script, Step, Subagent, Tool};
 use crate::{DRIFT_EXIT, Mode};
 
-/// The asks headless Claude can raise.
+/// The asks Claude can raise.
 pub const RAISES: &[&str] = &["permission", "question", "plan", "form"];
-/// The provider-specific steps headless Claude can play.
+/// The provider-specific steps Claude can play.
 pub const PLAYS: &[&str] = &["usage", "auth_failed", "subagents", "background_subagents"];
 
 pub fn main() -> i32 {
@@ -45,7 +45,7 @@ pub fn main() -> i32 {
     let mode = match crate::mode_from_env() {
         Ok(mode) => mode,
         Err(error) => {
-            eprintln!("fake-claude-sdk: {error}");
+            eprintln!("fake-claude: {error}");
             return DRIFT_EXIT;
         }
     };
@@ -65,14 +65,14 @@ pub fn main() -> i32 {
                 {
                     Ok(code) => code.unwrap_or(0),
                     Err(error) => {
-                        eprintln!("fake-claude-sdk: {error}");
+                        eprintln!("fake-claude: {error}");
                         DRIFT_EXIT
                     }
                 }
             }
             Mode::Script(script) => {
-                if let Err(error) = script.check("headless Claude", RAISES, PLAYS) {
-                    eprintln!("fake-claude-sdk: {error}");
+                if let Err(error) = script.check("Claude", RAISES, PLAYS) {
+                    eprintln!("fake-claude: {error}");
                     return DRIFT_EXIT;
                 }
                 Engine::new(script, Args::parse(&args)).run().await
@@ -217,7 +217,7 @@ impl Engine {
                             break;
                         }
                     }
-                    Err(error) => eprintln!("fake-claude-sdk: unreadable input {line}: {error}"),
+                    Err(error) => eprintln!("fake-claude: unreadable input {line}: {error}"),
                 }
             }
         });
@@ -394,7 +394,7 @@ impl Engine {
                 self.send(frame).await;
             }
             Some("user") => self.user(frame).await,
-            other => eprintln!("fake-claude-sdk: ignoring input of type {other:?}"),
+            other => eprintln!("fake-claude: ignoring input of type {other:?}"),
         }
     }
 
@@ -635,7 +635,7 @@ impl Engine {
             .map_or(Ok(()), std::fs::create_dir_all)
             .and_then(|()| std::fs::write(&path, format!("{row}\n")));
         if let Err(error) = written {
-            eprintln!("fake-claude-sdk: transcript: {error}");
+            eprintln!("fake-claude: transcript: {error}");
         }
     }
 
@@ -1694,7 +1694,7 @@ impl Engine {
                 if self.edit_files
                     && let Err(error) = crate::claude::apply_file_tool(&name, input)
                 {
-                    eprintln!("fake-claude-sdk: {name}: {error}");
+                    eprintln!("fake-claude: {name}: {error}");
                 }
                 match self.task_tool(&name, input) {
                     Some((said, sidecar)) => (said, Ran::Done, sidecar),

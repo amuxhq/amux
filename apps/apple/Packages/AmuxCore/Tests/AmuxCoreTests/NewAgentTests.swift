@@ -181,7 +181,7 @@ final class NewAgentTests: XCTestCase {
     func testTheAgentStartsAsTheOneMostRecentlyAtWorkUntilOneIsPicked() {
         let store = opened()
         store.remember([
-            Cards.row(1, "old", minutesAgo: 30, kind: .claudeSdk),
+            Cards.row(1, "old", minutesAgo: 30, kind: .claude),
             Cards.row(2, "new", minutesAgo: 2, kind: .acp, provider: "grok"),
         ])
         XCTAssertEqual(store.provider, "grok")

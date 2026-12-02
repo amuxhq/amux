@@ -1,4 +1,4 @@
-//! Headless Claude's own subagents: Claude's Agent tool starting subagents
+//! Claude's own subagents: Claude's Agent tool starting subagents
 //! inside the agent's Claude, recorded with the forwarding options amux's
 //! initialize sets, so each subagent's whole conversation, nested ones
 //! included, is in the stream.
@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use ui_state::OpenAsk;
-use wire::{ClaudeSdkInput, Kind, Phase, claude_answer, claude_sdk_input};
+use wire::{ClaudeInput, Kind, Phase, claude_answer, claude_input};
 
 use super::asks::Answer;
 use super::corpus::tools;
@@ -33,8 +33,8 @@ const UNDER_WAY: Duration = Duration::from_secs(180);
 /// one, see its `__tool-server` mode).
 const ASK_TOOL: &str = "mcp__external__ask_the_operator";
 
-fn sdk(of: claude_sdk_input::Of) -> wire::KindInput {
-    wire::KindInput::ClaudeSdk(ClaudeSdkInput { of: Some(of) })
+fn sdk(of: claude_input::Of) -> wire::KindInput {
+    wire::KindInput::Claude(ClaudeInput { of: Some(of) })
 }
 
 /// The calls that started subagents.
@@ -51,7 +51,7 @@ fn running(call: &wire::ClaudeToolCall) -> bool {
 
 /// The subagent jobs the agent lists as running.
 fn subagent_jobs(log: &Log) -> Vec<wire::BackgroundJob> {
-    log.state(Kind::ClaudeSdk)
+    log.state(Kind::Claude)
         .background
         .jobs
         .into_iter()
@@ -64,7 +64,7 @@ fn subagent_jobs(log: &Log) -> Vec<wire::BackgroundJob> {
 fn finished(log: &Log, n: usize) -> bool {
     let calls = agent_calls(log);
     log.phase() == Phase::Idle
-        && log.state(Kind::ClaudeSdk).asks.is_empty()
+        && log.state(Kind::Claude).asks.is_empty()
         && !log.turns().is_empty()
         && calls.len() >= n
         && !calls.iter().any(running)
@@ -122,7 +122,7 @@ fn calls_said(log: &Log) -> String {
 }
 
 impl Install {
-    /// A headless Claude agent with more of Claude's own arguments; the
+    /// A Claude agent with more of Claude's own arguments; the
     /// verdict when it cannot run turns.
     async fn subagent_host(
         &self,
@@ -300,7 +300,7 @@ impl Install {
                 let log = follow.snapshot();
                 format!(
                     "{why}; jobs {:?}, calls {}",
-                    log.state(Kind::ClaudeSdk).background.jobs,
+                    log.state(Kind::Claude).background.jobs,
                     calls_said(&log)
                 )
             })?;
@@ -312,9 +312,7 @@ impl Install {
             .ok_or("the subagent's job is gone")?;
         self.input(
             &agent,
-            sdk(claude_sdk_input::Of::StopJob(wire::StopJob {
-                key: job.key,
-            })),
+            sdk(claude_input::Of::StopJob(wire::StopJob { key: job.key })),
         )
         .await?;
         self.quiet(
@@ -387,10 +385,10 @@ impl Install {
         // session, which the Agent call's row opens.
         follow
             .until(UNDER_WAY, "the subagent to start", |log| {
-                !super::asks::opened_subagents(Kind::ClaudeSdk, log).is_empty()
+                !super::asks::opened_subagents(Kind::Claude, log).is_empty()
             })
             .await?;
-        let child = super::asks::opened_subagents(Kind::ClaudeSdk, &follow.snapshot()).remove(0);
+        let child = super::asks::opened_subagents(Kind::Claude, &follow.snapshot()).remove(0);
         let subagent = self.follow(&child);
         subagent
             .until(UNDER_WAY, "the subagent's command to run", |log| {
@@ -431,8 +429,8 @@ impl Install {
         // the traffic has neither boundary, and the new process starts
         // again.
         self.note_model(&follow);
-        let recorded = self.captured(scenario)?.shape(Kind::ClaudeSdk);
-        let mut live = follow.snapshot().shape(Kind::ClaudeSdk);
+        let recorded = self.captured(scenario)?.shape(Kind::Claude);
+        let mut live = follow.snapshot().shape(Kind::Claude);
         live.items
             .retain(|token| token != "boundary exited" && token != "boundary resumed");
         let mut phases = vec![Phase::Starting];

@@ -635,7 +635,7 @@ final class ChatWordsTests: XCTestCase {
     /// holds it, the call's own state only in its place.
     func testASubagentStandsAsItsFleetRowSays() {
         let opened = { (phase: PhaseView) in
-            OpenedAgent(agent: AgentKey(host: [1], agent: [2]), name: "Survey", kind: .claudeSdk, phase: phase)
+            OpenedAgent(agent: AgentKey(host: [1], agent: [2]), name: "Survey", kind: .claude, phase: phase)
         }
         XCTAssertEqual(AgentStanding.of(opened(.working), call: .succeeded).words, "running")
         XCTAssertEqual(AgentStanding.of(opened(.needsYou), call: .running).words, "waiting on you")

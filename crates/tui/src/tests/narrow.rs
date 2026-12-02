@@ -15,7 +15,7 @@ fn agent_reply(order: u64, words: &str) -> Item {
         order,
         revision: order,
         text: words.into(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem {
             kind: Some(K::Message(wire::Text { complete: true })),
         }
@@ -135,7 +135,7 @@ fn a_folder_with_no_separators_keeps_kind_and_host_on_its_row() {
     let mut row = home_agent(b"d8", "dir8", Phase::Idle, None, now() - 1_000);
     if let wire::inventory_event::Of::Agent(agent) = &mut row {
         agent.host_id = b"b".to_vec();
-        agent.kind = Kind::ClaudeSdk as i32;
+        agent.kind = Kind::Claude as i32;
         agent.cwd = "x".repeat(120);
     }
     inventory(&mut fleet, row);

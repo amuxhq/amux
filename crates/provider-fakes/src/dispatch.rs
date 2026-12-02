@@ -102,7 +102,7 @@ const LINGERING_ENV: &str = "FAKE_PROVIDER_LINGERING";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Command {
-    /// Headless Claude.
+    /// Claude.
     Claude,
     Codex,
     /// The fake ACP agent.
@@ -121,7 +121,7 @@ pub enum Runs {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Choice {
     pub provider: Runs,
-    /// The fake's kind as the net declared it (`claude_sdk`, `codex`,
+    /// The fake's kind as the net declared it (`claude`, `codex`,
     /// `acp`), kept for whoever reads the file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
@@ -786,7 +786,7 @@ mod tests {
             "chosen",
             &Choice {
                 provider: Runs::Fake,
-                kind: Some("claude_sdk".into()),
+                kind: Some("claude".into()),
                 script: Some("mine.json".into()),
                 input: Some("mine.input".into()),
             },

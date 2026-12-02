@@ -94,7 +94,7 @@ Windows has, such as the scripted install run (`windows_install.rs`), runs
 only there.
 
 The terminal journeys are `reach-host`,
-`conversation-decision-claude-sdk`,
+`conversation-decision-claude`,
 `conversation-decision-codex`, `leave-and-recover`, `manage-agent`,
 `attachment-or-review` and `keep-authority`.
 

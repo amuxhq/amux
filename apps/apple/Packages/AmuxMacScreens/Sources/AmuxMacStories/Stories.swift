@@ -163,7 +163,7 @@ public enum Stories {
     ) -> FleetCard {
         FleetCard(
             agent: AgentKey(host: host == machine ? Array(repeating: 1, count: 16) : elsewhere, agent: Array(repeating: number, count: 16)),
-            name: name, handle: name, kind: (["claude": .claudeSdk, "codex": .codex] as [String: Kind])[agent.provider] ?? .acp,
+            name: name, handle: name, kind: (["claude": .claude, "codex": .codex] as [String: Kind])[agent.provider] ?? .acp,
             provider: agent.provider, providerName: agent.name,
             attention: attention, cwd: home(cwd),
             phaseSinceMs: Int64(Date.now.timeIntervalSince1970 * 1000) - ago * 1000,
@@ -615,7 +615,7 @@ public enum Stories {
                 }
                 return OpenedAgent(
                     agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: number, count: 16)),
-                    name: title, kind: .claudeSdk, phase: phase)
+                    name: title, kind: .claude, phase: phase)
             },
             groups: [GroupView(first: "d4", state: GroupState(
                 agents: 4, running: 2, needsYou: 1, idle: 0, finished: 1, ended: 0, failed: 0, unknown: 0))],
@@ -659,7 +659,7 @@ public enum Stories {
             StillChat(
                 rows: askRows, frame: frame(flaky.card, .needsYou),
                 ask: AskCard(
-                    kind: .claudeSdk, key: "a", itemKey: "r7", position: 1, count: 1,
+                    kind: .claude, key: "a", itemKey: "r7", position: 1, count: 1,
                     body: .command(
                         command: "cargo test -p relay -- --test-threads 1", cwd: home("/src/amux"),
                         reason: "", description: "Run the relay tests one at a time to rule out cross-test interference"),
@@ -1462,7 +1462,7 @@ private struct MainStory: View {
 }
 
 extension Capabilities {
-    /// What headless Claude, Codex and an ACP agent that reopens its
+    /// What Claude, Codex and an ACP agent that reopens its
     /// conversations can do, for the stories.
     static let claude = Capabilities(
         stopsJob: true, resumable: true, sendsNow: true, images: true,

@@ -110,7 +110,7 @@ fn provider_lines(lines: &[String]) -> Result<Vec<Value>, String> {
         .collect()
 }
 
-/// What headless Claude was answered, in order, from what it was sent.
+/// What Claude was answered, in order, from what it was sent.
 pub(crate) fn control_responses(lines: &[String]) -> Result<Vec<Value>, String> {
     Ok(provider_lines(lines)?
         .into_iter()

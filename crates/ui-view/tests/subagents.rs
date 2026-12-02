@@ -22,7 +22,7 @@ fn parent() -> wire::Agent {
     wire::Agent {
         agent_id: b"parent".to_vec(),
         host_id: b"host".to_vec(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         name: "lead".into(),
         lifecycle: wire::Lifecycle::Live as i32,
         status: wire::AgentStatus::in_phase(Phase::Working),
@@ -40,7 +40,7 @@ fn subagent(n: usize, phase: Phase, exited: Option<wire::ExitCause>) -> wire::Ag
     wire::Agent {
         agent_id: subagent_id(n),
         host_id: b"host".to_vec(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         name: format!("sub-{n:08}"),
         lifecycle: if exited.is_some() {
             wire::Lifecycle::Exited
@@ -450,7 +450,7 @@ fn a_subagents_composer_offers_only_its_own_stop() {
     };
     let mut state = session(subagent(0, Phase::Working, None));
     assert!(!state.can_send());
-    state.update(snapshot(Kind::ClaudeSdk, vec![job(false)]));
+    state.update(snapshot(Kind::Claude, vec![job(false)]));
     assert_eq!(
         state.composer(),
         Composer::Native {
@@ -461,7 +461,7 @@ fn a_subagents_composer_offers_only_its_own_stop() {
     );
     // Its own job is the composer's to stop, not the overview's.
     assert!(ui_view::overview(&state, None).jobs.is_empty());
-    state.update(snapshot(Kind::ClaudeSdk, vec![job(true)]));
+    state.update(snapshot(Kind::Claude, vec![job(true)]));
     assert_eq!(
         state.composer(),
         Composer::Native {

@@ -485,7 +485,7 @@ fn row(id: &[u8], host: &[u8], name: &str) -> Row {
     Row {
         agent_id: id.to_vec(),
         host_id: host.to_vec(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         provider: wire::agents::CLAUDE.to_owned(),
         name: name.to_owned(),
         lifecycle: Lifecycle::Live as i32,
@@ -514,7 +514,7 @@ fn host(id: &[u8], name: &str, reach: wire::trusted::Reach, offers: &[&str]) -> 
 /// host nobody paired.
 fn fleet() -> Fleet {
     let mut me = row(&ME, &HERE, "lead");
-    me.kind = Kind::ClaudeSdk as i32;
+    me.kind = Kind::Claude as i32;
     let status = me.status_mut();
     status.phase = Phase::Working as i32;
     status.working_on = Some("Splitting the parser".into());
@@ -612,7 +612,7 @@ impl Mcp {
         }
         let spec = AgentSpec {
             agent_id: ME.to_vec(),
-            kind: Kind::ClaudeSdk as i32,
+            kind: Kind::Claude as i32,
             cwd: cwd.display().to_string(),
             incarnation: 1,
             ..Default::default()
@@ -1598,7 +1598,7 @@ fn drawn(kind: Kind, item: &wire::Item) -> Option<Drawn> {
     use wire::{claude_item, codex_item, work};
     let body = item.body.as_slice();
     match kind {
-        Kind::ClaudeSdk => match wire::ClaudeItem::decode(body).ok()?.kind? {
+        Kind::Claude => match wire::ClaudeItem::decode(body).ok()?.kind? {
             claude_item::Kind::AgentMessage(message) => Some(Drawn::Message(message)),
             claude_item::Kind::Tool(tool) => Some(Drawn::Tool(tool.name)),
             _ => None,
@@ -1708,8 +1708,8 @@ async fn a_sub_agent_whose_spawn_was_refused_finishes_at_its_turns_end() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn headless_claude_runs_amuxs_tools_through_the_install_path() {
-    the_harness_runs_the_tool_server_from_the_install_path(Kind::ClaudeSdk).await;
+async fn claude_runs_amuxs_tools_through_the_install_path() {
+    the_harness_runs_the_tool_server_from_the_install_path(Kind::Claude).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

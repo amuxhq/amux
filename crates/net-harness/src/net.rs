@@ -30,8 +30,8 @@ use uuid::Uuid;
 use wire::installation_service_client::InstallationServiceClient;
 use wire::profile_admin_service_client::ProfileAdminServiceClient;
 use wire::{
-    AgentRef, ClaudeSdkInput, CodexInput, CreateAgentRequest, Input, Interrupt, PromptInput,
-    SendQueuedNow, WithdrawQueued, claude_sdk_input, codex_input,
+    AgentRef, ClaudeInput, CodexInput, CreateAgentRequest, Input, Interrupt, PromptInput,
+    SendQueuedNow, WithdrawQueued, claude_input, codex_input,
 };
 
 use crate::binaries::Binaries;
@@ -1040,7 +1040,7 @@ impl Net {
 
     /// Every line `name`'s provider has read from its agent process, over
     /// all its incarnations: what it was really sent, whatever the store
-    /// made of it. Only the stdio fakes (headless Claude, Codex, ACP) log.
+    /// made of it. Only the stdio fakes (Claude, Codex, ACP) log.
     /// For a host's name, what the fakes of the agents clients created on
     /// that host read, playing the host's script.
     pub fn provider_input(&self, name: &str) -> Result<Vec<String>, NetError> {
@@ -1766,7 +1766,7 @@ impl Net {
             install_path: self.binaries.amux(),
             claude_command: self
                 .binaries
-                .fake(FakeKind::ClaudeSdk)
+                .fake(FakeKind::Claude)
                 .to_string_lossy()
                 .into_owned(),
             codex_command: self
@@ -1803,7 +1803,7 @@ impl Net {
             });
             let fake = agent.map(|(kind, script, _)| (kind, script)).or(host_script
                 .as_deref()
-                .map(|script| (FakeKind::ClaudeSdk, script)));
+                .map(|script| (FakeKind::Claude, script)));
             if let Some((_, script)) = fake {
                 launch
                     .provider_env
@@ -4124,8 +4124,8 @@ pub fn prompt(kind: FakeKind, id: &[u8], text: &str) -> Input {
     Input::new(
         id.to_vec(),
         match kind {
-            FakeKind::ClaudeSdk => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Prompt(prompt)),
+            FakeKind::Claude => wire::KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::Prompt(prompt)),
             }),
             FakeKind::Codex => wire::KindInput::Codex(CodexInput {
                 of: Some(codex_input::Of::Prompt(prompt)),
@@ -4140,8 +4140,8 @@ pub fn interrupt(kind: FakeKind, id: &[u8]) -> Input {
     Input::new(
         id.to_vec(),
         match kind {
-            FakeKind::ClaudeSdk => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Interrupt(Interrupt {})),
+            FakeKind::Claude => wire::KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::Interrupt(Interrupt {})),
             }),
             FakeKind::Codex => wire::KindInput::Codex(CodexInput {
                 of: Some(codex_input::Of::Interrupt(Interrupt {})),
@@ -4159,8 +4159,8 @@ pub fn send_now(kind: FakeKind, id: &[u8], queued: &[u8]) -> Input {
     Input::new(
         id.to_vec(),
         match kind {
-            FakeKind::ClaudeSdk => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::SendNow(now)),
+            FakeKind::Claude => wire::KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::SendNow(now)),
             }),
             FakeKind::Codex => wire::KindInput::Codex(CodexInput {
                 of: Some(codex_input::Of::SendNow(now)),
@@ -4177,8 +4177,8 @@ pub fn withdraw(kind: FakeKind, id: &[u8], queued: &[u8]) -> Input {
     Input::new(
         id.to_vec(),
         match kind {
-            FakeKind::ClaudeSdk => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Withdraw(withdraw)),
+            FakeKind::Claude => wire::KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::Withdraw(withdraw)),
             }),
             FakeKind::Codex => wire::KindInput::Codex(CodexInput {
                 of: Some(codex_input::Of::Withdraw(withdraw)),
@@ -4376,12 +4376,12 @@ fn create_config(decl: &AgentDecl, provider: Provider) -> CreateAgentRequest {
     let model = decl.model.clone().or_else(|| {
         (provider == Provider::Real).then(|| match decl.kind {
             FakeKind::Codex => SMALL_CODEX.to_owned(),
-            FakeKind::ClaudeSdk => SMALL_CLAUDE.to_owned(),
+            FakeKind::Claude => SMALL_CLAUDE.to_owned(),
         })
     });
     let program = match decl.kind {
         FakeKind::Codex => wire::agents::CODEX,
-        FakeKind::ClaudeSdk => wire::agents::CLAUDE,
+        FakeKind::Claude => wire::agents::CLAUDE,
     };
     let mode = decl.mode.clone();
     CreateAgentRequest {

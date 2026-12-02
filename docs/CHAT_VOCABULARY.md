@@ -6,7 +6,7 @@ This page is the client contract: everything Claude and Codex can tell amux, sor
 and session facts that the terminal client and the iPhone app both draw. It says where each kind of fact goes,
 what each row and ask carries, how the agent kinds differ, and what the interpreters and views must cover.
 
-The agent kinds are named by their `wire::Kind`: `claude_sdk` (Claude Code run headless over stream-JSON) and
+The agent kinds are named by their `wire::Kind`: `claude` (Claude Code run headless over stream-JSON) and
 `codex` (Codex over its app-server protocol). [INTERPRETERS.md](INTERPRETERS.md) covers how each one's native
 events become items.
 
@@ -49,7 +49,7 @@ kind is the [`ui_view::RowKind`](../crates/ui-view/src/rows.rs) variant the view
 
 ### Conversation
 
-| Item | Row kind | How it is drawn | claude_sdk | codex |
+| Item | Row kind | How it is drawn | claude | codex |
 |---|---|---|---|---|
 | Your message | `Prompt { text, steered }` | Your text, images and files as chips. Sent while a turn runs, it waits under the composer as a queued row with withdraw and send-now; send-now steers it into the running turn, and it reads "steered" until its reflection lands. | full | full |
 | Agent reply | `Prose { text, streaming, working_note }` | Markdown prose. Streams where the provider streams; Codex marks working notes apart from the final answer. | full | full |
@@ -62,7 +62,7 @@ kind is the [`ui_view::RowKind`](../crates/ui-view/src/rows.rs) variant the view
 
 ### Work
 
-| Item | Row kind | How it is drawn | claude_sdk | codex |
+| Item | Row kind | How it is drawn | claude | codex |
 |---|---|---|---|---|
 | Exploring | `Explore { verb, subject, state, result }` | Reads, searches, listings, fetches and web searches; each is a step of its run and folds with it. `result` is why it failed or what a search, listing or fetch found, in the provider's words; a read's result is the file, which the row does not carry. A file in the agent's folder is named from it. Codex's opened page reads as a fetch of its address, a find within a page as a search for its words. | full | partial: web search is its own item; reads and searches are shell commands Codex labels |
 | Command | `Command { command, description, state, exit_code, output_trimmed, output_tail, output_lines, duration_ms }` | "Ran cmd · time" (or, when the agent said what the command is for, `description` in Claude's own words, which Codex never gives: those words · time, the command faint under them) with no output in the list, opening to how it ended: the output's last lines (`OUTPUT_TAIL_LINES` = 12) under a count of the lines before them. The output is as a terminal leaves it on screen: no colour codes, and what follows a carriage return writes over the line. The time runs from when the call started running, after any wait for approval, where the provider says (the call's `started_at_ms`: Claude's allow, Codex's duration). When a long command's output lost its start to the bound, `output_trimmed` is set and the opened step says its earlier output was trimmed. A failure shows its exit code where the provider gives one. | partial | full: exit code, duration, streamed output |
@@ -107,7 +107,7 @@ subagent on request (Claude and Codex). An ask there is answered as any ask is.
 
 ### Session events
 
-| Item | Row kind | How it is drawn | claude_sdk | codex |
+| Item | Row kind | How it is drawn | claude | codex |
 |---|---|---|---|---|
 | Turn finished | `TurnLine { turn, duration_ms, outcome, detail, open, loading, unreachable }`, from the turn's record (its duration the provider's measure where it gives one, else the record's start to its end) | The line of a folded turn, between what opened it and its answer: "Worked for 1m 31s ›", "Stopped after 40s ›" (the person stopped it), "Failed after 3s ›" in the failure ink with the failure's words under the answer, "Ended after 3m ›" with "Claude exited" under the answer, or with nothing more when the store closed a turn its interpreter left open. A turn interrupted so the person's reply could go instead of answering a question worked, since nobody stopped it. Opened, it reads "⌄" and its work draws under it. | full | full |
 | Compaction | `Compaction { tokens_before, tokens_after, automatic, idle }` | A rule: "Compacted · 148k → 22k"; "Compacted while idle · 248k → 31k" for one amux ran while the agent sat idle. | full | partial: no counts, and not who started it |
@@ -310,7 +310,7 @@ row or the row failed.
 `overview(state, changed)` returns the `Overview`, what is still in flight around the chat; each part is empty or
 `None` when there is nothing to show. The composer's edge reads it folded and the overview reads it whole:
 
-| Field | Shown | claude_sdk | codex |
+| Field | Shown | claude | codex |
 |---|---|---|---|
 | `tasks` | "3/7 · Updating the pairing copy", opening to the list (Claude's task list, Codex's plan steps) | partial | full |
 | `jobs` | Each background job still running: its command, when it started, the step that started it, and its own stop where the kind has one (behind a confirm; `Stopping…`; the provider's refusal). A provider subagent's own job is left out: its composer stops it. | partial | partial |
@@ -320,7 +320,7 @@ row or the row failed.
 
 Beside it, read from the same state:
 
-| Function | Shown | claude_sdk | codex |
+| Function | Shown | claude | codex |
 |---|---|---|---|
 | `context(state)` | Always in settings; set apart from 80% used (`CONTEXT_NEAR_FULL_PERCENT`, `near_full`) | full | full |
 | `controls(state)`: the model's name, the effort in force, a permission or mode other than the normal one | Composer facts and the settings view | full | full |

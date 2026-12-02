@@ -514,7 +514,7 @@ fn the_agent_the_phone_starts_lands_on_home() {
     let agent = wire::Agent {
         agent_id: b"from-phone".to_vec(),
         host_id: b"desk".to_vec(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         name: "tidy-otter".into(),
         lifecycle: wire::Lifecycle::Live as i32,
         ..Default::default()

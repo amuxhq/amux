@@ -168,7 +168,7 @@ final class PhoneDecisionsTests: XCTestCase {
             rows: CatalogFixtures.conversation + [CatalogFixtures.askedCommand],
             frame: ScriptedChat.frame(phase: .needsYou),
             card: CatalogFixtures.card(
-                .claudeSdk, .command(command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "", description: "Run the spec suite"),
+                .claude, .command(command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "", description: "Run the spec suite"),
                 CatalogFixtures.sdkPermissionChoices)))
         XCTAssertNil(try menuItem("Stop the turn"), "the ask card still offers \"Stop the turn\"")
         XCTAssertNotNil(try menuItem("Interrupt"), "the ask card offers Interrupt to end the turn")
@@ -282,7 +282,7 @@ final class PhoneDecisionsTests: XCTestCase {
         _ = try await chat(
             ScriptedChat(
                 rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: .needsYou),
-                card: CatalogFixtures.card(.claudeSdk, .question([question]), [])),
+                card: CatalogFixtures.card(.claude, .question([question]), [])),
             size: .accessibility3)
         let bounds = try XCTUnwrap(window).bounds
         let asked = try XCTUnwrap(element("ask.question"), "the card shows its question")
@@ -312,7 +312,7 @@ final class PhoneDecisionsTests: XCTestCase {
     func testAQuestionWithPreviewsShowsOneBeforeAnythingIsPicked() async throws {
         _ = try await chat(ScriptedChat(
             rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: .needsYou),
-            card: CatalogFixtures.card(.claudeSdk, .question([CatalogFixtures.previewQuestion]), [])))
+            card: CatalogFixtures.card(.claude, .question([CatalogFixtures.previewQuestion]), [])))
         XCTAssertNotNil(element("ask.question"), "the card shows its question")
         XCTAssertNotNil(element("ask.preview"), "a question whose options carry previews shows none until one is picked")
     }
@@ -321,7 +321,7 @@ final class PhoneDecisionsTests: XCTestCase {
     /// "Something else" together: typing does not untick anything.
     func testAMultiSelectSendsItsTicksAndItsOwnWordsTogether() async throws {
         var sent: [AskAction] = []
-        try host(AskCardView(card: CatalogFixtures.card(.claudeSdk, .question([CatalogFixtures.platformQuestion]), [])) {
+        try host(AskCardView(card: CatalogFixtures.card(.claude, .question([CatalogFixtures.platformQuestion]), [])) {
             sent.append($0)
         })
         await spin()
@@ -376,12 +376,12 @@ final class PhoneDecisionsTests: XCTestCase {
     /// A switch on an ask card is drawn whole, its rounded right end inside
     /// the card: the list the card's choices scroll in cut it flat.
     func testAnAskCardsSwitchesAreDrawnWhole() async throws {
-        let plan = CatalogFixtures.card(.claudeSdk, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
+        let plan = CatalogFixtures.card(.claude, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
             Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false),
             Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false),
             Choice(outcome: .sendBack, primary: false, takesNote: true),
         ])
-        let form = CatalogFixtures.card(.claudeSdk, .form(
+        let form = CatalogFixtures.card(.claude, .form(
             server: "github", message: "Create the issue in which repository?", fields: CatalogFixtures.formFields), [
                 Choice(outcome: .submit, primary: true, takesNote: false),
                 Choice(outcome: .decline, primary: false, takesNote: false),
@@ -419,7 +419,7 @@ final class PhoneDecisionsTests: XCTestCase {
     /// switch to offer, so the card says what Approve will do instead of
     /// changing the mode unannounced.
     func testAPlanApprovedOnlyWithASwitchSaysSoWhereTheSwitchWouldBe() async throws {
-        let plan = CatalogFixtures.card(.claudeSdk, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
+        let plan = CatalogFixtures.card(.claude, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
             Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false),
             Choice(outcome: .sendBack, primary: false, takesNote: true),
         ])

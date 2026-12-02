@@ -11,13 +11,13 @@ use ui_runtime::{
 };
 use ui_state::{Composer, Connection, InputOutcome, InputState, Refusal, Waiting};
 use wire::{
-    ErrorCode, GetBlobResponse, Input, Kind, ListItemsResponse, SendInputRequest, claude_sdk_input,
+    ErrorCode, GetBlobResponse, Input, Kind, ListItemsResponse, SendInputRequest, claude_input,
     codex_input,
 };
 
 use crate::support;
 
-const KIND: Kind = Kind::ClaudeSdk;
+const KIND: Kind = Kind::Claude;
 /// The window's cap in cases about something else.
 const CAP: u32 = 200;
 
@@ -297,8 +297,8 @@ fn answering(kind: Kind) -> Input {
         of: None,
     };
     let of = match kind {
-        Kind::ClaudeSdk => wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(claude_sdk_input::Of::Answer(answer)),
+        Kind::Claude => wire::KindInput::Claude(wire::ClaudeInput {
+            of: Some(claude_input::Of::Answer(answer)),
         }),
         _ => wire::KindInput::Codex(wire::CodexInput {
             of: Some(codex_input::Of::Answer(wire::CodexAnswer {
@@ -315,11 +315,11 @@ fn answering(kind: Kind) -> Input {
 fn act_arm(request: &SendInputRequest) -> String {
     let of = request.input.as_ref().unwrap().decode_body();
     match of.as_ref().unwrap() {
-        wire::KindInput::ClaudeSdk(sdk) => match sdk.of.as_ref().unwrap() {
-            claude_sdk_input::Of::Withdraw(_) => "withdraw",
-            claude_sdk_input::Of::SendNow(_) => "send_now",
-            claude_sdk_input::Of::Interrupt(_) => "interrupt",
-            claude_sdk_input::Of::Answer(_) => "answer",
+        wire::KindInput::Claude(sdk) => match sdk.of.as_ref().unwrap() {
+            claude_input::Of::Withdraw(_) => "withdraw",
+            claude_input::Of::SendNow(_) => "send_now",
+            claude_input::Of::Interrupt(_) => "interrupt",
+            claude_input::Of::Answer(_) => "answer",
             _ => "other",
         },
         wire::KindInput::Codex(codex) => match codex.of.as_ref().unwrap() {
@@ -342,7 +342,7 @@ fn act_arm(request: &SendInputRequest) -> String {
 
 #[tokio::test]
 async fn acts_on_the_chat_go_in_the_kinds_own_arm_and_return_the_verdict() {
-    for kind in [Kind::ClaudeSdk, Kind::Codex] {
+    for kind in [Kind::Claude, Kind::Codex] {
         let (client, mut calls) = runtime();
         let open = tokio::spawn(Session::open(
             client,

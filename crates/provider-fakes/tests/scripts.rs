@@ -3,9 +3,9 @@
 use provider_fakes::{Script, Step, codex, sdk};
 
 /// Most journey scripts are written for any provider; one a single
-/// provider's own beats need (headless Claude's failed sign-in, say) need
+/// provider's own beats need (Claude's failed sign-in, say) need
 /// only load for the providers it names.
-const ONLY_FOR: &[(&str, &[&str])] = &[("turns-tour.json", &["headless Claude"])];
+const ONLY_FOR: &[(&str, &[&str])] = &[("turns-tour.json", &["Claude"])];
 
 #[test]
 fn every_journey_script_loads_and_every_fake_it_is_for_accepts_it() {
@@ -23,7 +23,7 @@ fn every_journey_script_loads_and_every_fake_it_is_for_accepts_it() {
             .map(|(_, providers)| *providers);
         let script = Script::load(&path).unwrap_or_else(|error| panic!("{error}"));
         for (provider, raises, plays) in [
-            ("headless Claude", sdk::RAISES, sdk::PLAYS),
+            ("Claude", sdk::RAISES, sdk::PLAYS),
             ("Codex", codex::RAISES, codex::PLAYS),
         ] {
             let plays: &[&str] = match only {

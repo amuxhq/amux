@@ -240,7 +240,7 @@ impl Walk {
             |drawn| drawn.has("ask") && labelled(drawn, "Only what users will notice"),
             "the question card",
         )?;
-        self.audit("claude-sdk-ask-question")?;
+        self.audit("claude-ask-question")?;
         self.back()
     }
 

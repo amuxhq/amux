@@ -1,7 +1,7 @@
 //! Scripted stand-ins for the provider binaries amux hosts.
 //!
 //! Three binaries speak the real protocols, each over stdio:
-//! `fake-claude-sdk` (headless Claude's stream-JSON), `fake-codex` (the app
+//! `fake-claude` (Claude's stream-JSON), `fake-codex` (the app
 //! server) and `fake-acp` (an Agent Client Protocol agent).
 //! Each plays an authored [`Script`] named by [`SCRIPT_ENV`], so tests run
 //! whole agents offline and deterministically, or plays a recorded session
@@ -41,7 +41,7 @@ pub use script::{
 /// Which provider a fake stands in for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    ClaudeSdk,
+    Claude,
     Codex,
     /// Any agent speaking the Agent Client Protocol.
     Acp,
@@ -50,7 +50,7 @@ pub enum Kind {
 impl Kind {
     pub fn binary_name(self) -> &'static str {
         match self {
-            Kind::ClaudeSdk => "fake-claude-sdk",
+            Kind::Claude => "fake-claude",
             Kind::Codex => "fake-codex",
             Kind::Acp => "fake-acp",
         }

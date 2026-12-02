@@ -22,8 +22,8 @@ amux_rust_binary(
 )
 
 amux_rust_binary(
-    name = "fake-claude-sdk",
-    crate_root = "src/bin/fake_claude_sdk.rs",
+    name = "fake-claude",
+    crate_root = "src/bin/fake_claude.rs",
     deps = DEPS,
     tool = True,
 )
@@ -47,7 +47,7 @@ amux_rust_test(
     deps = DEPS + TEST_DEPS,
     run_env = {
         "CARGO_BIN_EXE_fake-acp": "$(location :fake-acp)",
-        "CARGO_BIN_EXE_fake-claude-sdk": "$(location :fake-claude-sdk)",
+        "CARGO_BIN_EXE_fake-claude": "$(location :fake-claude)",
         "CARGO_BIN_EXE_fake-codex": "$(location :fake-codex)",
         "CARGO_BIN_EXE_fake-provider": "$(location :fake-provider)",
     },

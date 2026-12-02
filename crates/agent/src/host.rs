@@ -796,12 +796,12 @@ mod tests {
         assert!(sent.try_recv().is_err(), "each waited once");
     }
 
-    /// A driver for headless Claude over a fresh agent directory, connected
+    /// A driver for Claude over a fresh agent directory, connected
     /// to a daemon whose frames `sent` reads, and where records built off
     /// the loop come back on `built`.
     struct Fixture {
         _dir: tempfile::TempDir,
-        driver: Driver<interpret::claude_sdk::ClaudeSdk>,
+        driver: Driver<interpret::claude::Claude>,
         sent: mpsc::UnboundedReceiver<CtlFrame>,
         built: mpsc::UnboundedReceiver<Built>,
     }
@@ -810,7 +810,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let spec = AgentSpec {
             agent_id: b"agent".to_vec(),
-            kind: wire::Kind::ClaudeSdk as i32,
+            kind: wire::Kind::Claude as i32,
             incarnation: 1,
             ..AgentSpec::default()
         };
@@ -879,7 +879,7 @@ mod tests {
         let asked = asked(sent.try_recv().expect("asked once built"));
         assert_eq!(asked.check, agent_core::EXIT_OUTSIDE_TURN_END.id);
         let record: serde_json::Value = serde_json::from_slice(&asked.record).unwrap();
-        assert_eq!(record["settings"]["kind"], "KIND_CLAUDE_SDK", "{record}");
+        assert_eq!(record["settings"]["kind"], "KIND_CLAUDE", "{record}");
         assert_eq!(record["segments"].as_array().map(Vec::len), Some(1));
     }
 

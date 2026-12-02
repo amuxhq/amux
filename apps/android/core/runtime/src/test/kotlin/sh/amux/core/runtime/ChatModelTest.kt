@@ -634,7 +634,7 @@ class ChatModelTest {
             OpenedAgent(
                 agent = AgentKey(host = listOf(1), agent = listOf(id)),
                 name = "sub-$id",
-                kind = Kind.ClaudeSdk,
+                kind = Kind.Claude,
                 phase = phase,
             )
         },
@@ -647,7 +647,7 @@ class ChatModelTest {
         caughtUp: Boolean = true,
         hasOlder: Boolean = false,
         phase: PhaseView = PhaseView.Idle,
-        kind: Kind = Kind.ClaudeSdk,
+        kind: Kind = Kind.Claude,
         ended: String? = null,
         reviewChip: ReviewChip? = null,
     ): ChatFrame = ChatFrame(
@@ -1038,7 +1038,7 @@ class ChatModelTest {
             ),
         )
         source.card = AskCard(
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             key = "ask:1",
             itemKey = "item:1",
             position = 1L,
@@ -1117,8 +1117,8 @@ class ChatModelTest {
         val initialStanding = GroupState(agents = 2, running = 2, needsYou = 0, idle = 0, finished = 0, ended = 0, failed = 0, unknown = 0)
         source.agents = ChatAgents(
             agents = listOf(
-                OpenedAgent(AgentKey(listOf(1), listOf(9)), "sub-9", Kind.ClaudeSdk, PhaseView.Working),
-                OpenedAgent(AgentKey(listOf(1), listOf(10)), "sub-10", Kind.ClaudeSdk, PhaseView.Working),
+                OpenedAgent(AgentKey(listOf(1), listOf(9)), "sub-9", Kind.Claude, PhaseView.Working),
+                OpenedAgent(AgentKey(listOf(1), listOf(10)), "sub-10", Kind.Claude, PhaseView.Working),
             ),
             groups = listOf(GroupView(first = "c1", state = initialStanding)),
             live = initialStanding,
@@ -1140,8 +1140,8 @@ class ChatModelTest {
         val nextStanding = GroupState(agents = 2, running = 1, needsYou = 1, idle = 0, finished = 0, ended = 0, failed = 0, unknown = 0)
         source.agents = ChatAgents(
             agents = listOf(
-                OpenedAgent(AgentKey(listOf(1), listOf(9)), "sub-9", Kind.ClaudeSdk, PhaseView.NeedsYou),
-                OpenedAgent(AgentKey(listOf(1), listOf(10)), "sub-10", Kind.ClaudeSdk, PhaseView.Working),
+                OpenedAgent(AgentKey(listOf(1), listOf(9)), "sub-9", Kind.Claude, PhaseView.NeedsYou),
+                OpenedAgent(AgentKey(listOf(1), listOf(10)), "sub-10", Kind.Claude, PhaseView.Working),
             ),
             groups = listOf(GroupView(first = "c1", state = nextStanding)),
             live = nextStanding,
@@ -1327,7 +1327,7 @@ class ChatModelTest {
     fun askAnswersRejectStaleExpectedKeyAndDispatchMatchingKey() = runTest {
         val source = FakeChat(listOf(proseRow("a", 1)), chatFrame())
         source.card = AskCard(
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             key = "ask:new",
             itemKey = "item:2",
             position = 1L,

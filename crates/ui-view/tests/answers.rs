@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use interpret::acp::Acp;
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
 use interpret::{
     Checkpoint, Committer, Effect, Event, Interpreter, decode_checkpoint, encode_checkpoint,
@@ -280,8 +280,8 @@ where
 }
 
 #[test]
-fn claude_sdk_cards_answer_the_interpreter() {
-    let answered = answer_all::<ClaudeSdk>(Kind::ClaudeSdk, "claude_sdk");
+fn claude_cards_answer_the_interpreter() {
+    let answered = answer_all::<Claude>(Kind::Claude, "claude");
     assert_eq!(
         answered,
         BTreeSet::from([
@@ -400,9 +400,9 @@ where
 #[test]
 fn settings_picks_reach_the_interpreter() {
     assert_eq!(
-        pick_all::<ClaudeSdk>(Kind::ClaudeSdk, "claude_sdk"),
+        pick_all::<Claude>(Kind::Claude, "claude"),
         BTreeSet::from(["effort", "mode", "model", "permission"]),
-        "headless Claude's picks"
+        "Claude's picks"
     );
     assert_eq!(
         pick_all::<Codex>(Kind::Codex, "codex"),
@@ -420,12 +420,12 @@ fn settings_picks_reach_the_interpreter() {
 /// "Something else": neither drops the other on the way to the agent.
 #[test]
 fn a_multi_select_answer_keeps_its_picks_beside_something_else() {
-    let path = fixtures("claude_sdk").join("recorded_question_every_shape.json");
-    let script = interpret::fixture_script::<ClaudeSdk>(&path).unwrap();
-    let mut driven = Driven::start::<ClaudeSdk>(Kind::ClaudeSdk, &script.spec);
+    let path = fixtures("claude").join("recorded_question_every_shape.json");
+    let script = interpret::fixture_script::<Claude>(&path).unwrap();
+    let mut driven = Driven::start::<Claude>(Kind::Claude, &script.spec);
     let mut card = None;
     for (_, event) in script.events {
-        driven.step::<ClaudeSdk>(event);
+        driven.step::<Claude>(event);
         if let Some(open) = ask_card(&driven.session)
             && let AskBody::Question(questions) = &open.body
             && questions.iter().any(|question| question.multi_select)
@@ -469,7 +469,7 @@ fn a_multi_select_answer_keeps_its_picks_beside_something_else() {
 
     let mut input = answer_input(&card, &answer, "").expect("an input");
     input.input_id = b"both".to_vec();
-    let replies = driven.step::<ClaudeSdk>(Some(Event::Input(input)));
+    let replies = driven.step::<Claude>(Some(Event::Input(input)));
     assert!(
         replies.iter().any(|(id, verdict)| id == b"both"
             && matches!(verdict.of, Some(send_input_response::Of::Accepted(_)))),

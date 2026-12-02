@@ -140,7 +140,7 @@ async fn startup_prepares_after_looking_and_writes_only_after_go() {
         for id in [away, missing] {
             let key = AgentKey::new(host.as_bytes().to_vec(), id.as_bytes().to_vec());
             store
-                .put_agent(&AgentRow::new(key, wire::Kind::ClaudeSdk, "/tmp"))
+                .put_agent(&AgentRow::new(key, wire::Kind::Claude, "/tmp"))
                 .unwrap();
         }
     }
@@ -417,7 +417,7 @@ async fn an_ingested_cause_survives_a_daemon_that_died_before_marking() {
         )
         .unwrap();
         store
-            .put_agent(&AgentRow::new(key.clone(), wire::Kind::ClaudeSdk, "/tmp"))
+            .put_agent(&AgentRow::new(key.clone(), wire::Kind::Claude, "/tmp"))
             .unwrap();
         let clock = store::CommitClock {
             now_ms: 1_000,
@@ -594,7 +594,7 @@ async fn spawn_writes_spec_one_and_starts_the_agent_process() {
 
     let spec = spec(&dir, 1);
     assert_eq!(spec.agent_id, id.as_bytes().to_vec());
-    assert_eq!(spec.kind(), wire::Kind::ClaudeSdk);
+    assert_eq!(spec.kind(), wire::Kind::Claude);
     assert_eq!(
         std::path::Path::new(&spec.cwd).canonicalize().unwrap(),
         install.work.canonicalize().unwrap(),
@@ -2149,10 +2149,10 @@ async fn a_restarted_daemon_serves_the_tools_of_the_agents_it_adopts() {
     );
 }
 
-fn sdk_input(of: wire::claude_sdk_input::Of) -> wire::Input {
+fn sdk_input(of: wire::claude_input::Of) -> wire::Input {
     wire::Input::new(
         uuid::Uuid::new_v4().as_bytes().to_vec(),
-        wire::ClaudeSdkInput { of: Some(of) },
+        wire::ClaudeInput { of: Some(of) },
     )
 }
 
@@ -2225,10 +2225,10 @@ async fn a_resume_keeps_the_permission_and_effort_the_agent_last_ran_with() {
         .unwrap();
     let id = id_of(&agent);
     for of in [
-        wire::claude_sdk_input::Of::Permission(wire::SetPermission {
+        wire::claude_input::Of::Permission(wire::SetPermission {
             value: "acceptEdits".into(),
         }),
-        wire::claude_sdk_input::Of::Effort(wire::SetEffort {
+        wire::claude_input::Of::Effort(wire::SetEffort {
             effort: Some("high".into()),
         }),
     ] {

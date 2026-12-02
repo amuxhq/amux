@@ -39,7 +39,7 @@ pub use agent_dir::{
     write_frame, write_message,
 };
 use interpret::acp::Acp;
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
 
 pub use crate::dir::{BLOBS, CTL_SOCK, JOURNAL, LOCK, PRIVATE};
@@ -96,8 +96,8 @@ pub async fn run_cutting_segments_at(
     let clock: Arc<dyn Clock> = Arc::new(clock);
     let trimming = tokio::spawn(trim_logs(dir.clone()));
     let ended = match wire::Kind::try_from(spec.kind) {
-        Ok(wire::Kind::ClaudeSdk) => {
-            host::run::<ClaudeSdk>(dir, spec, clock, segment_bytes, family).await
+        Ok(wire::Kind::Claude) => {
+            host::run::<Claude>(dir, spec, clock, segment_bytes, family).await
         }
         Ok(wire::Kind::Codex) => host::run::<Codex>(dir, spec, clock, segment_bytes, family).await,
         Ok(wire::Kind::Acp) => host::run::<Acp>(dir, spec, clock, segment_bytes, family).await,

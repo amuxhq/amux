@@ -13,7 +13,7 @@
 use ui_state::{ItemBody, OpenAsk};
 use wire::claude_item::Kind as Claude;
 use wire::{
-    ClaudeSdkInput, Input, Kind, PromptInput, claude_answer, claude_sdk_input, send_input_response,
+    ClaudeInput, Input, Kind, PromptInput, claude_answer, claude_input, send_input_response,
 };
 
 use super::asks::{Answer, questions, settled};
@@ -33,15 +33,15 @@ const TWO_COMMANDS: &str = "Use Bash to run exactly: python3 -c 'import time; ti
      echo S1. Then use Bash to run exactly: python3 -c 'import time; time.sleep(5)'; echo S2. \
      Then reply exactly DONE plus any extra words the user asked for.";
 
-fn sdk(of: claude_sdk_input::Of) -> wire::KindInput {
-    wire::KindInput::ClaudeSdk(ClaudeSdkInput { of: Some(of) })
+fn sdk(of: claude_input::Of) -> wire::KindInput {
+    wire::KindInput::Claude(ClaudeInput { of: Some(of) })
 }
 
 /// The session's items: both Claude kinds write the same ones.
 pub(super) fn claude_items(log: &Log) -> Vec<Claude> {
     log.ordered()
         .into_iter()
-        .filter_map(|item| match ItemBody::decode(Kind::ClaudeSdk, &item.body) {
+        .filter_map(|item| match ItemBody::decode(Kind::Claude, &item.body) {
             ItemBody::Claude(body) => Some(body),
             _ => None,
         })
@@ -262,7 +262,7 @@ impl Install {
             1,
         )
         .await?;
-        self.input(&agent, sdk(claude_sdk_input::Of::Clear(wire::Clear {})))
+        self.input(&agent, sdk(claude_input::Of::Clear(wire::Clear {})))
             .await?;
         follow
             .until(TURN, "a cleared boundary", |log| {
@@ -285,14 +285,14 @@ impl Install {
         };
         self.input(
             &agent,
-            sdk(claude_sdk_input::Of::Permission(wire::SetPermission {
+            sdk(claude_input::Of::Permission(wire::SetPermission {
                 value: "acceptEdits".into(),
             })),
         )
         .await?;
         self.input(
             &agent,
-            sdk(claude_sdk_input::Of::Model(wire::SetModel {
+            sdk(claude_input::Of::Model(wire::SetModel {
                 model: Some("sonnet".into()),
             })),
         )
@@ -443,7 +443,7 @@ impl Install {
             Ok(ready) => ready,
             Err(verdict) => return Ok(verdict),
         };
-        let effort = |follow: &Follow| follow.snapshot().state(Kind::ClaudeSdk).effort;
+        let effort = |follow: &Follow| follow.snapshot().state(Kind::Claude).effort;
         self.turn(
             scenario,
             &follow,
@@ -456,7 +456,7 @@ impl Install {
         }
         self.input(
             &agent,
-            sdk(claude_sdk_input::Of::Effort(wire::SetEffort {
+            sdk(claude_input::Of::Effort(wire::SetEffort {
                 effort: Some("high".into()),
             })),
         )
@@ -935,7 +935,7 @@ impl Install {
         .await
     }
 
-    /// Headless Claude offers its task tools only when its launch names
+    /// Claude offers its task tools only when its launch names
     /// them. Their calls are no items of their own: they make the agent's
     /// task list.
     pub(super) async fn task_list(&self) -> Result<Verdict, String> {
@@ -1036,7 +1036,7 @@ impl Install {
             .map_err(|error| format!("the image upload: {error}"))?;
         self.send_input(
             &agent,
-            sdk(claude_sdk_input::Of::Prompt(PromptInput {
+            sdk(claude_input::Of::Prompt(PromptInput {
                 text: "Name the color of the attached image in one word. Then read square.png \
                        in the working directory with the Read tool and say whether it is the \
                        same image."
@@ -1124,7 +1124,7 @@ impl Install {
             })
             .await?;
         let prompt = |text: &str| {
-            sdk(claude_sdk_input::Of::Prompt(PromptInput {
+            sdk(claude_input::Of::Prompt(PromptInput {
                 text: text.into(),
                 attachments: Vec::new(),
             }))
@@ -1136,7 +1136,7 @@ impl Install {
             .await?;
         self.input(
             &agent,
-            sdk(claude_sdk_input::Of::SendNow(wire::SendQueuedNow {
+            sdk(claude_input::Of::SendNow(wire::SendQueuedNow {
                 queued_input_id: steered,
             })),
         )
@@ -1453,7 +1453,7 @@ impl Install {
         let review = self.review_fixture(scenario, &agent)?;
         self.send_input(
             &agent,
-            sdk(claude_sdk_input::Of::Prompt(Self::review_prompt(review))),
+            sdk(claude_input::Of::Prompt(Self::review_prompt(review))),
         )
         .await?;
         self.settle(&agent, &follow, "the review to be read", |ask| {

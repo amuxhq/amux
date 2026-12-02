@@ -1,7 +1,7 @@
 //! The provider child: how it is started for each kind, how its output
 //! becomes facts, and how the interpreter's effects reach it.
 //!
-//! Headless Claude is a plain child speaking stream-JSON on stdin and
+//! Claude is a plain child speaking stream-JSON on stdin and
 //! stdout. Codex's app server and an ACP agent are plain children speaking
 //! JSON-RPC on stdin and stdout, one message per line, on every platform.
 //! Every child is started into the agent's [`Family`], so a kill reaches
@@ -187,7 +187,7 @@ fn start_member(
     }
 }
 
-/// Asked of headless Claude so a command's row can open on what it is for
+/// Asked of Claude so a command's row can open on what it is for
 /// while the model is still writing the command: Claude streams a call's
 /// input in the order the model writes its fields, and by its own tool
 /// definition's order the description comes last, after commands that can
@@ -225,7 +225,7 @@ impl Provider {
         family: Family,
     ) -> Result<Self, ProviderError> {
         match wire::Kind::try_from(spec.kind) {
-            Ok(wire::Kind::ClaudeSdk) => Self::spawn_sdk(spec, dir, events, family).await,
+            Ok(wire::Kind::Claude) => Self::spawn_sdk(spec, dir, events, family).await,
             Ok(wire::Kind::Codex) => Self::spawn_codex(spec, dir, events, clock, family).await,
             Ok(wire::Kind::Acp) => Self::spawn_acp(spec, dir, events, clock, family).await,
             Ok(wire::Kind::Unspecified) | Err(_) => {
@@ -234,7 +234,7 @@ impl Provider {
         }
     }
 
-    /// Headless Claude: `claude -p` over stream-JSON, told to echo each
+    /// Claude: `claude -p` over stream-JSON, told to echo each
     /// user message so its reflection carries the uuid it was sent with,
     /// and to send its reply as it is written rather than whole.
     async fn spawn_sdk(
@@ -257,7 +257,7 @@ impl Provider {
             let _ = events
                 .send(ProviderEvent::Fact(Fact {
                     channel: Channel::Agent,
-                    payload: interpret::claude_sdk::tools_withheld_fact(),
+                    payload: interpret::claude::tools_withheld_fact(),
                 }))
                 .await;
         }
@@ -869,7 +869,7 @@ impl Provider {
                 text,
                 attachments,
             } => {
-                let uuid = interpret::claude_sdk::client_uuid(&id);
+                let uuid = interpret::claude::client_uuid(&id);
                 // Files another agent sent were brought into this agent's
                 // blobs by its daemon, so their elements name paths here.
                 self.user_message(&uuid, &text, &attachments).await
@@ -1042,9 +1042,9 @@ impl Provider {
         session.clone_into(&mut self.session);
     }
 
-    /// Asks the provider to finish: the end of its input. Headless Claude and an ACP
+    /// Asks the provider to finish: the end of its input. Claude and an ACP
     /// agent are sent SIGTERM too on Unix, on which they clean up the
-    /// commands they run: headless Claude does not exit on the end of its
+    /// commands they run: Claude does not exit on the end of its
     /// input while a background shell runs. Codex is not: at the end of its
     /// input it finishes what is running and exits, as it always has on
     /// Windows, and the agent's stop deadline kills one that does not. No
@@ -1908,7 +1908,7 @@ mod tests {
 
     /// Claude may read the files amux attaches without asking: the agent's
     /// blob folder lies outside the working folder, so without a grant
-    /// headless Claude asks permission to read a file the person just
+    /// Claude asks permission to read a file the person just
     /// attached, naming only its hash path.
     #[test]
     fn claude_may_read_the_attachments_amux_gives_it() {
@@ -1972,7 +1972,7 @@ mod tests {
     }
 
     /// Behind a `.cmd` shim, whose shell carries no line break and cuts a
-    /// long line, headless Claude's settings, tool server and appended
+    /// long line, Claude's settings, tool server and appended
     /// system prompt go as files in private/, each named in the value's
     /// place, with the values as they would have gone inline.
     #[test]

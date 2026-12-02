@@ -11,9 +11,7 @@ use std::sync::Arc;
 use node::{Daemon, Launch, ProfileId, ProfileRuntime, StartOptions};
 pub use patience::{PATIENCE, holds_for, until};
 use provider_fakes::script::{SCRIPT_ENV, Script, Step};
-use wire::{
-    AgentRef, ClaudeSdkInput, Input, Kind, PromptInput, PromptSubmission, claude_sdk_input,
-};
+use wire::{AgentRef, ClaudeInput, Input, Kind, PromptInput, PromptSubmission, claude_input};
 
 /// The amux binary and the fake providers.
 pub fn binaries() -> &'static Path {
@@ -77,7 +75,7 @@ impl Install {
     }
 
     /// Writes a script the fake providers play and returns what agents
-    /// start with: headless Claude on its fake, running `amux agent`.
+    /// start with: Claude on its fake, running `amux agent`.
     pub fn launch(&self, name: &str, steps: Vec<Step>) -> Launch {
         let script = self.root.path().join(format!("{name}.json"));
         let script_text = serde_json::to_string(&Script {
@@ -88,7 +86,7 @@ impl Install {
         std::fs::write(&script, script_text).unwrap();
         let mut launch = Launch {
             install_path: binary("amux"),
-            claude_command: binary("fake-claude-sdk").to_string_lossy().into_owned(),
+            claude_command: binary("fake-claude").to_string_lossy().into_owned(),
             codex_command: binary("fake-codex").to_string_lossy().into_owned(),
             // Untimed, daemon and agent cores alike: a loaded debug-build
             // run stretches ordinary steps past any budget, and a dump for
@@ -269,7 +267,7 @@ pub fn runtime(daemon: &Daemon, install: &Install) -> Arc<ProfileRuntime> {
         .clone()
 }
 
-/// A headless Claude creation in `cwd`, with a first prompt when given.
+/// A Claude creation in `cwd`, with a first prompt when given.
 pub fn create(cwd: &Path, name: &str, prompt: Option<&str>) -> wire::CreateAgentRequest {
     wire::CreateAgentRequest {
         agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
@@ -319,8 +317,8 @@ pub fn submission(id: &[u8], text: &str) -> PromptSubmission {
 pub fn sdk_prompt(id: &[u8], text: &str) -> Input {
     Input::new(
         id.to_vec(),
-        ClaudeSdkInput {
-            of: Some(claude_sdk_input::Of::Prompt(PromptInput {
+        ClaudeInput {
+            of: Some(claude_input::Of::Prompt(PromptInput {
                 text: text.to_owned(),
                 attachments: Vec::new(),
             })),

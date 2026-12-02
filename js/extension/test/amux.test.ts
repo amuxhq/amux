@@ -21,7 +21,7 @@ vi.mock("../src/background/core.ts", () => ({
       case "blob":
         return { hash: "", name: "region-1.png", mime: "image/png", size: 1 };
       case "agentKind":
-        return "KIND_CLAUDE_SDK";
+        return "KIND_CLAUDE";
       default:
         return `${request.op} body`;
     }

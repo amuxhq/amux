@@ -96,8 +96,8 @@ ui-state = { workspace = true }
 unicode-width = "0.2"
 
 [[test]]
-name = "claude_sdk_live"
-path = "tests/claude_sdk_live.rs"
+name = "claude_live"
+path = "tests/claude_live.rs"
 harness = false
 required-features = ["live"]
 

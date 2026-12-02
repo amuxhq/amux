@@ -38,7 +38,7 @@ impl Binaries {
             binaries.fake_provider(),
         ]
         .into_iter()
-        .chain([FakeKind::ClaudeSdk, FakeKind::Codex].map(|kind| binaries.fake(kind)))
+        .chain([FakeKind::Claude, FakeKind::Codex].map(|kind| binaries.fake(kind)))
         .filter(|binary| !binary.is_file())
         .map(|binary| binary.display().to_string())
         .collect();

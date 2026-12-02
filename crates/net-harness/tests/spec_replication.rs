@@ -775,7 +775,7 @@ async fn a_dump_of_a_replica_holds_only_this_hosts_side() {
     net.shutdown().await.unwrap();
 }
 
-/// The open ask in `host`'s held snapshot of headless Claude `agent`: its
+/// The open ask in `host`'s held snapshot of Claude `agent`: its
 /// key and the snapshot's phase.
 async fn held_ask(net: &Net, host: &str, agent: &str) -> (Option<String>, Option<wire::Phase>) {
     let key = net.agent(agent).unwrap().key();
@@ -850,7 +850,7 @@ async fn an_ask_open_across_a_daemon_restart_is_the_same_ask_and_is_answered_aft
         "the replica shows the same open ask after the restart"
     );
 
-    let answer = interpret::claude_sdk_input(
+    let answer = interpret::claude_input(
         uuid::Uuid::new_v4().as_bytes().to_vec(),
         &interpret::FixtureInput::Answer {
             ask: before.0.clone().unwrap(),

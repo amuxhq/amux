@@ -719,7 +719,7 @@ pub fn snapshot(kind: Kind, revision: u64, queue: &[&[u8]]) -> SessionEvent {
 /// snapshot (an ACP agent here is one that offered nothing at `initialize`).
 pub fn capabilities(kind: Kind) -> wire::AgentCapabilities {
     match kind {
-        Kind::ClaudeSdk => wire::AgentCapabilities::claude_sdk(),
+        Kind::Claude => wire::AgentCapabilities::claude(),
         Kind::Codex => wire::AgentCapabilities::codex(),
         _ => wire::AgentCapabilities::acp(false, false, false),
     }
@@ -737,7 +737,7 @@ pub fn text_item(kind: Kind, order: u64, revision: u64, text: &str) -> Item {
     }
 }
 
-/// An item of headless Claude's with `body` (Claude's item body), in turn
+/// An item of Claude's with `body` (Claude's item body), in turn
 /// `turn` (zero: loose).
 fn claude(order: u64, turn: u64, kind: wire::claude_item::Kind) -> Item {
     use prost::Message as _;
@@ -745,7 +745,7 @@ fn claude(order: u64, turn: u64, kind: wire::claude_item::Kind) -> Item {
         key: format!("k{order}"),
         order,
         revision: order,
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem { kind: Some(kind) }.encode_to_vec(),
         at_ms: 1_000 + order as i64,
         turn,
@@ -753,7 +753,7 @@ fn claude(order: u64, turn: u64, kind: wire::claude_item::Kind) -> Item {
     }
 }
 
-/// Something headless Claude said, which every reader draws.
+/// Something Claude said, which every reader draws.
 pub fn said(order: u64, turn: u64) -> Item {
     Item {
         text: format!("said at {order}"),
@@ -777,7 +777,7 @@ pub fn prompted(order: u64, turn: u64) -> Item {
     }
 }
 
-/// Headless Claude's status bookkeeping, which no feed draws.
+/// Claude's status bookkeeping, which no feed draws.
 pub fn undrawn(order: u64, turn: u64) -> Item {
     claude(
         order,

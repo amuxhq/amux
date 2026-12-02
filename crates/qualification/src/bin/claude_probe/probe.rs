@@ -57,7 +57,7 @@ fn scrub_settings(events: &mut [qualification::recording::IoEvent]) -> io::Resul
 }
 
 /// Join one live qualification capture to the live corpus as
-/// `crates/interpret/fixtures/claude_sdk/live/<name>`. The
+/// `crates/interpret/fixtures/claude/live/<name>`. The
 /// capture is a folder the live lane wrote: one provider process's
 /// `io.jsonl` and `spawn.jsonl`, and the `fixture.json` that names its
 /// format. It is sanitized as a recording is,
@@ -68,7 +68,7 @@ fn join(capture: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
     let format = fixture
         .pointer("/recording/format")
         .and_then(|f| f.as_str());
-    if format != Some("claude_sdk_io") {
+    if format != Some("claude_io") {
         return Err(format!("{}: not a Claude capture ({format:?})", capture.display()).into());
     }
     let (spawns, mut events) = live::read_capture(capture)?;
@@ -102,7 +102,7 @@ fn join(capture: &Path, name: &str) -> Result<(), Box<dyn std::error::Error>> {
     // The corpus lives beside the interpreter goldens that replay it.
     let root = source_tree::crate_dir!()
         .join("../interpret/fixtures")
-        .join("claude_sdk")
+        .join("claude")
         .join("live");
     let destination = live::join(&root, name, "claude", events, spawns, &rules, |events| {
         let facts = captured_facts(events, launched)?;

@@ -39,7 +39,7 @@ struct Scenario {
 
 fn root(kind: Kind) -> PathBuf {
     let corpus = match kind {
-        Kind::ClaudeSdk => "interpret/fixtures/claude_sdk/live",
+        Kind::Claude => "interpret/fixtures/claude/live",
         Kind::Codex => "interpret/fixtures/codex/live",
         Kind::Acp => "interpret/fixtures/acp/live",
     };
@@ -48,7 +48,7 @@ fn root(kind: Kind) -> PathBuf {
 
 fn binary(kind: Kind) -> &'static str {
     match kind {
-        Kind::ClaudeSdk => source_tree::bin!("fake-claude-sdk"),
+        Kind::Claude => source_tree::bin!("fake-claude"),
         Kind::Codex => source_tree::bin!("fake-codex"),
         Kind::Acp => source_tree::bin!("fake-acp"),
     }
@@ -58,7 +58,7 @@ fn binary(kind: Kind) -> &'static str {
 /// fake models.
 fn frame_kind(kind: Kind, frame: &Value) -> Option<String> {
     match kind {
-        Kind::ClaudeSdk => sdk_kind(frame),
+        Kind::Claude => sdk_kind(frame),
         Kind::Codex => codex_kind(frame),
         Kind::Acp => unreachable!("the ACP fake's scenarios are its own suite's"),
     }
@@ -355,7 +355,7 @@ fn answer_the_fake(
     recorded: &[(String, Value)],
 ) {
     let (slot, id_of): (&mut Value, fn(&Value) -> &Value) = match kind {
-        Kind::ClaudeSdk if input["type"] == "control_response" => (
+        Kind::Claude if input["type"] == "control_response" => (
             &mut input["response"]["request_id"],
             |frame| &frame["request_id"],
         ),
@@ -444,12 +444,12 @@ fn question() -> Value {
     ]}}})
 }
 
-mod claude_sdk {
+mod claude {
     use super::*;
 
     fn scenario(recording: &'static str, steps: Value, gate: Option<&'static str>) -> Scenario {
         Scenario {
-            kind: Kind::ClaudeSdk,
+            kind: Kind::Claude,
             recording,
             script: json!({ "steps": steps }),
             gate_before: gate,

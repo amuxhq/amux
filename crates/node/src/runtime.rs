@@ -1467,7 +1467,7 @@ impl ProfileRuntime {
         }
         match provider {
             "" => Err(RegistryError::NoProvider),
-            wire::agents::CLAUDE => Ok(Kind::ClaudeSdk),
+            wire::agents::CLAUDE => Ok(Kind::Claude),
             wire::agents::CODEX => Ok(Kind::Codex),
             agent
                 if self

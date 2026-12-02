@@ -8,7 +8,7 @@
     {
       "name": "guarded",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "prompt": "hello",
       "script": {"steps": [
         {"text": {"chunks": ["Ready."]}},

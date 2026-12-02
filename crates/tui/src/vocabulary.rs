@@ -1033,7 +1033,7 @@ pub fn authored_home() -> HomeScene {
         (
             "planner",
             "desk",
-            Kind::ClaudeSdk,
+            Kind::Claude,
             Phase::Idle,
             Some("specs"),
             50,
@@ -1043,7 +1043,7 @@ pub fn authored_home() -> HomeScene {
         (
             "nimble-wren",
             "desk",
-            Kind::ClaudeSdk,
+            Kind::Claude,
             Phase::NeedsYou,
             Some("specs"),
             12,
@@ -1062,7 +1062,7 @@ pub fn authored_home() -> HomeScene {
         (
             "brisk-otter",
             "desk",
-            Kind::ClaudeSdk,
+            Kind::Claude,
             Phase::NeedsYou,
             Some("fix-auth"),
             3,
@@ -1100,7 +1100,7 @@ pub fn authored_home() -> HomeScene {
         (
             "fixer",
             "desk",
-            Kind::ClaudeSdk,
+            Kind::Claude,
             Phase::Idle,
             Some("main"),
             8,
@@ -1127,7 +1127,7 @@ pub fn authored_home() -> HomeScene {
         (
             "tidy-lynx",
             "desk",
-            Kind::ClaudeSdk,
+            Kind::Claude,
             Phase::Idle,
             None,
             30,
@@ -1140,7 +1140,7 @@ pub fn authored_home() -> HomeScene {
         (
             "pale-moth",
             "desk",
-            Kind::ClaudeSdk,
+            Kind::Claude,
             Phase::Starting,
             Some("main"),
             0,
@@ -1150,7 +1150,7 @@ pub fn authored_home() -> HomeScene {
         (
             "archivist",
             "studio",
-            Kind::ClaudeSdk,
+            Kind::Claude,
             Phase::Idle,
             Some("logs"),
             90,
@@ -1160,7 +1160,7 @@ pub fn authored_home() -> HomeScene {
         (
             "doc-sweep",
             "desk",
-            Kind::ClaudeSdk,
+            Kind::Claude,
             Phase::Idle,
             Some("docs"),
             60,
@@ -1359,7 +1359,7 @@ fn authored_agent(id: &[u8]) -> Option<ui_view::OpenedAgent> {
             agent: id.to_vec(),
         },
         name: format!("sub-{n:08}"),
-        kind: wire::Kind::ClaudeSdk,
+        kind: wire::Kind::Claude,
         phase,
     })
 }
@@ -2464,7 +2464,7 @@ fn card(body: AskBody, mut choices: Vec<Choice>) -> AskCard {
         first.primary = true;
     }
     AskCard {
-        kind: wire::Kind::ClaudeSdk,
+        kind: wire::Kind::Claude,
         key: "ask".into(),
         item_key: "k".into(),
         position: 1,
@@ -2934,8 +2934,8 @@ fn native_composers() -> Vec<(&'static str, &'static str, wire::Kind, ui_state::
     vec![
         (
             "composer_native",
-            "A headless Claude subagent's composer: no field, only that Claude runs it and it takes no messages, and Ctrl+X to stop it.",
-            wire::Kind::ClaudeSdk,
+            "A Claude subagent's composer: no field, only that Claude runs it and it takes no messages, and Ctrl+X to stop it.",
+            wire::Kind::Claude,
             JobStop::Offered {
                 key: "task-1".into(),
             },
@@ -2949,7 +2949,7 @@ fn native_composers() -> Vec<(&'static str, &'static str, wire::Kind, ui_state::
         (
             "composer_native_refused",
             "A subagent's composer after its provider refused the stop: the provider's words in red, and Stop offered again.",
-            wire::Kind::ClaudeSdk,
+            wire::Kind::Claude,
             JobStop::Refused {
                 key: "task-1".into(),
                 error: "no running task with that id".into(),
@@ -3299,11 +3299,11 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
         )
     };
     let changes = session(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         opus(wire::ClaudeSnapshot::default(), Some(jobs.clone())),
     );
     let claude = session(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         opus(
             wire::ClaudeSnapshot {
                 usage: Some(claude_usage.clone()),
@@ -3313,7 +3313,7 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
         ),
     );
     let everything = session(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         opus(
             wire::ClaudeSnapshot {
                 usage: Some(claude_usage),
@@ -3396,7 +3396,7 @@ fn chat_controls(theme: Theme) -> Vec<(&'static str, &'static str, Buffer)> {
         .collect()
 }
 
-/// A headless Claude chat with Ctrl+S then m pressed: the model picker
+/// A Claude chat with Ctrl+S then m pressed: the model picker
 /// open over the composer's edge.
 pub fn chat_settings() -> ChatScene {
     use crossterm::event::KeyModifiers;
@@ -3404,7 +3404,7 @@ pub fn chat_settings() -> ChatScene {
     let (_, _, state, _) = control_chats()
         .into_iter()
         .next()
-        .expect("the headless Claude chat comes first");
+        .expect("the Claude chat comes first");
     let now = written_at();
     let mut view = crate::chat::ChatView::new(b"agent".to_vec(), now);
     let theme = Theme::default();
@@ -3417,7 +3417,7 @@ pub fn chat_settings() -> ChatScene {
     ChatScene { view, state, now }
 }
 
-/// The commands a headless Claude chat offers, as its catalogue lists them.
+/// The commands a Claude chat offers, as its catalogue lists them.
 fn offered_commands() -> Vec<wire::OfferedCommand> {
     [
         (
@@ -3478,13 +3478,13 @@ fn offered_commands() -> Vec<wire::OfferedCommand> {
     .collect()
 }
 
-/// A headless Claude chat with `typed` in its composer: the commands it
+/// A Claude chat with `typed` in its composer: the commands it
 /// starts offered over the composer.
 pub fn chat_commands(typed: &str) -> ChatScene {
     let (_, _, state, _) = control_chats()
         .into_iter()
         .next()
-        .expect("the headless Claude chat comes first");
+        .expect("the Claude chat comes first");
     let now = written_at();
     let mut view = crate::chat::ChatView::new(b"agent".to_vec(), now);
     for c in typed.chars() {
@@ -3706,8 +3706,8 @@ fn control_chats() -> Vec<(
         KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE),
     ];
 
-    let claude_sdk = session(
-        Kind::ClaudeSdk,
+    let claude = session(
+        Kind::Claude,
         running(
             ("claude-opus-5-5", "Opus 5.5"),
             Some("high"),
@@ -3766,8 +3766,8 @@ fn control_chats() -> Vec<(
     vec![
         (
             "chat_controls_claude",
-            "A headless Claude chat in accept edits: the composer's edge names the model, its effort and the permission, the keys under it offer shift+tab for the next permission, plan among its steps, and Ctrl+S then p has opened the permission picker over the edge, accept edits marked, ask and auto beside it.",
-            claude_sdk,
+            "A Claude chat in accept edits: the composer's edge names the model, its effort and the permission, the keys under it offer shift+tab for the next permission, plan among its steps, and Ctrl+S then p has opened the permission picker over the edge, accept edits marked, ask and auto beside it.",
+            claude,
             permission_picker.to_vec(),
         ),
         (
@@ -3828,7 +3828,7 @@ fn story_snapshot(kind: wire::Kind, snapshot: wire::Snapshot) -> wire::Snapshot 
         capabilities: snapshot.capabilities.clone().or(Some(Box::new(match kind {
             wire::Kind::Codex => wire::AgentCapabilities::codex(),
             wire::Kind::Acp => wire::AgentCapabilities::acp(true, true, false),
-            _ => wire::AgentCapabilities::claude_sdk(),
+            _ => wire::AgentCapabilities::claude(),
         }))),
         ..snapshot
     };

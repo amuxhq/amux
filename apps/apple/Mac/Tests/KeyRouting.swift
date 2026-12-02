@@ -307,9 +307,9 @@ final class KeyRouting: XCTestCase {
         kind: .claude, key: "a", itemKey: "r1", position: 1, count: 1,
         body: .command(command: "cargo test", cwd: "/src/amux", reason: "", description: "Run the tests"),
         choices: [
-            Choice(outcome: .allowOnce, primary: true, takesNote: false),
-            Choice(outcome: .deny, primary: false, takesNote: false),
-            Choice(outcome: .denyAndStop, primary: false, takesNote: true),
+            Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+            Choice(outcome: .deny, primary: false, takesNote: false, refuses: true),
+            Choice(outcome: .denyAndStop, primary: false, takesNote: true, refuses: true),
         ],
         replyInstead: false, stopsTurn: true,
         defaultToNo: false, state: .open)

@@ -377,14 +377,14 @@ final class PhoneDecisionsTests: XCTestCase {
     /// the card: the list the card's choices scroll in cut it flat.
     func testAnAskCardsSwitchesAreDrawnWhole() async throws {
         let plan = CatalogFixtures.card(.claude, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
-            Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false),
-            Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false),
-            Choice(outcome: .sendBack, primary: false, takesNote: true),
+            Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false, refuses: false),
+            Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false, refuses: false),
+            Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
         ])
         let form = CatalogFixtures.card(.claude, .form(
             server: "github", message: "Create the issue in which repository?", fields: CatalogFixtures.formFields), [
-                Choice(outcome: .submit, primary: true, takesNote: false),
-                Choice(outcome: .decline, primary: false, takesNote: false),
+                Choice(outcome: .submit, primary: true, takesNote: false, refuses: false),
+                Choice(outcome: .decline, primary: false, takesNote: false, refuses: true),
             ])
         for (name, card) in [("plan", plan), ("form", form)] {
             for size in [DynamicTypeSize.large, .xxxLarge] {
@@ -420,8 +420,8 @@ final class PhoneDecisionsTests: XCTestCase {
     /// changing the mode unannounced.
     func testAPlanApprovedOnlyWithASwitchSaysSoWhereTheSwitchWouldBe() async throws {
         let plan = CatalogFixtures.card(.claude, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
-            Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false),
-            Choice(outcome: .sendBack, primary: false, takesNote: true),
+            Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false, refuses: false),
+            Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
         ])
         var sent: [AskAction] = []
         try host(AskCardView(card: plan) { sent.append($0) })

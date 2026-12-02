@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.dp
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
 import sh.amux.values.AskCard
-import sh.amux.values.ChoiceOutcome
 import sh.amux.values.FilePatch
 import sh.amux.values.FileRow
 import sh.amux.values.PatchLine
@@ -65,7 +64,7 @@ internal fun PermissionAskSection(
     }
 
     val primaryIndex = card.choices.indexOfFirst { it.primary }.takeIf { it >= 0 }
-    val denyIndices = card.choices.indices.filter { isDenyOutcome(card.choices[it].outcome) }
+    val denyIndices = card.choices.indices.filter { card.choices[it].refuses }
     val scopeIndices = card.choices.indices.filter { it != primaryIndex && it !in denyIndices }
 
     Column(
@@ -148,15 +147,6 @@ internal fun PermissionAskSection(
             )
         }
     }
-}
-
-private fun isDenyOutcome(outcome: ChoiceOutcome): Boolean = when (outcome) {
-    ChoiceOutcome.Deny,
-    ChoiceOutcome.DenyAndStop,
-    ChoiceOutcome.Decline,
-    ChoiceOutcome.SendBack,
-    -> true
-    else -> false
 }
 
 @Composable

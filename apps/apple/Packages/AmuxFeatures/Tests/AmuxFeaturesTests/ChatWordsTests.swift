@@ -289,7 +289,7 @@ final class ChatWordsTests: XCTestCase {
             "Plan")
         let switching = Choice(
             outcome: .allowAlways(subjects: [], directories: [], mode: "acceptEdits", modeName: "Accept edits", scope: .session),
-            primary: false, takesNote: false)
+            primary: false, takesNote: false, refuses: false)
         XCTAssertEqual(ChatWords.choice(switching), "Switch to Accept edits")
         XCTAssertEqual(ChatWords.scopeRow(switching).title, "Switch to Accept edits")
     }
@@ -297,15 +297,15 @@ final class ChatWordsTests: XCTestCase {
     func testChoicesAreStatedAsOutcomes() {
         let always = Choice(
             outcome: .allowAlways(subjects: ["cargo test"], directories: [], mode: "", modeName: "", scope: .project),
-            primary: false, takesNote: false)
+            primary: false, takesNote: false, refuses: false)
         XCTAssertEqual(ChatWords.choice(always), "Always allow cargo test in this project")
         XCTAssertEqual(
-            ChatWords.choice(Choice(outcome: .allowSimilar(prefix: ["curl", "-s"]), primary: false, takesNote: false)),
+            ChatWords.choice(Choice(outcome: .allowSimilar(prefix: ["curl", "-s"]), primary: false, takesNote: false, refuses: false)),
             "Allow commands starting with curl -s")
         XCTAssertEqual(
-            ChatWords.choice(Choice(outcome: .deny, primary: false, takesNote: true)), "Deny…")
+            ChatWords.choice(Choice(outcome: .deny, primary: false, takesNote: true, refuses: true)), "Deny…")
         XCTAssertEqual(
-            ChatWords.choice(Choice(outcome: .allowNetwork(hosts: ["localhost"]), primary: false, takesNote: false)),
+            ChatWords.choice(Choice(outcome: .allowNetwork(hosts: ["localhost"]), primary: false, takesNote: false, refuses: false)),
             "Allow network access to localhost")
     }
 

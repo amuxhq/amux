@@ -243,17 +243,17 @@ struct AskCardView: View {
         }
     }
 
-    private var refusals: [Int] { card.choices.indices.filter { Self.refuses(card.choices[$0]) } }
+    private var refusals: [Int] { card.choices.indices.filter { card.choices[$0].refuses } }
 
     /// The expected answer, when the card has one the person is led to.
     private var primary: Int? {
         guard !card.defaultToNo else { return nil }
-        return card.choices.indices.first { card.choices[$0].primary && !Self.refuses(card.choices[$0]) }
+        return card.choices.indices.first { card.choices[$0].primary && !card.choices[$0].refuses }
     }
 
     /// The answers that are neither a refusal nor the expected one.
     private var otherChoices: [Int] {
-        card.choices.indices.filter { !Self.refuses(card.choices[$0]) && $0 != primary }
+        card.choices.indices.filter { !card.choices[$0].refuses && $0 != primary }
     }
 
     private func pick(_ index: Int) {
@@ -293,19 +293,11 @@ struct AskCardView: View {
         let indices = Array(card.choices.indices)
         func rank(_ index: Int) -> Int {
             let choice = card.choices[index]
-            if Self.refuses(choice) { return 0 }
+            if choice.refuses { return 0 }
             if choice.primary && !card.defaultToNo { return 2 }
             return 1
         }
         return indices.sorted { rank($0) == rank($1) ? $0 < $1 : rank($0) < rank($1) }
-    }
-
-    static func refuses(_ choice: Choice) -> Bool {
-        switch choice.outcome {
-        case .deny, .denyAndStop, .decline: return true
-        case .offered(_, let refuses): return refuses
-        default: return false
-        }
     }
 
     private func send(_ index: Int) {

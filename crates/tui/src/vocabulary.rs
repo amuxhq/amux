@@ -2442,12 +2442,10 @@ fn row_sets() -> Vec<RowSet> {
 // --- the activity line -----------------------------------------------------
 
 fn choice(outcome: ChoiceOutcome) -> Choice {
-    Choice {
+    Choice::new(
         outcome,
-        primary: false,
-        takes_note: false,
-        answer: ui_view::Answer::Claude(wire::ClaudeAnswer::default()),
-    }
+        ui_view::Answer::Claude(wire::ClaudeAnswer::default()),
+    )
 }
 
 /// One numbered line of an authored edit ask's patch.

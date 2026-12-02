@@ -103,7 +103,7 @@ class AskCardViewTest {
                 description = "",
             ),
             choices = listOf(
-                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false),
+                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false),
                 Choice(
                     ChoiceOutcome.AllowAlways(
                         subjects = listOf("cargo test"),
@@ -114,8 +114,9 @@ class AskCardViewTest {
                     ),
                     primary = false,
                     takesNote = false,
+                    refuses = false,
                 ),
-                Choice(ChoiceOutcome.Deny, primary = false, takesNote = true),
+                Choice(ChoiceOutcome.Deny, primary = false, takesNote = true, refuses = true),
             ),
             position = 1L,
             count = 3L,
@@ -184,8 +185,8 @@ class AskCardViewTest {
                 reason = "Update value",
             ),
             choices = listOf(
-                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false),
-                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
+                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false, refuses = true),
             ),
         )
 
@@ -342,9 +343,9 @@ class AskCardViewTest {
                 body = MarkdownFixtures.parsed("1. Split read and write paths.\n2. Add unit tests."),
             ),
             choices = listOf(
-                Choice(ChoiceOutcome.ApprovePlan(mode = "", modeName = ""), primary = true, takesNote = false),
-                Choice(ChoiceOutcome.ApprovePlan(mode = "auto", modeName = "auto"), primary = false, takesNote = false),
-                Choice(ChoiceOutcome.SendBack, primary = false, takesNote = true),
+                Choice(ChoiceOutcome.ApprovePlan(mode = "", modeName = ""), primary = true, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.ApprovePlan(mode = "auto", modeName = "auto"), primary = false, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.SendBack, primary = false, takesNote = true, refuses = true),
             ),
         )
 
@@ -400,8 +401,8 @@ class AskCardViewTest {
                 fields = fields,
             ),
             choices = listOf(
-                Choice(ChoiceOutcome.Submit, primary = true, takesNote = false),
-                Choice(ChoiceOutcome.Decline, primary = false, takesNote = false),
+                Choice(ChoiceOutcome.Submit, primary = true, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.Decline, primary = false, takesNote = false, refuses = true),
             ),
         )
 
@@ -445,8 +446,8 @@ class AskCardViewTest {
                 localPage = false,
             ),
             choices = listOf(
-                Choice(ChoiceOutcome.OpenLink, primary = true, takesNote = false),
-                Choice(ChoiceOutcome.Decline, primary = false, takesNote = false),
+                Choice(ChoiceOutcome.OpenLink, primary = true, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.Decline, primary = false, takesNote = false, refuses = true),
             ),
         )
         composeRule.setContent {
@@ -473,9 +474,9 @@ class AskCardViewTest {
                 hosts = listOf("crates.io"),
             ),
             choices = listOf(
-                Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false),
-                Choice(ChoiceOutcome.GrantForSession, primary = false, takesNote = false),
-                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
+                Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.GrantForSession, primary = false, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false, refuses = true),
             ),
         )
 
@@ -509,9 +510,9 @@ class AskCardViewTest {
                 hosts = emptyList(),
             ),
             choices = listOf(
-                Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false),
-                Choice(ChoiceOutcome.GrantForSession, primary = false, takesNote = false),
-                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
+                Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.GrantForSession, primary = false, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false, refuses = true),
             ),
         )
         var currentCard by mutableStateOf(accessCard)
@@ -541,8 +542,8 @@ class AskCardViewTest {
         val askCard = card(
             body = AskBody.Plan(title = "Refactor cache", body = MarkdownFixtures.parsed("1. Split read and write paths.")),
             choices = listOf(
-                Choice(ChoiceOutcome.ApprovePlan(mode = "acceptEdits", modeName = "Accept edits"), primary = true, takesNote = false),
-                Choice(ChoiceOutcome.SendBack, primary = false, takesNote = true),
+                Choice(ChoiceOutcome.ApprovePlan(mode = "acceptEdits", modeName = "Accept edits"), primary = true, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.SendBack, primary = false, takesNote = true, refuses = true),
             ),
         )
         composeRule.setContent {
@@ -579,7 +580,7 @@ class AskCardViewTest {
     fun sendingStateShrinksToQuietStatusLine() {
         val sendingCard = card(
             body = AskBody.Command("ls", "", "", ""),
-            choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false)),
+            choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false)),
             state = CardState.Sending,
         )
         composeRule.setContent {
@@ -597,7 +598,7 @@ class AskCardViewTest {
         val actions = mutableListOf<AskAction>()
         val notConfirmed = card(
             body = AskBody.Command("ls", "", "", ""),
-            choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false)),
+            choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false)),
             state = CardState.NotConfirmed,
         )
         composeRule.setContent {
@@ -618,7 +619,7 @@ class AskCardViewTest {
         val actions = mutableListOf<AskAction>()
         val rejected = card(
             body = AskBody.Tool("github", "create_issue", "{\"title\":\"bug\"}"),
-            choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false)),
+            choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false)),
             state = CardState.Rejected(Refusal(RefusalReason.HostUnreachable)),
         )
         composeRule.setContent {
@@ -686,7 +687,7 @@ class AskCardViewTest {
         var activeCard by mutableStateOf(
             card(
                 body = AskBody.Command("ls", "", "", ""),
-                choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false)),
+                choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false)),
                 state = CardState.Dismissed,
             ),
         )
@@ -708,8 +709,8 @@ class AskCardViewTest {
                 localPage = true,
             ),
             choices = listOf(
-                Choice(ChoiceOutcome.OpenLink, primary = true, takesNote = false),
-                Choice(ChoiceOutcome.Decline, primary = false, takesNote = false),
+                Choice(ChoiceOutcome.OpenLink, primary = true, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.Decline, primary = false, takesNote = false, refuses = true),
             ),
         )
         composeRule.waitForIdle()
@@ -782,8 +783,8 @@ class AskCardViewTest {
         val baseCard = card(
             body = AskBody.Command("rm -rf build", "", "Clean build", ""),
             choices = listOf(
-                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false),
-                Choice(ChoiceOutcome.Deny, primary = false, takesNote = true),
+                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.Deny, primary = false, takesNote = true, refuses = true),
             ),
             state = CardState.Open,
         )
@@ -822,9 +823,9 @@ class AskCardViewTest {
                 hosts = listOf("crates.io"),
             ),
             choices = listOf(
-                Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false),
-                Choice(ChoiceOutcome.GrantForSession, primary = false, takesNote = false),
-                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
+                Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.GrantForSession, primary = false, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false, refuses = true),
             ),
         ).copy(key = "ask-access-tall")
         composeRule.waitForIdle()

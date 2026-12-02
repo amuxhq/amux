@@ -288,6 +288,15 @@ fn a_permission_offers_exactly_the_agents_options_and_a_reply_instead() {
     );
     assert!(card.choices[0].primary);
     assert!(card.choices[2].takes_note);
+    // Every client sets the refusals apart by this flag alone: the agent's
+    // own "never" refuses as its "reject" does.
+    assert_eq!(
+        card.choices
+            .iter()
+            .map(|choice| choice.refuses)
+            .collect::<Vec<_>>(),
+        [false, false, true, true]
+    );
     let sent = |answer: &Answer, note: &str| {
         let input = answer_input(&card, answer, note).expect("an input");
         match input.decode_body() {

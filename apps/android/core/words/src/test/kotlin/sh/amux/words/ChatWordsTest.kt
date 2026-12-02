@@ -399,6 +399,7 @@ class ChatWordsTest {
             ),
             primary = false,
             takesNote = false,
+            refuses = false,
         )
         assertEquals("Switch to Accept edits", ChatWords.choice(switching))
         assertEquals("Switch to Accept edits", ChatWords.scopeRow(switching).title)
@@ -429,32 +430,33 @@ class ChatWordsTest {
             ),
             primary = false,
             takesNote = false,
+            refuses = false,
         )
         assertEquals("Always allow cargo test in this project", ChatWords.choice(always))
         assertEquals(
             "Allow commands starting with curl -s",
-            ChatWords.choice(Choice(ChoiceOutcome.AllowSimilar(listOf("curl", "-s")), primary = false, takesNote = false)),
+            ChatWords.choice(Choice(ChoiceOutcome.AllowSimilar(listOf("curl", "-s")), primary = false, takesNote = false, refuses = false)),
         )
         assertEquals(
             "Deny\u2026",
-            ChatWords.choice(Choice(ChoiceOutcome.Deny, primary = false, takesNote = true)),
+            ChatWords.choice(Choice(ChoiceOutcome.Deny, primary = false, takesNote = true, refuses = true)),
         )
         assertEquals(
             "Allow network access to localhost",
-            ChatWords.choice(Choice(ChoiceOutcome.AllowNetwork(listOf("localhost")), primary = false, takesNote = false)),
+            ChatWords.choice(Choice(ChoiceOutcome.AllowNetwork(listOf("localhost")), primary = false, takesNote = false, refuses = false)),
         )
         assertEquals(
             "Allow",
-            ChatWords.button(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false)),
+            ChatWords.button(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false)),
         )
         assertEquals(
             "Deny",
-            ChatWords.button(Choice(ChoiceOutcome.Deny, primary = false, takesNote = true)),
+            ChatWords.button(Choice(ChoiceOutcome.Deny, primary = false, takesNote = true, refuses = true)),
         )
-        val approveSwitch = Choice(ChoiceOutcome.ApprovePlan("auto", "Auto"), primary = true, takesNote = false)
+        val approveSwitch = Choice(ChoiceOutcome.ApprovePlan("auto", "Auto"), primary = true, takesNote = false, refuses = false)
         assertEquals("Approve and switch to Auto", ChatWords.choice(approveSwitch))
         assertEquals("Switch to Auto", ChatWords.planSwitch(approveSwitch))
-        assertEquals("I\u2019m done", ChatWords.choice(Choice(ChoiceOutcome.OpenLink, primary = true, takesNote = false)))
+        assertEquals("I\u2019m done", ChatWords.choice(Choice(ChoiceOutcome.OpenLink, primary = true, takesNote = false, refuses = false)))
     }
 
     @Test

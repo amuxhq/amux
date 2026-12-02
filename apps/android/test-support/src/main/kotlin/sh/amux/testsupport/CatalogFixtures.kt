@@ -641,31 +641,35 @@ internal object CatalogFixtures {
         state = state,
     )
 
-    private fun choice(outcome: ChoiceOutcome, primary: Boolean = false, takesNote: Boolean = false) =
-        Choice(outcome, primary = primary, takesNote = takesNote)
+    private fun choice(
+        outcome: ChoiceOutcome,
+        primary: Boolean = false,
+        takesNote: Boolean = false,
+        refuses: Boolean = false,
+    ) = Choice(outcome, primary = primary, takesNote = takesNote, refuses = refuses)
 
     val claudePermissionChoices = listOf(
         choice(ChoiceOutcome.AllowOnce, primary = true),
         choice(ChoiceOutcome.AllowAlways(listOf("cargo test"), emptyList(), "", "", Scope.Project)),
         choice(ChoiceOutcome.AllowForSession),
-        choice(ChoiceOutcome.Deny, takesNote = true),
-        choice(ChoiceOutcome.DenyAndStop, takesNote = true),
+        choice(ChoiceOutcome.Deny, takesNote = true, refuses = true),
+        choice(ChoiceOutcome.DenyAndStop, takesNote = true, refuses = true),
     )
 
     val codexPlanChoices = listOf(
         choice(ChoiceOutcome.ApprovePlan(mode = "", modeName = ""), primary = true),
-        choice(ChoiceOutcome.SendBack, takesNote = true),
+        choice(ChoiceOutcome.SendBack, takesNote = true, refuses = true),
     )
 
     val claudePlanChoices = listOf(
         choice(ChoiceOutcome.ApprovePlan(mode = "auto", modeName = "Auto"), primary = true),
         choice(ChoiceOutcome.ApprovePlan(mode = "", modeName = "")),
-        choice(ChoiceOutcome.SendBack, takesNote = true),
+        choice(ChoiceOutcome.SendBack, takesNote = true, refuses = true),
     )
 
     val allowOrDeny = listOf(
         choice(ChoiceOutcome.AllowOnce, primary = true),
-        choice(ChoiceOutcome.Deny, takesNote = true),
+        choice(ChoiceOutcome.Deny, takesNote = true, refuses = true),
     )
 
     val codexCommandChoices = listOf(
@@ -673,15 +677,15 @@ internal object CatalogFixtures {
         choice(ChoiceOutcome.AllowForSession),
         choice(ChoiceOutcome.AllowSimilar(prefix = listOf("curl", "-s"))),
         choice(ChoiceOutcome.AllowNetwork(hosts = listOf("localhost"))),
-        choice(ChoiceOutcome.Deny),
-        choice(ChoiceOutcome.DenyAndStop),
+        choice(ChoiceOutcome.Deny, refuses = true),
+        choice(ChoiceOutcome.DenyAndStop, refuses = true),
     )
 
     val codexCommandLargeTextChoices = listOf(
         choice(ChoiceOutcome.AllowOnce, primary = true),
         choice(ChoiceOutcome.AllowForSession),
         choice(ChoiceOutcome.AllowSimilar(prefix = listOf("curl", "-s"))),
-        choice(ChoiceOutcome.Deny),
+        choice(ChoiceOutcome.Deny, refuses = true),
     )
 
     /** The command the chat and the command asks run: the spec suite. */

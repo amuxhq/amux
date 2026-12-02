@@ -664,10 +664,10 @@ public enum Stories {
                         command: "cargo test -p relay -- --test-threads 1", cwd: home("/src/amux"),
                         reason: "", description: "Run the relay tests one at a time to rule out cross-test interference"),
                     choices: [
-                        Choice(outcome: .allowOnce, primary: true, takesNote: false),
+                        Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
                         Choice(
-                            outcome: .allowSimilar(prefix: ["cargo", "test"]), primary: false, takesNote: false),
-                        Choice(outcome: .deny, primary: false, takesNote: true),
+                            outcome: .allowSimilar(prefix: ["cargo", "test"]), primary: false, takesNote: false, refuses: false),
+                        Choice(outcome: .deny, primary: false, takesNote: true, refuses: true),
                     ],
                     replyInstead: false, stopsTurn: true, defaultToNo: false,
                     state: .open),

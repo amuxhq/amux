@@ -3139,6 +3139,7 @@ fn a_forms_answer_carries_the_checked_values() {
                 outcome: ui_view::ChoiceOutcome::Submit,
                 primary: true,
                 takes_note: false,
+                refuses: false,
                 answer: match kind {
                     wire::Kind::Codex => ui_view::Answer::Codex(wire::CodexAnswer {
                         of: Some(wire::codex_answer::Of::Form(accept)),

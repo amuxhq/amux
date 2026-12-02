@@ -430,8 +430,8 @@ class ChatScreenTest {
             count = 1L,
             body = AskBody.Command("cargo test", "", "Verify changes", ""),
             choices = listOf(
-                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false),
-                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
+                Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false, refuses = false),
+                Choice(ChoiceOutcome.Deny, primary = false, takesNote = false, refuses = true),
             ),
             replyInstead = false,
             stopsTurn = true,
@@ -479,8 +479,8 @@ class ChatScreenTest {
             hosts = emptyList(),
         ),
         choices = listOf(
-            Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false),
-            Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
+            Choice(ChoiceOutcome.GrantForTurn, primary = true, takesNote = false, refuses = false),
+            Choice(ChoiceOutcome.Deny, primary = false, takesNote = false, refuses = true),
         ),
         replyInstead = false,
         stopsTurn = true,

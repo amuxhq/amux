@@ -310,32 +310,32 @@ enum ComponentCatalog {
             ask("permission-edit", height: 560, F.card(.claude, .edit(
                 path: "crates/amux-ui/src/pairing.rs", files: 1, added: 1, removed: 2, patch: F.diff,
                 reason: "", created: false, line: 13), [
-                    Choice(outcome: .allowOnce, primary: true, takesNote: false),
-                    Choice(outcome: .allowAlways(subjects: [], directories: [], mode: "acceptEdits", modeName: "Accept edits", scope: .session), primary: false, takesNote: false),
-                    Choice(outcome: .deny, primary: false, takesNote: true),
+                    Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .allowAlways(subjects: [], directories: [], mode: "acceptEdits", modeName: "Accept edits", scope: .session), primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .deny, primary: false, takesNote: true, refuses: true),
                 ])),
             ask("permission-create", height: 420, F.card(.claude, .edit(
                 path: "crates/amux-ui/src/pairing/refusals/every_reason_a_pairing_is_refused.rs",
                 files: 1, added: 2, removed: 0, patch: F.created,
                 reason: "", created: true, line: 1), [
-                    Choice(outcome: .allowOnce, primary: true, takesNote: false),
-                    Choice(outcome: .deny, primary: false, takesNote: true),
+                    Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .deny, primary: false, takesNote: true, refuses: true),
                 ])),
             ask("permission-tool", height: 360, F.card(.claude, .tool(
                 server: "github", tool: "create_issue",
                 arguments: "{\n  \"repo\": \"jlw/amux\",\n  \"title\": \"Pairing copy\"\n}"), [
-                    Choice(outcome: .allowOnce, primary: true, takesNote: false),
-                    Choice(outcome: .deny, primary: false, takesNote: true),
+                    Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .deny, primary: false, takesNote: true, refuses: true),
                 ])),
             ask("codex-command", height: 560, F.card(.codex, .command(
                 command: "curl -s localhost:8080/health", cwd: "~/src/amux", reason: "Check the dev server",
                 description: ""), [
-                    Choice(outcome: .allowOnce, primary: true, takesNote: false),
-                    Choice(outcome: .allowForSession, primary: false, takesNote: false),
-                    Choice(outcome: .allowSimilar(prefix: ["curl", "-s"]), primary: false, takesNote: false),
-                    Choice(outcome: .allowNetwork(hosts: ["localhost"]), primary: false, takesNote: false),
-                    Choice(outcome: .deny, primary: false, takesNote: false),
-                    Choice(outcome: .denyAndStop, primary: false, takesNote: false),
+                    Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .allowForSession, primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .allowSimilar(prefix: ["curl", "-s"]), primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .allowNetwork(hosts: ["localhost"]), primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .deny, primary: false, takesNote: false, refuses: true),
+                    Choice(outcome: .denyAndStop, primary: false, takesNote: false, refuses: true),
                 ], count: 2)),
             ask("question-single", height: 500, F.card(.claude, .question([F.redactionQuestion]), [])),
             ask("question-multi", height: 520, preset: .highlighted(0), F.card(.claude, .question([F.platformQuestion]), [])),
@@ -354,28 +354,28 @@ enum ComponentCatalog {
             ask("question-secret", height: 420, preset: .other("hunter2"), F.card(.codex, .question([F.secretQuestion]), [])),
             ask("question-code", height: 460, F.card(.codex, .question([F.codeQuestion]), [])),
             ask("plan", height: 260, preset: .autoAccept, F.card(.claude, .plan(body: F.planBody, title: F.planTitle), [
-                Choice(outcome: .approvePlan(mode: "auto", modeName: "Auto"), primary: true, takesNote: false),
-                Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false),
-                Choice(outcome: .sendBack, primary: false, takesNote: true),
+                Choice(outcome: .approvePlan(mode: "auto", modeName: "Auto"), primary: true, takesNote: false, refuses: false),
+                Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false, refuses: false),
+                Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
             ])),
             ask("plan-codex", height: 220, F.card(.codex, .plan(body: F.planBody, title: F.planTitle), F.codexPlanChoices)),
             ask("form", height: 520, F.card(.claude, .form(
                 server: "github", message: "Create the issue in which repository?", fields: F.formFields), [
-                    Choice(outcome: .submit, primary: true, takesNote: false),
-                    Choice(outcome: .decline, primary: false, takesNote: false),
+                    Choice(outcome: .submit, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .decline, primary: false, takesNote: false, refuses: true),
                 ])),
             ask("link", height: 380, F.card(.codex, .link(
                 server: "linear", message: "Sign in to Linear to continue.", url: "https://linear.app/login",
                 localPage: false), [
-                    Choice(outcome: .openLink, primary: true, takesNote: false),
-                    Choice(outcome: .decline, primary: false, takesNote: false),
+                    Choice(outcome: .openLink, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .decline, primary: false, takesNote: false, refuses: true),
                 ])),
             ask("access", height: 420, F.card(.codex, .access(
                 reason: "To run the integration tests against a local server.", read: [],
                 write: ["~/src/amux/target"], network: true, hosts: []), [
-                    Choice(outcome: .grantForTurn, primary: true, takesNote: false),
-                    Choice(outcome: .grantForSession, primary: false, takesNote: false),
-                    Choice(outcome: .decline, primary: false, takesNote: false),
+                    Choice(outcome: .grantForTurn, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .grantForSession, primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .decline, primary: false, takesNote: false, refuses: true),
                 ])),
             ask("sending", height: 120, F.card(.claude, .command(
                 command: "cargo test", cwd: "", reason: "", description: ""), [], state: .sending)),
@@ -398,17 +398,17 @@ enum ComponentCatalog {
             ask("codex-command-large-text", height: 2600, size: .accessibility3, F.card(.codex, .command(
                 command: "curl -s localhost:8080/health", cwd: "~/src/amux", reason: "Check the dev server",
                 description: ""), [
-                    Choice(outcome: .allowOnce, primary: true, takesNote: false),
-                    Choice(outcome: .allowForSession, primary: false, takesNote: false),
-                    Choice(outcome: .allowSimilar(prefix: ["curl", "-s"]), primary: false, takesNote: false),
-                    Choice(outcome: .deny, primary: false, takesNote: false),
+                    Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+                    Choice(outcome: .allowForSession, primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .allowSimilar(prefix: ["curl", "-s"]), primary: false, takesNote: false, refuses: false),
+                    Choice(outcome: .deny, primary: false, takesNote: false, refuses: true),
                 ])),
             ask("question-large-text", height: 2600, size: .accessibility5,
                 F.card(.claude, .question([F.redactionQuestion]), [])),
             ask("plan-large-text", height: 900, size: .accessibility3, F.card(.claude, .plan(body: F.planBody, title: F.planTitle), [
-                Choice(outcome: .approvePlan(mode: "auto", modeName: "Auto"), primary: true, takesNote: false),
-                Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false),
-                Choice(outcome: .sendBack, primary: false, takesNote: true),
+                Choice(outcome: .approvePlan(mode: "auto", modeName: "Auto"), primary: true, takesNote: false, refuses: false),
+                Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false, refuses: false),
+                Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
             ])),
             ask("not-confirmed-large-text", height: 900, size: .accessibility3, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "", reason: "", description: ""),
@@ -1562,16 +1562,16 @@ enum CatalogFixtures {
     ]
 
     static let claudePermissionChoices = [
-        Choice(outcome: .allowOnce, primary: true, takesNote: false),
-        Choice(outcome: .allowAlways(subjects: ["cargo test"], directories: [], mode: "", modeName: "", scope: .project), primary: false, takesNote: false),
-        Choice(outcome: .allowForSession, primary: false, takesNote: false),
-        Choice(outcome: .deny, primary: false, takesNote: true),
-        Choice(outcome: .denyAndStop, primary: false, takesNote: true),
+        Choice(outcome: .allowOnce, primary: true, takesNote: false, refuses: false),
+        Choice(outcome: .allowAlways(subjects: ["cargo test"], directories: [], mode: "", modeName: "", scope: .project), primary: false, takesNote: false, refuses: false),
+        Choice(outcome: .allowForSession, primary: false, takesNote: false, refuses: false),
+        Choice(outcome: .deny, primary: false, takesNote: true, refuses: true),
+        Choice(outcome: .denyAndStop, primary: false, takesNote: true, refuses: true),
     ]
 
     static let codexPlanChoices = [
-        Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: true, takesNote: false),
-        Choice(outcome: .sendBack, primary: false, takesNote: true),
+        Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: true, takesNote: false, refuses: false),
+        Choice(outcome: .sendBack, primary: false, takesNote: true, refuses: true),
     ]
 
     /// A prompt, the agent's look around, and the plan it proposed.

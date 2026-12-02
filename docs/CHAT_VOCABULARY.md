@@ -151,7 +151,9 @@ of ask has one anatomy, the [`AskCard`](../crates/ui-view/src/ask.rs):
 - **Choices say outcomes.** Each `Choice` is a `ChoiceOutcome` ("Always allow cargo test in this project", never
   rule syntax), with the answer it sends. The likely choice comes first and is marked `primary`. A choice appears
   only when this agent offers it. `takes_note` marks the choices whose note goes back to the agent (a Claude
-  denial, a plan sent back, an ACP agent's refusal or decline).
+  denial, a plan sent back, an ACP agent's refusal or decline). `refuses` marks the choices that turn the agent
+  down (a denial, with or without stopping, a decline, a plan sent back, and an option the agent offered as a
+  refusal, such as an ACP agent's "reject always"); every client sets those apart by that flag alone.
 - **Words instead.** Where the card says `reply_instead` (every ACP ask), the person may send their own words
   instead of an answer; a refusal's or a decline's note goes as those words.
 - **There is always a way out.** Stop is always in the menu. It is the interrupt: it cancels the turn, which

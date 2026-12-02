@@ -119,8 +119,10 @@ employee, a referral, an administrator's grant), so the explanation is a
 choice between two shapes rather than a subscription that might be missing.
 
 Only the purchase's own fields are asked for. `provider` is the one thing a
-screen shows about the source (`REVENUE_CAT` is the App Store, anything else
-is the web), `entitledUntil` is when the paid period runs out, and
+screen shows about the source (`APP_STORE` is the App Store, `GOOGLE_PLAY`
+is Google Play, anything else, `STRIPE` among them, is the web; the older
+`REVENUE_CAT` means the store of the platform the app runs on, the only one
+it ever billed through), `entitledUntil` is when the paid period runs out, and
 `willRenew` is whether it will be charged again. The one date the app derives
 is the renewal date it warns about before deleting an account: a subscription
 with `willRenew` false renews on no date, because the person has paid for the
@@ -265,11 +267,14 @@ shown as it is.
 
 The person types the account's address, and the app checks it against what
 `/connect/userinfo` says before sending `DELETE /api/account`, which is
-authenticated by the token alone. A `409` means money is still moving and
-names the provider billing it. For `revenuecat` the app sends the person to
-the App Store's subscriptions page; for anything else it asks
-`/api/billing/stripe/portal` for a one-time link, falling back to the account
-page on amux.sh when no link comes back.
+authenticated by the token alone. Nothing typed is refused, even for an
+account the service knows no address for. A `409` means money is still moving
+and names the provider billing it, and both apps send the person to where it
+was bought, whichever phone they are deleting from: `app_store` to the App
+Store's subscriptions page, `google_play` to Google Play's, and anything else,
+`stripe` among them, to a one-time link from `/api/billing/stripe/portal`,
+falling back to the account page on amux.sh when no link comes back. The older
+`revenuecat` means the store of the platform the app runs on.
 
 ## Uploading a report
 

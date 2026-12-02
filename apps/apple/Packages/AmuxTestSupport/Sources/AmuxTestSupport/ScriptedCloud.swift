@@ -345,6 +345,7 @@ public struct CloudScript: Codable, Sendable, Equatable {
         switch source {
         case "granted": .granted
         case "appStore": .purchased(.appStore)
+        case "playStore": .purchased(.playStore)
         default: .purchased(.web)
         }
     }

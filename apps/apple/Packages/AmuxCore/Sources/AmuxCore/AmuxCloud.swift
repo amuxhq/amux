@@ -274,7 +274,10 @@ public actor AmuxCloudService: CloudService {
     ) async throws(CloudError) -> DeletionOutcome {
         let who = try await who(for: id)
         let typed = confirmedEmail.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard typed.compare(who.email ?? "", options: .caseInsensitive) == .orderedSame else {
+        // Nothing typed confirms nothing, even for an account the cloud knows
+        // no address for: an empty field is not somebody naming the account.
+        guard !typed.isEmpty,
+              typed.compare(who.email ?? "", options: .caseInsensitive) == .orderedSame else {
             throw CloudError.refused("that is not this account’s address")
         }
         var request = URLRequest(url: endpoint.account)
@@ -287,13 +290,17 @@ public actor AmuxCloudService: CloudService {
         case 401: throw CloudError.unauthenticated
         // Money is still moving. The account service names the provider that
         // is billing, and the person is sent to the one place that can stop
-        // it — which for a subscription bought in the App Store is not a page
-        // this cloud owns at all.
+        // it — which for a subscription bought in a store is not a page this
+        // cloud owns at all.
         case 409:
             let blocked = try Self.decode(Blocked.self, from: data)
             switch blocked.provider {
-            case "revenuecat":
+            // `revenuecat` is what the service said before it named the store;
+            // it only ever billed through the platform the app was on.
+            case "app_store", "revenuecat":
                 return .blockedByRenewal(source: .appStore, manageURL: Self.appStoreSubscriptions)
+            case "google_play":
+                return .blockedByRenewal(source: .playStore, manageURL: Self.playStoreSubscriptions)
             default:
                 return .blockedByRenewal(source: .web, manageURL: try await billingPortal(id))
             }
@@ -441,6 +448,11 @@ public actor AmuxCloudService: CloudService {
     /// Where an App Store subscription is managed. It is the system's own page
     /// and not a page this cloud can offer.
     public static let appStoreSubscriptions = URL(string: "https://apps.apple.com/account/subscriptions")!
+
+    /// Where a subscription bought on an Android phone is managed: Google's
+    /// own page, which opens in the browser here.
+    public static let playStoreSubscriptions = URL(
+        string: "https://play.google.com/store/account/subscriptions?package=sh.amux.android")!
 }
 
 // MARK: - What the cloud answers
@@ -567,7 +579,13 @@ private struct Me: Decodable {
 
         var grant: Grant {
             guard typeName == "Purchased", let provider else { return .granted }
-            return .purchased(provider == "REVENUE_CAT" ? .appStore : .web)
+            switch provider {
+            // `REVENUE_CAT` is what the service said before it named the
+            // store; it only ever billed through the platform the app was on.
+            case "APP_STORE", "REVENUE_CAT": return .purchased(.appStore)
+            case "GOOGLE_PLAY": return .purchased(.playStore)
+            default: return .purchased(.web)
+            }
         }
     }
 }

@@ -223,6 +223,7 @@ public struct Paywall: View {
     static func subscribed(_ grant: Grant) -> String {
         switch grant {
         case .purchased(.appStore): "Subscribed in the App Store"
+        case .purchased(.playStore): "Subscribed in Google Play"
         case .purchased(.web): "Subscribed on amux.sh"
         case .granted: "Pro is on for this account"
         }
@@ -236,6 +237,8 @@ public struct Paywall: View {
         switch grant {
         case .purchased(.appStore):
             "Manage your subscription in the App Store."
+        case .purchased(.playStore):
+            "Manage your subscription in Google Play."
         case .purchased(.web):
             "Manage your subscription on amux.sh."
         case .granted:

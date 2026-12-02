@@ -318,8 +318,10 @@ final class AmuxCloudTests: XCTestCase {
 
     func testEntitlementReadsTheGrantsProviderAndItsRenewal() async throws {
         let ends = Date(timeIntervalSince1970: 1_701_004_800)
-        for (provider, source) in [("REVENUE_CAT", EntitlementSource.appStore),
-                                   ("STRIPE", EntitlementSource.web)] {
+        for (provider, source) in [("APP_STORE", EntitlementSource.appStore),
+                                   ("GOOGLE_PLAY", EntitlementSource.playStore),
+                                   ("STRIPE", EntitlementSource.web),
+                                   ("REVENUE_CAT", EntitlementSource.appStore)] {
             let answers = signedIn
             answers.plus("/api/graphql", status: 200, body: """
                 {"data":{"me":{"access":{"pro":true,"until":"2023-11-26T13:20:00Z",
@@ -424,6 +426,19 @@ final class AmuxCloudTests: XCTestCase {
         XCTAssertNil(answers.request("/api/account"))
     }
 
+    /// An empty field names no account, so it is refused even for an account
+    /// the cloud knows no address for.
+    func testDeletionIsRefusedWhenNothingIsTypedEvenForAnAccountWithNoAddress() async throws {
+        let answers = signedIn
+        answers.plus("/api/me", status: 200, body: #"{"sub":"ada","name":"Ada","tier":"pro"}"#)
+        let cloud = service(answers)
+        let account = try await cloud.signIn(.adding, presenting: Handed.returning(code: "code-1"))
+        await assert(.refused("that is not this account’s address")) {
+            try await cloud.requestDeletion(account.id, confirmedEmail: "  ")
+        }
+        XCTAssertNil(answers.request("/api/account"))
+    }
+
     func testDeletionGoesThroughWhenTheAddressMatches() async throws {
         let answers = signedIn
         answers.plus("/api/account", status: 200, body: "")
@@ -436,20 +451,28 @@ final class AmuxCloudTests: XCTestCase {
         XCTAssertEqual(answers.request("/api/account")?.httpMethod, "DELETE")
     }
 
-    func testADeletionBlockedByAnAppStoreSubscriptionSendsYouToTheSystemsOwnPage() async throws {
-        let answers = signedIn
-        answers.plus(
-            "/api/account", status: 409,
-            body: #"{"error":"active_subscription","provider":"revenuecat"}"#)
-        let cloud = service(answers)
-        let account = try await cloud.signIn(.adding, presenting: Handed.returning(code: "code-1"))
-        let outcome = try await cloud.requestDeletion(
-            account.id, confirmedEmail: "ada@example.com")
+    /// A store subscription is stopped in that store, wherever the person is
+    /// deleting from. `revenuecat` is the name the service used before it
+    /// named the store, and on this phone it only ever meant the App Store.
+    func testADeletionBlockedByAStoreSubscriptionSendsYouToThatStoresOwnPage() async throws {
+        for (provider, source, page) in [
+            ("app_store", EntitlementSource.appStore, AmuxCloudService.appStoreSubscriptions),
+            ("google_play", EntitlementSource.playStore, AmuxCloudService.playStoreSubscriptions),
+            ("revenuecat", EntitlementSource.appStore, AmuxCloudService.appStoreSubscriptions),
+        ] {
+            let answers = signedIn
+            answers.plus(
+                "/api/account", status: 409,
+                body: #"{"error":"active_subscription","provider":"\#(provider)"}"#)
+            let cloud = service(answers)
+            let account = try await cloud.signIn(.adding, presenting: Handed.returning(code: "code-1"))
+            let outcome = try await cloud.requestDeletion(
+                account.id, confirmedEmail: "ada@example.com")
 
-        XCTAssertEqual(outcome, .blockedByRenewal(
-            source: .appStore, manageURL: AmuxCloudService.appStoreSubscriptions))
-        // Nothing this cloud can cancel, so nothing was asked of it.
-        XCTAssertNil(answers.request("/api/billing/stripe/portal"))
+            XCTAssertEqual(outcome, .blockedByRenewal(source: source, manageURL: page), provider)
+            // Nothing this cloud can cancel, so nothing was asked of it.
+            XCTAssertNil(answers.request("/api/billing/stripe/portal"), provider)
+        }
     }
 
     func testADeletionBlockedByAWebSubscriptionSendsYouToTheBillingPortal() async throws {

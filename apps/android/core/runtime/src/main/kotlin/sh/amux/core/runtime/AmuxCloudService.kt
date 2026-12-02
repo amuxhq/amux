@@ -341,12 +341,14 @@ class AmuxCloudService(
             401 -> throw CloudException(CloudError.Unauthenticated)
             409 -> {
                 val blocked = decodeJson<BlockedPayload>(response.body)
+                // `revenuecat` is what the service said before it named the
+                // store; it only ever billed through the platform the app was on.
                 when (blocked.provider) {
                     "app_store" -> DeletionOutcome.BlockedByRenewal(
                         source = EntitlementSource.AppStore,
                         manageUrl = APP_STORE_SUBSCRIPTIONS_URL,
                     )
-                    "revenuecat", "google_play", "play_store" -> DeletionOutcome.BlockedByRenewal(
+                    "google_play", "revenuecat" -> DeletionOutcome.BlockedByRenewal(
                         source = EntitlementSource.PlayStore,
                         manageUrl = PLAY_STORE_SUBSCRIPTIONS_URL,
                     )
@@ -592,7 +594,9 @@ class AmuxCloudService(
                 if (typeName != "Purchased" || provider == null) return Grant.Granted
                 val source = when (provider) {
                     "APP_STORE" -> EntitlementSource.AppStore
-                    "REVENUE_CAT", "GOOGLE_PLAY", "PLAY_STORE" -> EntitlementSource.PlayStore
+                    // The service's name from before it named the store; it
+                    // only ever billed through the platform the app was on.
+                    "GOOGLE_PLAY", "REVENUE_CAT" -> EntitlementSource.PlayStore
                     else -> EntitlementSource.Web
                 }
                 return Grant.Purchased(source)

@@ -1070,7 +1070,8 @@ private struct YouTabRoot: View {
                 case .confirm: actions(.confirmDeletion)
                 // The only place a renewal can be stopped is where it was
                 // bought: for an App Store subscription the system's sheet,
-                // for one bought on amux.sh its billing page.
+                // for one bought on Google Play Google's own page, and for one
+                // bought on amux.sh its billing page.
                 //
                 // The question is asked again on the way out, so that coming
                 // back finds the address still typed and Delete one press away.
@@ -1078,7 +1079,7 @@ private struct YouTabRoot: View {
                     deletion.askAgain()
                     switch source {
                     case .appStore: managing = true
-                    case .web: leave(for: url)
+                    case .playStore, .web: leave(for: url)
                     }
                 }
             }

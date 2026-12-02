@@ -1345,6 +1345,18 @@
         }
       }
     },
+    "Google Play" : {
+      "comment" : "English app copy. Used in ios/Packages/AmuxCore/Sources/AmuxCore/Store.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google Play"
+          }
+        }
+      }
+    },
     "PERMISSIONS" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxWords/ChatWords.swift.",
       "extractionState" : "manual",
@@ -4357,6 +4369,18 @@
         }
       }
     },
+    "Manage your subscription in Google Play." : {
+      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Paywall.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage your subscription in Google Play."
+          }
+        }
+      }
+    },
     "Manage your subscription in the App Store." : {
       "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Paywall.swift.",
       "extractionState" : "manual",
@@ -6441,6 +6465,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Subscribe · %@ %@"
+          }
+        }
+      }
+    },
+    "Subscribed in Google Play" : {
+      "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Paywall.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subscribed in Google Play"
           }
         }
       }

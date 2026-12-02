@@ -384,6 +384,7 @@ extension EntitlementSource {
     public var named: String {
         switch self {
         case .appStore: "App Store"
+        case .playStore: "Google Play"
         case .web: "amux.sh"
         }
     }
@@ -394,6 +395,7 @@ extension EntitlementSource {
     public var place: String {
         switch self {
         case .appStore: "the App Store"
+        case .playStore: "Google Play"
         case .web: "amux.sh"
         }
     }

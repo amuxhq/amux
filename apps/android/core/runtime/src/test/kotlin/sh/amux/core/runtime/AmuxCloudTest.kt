@@ -170,6 +170,24 @@ class AmuxCloudTest {
             cloud.entitlement(signedIn.id),
         )
 
+        // A grant naming its store reads as that store.
+        for ((provider, source) in listOf(
+            "GOOGLE_PLAY" to EntitlementSource.PlayStore,
+            "APP_STORE" to EntitlementSource.AppStore,
+        )) {
+            graphQlBody = """
+                {"data":{"me":{"access":{
+                  "pro":true,
+                  "until":null,
+                  "grant":{"__typename":"Purchased","provider":"$provider","willRenew":false}
+                }}}}
+            """.trimIndent()
+            assertEquals(
+                Entitlement.Active(grant = Grant.Purchased(source), renewsAtMs = null),
+                cloud.entitlement(signedIn.id),
+            )
+        }
+
         // 3. Unknown future __typename reads cleanly as Grant.Granted.
         graphQlBody = """
             {"data":{"me":{"access":{
@@ -300,6 +318,24 @@ class AmuxCloudTest {
                 AmuxCloudService.PLAY_STORE_SUBSCRIPTIONS_URL,
             ),
             rcBlocked,
+        )
+
+        // A store names itself; each goes to that store's own page.
+        deleteResponse = jsonResponse(409, """{"error":"active_subscription","provider":"google_play"}""")
+        assertEquals(
+            DeletionOutcome.BlockedByRenewal(
+                EntitlementSource.PlayStore,
+                AmuxCloudService.PLAY_STORE_SUBSCRIPTIONS_URL,
+            ),
+            cloud.requestDeletion(AccountId("acct-1"), "ada@example.com"),
+        )
+        deleteResponse = jsonResponse(409, """{"error":"active_subscription","provider":"app_store"}""")
+        assertEquals(
+            DeletionOutcome.BlockedByRenewal(
+                EntitlementSource.AppStore,
+                AmuxCloudService.APP_STORE_SUBSCRIPTIONS_URL,
+            ),
+            cloud.requestDeletion(AccountId("acct-1"), "ada@example.com"),
         )
 
         // Stripe 409 asks billing portal for a one-time link.

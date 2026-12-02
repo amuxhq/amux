@@ -1902,6 +1902,10 @@ async fn a_codex_resume_after_a_kill_waits_for_the_old_server_instead_of_racing_
         )
     });
     assert_eq!(turns, 2, "the resumed incarnation ran its prompt");
+    assert!(
+        resumes > 1,
+        "the resume never met the old server still writing the thread: Codex read {resumes} thread/resume"
+    );
 }
 
 /// The same kill, but the Codex server never finishes on the terminate
@@ -2023,6 +2027,10 @@ async fn a_codex_server_that_ignores_terminate_does_not_hold_its_thread_from_the
         )
     });
     assert_eq!(turns, 2, "the resumed incarnation ran its prompt");
+    assert!(
+        resumes > 1,
+        "the resume never met the old server still writing the thread: Codex read {resumes} thread/resume"
+    );
 }
 
 /// A child agent ends after its one turn, as finished. When its daemon is

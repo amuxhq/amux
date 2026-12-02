@@ -54,6 +54,16 @@ const CODEX_THREAD: &str = interpret::codex::THREAD_REQUEST;
 /// long enough for an agent that loads a lot at its start, or reaches a
 /// slow network for its sign-in.
 pub const ACP_HANDSHAKE_WAIT: Duration = Duration::from_secs(60);
+/// How long Codex's app server has to answer the agent's `initialize`, so a
+/// server that runs but never answers does not leave the agent starting
+/// for good. Codex answers in well under a second; the rest is room for a
+/// slow machine's first start.
+pub const CODEX_HANDSHAKE_WAIT: Duration = Duration::from_secs(60);
+/// The longest line a provider's output may hold, ending included. One
+/// Codex item can carry a turn's screenshots, tens of MiB; a line past this
+/// is a provider gone wrong, and reading it whole would only grow the
+/// agent's memory until something gave.
+pub(crate) const MAX_LINE: usize = 128 * 1024 * 1024;
 /// How long a resume keeps asking for a thread another Codex server still
 /// writes. A killed agent's server is told to finish by its tether, but
 /// Codex can take seconds to exit and holds the thread until it does.
@@ -131,8 +141,17 @@ pub enum ProviderError {
 /// A plain child's stdin, shared with the handshake that writes first.
 type Stdin = Arc<tokio::sync::Mutex<Option<ChildStdin>>>;
 
+/// How a plain child is asked to finish, beside the end of its input.
+#[derive(Clone, Copy)]
+enum Finish {
+    /// The end of its input, and on Unix SIGTERM too.
+    Signal,
+    /// The end of its input alone.
+    EndOfInput,
+}
+
 enum Input {
-    Stdin(Stdin),
+    Stdin(Stdin, Finish),
     /// Keystrokes for the typing task.
     Terminal(mpsc::UnboundedSender<Vec<KeyStep>>),
     Closed,
@@ -243,7 +262,7 @@ impl Provider {
         match wire::Kind::try_from(spec.kind) {
             Ok(wire::Kind::ClaudeSdk) => Self::spawn_sdk(spec, dir, events, family).await,
             Ok(wire::Kind::ClaudePty) => Self::spawn_terminal(spec, dir, events, family).await,
-            Ok(wire::Kind::Codex) => Self::spawn_codex(spec, dir, events, family).await,
+            Ok(wire::Kind::Codex) => Self::spawn_codex(spec, dir, events, clock, family).await,
             Ok(wire::Kind::Acp) => Self::spawn_acp(spec, dir, events, clock, family).await,
             Ok(wire::Kind::Unspecified) | Err(_) => {
                 unreachable!("run refuses any other kind")
@@ -343,7 +362,10 @@ impl Provider {
         });
 
         let mut provider = Self {
-            input: Input::Stdin(Arc::new(tokio::sync::Mutex::new(Some(stdin)))),
+            input: Input::Stdin(
+                Arc::new(tokio::sync::Mutex::new(Some(stdin))),
+                Finish::Signal,
+            ),
             process,
             family,
             kill: Some(kill),
@@ -390,10 +412,17 @@ impl Provider {
     /// handshake (initialize, initialized, then thread/start or, for a later
     /// incarnation, thread/resume); every message the server sends the agent
     /// is a fact, and the interpreter writes everything after the handshake.
+    ///
+    /// The server has [`CODEX_HANDSHAKE_WAIT`] on `clock` to answer
+    /// `initialize`; one that runs but never answers is reported unstarted,
+    /// and the host kills it. When the server's output ends, or cannot be
+    /// read on, while it still runs, it is asked to finish, and its exit
+    /// then ends the incarnation.
     async fn spawn_codex(
         spec: &AgentSpec,
         dir: &Path,
         events: mpsc::Sender<ProviderEvent>,
+        clock: Arc<dyn crate::clock::Clock>,
         family: Family,
     ) -> Result<Self, ProviderError> {
         let session_path = dir.join(dir::PRIVATE).join(dir::PROVIDER_SESSION);
@@ -424,12 +453,21 @@ impl Provider {
         let mut stdout = BufReader::new(child.stdout.take().expect("stdout is piped"));
 
         let (initialized, on_initialized) = oneshot::channel();
+        let (ended, on_ended) = oneshot::channel::<()>();
         let (held, mut on_held) = mpsc::unbounded_channel::<()>();
         let lines = events.clone();
         let writer_wait = tokio::time::Instant::now() + CODEX_WRITER_WAIT;
         let reader = tokio::spawn(async move {
             let mut initialized = Some(initialized);
-            while let Some(Ok(line)) = read_line(&mut stdout).await {
+            loop {
+                let line = match read_line(&mut stdout, MAX_LINE).await {
+                    Some(Ok(line)) => line,
+                    None => break,
+                    Some(Err(error)) => {
+                        eprintln!("amux agent: reading Codex's output: {error}");
+                        break;
+                    }
+                };
                 let decoded = codex_protocol::decode(&line);
                 // The previous incarnation's server still writes the thread:
                 // ask again until it lets go, rather than hand the refusal
@@ -480,15 +518,34 @@ impl Provider {
                     break;
                 }
             }
+            let _ = ended.send(());
         });
         let (kill, killed) = oneshot::channel();
         let exited = events.clone();
         tokio::spawn(async move {
-            let status = tokio::select! {
-                status = child.wait() => status,
-                _ = killed => {
-                    let _ = child.start_kill();
-                    child.wait().await
+            let mut killed = killed;
+            let mut on_ended = Some(on_ended);
+            let status = loop {
+                tokio::select! {
+                    status = child.wait() => break status,
+                    _ = &mut killed => {
+                        let _ = child.start_kill();
+                        break child.wait().await;
+                    }
+                    // A server whose output has ended, or could not be read
+                    // on, can tell the agent nothing more: it is asked to
+                    // finish, and its exit, with its own code, ends the
+                    // incarnation.
+                    _ = async { on_ended.as_mut().expect("guarded").await },
+                        if on_ended.is_some() =>
+                    {
+                        on_ended = None;
+                        // A reaped child can't be pinned, so this never
+                        // signals a reused pid.
+                        if let Ok(process) = os::process::ProcessRef::of_child(&child) {
+                            let _ = process.ask_to_finish();
+                        }
+                    }
                 }
             };
             if let Some(member) = member {
@@ -506,6 +563,7 @@ impl Provider {
             .as_ref()
             .and_then(|config| config.settings.as_ref()?.model.clone());
         let fork = codex_fork(spec);
+        let unanswered = events.clone();
         tokio::spawn(async move {
             let initialize = ClientMessage::request(
                 RequestId::String(CODEX_INITIALIZE.into()),
@@ -527,11 +585,30 @@ impl Provider {
                     extra: Default::default(),
                 }),
             );
-            if write_line(&handshake, &codex_protocol::encode(&initialize))
-                .await
-                .is_err()
-                || on_initialized.await.is_err()
-            {
+            let deadline = clock.sleep_until(
+                clock
+                    .now_ms()
+                    .saturating_add(CODEX_HANDSHAKE_WAIT.as_millis() as i64),
+            );
+            // A server that ends first ends the incarnation with its exit.
+            let answered = async {
+                write_line(&handshake, &codex_protocol::encode(&initialize))
+                    .await
+                    .is_ok()
+                    && on_initialized.await.is_ok()
+            };
+            let answered = tokio::select! {
+                answered = answered => answered,
+                () = deadline => {
+                    let why = format!(
+                        "Codex did not answer initialize within {} seconds",
+                        CODEX_HANDSHAKE_WAIT.as_secs()
+                    );
+                    let _ = unanswered.send(ProviderEvent::Unstarted(why)).await;
+                    return;
+                }
+            };
+            if !answered {
                 return;
             }
             // The resume leaves the turns out, as Codex's own app does: a
@@ -582,7 +659,7 @@ impl Provider {
         });
 
         Ok(Self {
-            input: Input::Stdin(stdin),
+            input: Input::Stdin(stdin, Finish::EndOfInput),
             process,
             family,
             kill: Some(kill),
@@ -812,7 +889,7 @@ impl Provider {
         });
 
         Ok(Self {
-            input: Input::Stdin(stdin),
+            input: Input::Stdin(stdin, Finish::Signal),
             process,
             family,
             kill: Some(kill),
@@ -1228,7 +1305,7 @@ impl Provider {
 
     async fn write_line(&mut self, bytes: &[u8]) -> io::Result<()> {
         match &mut self.input {
-            Input::Stdin(stdin) => write_line(stdin, bytes).await,
+            Input::Stdin(stdin, _) => write_line(stdin, bytes).await,
             Input::Terminal(_) => Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "terminal Claude takes keystrokes, not lines",
@@ -1294,21 +1371,24 @@ impl Provider {
         rows
     }
 
-    /// Asks the provider to finish: the end of its input for a plain child
-    /// (and on Unix SIGTERM, on which every provider cleans up the commands
-    /// it runs: headless Claude does not exit on the end of its input while
-    /// a background shell runs, and Codex finishes what is running and
-    /// exits), a terminate signal for a terminal one. No console control event is sent on Windows: most programs
-    /// take one as "exit now", a `.cmd` shim's shell answers it with a
-    /// question, and it reaches every process on the console. The family is
-    /// counted first, so what the provider leaves when it exits ends with
-    /// the agent (or with the kill the grace's end brings).
+    /// Asks the provider to finish: the end of its input for a plain child,
+    /// a terminate signal for a terminal one. Headless Claude and an ACP
+    /// agent are sent SIGTERM too on Unix, on which they clean up the
+    /// commands they run: headless Claude does not exit on the end of its
+    /// input while a background shell runs. Codex is not: at the end of its
+    /// input it finishes what is running and exits, as it always has on
+    /// Windows, and the agent's stop deadline kills one that does not. No
+    /// console control event is sent on Windows: most programs take one as
+    /// "exit now", a `.cmd` shim's shell answers it with a question, and it
+    /// reaches every process on the console. The family is counted first,
+    /// so what the provider leaves when it exits ends with the agent (or
+    /// with the kill the grace's end brings).
     pub fn close(&mut self) {
         self.family.count();
         match std::mem::replace(&mut self.input, Input::Closed) {
-            Input::Stdin(stdin) => {
+            Input::Stdin(stdin, finish) => {
                 tokio::spawn(async move { stdin.lock().await.take() });
-                if let Some(process) = &self.process {
+                if let (Finish::Signal, Some(process)) = (finish, &self.process) {
                     let _ = process.ask_to_finish();
                 }
             }
@@ -1752,16 +1832,29 @@ async fn write_line(stdin: &Stdin, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// The next line `reader` holds, without its line ending (LF or CRLF); None
-/// at the end of its input. A line is read whole however long it is: one
-/// Codex message can carry a turn's screenshots, tens of MiB of them. It is
-/// bytes, not text, so a line that is not UTF-8 reaches the interpreter as
-/// it was written rather than ending the reading.
+/// at the end of its input. A line is read whole up to `max` bytes, ending
+/// included ([`MAX_LINE`] for a provider): one Codex message can carry a
+/// turn's screenshots, tens of MiB of them. A longer line is an
+/// `InvalidData` error, after which the reader is not read on. A line is
+/// bytes, not text, so one that is not UTF-8 reaches the interpreter as it
+/// was written rather than ending the reading.
 pub(crate) async fn read_line(
     reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
+    max: usize,
 ) -> Option<io::Result<Vec<u8>>> {
+    use tokio::io::AsyncReadExt as _;
     let mut line = Vec::new();
-    match reader.read_until(b'\n', &mut line).await {
+    let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
+    match (&mut *reader)
+        .take(limit)
+        .read_until(b'\n', &mut line)
+        .await
+    {
         Ok(0) => None,
+        Ok(_) if line.len() > max => Some(Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("a line longer than {max} bytes"),
+        ))),
         Ok(_) => {
             if line.last() == Some(&b'\n') {
                 line.pop();
@@ -2036,12 +2129,28 @@ mod tests {
         bytes.extend([b'x', 0x80, b'\n']);
         bytes.extend(b"two");
         let mut reader = tokio::io::BufReader::new(&bytes[..]);
-        let mut next = async || super::read_line(&mut reader).await.map(Result::unwrap);
+        let mut next = async || {
+            super::read_line(&mut reader, super::MAX_LINE)
+                .await
+                .map(Result::unwrap)
+        };
         assert_eq!(next().await.as_deref(), Some(&b"one"[..]));
         assert_eq!(next().await.map(|line| line.len()), Some(big.len()));
         assert_eq!(next().await.as_deref(), Some(&[b'x', 0x80][..]));
         assert_eq!(next().await.as_deref(), Some(&b"two"[..]));
         assert_eq!(next().await, None);
+    }
+
+    /// A line longer than the cap is refused rather than read on without
+    /// bound; one exactly at the cap, ending included, is read.
+    #[tokio::test]
+    async fn a_line_past_the_cap_is_an_error() {
+        let bytes = b"abcd\nabcde\n".to_vec();
+        let mut reader = tokio::io::BufReader::new(&bytes[..]);
+        let line = super::read_line(&mut reader, 5).await.unwrap().unwrap();
+        assert_eq!(line, b"abcd");
+        let error = super::read_line(&mut reader, 5).await.unwrap().unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     }
 
     /// A file reaches Codex as its element naming where the file is, so the

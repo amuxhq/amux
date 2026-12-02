@@ -358,7 +358,7 @@ impl CodexProbe {
         self.send(ClientMessage::request(id.clone(), request))
             .await?;
         loop {
-            let line = crate::provider::read_line(&mut self.stdout)
+            let line = crate::provider::read_line(&mut self.stdout, crate::provider::MAX_LINE)
                 .await
                 .ok_or("Codex ended before it answered")?
                 .map_err(|error| format!("reading Codex: {error}"))?;

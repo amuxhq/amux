@@ -159,11 +159,13 @@ action, `exit(cause)`:
    the cause (an `ExitCause`) and its own words, in a step whose
    `incarnation_end` carries the same;
 2. count the agent's family (below), then ask the provider to finish: the
-   end of its input for headless Claude and Codex (and on Unix SIGTERM),
-   SIGTERM to the process group for terminal Claude. Every
-   provider cleans up the commands it runs on SIGTERM, and headless Claude
-   does not exit on the end of its input alone while a background shell
-   runs. Windows has no such ask: no console control event is sent, since
+   end of its input for headless Claude and an ACP agent (and on Unix
+   SIGTERM), the end of its input alone for Codex, SIGTERM to the process
+   group for terminal Claude. Every provider cleans up the commands it
+   runs on SIGTERM, and headless Claude does not exit on the end of its
+   input alone while a background shell runs; Codex finishes its running
+   turn and exits at the end of its input. Windows has no such ask: no
+   console control event is sent, since
    most programs take one as "exit now", a `.cmd` shim's shell answers it
    with a question, and it reaches every process on the console;
 3. enter `Exiting` with a ten-second deadline, after which the family is
@@ -700,7 +702,13 @@ the handshake itself, every message a `codex_protocol` value: `initialize`
 `agent-resume`) with the thread id from `private/provider-session` and
 `excludeTurns`, as Codex's own app resumes, so a long thread's history never
 has to fit one message; both carry the spec's working directory and model. A
-server that exits before it answers ends the incarnation with its exit code.
+server that exits before it answers ends the incarnation with its exit code;
+one that runs but has not answered `initialize` 60 seconds after it was sent
+(`CODEX_HANDSHAKE_WAIT`, on the agent's clock) is killed, and the
+incarnation ends as one that could not start, saying so. A line longer than
+128 MiB ends the reading, as does the end of the server's output; either
+while the server still runs asks it to finish (SIGTERM on Unix), and its
+exit then ends the incarnation.
 A resume Codex refuses because the thread is archived is answered by the
 interpreter with `thread/unarchive` and a second resume; one refused because
 the thread's history is gone ("no rollout found") draws a notice and starts
@@ -728,8 +736,9 @@ the model reads (naming it and where it is), and an image then also as a
 local image at its blob's path, so the model can tell which attached image
 is which.
 
-Closing the child is closing its stdin and sending it SIGTERM, as for
-headless Claude; Codex then finishes any running turn and exits. The server
+Closing the child is closing its stdin, with no signal: Codex then
+finishes any running turn and exits, and one that does not is killed when
+the agent's ten-second exit deadline passes. The server
 is in the agent's family and tethered as headless Claude is (see
 [Headless Claude](#headless-claude)); the tether's SIGKILL five seconds after
 its SIGTERM matters here, since a server with an approval open ignores

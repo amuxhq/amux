@@ -338,15 +338,6 @@ def main(arguments: list[str]) -> int:
         gap = 120
         save(shadowed([(pair_fleet, (0, 0)), (pair_ask, (pair_fleet.width + gap, 0))], theme),
              f"phone-{theme}", 1800)
-    # From `scene native`, which runs the real programs: kept until it is
-    # run again.
-    claude, codex = shots / "native-claude_pty.frame.json", shots / "native-codex.frame.json"
-    if claude.exists() and codex.exists():
-        left = window(render(claude), "own", "amux attach error-copy")
-        right = window(render(codex), "own", "amux attach ledger-race")
-        save(shadowed([(left, (0, 0)), (right, (left.width + 80, 0))], "both"), "native", 2400)
-    else:
-        print("compose: no native shots; `just scene native` takes them", file=sys.stderr)
     windows = [window(render(shots / f"theme-{name}.frame.json"), "own", title) for name, title in THEMES]
     step_x, step_y = windows[0].width * 26 // 100, windows[0].height * 18 // 100
     save(shadowed([(w, (i * step_x, i * step_y)) for i, w in enumerate(windows)], "both"), "themes", 2400)

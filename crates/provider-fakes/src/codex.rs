@@ -14,7 +14,7 @@
 //!
 //! At the end of its input, or asked to finish (SIGTERM), it finishes the
 //! running turn and exits; a script's `exit_ms` holds a server asked to
-//! finish that much longer first.
+//! finish either way that much longer first.
 //!
 //! A server that starts or resumes a thread is that thread's writer for as
 //! long as it runs, across processes, as Codex is: it holds a lock on the
@@ -167,10 +167,9 @@ struct Engine {
     schema: Option<crate::script::Schema>,
     /// `account/read` answers no account.
     signed_out: bool,
-    /// How long a server asked to finish lingers before it exits.
+    /// How long a server asked to finish, by the end of its input or by
+    /// SIGTERM, lingers before it exits.
     exit_ms: u64,
-    /// Asked to finish by SIGTERM.
-    terminated: bool,
     /// The lock that makes this process its thread's writer, held until it
     /// exits.
     writer: Option<std::fs::File>,
@@ -244,7 +243,6 @@ impl Engine {
             schema: None,
             signed_out: script.signed_out,
             exit_ms: script.exit_ms,
-            terminated: false,
             writer: None,
             terminals: Vec::new(),
             speaking: None,
@@ -264,7 +262,7 @@ impl Engine {
                 continue;
             }
             if self.eof {
-                if self.terminated && self.exit_ms > 0 {
+                if self.exit_ms > 0 {
                     tokio::time::sleep(std::time::Duration::from_millis(self.exit_ms)).await;
                 }
                 return 0;
@@ -284,12 +282,9 @@ impl Engine {
                 }
             }
             // A host that closes its input still reads the output: the
-            // process goes on to the script's end, then exits.
-            None | Some(Event::Closed) => self.eof = true,
-            Some(Event::Terminated) => {
-                self.terminated = true;
-                self.eof = true;
-            }
+            // process goes on to the script's end, then exits, as one asked
+            // to finish does.
+            None | Some(Event::Closed | Event::Terminated) => self.eof = true,
         }
     }
 

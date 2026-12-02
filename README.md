@@ -136,7 +136,7 @@ your agents securely when your phone and devices aren't on the same network.
 
 | | |
 |---|---|
-| **Agents** | Claude Code and Codex, in amux's chat or their own terminal interfaces |
+| **Agents** | Claude Code and Codex, in one amux chat that reads the same for both |
 | **Devices** | macOS, Linux |
 | **Phone** | iPhone |
 

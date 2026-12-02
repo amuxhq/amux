@@ -2,9 +2,12 @@
 
 Recordings of Codex CLI 0.166.0 taken by amux's live qualification run
 (`just live codex`), on the account's default model. No specification
-produced them: amux's own interpreter drove each session over the
-app server's stdio, so no spec can replay or regenerate them, and a later
-live run replaces them.
+produced them: amux's own interpreter drove each session, so no spec can
+replay or regenerate them, and a later live run replaces them. The
+checked-in recordings were captured while amux reached the app server
+over a socket (their `spawn.jsonl` shows `--listen unix://…`); amux now
+runs it on stdio (`--listen stdio://`), and new live runs capture over
+stdio. The JSON-RPC messages are the same on either transport.
 
 This is the whole Codex corpus: every recording of Codex that the
 interpreter's `codex` goldens (the `recorded_*.json` fixtures beside this

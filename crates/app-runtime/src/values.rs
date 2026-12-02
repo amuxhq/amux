@@ -1360,8 +1360,21 @@ pub enum RelayLink {
     VersionMismatch,
 }
 
-/// A bearer for the account service, borrowed from the profile, which alone
-/// spends the refresh token.
+/// What a device sign-in asks the person to open in their browser while
+/// waiting for approval.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(JsonSchema))]
+pub struct SignInCodeView {
+    /// The act ticket of the `sign_in` call that produced this code.
+    pub ticket: u64,
+    pub verification_uri: String,
+    pub verification_uri_complete: String,
+    pub user_code: String,
+    pub expires_at_ms: i64,
+}
+
+/// A bearer for the account service, borrowed from the profile's stored opaque
+/// session token.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct Bearer {

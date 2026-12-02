@@ -74,6 +74,8 @@ pub struct UserInfo {
 
 #[derive(Debug, thiserror::Error)]
 pub enum UserinfoError {
+    #[error("the account service rejected this session token")]
+    Unauthorized,
     #[error("userinfo did not provide a subject")]
     MissingSubject,
     #[error("userinfo request failed: {0}")]
@@ -85,15 +87,16 @@ pub(crate) async fn fetch_userinfo(
     cloud_url: &str,
     token: &AccessToken,
 ) -> Result<UserInfo, UserinfoError> {
-    let info: UserInfo = http
-        .get(format!("{cloud_url}/connect/userinfo"))
+    let response = http
+        .get(format!("{}/api/me", cloud_url.trim_end_matches('/')))
         .timeout(std::time::Duration::from_secs(15))
         .bearer_auth(&token.bearer)
         .send()
-        .await?
-        .error_for_status()?
-        .json()
         .await?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(UserinfoError::Unauthorized);
+    }
+    let info: UserInfo = response.error_for_status()?.json().await?;
     if info.sub.trim().is_empty() {
         return Err(UserinfoError::MissingSubject);
     }

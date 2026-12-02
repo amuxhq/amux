@@ -760,9 +760,9 @@ pub async fn unpair(mut admin: Admin, peer: &str, force: bool) -> Result<()> {
 }
 
 /// Signs a profile in: the account service's device sign-in in the
-/// browser, naming this machine on its approval page, then the daemon binds the profile with the refresh token it
-/// gave. A profile that already has agents or paired hosts is adopted only
-/// when the person says so.
+/// browser, naming this machine on its approval page, then the daemon binds
+/// the profile with the session token it gave. A profile that already has
+/// agents or paired hosts is adopted only when the person says so.
 pub async fn login(mut door: Door, profile: Option<&wire::Profile>, cloud_url: &str) -> Result<()> {
     use wire::sign_in_event::Of;
     let mut events = door

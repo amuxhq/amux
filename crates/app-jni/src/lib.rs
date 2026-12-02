@@ -698,16 +698,14 @@ pub extern "system" fn Java_sh_amux_core_runtime_NativeBridge_runtimeBind(
     handle: jlong,
     profile_id: JString,
     cloud_url: JString,
-    client_id: JString,
-    refresh_token: JString,
+    session_token: JString,
 ) -> jlong {
     guard_jni(&mut env, 0, |env| {
         let profile = opt_string(env, profile_id)?;
         let cloud_url = opt_string(env, cloud_url)?.unwrap_or_default();
-        let client_id = opt_string(env, client_id)?.unwrap_or_default();
-        let refresh_token = opt_string(env, refresh_token)?.unwrap_or_default();
+        let session_token = opt_string(env, session_token)?.unwrap_or_default();
         Ok(ticket_on_runtime(handle, |runtime| {
-            runtime.bind(profile.as_deref(), &cloud_url, &client_id, &refresh_token)
+            runtime.bind(profile.as_deref(), &cloud_url, &session_token)
         }))
     })
 }

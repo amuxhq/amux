@@ -66,6 +66,7 @@ const TEXT: &[(&str, Text)] = &[
     ("account_name", Text::Alias("account")),
     ("email", Text::Alias("account")),
     ("auth_token", Text::Alias("token")),
+    ("session_token", Text::Alias("token")),
     ("staged_refresh_token", Text::Alias("token")),
     // Folders and branches.
     ("cwd", Text::Alias("path")),

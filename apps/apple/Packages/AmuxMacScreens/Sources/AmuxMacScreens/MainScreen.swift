@@ -41,6 +41,7 @@ public struct MainContent {
     public var problem: String?
     public var note: String?
     public var signingIn: Bool
+    public var signInCode: String?
     public var updateReady: Bool
     /// An agent the sidebar does not list, as a row: a member of a family,
     /// whose head stands for it there. Nil for one the host no longer has.
@@ -55,7 +56,8 @@ public struct MainContent {
     public init(
         profiles: [ProfileView], profile: String? = nil, fleet: FleetContent = FleetContent(),
         hosts: [HostView] = [], thisMac: HostView? = nil, toFinish: UInt32 = 0, problem: String? = nil,
-        note: String? = nil, signingIn: Bool = false, updateReady: Bool = false,
+        note: String? = nil, signingIn: Bool = false, signInCode: String? = nil,
+        updateReady: Bool = false,
         member: @escaping @MainActor (AgentKey) -> FleetRow? = { _ in nil },
         head: @escaping @MainActor (AgentKey) -> AgentKey? = { _ in nil }, opened: OpenAgentBar? = nil
     ) {
@@ -68,6 +70,7 @@ public struct MainContent {
         self.problem = problem
         self.note = note
         self.signingIn = signingIn
+        self.signInCode = signInCode
         self.updateReady = updateReady
         self.member = member
         self.head = head
@@ -92,6 +95,7 @@ public struct MainContent {
 public struct MainActions {
     public var openProfile: @MainActor (String) -> Void
     public var signIn: @MainActor () -> Void
+    public var cancelSignIn: @MainActor () -> Void
     public var signOut: @MainActor () -> Void
     public var finishSettingUp: @MainActor () -> Void
     public var dismissFinishing: @MainActor () -> Void
@@ -123,6 +127,7 @@ public struct MainActions {
     public init(
         openProfile: @escaping @MainActor (String) -> Void = { _ in },
         signIn: @escaping @MainActor () -> Void = {},
+        cancelSignIn: @escaping @MainActor () -> Void = {},
         signOut: @escaping @MainActor () -> Void = {},
         finishSettingUp: @escaping @MainActor () -> Void = {},
         dismissFinishing: @escaping @MainActor () -> Void = {},
@@ -141,6 +146,7 @@ public struct MainActions {
     ) {
         self.openProfile = openProfile
         self.signIn = signIn
+        self.cancelSignIn = cancelSignIn
         self.signOut = signOut
         self.finishSettingUp = finishSettingUp
         self.dismissFinishing = dismissFinishing

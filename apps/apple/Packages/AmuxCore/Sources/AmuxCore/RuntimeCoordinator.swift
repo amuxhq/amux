@@ -396,21 +396,20 @@ public final class RuntimeCoordinator {
         profile = nil
     }
 
-    /// Binds an account that signed in with its refresh token, and puts it
-    /// on screen; its profile spends the token from then on and brings the
+    /// Binds an account that signed in with its opaque session token, and puts
+    /// it on screen; its profile holds the token from then on and brings the
     /// relay link up. An account this phone knows binds its own profile; the
     /// first account takes over the profile nobody signed in on, keeping
     /// what it paired; any other gets a profile of its own.
     public func bind(
-        _ account: AccountId, cloud: URL, client: String, refreshToken: String
+        _ account: AccountId, cloud: URL, sessionToken: String
     ) async -> Result<Nothing, RuntimeFailure> {
         guard let runtime = await started() else {
             return .failure(RuntimeFailure("this phone’s runtime did not start"))
         }
         let known = registry.accounts.first { $0.id == account }?.profile
         let target = known ?? (registry.selected == nil ? registry.unbound : nil)
-        let bound = await runtime.bind(
-            target, cloud: cloud, client: client, refreshToken: refreshToken)
+        let bound = await runtime.bind(target, cloud: cloud, sessionToken: sessionToken)
         guard case .success(let view) = bound else {
             return bound.map { _ in Nothing() }
         }
@@ -560,8 +559,8 @@ public final class RuntimeCoordinator {
         runtime?.discovered(hosts)
     }
 
-    /// A bearer for an account, borrowed from its profile, which alone holds
-    /// the account's refresh token.
+    /// A bearer for an account, borrowed from its profile's stored opaque
+    /// session token.
     public func bearer(for account: AccountId) async -> String? {
         guard let runtime,
               let entry = registry.accounts.first(where: { $0.id == account }),

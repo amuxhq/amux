@@ -1070,8 +1070,7 @@ internal object DoorHost {
         val result = comp.runtime.bind(
             account = account,
             cloudUrl = relay,
-            clientId = "cli",
-            refreshToken = token,
+            sessionToken = token,
         )
         if (result.isFailure) {
             return DoorReply.Error(result.exceptionOrNull()?.message ?: "bind failed")

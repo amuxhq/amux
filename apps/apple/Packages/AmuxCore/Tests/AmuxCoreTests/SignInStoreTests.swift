@@ -16,7 +16,7 @@ private struct OneAnswer: CloudService, @unchecked Sendable {
     }
 
     func handOver(_ id: AccountId) async -> Handover? {
-        Handover(cloud: URL(string: "https://amux.test")!, client: "mobile", refreshToken: "refresh-\(id)")
+        Handover(cloud: URL(string: "https://amux.test")!, sessionToken: "amux_\(id)")
     }
     func lend(from lender: @escaping @Sendable (AccountId) async -> String?) async {}
     func forgetSession(_ id: AccountId) async throws { asked.forgotten.append(id) }

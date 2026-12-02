@@ -1,50 +1,23 @@
 import CryptoKit
 import Foundation
 
-/// Where the cloud is, and who this app says it is when it knocks.
+/// Where the cloud is and where browser sign-in returns.
 ///
-/// The client identifier and the callback are not this app's to choose: the
-/// account service already has a registered client for the phone, with that
-/// one redirect and no secret, and an app that invented either would be
-/// refused at the authorize endpoint rather than at a screen anybody can read.
+/// The callback scheme is derived on the account service from the `mobile`
+/// client kind rather than chosen per request.
 public struct CloudEndpoint: Sendable, Equatable {
     public var base: URL
-    public var clientID: String
     public var callback: URL
-    public var scopes: [String]
 
-    public init(base: URL, clientID: String, callback: URL, scopes: [String]) {
+    public init(base: URL, callback: URL = URL(string: "amux://callback")!) {
         self.base = base
-        self.clientID = clientID
         self.callback = callback
-        self.scopes = scopes
     }
 
     /// The real account service.
-    ///
-    /// `offline_access` is asked for because an access token lasts an hour and
-    /// a phone is opened for ten seconds at a time: without a refresh token
-    /// this app would send somebody back to a browser every hour, and the
-    /// design's whole claim about sign-in is that it happens once.
     public static let production = CloudEndpoint(
         base: URL(string: "https://amux.sh")!,
-        clientID: "mobile",
-        callback: URL(string: "amux://callback")!,
-        scopes: signedInScopes)
-
-    /// The account service as the desktop app knows it: its own registered
-    /// client, so the account page and the analytics tell a Mac from a phone.
-    /// The authentication session catches the callback itself, so the scheme
-    /// is registered with nothing on the Mac.
-    public static let desktop = CloudEndpoint(
-        base: production.base,
-        clientID: "desktop",
-        callback: URL(string: "sh.amux.desktop://callback")!,
-        scopes: signedInScopes)
-
-    /// What every app asks for: who the person is, a refresh token, and the
-    /// account API.
-    private static let signedInScopes = ["openid", "profile", "email", "offline_access", "api"]
+        callback: URL(string: "amux://callback")!)
 
     /// The host this app tells somebody it is sending them to. It is read off
     /// the URL rather than written twice, so the screen cannot name one place
@@ -57,9 +30,10 @@ public struct CloudEndpoint: Sendable, Equatable {
     /// contact the production one's support.
     public var support: URL { base.appending(path: "support") }
 
-    var authorize: URL { base.appending(path: "connect/authorize") }
-    var token: URL { base.appending(path: "connect/token") }
-    var userinfo: URL { base.appending(path: "connect/userinfo") }
+    var signInApp: URL { base.appending(path: "sign-in/app") }
+    var exchange: URL { base.appending(path: "api/auth/exchange") }
+    var logout: URL { base.appending(path: "api/auth/logout") }
+    var me: URL { base.appending(path: "api/me") }
     var graphQL: URL { base.appending(path: "api/graphql") }
     var purchases: URL { base.appending(path: "api/purchases") }
     var account: URL { base.appending(path: "api/account") }
@@ -98,38 +72,42 @@ extension URLSession: CloudTransport {
 public actor AmuxCloudService: CloudService {
     private let endpoint: CloudEndpoint
     private let transport: any CloudTransport
-    /// Where a fresh bearer comes from once a sign-in's own has expired.
+    /// Where a bearer comes from once the profile holds the account's session
+    /// token (for example, across relaunches).
     private var lender: (@Sendable (AccountId) async -> String?)?
-    private let now: @Sendable () -> Date
-    /// What this phone holds for each account it has signed in. The access
-    /// token is short-lived and the refresh token is what survives; both stay
-    /// here rather than on any screen.
+    /// The opaque session token obtained for each account signed in during
+    /// this launch, held in memory until handed over to the runtime or
+    /// forgotten.
     private var sessions: [AccountId: Session] = [:]
 
     private struct Session {
-        var access: String
-        var refresh: String?
-        var expiresAt: Date
+        var token: String
+        var handedOver = false
     }
 
     public init(
         endpoint: CloudEndpoint = .production,
-        transport: any CloudTransport = URLSession.shared,
-        now: @escaping @Sendable () -> Date = { Date() }
+        transport: any CloudTransport = URLSession.shared
     ) {
         self.endpoint = endpoint
         self.transport = transport
-        self.now = now
     }
 
     public func handOver(_ account: AccountId) -> Handover? {
-        guard let refresh = sessions[account]?.refresh else { return nil }
-        sessions[account]?.refresh = nil
-        return Handover(cloud: endpoint.base, client: endpoint.clientID, refreshToken: refresh)
+        guard var session = sessions[account], !session.handedOver else { return nil }
+        session.handedOver = true
+        sessions[account] = session
+        return Handover(cloud: endpoint.base, sessionToken: session.token)
     }
 
-    public func forgetSession(_ account: AccountId) {
-        sessions.removeValue(forKey: account)
+    public func forgetSession(_ account: AccountId) async {
+        guard let removed = sessions.removeValue(forKey: account),
+              !removed.handedOver, !removed.token.isEmpty else { return }
+        var request = URLRequest(url: endpoint.logout)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("Bearer \(removed.token)", forHTTPHeaderField: "Authorization")
+        _ = try? await send(request)
     }
 
     public func lend(from lender: @escaping @Sendable (AccountId) async -> String?) {
@@ -147,24 +125,15 @@ public actor AmuxCloudService: CloudService {
             authorizeURL(verifier: verifier, state: state, intent: intent),
             callbackScheme: endpoint.callback.scheme ?? "amux")
         let code = try Self.code(from: returned, expecting: state)
-        let issued = try await exchange([
-            "grant_type": "authorization_code",
-            "code": code,
-            "redirect_uri": endpoint.callback.absoluteString,
-            "client_id": endpoint.clientID,
-            "code_verifier": verifier,
-        ])
-        let who = try await who(with: issued.access_token)
-        let id = AccountId(who.sub)
+        let issued = try await exchange(code: code, verifier: verifier)
+        let id = AccountId(issued.user.id)
         // In memory and nowhere else. Whoever signed in is not always the
         // account that was asked for, and the token is written down only when
         // somebody keeps the account it belongs to.
-        sessions[id] = Session(
-            access: issued.access_token, refresh: issued.refresh_token,
-            expiresAt: now().addingTimeInterval(TimeInterval(issued.expires_in ?? 3600)))
+        sessions[id] = Session(token: issued.token)
         return SignedInAccount(
-            id: id, email: who.email ?? "", displayName: who.name,
-            picture: who.picture.flatMap(URL.init(string:)))
+            id: id, email: issued.user.email ?? "", displayName: issued.user.name,
+            picture: issued.user.picture.flatMap(URL.init(string:)))
     }
 
     /// The URL the browser opens.
@@ -181,17 +150,13 @@ public actor AmuxCloudService: CloudService {
     /// it by its address, so the form amux.sh shows for it has the address
     /// filled in. A server that knows neither parameter ignores both.
     func authorizeURL(verifier: String, state: String, intent: SignInIntent) -> URL {
-        var components = URLComponents(url: endpoint.authorize, resolvingAgainstBaseURL: false)!
+        var components = URLComponents(url: endpoint.signInApp, resolvingAgainstBaseURL: false)!
         components.queryItems = [
-            URLQueryItem(name: "client_id", value: endpoint.clientID),
-            URLQueryItem(name: "response_type", value: "code"),
-            URLQueryItem(name: "redirect_uri", value: endpoint.callback.absoluteString),
-            URLQueryItem(name: "scope", value: endpoint.scopes.joined(separator: " ")),
-            URLQueryItem(name: "code_challenge", value: Self.challenge(for: verifier)),
-            URLQueryItem(name: "code_challenge_method", value: "S256"),
+            URLQueryItem(name: "client", value: "mobile"),
+            URLQueryItem(name: "challenge", value: Self.challenge(for: verifier)),
             URLQueryItem(name: "state", value: state),
+            URLQueryItem(name: "prompt", value: "select_account"),
         ]
-        components.queryItems?.append(URLQueryItem(name: "prompt", value: "select_account"))
         if case .returning(let account) = intent {
             components.queryItems?.append(URLQueryItem(name: "login_hint", value: account.email))
         }
@@ -307,7 +272,7 @@ public actor AmuxCloudService: CloudService {
     public func requestDeletion(
         _ id: AccountId, confirmedEmail: String
     ) async throws(CloudError) -> DeletionOutcome {
-        let who = try await who(with: try await bearer(for: id))
+        let who = try await who(for: id)
         let typed = confirmedEmail.trimmingCharacters(in: .whitespacesAndNewlines)
         guard typed.compare(who.email ?? "", options: .caseInsensitive) == .orderedSame else {
             throw CloudError.refused("that is not this account’s address")
@@ -356,44 +321,36 @@ public actor AmuxCloudService: CloudService {
 
     // MARK: - Tokens
 
-    /// The access token to knock with, refreshed when it is about to expire.
-    ///
-    /// A minute of slack, because a token that is valid when the request is
-    /// built can be expired by the time it arrives, and the failure that
-    /// causes is one nobody can act on.
-    /// A bearer for an account: the one its sign-in obtained while it is
-    /// fresh, and after that one the runtime lends. This app never spends a
-    /// refresh token itself; the account's profile holds it.
+    /// A bearer for an account: the opaque session token its sign-in obtained
+    /// in this launch, or the one borrowed from the runtime's profile.
     private func bearer(for id: AccountId) async throws(CloudError) -> String {
-        if let session = sessions[id], !session.access.isEmpty,
-           session.expiresAt > now().addingTimeInterval(60) {
-            return session.access
+        if let token = sessions[id]?.token, !token.isEmpty {
+            return token
         }
-        guard let lender, let lent = await lender(id) else { throw .unauthenticated }
+        guard let lender, let lent = await lender(id), !lent.isEmpty else {
+            throw .unauthenticated
+        }
         return lent
     }
 
-    private func exchange(_ form: [String: String]) async throws(CloudError) -> Issued {
-        var request = URLRequest(url: endpoint.token)
+    private func exchange(code: String, verifier: String) async throws(CloudError) -> SessionResponse {
+        var request = URLRequest(url: endpoint.exchange)
         request.httpMethod = "POST"
-        request.setValue(
-            "application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data(Self.form(form).utf8)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try? JSONEncoder().encode(
+            ExchangeRequest(code: code, code_verifier: verifier))
         let (data, response) = try await send(request)
         guard (200..<300).contains(response.statusCode) else {
             throw Self.refusal(data, response)
         }
-        return try Self.decode(Issued.self, from: data)
+        return try Self.decode(SessionResponse.self, from: data)
     }
 
-    private func who(with bearer: String) async throws(CloudError) -> Who {
-        var request = URLRequest(url: endpoint.userinfo)
-        request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
-        let (data, response) = try await send(request)
-        guard (200..<300).contains(response.statusCode) else {
-            throw Self.refusal(data, response)
-        }
-        return try Self.decode(Who.self, from: data)
+    private func who(for id: AccountId) async throws(CloudError) -> Who {
+        var request = URLRequest(url: endpoint.me)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return try await ask(request, as: Who.self, for: id)
     }
 
     // MARK: - Talking
@@ -411,10 +368,14 @@ public actor AmuxCloudService: CloudService {
     private func send(
         _ request: URLRequest, for id: AccountId
     ) async throws(CloudError) -> (Data, HTTPURLResponse) {
+        let token = try await bearer(for: id)
         var authorized = request
-        authorized.setValue(
-            "Bearer \(try await bearer(for: id))", forHTTPHeaderField: "Authorization")
-        return try await send(authorized)
+        authorized.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await send(authorized)
+        if response.statusCode == 401, sessions[id]?.token == token {
+            sessions.removeValue(forKey: id)
+        }
+        return (data, response)
     }
 
     private func send(
@@ -465,15 +426,6 @@ public actor AmuxCloudService: CloudService {
         }
     }
 
-    static func form(_ fields: [String: String]) -> String {
-        var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-._~")
-        return fields.keys.sorted().map { key in
-            let value = fields[key]!.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
-            return "\(key)=\(value)"
-        }.joined(separator: "&")
-    }
-
     /// A secret this phone makes for one sign-in, in the alphabet a URL can
     /// carry without escaping.
     static func randomToken() -> String {
@@ -496,10 +448,23 @@ public actor AmuxCloudService: CloudService {
 /// Field names are the wire's, not this app's: they are what the account
 /// service writes, and renaming them here would put a translation in the one
 /// place a mismatch is hardest to see.
-private struct Issued: Decodable {
-    let access_token: String
-    let refresh_token: String?
-    let expires_in: Int?
+private struct ExchangeRequest: Encodable {
+    let code: String
+    let code_verifier: String
+}
+
+private struct SessionResponse: Decodable {
+    let token: String
+    let expires_at: String?
+    let session_id: String?
+    let user: SessionUser
+}
+
+private struct SessionUser: Decodable {
+    let id: String
+    let email: String?
+    let name: String?
+    let picture: String?
 }
 
 private struct Who: Decodable {

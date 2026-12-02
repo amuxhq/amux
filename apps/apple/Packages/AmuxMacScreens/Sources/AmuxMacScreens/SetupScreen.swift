@@ -67,6 +67,7 @@ public struct SetupContent {
     public var error: String?
     public var busy: Bool
     public var signingIn: Bool
+    public var signInCode: String?
     public var accepting: Bool
     public var pairing: PairingContent
     /// The phone this run paired.
@@ -81,7 +82,8 @@ public struct SetupContent {
 
     public init(
         step: SetupStep, machineName: String? = nil, canStartAtLogin: Bool = true,
-        error: String? = nil, busy: Bool = false, signingIn: Bool = false, accepting: Bool = false,
+        error: String? = nil, busy: Bool = false, signingIn: Bool = false,
+        signInCode: String? = nil, accepting: Bool = false,
         pairing: PairingContent = PairingContent(), paired: PairedDevice? = nil,
         also: PairedDevice? = nil, offer: SignInOfferView? = nil, repositoriesLoaded: Bool = true,
         renaming: String? = nil
@@ -92,6 +94,7 @@ public struct SetupContent {
         self.error = error
         self.busy = busy
         self.signingIn = signingIn
+        self.signInCode = signInCode
         self.accepting = accepting
         self.pairing = pairing
         self.paired = paired
@@ -109,6 +112,7 @@ public struct SetupActions {
     public var confirmRepositories: @MainActor () -> Void
     public var confirmImprove: @MainActor () -> Void
     public var signIn: @MainActor () -> Void
+    public var cancelSignIn: @MainActor () -> Void
     public var declineOffer: @MainActor () -> Void
     public var newCode: @MainActor () -> Void
     public var rename: @MainActor (String) -> Void
@@ -122,6 +126,7 @@ public struct SetupActions {
         confirmRepositories: @escaping @MainActor () -> Void = {},
         confirmImprove: @escaping @MainActor () -> Void = {},
         signIn: @escaping @MainActor () -> Void = {},
+        cancelSignIn: @escaping @MainActor () -> Void = {},
         declineOffer: @escaping @MainActor () -> Void = {},
         newCode: @escaping @MainActor () -> Void = {},
         rename: @escaping @MainActor (String) -> Void = { _ in },
@@ -134,6 +139,7 @@ public struct SetupActions {
         self.confirmRepositories = confirmRepositories
         self.confirmImprove = confirmImprove
         self.signIn = signIn
+        self.cancelSignIn = cancelSignIn
         self.declineOffer = declineOffer
         self.newCode = newCode
         self.rename = rename
@@ -294,16 +300,21 @@ private struct Buttons: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(content.busy)
         case .sign_in:
-            // An offered account can be turned down for another one.
-            if content.offer != nil {
-                Button("Use Another Account") { actions.declineOffer() }
+            if content.signingIn {
+                Button("Cancel") { actions.cancelSignIn() }
                     .buttonStyle(PillButtonStyle())
-                    .disabled(content.signingIn || content.accepting)
+            } else {
+                // An offered account can be turned down for another one.
+                if content.offer != nil {
+                    Button("Use Another Account") { actions.declineOffer() }
+                        .buttonStyle(PillButtonStyle())
+                        .disabled(content.accepting)
+                }
+                Button(content.offer == nil ? "Sign in…" : "Sign in") { actions.signIn() }
+                    .buttonStyle(PillButtonStyle(prominent: true))
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(content.accepting)
             }
-            Button(content.offer == nil ? "Sign in…" : "Sign in") { actions.signIn() }
-                .buttonStyle(PillButtonStyle(prominent: true))
-                .keyboardShortcut(.defaultAction)
-                .disabled(content.signingIn || content.accepting)
         case .repositories:
             Button("Continue") { actions.confirmRepositories() }
                 .buttonStyle(PillButtonStyle(prominent: true))
@@ -630,7 +641,24 @@ private struct SignIn: View {
                     }
                 }
                 if content.signingIn {
-                    Waiting("Continue in your browser…")
+                    VStack(spacing: 8) {
+                        Waiting("Continue in your browser…")
+                        if let code = content.signInCode, !code.isEmpty {
+                            HStack(spacing: 8) {
+                                Text("Code").foregroundStyle(Palette.textSecondary)
+                                Text(code)
+                                    .font(.mono(.body, weight: .semibold))
+                                    .tracking(1.5)
+                                    .textSelection(.enabled)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: Radius.well, style: .continuous)
+                                            .fill(Palette.well))
+                            }
+                            .font(.ui(.meta))
+                        }
+                    }
                 }
             }
         }

@@ -45,15 +45,13 @@ pub struct AccountState {
     pub picture: Option<String>,
 }
 
-/// A sign-in to bind a profile with: the refresh token the client's login
-/// obtained, from the OAuth client it was issued to.
+/// A sign-in to bind a profile with: the opaque session token (`amux_...`)
+/// obtained from the account service.
 pub struct SignIn {
     /// The profile to bind; none lets the registry pick one.
     pub profile: Option<ProfileId>,
     pub cloud_url: String,
-    pub refresh_token: String,
-    /// The OAuth client the token refreshes under; empty is the CLI's.
-    pub client_id: String,
+    pub session_token: String,
     /// Whether a profile that already holds agents or paired hosts is
     /// adopted.
     pub adopt: bool,
@@ -78,9 +76,9 @@ pub enum ProfileRefusal {
     AgentsRunning,
     #[error("{0}")]
     BadService(String),
-    #[error("the login carries no refresh token")]
-    NoRefreshToken,
-    /// The identity service turned the login's token down.
+    #[error("the login carries no session token")]
+    NoSessionToken,
+    /// The account service turned the login's session token down.
     #[error("{0}")]
     Rejected(String),
     /// The account service could not be asked who the login is.
@@ -104,7 +102,7 @@ impl ProfileRefusal {
         let code = match self {
             Self::Stopping | Self::NotInService | Self::Unreachable(_) => ErrorCode::Unavailable,
             Self::NoProfile(_) => ErrorCode::NotFound,
-            Self::NoName | Self::BadService(_) | Self::NoRefreshToken | Self::BadAnswer(_) => {
+            Self::NoName | Self::BadService(_) | Self::NoSessionToken | Self::BadAnswer(_) => {
                 ErrorCode::InvalidArgument
             }
             Self::NameTaken(_) | Self::AccountElsewhere => ErrorCode::AlreadyExists,

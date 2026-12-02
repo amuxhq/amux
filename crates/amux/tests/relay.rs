@@ -2,7 +2,6 @@
 //! starts it, with a self-signed certificate, beside a stand-in cloud that
 //! signs connection tokens; a daemon signed in to that cloud links to it.
 
-use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::process::Stdio;
@@ -32,7 +31,7 @@ const KID: &str = "relay-test-key";
 include!("../../link-layer/src/auth/test_signing_key.rs");
 /// The name the relay's certificate is issued to and tokens are minted for.
 const RELAY_HOST: &str = "localhost";
-const REFRESH: &str = "refresh-alice";
+const SESSION_TOKEN: &str = "amux_session-alice";
 /// The account's user id: the relay routes by it.
 const USER: &str = "5d3f5c1e-6a57-4c38-9d0f-2f3c1b1e7a01";
 
@@ -87,27 +86,16 @@ impl Cloud {
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.strip_prefix("Bearer "))
             .map(str::to_owned);
-        let body = request.into_body().collect().await.unwrap().to_bytes();
-        let form: HashMap<String, String> = String::from_utf8_lossy(&body)
-            .split('&')
-            .filter_map(|pair| pair.split_once('='))
-            .map(|(key, value)| (key.to_owned(), value.to_owned()))
-            .collect();
-        let signed_in = bearer.as_deref() == Some("access-alice");
+        let _body = request.into_body().collect().await.unwrap().to_bytes();
+        let signed_in = bearer.as_deref() == Some(SESSION_TOKEN);
         match path.as_str() {
             "/.well-known/openid-configuration/jwks" => json(
                 StatusCode::OK,
                 serde_json::json!({"keys": [{"kid": KID, "kty": "RSA", "alg": "RS256", "use": "sig", "n": public_key("n"), "e": public_key("e")}]}),
             ),
-            "/connect/token" if form.get("refresh_token").map(String::as_str) == Some(REFRESH) => {
-                json(
-                    StatusCode::OK,
-                    serde_json::json!({"access_token": "access-alice", "refresh_token": REFRESH, "token_type": "Bearer", "expires_in": 3600}),
-                )
-            }
-            "/connect/userinfo" if signed_in => json(
+            "/api/me" if signed_in => json(
                 StatusCode::OK,
-                serde_json::json!({"sub": USER, "name": "Alice", "email": "alice@example.test"}),
+                serde_json::json!({"sub": USER, "name": "Alice", "email": "alice@example.test", "tier": "pro"}),
             ),
             "/api/connect" if signed_in => json(
                 StatusCode::OK,
@@ -300,9 +288,8 @@ async fn link_through_relay(quic: bool) {
         .bind_profile(BindProfileRequest {
             profile_id: Some(profile.id.clone()),
             cloud_url: cloud.url(),
-            staged_refresh_token: REFRESH.into(),
+            session_token: SESSION_TOKEN.into(),
             adopt_non_pristine: true,
-            client_id: String::new(),
         })
         .await
         .expect("the profile signs in");

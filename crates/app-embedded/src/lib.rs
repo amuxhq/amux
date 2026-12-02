@@ -626,8 +626,8 @@ impl EmbeddedRuntime {
         failed.map_or(Ok(()), Err)
     }
 
-    /// A bearer for the account service, refreshed by the profile when it
-    /// is about to expire.
+    /// A bearer for the account service: the profile's stored opaque session
+    /// token, returned directly without a network call.
     pub async fn access_token(&self, profile: ProfileId) -> Result<Bearer, EmbeddedError> {
         let token = self.edge(profile)?.access_token().await?;
         Ok(Bearer {

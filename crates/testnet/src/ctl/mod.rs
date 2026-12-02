@@ -282,7 +282,7 @@ pub struct HostArgs {
 
 #[derive(Subcommand, Debug)]
 pub enum AccountCommand {
-    /// Add an account the relay's cloud knows; `refresh-NAME` is its login.
+    /// Add an account the relay's cloud knows; `amux_session-NAME` is its login.
     Add {
         name: String,
         #[arg(long, value_enum, default_value_t = Tier::Pro)]

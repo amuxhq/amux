@@ -66,9 +66,7 @@ pub fn claude() -> ClaudeSnapshot {
     ClaudeSnapshot {
         asks: Vec::new(),
         tasks: Some(task_list()),
-        context: Some(context_meter()),
         usage: Some(claude_usage()),
-        servers: Vec::new(),
         active_tasks: Vec::new(),
     }
 }
@@ -76,9 +74,7 @@ pub fn claude() -> ClaudeSnapshot {
 pub fn codex() -> CodexSnapshot {
     CodexSnapshot {
         asks: Vec::new(),
-        context: Some(context_meter()),
         approval_policy: None,
-        servers: Vec::new(),
         usage: Some(codex_usage()),
         plan: Some(task_list()),
     }
@@ -87,9 +83,7 @@ pub fn codex() -> CodexSnapshot {
 pub fn acp() -> AcpSnapshot {
     AcpSnapshot {
         asks: Vec::new(),
-        context: Some(context_meter()),
         plan: Some(task_list()),
-        servers: Vec::new(),
     }
 }
 

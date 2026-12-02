@@ -135,16 +135,13 @@ enum AcpNoticeSeverity {
 }
 
 // What only an ACP agent says about its session. Its phase, settings,
-// sign-in, session id and the rest every kind says are in the Snapshot
-// envelope; what it offers is in the catalogue the Snapshot names.
+// sign-in, session id, context meter, tool servers and the rest every kind
+// says are in the Snapshot envelope; what it offers is in the catalogue
+// the Snapshot names.
 message AcpSnapshot {
   repeated AcpAsk asks = 1;
-  ContextMeter context = 2;
   // The agent's plan, entry by entry.
   TaskList plan = 4;
-  // The agent's tool servers and how each stands, where the agent reports
-  // them (Grok does, beside ACP); empty where it does not.
-  repeated ToolServer servers = 5;
 }
 
 

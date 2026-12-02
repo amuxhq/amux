@@ -1855,8 +1855,8 @@ mod hosting {
             Kind::structure(state)
         }
 
-        fn describe_snapshot(body: &[u8]) -> SnapshotView {
-            Kind::describe_snapshot(body)
+        fn describe_snapshot(snapshot: &wire::Snapshot) -> SnapshotView {
+            Kind::describe_snapshot(snapshot)
         }
 
         fn fixture_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<wire::Input> {

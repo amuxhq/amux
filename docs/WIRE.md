@@ -497,8 +497,9 @@ message Item {
 ```
 
 `Snapshot` carries the same split. What every kind says the same way is in
-the envelope, once; the per-kind `body` holds only what is that kind's own
-(its asks, context meter, usage, plan and the like):
+the envelope, once (the context meter and the tool servers among it); the
+per-kind `body` holds only what is that kind's own (its asks, usage limits,
+plan and the like):
 
 ```proto
 message Snapshot {
@@ -515,6 +516,8 @@ message Snapshot {
   SignIn sign_in = 11;
   optional string conversation = 12;     // the provider's session or thread id
   BackgroundJobs jobs = 13;
+  ContextMeter context = 14;             // how full the context window is
+  repeated ToolServer tool_servers = 15; // the provider's tool servers, where it reports them
   map<string, bytes> experimental = 1000;
 }
 

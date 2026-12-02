@@ -798,22 +798,19 @@ impl State {
             ),
             sign_in: self.sign_in.clone(),
             conversation: self.thread_id.as_deref(),
+            context: self.context_tokens.map(|used_tokens| ContextMeter {
+                known: true,
+                used_tokens,
+                window_tokens: self.context_window,
+            }),
+            tool_servers: self.servers.clone(),
         });
     }
 
     fn body(&self) -> Vec<u8> {
         CodexSnapshot {
             asks: self.shared.asks().open_asks().to_vec(),
-            context: Some(match self.context_tokens {
-                None => unknown::context_meter(),
-                Some(used_tokens) => ContextMeter {
-                    known: true,
-                    used_tokens,
-                    window_tokens: self.context_window,
-                },
-            }),
             approval_policy: self.approval.clone(),
-            servers: self.servers.clone(),
             usage: Some(self.usage.clone().unwrap_or_else(unknown::codex_usage)),
             plan: Some(match &self.plan {
                 None => unknown::task_list(),
@@ -2204,6 +2201,9 @@ fn elicitation_response(
 
 impl Checkpoint for State {
     fn resume(mut self) -> (Self, Step) {
+        // What the envelope says is said again from the state as it now
+        // is: a new incarnation forgets some of it.
+        self.report();
         let body = self.body();
         let step = self.shared.resume_step(body);
         (self, step)
@@ -2348,8 +2348,8 @@ impl Interpreter for Codex {
         describe_item(body)
     }
 
-    fn describe_snapshot(body: &[u8]) -> SnapshotView {
-        describe_snapshot(body)
+    fn describe_snapshot(snapshot: &wire::Snapshot) -> SnapshotView {
+        describe_snapshot(snapshot)
     }
 
     fn fixture_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
@@ -2743,11 +2743,11 @@ fn describe_codex_usage(usage: &wire::CodexUsage) -> String {
     text
 }
 
-fn describe_snapshot(body: &[u8]) -> SnapshotView {
-    let snapshot = CodexSnapshot::decode(body).unwrap_or_default();
-    let context = snapshot.context.unwrap_or_default();
+fn describe_snapshot(envelope: &wire::Snapshot) -> SnapshotView {
+    let snapshot = CodexSnapshot::decode(envelope.body.as_slice()).unwrap_or_default();
+    let context = envelope.context.unwrap_or_default();
     let usage = snapshot.usage.unwrap_or_default();
-    let servers = snapshot.servers;
+    let servers = &envelope.tool_servers;
     SnapshotView {
         asks: snapshot
             .asks
@@ -2776,7 +2776,7 @@ fn describe_snapshot(body: &[u8]) -> SnapshotView {
             },
             describe_tasks(&snapshot.plan.unwrap_or_default()),
             describe_codex_usage(&usage),
-            crate::shared::describe_servers(&servers),
+            crate::shared::describe_servers(servers),
         ),
     }
 }

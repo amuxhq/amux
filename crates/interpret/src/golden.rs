@@ -1643,7 +1643,7 @@ impl Ledger {
         snapshot: &Snapshot,
         violations: &mut Vec<String>,
     ) {
-        for (ask, item_key) in I::describe_snapshot(&snapshot.body).asks {
+        for (ask, item_key) in I::describe_snapshot(snapshot).asks {
             if !item_key.is_empty() && !self.arms.contains_key(&item_key) {
                 violations.push(format!(
                     "{at}: open ask {ask} points at {item_key}, which has no item"
@@ -1884,7 +1884,7 @@ fn check_expectations<I: Interpreter>(frames: &[Frame], script: &[Scripted]) -> 
                 format!("{asks:?}"),
                 format!(
                     "{:?}",
-                    I::describe_snapshot(&current.body)
+                    I::describe_snapshot(&current)
                         .asks
                         .into_iter()
                         .map(|(key, _)| key)
@@ -2335,7 +2335,7 @@ fn render_part<'a, I: Interpreter>(
         crate::describe::describe_model_name(snapshot.model_name.as_deref()),
         describe_sign_in(snapshot.sign_in.as_ref()),
         crate::shared::describe_jobs(snapshot.jobs.as_ref()),
-        I::describe_snapshot(&snapshot.body).text
+        I::describe_snapshot(snapshot).text
     );
     if let Some(notice) = &snapshot.notice {
         let _ = writeln!(out, "{prefix}notice {}", crate::notice::describe(notice));

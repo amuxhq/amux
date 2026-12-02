@@ -310,6 +310,9 @@ fn snapshot(kind: Kind, snapshot: Snapshot) -> Snapshot {
         sign_in: None,
         conversation: None,
         jobs: snapshot.jobs.map(jobs),
+        // What a client draws, not what the model reads.
+        context: None,
+        tool_servers: Vec::new(),
         experimental: Default::default(),
     }
 }

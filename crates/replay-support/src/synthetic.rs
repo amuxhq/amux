@@ -540,7 +540,7 @@ impl Values {
                 self.bind_alias(&recorded[0], append.key.as_bytes());
             }
             if let Some(snapshot) = &part.snapshot {
-                let asks = I::describe_snapshot(&snapshot.body).asks;
+                let asks = I::describe_snapshot(snapshot).asks;
                 for (alias, (ask, item)) in array(&recorded["snapshot"]["asks"]).iter().zip(&asks) {
                     self.bind_alias(&alias[0], ask.as_bytes());
                     self.bind_alias(&alias[1], item.as_bytes());
@@ -552,7 +552,7 @@ impl Values {
             for (alias, queued) in array(&recorded["queue"]).iter().zip(&snapshot.queue) {
                 self.bind_alias(alias, &queued.input_id);
             }
-            let asks = I::describe_snapshot(&snapshot.body).asks;
+            let asks = I::describe_snapshot(snapshot).asks;
             for (alias, (ask, item)) in array(&recorded["asks"]).iter().zip(&asks) {
                 self.bind_alias(&alias[0], ask.as_bytes());
                 self.bind_alias(&alias[1], item.as_bytes());

@@ -614,12 +614,6 @@ enum TaskListStatus {
   TASK_LIST_STATUS_COMPLETED = 3;
 }
 
-message ContextMeter {
-  bool known = 1;
-  uint64 used_tokens = 2;
-  optional uint64 window_tokens = 3;
-}
-
 enum UsageState {
   USAGE_STATE_UNSPECIFIED = 0;
   USAGE_STATE_OK = 1;
@@ -647,20 +641,6 @@ enum Limit {
   LIMIT_WEEKLY = 2;
 }
 
-// Session strip: one tool server's health, shown only when one fails.
-message ToolServer {
-  string name = 1;
-  ToolServerStatus status = 2;
-  string error = 3;
-}
-
-enum ToolServerStatus {
-  TOOL_SERVER_STATUS_UNSPECIFIED = 0;
-  TOOL_SERVER_STATUS_STARTING = 1;
-  TOOL_SERVER_STATUS_READY = 2;
-  TOOL_SERVER_STATUS_FAILED = 3;
-  TOOL_SERVER_STATUS_NEEDS_AUTH = 4;
-}
 
 
 

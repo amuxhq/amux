@@ -1052,6 +1052,13 @@ pub struct Snapshot {
     /// The jobs the provider runs in the background, which a stop would cut.
     #[prost(message, optional, tag = "13")]
     pub jobs: ::core::option::Option<BackgroundJobs>,
+    /// How full the conversation's context window is, as the provider says.
+    #[prost(message, optional, tag = "14")]
+    pub context: ::core::option::Option<ContextMeter>,
+    /// The provider's tool servers and how each stands, where it reports
+    /// them; empty where it does not.
+    #[prost(message, repeated, tag = "15")]
+    pub tool_servers: ::prost::alloc::vec::Vec<ToolServer>,
     /// What experiments say about the agent's session, each entry keyed by an
     /// experiment's version and holding an encoded amux.experimental message.
     /// A build reads only the entries of the versions it implements and
@@ -1762,6 +1769,50 @@ impl ::prost::Name for QueuedInput {
         "type.googleapis.com/amux.v1.QueuedInput".into()
     }
 }
+/// How full an agent's context window is, the same for every provider.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ContextMeter {
+    /// The provider has said; until then the rest means nothing.
+    #[prost(bool, tag = "1")]
+    pub known: bool,
+    #[prost(uint64, tag = "2")]
+    pub used_tokens: u64,
+    /// Absent where the provider does not say how large the window is.
+    #[prost(uint64, optional, tag = "3")]
+    pub window_tokens: ::core::option::Option<u64>,
+}
+impl ::prost::Name for ContextMeter {
+    const NAME: &'static str = "ContextMeter";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ContextMeter".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ContextMeter".into()
+    }
+}
+/// One of the agent's tool servers and how it stands, the same for every
+/// provider; clients show one only when it fails.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ToolServer {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(enumeration = "ToolServerStatus", tag = "2")]
+    pub status: i32,
+    /// Why it failed, in the provider's words.
+    #[prost(string, tag = "3")]
+    pub error: ::prost::alloc::string::String,
+}
+impl ::prost::Name for ToolServer {
+    const NAME: &'static str = "ToolServer";
+    const PACKAGE: &'static str = "amux.v1";
+    fn full_name() -> ::prost::alloc::string::String {
+        "amux.v1.ToolServer".into()
+    }
+    fn type_url() -> ::prost::alloc::string::String {
+        "type.googleapis.com/amux.v1.ToolServer".into()
+    }
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Attachment {
     /// What experiments say about the attachment, each entry keyed by an
@@ -2231,6 +2282,41 @@ impl TurnOutcome {
             "TURN_OUTCOME_FAILED" => Some(Self::Failed),
             "TURN_OUTCOME_STOPPED" => Some(Self::Stopped),
             "TURN_OUTCOME_EXITED" => Some(Self::Exited),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ToolServerStatus {
+    Unspecified = 0,
+    Starting = 1,
+    Ready = 2,
+    Failed = 3,
+    NeedsAuth = 4,
+}
+impl ToolServerStatus {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "TOOL_SERVER_STATUS_UNSPECIFIED",
+            Self::Starting => "TOOL_SERVER_STATUS_STARTING",
+            Self::Ready => "TOOL_SERVER_STATUS_READY",
+            Self::Failed => "TOOL_SERVER_STATUS_FAILED",
+            Self::NeedsAuth => "TOOL_SERVER_STATUS_NEEDS_AUTH",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TOOL_SERVER_STATUS_UNSPECIFIED" => Some(Self::Unspecified),
+            "TOOL_SERVER_STATUS_STARTING" => Some(Self::Starting),
+            "TOOL_SERVER_STATUS_READY" => Some(Self::Ready),
+            "TOOL_SERVER_STATUS_FAILED" => Some(Self::Failed),
+            "TOOL_SERVER_STATUS_NEEDS_AUTH" => Some(Self::NeedsAuth),
             _ => None,
         }
     }
@@ -3380,25 +3466,6 @@ impl ::prost::Name for TaskListEntry {
         "type.googleapis.com/amux.v1.TaskListEntry".into()
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ContextMeter {
-    #[prost(bool, tag = "1")]
-    pub known: bool,
-    #[prost(uint64, tag = "2")]
-    pub used_tokens: u64,
-    #[prost(uint64, optional, tag = "3")]
-    pub window_tokens: ::core::option::Option<u64>,
-}
-impl ::prost::Name for ContextMeter {
-    const NAME: &'static str = "ContextMeter";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ContextMeter".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ContextMeter".into()
-    }
-}
 /// How full one usage window is; the same for every provider.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct UsageMeter {
@@ -3424,26 +3491,6 @@ impl ::prost::Name for UsageMeter {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.UsageMeter".into()
-    }
-}
-/// Session strip: one tool server's health, shown only when one fails.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ToolServer {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(enumeration = "ToolServerStatus", tag = "2")]
-    pub status: i32,
-    #[prost(string, tag = "3")]
-    pub error: ::prost::alloc::string::String,
-}
-impl ::prost::Name for ToolServer {
-    const NAME: &'static str = "ToolServer";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ToolServer".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ToolServer".into()
     }
 }
 /// U+FFFC per attachment.
@@ -4234,41 +4281,6 @@ impl Limit {
             "LIMIT_UNSPECIFIED" => Some(Self::Unspecified),
             "LIMIT_FIVE_HOUR" => Some(Self::FiveHour),
             "LIMIT_WEEKLY" => Some(Self::Weekly),
-            _ => None,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum ToolServerStatus {
-    Unspecified = 0,
-    Starting = 1,
-    Ready = 2,
-    Failed = 3,
-    NeedsAuth = 4,
-}
-impl ToolServerStatus {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "TOOL_SERVER_STATUS_UNSPECIFIED",
-            Self::Starting => "TOOL_SERVER_STATUS_STARTING",
-            Self::Ready => "TOOL_SERVER_STATUS_READY",
-            Self::Failed => "TOOL_SERVER_STATUS_FAILED",
-            Self::NeedsAuth => "TOOL_SERVER_STATUS_NEEDS_AUTH",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "TOOL_SERVER_STATUS_UNSPECIFIED" => Some(Self::Unspecified),
-            "TOOL_SERVER_STATUS_STARTING" => Some(Self::Starting),
-            "TOOL_SERVER_STATUS_READY" => Some(Self::Ready),
-            "TOOL_SERVER_STATUS_FAILED" => Some(Self::Failed),
-            "TOOL_SERVER_STATUS_NEEDS_AUTH" => Some(Self::NeedsAuth),
             _ => None,
         }
     }
@@ -15399,21 +15411,16 @@ impl ::prost::Name for AcpNotice {
     }
 }
 /// What only an ACP agent says about its session. Its phase, settings,
-/// sign-in, session id and the rest every kind says are in the Snapshot
-/// envelope; what it offers is in the catalogue the Snapshot names.
+/// sign-in, session id, context meter, tool servers and the rest every kind
+/// says are in the Snapshot envelope; what it offers is in the catalogue
+/// the Snapshot names.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct AcpSnapshot {
     #[prost(message, repeated, tag = "1")]
     pub asks: ::prost::alloc::vec::Vec<AcpAsk>,
-    #[prost(message, optional, tag = "2")]
-    pub context: ::core::option::Option<ContextMeter>,
     /// The agent's plan, entry by entry.
     #[prost(message, optional, tag = "4")]
     pub plan: ::core::option::Option<TaskList>,
-    /// The agent's tool servers and how each stands, where the agent reports
-    /// them (Grok does, beside ACP); empty where it does not.
-    #[prost(message, repeated, tag = "5")]
-    pub servers: ::prost::alloc::vec::Vec<ToolServer>,
 }
 impl ::prost::Name for AcpSnapshot {
     const NAME: &'static str = "AcpSnapshot";
@@ -16493,20 +16500,16 @@ impl ::prost::Name for ClaudeStatus {
     }
 }
 /// What only Claude says about its session. Its phase, settings, sign-in,
-/// conversation and background jobs are in the Snapshot envelope; what it
-/// offers is in the catalogue the Snapshot names.
+/// conversation, background jobs, context meter and tool servers are in the
+/// Snapshot envelope; what it offers is in the catalogue the Snapshot names.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClaudeSnapshot {
     #[prost(message, repeated, tag = "1")]
     pub asks: ::prost::alloc::vec::Vec<ClaudeAsk>,
     #[prost(message, optional, tag = "2")]
     pub tasks: ::core::option::Option<TaskList>,
-    #[prost(message, optional, tag = "3")]
-    pub context: ::core::option::Option<ContextMeter>,
     #[prost(message, optional, tag = "4")]
     pub usage: ::core::option::Option<ClaudeUsage>,
-    #[prost(message, repeated, tag = "5")]
-    pub servers: ::prost::alloc::vec::Vec<ToolServer>,
     /// The subagents and tasks Claude reports running.
     #[prost(message, repeated, tag = "8")]
     pub active_tasks: ::prost::alloc::vec::Vec<ClaudeTask>,
@@ -17094,22 +17097,18 @@ impl ::prost::Name for ReviewerVerdict {
     }
 }
 /// What only Codex says about its thread. Its phase, settings, sign-in,
-/// thread id and background jobs are in the Snapshot envelope; what it
-/// offers is in the catalogue the Snapshot names. The envelope's permission
-/// is the one Codex's approval policy, sandbox and reviewer name, absent
-/// when they match no name.
+/// thread id, background jobs, context meter and tool servers are in the
+/// Snapshot envelope; what it offers is in the catalogue the Snapshot
+/// names. The envelope's permission is the one Codex's approval policy,
+/// sandbox and reviewer name, absent when they match no name.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct CodexSnapshot {
     #[prost(message, repeated, tag = "1")]
     pub asks: ::prost::alloc::vec::Vec<CodexAsk>,
-    #[prost(message, optional, tag = "2")]
-    pub context: ::core::option::Option<ContextMeter>,
     /// Codex's own approval policy, absent until Codex says. With no named
     /// permission, a client reads the settings as custom.
     #[prost(string, optional, tag = "3")]
     pub approval_policy: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, repeated, tag = "4")]
-    pub servers: ::prost::alloc::vec::Vec<ToolServer>,
     #[prost(message, optional, tag = "5")]
     pub usage: ::core::option::Option<CodexUsage>,
     /// Plan steps with status.

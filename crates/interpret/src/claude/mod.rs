@@ -557,6 +557,12 @@ impl State {
             model_name,
             sign_in: self.sign_in.clone(),
             conversation: self.session.as_deref(),
+            context: Some(context_meter(self.context_tokens, self.context_window)),
+            tool_servers: if self.tools_withheld {
+                items::amux_tools_withheld(self.servers.clone())
+            } else {
+                self.servers.clone()
+            },
         });
     }
 
@@ -564,7 +570,6 @@ impl State {
         ClaudeSnapshot {
             asks: self.shared.asks().open_asks().to_vec(),
             tasks: Some(task_list(&self.tasks)),
-            context: Some(context_meter(self.context_tokens, self.context_window)),
             // A subagent is an agent of its own, drawn by its own row.
             active_tasks: self
                 .active_tasks
@@ -577,11 +582,6 @@ impl State {
                 .map(|(id, task)| task.to_wire(id))
                 .collect(),
             usage: Some(self.usage.clone().unwrap_or_else(unknown::claude_usage)),
-            servers: if self.tools_withheld {
-                items::amux_tools_withheld(self.servers.clone())
-            } else {
-                self.servers.clone()
-            },
         }
         .encode_to_vec()
     }
@@ -1268,6 +1268,9 @@ impl TaskState {
 
 impl Checkpoint for State {
     fn resume(mut self) -> (Self, Step) {
+        // What the envelope says is said again from the state as it now
+        // is: a new incarnation forgets some of it.
+        self.report();
         let body = self.body();
         let step = self.shared.resume_step(body);
         (self, step)
@@ -1398,8 +1401,8 @@ impl Interpreter for Claude {
         items::describe_item(body)
     }
 
-    fn describe_snapshot(body: &[u8]) -> SnapshotView {
-        items::describe_snapshot(body)
+    fn describe_snapshot(snapshot: &wire::Snapshot) -> SnapshotView {
+        items::describe_snapshot(snapshot)
     }
 
     fn fixture_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {

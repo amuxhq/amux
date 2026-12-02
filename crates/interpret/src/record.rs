@@ -412,7 +412,7 @@ impl Run {
                 .iter()
                 .map(|queued| alias.id(&queued.input_id))
                 .collect();
-            let asks: Vec<(String, String)> = I::describe_snapshot(&snapshot.body)
+            let asks: Vec<(String, String)> = I::describe_snapshot(snapshot)
                 .asks
                 .iter()
                 .map(|(ask, item)| (alias.key(ask), alias.key(item)))
@@ -471,7 +471,7 @@ impl Run {
                         .collect::<Vec<_>>(),
                     "snapshot": part.snapshot.as_ref().map(|snapshot| json!({
                         "phase": snapshot.status().phase,
-                        "asks": I::describe_snapshot(&snapshot.body)
+                        "asks": I::describe_snapshot(snapshot)
                             .asks
                             .iter()
                             .map(|(ask, item)| (alias.key(ask), alias.key(item)))

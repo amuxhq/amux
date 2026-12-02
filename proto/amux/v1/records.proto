@@ -292,6 +292,11 @@ message Snapshot {
   optional string conversation = 12;
   // The jobs the provider runs in the background, which a stop would cut.
   BackgroundJobs jobs = 13;
+  // How full the conversation's context window is, as the provider says.
+  ContextMeter context = 14;
+  // The provider's tool servers and how each stands, where it reports
+  // them; empty where it does not.
+  repeated ToolServer tool_servers = 15;
   // What experiments say about the agent's session, each entry keyed by an
   // experiment's version and holding an encoded amux.experimental message.
   // A build reads only the entries of the versions it implements and
@@ -710,6 +715,32 @@ message QueuedInput {
   // `experimental` said it. The map is promised; its entries are not.
   // Empty outside experiments.
   map<string, bytes> experimental = 1000;
+}
+
+// How full an agent's context window is, the same for every provider.
+message ContextMeter {
+  // The provider has said; until then the rest means nothing.
+  bool known = 1;
+  uint64 used_tokens = 2;
+  // Absent where the provider does not say how large the window is.
+  optional uint64 window_tokens = 3;
+}
+
+// One of the agent's tool servers and how it stands, the same for every
+// provider; clients show one only when it fails.
+message ToolServer {
+  string name = 1;
+  ToolServerStatus status = 2;
+  // Why it failed, in the provider's words.
+  string error = 3;
+}
+
+enum ToolServerStatus {
+  TOOL_SERVER_STATUS_UNSPECIFIED = 0;
+  TOOL_SERVER_STATUS_STARTING = 1;
+  TOOL_SERVER_STATUS_READY = 2;
+  TOOL_SERVER_STATUS_FAILED = 3;
+  TOOL_SERVER_STATUS_NEEDS_AUTH = 4;
 }
 
 // ---------------------------------------------------------------------------

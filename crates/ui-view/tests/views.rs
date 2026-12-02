@@ -788,9 +788,7 @@ fn full_snapshot(
             wire::ClaudeSnapshot {
                 asks,
                 tasks: Some(tasks),
-                context: Some(context),
                 usage: Some(claude_usage),
-                servers,
                 ..Default::default()
             }
             .encode_to_vec(),
@@ -800,10 +798,8 @@ fn full_snapshot(
             wire::CodexSnapshot {
                 asks: codex_asks,
                 plan: Some(tasks),
-                context: Some(context),
                 approval_policy: Some("on-request".into()),
                 usage: Some(codex_usage),
-                servers,
             }
             .encode_to_vec(),
             picked(Some("gpt"), Some("high"), None, None),
@@ -812,6 +808,8 @@ fn full_snapshot(
     wire::Snapshot {
         sign_in: Some(sign_in),
         jobs: Some(background),
+        context: Some(context),
+        tool_servers: servers,
         ..with_settings(body, settings)
     }
 }

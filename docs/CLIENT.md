@@ -105,10 +105,10 @@ parts:
 - **The entry and host.** The agent's inventory row (lifecycle, phase, incarnation, exit cause and its detail)
   and its host's entry, both fed from the fleet.
 - **`AgentState`**, the newest snapshot decoded. What every kind says the same way (phase, working-on, the
-  settings, the model's display name, sign-in, background jobs, the catalogue's hash, capabilities) is read from
-  the snapshot's envelope. [`body.rs`](../crates/ui-state/src/body.rs) is the thin per-kind layer:
-  `decode_snapshot` reads a `ClaudeSnapshot`, a `CodexSnapshot` or an `AcpSnapshot` into one
-  shape for the rest (open asks, tasks, context, usage, tool servers, Codex's approval policy).
+  settings, the model's display name, sign-in, background jobs, the catalogue's hash, capabilities, the context
+  meter, tool servers) is read from the snapshot's envelope. [`body.rs`](../crates/ui-state/src/body.rs) is the
+  thin per-kind layer: `decode_snapshot` reads a `ClaudeSnapshot`, a `CodexSnapshot` or an `AcpSnapshot` into one
+  shape for the rest (open asks, tasks, usage, Codex's approval policy).
   The offered
   models and commands come from the catalogue the snapshot names. The driver reads it as a blob, `GetBlob` with the
   agent and the hash the snapshot names, only while a chat shows the session, never for a session held for a

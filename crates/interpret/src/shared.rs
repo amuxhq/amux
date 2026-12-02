@@ -1021,6 +1021,10 @@ pub struct Report<'a> {
     pub sign_in: Option<wire::SignIn>,
     /// The provider's id for the conversation.
     pub conversation: Option<&'a str>,
+    /// How full the context window is; unknown until the provider says.
+    pub context: Option<wire::ContextMeter>,
+    /// The provider's tool servers and how each stands.
+    pub tool_servers: Vec<wire::ToolServer>,
 }
 
 /// The last [`Report`], as the snapshot's envelope says it.
@@ -1034,6 +1038,10 @@ struct Reported {
     sign_in: Option<wire::SignIn>,
     #[serde(default)]
     conversation: Option<String>,
+    #[serde(default, with = "serde_pb::opt_msg")]
+    context: Option<wire::ContextMeter>,
+    #[serde(default, with = "serde_pb::msgs")]
+    tool_servers: Vec<wire::ToolServer>,
 }
 
 /// What a provider process holds that a kill and resume would lose or cut
@@ -1437,6 +1445,12 @@ impl<A: OpenAsk> Shared<A> {
             ),
             conversation: self.reported.conversation.clone(),
             jobs: Some(self.jobs()),
+            context: Some(
+                self.reported
+                    .context
+                    .unwrap_or_else(crate::unknown::context_meter),
+            ),
+            tool_servers: self.reported.tool_servers.clone(),
             experimental: Default::default(),
         };
         let changed = self.last_snapshot.as_ref().is_none_or(|last| {
@@ -1453,8 +1467,9 @@ impl<A: OpenAsk> Shared<A> {
 
     /// Says on the snapshot's envelope what every kind says of its session
     /// the same way: its model, effort, permission and mode by its
-    /// catalogue's values, the model's name as a person reads it, its sign-in and the
-    /// provider's id for its conversation.
+    /// catalogue's values, the model's name as a person reads it, its sign-in, the
+    /// provider's id for its conversation, its context meter and its tool
+    /// servers.
     pub fn report(&mut self, said: Report<'_>) {
         let known =
             |value: Option<&str>| value.filter(|value| !value.is_empty()).map(str::to_owned);
@@ -1469,6 +1484,8 @@ impl<A: OpenAsk> Shared<A> {
             model_name: said.model_name,
             sign_in: said.sign_in,
             conversation: known(said.conversation),
+            context: said.context,
+            tool_servers: said.tool_servers,
         };
     }
 

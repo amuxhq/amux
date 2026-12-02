@@ -1061,6 +1061,14 @@ impl State {
         );
         let sign_in = self.sign_in.clone();
         let conversation = self.session_id.clone();
+        let context =
+            self.context
+                .or_else(|| self.context_from_meta())
+                .map(|(used_tokens, window)| ContextMeter {
+                    known: true,
+                    used_tokens,
+                    window_tokens: Some(window),
+                });
         self.shared.report(crate::shared::Report {
             model: model.as_deref(),
             effort: effort.as_deref(),
@@ -1069,20 +1077,14 @@ impl State {
             model_name,
             sign_in,
             conversation: conversation.as_deref(),
+            context,
+            tool_servers: self.servers.clone(),
         });
     }
 
     fn body(&self) -> Vec<u8> {
         AcpSnapshot {
             asks: self.shared.asks().open_asks().to_vec(),
-            context: Some(match self.context.or_else(|| self.context_from_meta()) {
-                None => unknown::context_meter(),
-                Some((used_tokens, window)) => ContextMeter {
-                    known: true,
-                    used_tokens,
-                    window_tokens: Some(window),
-                },
-            }),
             plan: Some(match &self.plan {
                 None => unknown::task_list(),
                 Some(entries) => TaskList {
@@ -1099,7 +1101,6 @@ impl State {
                         .collect(),
                 },
             }),
-            servers: self.servers.clone(),
         }
         .encode_to_vec()
     }
@@ -2199,6 +2200,9 @@ fn question_response(
 
 impl Checkpoint for State {
     fn resume(mut self) -> (Self, Step) {
+        // What the envelope says is said again from the state as it now
+        // is: a new incarnation forgets some of it.
+        self.report();
         let body = self.body();
         let step = self.shared.resume_step(body);
         (self, step)
@@ -2317,8 +2321,8 @@ impl Interpreter for Acp {
         describe_item(body)
     }
 
-    fn describe_snapshot(body: &[u8]) -> SnapshotView {
-        describe_snapshot(body)
+    fn describe_snapshot(snapshot: &wire::Snapshot) -> SnapshotView {
+        describe_snapshot(snapshot)
     }
 
     fn fixture_input(input_id: Vec<u8>, input: &FixtureInput) -> Option<Input> {
@@ -2498,9 +2502,9 @@ fn describe_ask(ask: &AcpAsk) -> String {
     }
 }
 
-fn describe_snapshot(body: &[u8]) -> SnapshotView {
-    let snapshot = AcpSnapshot::decode(body).unwrap_or_default();
-    let context = snapshot.context.unwrap_or_default();
+fn describe_snapshot(envelope: &wire::Snapshot) -> SnapshotView {
+    let snapshot = AcpSnapshot::decode(envelope.body.as_slice()).unwrap_or_default();
+    let context = envelope.context.unwrap_or_default();
     let tokens = |value: Option<u64>| value.map_or("?".to_owned(), |tokens| tokens.to_string());
     SnapshotView {
         asks: snapshot
@@ -2525,7 +2529,7 @@ fn describe_snapshot(body: &[u8]) -> SnapshotView {
                 .plan
                 .as_ref()
                 .map_or("?".to_owned(), crate::describe::describe_tasks),
-        ) + &describe_servers(&snapshot.servers),
+        ) + &describe_servers(&envelope.tool_servers),
     }
 }
 

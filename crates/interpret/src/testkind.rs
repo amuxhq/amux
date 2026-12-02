@@ -718,8 +718,8 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
         }
     }
 
-    fn describe_snapshot(body: &[u8]) -> SnapshotView {
-        let snapshot = ClaudeSnapshot::decode(body).unwrap_or_default();
+    fn describe_snapshot(snapshot: &wire::Snapshot) -> SnapshotView {
+        let snapshot = ClaudeSnapshot::decode(snapshot.body.as_slice()).unwrap_or_default();
         SnapshotView {
             asks: snapshot
                 .asks

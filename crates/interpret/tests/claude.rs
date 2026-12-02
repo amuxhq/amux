@@ -1649,16 +1649,16 @@ fn a_subagents_frames_leave_the_main_thread_alone() {
     ];
     for frame in frames {
         let stepped = Claude::step(&mut state, frame);
-        if let Some((phase, snapshot)) = claude_snapshot(&stepped) {
+        if let Some((phase, _)) = claude_snapshot(&stepped) {
             let envelope = stepped.step.snapshot.as_ref().unwrap();
             assert_ne!(phase, wire::Phase::Working, "no turn starts");
             assert_eq!(envelope.settings().model.as_deref(), Some("claude-root"));
             assert_ne!(
-                snapshot.context.as_ref().map(|meter| meter.used_tokens),
+                envelope.context.as_ref().map(|meter| meter.used_tokens),
                 Some(1432)
             );
             assert_ne!(
-                snapshot.context.as_ref().map(|meter| meter.used_tokens),
+                envelope.context.as_ref().map(|meter| meter.used_tokens),
                 Some(999)
             );
             assert_ne!(
@@ -2847,11 +2847,10 @@ fn a_stopped_job_reads_stopping_until_claude_says_it_ended() {
 /// policy is gone reads amux's tool server as Claude reports it.
 #[test]
 fn a_withheld_tool_server_is_not_carried_into_the_next_incarnation() {
-    use prost::Message as _;
     let failed = |step: &wire::Step| {
         let snapshot = step.snapshot.as_ref().expect("a snapshot");
-        let body = wire::ClaudeSnapshot::decode(&snapshot.body[..]).unwrap();
-        body.servers
+        snapshot
+            .tool_servers
             .iter()
             .any(|server| server.status == wire::ToolServerStatus::Failed as i32)
     };

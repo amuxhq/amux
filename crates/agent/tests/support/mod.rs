@@ -933,17 +933,9 @@ impl Log {
 
     /// The tool servers the newest Claude snapshot reports.
     pub fn tool_servers(&self) -> Vec<wire::ToolServer> {
-        let Some(snapshot) = self.snapshot() else {
-            return Vec::new();
-        };
-        match snapshot.kind() {
-            Kind::Claude => {
-                ClaudeSnapshot::decode(snapshot.body.as_slice())
-                    .unwrap()
-                    .servers
-            }
-            other => panic!("no snapshot reader for {other:?}"),
-        }
+        self.snapshot()
+            .map(|snapshot| snapshot.tool_servers.clone())
+            .unwrap_or_default()
     }
 
     pub fn open_asks(&self) -> usize {

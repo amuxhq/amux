@@ -124,8 +124,9 @@ pub trait Interpreter {
     /// pending, by key.
     fn structure(state: &Self::State) -> shape::Structure;
 
-    /// Reads a snapshot body for goldens and invariants.
-    fn describe_snapshot(body: &[u8]) -> SnapshotView;
+    /// Reads a snapshot for goldens and invariants: its body, and what
+    /// every kind says on the envelope that the kind's line prints.
+    fn describe_snapshot(snapshot: &wire::Snapshot) -> SnapshotView;
 
     /// The wire input an authored fixture's input stands for. None for an
     /// input this kind has no arm for.

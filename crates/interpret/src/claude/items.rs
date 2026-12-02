@@ -1875,11 +1875,11 @@ pub(crate) fn describe_item(body: &[u8]) -> ItemView {
 }
 
 /// A Claude snapshot as the emission goldens print it.
-pub(crate) fn describe_snapshot(body: &[u8]) -> SnapshotView {
-    let snapshot = wire::ClaudeSnapshot::decode(body).unwrap_or_default();
-    let context = snapshot.context.unwrap_or_default();
+pub(crate) fn describe_snapshot(envelope: &wire::Snapshot) -> SnapshotView {
+    let snapshot = wire::ClaudeSnapshot::decode(envelope.body.as_slice()).unwrap_or_default();
+    let context = envelope.context.unwrap_or_default();
     let usage = snapshot.usage.unwrap_or_default();
-    let servers = snapshot.servers;
+    let servers = &envelope.tool_servers;
     SnapshotView {
         asks: snapshot
             .asks
@@ -1908,7 +1908,7 @@ pub(crate) fn describe_snapshot(body: &[u8]) -> SnapshotView {
                 .collect::<Vec<_>>()
                 .join(","),
             describe_claude_usage(&usage),
-            crate::shared::describe_servers(&servers),
+            crate::shared::describe_servers(servers),
         ),
     }
 }

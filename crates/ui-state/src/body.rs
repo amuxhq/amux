@@ -608,10 +608,8 @@ pub fn decode_snapshot(kind: Kind, body: &[u8]) -> AgentState {
             };
             state.asks = snapshot.asks.into_iter().map(OpenAsk::Claude).collect();
             state.tasks = snapshot.tasks.unwrap_or_default();
-            state.context = snapshot.context.unwrap_or_default();
             state.active_tasks = snapshot.active_tasks;
             state.usage = snapshot.usage.map_or(Usage::Unknown, Usage::Claude);
-            state.servers = snapshot.servers;
         }
         Kind::Codex => {
             let Ok(snapshot) = CodexSnapshot::decode(body) else {
@@ -619,10 +617,8 @@ pub fn decode_snapshot(kind: Kind, body: &[u8]) -> AgentState {
             };
             state.asks = snapshot.asks.into_iter().map(OpenAsk::Codex).collect();
             state.tasks = snapshot.plan.unwrap_or_default();
-            state.context = snapshot.context.unwrap_or_default();
             state.approval_policy = snapshot.approval_policy;
             state.usage = snapshot.usage.map_or(Usage::Unknown, Usage::Codex);
-            state.servers = snapshot.servers;
         }
         Kind::Acp => {
             let Ok(snapshot) = wire::AcpSnapshot::decode(body) else {
@@ -630,8 +626,6 @@ pub fn decode_snapshot(kind: Kind, body: &[u8]) -> AgentState {
             };
             state.asks = snapshot.asks.into_iter().map(OpenAsk::Acp).collect();
             state.tasks = snapshot.plan.unwrap_or_default();
-            state.context = snapshot.context.unwrap_or_default();
-            state.servers = snapshot.servers;
         }
         Kind::Unspecified => {}
     }
@@ -733,6 +727,8 @@ impl AgentState {
             sign_in: snapshot.sign_in.clone().unwrap_or_default(),
             background: snapshot.jobs.clone().unwrap_or_default(),
             provider_session: snapshot.conversation.clone(),
+            context: snapshot.context.unwrap_or_default(),
+            servers: snapshot.tool_servers.clone(),
             ..decode_snapshot(kind, &snapshot.body)
         }
     }

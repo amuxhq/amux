@@ -595,11 +595,12 @@ fn an_acp_agents_failed_servers_are_in_the_overview() {
         status: status as i32,
         error: error.into(),
     };
-    let state = session(
+    let state = session_with(
         wire::Lifecycle::Live,
         wire::AgentCapabilities::default(),
-        wire::AcpSnapshot {
-            servers: vec![
+        wire::Snapshot {
+            body: wire::AcpSnapshot::default().encode_to_vec(),
+            tool_servers: vec![
                 server("spec", wire::ToolServerStatus::Ready, ""),
                 server(
                     "posthog",
@@ -610,7 +611,7 @@ fn an_acp_agents_failed_servers_are_in_the_overview() {
             ],
             ..Default::default()
         },
-        Vec::new(),
+        None,
     );
     let failed: Vec<(String, bool)> = overview(&state, None)
         .failed_servers

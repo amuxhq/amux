@@ -1026,7 +1026,7 @@ beyond ACP.
 | `grok` | `initialize`'s `_meta` lists the models with their efforts, and the commands, so the host's copy has them without a session | `grok-catalogue` |
 | `grok` | Its question tool asks in Grok's own `_x.ai/ask_user_question`, answered with the labels picked (or the words typed) by question text | `grok-question` |
 | `grok` | No `usage_update`: the context in use is `totalTokens` in each `session/update`'s `_meta`, against the running model's `totalContextTokens` from the models `initialize`, the session answer and `_x.ai/models/update` list | `grok-allow`, `grok-catalogue` |
-| `grok` | Its tool servers come in `_x.ai/mcp/server_status`, each ready or unavailable with why; one whose words say it wants a sign-in ("Auth required") needs one, and the snapshot's `servers` carry them to the overview as Claude's and Codex's do | `grok-allow`, `grok-elicitation` |
+| `grok` | Its tool servers come in `_x.ai/mcp/server_status`, each ready or unavailable with why; one whose words say it wants a sign-in ("Auth required") needs one, and the snapshot envelope's `tool_servers` carry them to the overview as Claude's and Codex's do | `grok-allow`, `grok-elicitation` |
 | `grok` | Its own reviewer decides on a call between `pending_interaction` (kind `permission`) and `interaction_resolved`: meanwhile the call waits and its content, the call's description, is not its output; a call it blocks fails in words saying so, and is drawn denied | `grok-allow` |
 | each | How a call to a tool server's tool is named: `mcp_<server>_<tool>` and `Run …` (`antigravity`), `<server>_<tool>` (`opencode`), `<server>__<tool>` in `use_tool`'s input (`grok`); an added agent any of these | `agy-elicitation`, `opencode-elicitation`, `grok-elicitation` |
 

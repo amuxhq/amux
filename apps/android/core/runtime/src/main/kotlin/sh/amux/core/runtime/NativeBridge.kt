@@ -89,8 +89,7 @@ object NativeBridge {
         handle: Long,
         profileId: String?,
         cloudUrl: String,
-        clientId: String,
-        refreshToken: String,
+        sessionToken: String,
     ): Long
 
     @JvmStatic external fun runtimeSignOut(handle: Long, profileId: String): Long

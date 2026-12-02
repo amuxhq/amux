@@ -1,30 +1,28 @@
 //! A profile's account: which cloud account the profile is bound to, and
-//! the credential that signs it in.
+//! the opaque first-party session token (`amux_...`) that signs it in.
 //!
 //! One private file, `profiles/<id>/account`, written whole on every change.
-//! Its absence is an unbound profile; a binding without a refresh token is a
+//! Its absence is an unbound profile; a binding without a session token is a
 //! profile that signed out but stays tied to its account. Signing in or out
 //! also forgets the relay token the profile keeps beside it.
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
-use link_layer::auth::oauth::{self, OAuthError};
-use link_layer::auth::{AccessToken, AuthError, CredentialProvider};
+use link_layer::auth::{AccessToken, AuthError, CredentialProvider, oauth};
 use link_layer::identity::atomic_replace_private;
 use serde::{Deserialize, Serialize};
 
-use super::binding::CloudServiceId;
+use super::binding::{CloudServiceId, UserinfoError};
 use crate::registry::{ProfileRefusal, SignIn};
 
 pub const ACCOUNT_FILE: &str = "account";
-/// An access token this close to expiry is refreshed before it is handed out.
-const ACCESS_TOKEN_MARGIN: Duration = Duration::from_secs(60);
 
-// Unknown keys are ignored: a later build may add one, and this build must
-// still start on a file that build wrote.
+// Unknown keys are ignored: a later build may add one, and a pre-cutover
+// OAuth account file (carrying `refresh_token` / `client_id` with no
+// `session_token`) still opens cleanly as `Binding::SignedOut`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct AccountRecord {
     pub(crate) service: CloudServiceId,
@@ -36,11 +34,11 @@ pub(crate) struct AccountRecord {
     /// The profile picture's URL, as the service said at sign-in.
     pub(crate) picture: Option<String>,
     pub(crate) bound_at_ms: i64,
-    /// Absent after a sign-out.
-    pub(crate) refresh_token: Option<String>,
-    /// The OAuth client the refresh token was issued to, which is the only
-    /// one it refreshes under: the CLI's, or the phone's.
-    pub(crate) client_id: String,
+    /// The opaque session token (`amux_...`) sent directly as
+    /// `Authorization: Bearer <token>` to the account service. Absent after a
+    /// sign-out.
+    #[serde(default)]
+    pub(crate) session_token: Option<String>,
 }
 
 /// Writes the account file of a profile that signed in at `service` as
@@ -60,8 +58,7 @@ pub(crate) fn write_signed_out(
         email: Some(email.to_owned()),
         picture: None,
         bound_at_ms: 1,
-        refresh_token: None,
-        client_id: cli_client(),
+        session_token: None,
     };
     Account::open(profile_dir)?.write(record)
 }
@@ -76,19 +73,11 @@ pub(crate) enum Binding {
     SignedOut,
 }
 
-fn cli_client() -> String {
-    oauth::CLI_CLIENT_ID.to_owned()
-}
-
-/// The account file and the access token minted from it.
+/// The account file and its opaque session token.
 pub(crate) struct Account {
     path: PathBuf,
     record: Mutex<Option<AccountRecord>>,
-    access: Mutex<Option<AccessToken>>,
-    /// One change to the record at a time, a refresh's exchange and save
-    /// included: a refresh token may be single use, and a refresh that
-    /// saved its rotated token over a sign-out made meanwhile
-    /// would undo it.
+    /// Serializes writes to the account file (bind, sign-out, profile sync).
     changes: tokio::sync::Mutex<()>,
     /// Called after each change to the record: this host's own entry says
     /// whether it is signed in.
@@ -111,7 +100,6 @@ impl Account {
         Ok(Arc::new(Self {
             path,
             record: Mutex::new(record),
-            access: Mutex::new(None),
             changes: tokio::sync::Mutex::new(()),
             changed: std::sync::OnceLock::new(),
             revision: tokio::sync::watch::Sender::new(0),
@@ -134,7 +122,7 @@ impl Account {
     pub(crate) fn binding(&self) -> Binding {
         match &*self.record.lock().unwrap() {
             None => Binding::Unbound,
-            Some(record) if record.refresh_token.is_some() => Binding::SignedIn,
+            Some(record) if record.session_token.is_some() => Binding::SignedIn,
             Some(_) => Binding::SignedOut,
         }
     }
@@ -169,50 +157,46 @@ impl Account {
     }
 
     /// Binds the profile to an account, or signs a bound profile in again.
-    pub(crate) async fn bind(&self, record: AccountRecord, access: AccessToken) -> io::Result<()> {
+    pub(crate) async fn bind(&self, record: AccountRecord) -> io::Result<()> {
         let _change = self.changes.lock().await;
         self.forget_relay_token()?;
         self.write(record)?;
-        *self.access.lock().unwrap() = Some(access);
         Ok(())
     }
 
-    /// Forgets the credential and keeps the binding. A refresh under way
-    /// finishes first. The refresh token is revoked at its service first,
-    /// so a copy taken earlier stops working; a service that cannot be
-    /// reached or refuses is warned of, and the sign-out goes ahead.
+    /// Forgets the session token and keeps the binding. The session is revoked
+    /// at its service (`POST /api/auth/logout`) first, so a copy taken earlier
+    /// stops working immediately; a service that cannot be reached or refuses
+    /// is warned of, and the sign-out goes ahead.
     pub(crate) async fn sign_out(&self) -> io::Result<()> {
         let _change = self.changes.lock().await;
         if let Some(record) = self.record()
-            && let Some(refresh) = &record.refresh_token
-            && let Err(error) =
-                oauth::revoke_refresh_token(record.service.as_str(), &record.client_id, refresh)
-                    .await
+            && let Some(session_token) = &record.session_token
+            && let Err(error) = oauth::revoke_session(record.service.as_str(), session_token).await
         {
             tracing::warn!(
                 %error,
                 service = record.service.as_str(),
-                "could not revoke the refresh token; signing out here anyway"
+                "could not revoke the session; signing out here anyway"
             );
         }
         self.forget_relay_token()?;
         if let Some(record) = self.record() {
             self.write(AccountRecord {
-                refresh_token: None,
+                session_token: None,
                 ..record
             })?;
         }
-        *self.access.lock().unwrap() = None;
         self.moved();
         Ok(())
     }
 
-    /// Reads who the account is with `token`, and keeps what changed: the
-    /// name, email and picture onto the record (only the binding the token
-    /// was minted for). What the account has bought is not read here: the
-    /// relay credential says what the relay carries, and a client that
+    /// Reads who the account is with `token` (`GET /api/me`), and keeps what
+    /// changed: the name, email and picture onto the record (only the binding
+    /// the token belongs to). What the account has bought is not read here:
+    /// the relay credential says what the relay carries, and a client that
     /// shows a subscription asks the account service itself.
-    async fn read_account(&self, token: &AccessToken) -> Result<(), String> {
+    pub(crate) async fn read_account(&self, token: &AccessToken) -> Result<(), String> {
         let service = self.service().ok_or("the profile is not bound")?;
         let http = reqwest::Client::new();
         let info = super::binding::fetch_userinfo(&http, service.as_str(), token)
@@ -222,7 +206,7 @@ impl Account {
         if let Some(record) = self.record().filter(|record| {
             record.service == service
                 && record.subject == info.sub
-                && record.refresh_token.is_some()
+                && record.session_token.as_deref() == Some(token.bearer.as_str())
         }) && (&record.name, &record.email, &record.picture)
             != (&info.name, &info.email, &info.picture)
         {
@@ -246,156 +230,90 @@ impl Account {
         }
     }
 
-    /// The access token, refreshed first if it is missing or about to
-    /// expire. Holds the record still from the exchange to the save.
-    async fn access_token(&self) -> Result<(AccessToken, bool), AuthError> {
-        let _change = self.changes.lock().await;
-        if let Some(access) = self.access.lock().unwrap().clone()
-            && access
-                .expires_at
-                .is_none_or(|at| at > SystemTime::now() + ACCESS_TOKEN_MARGIN)
-        {
-            return Ok((access, false));
-        }
+    /// The stored opaque session token as a bearer token, without any network
+    /// call or refresh exchange.
+    fn session_bearer(&self) -> Result<AccessToken, AuthError> {
         let record = self.record().ok_or(AuthError::Unauthenticated)?;
-        let refresh = record
-            .refresh_token
-            .clone()
-            .ok_or(AuthError::Unauthenticated)?;
-        let (access, rotated) =
-            oauth::refresh_access_token(record.service.as_str(), &record.client_id, &refresh)
-                .await
-                .map_err(|error| match error {
-                    OAuthError::RefreshTokenExpired => AuthError::Unauthenticated,
-                    other => AuthError::Provider(other.to_string()),
-                })?;
-        // Only onto the binding the exchange was made for, still signed in
-        // with the token it spent, and only the token.
-        let current = self
-            .record()
-            .filter(|current| {
-                current.service == record.service
-                    && current.subject == record.subject
-                    && current.refresh_token.as_deref() == Some(refresh.as_str())
-            })
-            .ok_or(AuthError::Unauthenticated)?;
-        if let Some(rotated) = rotated
-            && rotated != refresh
-        {
-            // Written before the access token is used: a refresh token the
-            // service rotated is the only one that works from now on.
-            self.write(AccountRecord {
-                refresh_token: Some(rotated),
-                ..current
-            })
-            .map_err(|error| AuthError::Provider(error.to_string()))?;
-        }
-        *self.access.lock().unwrap() = Some(access.clone());
-        Ok((access, true))
+        let session_token = record.session_token.ok_or(AuthError::Unauthenticated)?;
+        Ok(AccessToken {
+            bearer: session_token,
+            expires_at: None,
+            tier: None,
+        })
     }
 }
 
-/// The credential the cloud link presents: an access token minted from the
-/// account's refresh token, which the identity service may rotate.
+/// The credential the cloud link and lent-bearer callers present: the
+/// profile's stored opaque session token (`amux_...`).
 #[derive(Clone)]
 pub(crate) struct AccountCredentials(pub(crate) Arc<Account>);
 
 #[async_trait::async_trait]
 impl CredentialProvider for AccountCredentials {
-    /// The exchange and its save run apart from the caller, so a caller
-    /// that stops waiting, such as a cloud link told to stop while it
-    /// connects, cannot cancel between the two and lose a rotated token.
-    ///
-    /// A token just refreshed is also when the account is read again, so
-    /// its name and picture follow the service within the token's lifetime;
-    /// the read runs on its own and never holds the caller up.
     async fn access_token(&self) -> Result<AccessToken, AuthError> {
-        let account = self.0.clone();
-        let (token, refreshed) = tokio::spawn(async move { account.access_token().await })
-            .await
-            .map_err(|error| AuthError::Provider(error.to_string()))??;
-        if refreshed {
-            let account = self.0.clone();
-            let read = token.clone();
-            tokio::spawn(async move {
-                if let Err(error) = account.read_account(&read).await {
-                    tracing::debug!(%error, "reading the account after a refresh");
-                }
-            });
-        }
-        Ok(token)
+        self.0.session_bearer()
     }
 
-    fn invalidate(&self, token: &AccessToken) {
-        let mut access = self.0.access.lock().unwrap();
-        if access
-            .as_ref()
-            .is_some_and(|cached| cached.bearer == token.bearer)
-        {
-            *access = None;
-        }
+    fn invalidate(&self, _token: &AccessToken) {
+        // Opaque session tokens have no client-side refresh loop; a 401 from
+        // the account service transitions the profile to `SignInAgain`.
     }
 }
 
-/// Binds a profile to the account a staged login names: the profile the
-/// request names, or the one already bound to that account, or the one
-/// profile that holds nothing yet, or a new one. A profile that already
-/// holds agents or paired hosts is adopted only when the request says so.
+/// Binds a profile to the account a sign-in names: the profile the request
+/// names, or the one already bound to that account, or the one profile that
+/// holds nothing yet, or a new one. A profile that already holds agents or
+/// paired hosts is adopted only when the request says so.
 pub(crate) async fn bind(
     installation: &Arc<crate::daemon::Installation>,
     sign_in: SignIn,
 ) -> Result<crate::ProfileId, ProfileRefusal> {
     // A login refused only because its profile holds data is kept a while,
-    // since its refresh token was spent proving who it is: binding again
-    // with the same token and `adopt` takes it up without a second login.
-    let staged = installation.take_staged_login(&sign_in.refresh_token);
+    // so binding again with the same token and `adopt` takes it up without a
+    // second `/api/me` round-trip.
+    let staged = installation.take_staged_login(&sign_in.session_token);
     let login = match staged {
         Some(login) => login,
         None => authenticate(&sign_in).await?,
     };
     match place(installation, &sign_in, &login).await {
         Err(ProfileRefusal::HoldsData) => {
-            installation.stage_login(sign_in.refresh_token, login);
+            installation.stage_login(sign_in.session_token, login);
             Err(ProfileRefusal::HoldsData)
         }
         placed => placed,
     }
 }
 
-/// A login proven with the account service: its fresh tokens and who it is.
+/// A login proven with the account service: its opaque session token and who
+/// it is.
 #[derive(Clone)]
 pub(crate) struct Login {
     service: CloudServiceId,
-    client_id: String,
-    access: AccessToken,
-    refresh: String,
+    session_token: String,
     info: super::binding::UserInfo,
 }
 
 async fn authenticate(sign_in: &SignIn) -> Result<Login, ProfileRefusal> {
     let service = CloudServiceId::canonicalize(&sign_in.cloud_url)
         .map_err(|error| ProfileRefusal::BadService(error.to_string()))?;
-    if sign_in.refresh_token.is_empty() {
-        return Err(ProfileRefusal::NoRefreshToken);
+    if sign_in.session_token.trim().is_empty() {
+        return Err(ProfileRefusal::NoSessionToken);
     }
-    let client_id = if sign_in.client_id.is_empty() {
-        cli_client()
-    } else {
-        sign_in.client_id.clone()
+    let token = AccessToken {
+        bearer: sign_in.session_token.clone(),
+        expires_at: None,
+        tier: None,
     };
-    let (access, rotated) =
-        oauth::refresh_access_token(service.as_str(), &client_id, &sign_in.refresh_token)
-            .await
-            .map_err(|error| ProfileRefusal::Rejected(error.to_string()))?;
-    let refresh = rotated.unwrap_or_else(|| sign_in.refresh_token.clone());
-    let info = super::binding::fetch_userinfo(&reqwest::Client::new(), service.as_str(), &access)
+    let info = super::binding::fetch_userinfo(&reqwest::Client::new(), service.as_str(), &token)
         .await
-        .map_err(|error| ProfileRefusal::Unreachable(error.to_string()))?;
+        .map_err(|error| match error {
+            UserinfoError::Unauthorized => ProfileRefusal::Rejected(error.to_string()),
+            other => ProfileRefusal::Unreachable(other.to_string()),
+        })?;
     Ok(Login {
         service,
-        client_id,
-        access,
-        refresh,
+        session_token: sign_in.session_token.clone(),
         info,
     })
 }
@@ -407,9 +325,7 @@ async fn place(
 ) -> Result<crate::ProfileId, ProfileRefusal> {
     let Login {
         service,
-        client_id,
-        access,
-        refresh,
+        session_token,
         info,
     } = login.clone();
     let same_account =
@@ -514,20 +430,11 @@ async fn place(
             || link_layer::link::run::system_time_ms(SystemTime::now()),
             |record| record.bound_at_ms,
         ),
-        refresh_token: Some(refresh),
-        client_id,
+        session_token: Some(session_token),
     };
-    edge.bind_account(record, access.clone())
+    edge.bind_account(record)
         .await
         .map_err(|error| ProfileRefusal::Failed(error.to_string()))?;
-    // What the account may do, read now rather than at the token's first
-    // refresh an hour on.
-    let account = edge.account().clone();
-    tokio::spawn(async move {
-        if let Err(error) = account.read_account(&access).await {
-            tracing::debug!(%error, "reading the account after a sign-in");
-        }
-    });
     Ok(id)
 }
 
@@ -542,66 +449,60 @@ async fn pristine(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use std::time::{Duration, SystemTime};
 
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpListener;
-    use tokio::sync::{Notify, mpsc};
 
     use super::*;
 
-    /// A token endpoint that answers each refresh only when released,
-    /// rotating the refresh token to `r2`, `r3`, ...
-    struct TokenEndpoint {
-        url: String,
-        arrived: mpsc::UnboundedReceiver<()>,
-        release: Arc<Notify>,
+    #[derive(Debug, PartialEq, Eq)]
+    struct RecordedLogout {
+        path: String,
+        authorization: Option<String>,
     }
 
-    impl TokenEndpoint {
+    /// A stand-in logout endpoint recording every `Authorization` header sent
+    /// to `POST /api/auth/logout`.
+    struct LogoutEndpoint {
+        url: String,
+        requests: Arc<Mutex<Vec<RecordedLogout>>>,
+    }
+
+    impl LogoutEndpoint {
         async fn start() -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let url = format!("http://{}", listener.local_addr().unwrap());
-            let (arrive, arrived) = mpsc::unbounded_channel();
-            let release = Arc::new(Notify::new());
-            let released = release.clone();
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let recorded = requests.clone();
             tokio::spawn(async move {
-                let mut n = 1;
-                loop {
-                    n += 1;
-                    let (mut socket, _) = listener.accept().await.unwrap();
-                    read_request(&mut socket).await;
-                    arrive.send(()).unwrap();
-                    released.notified().await;
-                    let body = format!(
-                        r#"{{"access_token":"a{n}","token_type":"bearer","expires_in":3600,"refresh_token":"r{n}"}}"#
-                    );
-                    let response = format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                        body.len()
-                    );
+                while let Ok((mut socket, _)) = listener.accept().await {
+                    let head = read_request_head(&mut socket).await;
+                    let path = head
+                        .split_whitespace()
+                        .nth(1)
+                        .unwrap_or_default()
+                        .to_owned();
+                    let authorization = head.lines().find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("authorization")
+                            .then(|| value.trim().to_owned())
+                    });
+                    recorded.lock().unwrap().push(RecordedLogout {
+                        path,
+                        authorization,
+                    });
+                    let response =
+                        "HTTP/1.1 204 No Content\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
                     socket.write_all(response.as_bytes()).await.unwrap();
                 }
             });
-            Self {
-                url,
-                arrived,
-                release,
-            }
-        }
-
-        /// Waits for a refresh to reach the endpoint and be held there.
-        async fn held(&mut self) {
-            self.arrived.recv().await.unwrap();
-        }
-
-        fn release(&self) {
-            self.release.notify_one();
+            Self { url, requests }
         }
     }
 
-    async fn read_request(socket: &mut tokio::net::TcpStream) {
+    async fn read_request_head(socket: &mut tokio::net::TcpStream) -> String {
         let mut request = Vec::new();
         let mut buffer = [0; 4096];
         loop {
@@ -609,41 +510,23 @@ mod tests {
             request.extend_from_slice(&buffer[..read]);
             let text = String::from_utf8_lossy(&request);
             if let Some(end) = text.find("\r\n\r\n") {
-                let length = text[..end]
-                    .lines()
-                    .find_map(|line| {
-                        let (name, value) = line.split_once(':')?;
-                        name.eq_ignore_ascii_case("content-length")
-                            .then(|| value.trim().parse::<usize>().ok())?
-                    })
-                    .unwrap_or(0);
-                if request.len() >= end + 4 + length {
-                    return;
-                }
+                return text[..end].to_owned();
             }
         }
     }
 
-    /// Bound, signed in with `r1`, holding an access token that has
-    /// expired, so the next use refreshes.
-    async fn signed_in(dir: &Path, endpoint: &TokenEndpoint) -> Arc<Account> {
+    async fn signed_in(dir: &Path, service_url: &str) -> Arc<Account> {
         let account = Account::open(dir).unwrap();
         let record = AccountRecord {
-            service: CloudServiceId::canonicalize(&endpoint.url).unwrap(),
+            service: CloudServiceId::canonicalize(service_url).unwrap(),
             subject: "subject".into(),
             name: None,
             email: None,
             picture: None,
             bound_at_ms: 1,
-            refresh_token: Some("r1".into()),
-            client_id: cli_client(),
+            session_token: Some("amux_session_1".into()),
         };
-        let expired = AccessToken {
-            bearer: "a1".into(),
-            expires_at: Some(SystemTime::now() - Duration::from_secs(1)),
-            tier: None,
-        };
-        account.bind(record, expired).await.unwrap();
+        account.bind(record).await.unwrap();
         account
     }
 
@@ -652,14 +535,36 @@ mod tests {
     #[tokio::test]
     async fn an_account_file_with_a_key_this_build_does_not_know_still_opens() {
         let dir = tempfile::tempdir().unwrap();
-        let endpoint = TokenEndpoint::start().await;
         let path = dir.path().join(ACCOUNT_FILE);
-        signed_in(dir.path(), &endpoint).await;
+        signed_in(dir.path(), "https://account.example").await;
         let mut file: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         file["added_later"] = serde_json::Value::Bool(true);
         std::fs::write(&path, serde_json::to_vec(&file).unwrap()).unwrap();
         let opened = Account::open(dir.path()).unwrap();
+        assert_eq!(opened.record().unwrap().subject, "subject");
+        assert_eq!(opened.binding(), Binding::SignedIn);
+    }
+
+    /// A legacy OAuth account file carrying `refresh_token` and `client_id`
+    /// without `session_token` opens cleanly as `SignedOut`.
+    #[test]
+    fn a_legacy_oauth_account_file_opens_as_signed_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ACCOUNT_FILE);
+        let legacy = serde_json::json!({
+            "service": "https://account.example",
+            "subject": "subject",
+            "name": "Ada",
+            "email": "ada@example.com",
+            "picture": null,
+            "bound_at_ms": 1,
+            "refresh_token": "old-oauth-refresh",
+            "client_id": "cli"
+        });
+        std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let opened = Account::open(dir.path()).unwrap();
+        assert_eq!(opened.binding(), Binding::SignedOut);
         assert_eq!(opened.record().unwrap().subject, "subject");
     }
 
@@ -667,7 +572,7 @@ mod tests {
     async fn signing_in_or_out_forgets_the_kept_relay_token() {
         use crate::edge::token::{StoredToken, load_token, store_token};
         let dir = tempfile::tempdir().unwrap();
-        let endpoint = TokenEndpoint::start().await;
+        let endpoint = LogoutEndpoint::start().await;
         // Whole seconds: the file keeps milliseconds.
         let fetched_at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         let kept = StoredToken {
@@ -679,57 +584,31 @@ mod tests {
             port: 4433,
         };
         store_token(dir.path(), &kept).unwrap();
-        let account = signed_in(dir.path(), &endpoint).await;
+        let account = signed_in(dir.path(), &endpoint.url).await;
         assert_eq!(load_token(dir.path()).unwrap(), None, "signing in");
 
         store_token(dir.path(), &kept).unwrap();
         account.sign_out().await.unwrap();
         assert_eq!(load_token(dir.path()).unwrap(), None, "signing out");
-    }
-
-    #[tokio::test]
-    async fn a_sign_out_during_a_refresh_survives_a_restart() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut endpoint = TokenEndpoint::start().await;
-        let account = signed_in(dir.path(), &endpoint).await;
-        let refreshing = tokio::spawn(AccountCredentials(account.clone()).access_token_owned());
-        endpoint.held().await;
-        let signing_out = tokio::spawn({
-            let account = account.clone();
-            async move { account.sign_out().await }
-        });
-        endpoint.release();
-        let _ = refreshing.await.unwrap();
-        signing_out.await.unwrap().unwrap();
-
+        assert_eq!(
+            *endpoint.requests.lock().unwrap(),
+            vec![RecordedLogout {
+                path: "/api/auth/logout".to_owned(),
+                authorization: Some("Bearer amux_session_1".to_owned()),
+            }]
+        );
         let reopened = Account::open(dir.path()).unwrap().record().unwrap();
-        assert_eq!(reopened.refresh_token, None, "still signed out");
+        assert_eq!(reopened.session_token, None, "still signed out");
     }
 
     #[tokio::test]
-    async fn a_refresh_whose_caller_stops_waiting_still_saves_the_rotated_token() {
+    async fn access_token_returns_the_stored_session_token_without_network() {
         let dir = tempfile::tempdir().unwrap();
-        let mut endpoint = TokenEndpoint::start().await;
-        let account = signed_in(dir.path(), &endpoint).await;
+        // Unreachable URL: proving access_token() never makes a network call.
+        let account = signed_in(dir.path(), "http://127.0.0.1:1").await;
         let credentials = AccountCredentials(account.clone());
-        let refreshing = tokio::spawn({
-            let credentials = credentials.clone();
-            async move { credentials.access_token().await }
-        });
-        endpoint.held().await;
-        refreshing.abort();
-        endpoint.release();
-        // Served from the refresh the abandoned call started, once it saved.
-        let access = credentials.access_token().await.unwrap();
-        assert_eq!(access.bearer, "a2");
-
-        let reopened = Account::open(dir.path()).unwrap().record().unwrap();
-        assert_eq!(reopened.refresh_token.as_deref(), Some("r2"));
-    }
-
-    impl AccountCredentials {
-        async fn access_token_owned(self) -> Result<AccessToken, AuthError> {
-            self.access_token().await
-        }
+        let token = credentials.access_token().await.unwrap();
+        assert_eq!(token.bearer, "amux_session_1");
+        assert_eq!(token.expires_at, None);
     }
 }

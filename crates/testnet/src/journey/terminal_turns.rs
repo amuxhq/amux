@@ -188,11 +188,13 @@ pub(crate) fn fold_turns(journey: &mut TerminalJourney) -> Proved {
     )?;
     journey.frame(&pane, "background-turn")?;
 
-    // Claude exits under a turn.
+    // Claude exits under a turn. The turn's end and the agent's own exit
+    // reach the client separately, so the frame waits for both: the turn's
+    // line and the composer that offers to resume.
     send(journey, &pane, TIDY)?;
     journey.wait(
         &pane,
-        |frame| at_rest(frame, &["Ended after", "Claude exited"]),
+        |frame| at_rest(frame, &["Ended after", "Claude exited", "Enter resumes"]),
         "the turn Claude exited under",
     )?;
     journey.frame(&pane, "exited")?;

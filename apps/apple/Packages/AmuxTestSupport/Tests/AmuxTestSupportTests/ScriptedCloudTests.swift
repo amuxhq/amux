@@ -16,8 +16,7 @@ final class ScriptedCloudTests: XCTestCase {
         let entitlement = try await cloud.entitlement(ada)
         XCTAssertEqual(entitlement, .active(grant: .purchased(.appStore), renews: ScriptedCloudService.now))
         let handed = await cloud.handOver(ada)
-        XCTAssertEqual(handed?.refreshToken, "connect-me")
-        XCTAssertEqual(handed?.client, "cli", "the scripted relay's identity endpoint is the CLI's")
+        XCTAssertEqual(handed?.sessionToken, "connect-me")
         let deletion = try await cloud.requestDeletion(ada, confirmedEmail: "ada@example.com")
         XCTAssertEqual(deletion, .deleted)
 

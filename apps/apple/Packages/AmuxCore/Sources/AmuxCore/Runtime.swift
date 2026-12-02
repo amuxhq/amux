@@ -179,26 +179,51 @@ public final class Runtime: @unchecked Sendable {
         }
     }
 
-    /// Binds a profile to an account with the refresh token a sign-in
-    /// obtained as `client`; the profile spends the token from then on. A
-    /// named profile is adopted even when it paired machines before; nil
-    /// lets the registry pick the account's own profile, else one that
-    /// holds nothing, else a new one.
+    /// Binds a profile to an account with the opaque session token (`amux_...`)
+    /// a sign-in obtained from the account service; the relay link comes up
+    /// from there. A named profile is adopted even when it paired machines
+    /// before; nil lets the registry pick the account's own profile, else one
+    /// that holds nothing, else a new one.
     public func bind(
-        _ profile: String?, cloud: URL, client: String, refreshToken: String
+        _ profile: String?, cloud: URL, sessionToken: String
     ) async -> Result<ProfileView, RuntimeFailure> {
         let cloud = cloud.absoluteString
         return await act(ProfileView.self) { live in
             Bridge.optional(profile) { profile in
                 cloud.withCString { cloud in
-                    client.withCString { client in
-                        refreshToken.withCString { token in
-                            amux_runtime_bind(live, profile, cloud, client, token)
-                        }
+                    sessionToken.withCString { token in
+                        amux_runtime_bind(live, profile, cloud, token)
                     }
                 }
             }
         }
+    }
+
+    /// Starts a device-flow sign-in through the daemon's `InstallationService.SignIn`
+    /// RPC. `onCode` is called on the main actor with the browser approval code
+    /// (`verificationUriComplete` to open in the user's default browser).
+    /// Starting a new sign-in cancels any previous in-flight sign-in.
+    public func signIn(
+        _ profile: String?, cloud: URL? = nil,
+        onCode: @escaping @MainActor @Sendable (SignInCodeView) -> Void
+    ) async -> Result<ProfileView, RuntimeFailure> {
+        let cloud = cloud?.absoluteString
+        let text = await loop.answer(
+            { live in
+                Bridge.optional(profile) { profile in
+                    Bridge.optional(cloud) { cloud in
+                        amux_runtime_sign_in(live, profile, cloud)
+                    }
+                }
+            },
+            onSignInCode: onCode)
+        return Bridge.answer(ProfileView.self, text)
+    }
+
+    /// Cancels any in-flight device-flow sign-in started by `signIn`, closing
+    /// the daemon stream so polling stops immediately.
+    public func cancelSignIn() {
+        call(()) { amux_runtime_cancel_sign_in($0) }
     }
 
     /// Signs a profile out; it stays tied to its account.
@@ -244,8 +269,8 @@ public final class Runtime: @unchecked Sendable {
         call(()) { live in Bridge.json(found).withCString { amux_runtime_discovered(live, $0) } }
     }
 
-    /// A bearer for a profile's account service. The profile alone holds
-    /// the refresh token, so this is the only way this app gets a fresh one.
+    /// A bearer for a profile's account service, borrowed from the profile's
+    /// stored opaque session token.
     public func accessToken(_ profile: String) async -> Result<Bearer, RuntimeFailure> {
         await act(Bearer.self) { live in
             profile.withCString { amux_runtime_access_token(live, $0) }
@@ -791,6 +816,8 @@ final class CoreLoop: @unchecked Sendable {
     private var source: DispatchSourceRead?
     /// The acts started and not yet answered, by ticket.
     private var waiting: [UInt64: CheckedContinuation<String, Never>] = [:]
+    /// Browser approval code handlers for in-flight device sign-ins, by ticket.
+    private var signInCodeHandlers: [UInt64: @MainActor @Sendable (SignInCodeView) -> Void] = [:]
 
     // Under the lock: written on the queue and by a close, read on the main
     // actor.
@@ -831,7 +858,10 @@ final class CoreLoop: @unchecked Sendable {
     /// Starts an act on the queue and waits for the step that answers its
     /// ticket. `start` answers the ticket, or nil when what it acts on is
     /// closed; an act that cannot start answers that the runtime stopped.
-    func answer(_ start: @escaping @Sendable (OpaquePointer) -> UInt64?) async -> String {
+    func answer(
+        _ start: @escaping @Sendable (OpaquePointer) -> UInt64?,
+        onSignInCode: (@MainActor @Sendable (SignInCodeView) -> Void)? = nil
+    ) async -> String {
         await withCheckedContinuation { continuation in
             queue.async { [self] in
                 guard let live, let ticket = start(live), ticket != 0 else {
@@ -839,6 +869,9 @@ final class CoreLoop: @unchecked Sendable {
                     return
                 }
                 waiting[ticket] = continuation
+                if let onSignInCode {
+                    signInCodeHandlers[ticket] = onSignInCode
+                }
             }
         }
     }
@@ -868,6 +901,7 @@ final class CoreLoop: @unchecked Sendable {
         live = nil
         let unanswered = waiting
         waiting = [:]
+        signInCodeHandlers = [:]
         for continuation in unanswered.values { continuation.resume(returning: Bridge.stoppedAnswer) }
     }
 
@@ -890,11 +924,15 @@ final class CoreLoop: @unchecked Sendable {
         guard let live, let stepped = Bridge.read(Stepped.self, amux_runtime_step(live)) else {
             return
         }
+        let signInCode: (SignInCodeView, @MainActor @Sendable (SignInCodeView) -> Void)? =
+            stepped.signInCode.flatMap { code in
+                signInCodeHandlers[code.ticket].map { (code, $0) }
+            }
         // Queued on the main actor before any answer resumes its waiter
         // there, so an act is answered after what it moved is in place.
         if stepped.profiles != nil || !stepped.fleets.isEmpty || !stepped.chats.isEmpty
             || !stepped.signInOffers.isEmpty || !stepped.onboarding.isEmpty
-            || !stepped.pairing.isEmpty {
+            || !stepped.pairing.isEmpty || signInCode != nil {
             DispatchQueue.main.async { [self] in
                 MainActor.assumeIsolated {
                     // Read here, not on the queue: a fleet closed since the
@@ -914,11 +952,13 @@ final class CoreLoop: @unchecked Sendable {
                     for moved in stepped.pairing {
                         lock.withLock { moves[moved.fleet] }?(.pairing(moved.status))
                     }
+                    if let (code, handler) = signInCode { handler(code) }
                     if let profiles = stepped.profiles { profilesMoved(profiles) }
                 }
             }
         }
         for answer in stepped.answers {
+            signInCodeHandlers.removeValue(forKey: answer.ticket)
             waiting.removeValue(forKey: answer.ticket)?.resume(returning: answer.json)
         }
     }
@@ -961,11 +1001,13 @@ final class CoreLoop: @unchecked Sendable {
         let signInOffers: [OffersMoved]
         let onboarding: [OnboardingMoved]
         let pairing: [PairingMoved]
+        let signInCode: SignInCodeView?
         let answers: [Answer]
 
         private enum CodingKeys: String, CodingKey {
             case profiles, fleets, chats, answers, onboarding, pairing
             case signInOffers = "sign_in_offers"
+            case signInCode = "sign_in_code"
         }
     }
 

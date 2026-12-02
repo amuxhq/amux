@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
+            Self.model?.cancelSignIn()
             guard let setup = Self.model?.setup else { return .terminateNow }
             // Whichever comes first, the window closed or two seconds, lets
             // the app go: a daemon that does not answer does not hold it

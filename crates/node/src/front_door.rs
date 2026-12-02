@@ -131,8 +131,8 @@ async fn finish_sign_in(
     profile: Option<Uuid>,
     cloud_url: String,
 ) -> Result<Option<wire::Profile>, Status> {
-    let refresh = tokio::select! {
-        refresh = device.finish() => refresh
+    let session_token = tokio::select! {
+        token = device.finish() => token
             .map_err(|error| failed(ErrorCode::Unauthenticated, error.to_string()))?,
         () = events.closed() => return Ok(None),
     };
@@ -141,11 +141,15 @@ async fn finish_sign_in(
         let sign_in = SignIn {
             profile,
             cloud_url: cloud_url.clone(),
-            refresh_token: refresh.clone(),
-            client_id: String::new(),
+            session_token: session_token.clone(),
             adopt,
         };
-        match registry.bind(sign_in).await {
+        let bound = tokio::select! {
+            biased;
+            () = events.closed() => return Ok(None),
+            bound = registry.bind(sign_in) => bound,
+        };
+        match bound {
             Ok(state) => return Ok(Some(info(state))),
             Err(ProfileRefusal::HoldsData) if !adopt => {
                 let id = Uuid::new_v4();
@@ -350,9 +354,11 @@ impl InstallationService for FrontDoor {
             "" => settings::DEFAULT_CLOUD_URL.to_owned(),
             url => url.trim_end_matches('/').to_owned(),
         };
-        let device = DeviceSignIn::start(&cloud_url, &self.registry.host_name()?)
-            .await
-            .map_err(|error| failed(ErrorCode::Unavailable, error.to_string()))?;
+        let host_id = profile.map(|id| id.simple().to_string());
+        let device =
+            DeviceSignIn::start(&cloud_url, &self.registry.host_name()?, host_id.as_deref())
+                .await
+                .map_err(|error| failed(ErrorCode::Unavailable, error.to_string()))?;
         let code = sign_in_response(sign_in_event::Of::Code(wire::SignInCode {
             verification_uri_complete: device
                 .verification_uri_complete
@@ -445,8 +451,7 @@ impl InstallationService for FrontDoor {
         let sign_in = SignIn {
             profile: request.profile_id.as_deref().map(profile_id).transpose()?,
             cloud_url: request.cloud_url,
-            refresh_token: request.staged_refresh_token,
-            client_id: request.client_id,
+            session_token: request.session_token,
             adopt: request.adopt_non_pristine,
         };
         Ok(Response::new(BindProfileResponse {

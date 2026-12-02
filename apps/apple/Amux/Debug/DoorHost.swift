@@ -224,7 +224,7 @@ final class DoorHost {
         let account = AccountId(user)
         await cloud.read(plansFrom: service)
         switch await composition.runtime.bind(
-            account, cloud: service, client: "cli", refreshToken: token) {
+            account, cloud: service, sessionToken: token) {
         case .success:
             // The runtime lends the read its bearer once the bound profile
             // is listed, which can be a moment after the bind returns.
@@ -947,8 +947,7 @@ final class DoorCloud: CloudService, @unchecked Sendable {
     /// bearer the runtime holds for the account.
     func read(plansFrom base: URL) async {
         let service = AmuxCloudService(endpoint: CloudEndpoint(
-            base: base, clientID: "cli", callback: CloudEndpoint.production.callback,
-            scopes: []))
+            base: base, callback: CloudEndpoint.production.callback))
         if let lender = lock.withLock({ self.lender }) {
             await service.lend(from: lender)
         }

@@ -601,7 +601,7 @@ impl Run {
         let relay = self.journey.ready.cloud_url.clone();
         self.journey.app(json!({
             "kind": "connect", "relay": relay,
-            "token": format!("refresh-{ACCOUNT}"), "user": ACCOUNT,
+            "token": net_harness::Relay::login(ACCOUNT), "user": ACCOUNT,
         }))?;
         self.lan_faults(0, 100)?;
         self.notes.push(format!(

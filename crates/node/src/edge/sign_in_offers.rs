@@ -322,7 +322,7 @@ impl Edge {
             .build()
             .map_err(|error| Status::internal(error.to_string()))?
             .post(format!(
-                "{}/api/sign-in-tickets",
+                "{}/api/auth/tickets",
                 service.trim_end_matches('/')
             ))
             .bearer_auth(&token.bearer)
@@ -508,17 +508,22 @@ pub(crate) async fn redeem_and_bind(
 ) -> Result<crate::registry::ProfileState, Status> {
     let host = edge.host_id().simple().to_string();
     let client = edge.sign_in_client.clone();
-    let refresh_token =
-        link_layer::auth::oauth::redeem_sign_in_ticket(&cloud_url, &client, &ticket, &host)
-            .await
-            .map_err(|error| Status::permission_denied(error.to_string()))?;
+    let device_name = edge.device_identity().name;
+    let session_token = link_layer::auth::oauth::redeem_sign_in_ticket(
+        &cloud_url,
+        &client,
+        &ticket,
+        &host,
+        Some(&device_name),
+    )
+    .await
+    .map_err(|error| Status::permission_denied(error.to_string()))?;
     registry
         .bind_via(
             crate::registry::SignIn {
                 profile: Some(profile),
                 cloud_url,
-                refresh_token,
-                client_id: client,
+                session_token,
                 // The offer reached this profile, which is paired with the
                 // offerer: what it holds is adopted, not refused.
                 adopt: true,

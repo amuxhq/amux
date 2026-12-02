@@ -426,9 +426,9 @@ one and nobody has signed in on it, without the `adopt` question, since what
 it holds is already the person's; else one that holds nothing yet; else a
 new one. Closing the stream abandons the sign-in.
 
-An app that runs its own browser sign-in (authorization code with PKCE)
-hands the refresh token it obtained to the daemon with `BindProfile`,
-naming the OAuth client that obtained it; the daemon spends the token from
+An app that runs its own browser sign-in (PKCE at `/sign-in/app` followed by
+`POST /api/auth/exchange`) hands the opaque `session_token` it obtained to the
+daemon with `BindProfile`; the daemon holds and uses that session token from
 then on. Signing out is `SignOut` on the profile's own socket.
 
 ### 5. Agents

@@ -179,8 +179,8 @@ final class Composition {
             registry: accounts,
             read: { id in try? await cloudService.entitlement(id) },
             relink: { [weak runtime] id in await runtime?.refreshEntitlement(for: id) ?? false })
-        // Once a sign-in's own access token has expired, the app borrows one
-        // from the runtime whose profile holds the account's refresh token.
+        // Once the profile holds the account's session token (for example,
+        // across relaunches), the app borrows it from the runtime.
         let lend: @Sendable (AccountId) async -> String? = { [weak runtime] account in
             await runtime?.bearer(for: account)
         }
@@ -292,8 +292,12 @@ final class Composition {
         // amux.sh is untouched.
         case .confirmRemoval(let id):
             removal.dismiss()
-            Task { [cloud] in try? await cloud.forgetSession(id) }
-            forget(id)
+            Task { [cloud, pushes, runtime] in
+                await pushes.withdraw(id)
+                try? await cloud.forgetSession(id)
+                await runtime.signOut(id)
+                await runtime.remove(id)
+            }
         case .wear(let wanted):
             appearance = wanted
         case .shareUsage(let on):
@@ -412,15 +416,14 @@ final class Composition {
     }
 
     /// Keeps an account that signed in: binds its profile with the
-    /// sign-in's refresh token, which the profile spends from then on, and
-    /// puts it on screen.
+    /// sign-in's opaque session token, which the profile holds from then on,
+    /// and puts it on screen.
     private func keep(_ account: SignedInAccount) async -> CloudError? {
         guard let handover = await cloud.handOver(account.id) else { return .unauthenticated }
         let entitlement = try? await cloud.entitlement(account.id)
         accounts.entitlement(entitlement ?? .none, for: account.id)
         let bound = await runtime.bind(
-            account.id, cloud: handover.cloud, client: handover.client,
-            refreshToken: handover.refreshToken)
+            account.id, cloud: handover.cloud, sessionToken: handover.sessionToken)
         switch bound {
         case .success: return nil
         case .failure(let why): return .refused(why.description)

@@ -109,7 +109,10 @@ fn daemon(pipe: Option<node::InheritedPipe>) {
     }
     runtime().block_on(async move {
         // Listening from the start, as the stop latches: one during the
-        // activation is heard once it's done.
+        // activation is heard once it's done. Registered here, before
+        // preparing: the spawned wait registers only once it first runs,
+        // and a stop landing before then would end the process unheard.
+        os::signal::listen().expect("the stop handlers register");
         let mut stopped = tokio::spawn(os::signal::terminated());
         let mut pipe = pipe.map(|pipe| pipe.into_pipe().expect("the pipe opens"));
         if let Some(pipe) = pipe.as_mut() {

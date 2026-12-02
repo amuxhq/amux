@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -31,9 +32,7 @@ import okhttp3.Response
 /** Where the account service lives and how this app identifies itself to it. */
 data class CloudEndpoint(
     val baseUrl: String,
-    val clientId: String,
-    val callbackUrl: String,
-    val scopes: List<String>,
+    val callbackUrl: String = "amux://callback",
 ) {
     private val normalizedBase: String = baseUrl.trimEnd('/')
 
@@ -54,9 +53,10 @@ data class CloudEndpoint(
     val supportUrl: String get() = "$normalizedBase/support"
     val privacyUrl: String get() = "$normalizedBase/privacy-policy/"
     val accountPageUrl: String get() = "$normalizedBase/account"
-    val authorizeUrl: String get() = "$normalizedBase/connect/authorize"
-    val tokenUrl: String get() = "$normalizedBase/connect/token"
-    val userinfoUrl: String get() = "$normalizedBase/connect/userinfo"
+    val signInUrl: String get() = "$normalizedBase/sign-in/app"
+    val exchangeUrl: String get() = "$normalizedBase/api/auth/exchange"
+    val logoutUrl: String get() = "$normalizedBase/api/auth/logout"
+    val meUrl: String get() = "$normalizedBase/api/me"
     val graphQlUrl: String get() = "$normalizedBase/api/graphql"
     val purchasesUrl: String get() = "$normalizedBase/api/purchases"
     val accountUrl: String get() = "$normalizedBase/api/account"
@@ -64,13 +64,9 @@ data class CloudEndpoint(
     fun deviceUrl(host: HostId): String = "$normalizedBase/api/devices/$host"
 
     companion object {
-        private val signedInScopes = listOf("openid", "profile", "email", "offline_access", "api")
-
         val Production: CloudEndpoint = CloudEndpoint(
             baseUrl = "https://amux.sh",
-            clientId = "mobile",
             callbackUrl = "amux://callback",
-            scopes = signedInScopes,
         )
     }
 }
@@ -142,18 +138,16 @@ class OkHttpCloudTransport(
 }
 
 /**
- * Production implementation of [CloudService] matching the `amux.sh` HTTP and
- * OAuth PKCE contract (`docs/CLOUD.md`).
+ * Production implementation of [CloudService] matching the `amux.sh` first-party
+ * session and PKCE contract (`docs/CLOUD.md`).
  */
 class AmuxCloudService(
     override val endpoint: CloudEndpoint = CloudEndpoint.Production,
     private val transport: CloudTransport = OkHttpCloudTransport(),
-    private val nowMs: () -> Long = System::currentTimeMillis,
 ) : CloudService {
     private data class Session(
-        val accessToken: String,
-        var refreshToken: String?,
-        val expiresAtMs: Long,
+        val token: String,
+        var handedOver: Boolean = false,
     )
 
     private val mutex = Mutex()
@@ -162,18 +156,33 @@ class AmuxCloudService(
 
     override suspend fun handOver(id: AccountId): Handover? = mutex.withLock {
         val session = sessions[id] ?: return null
-        val refresh = session.refreshToken ?: return null
-        session.refreshToken = null
+        if (session.handedOver || session.token.isEmpty()) return null
+        session.handedOver = true
         Handover(
             cloudUrl = endpoint.baseUrl,
-            clientId = endpoint.clientId,
-            refreshToken = refresh,
+            sessionToken = session.token,
         )
     }
 
     override suspend fun forgetSession(id: AccountId) {
-        mutex.withLock {
+        val removed = mutex.withLock {
             sessions.remove(id)
+        }
+        if (removed == null || removed.handedOver || removed.token.isEmpty()) return
+        try {
+            withTimeoutOrNull(LOGOUT_TIMEOUT_MS) {
+                sendRaw(
+                    CloudHttpRequest(
+                        method = "POST",
+                        url = endpoint.logoutUrl,
+                        headers = mapOf("Authorization" to "Bearer ${removed.token}"),
+                    ),
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: CloudException) {
+            // Best-effort revocation of an unkept session.
         }
     }
 
@@ -194,42 +203,29 @@ class AmuxCloudService(
         val authUrl = authorizeUrl(verifier = verifier, state = state, intent = intent)
         val callback = presenter.present(authUrl, endpoint.callbackScheme)
         val code = parseCallbackCode(callback, expectedState = state)
-        val issued = exchange(
-            mapOf(
-                "grant_type" to "authorization_code",
-                "code" to code,
-                "redirect_uri" to endpoint.callbackUrl,
-                "client_id" to endpoint.clientId,
-                "code_verifier" to verifier,
-            ),
-        )
-        val who = fetchUserInfo(issued.accessToken)
-        val id = AccountId(who.sub)
-        val ttlSeconds = (issued.expiresIn ?: 3600).toLong()
-        mutex.withLock {
-            sessions[id] = Session(
-                accessToken = issued.accessToken,
-                refreshToken = issued.refreshToken,
-                expiresAtMs = nowMs() + ttlSeconds * 1_000L,
+        val issued = exchange(code = code, codeVerifier = verifier)
+        if (issued.token.isBlank() || issued.user.id.isBlank()) {
+            throw CloudException(
+                CloudError.Refused("amux.sh answered in a shape this app does not know"),
             )
+        }
+        val id = AccountId(issued.user.id)
+        mutex.withLock {
+            sessions[id] = Session(token = issued.token, handedOver = false)
         }
         return SignedInAccount(
             id = id,
-            email = who.email.orEmpty(),
-            displayName = who.name,
-            pictureUrl = who.picture?.takeIf { it.isNotBlank() },
+            email = issued.user.email.orEmpty(),
+            displayName = issued.user.name,
+            pictureUrl = issued.user.picture?.takeIf { it.isNotBlank() },
         )
     }
 
-    /** Builds the PKCE authorization URL for the browser sign-in flow. */
+    /** Builds the PKCE sign-in URL for the browser sign-in flow. */
     fun authorizeUrl(verifier: String, state: String, intent: SignInIntent): String {
         val params = mutableListOf(
-            "client_id" to endpoint.clientId,
-            "response_type" to "code",
-            "redirect_uri" to endpoint.callbackUrl,
-            "scope" to endpoint.scopes.joinToString(" "),
-            "code_challenge" to challenge(verifier),
-            "code_challenge_method" to "S256",
+            "client" to MOBILE_CLIENT,
+            "challenge" to challenge(verifier),
             "state" to state,
             "prompt" to "select_account",
         )
@@ -239,7 +235,7 @@ class AmuxCloudService(
         val query = params.joinToString("&") { (k, v) ->
             "${percentEncode(k)}=${percentEncode(v)}"
         }
-        return "${endpoint.authorizeUrl}?$query"
+        return "${endpoint.signInUrl}?$query"
     }
 
     // --- Entitlement & Purchases -------------------------------------------
@@ -324,7 +320,7 @@ class AmuxCloudService(
         id: AccountId,
         confirmedEmail: String,
     ): DeletionOutcome {
-        val who = fetchUserInfo(bearer(id))
+        val who = fetchMe(id)
         val typed = confirmedEmail.trim()
         val expected = who.email.orEmpty()
         if (!typed.equals(expected, ignoreCase = true) || typed.isEmpty()) {
@@ -385,15 +381,7 @@ class AmuxCloudService(
 
     private suspend fun bearer(id: AccountId): String {
         val cached = mutex.withLock {
-            val session = sessions[id]
-            if (session != null &&
-                session.accessToken.isNotEmpty() &&
-                session.expiresAtMs > nowMs() + TOKEN_SLACK_MS
-            ) {
-                session.accessToken
-            } else {
-                null
-            }
+            sessions[id]?.token?.takeIf { it.isNotEmpty() }
         }
         if (cached != null) return cached
         val currentLender = mutex.withLock { lender }
@@ -401,14 +389,20 @@ class AmuxCloudService(
         return currentLender(id) ?: throw CloudException(CloudError.Unauthenticated)
     }
 
-    private suspend fun exchange(fields: Map<String, String>): IssuedToken {
-        val formBody = encodeForm(fields).toByteArray(StandardCharsets.UTF_8)
+    private suspend fun exchange(code: String, codeVerifier: String): SessionResponse {
+        val body = AmuxJson.json.encodeToString(
+            ExchangeRequest(
+                code = code,
+                codeVerifier = codeVerifier,
+            ),
+        ).toByteArray(StandardCharsets.UTF_8)
         val response = sendRaw(
             CloudHttpRequest(
                 method = "POST",
-                url = endpoint.tokenUrl,
-                body = formBody,
-                contentType = FORM_CONTENT_TYPE,
+                url = endpoint.exchangeUrl,
+                headers = mapOf("Accept" to "application/json"),
+                body = body,
+                contentType = JSON_CONTENT_TYPE,
             ),
         )
         if (response.statusCode !in 200..299) {
@@ -417,19 +411,14 @@ class AmuxCloudService(
         return decodeJson(response.body)
     }
 
-    private suspend fun fetchUserInfo(bearer: String): UserInfoPayload {
-        val response = sendRaw(
-            CloudHttpRequest(
-                method = "GET",
-                url = endpoint.userinfoUrl,
-                headers = mapOf("Authorization" to "Bearer $bearer"),
-            ),
-        )
-        if (response.statusCode !in 200..299) {
-            throw CloudException(refusal(response.statusCode, response.body))
-        }
-        return decodeJson(response.body)
-    }
+    private suspend fun fetchMe(accountId: AccountId): MeUserPayload = askJson(
+        CloudHttpRequest(
+            method = "GET",
+            url = endpoint.meUrl,
+            headers = mapOf("Accept" to "application/json"),
+        ),
+        accountId = accountId,
+    )
 
     private suspend inline fun <reified T> askJson(
         request: CloudHttpRequest,
@@ -448,7 +437,15 @@ class AmuxCloudService(
     ): CloudHttpResponse {
         val token = bearer(accountId)
         val headers = request.headers + ("Authorization" to "Bearer $token")
-        return sendRaw(request.copy(headers = headers))
+        val response = sendRaw(request.copy(headers = headers))
+        if (response.statusCode == 401) {
+            mutex.withLock {
+                if (sessions[accountId]?.token == token) {
+                    sessions.remove(accountId)
+                }
+            }
+        }
+        return response
     }
 
     private suspend fun sendRaw(request: CloudHttpRequest): CloudHttpResponse {
@@ -478,14 +475,29 @@ class AmuxCloudService(
     // --- Wire DTOs ---------------------------------------------------------
 
     @Serializable
-    private data class IssuedToken(
-        @SerialName("access_token") val accessToken: String,
-        @SerialName("refresh_token") val refreshToken: String? = null,
-        @SerialName("expires_in") val expiresIn: Int? = null,
+    private data class ExchangeRequest(
+        @SerialName("code") val code: String,
+        @SerialName("code_verifier") val codeVerifier: String,
     )
 
     @Serializable
-    private data class UserInfoPayload(
+    private data class SessionResponse(
+        @SerialName("token") val token: String,
+        @SerialName("expires_at") val expiresAt: String? = null,
+        @SerialName("session_id") val sessionId: String? = null,
+        @SerialName("user") val user: SessionUser,
+    )
+
+    @Serializable
+    private data class SessionUser(
+        @SerialName("id") val id: String,
+        @SerialName("email") val email: String? = null,
+        @SerialName("name") val name: String? = null,
+        @SerialName("picture") val picture: String? = null,
+    )
+
+    @Serializable
+    private data class MeUserPayload(
         @SerialName("sub") val sub: String,
         @SerialName("email") val email: String? = null,
         @SerialName("name") val name: String? = null,
@@ -597,9 +609,9 @@ class AmuxCloudService(
             "{ me { access { pro until grant { __typename " +
                 "... on Purchased { provider willRenew entitledUntil } } } } }"
 
+        private const val MOBILE_CLIENT = "mobile"
         private const val JSON_CONTENT_TYPE = "application/json; charset=utf-8"
-        private const val FORM_CONTENT_TYPE = "application/x-www-form-urlencoded; charset=utf-8"
-        private const val TOKEN_SLACK_MS = 60_000L
+        private const val LOGOUT_TIMEOUT_MS = 10_000L
 
         private val secureRandom = SecureRandom()
 
@@ -657,11 +669,6 @@ class AmuxCloudService(
                 ?: "amux.sh refused the request"
             return CloudError.Refused(reason)
         }
-
-        internal fun encodeForm(fields: Map<String, String>): String =
-            fields.keys.sorted().joinToString("&") { key ->
-                "${percentEncode(key)}=${percentEncode(fields.getValue(key))}"
-            }
 
         internal fun parseIsoTimestampMs(text: String): Long? = try {
             Instant.parse(text).toEpochMilli()

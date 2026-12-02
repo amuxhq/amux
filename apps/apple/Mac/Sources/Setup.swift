@@ -112,7 +112,7 @@ final class Setup {
         return SetupContent(
             step: step, machineName: app.settings?.hostName,
             canStartAtLogin: app.settings?.startAtLogin != nil, error: error, busy: busy,
-            signingIn: signingIn, accepting: accepting,
+            signingIn: signingIn, signInCode: app.signInCode?.userCode, accepting: accepting,
             pairing: PairingContent(
                 window: pairing.window, failed: pairing.failed, joining: pairing.joining,
                 lockedOut: pairing.lockedOut),
@@ -122,7 +122,8 @@ final class Setup {
     var actions: SetupActions {
         SetupActions(
             later: later, confirmReachable: confirmReachable, confirmRepositories: confirmRepositories,
-            confirmImprove: confirmImprove, signIn: signIn, declineOffer: declineOffer, newCode: newCode,
+            confirmImprove: confirmImprove, signIn: signIn, cancelSignIn: { [weak app] in app?.cancelSignIn() },
+            declineOffer: declineOffer, newCode: newCode,
             rename: rename, addFolders: { $0.forEach(self.add) }, pairingShown: pairingShown,
             pairingHidden: pairingHidden)
     }
@@ -202,6 +203,7 @@ final class Setup {
     /// What leaving the step on screen undoes.
     private func leave() {
         if step == .pair_phone { closePairing() }
+        if step == .sign_in && signingIn { app.cancelSignIn() }
     }
 
     /// On to the step after the one on screen, or the main window after
@@ -250,6 +252,7 @@ final class Setup {
     /// heard, as the app quits: a pairing window left open would let a
     /// phone pair until it timed out.
     func closeForQuit() async {
+        if signingIn { app.cancelSignIn() }
         guard step == .pair_phone else { return }
         closePairing()
         await pairingCalls?.value
@@ -475,8 +478,8 @@ final class Setup {
         }
     }
 
-    /// Signed in: the phone ticked is offered the account, the offer page
-    /// opens in the browser, and the screen moves on.
+    /// Signed in: the phone ticked is offered the account, and the screen
+    /// moves on. The browser device sign-in lands on the offer page by itself.
     private func signedIn() {
         if choices.alsoTicked, let also, let host = HostId(bytes: also.hostId) {
             let profile = profile
@@ -486,7 +489,6 @@ final class Setup {
                 }
             }
         }
-        openOfferPage()
         if step == .sign_in { advance() }
     }
 

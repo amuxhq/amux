@@ -90,9 +90,15 @@ private struct ProfileMenu: View {
                 Section(current.account.email.isEmpty ? Words.profileName(current) : current.account.email) {
                     if current.account.binding == .signedIn {
                         Button("Sign Out") { actions.signOut() }
+                    } else if content.signingIn {
+                        if let code = content.signInCode, !code.isEmpty {
+                            Text("Signing in (\(code))…")
+                        } else {
+                            Text("Signing in…")
+                        }
+                        Button("Cancel Sign In") { actions.cancelSignIn() }
                     } else {
                         Button("Sign In…") { actions.signIn() }
-                            .disabled(content.signingIn)
                     }
                 }
             }

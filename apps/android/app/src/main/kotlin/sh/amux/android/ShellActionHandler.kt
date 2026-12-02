@@ -129,6 +129,7 @@ class ShellActionHandler(
                 }
                 scope.launch {
                     cloud.forgetSession(action.id)
+                    runtime.signOut(action.id)
                     runtime.remove(action.id)
                 }
             }
@@ -264,12 +265,11 @@ class ShellActionHandler(
 
     private suspend fun bindSignedInAccount(account: SignedInAccount): CloudError? {
         val handover = cloud.handOver(account.id)
-            ?: return CloudError.Refused("sign-in did not provide a refresh token")
+            ?: return CloudError.Refused("sign-in did not provide a session token")
         val bound = runtime.bind(
             account = account.id,
             cloudUrl = handover.cloudUrl,
-            clientId = handover.clientId,
-            refreshToken = handover.refreshToken,
+            sessionToken = handover.sessionToken,
         )
         return bound.fold(
             onSuccess = {

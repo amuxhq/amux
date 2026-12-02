@@ -76,7 +76,7 @@ class MainActivityTest {
 
             val pending = async {
                 composition.oauthBrowser.present(
-                    url = "https://amux.sh/connect/authorize?state=xyz",
+                    url = "https://amux.sh/sign-in/app?client=mobile&state=xyz",
                     callbackScheme = "amux",
                 )
             }

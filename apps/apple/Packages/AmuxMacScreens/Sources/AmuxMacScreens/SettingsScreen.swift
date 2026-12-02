@@ -14,10 +14,12 @@ public struct SettingsAccount {
     /// The profile on screen; nil while none is open.
     public var profile: ProfileView?
     public var signingIn: Bool
+    public var signInCode: String?
 
-    public init(profile: ProfileView?, signingIn: Bool = false) {
+    public init(profile: ProfileView?, signingIn: Bool = false, signInCode: String? = nil) {
         self.profile = profile
         self.signingIn = signingIn
+        self.signInCode = signInCode
     }
 }
 
@@ -29,17 +31,20 @@ public struct SettingsActions {
     /// why it did not take, or nil once it did.
     public var pin: @MainActor (_ path: String, _ pinned: Bool) async -> String?
     public var signIn: @MainActor () -> Void
+    public var cancelSignIn: @MainActor () -> Void
     public var signOut: @MainActor () -> Void
 
     public init(
         apply: @escaping @MainActor (SettingsChange) async -> String? = { _ in nil },
         pin: @escaping @MainActor (_ path: String, _ pinned: Bool) async -> String? = { _, _ in nil },
         signIn: @escaping @MainActor () -> Void = {},
+        cancelSignIn: @escaping @MainActor () -> Void = {},
         signOut: @escaping @MainActor () -> Void = {}
     ) {
         self.apply = apply
         self.pin = pin
         self.signIn = signIn
+        self.cancelSignIn = cancelSignIn
         self.signOut = signOut
     }
 }
@@ -264,19 +269,27 @@ private struct Account: View {
                         }
                     case .signedOut:
                         Text("Signed out of \(profile.account.email)")
+                        if account.signingIn {
+                            signingInStatus
+                        }
                     case .unbound:
                         Text("Not signed in")
-                        Text("Sign in to reach this Mac from your phone on any network.")
-                            .font(.ui(.meta))
-                            .foregroundStyle(Palette.textSecondary)
+                        if account.signingIn {
+                            signingInStatus
+                        } else {
+                            Text("Sign in to reach this Mac from your phone on any network.")
+                                .font(.ui(.meta))
+                                .foregroundStyle(Palette.textSecondary)
+                        }
                     }
                 }
                 Spacer()
                 if profile.account.binding == .signedIn {
                     Button("Sign Out") { actions.signOut() }
+                } else if account.signingIn {
+                    Button("Cancel") { actions.cancelSignIn() }
                 } else {
                     Button("Sign In…") { actions.signIn() }
-                        .disabled(account.signingIn)
                 }
             }
             .padding(.horizontal, 14)
@@ -285,6 +298,26 @@ private struct Account: View {
         } else {
             // No profile yet: amux is starting, or not running at all.
             SettingRow("Waiting for amux…") { EmptyView() }
+        }
+    }
+
+    @ViewBuilder
+    private var signingInStatus: some View {
+        HStack(spacing: 6) {
+            Text("Continue in your browser…")
+                .font(.ui(.meta))
+                .foregroundStyle(Palette.textSecondary)
+            if let code = account.signInCode, !code.isEmpty {
+                Text(code)
+                    .font(.mono(.meta, weight: .semibold))
+                    .tracking(1)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(
+                        RoundedRectangle(cornerRadius: Radius.well, style: .continuous)
+                            .fill(Palette.well))
+            }
         }
     }
 }

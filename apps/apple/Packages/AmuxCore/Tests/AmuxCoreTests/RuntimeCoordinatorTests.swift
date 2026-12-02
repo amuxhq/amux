@@ -47,8 +47,7 @@ final class RuntimeCoordinatorTests: XCTestCase {
         file: StaticString = #filePath, line: UInt = #line
     ) async {
         let bound = await coordinator.bind(
-            AccountId(account), cloud: service.url, client: "mobile",
-            refreshToken: "refresh-\(account)")
+            AccountId(account), cloud: service.url, sessionToken: "amux_\(account)")
         if case .failure(let why) = bound {
             XCTFail("\(account) did not sign in: \(why)", file: file, line: line)
             return
@@ -259,9 +258,10 @@ final class RuntimeCoordinatorTests: XCTestCase {
         guard case .success(let bearer) = await runtime.accessToken(before ?? "") else {
             return XCTFail("ada's profile lends no bearer")
         }
-        XCTAssertEqual(bearer.bearer, "access-ada")
+        XCTAssertEqual(bearer.bearer, "amux_ada")
+        XCTAssertNil(bearer.expiresAtMs)
         let lent = await coordinator.bearer(for: AccountId("ada"))
-        XCTAssertEqual(lent, "access-ada")
+        XCTAssertEqual(lent, "amux_ada")
     }
 
     /// A second account is a profile of its own and goes on screen; the
@@ -542,6 +542,52 @@ final class RuntimeCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.storeFailure, "the store is damaged")
         XCTAssertEqual(told, ["the store is damaged"])
     }
+
+    func testDeviceSignInDeliversCodeCancelsAndCompletesWhenApproved() async throws {
+        let service = try await FakeAccountService.start()
+        defer { service.stop() }
+        let registry = AccountRegistry()
+        let coordinator = coordinator(registry)
+        defer { coordinator.stop() }
+        coordinator.start()
+        guard let runtime = await coordinator.started(), let profileId = coordinator.profile?.id else {
+            return XCTFail("the runtime did not start")
+        }
+
+        // First attempt: receives the device code, then cancels cleanly.
+        var firstCode: SignInCodeView?
+        let cancelledTask = Task {
+            await runtime.signIn(profileId, cloud: service.url) { code in
+                firstCode = code
+            }
+        }
+        await eventually("first device code") { firstCode != nil }
+        XCTAssertEqual(firstCode?.userCode, "BCDF-GHJK")
+        XCTAssertTrue(firstCode?.verificationUriComplete.contains("userCode=BCDF-GHJK") ?? false)
+        runtime.cancelSignIn()
+        let cancelledResult = await cancelledTask.value
+        guard case .failure(let cancelledError) = cancelledResult else {
+            return XCTFail("expected cancelled failure, got \(cancelledResult)")
+        }
+        XCTAssertEqual(cancelledError.description, "cancelled")
+
+        // Second attempt: approves in the fake cloud, signs the profile in.
+        var secondCode: SignInCodeView?
+        let approvedTask = Task {
+            await runtime.signIn(profileId, cloud: service.url) { code in
+                secondCode = code
+            }
+        }
+        await eventually("second device code") { secondCode != nil }
+        service.approve("ada")
+        let signedInResult = await approvedTask.value
+        guard case .success(let view) = signedInResult else {
+            return XCTFail("device sign-in did not complete: \(signedInResult)")
+        }
+        XCTAssertEqual(view.id, profileId)
+        XCTAssertEqual(view.account.binding, .signedIn)
+        XCTAssertEqual(view.account.email, "ada@example.com")
+    }
 }
 
 private struct Refused: Error, CustomStringConvertible {
@@ -549,82 +595,112 @@ private struct Refused: Error, CustomStringConvertible {
     init(_ description: String) { self.description = description }
 }
 
-/// An account service on loopback that knows every account: a refresh
-/// token `refresh-<name>` redeems for the access token `access-<name>`,
-/// which names that account. Anything else it is asked is not found.
+/// An account service on loopback that knows every account: an opaque session
+/// token `amux_<name>` authenticates that account at `/api/me`. Anything else
+/// it is asked is not found.
 final class FakeAccountService: @unchecked Sendable {
     let url: URL
     private let listener: NWListener
+    private let state: State
     private static let queue = DispatchQueue(label: "fake-account-service")
 
-    private init(url: URL, listener: NWListener) {
+    private final class State: @unchecked Sendable {
+        private let lock = NSLock()
+        private var approvedAccount: String?
+
+        var approved: String? {
+            get { lock.withLock { approvedAccount } }
+            set { lock.withLock { approvedAccount = newValue } }
+        }
+    }
+
+    private init(url: URL, listener: NWListener, state: State) {
         self.url = url
         self.listener = listener
+        self.state = state
     }
 
     static func start() async throws -> FakeAccountService {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         let listener = try NWListener(using: parameters)
-        listener.newConnectionHandler = { connection in
-            connection.start(queue: queue)
-            read(connection, Data())
-        }
+        let state = State()
         let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
             let once = Once()
-            listener.stateUpdateHandler = { state in
-                switch state {
+            listener.stateUpdateHandler = { listenerState in
+                switch listenerState {
                 case .ready: once.run { continuation.resume(returning: listener.port?.rawValue ?? 0) }
                 case .failed(let error): once.run { continuation.resume(throwing: error) }
                 default: break
                 }
             }
+            listener.newConnectionHandler = { connection in
+                connection.start(queue: queue)
+                read(connection, Data(), port: listener.port?.rawValue ?? 0, state: state)
+            }
             listener.start(queue: queue)
         }
-        return FakeAccountService(url: URL(string: "http://127.0.0.1:\(port)")!, listener: listener)
+        return FakeAccountService(
+            url: URL(string: "http://127.0.0.1:\(port)")!, listener: listener, state: state)
+    }
+
+    func approve(_ account: String) {
+        state.approved = account
     }
 
     func stop() { listener.cancel() }
 
     /// Reads one request whole, answers it and closes.
-    private static func read(_ connection: NWConnection, _ held: Data) {
+    private static func read(
+        _ connection: NWConnection, _ held: Data, port: UInt16, state: State
+    ) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, done, error in
             var held = held
             if let data { held.append(data) }
             if let request = Request(held) {
-                answer(request, on: connection)
+                answer(request, on: connection, port: port, state: state)
             } else if done || error != nil {
                 connection.cancel()
             } else {
-                read(connection, held)
+                read(connection, held, port: port, state: state)
             }
         }
     }
 
-    private static func answer(_ request: Request, on connection: NWConnection) {
+    private static func answer(
+        _ request: Request, on connection: NWConnection, port: UInt16, state: State
+    ) {
         let (status, body): (Int, String)
         switch request.path {
-        case "/connect/token":
-            let token = request.body.split(separator: "&")
-                .first { $0.hasPrefix("refresh_token=") }?
-                .dropFirst("refresh_token=".count)
-            if let name = token.flatMap({ $0.hasPrefix("refresh-") ? $0.dropFirst(8) : nil }) {
+        case "/api/auth/device":
+            let base = "http://127.0.0.1:\(port)"
+            (status, body) = (200, """
+                {"device_code":"dev-1","user_code":"BCDF-GHJK",\
+                "verification_uri":"\(base)/device",\
+                "verification_uri_complete":"\(base)/device?userCode=BCDF-GHJK",\
+                "expires_in":600,"interval":1}
+                """)
+        case "/api/auth/device/poll":
+            if let name = state.approved {
                 (status, body) = (200, """
-                    {"access_token":"access-\(name)","token_type":"bearer","expires_in":3600,\
-                    "refresh_token":"refresh-\(name)"}
+                    {"token":"amux_\(name)","expires_at":"2027-03-01T22:00:00Z",\
+                    "session_id":"sess-\(name)",\
+                    "user":{"id":"\(name)","email":"\(name)@example.com","name":"\(name)"}}
                     """)
             } else {
-                (status, body) = (400, #"{"error":"invalid_grant"}"#)
+                (status, body) = (400, #"{"error":"authorization_pending"}"#)
             }
-        case "/connect/userinfo":
-            if let bearer = request.headers["authorization"], bearer.hasPrefix("Bearer access-") {
-                let name = bearer.dropFirst("Bearer access-".count)
+        case "/api/me":
+            if let bearer = request.headers["authorization"], bearer.hasPrefix("Bearer amux_") {
+                let name = bearer.dropFirst("Bearer amux_".count)
                 (status, body) = (200, """
-                    {"sub":"\(name)","name":"\(name)","email":"\(name)@example.com"}
+                    {"sub":"\(name)","name":"\(name)","email":"\(name)@example.com","tier":"pro"}
                     """)
             } else {
                 (status, body) = (401, "{}")
             }
+        case "/api/auth/logout":
+            (status, body) = (204, "")
         default:
             (status, body) = (404, "{}")
         }

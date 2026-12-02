@@ -337,5 +337,83 @@ class QuarantineDiffCheckTest(unittest.TestCase):
         self.assertEqual(q.check_diff(self.repo, quarantined_base, "HEAD"), [])
 
 
+class QuarantineProbeAndLockTest(unittest.TestCase):
+    def test_probe_verdict_uses_passed_not_healed(self):
+        self.assertEqual(q.probe_verdict(10, 10, probe=True), "PASSED")
+        self.assertEqual(q.probe_verdict(7, 10, probe=True), "FLAKING")
+        self.assertEqual(q.probe_verdict(0, 10, probe=True), "BROKEN")
+        self.assertEqual(q.probe_verdict(1, 1, probe=False), "PASS")
+        self.assertEqual(q.probe_verdict(0, 1, probe=False), "FAIL")
+
+    def test_probe_rust_command_supports_load_mode(self):
+        entry = q.Entry(
+            surface="rust",
+            path="crates/node/tests/link_stories.rs",
+            line=10,
+            name="link_stories::reconnects",
+            target="//crates/node:integration",
+            since="2026-12-01",
+            main="a1b2c3d4",
+            platforms=("linux",),
+            rate="1/20",
+            repro="just flaky --load --ignored //crates/node:integration link_stories::reconnects 20",
+            symptom="timeout",
+        )
+        cmd_plain, env_plain = q.probe_rust_command(Path("/repo"), entry, rounds=10, load=False)
+        self.assertEqual(cmd_plain[0], "/repo/scripts/buck2")
+        self.assertEqual(env_plain["AMUX_TEST_IGNORED"], "only")
+        self.assertEqual(env_plain["AMUX_TEST_REPEAT"], "10")
+        self.assertEqual(env_plain["AMUX_TEST_PROBE"], "1")
+
+        cmd_load, _ = q.probe_rust_command(Path("/repo"), entry, rounds=10, load=True)
+        self.assertEqual(
+            cmd_load,
+            [
+                "sh",
+                "/repo/scripts/flaky.sh",
+                "--load",
+                "--ignored",
+                "--probe",
+                "//crates/node:integration",
+                "link_stories::reconnects",
+                "10",
+            ],
+        )
+
+    def test_acquire_lock_serializes_concurrent_callers(self):
+        import threading
+        import time
+
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_path = Path(tmp) / "lock"
+            events: list[str] = []
+            entered = threading.Event()
+            release = threading.Event()
+            waited = threading.Event()
+
+            def holder():
+                with q.acquire_lock(lock_path):
+                    events.append("holder-in")
+                    entered.set()
+                    release.wait(5)
+                    events.append("holder-out")
+
+            def contender():
+                entered.wait(5)
+                with q.acquire_lock(lock_path, on_wait=lambda: waited.set()):
+                    events.append("contender-in")
+
+            t1 = threading.Thread(target=holder)
+            t2 = threading.Thread(target=contender)
+            t1.start()
+            t2.start()
+            self.assertTrue(waited.wait(5), "second caller should wait on the lock")
+            time.sleep(0.05)
+            release.set()
+            t1.join(5)
+            t2.join(5)
+            self.assertEqual(events, ["holder-in", "holder-out", "contender-in"])
+
+
 if __name__ == "__main__":
     unittest.main()

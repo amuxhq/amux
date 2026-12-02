@@ -75,7 +75,7 @@ KINDS: dict[str, list[tuple[str, list[str]]]] = {
         ("the tests without a network", ["just", "offline-test"]),
     ],
     "quarantine": [
-        ("re-probing quarantined tests", ["scripts/py", "scripts/quarantine.py", "probe", "--rounds", "10", "--fail-on-broken"]),
+        ("re-probing quarantined tests", ["scripts/py", "scripts/quarantine.py", "probe", "--load", "--rounds", "10", "--fail-on-broken"]),
     ],
 }
 

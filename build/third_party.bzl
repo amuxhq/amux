@@ -4,16 +4,18 @@ library with (reindeer.toml, `rust_library`).
 It is the prelude's `cargo.rust_library` with two differences. A crate is
 configured once per target and mode, whatever purpose reaches it
 (the transition below). And a dependent's compile does not carry this
-crate's sources. The prelude adds the sources of
-every transitive Rust dependency to each rustc and clippy action as hidden
-inputs (its `RustSources` provider), so a crate near the top of the graph
-staged 11,000 files of extracted crates.io archives on the worker for every
-compile, though rustc reads only the dependencies' rmeta and rlib files.
-Each library here is built under an inner name and published under its own
-through a rule that forwards every provider but `RustSources`, as the
-prelude's `rust_linkable_symbol` does for its generated crates. The
-workspace's own crates (build/rust.bzl) still pass theirs on: a few hundred
-symlinks, not worth renaming every first-party target over.
+crate's sources. The prelude adds the sources of every transitive Rust
+library dependency to each rustc and clippy action as inputs (`RustCrate.srcs`
+on each crate's node of `RustLinkInfo.graph`), so a crate near the top of the
+graph staged 11,000 files of extracted crates.io archives on the worker for
+every compile, though rustc reads only the dependencies' rmeta and rlib
+files. Each library here is built under an inner name and published under
+its own through a rule that forwards its providers with the crate's node
+rebuilt around an empty directory in place of its sources. The node's
+children are its dependencies' nodes as they publish them, so no
+third-party crate's sources reach a compile. The workspace's own crates
+(build/rust.bzl) still pass theirs on: a few hundred symlinks, not worth
+renaming every first-party target over.
 
 What it costs: a diagnostic that points into a dependency still names the
 file and line, but cannot quote the line. The prelude carries the sources
@@ -27,8 +29,14 @@ fallback (build/platforms), so they are absent from every compile alike.
 load("@prelude//rust:cargo_buildscript.bzl", "buildscript_run")
 load("@prelude//rust:cargo_package.bzl", "cargo")
 load("//build/platforms:defs.bzl", "EXEC_LIKE_TARGET", "MODES", "TARGETS")
-load("@prelude//rust:link_info.bzl", "RustProcMacroPlugin")
-load("@prelude//rust:sources.bzl", "RustSources")
+load(
+    "@prelude//rust:link_info.bzl",
+    "RustCrate",
+    "RustGraph",
+    "RustGraphNode",
+    "RustLinkInfo",
+    "RustProcMacroPlugin",
+)
 
 # The purpose (build/constraints) decides the features of the workspace's
 # own crates only: reindeer resolves a third-party crate's features once for
@@ -91,7 +99,33 @@ _third_party_platform = transition(
 )
 
 def _without_sources_impl(ctx: AnalysisContext) -> list[Provider]:
-    return [p for p in ctx.attrs.actual.providers if not isinstance(p, RustSources)]
+    providers = []
+    for p in ctx.attrs.actual.providers:
+        node = p.graph.value if isinstance(p, RustLinkInfo) else None
+        if node and node.crate:
+            crate = node.crate
+            node = RustGraphNode(
+                crate = RustCrate(
+                    metadata = crate.metadata,
+                    label = crate.label,
+                    crate = crate.crate,
+                    outputs = crate.outputs,
+                    srcs = ctx.actions.symlinked_dir("no-srcs", {}),
+                    proc_macro_deps = crate.proc_macro_deps,
+                ),
+                merged_link_infos = node.merged_link_infos,
+                linkable_graphs = node.linkable_graphs,
+                exported_deps = node.exported_deps,
+            )
+            p = RustLinkInfo(
+                crate = p.crate,
+                strategies = p.strategies,
+                graph = ctx.actions.tset(RustGraph, value = node, children = p.graph.children),
+                shared_libs = p.shared_libs,
+                third_party_build_info = p.third_party_build_info,
+            )
+        providers.append(p)
+    return providers
 
 _without_sources = rule(
     impl = _without_sources_impl,

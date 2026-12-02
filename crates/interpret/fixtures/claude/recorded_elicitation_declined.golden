@@ -21,7 +21,7 @@ item boundary:1 boundary final at=1793423887952 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423887952 conversation=57c1d176-c8b7-43cf-94c7-ced7594aecf3 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=d21effe9-696e-4625-9c50-0dc564aac513
-item d21effe9-696e-4625-9c50-0dc564aac513 status final at=1793423887954 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item d21effe9-696e-4625-9c50-0dc564aac513 status final at=1793423887954 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 17 recorded 16: fact Stream type=stream_event uuid=ff92dae6-099e-443b-9d91-8fda427d1ac9
 snapshot WORKING queue=[] working_on=- at=1793423888850 conversation=57c1d176-c8b7-43cf-94c7-ced7594aecf3 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20409/? tasks=? active=[] usage=? servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 18 recorded 17: fact Stream type=stream_event uuid=0d4c5bc5-16ce-4aa0-a867-301b14308123
@@ -41,7 +41,7 @@ item toolu_01CbaWDAuMPFJfgysPp443hc tool final at=1793423889468 text="" ToolSear
 ## 47 recorded 46: fact Stream type=rate_limit_event uuid=decf69ef-0684-4d0b-a005-9cad674e7e59
 snapshot WORKING queue=[] working_on=- at=1793423889480 conversation=57c1d176-c8b7-43cf-94c7-ced7594aecf3 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20409/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 49 recorded 48: fact Stream type=system subtype=status uuid=66b27f65-c7af-4991-a540-c2c5d3ef4fac
-item 66b27f65-c7af-4991-a540-c2c5d3ef4fac status final at=1793423889484 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 66b27f65-c7af-4991-a540-c2c5d3ef4fac status final at=1793423889484 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 51 recorded 50: fact Stream type=stream_event uuid=00ea1428-e904-4b34-93b2-d5ba28b3b5d8
 snapshot WORKING queue=[] working_on=- at=1793423890298 conversation=57c1d176-c8b7-43cf-94c7-ced7594aecf3 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20707/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 52 recorded 51: fact Stream type=stream_event uuid=5eb6cadd-2051-4d36-8099-5ce7da1499a2
@@ -60,7 +60,7 @@ snapshot WORKING queue=[] working_on=- at=1793423890388 conversation=57c1d176-c8
 ## 73 recorded 72: fact Stream type=user uuid=89123ea0-4217-43f3-936e-8ed8e77d5bc3
 item toolu_016pZBLH3jCUq3rgKZxAArtR tool final at=1793423890298 text="" external·ask_the_operator TOOL_STATE_SUCCEEDED ended=1793423890391 input="{\"word\":\"ALBATROSS\"}" out="elicitation decline" turn=1
 ## 75 recorded 74: fact Stream type=system subtype=status uuid=3cd4c9db-9cd2-45f3-8df6-c926d2becda4
-item 3cd4c9db-9cd2-45f3-8df6-c926d2becda4 status final at=1793423890393 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 3cd4c9db-9cd2-45f3-8df6-c926d2becda4 status final at=1793423890393 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 77 recorded 76: fact Stream type=stream_event uuid=355b85e9-836f-4b12-8bce-c6846dee274e
 snapshot WORKING queue=[] working_on=- at=1793423891205 conversation=57c1d176-c8b7-43cf-94c7-ced7594aecf3 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20805/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[external:TOOL_SERVER_STATUS_READY,amux:TOOL_SERVER_STATUS_READY]
 ## 78 recorded 77: fact Stream type=stream_event uuid=e9d01a57-e220-4c70-ade8-25df51d2125c

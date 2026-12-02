@@ -34,7 +34,7 @@ item boundary:1 boundary final at=1793425113716 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-sonnet-5-5 effort=high permission=acceptEdits mode=default
 snapshot WORKING queue=[] working_on=- at=1793425113716 conversation=5cbfdf0e-8354-45fd-b255-fcb00f517384 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 25 recorded 24: fact Stream type=system subtype=status uuid=f8ab13a7-5960-44ab-9039-010dae9febe9
-item f8ab13a7-5960-44ab-9039-010dae9febe9 status final at=1793425113718 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item f8ab13a7-5960-44ab-9039-010dae9febe9 status final at=1793425113718 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 28 recorded 27: fact Stream type=stream_event uuid=f1b3b3e0-11cc-4808-b999-b6291abaa8b7
 snapshot WORKING queue=[] working_on=- at=1793425114733 conversation=5cbfdf0e-8354-45fd-b255-fcb00f517384 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19560/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 30 recorded 29: fact Stream type=stream_event uuid=ea565516-7347-4af0-b408-29ab327f6964
@@ -46,7 +46,7 @@ snapshot WORKING queue=[] working_on=- at=1793425116191 conversation=5cbfdf0e-83
 ## 52 recorded 51: fact Stream type=user uuid=d6671576-e450-419d-b66f-56fa85c0eba7
 item toolu_01N5X1ULaJQ9gpEGYM2xqbG7 tool final at=1793425114734 text="" Write TOOL_STATE_SUCCEEDED ended=1793425116208 created input=write:"<MACHINE_PATH>" out="File created successfully at: <MACHINE_PATH> (file state is …" turn=1
 ## 54 recorded 53: fact Stream type=system subtype=status uuid=21c3446e-52ab-4b3a-8708-b39ee4cd6c38
-item 21c3446e-52ab-4b3a-8708-b39ee4cd6c38 status final at=1793425116211 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 21c3446e-52ab-4b3a-8708-b39ee4cd6c38 status final at=1793425116211 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 56 recorded 55: fact Stream type=stream_event uuid=d1e73bde-9260-4145-898c-d97dd7001eab
 snapshot WORKING queue=[] working_on=- at=1793425117206 conversation=5cbfdf0e-8354-45fd-b255-fcb00f517384 model_name="Sonnet 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=19711/? tasks=? active=[] usage=ok 5h:23%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 57 recorded 56: fact Stream type=stream_event uuid=3a9cdb86-60f7-46f7-9d57-d43ecfbfa532

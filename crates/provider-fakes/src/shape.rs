@@ -159,7 +159,7 @@ impl Classifier {
     /// The group of a frame the provider sent.
     pub fn provider(&mut self, kind: Kind, frame: &Value) -> String {
         match kind {
-            Kind::Claude => sdk_group(&self.requests, frame),
+            Kind::Claude => claude_group(&self.requests, frame),
             Kind::Codex => codex_group(&self.requests, frame),
             Kind::Acp => acp_group(&self.requests, frame),
         }
@@ -209,8 +209,8 @@ fn content_kind(message: &Value) -> String {
     }
 }
 
-fn sdk_group(requests: &BTreeMap<String, String>, frame: &Value) -> String {
-    let group = session_sdk_group(requests, frame);
+fn claude_group(requests: &BTreeMap<String, String>, frame: &Value) -> String {
+    let group = session_claude_group(requests, frame);
     // What Claude forwards of a subagent's names it: shaped as the
     // session's own frames are, apart from them.
     if frame["agent_id"].is_string() || frame["request"]["agent_id"].is_string() {
@@ -220,7 +220,7 @@ fn sdk_group(requests: &BTreeMap<String, String>, frame: &Value) -> String {
     }
 }
 
-fn session_sdk_group(requests: &BTreeMap<String, String>, frame: &Value) -> String {
+fn session_claude_group(requests: &BTreeMap<String, String>, frame: &Value) -> String {
     let kind = text(&frame["type"]);
     match kind {
         "system" | "result" => format!("{kind}/{}", text(&frame["subtype"])),

@@ -542,7 +542,7 @@ merge-main:
 # Run the live provider compatibility lane for one kind (claude or
 # codex) and scenario (initialize, respond, decide, interrupt,
 # resume, plan, questions, usage, catalogue, host_catalogue, permission, mode,
-# a headless-corpus scenario for claude, or all), under the
+# a corpus scenario for claude, or all), under the
 # operator's existing login. The acp kind takes an agent and a scenario
 # instead (`just live acp grok cancel`, `just live acp all all`; lists may
 # be comma-separated), drives the agent with a scripted ACP client through

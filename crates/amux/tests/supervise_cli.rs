@@ -1224,7 +1224,7 @@ async fn under_a_supervisor_an_experiment_switch_restarts_the_daemon_through_it(
                 "new",
                 "claude",
                 "--name",
-                "sdk",
+                "claude",
                 "--cwd",
                 &work,
                 "--prompt",
@@ -1327,5 +1327,5 @@ async fn under_a_supervisor_an_experiment_switch_restarts_the_daemon_through_it(
     )
     .await
     .expect("one restart");
-    desk.run(&["settle", "sdk"]).await;
+    desk.run(&["settle", "claude"]).await;
 }

@@ -1,5 +1,5 @@
 shell |  | agents | 0,62,402,778
-chat |  | decision-sdk | 0,116,402,724
+chat |  | decision-claude | 0,116,402,724
 chat.row.prompt | Check the deployment once. |  | 16,108,370,110
 chat.prose.render |  | rendered | 83,118,289,90
 chat.row.command | Wants to run, deploy --check |  | 16,230,370,80
@@ -11,7 +11,7 @@ ask.choice.0 | Allow |  | 28,749,169,65
 ask.deny | Deny… |  | 205,749,169,65
 chat.more | More |  | 347,66,33,36
 chat.header | /p/t/a/n/d/work · desk | live | 76,66,175,36
-chat.title | decision-sdk | decision-sdk | 76,66,175,36
+chat.title | decision-claude | decision-claude | 76,66,175,36
  | Wants to run a command |  | 62,340,218,86
  | More |  | 338,361,44,44
  | deploy --check |  | 28,438,346,62
@@ -21,6 +21,6 @@ chat.title | decision-sdk | decision-sdk | 76,66,175,36
  | Check the deployment once. |  | 16,108,370,110
  | Wants to run, deploy --check |  | 16,230,370,80
 BackButton | Agents |  | 16,62,44,44
- | decision-sdk, /p/t/a/n/d/work · desk |  | 76,66,175,36
+ | decision-claude, /p/t/a/n/d/work · desk |  | 76,66,175,36
  | More |  | 347,66,33,36
  | Back |  | 16,70,44,28

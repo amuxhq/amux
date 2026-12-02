@@ -86,7 +86,7 @@ pub struct Setup {
 }
 
 impl Setup {
-    pub fn sdk() -> Self {
+    pub fn claude() -> Self {
         Self {
             kind: Kind::Claude,
             provider: "",

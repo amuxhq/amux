@@ -28,9 +28,9 @@ fn host_saying(capabilities: AgentCapabilities) -> wire::HostEntry {
 /// with no snapshot yet reads it.
 #[test]
 fn the_hosts_word_stands_until_the_agent_says() {
-    let mut headless = agent(Kind::Claude);
-    headless.provider = "claude".into();
-    let mut state = SessionState::new(headless, CAP);
+    let mut claude = agent(Kind::Claude);
+    claude.provider = "claude".into();
+    let mut state = SessionState::new(claude, CAP);
     assert_eq!(state.capabilities(), AgentCapabilities::default());
     state.update(Msg::Host(host_offering(
         "claude",

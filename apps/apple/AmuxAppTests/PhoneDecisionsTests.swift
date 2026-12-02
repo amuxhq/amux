@@ -169,7 +169,7 @@ final class PhoneDecisionsTests: XCTestCase {
             frame: ScriptedChat.frame(phase: .needsYou),
             card: CatalogFixtures.card(
                 .claude, .command(command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "", description: "Run the spec suite"),
-                CatalogFixtures.sdkPermissionChoices)))
+                CatalogFixtures.claudePermissionChoices)))
         XCTAssertNil(try menuItem("Stop the turn"), "the ask card still offers \"Stop the turn\"")
         XCTAssertNotNil(try menuItem("Interrupt"), "the ask card offers Interrupt to end the turn")
     }

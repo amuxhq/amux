@@ -125,7 +125,7 @@ impl Pair {
     fn send(&self, id: &[u8], text: &str) -> Request<SendInputRequest> {
         Request::new(SendInputRequest {
             agent_id: self.agent.id.as_bytes().to_vec(),
-            input: Some(sdk_prompt(id, text)),
+            input: Some(claude_prompt(id, text)),
         })
     }
 

@@ -1,6 +1,6 @@
 //! The journey scripts are scripts the fakes can play.
 
-use provider_fakes::{Script, Step, codex, sdk};
+use provider_fakes::{Script, Step, claude, codex};
 
 /// Most journey scripts are written for any provider; one a single
 /// provider's own beats need (Claude's failed sign-in, say) need
@@ -23,7 +23,7 @@ fn every_journey_script_loads_and_every_fake_it_is_for_accepts_it() {
             .map(|(_, providers)| *providers);
         let script = Script::load(&path).unwrap_or_else(|error| panic!("{error}"));
         for (provider, raises, plays) in [
-            ("Claude", sdk::RAISES, sdk::PLAYS),
+            ("Claude", claude::RAISES, claude::PLAYS),
             ("Codex", codex::RAISES, codex::PLAYS),
         ] {
             let plays: &[&str] = match only {

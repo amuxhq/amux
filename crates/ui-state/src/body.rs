@@ -15,7 +15,7 @@ use wire::{
 /// an item kind this build does not know; views draw it as unrecognized.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ItemBody {
-    /// Either Claude kind's item.
+    /// Claude's item.
     Claude(wire::claude_item::Kind),
     Codex(wire::codex_item::Kind),
     /// Any ACP agent's item: one envelope serves them all.
@@ -61,7 +61,7 @@ impl ItemBody {
                 Claude::ApiError(error) => api_error(error),
                 Claude::Boundary(_) => ItemClass::Boundary,
                 Claude::AgentMessage(_) => ItemClass::AgentMessage,
-                Claude::Status(status) if status.status() == wire::SdkStatus::Compacting => {
+                Claude::Status(status) if status.status() == wire::ClaudeStatusKind::Compacting => {
                     ItemClass::Compacting
                 }
                 Claude::Status(_) => ItemClass::Silent,
@@ -438,8 +438,8 @@ fn codex_work(work: &wire::Work) -> ItemClass {
 }
 
 /// The agent a call opens: the provider subagent or amux child it started
-/// or continues, once the interpreter knows it. Headless and terminal
-/// Claude name it on the Agent call, on a SendMessage continuing it and on
+/// or continues, once the interpreter knows it. Claude
+/// names it on the Agent call, on a SendMessage continuing it and on
 /// amux's spawn; Codex on a collab call that starts or continues a child
 /// thread, and on amux's spawn. A call from before amux knew it names none,
 /// and draws as it always did.

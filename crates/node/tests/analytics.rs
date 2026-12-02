@@ -34,7 +34,7 @@ async fn start(install: &Install, boot: &str, recording: &Arc<Recording>) -> Dae
         .expect("the daemon starts")
 }
 
-fn sdk(of: claude_input::Of) -> Input {
+fn claude(of: claude_input::Of) -> Input {
     Input::new(
         uuid::Uuid::new_v4().as_bytes().to_vec(),
         ClaudeInput { of: Some(of) },
@@ -157,7 +157,7 @@ async fn a_persons_prompts_and_answers_count_and_keys_do_not() {
         );
     }
 
-    let prompt = sdk(claude_input::Of::Prompt(PromptInput {
+    let prompt = claude(claude_input::Of::Prompt(PromptInput {
         text: "a prompt the analytics never carries".into(),
         attachments: Vec::new(),
     }));
@@ -165,12 +165,12 @@ async fn a_persons_prompts_and_answers_count_and_keys_do_not() {
         .send_input(send(&worker, prompt.clone()))
         .await
         .unwrap();
-    let answer = sdk(claude_input::Of::Answer(ClaudeAnswer {
+    let answer = claude(claude_input::Of::Answer(ClaudeAnswer {
         ask_key: "ask-1".into(),
         of: Some(claude_answer::Of::Question(QuestionAnswer::default())),
     }));
     person.send_input(send(&worker, answer)).await.unwrap();
-    let interrupt = sdk(claude_input::Of::Interrupt(Interrupt {}));
+    let interrupt = claude(claude_input::Of::Interrupt(Interrupt {}));
     person.send_input(send(&worker, interrupt)).await.unwrap();
 
     // The phone's app counts its own coming to the front, so its listing

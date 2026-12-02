@@ -26,7 +26,6 @@ pub mod mcp;
 mod platform;
 pub mod playback;
 pub mod script;
-pub mod sdk;
 pub mod shape;
 
 pub use conformance::{Drift, conformance};

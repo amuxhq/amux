@@ -21,7 +21,7 @@ item boundary:1 boundary final at=1793423391836 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423391836 conversation=1415b6fb-0762-40ad-9ac9-e21a35db7f06 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=3a275fd4-e7b6-4bac-a500-f3266c3edf63
-item 3a275fd4-e7b6-4bac-a500-f3266c3edf63 status final at=1793423391838 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 3a275fd4-e7b6-4bac-a500-f3266c3edf63 status final at=1793423391838 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 17 recorded 16: fact Stream type=stream_event uuid=2ff7af18-3ae4-43db-ae0c-665f0e6c34ea
 snapshot WORKING queue=[] working_on=- at=1793423393316 conversation=1415b6fb-0762-40ad-9ac9-e21a35db7f06 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20404/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 42 recorded 41: fact Stream type=assistant uuid=698b46bf-6431-42bc-835f-783b80d98cc5
@@ -38,7 +38,7 @@ effect reply stdin-4 accepted
 item toolu_019QH7C1i8pbeVtX3NLA6S2p ask final at=1793423393317 text="" question×1 ASK_OUTCOME_ANSWERED answered 1 of 1 [Blue] turn=1
 snapshot WORKING queue=[] working_on=- at=1793423393764 conversation=1415b6fb-0762-40ad-9ac9-e21a35db7f06 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20404/? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 58 recorded 57: fact Stream type=system subtype=status uuid=0652dcca-f74a-4e81-b579-7c266976dbfe
-item 0652dcca-f74a-4e81-b579-7c266976dbfe status final at=1793423393770 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 0652dcca-f74a-4e81-b579-7c266976dbfe status final at=1793423393770 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 60 recorded 59: fact Stream type=stream_event uuid=a2a8201c-216d-4338-b679-221a88919c31
 snapshot WORKING queue=[] working_on=- at=1793423394517 conversation=1415b6fb-0762-40ad-9ac9-e21a35db7f06 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20601/? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 61 recorded 60: fact Stream type=stream_event uuid=c751705f-c329-4aad-8bfc-bd91ac39d029

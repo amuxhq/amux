@@ -17,13 +17,15 @@
 //! plays its steps while no turn runs, and its notification starts Claude's
 //! follow-up turn.
 
+pub mod support;
+
 use std::collections::{BTreeMap, VecDeque};
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, BufReader, Stdout};
 use tokio::sync::mpsc;
 
-use crate::claude::{Args, Ids, timestamp, uuid};
+use crate::claude::support::{Args, Ids, timestamp, uuid};
 use crate::lines::Out;
 use crate::script::{Ask, OfferedCommand, OfferedModel, Question, Script, Step, Subagent, Tool};
 use crate::{DRIFT_EXIT, Mode};
@@ -35,7 +37,7 @@ pub const PLAYS: &[&str] = &["usage", "auth_failed", "subagents", "background_su
 
 pub fn main() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if crate::claude::answered_version(&args) {
+    if crate::claude::support::answered_version(&args) {
         return 0;
     }
     if let Some(refusal) = Args::parse(&args).managed_refusal() {
@@ -653,7 +655,7 @@ impl Engine {
             "analytics_disabled": false,
             "apiKeySource": "none",
             "capabilities": ["interrupt_receipt_v1", "msg_lifecycle_v1"],
-            "claude_code_version": crate::claude::VERSION,
+            "claude_code_version": crate::claude::support::VERSION,
             "cwd": self.cwd,
             "fast_mode_disabled_reason": "sdk_opt_in_required",
             "fast_mode_state": "off",
@@ -1692,7 +1694,7 @@ impl Engine {
             ),
             Ok(output) => {
                 if self.edit_files
-                    && let Err(error) = crate::claude::apply_file_tool(&name, input)
+                    && let Err(error) = crate::claude::support::apply_file_tool(&name, input)
                 {
                     eprintln!("fake-claude: {name}: {error}");
                 }

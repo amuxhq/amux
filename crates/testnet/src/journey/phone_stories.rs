@@ -40,7 +40,7 @@ pub(crate) fn shared<D: Driver>() -> Vec<(&'static str, Tell<D>)> {
     vec![
         ("reach-host", reach_host),
         ("conversation-decision-claude", |j| {
-            conversation_decision(j, "decision-sdk")
+            conversation_decision(j, "decision-claude")
         }),
         ("conversation-decision-codex", |j| {
             conversation_decision(j, "decision-codex")
@@ -2588,7 +2588,7 @@ fn accessibility<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;
     let size = journey.large_text()?;
     pair_by_code(journey, "desk")?;
-    let agent = open_agent(journey, "decision-sdk")?;
+    let agent = open_agent(journey, "decision-claude")?;
     journey.screen("chat", &[])?;
     send(journey, PROMPT)?;
     let card = journey.wait(
@@ -2603,12 +2603,12 @@ fn accessibility<D: Driver>(journey: &mut D) -> Proved {
     )?;
     let settled = journey.wait_chat(
         "desk",
-        "decision-sdk",
+        "decision-claude",
         |chat| phase(chat) == "IDLE" && super::holds(chat, REPLY),
         "turn-settled",
     )?;
     reflected_once(&settled, PROMPT)?;
-    let lines = journey.provider_input("decision-sdk", "provider-input")?;
+    let lines = journey.provider_input("decision-claude", "provider-input")?;
     if lines
         .iter()
         .filter(|line| line.to_lowercase().contains("allow"))
@@ -3364,7 +3364,7 @@ fn shoot<D: Driver>(journey: &mut D, label: &str) -> Result<(), String> {
     journey.reduce_motion(false)
 }
 
-/// Every way a turn ends, folded as Codex folds it, played by a headless
+/// Every way a turn ends, folded as Codex folds it, played by a
 /// Claude agent: the phone's half of the `fold-turns` story.
 fn fold_turns<D: Driver>(journey: &mut D) -> Proved {
     journey.launch(Launch::plain())?;

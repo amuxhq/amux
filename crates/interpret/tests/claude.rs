@@ -1,4 +1,4 @@
-//! The Claude interpreter against the recorded headless sessions in
+//! The Claude interpreter against the recorded sessions in
 //! fixtures/claude/live and authored facts for what no recording shows.
 
 use std::collections::BTreeMap;
@@ -347,7 +347,7 @@ fn a_stop_after_a_message_handed_to_an_idle_claude_interrupts_its_turn() {
     );
 }
 
-/// The SDK probe found the uuid on a stdin message echoed on its replay and
+/// The Claude probe found the uuid on a stdin message echoed on its replay and
 /// lifecycle frames, and found messages written during a turn folding into
 /// it: reflections are matched by that id, not by arrival order.
 #[test]
@@ -525,7 +525,7 @@ fn attached_chart() -> (String, wire::Attachment) {
     (attachments::element(&attachment, Some(&path)), attachment)
 }
 
-fn sdk_input(id: &[u8], of: wire::claude_input::Of) -> Event {
+fn claude_input(id: &[u8], of: wire::claude_input::Of) -> Event {
     Event::Input(wire::Input::new(
         id.to_vec(),
         wire::ClaudeInput { of: Some(of) },
@@ -548,7 +548,7 @@ fn an_interrupt_before_claude_starts_leaves_the_queued_prompt_to_run() {
         text: "Run the test suite and report.".into(),
         ..Default::default()
     });
-    let queued = Claude::step(&mut state, sdk_input(b"first", prompt));
+    let queued = Claude::step(&mut state, claude_input(b"first", prompt));
     assert!(
         !queued
             .effects
@@ -563,7 +563,7 @@ fn an_interrupt_before_claude_starts_leaves_the_queued_prompt_to_run() {
     }
 
     let interrupt = wire::claude_input::Of::Interrupt(wire::Interrupt {});
-    let stopped = Claude::step(&mut state, sdk_input(b"stop", interrupt));
+    let stopped = Claude::step(&mut state, claude_input(b"stop", interrupt));
     assert!(
         stopped.effects.iter().any(|effect| matches!(
             effect,
@@ -853,7 +853,7 @@ fn a_permission_claude_does_not_offer_is_refused() {
     let mut state = started();
     let refused = Claude::step(
         &mut state,
-        sdk_input(
+        claude_input(
             b"p1",
             wire::claude_input::Of::Permission(wire::SetPermission {
                 value: "bypassPermissions".into(),
@@ -870,7 +870,7 @@ fn a_permission_claude_does_not_offer_is_refused() {
     );
     let set = Claude::step(
         &mut state,
-        sdk_input(
+        claude_input(
             b"p2",
             wire::claude_input::Of::Permission(wire::SetPermission {
                 value: "acceptEdits".into(),
@@ -911,7 +911,7 @@ fn compacting_status_is_an_item() {
             let kind = wire::ClaudeItem::decode(item.body.as_slice()).ok()?.kind?;
             // Claude's other statuses ("requesting") are items too.
             let kept = match &kind {
-                Kind::Status(status) => status.status == wire::SdkStatus::Compacting as i32,
+                Kind::Status(status) => status.status == wire::ClaudeStatusKind::Compacting as i32,
                 Kind::Compaction(_) => true,
                 _ => false,
             };
@@ -924,7 +924,7 @@ fn compacting_status_is_an_item() {
             (
                 "0f824bf4-6639-415d-bacc-1515a418fa59".to_owned(),
                 Kind::Status(wire::ClaudeStatus {
-                    status: wire::SdkStatus::Compacting as i32,
+                    status: wire::ClaudeStatusKind::Compacting as i32,
                     word: "compacting".into(),
                 }),
             ),
@@ -1095,7 +1095,7 @@ fn a_pick_is_said_once_claude_took_it() {
 
     let asked = Claude::step(
         &mut state,
-        sdk_input(
+        claude_input(
             b"m",
             wire::claude_input::Of::Model(wire::SetModel {
                 model: Some("haiku".into()),
@@ -1114,7 +1114,7 @@ fn a_pick_is_said_once_claude_took_it() {
 
     let asked = Claude::step(
         &mut state,
-        sdk_input(
+        claude_input(
             b"e",
             wire::claude_input::Of::Effort(wire::SetEffort {
                 effort: Some("high".into()),
@@ -1248,7 +1248,7 @@ fn a_built_in_commands_synthetic_answer_is_its_output_not_a_reply() {
 }
 
 /// amux's attach tool answers with the attachment's element, naming the
-/// blob by hash and its path on this host, as QA recorded on headless
+/// blob by hash and its path on this host, as QA recorded on
 /// Claude. The tool's step carries the attachment, not the element's text
 /// with the host's path.
 #[test]
@@ -1483,7 +1483,7 @@ fn subagent_assistant(uuid: &str, content: Value) -> Event {
     }))
 }
 
-fn sdk_snapshot(stepped: &interpret::Stepped) -> Option<(wire::Phase, wire::ClaudeSnapshot)> {
+fn claude_snapshot(stepped: &interpret::Stepped) -> Option<(wire::Phase, wire::ClaudeSnapshot)> {
     use prost::Message as _;
     stepped.step.snapshot.as_ref().map(|snapshot| {
         (
@@ -1642,7 +1642,7 @@ fn a_subagents_frames_leave_the_main_thread_alone() {
     ];
     for frame in frames {
         let stepped = Claude::step(&mut state, frame);
-        if let Some((phase, snapshot)) = sdk_snapshot(&stepped) {
+        if let Some((phase, snapshot)) = claude_snapshot(&stepped) {
             let envelope = stepped.step.snapshot.as_ref().unwrap();
             assert_ne!(phase, wire::Phase::Working, "no turn starts");
             assert_eq!(envelope.settings().model.as_deref(), Some("claude-root"));
@@ -1676,7 +1676,7 @@ fn a_subagents_interruption_does_not_mark_the_turn() {
         text: "go".into(),
         ..Default::default()
     });
-    Claude::step(&mut state, sdk_input(b"p1", prompt));
+    Claude::step(&mut state, claude_input(b"p1", prompt));
     Claude::step(
         &mut state,
         subagent(json!({
@@ -1734,7 +1734,7 @@ fn a_subagents_ask_opens_in_its_own_chat() {
     let (phase, snapshot) = part_snapshot(&asked).expect("the subagent's snapshot");
     assert_eq!(phase, wire::Phase::NeedsYou);
     assert_eq!(snapshot.asks.len(), 1);
-    if let Some((_, host)) = sdk_snapshot(&asked) {
+    if let Some((_, host)) = claude_snapshot(&asked) {
         assert!(host.asks.is_empty(), "the agent holds the subagent's ask");
     }
 }
@@ -2031,7 +2031,7 @@ fn a_prompt_goes_in_while_a_background_subagent_works() {
         text: "meanwhile".into(),
         ..Default::default()
     });
-    let sent = Claude::step(&mut state, sdk_input(b"p1", prompt));
+    let sent = Claude::step(&mut state, claude_input(b"p1", prompt));
     assert!(
         sent.effects
             .iter()
@@ -2052,7 +2052,7 @@ fn a_background_subagents_calls_and_asks_outlive_the_turn() {
         text: "count in the background".into(),
         ..Default::default()
     });
-    Claude::step(&mut state, sdk_input(b"p1", prompt));
+    Claude::step(&mut state, claude_input(b"p1", prompt));
     let root = |uuid: &str, content: Value| {
         stream(json!({
             "type": "assistant", "uuid": uuid, "session_id": "s", "parent_tool_use_id": null,
@@ -2413,7 +2413,7 @@ fn a_result_that_answers_none_of_amuxs_messages_leaves_the_persons_turn() {
             text: "go".into(),
             ..Default::default()
         });
-        Claude::step(&mut state, sdk_input(b"p1", prompt));
+        Claude::step(&mut state, claude_input(b"p1", prompt));
         Claude::step(
             &mut state,
             stream(json!({
@@ -2423,7 +2423,7 @@ fn a_result_that_answers_none_of_amuxs_messages_leaves_the_persons_turn() {
         );
         let stray = Claude::step(&mut state, result_frame("r-bg", foreign));
         assert!(turn_outcomes(&stray).is_empty(), "{what}: the turn goes on");
-        if let Some((phase, snapshot)) = sdk_snapshot(&stray) {
+        if let Some((phase, snapshot)) = claude_snapshot(&stray) {
             assert_ne!(phase, wire::Phase::Idle, "{what}");
             assert_eq!(snapshot.asks.len(), 1, "{what}: the ask stays open");
         }
@@ -2448,7 +2448,7 @@ fn a_task_notifications_result_naming_amuxs_message_ends_the_turn() {
         text: "go".into(),
         ..Default::default()
     });
-    Claude::step(&mut state, sdk_input(b"p1", prompt));
+    Claude::step(&mut state, claude_input(b"p1", prompt));
     let ended = Claude::step(
         &mut state,
         result_frame(
@@ -2469,7 +2469,7 @@ fn a_flagged_ask_offers_no_scope_and_says_it_defaults_to_no() {
         text: "clean".into(),
         ..Default::default()
     });
-    Claude::step(&mut state, sdk_input(b"p1", prompt));
+    Claude::step(&mut state, claude_input(b"p1", prompt));
     let asked = Claude::step(
         &mut state,
         stream(json!({
@@ -2483,7 +2483,7 @@ fn a_flagged_ask_offers_no_scope_and_says_it_defaults_to_no() {
             },
         })),
     );
-    let (_, snapshot) = sdk_snapshot(&asked).expect("a snapshot");
+    let (_, snapshot) = claude_snapshot(&asked).expect("a snapshot");
     let Some(wire::claude_ask::Body::Permission(permission)) = &snapshot.asks[0].body else {
         panic!("{:?}", snapshot.asks);
     };
@@ -2519,7 +2519,7 @@ fn claudes_text_reaches_the_wire_without_terminal_codes() {
         text: "/cost".into(),
         ..Default::default()
     });
-    Claude::step(&mut state, sdk_input(b"p1", prompt));
+    Claude::step(&mut state, claude_input(b"p1", prompt));
     let facts = [
         json!({"type": "system", "subtype": "status", "status": red("thinking"), "uuid": "st1", "session_id": "s"}),
         json!({"type": "system", "subtype": "model_refusal_fallback", "trigger": "refusal", "direction": "down",
@@ -2597,7 +2597,7 @@ fn a_plan_approval_switches_to_never_ask_where_claude_offers_it() {
         text: "plan it".into(),
         ..Default::default()
     });
-    Claude::step(&mut state, sdk_input(b"p1", prompt));
+    Claude::step(&mut state, claude_input(b"p1", prompt));
     let asked = Claude::step(
         &mut state,
         stream(json!({
@@ -2606,7 +2606,7 @@ fn a_plan_approval_switches_to_never_ask_where_claude_offers_it() {
                 "input": {"plan": "1. Do it."}, "tool_use_id": "t1"},
         })),
     );
-    let (_, snapshot) = sdk_snapshot(&asked).expect("a snapshot");
+    let (_, snapshot) = claude_snapshot(&asked).expect("a snapshot");
     let Some(wire::claude_ask::Body::Plan(plan)) = &snapshot.asks[0].body else {
         panic!("{:?}", snapshot.asks);
     };
@@ -2639,7 +2639,7 @@ fn a_window_reported_without_its_use_keeps_what_was_held_or_reads_unknown() {
         &mut state,
         report(json!({"status": "rejected", "rateLimitType": "overage"})),
     );
-    let (_, snapshot) = sdk_snapshot(&stepped).expect("a snapshot");
+    let (_, snapshot) = claude_snapshot(&stepped).expect("a snapshot");
     let usage = snapshot.usage.expect("usage");
     let meter = |name: &str| {
         usage
@@ -2708,7 +2708,7 @@ fn a_stopped_job_reads_stopping_until_claude_says_it_ended() {
             .unwrap_or_else(|| panic!("no job {key} in {jobs:?}"))
     };
 
-    let (stopped, jobs) = step(&mut state, sdk_input(b"s1", stop("b1")));
+    let (stopped, jobs) = step(&mut state, claude_input(b"s1", stop("b1")));
     assert!(
         matches!(
             verdict(&stopped, b"s1"),
@@ -2722,7 +2722,7 @@ fn a_stopped_job_reads_stopping_until_claude_says_it_ended() {
     assert_eq!(requests[0]["request"]["task_id"], "b1");
     assert!(job(&jobs, "b1").stopping && !job(&jobs, "b2").stopping);
 
-    let (refused, _) = step(&mut state, sdk_input(b"s2", stop("b2")));
+    let (refused, _) = step(&mut state, claude_input(b"s2", stop("b2")));
     let request_id = stop_requests(&refused)[0]["request_id"].clone();
     let (_, jobs) = step(
         &mut state,
@@ -2746,7 +2746,7 @@ fn a_stopped_job_reads_stopping_until_claude_says_it_ended() {
     );
     assert!(jobs.iter().all(|job| job.key != "b1"), "{jobs:?}");
 
-    let (unknown, _) = step(&mut state, sdk_input(b"s3", stop("nope")));
+    let (unknown, _) = step(&mut state, claude_input(b"s3", stop("nope")));
     assert!(
         matches!(
             verdict(&unknown, b"s3"),
@@ -3092,7 +3092,7 @@ fn a_permission_granted_for_the_session_is_held_until_the_process_ends() {
     );
     assert!(!Claude::holds(&state).session_grant);
     let allow = |scope: u32| {
-        sdk_input(
+        claude_input(
             b"answer",
             wire::claude_input::Of::Answer(wire::ClaudeAnswer {
                 ask_key: "ask-1".into(),
@@ -3150,7 +3150,7 @@ fn an_approved_plan_moves_the_permission_and_holds_nothing() {
         text: "plan it".into(),
         ..Default::default()
     });
-    Claude::step(&mut state, sdk_input(b"p1", prompt));
+    Claude::step(&mut state, claude_input(b"p1", prompt));
     Claude::step(
         &mut state,
         stream(json!({
@@ -3159,7 +3159,7 @@ fn an_approved_plan_moves_the_permission_and_holds_nothing() {
                 "input": {"plan": "1. Do it."}, "tool_use_id": "t1"},
         })),
     );
-    let approve = sdk_input(
+    let approve = claude_input(
         b"a1",
         wire::claude_input::Of::Answer(wire::ClaudeAnswer {
             ask_key: "req-1".into(),
@@ -3227,7 +3227,7 @@ fn plan_declared(req: &str) -> Event {
 }
 
 fn plan_answer(req: &str, choice: wire::PlanChoice) -> Event {
-    sdk_input(
+    claude_input(
         format!("a-{req}").as_bytes(),
         wire::claude_input::Of::Answer(wire::ClaudeAnswer {
             ask_key: req.into(),
@@ -3240,7 +3240,7 @@ fn plan_answer(req: &str, choice: wire::PlanChoice) -> Event {
 }
 
 fn set_mode(id: &[u8], value: &str) -> Event {
-    sdk_input(
+    claude_input(
         id,
         wire::claude_input::Of::Mode(wire::SetMode {
             value: value.into(),
@@ -3286,7 +3286,7 @@ fn claude_goes_back_to_the_permission_it_planned_under() {
         text: "plan it".into(),
         ..Default::default()
     });
-    Claude::step(&mut state, sdk_input(b"p1", prompt));
+    Claude::step(&mut state, claude_input(b"p1", prompt));
 
     // Approved as it stands: back to accept edits.
     Claude::step(&mut state, plan_declared("req-1"));
@@ -3319,7 +3319,7 @@ fn claude_goes_back_to_the_permission_it_planned_under() {
     Claude::step(&mut state, mode_taken(id));
     let asked = Claude::step(
         &mut state,
-        sdk_input(
+        claude_input(
             b"q",
             wire::claude_input::Of::Permission(wire::SetPermission {
                 value: "default".into(),
@@ -3341,7 +3341,7 @@ fn claude_goes_back_to_the_permission_it_planned_under() {
     );
     assert_eq!(said_settings(&entered), some("default", "plan"));
     let asked = Claude::step(&mut state, plan_declared("req-2"));
-    let (_, snapshot) = sdk_snapshot(&asked).expect("a snapshot");
+    let (_, snapshot) = claude_snapshot(&asked).expect("a snapshot");
     let Some(wire::claude_ask::Body::Plan(plan)) = &snapshot.asks[0].body else {
         panic!("{:?}", snapshot.asks);
     };
@@ -3624,7 +3624,7 @@ fn an_idle_conversation_on_the_hour_cache_is_compacted_before_it_expires() {
 
     let typed = Claude::step(
         &mut state,
-        sdk_input(
+        claude_input(
             b"p2",
             wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: "carry on".into(),
@@ -3721,7 +3721,7 @@ fn an_idle_compaction_without_its_result_stops_holding_the_queue() {
     assert_eq!(Claude::wake_at(&state), None);
     let typed = Claude::step(
         &mut state,
-        sdk_input(
+        claude_input(
             b"p2",
             wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: "carry on".into(),
@@ -3754,7 +3754,7 @@ fn a_stop_cancels_an_idle_compaction_and_no_turn_of_anybodys() {
     let uuid = compact_sent(&Claude::step(&mut state, Event::Tick { at_ms: due })).unwrap();
     let stopped = Claude::step(
         &mut state,
-        sdk_input(b"s1", wire::claude_input::Of::Interrupt(Default::default())),
+        claude_input(b"s1", wire::claude_input::Of::Interrupt(Default::default())),
     );
     let written: Vec<String> = stopped
         .effects
@@ -3853,7 +3853,7 @@ fn a_subagents_task_is_in_the_sessions_task_list() {
             "tool_use_result": {"task": {"id": "1", "subject": "probe from subagent"}},
         })),
     );
-    let (_, host) = sdk_snapshot(&created).expect("the agent's snapshot");
+    let (_, host) = claude_snapshot(&created).expect("the agent's snapshot");
     let entries: Vec<(String, String)> = host
         .tasks
         .iter()

@@ -59,14 +59,14 @@ enum TaskState {
 // A status Claude reports as an event worth a row; drawn hidden,
 // read by the activity line until the compaction row lands.
 message ClaudeStatus {
-  SdkStatus status = 1;
+  ClaudeStatusKind status = 1;
   // Claude's own word, always carried.
   string word = 2;
 }
 
-enum SdkStatus {
-  SDK_STATUS_UNSPECIFIED = 0;
-  SDK_STATUS_COMPACTING = 1;
+enum ClaudeStatusKind {
+  CLAUDE_STATUS_KIND_UNSPECIFIED = 0;
+  CLAUDE_STATUS_KIND_COMPACTING = 1;
 }
 
 // What only Claude says about its session. Its phase, settings, sign-in,

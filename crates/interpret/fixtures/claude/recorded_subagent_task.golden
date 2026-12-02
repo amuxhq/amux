@@ -21,7 +21,7 @@ item boundary:1 boundary final at=1793423938929 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423938929 conversation=79895c4f-d9bf-4336-8688-b5d2b2d1f834 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=f4e68ade-2abb-4980-9ab6-fbedd3d795d3
-item f4e68ade-2abb-4980-9ab6-fbedd3d795d3 status final at=1793423938932 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item f4e68ade-2abb-4980-9ab6-fbedd3d795d3 status final at=1793423938932 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 18 recorded 17: fact Stream type=stream_event uuid=3cc83c1f-713d-4f59-87c9-66feb4f689f6
 snapshot WORKING queue=[] working_on=- at=1793423939972 conversation=79895c4f-d9bf-4336-8688-b5d2b2d1f834 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20399/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 19 recorded 18: fact Stream type=stream_event uuid=25ff6908-870f-4430-8d32-4da6a6cb3f56
@@ -43,7 +43,7 @@ item toolu_012VXWzW2WdrKc71g3eWUc4e tool final at=1793423939972 text="" Agent TO
 ## 47 recorded 46: fact Stream type=rate_limit_event uuid=0a8f20d7-672f-43cb-9a69-45f10ca1c449
 snapshot WORKING queue=[] working_on=- at=1793423940391 conversation=79895c4f-d9bf-4336-8688-b5d2b2d1f834 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=20399/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 49 recorded 48: fact Stream type=system subtype=status uuid=3c5a4d7c-f60e-4ad9-9a48-398e78f342c8
-item 3c5a4d7c-f60e-4ad9-9a48-398e78f342c8 status final at=1793423940400 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 3c5a4d7c-f60e-4ad9-9a48-398e78f342c8 status final at=1793423940400 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 51 recorded 50: fact Stream type=assistant uuid=c0d182fc-bb6b-4211-9d64-e4fad1a5ddbc
 agent sub-df8e53a5 item msg_011CgZkUcTgnvFgTmE99hYH6:0 message final at=1793423941555 text="ONE TWO THREE" turn=1
 agent sub-df8e53a5 snapshot settings model=claude-haiku-5-5 effort=? permission=? mode=?
@@ -83,4 +83,4 @@ snapshot IDLE queue=[] working_on=- at=1793423941587 conversation=79895c4f-d9bf-
 turn 1 ended completed at=1793423941587 started=1793423938839 opened_by=[b6abf140-06d3-4c66-98d9-5f197546f4a5] steers=[] answer=[msg_011CgZkUceLXT9mEkW4mUDRn:0] measured=2673
 report 1
 ## 81 recorded 80: fact Stream type=system subtype=status uuid=fb9fbbeb-d13d-45ff-95ed-9115e474e348
-item fb9fbbeb-d13d-45ff-95ed-9115e474e348 status final at=1793423941593 text="" SDK_STATUS_UNSPECIFIED requesting
+item fb9fbbeb-d13d-45ff-95ed-9115e474e348 status final at=1793423941593 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting

@@ -74,7 +74,7 @@ pub enum Body {
 }
 
 pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
-    use wire::{claude_item as sdk, codex_item as codex};
+    use wire::{claude_item as claude, codex_item as codex};
     let class = |name: &str, explore: bool| {
         (match (explore, name) {
             (false, _) => ToolClass::Consequential,
@@ -102,18 +102,18 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
     match kind {
         Kind::Claude => {
             let kind = match body.clone() {
-                Body::Prompt => sdk::Kind::Prompt(wire::Prompt { continued: false }),
-                Body::Text { complete } => sdk::Kind::Message(wire::Text { complete }),
-                Body::Thinking { complete } => sdk::Kind::Thinking(wire::Thinking { complete }),
+                Body::Prompt => claude::Kind::Prompt(wire::Prompt { continued: false }),
+                Body::Text { complete } => claude::Kind::Message(wire::Text { complete }),
+                Body::Thinking { complete } => claude::Kind::Thinking(wire::Thinking { complete }),
                 Body::Tool {
                     name,
                     state,
                     explore,
                     subagent,
-                } => sdk::Kind::Tool(tool(name, state, explore, subagent)),
-                Body::Retry { attempt, max } => sdk::Kind::ApiError(retry(attempt, max)),
-                Body::Compacting => sdk::Kind::Status(wire::ClaudeStatus {
-                    status: wire::SdkStatus::Compacting as i32,
+                } => claude::Kind::Tool(tool(name, state, explore, subagent)),
+                Body::Retry { attempt, max } => claude::Kind::ApiError(retry(attempt, max)),
+                Body::Compacting => claude::Kind::Status(wire::ClaudeStatus {
+                    status: wire::ClaudeStatusKind::Compacting as i32,
                     word: "compacting".into(),
                 }),
             };

@@ -1456,7 +1456,7 @@ impl ProfileRuntime {
     }
 
     /// The kind a new agent of `provider` runs as on this host: Claude
-    /// headless, Codex as Codex, and an ACP agent the config names as ACP.
+    /// as Claude, Codex as Codex, and an ACP agent the config names as ACP.
     /// Refused, in words naming this host, by a host that runs no agents,
     /// and for a provider this host does not know.
     fn provider_kind(&self, provider: &str) -> Result<Kind, RegistryError> {

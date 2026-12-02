@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::{differ, fixtures};
 
-/// The headless corpus: the live lane's captures.
+/// The Claude corpus: the live lane's captures.
 const ROOT: &str = "claude/live";
 
 /// One recording's lines: where each came from, whether Claude wrote it,

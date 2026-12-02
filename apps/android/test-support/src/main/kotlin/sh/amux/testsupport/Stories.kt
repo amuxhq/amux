@@ -411,7 +411,7 @@ object Stories {
                 chat(
                     rows = F.conversation + F.askedCommand,
                     frame = ScriptedChat.frame(phase = PhaseView.NeedsYou),
-                    card = F.card(Kind.Claude, F.specSuite, F.sdkPermissionChoices),
+                    card = F.card(Kind.Claude, F.specSuite, F.claudePermissionChoices),
                 ),
             )
         },
@@ -651,14 +651,14 @@ object Stories {
         // --- Asks ----------------------------------------------------------
         // The iOS catalogue's ask examples, by its ids. iOS draws each card on
         // its own; here each is docked over a chat, where the app draws it.
-        askStory("permission-command", "Command permission", F.card(Kind.Claude, F.specSuite, F.sdkPermissionChoices)),
+        askStory("permission-command", "Command permission", F.card(Kind.Claude, F.specSuite, F.claudePermissionChoices)),
         askStory(
             "permission-deny-note",
             "Denying with a note",
             F.card(
                 Kind.Claude,
                 AskBody.Command(command = "rm -rf target", cwd = "~/src/amux", reason = "", description = "Clean the build"),
-                F.sdkPermissionChoices,
+                F.claudePermissionChoices,
             ),
             taps = listOf(AskReviewTags.ASK_DENY),
         ),
@@ -836,15 +836,15 @@ object Stories {
         askStory(
             "rejected",
             "Answer refused",
-            F.card(Kind.Claude, F.specSuite.copy(description = ""), F.sdkPermissionChoices, state = F.closedAsk),
+            F.card(Kind.Claude, F.specSuite.copy(description = ""), F.claudePermissionChoices, state = F.closedAsk),
         ),
-        askStory("not-confirmed", "Answer not confirmed", F.card(Kind.Claude, F.bareSpecSuite, F.sdkPermissionChoices, state = CardState.NotConfirmed)),
-        askStory("dismissed", "Ask dismissed", F.card(Kind.Claude, F.bareSpecSuite, F.sdkPermissionChoices, state = CardState.Dismissed)),
+        askStory("not-confirmed", "Answer not confirmed", F.card(Kind.Claude, F.bareSpecSuite, F.claudePermissionChoices, state = CardState.NotConfirmed)),
+        askStory("dismissed", "Ask dismissed", F.card(Kind.Claude, F.bareSpecSuite, F.claudePermissionChoices, state = CardState.Dismissed)),
         askStory("unknown", "Ask this build can't read", F.card(Kind.Claude, AskBody.Unknown, emptyList())),
         askStory(
             "permission-command-large-text",
             "Command permission (large text)",
-            F.card(Kind.Claude, F.specSuite, F.sdkPermissionChoices),
+            F.card(Kind.Claude, F.specSuite, F.claudePermissionChoices),
             fontScale = LARGEST_FONT_SCALE,
         ),
         askStory(
@@ -869,7 +869,7 @@ object Stories {
         askStory(
             "not-confirmed-large-text",
             "Answer not confirmed (large text)",
-            F.card(Kind.Claude, F.bareSpecSuite, F.sdkPermissionChoices, state = CardState.NotConfirmed),
+            F.card(Kind.Claude, F.bareSpecSuite, F.claudePermissionChoices, state = CardState.NotConfirmed),
             fontScale = LARGEST_FONT_SCALE,
         ),
 

@@ -225,7 +225,7 @@ impl Provider {
         family: Family,
     ) -> Result<Self, ProviderError> {
         match wire::Kind::try_from(spec.kind) {
-            Ok(wire::Kind::Claude) => Self::spawn_sdk(spec, dir, events, family).await,
+            Ok(wire::Kind::Claude) => Self::spawn_claude(spec, dir, events, family).await,
             Ok(wire::Kind::Codex) => Self::spawn_codex(spec, dir, events, clock, family).await,
             Ok(wire::Kind::Acp) => Self::spawn_acp(spec, dir, events, clock, family).await,
             Ok(wire::Kind::Unspecified) | Err(_) => {
@@ -237,7 +237,7 @@ impl Provider {
     /// Claude: `claude -p` over stream-JSON, told to echo each
     /// user message so its reflection carries the uuid it was sent with,
     /// and to send its reply as it is written rather than whole.
-    async fn spawn_sdk(
+    async fn spawn_claude(
         spec: &AgentSpec,
         dir: &Path,
         events: mpsc::Sender<ProviderEvent>,
@@ -631,8 +631,8 @@ impl Provider {
     }
 
     /// An ACP agent: its command and arguments in the agent's folder, over
-    /// stdio pipes, in the family and with the environment scrubbed as headless
-    /// Claude is. The agent does the handshake, as it does Codex's:
+    /// stdio pipes, in the family and with the environment scrubbed as
+    /// Claude's is. The agent does the handshake, as it does Codex's:
     /// `initialize`, then the session the interpreter's [`opening`] picks
     /// from that answer and the session saved by the last incarnation. Every
     /// line the agent writes is a fact, the answers to the handshake

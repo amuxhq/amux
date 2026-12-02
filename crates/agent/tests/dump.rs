@@ -22,7 +22,7 @@ async fn dumps_without_its_secrets(kind: Kind) {
                 },
                 Step::TurnEnd,
             ],
-            ..Setup::sdk()
+            ..Setup::claude()
         })
         .await;
         let mut daemon = agent.dial().await;

@@ -149,7 +149,7 @@ async fn the_polling_waiters_fail_on_a_false_a_broken_or_a_hung_check() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_agent_runs_on_each_fake_and_its_stream_opens_with_a_snapshot() {
     let mut topology = Topology::new().host("desk");
-    let fakes = [("sdk", FakeKind::Claude), ("codex", FakeKind::Codex)];
+    let fakes = [("claude", FakeKind::Claude), ("codex", FakeKind::Codex)];
     let names: Vec<&str> = fakes.iter().map(|(name, _)| *name).collect();
     for (name, kind) in fakes {
         topology = topology.agent(

@@ -176,7 +176,7 @@ fn derived(difference: &str) -> bool {
     size || answer
 }
 
-/// Whether a difference is where a shell call's row opens while headless
+/// Whether a difference is where a shell call's row opens while
 /// Claude streams the call's input. The row opens once the input's
 /// description has streamed in whole, which only its words say, so a
 /// made-up stream opens it with the finished call instead: the recorded

@@ -25,7 +25,7 @@ fn event(of: session_event::Of) -> Msg {
 }
 
 fn body(kind: Kind, tool: Option<(&str, bool)>, text: bool) -> Vec<u8> {
-    use wire::{claude_item as sdk, codex_item as codex};
+    use wire::{claude_item as claude, codex_item as codex};
     let class = |explore: bool| if explore { ToolClass::Read } else { ToolClass::Consequential } as i32;
     match (kind, tool) {
         (Kind::Codex, Some((name, explore))) => wire::CodexItem {
@@ -62,16 +62,16 @@ fn body(kind: Kind, tool: Option<(&str, bool)>, text: bool) -> Vec<u8> {
                 ..Default::default()
             };
             wire::ClaudeItem {
-                kind: Some(sdk::Kind::Tool(tool)),
+                kind: Some(claude::Kind::Tool(tool)),
             }
             .encode_to_vec()
         }
         (_, None) if text => wire::ClaudeItem {
-            kind: Some(sdk::Kind::Message(wire::Text { complete: true })),
+            kind: Some(claude::Kind::Message(wire::Text { complete: true })),
         }
         .encode_to_vec(),
         (_, None) => wire::ClaudeItem {
-            kind: Some(sdk::Kind::Prompt(wire::Prompt { continued: false })),
+            kind: Some(claude::Kind::Prompt(wire::Prompt { continued: false })),
         }
         .encode_to_vec(),
     }
@@ -1690,9 +1690,9 @@ fn an_offered_alias_is_marked_for_the_model_id_it_resolves_to() {
 
 #[test]
 fn claude_picks_its_permission_and_mode_before_it_lists_models() {
-    let sdk = settings_of(Kind::Claude, wire::Snapshot::default());
+    let claude = settings_of(Kind::Claude, wire::Snapshot::default());
     assert_eq!(
-        sdk.changeable,
+        claude.changeable,
         Changeability {
             permission: true,
             mode: true,
@@ -1808,10 +1808,10 @@ fn the_running_model_has_one_name_and_only_unusual_controls_are_summarised() {
         vec![],
     ));
     assert_eq!(settings(&state).models[0].display_name, "Sonnet 5");
-    let pty = controls(&state);
-    assert_eq!(pty.model.as_deref(), Some("Sonnet 5"));
+    let claude = controls(&state);
+    assert_eq!(claude.model.as_deref(), Some("Sonnet 5"));
     assert_eq!(
-        pty.permission, None,
+        claude.permission, None,
         "nothing says plan is unusual until the catalogue is held"
     );
 }
@@ -2267,7 +2267,7 @@ fn a_patch_head_keeps_hunk_lines_that_look_like_file_headers() {
     assert_eq!((sizes(&short), short.more), (vec![3, 1], 1));
 }
 
-fn sdk_item(order: u64, revision: u64, kind: wire::claude_item::Kind, text: &str) -> Item {
+fn claude_item(order: u64, revision: u64, kind: wire::claude_item::Kind, text: &str) -> Item {
     Item {
         key: format!("k{order}"),
         order,
@@ -2281,7 +2281,7 @@ fn sdk_item(order: u64, revision: u64, kind: wire::claude_item::Kind, text: &str
 }
 
 fn said(order: u64, revision: u64, text: &str, complete: bool) -> Item {
-    sdk_item(
+    claude_item(
         order,
         revision,
         wire::claude_item::Kind::Message(wire::Text { complete }),
@@ -2290,7 +2290,7 @@ fn said(order: u64, revision: u64, text: &str, complete: bool) -> Item {
 }
 
 fn running(order: u64, revision: u64, command: &str) -> Item {
-    sdk_item(
+    claude_item(
         order,
         revision,
         wire::claude_item::Kind::Tool(wire::ClaudeToolCall {
@@ -2404,7 +2404,7 @@ fn an_agent_message_carries_its_attachments_as_chips() {
     let message = Item {
         attachments: vec![file.clone()],
         input_id: b"envelope".to_vec(),
-        ..sdk_item(
+        ..claude_item(
             1,
             1,
             wire::claude_item::Kind::AgentMessage(wire::AgentMessage {

@@ -314,7 +314,7 @@ pub fn submission(id: &[u8], text: &str) -> PromptSubmission {
     }
 }
 
-pub fn sdk_prompt(id: &[u8], text: &str) -> Input {
+pub fn claude_prompt(id: &[u8], text: &str) -> Input {
     Input::new(
         id.to_vec(),
         ClaudeInput {

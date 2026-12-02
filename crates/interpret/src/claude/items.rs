@@ -1832,7 +1832,8 @@ pub(crate) fn describe_item(body: &[u8]) -> ItemView {
             true,
             format!(
                 "{} {}",
-                wire::SdkStatus::try_from(status.status).map_or("?", |status| status.as_str_name()),
+                wire::ClaudeStatusKind::try_from(status.status)
+                    .map_or("?", |status| status.as_str_name()),
                 status.word
             ),
         ),

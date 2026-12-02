@@ -32,7 +32,7 @@ async fn with_no_daemon_the_agent_runs_its_first_prompt_then_drains_after_the_gr
     let agent = Agent::start(Setup {
         initial_prompt: Some("go"),
         steps: vec![text("done"), Step::TurnEnd],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     agent
@@ -61,7 +61,7 @@ async fn the_snapshot_carries_the_folders_git_facts_from_start_and_after_each_tu
     let agent = Agent::start(Setup {
         repository: true,
         steps: vec![text("done"), Step::TurnEnd],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -102,7 +102,7 @@ async fn the_snapshot_carries_the_folders_git_facts_from_start_and_after_each_tu
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_dialling_back_in_cancels_the_grace() {
-    let agent = Agent::start(Setup::sdk()).await;
+    let agent = Agent::start(Setup::claude()).await;
     agent.ready().await;
     let daemon = agent.dial().await;
     drop(daemon);
@@ -139,7 +139,7 @@ async fn a_daemon_dialling_back_in_cancels_the_grace() {
 async fn a_stop_cancels_the_turn_under_an_open_ask_and_exits_stopped() {
     let agent = Agent::start(Setup {
         steps: vec![permission(), text("never"), Step::TurnEnd],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -182,7 +182,7 @@ async fn kill_ends_the_process_group_at_once_and_writes_nothing() {
             },
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -222,7 +222,7 @@ async fn a_journal_write_that_fails_ends_the_incarnation_and_the_next_writes_its
             text("never recorded"),
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     agent
@@ -292,7 +292,7 @@ fn the_agent_exits_on_its_child_exit_while_a_straggler_holds_its_output() {
     let outcome = runtime.block_on(async {
         let agent = Agent::start(Setup {
             command: Some(provider.to_string_lossy().into_owned()),
-            ..Setup::sdk()
+            ..Setup::claude()
         })
         .await;
         let cause = agent.exit().await;
@@ -339,7 +339,7 @@ async fn a_stop_mid_command_ends_stopped_at_once_and_leaves_no_command_running()
             text("never"),
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -396,7 +396,7 @@ async fn a_claude_behind_a_shim_is_found_by_its_name_and_runs() {
         command: Some("claude".into()),
         env: vec![("PATH", path)],
         steps: vec![text("hello from behind the shim"), Step::TurnEnd],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -426,7 +426,7 @@ async fn a_claude_behind_a_shim_is_found_by_its_name_and_runs() {
 async fn a_provider_with_no_path_of_its_own_starts_with_the_one_it_was_found_on() {
     let agent = Agent::start(Setup {
         steps: vec![text("hello"), Step::TurnEnd],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;

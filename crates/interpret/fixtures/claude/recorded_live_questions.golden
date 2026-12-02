@@ -21,7 +21,7 @@ item boundary:1 boundary final at=1793424625094 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793424625094 conversation=8efa36bd-33c2-459b-b287-73cc1b86569b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=42839213-8bc3-4bdd-be04-25d1be3ccbe6
-item 42839213-8bc3-4bdd-be04-25d1be3ccbe6 status final at=1793424625096 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 42839213-8bc3-4bdd-be04-25d1be3ccbe6 status final at=1793424625096 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 18 recorded 17: fact Stream type=stream_event uuid=b3733877-1a7b-4cbf-bcc9-d6c05c17b337
 snapshot WORKING queue=[] working_on=- at=1793424626070 conversation=8efa36bd-33c2-459b-b287-73cc1b86569b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20455/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 19 recorded 18: fact Stream type=stream_event uuid=f4fe0f43-bdc5-4809-bfc2-8258f20df5db
@@ -46,7 +46,7 @@ effect reply stdin-4 accepted
 item toolu_01QwmQ8XRCXigfwD8wrW9eFj ask final at=1793424626608 text="" question×2 ASK_OUTCOME_ANSWERED answered 1 of 2 [(skipped); Small] turn=1
 snapshot WORKING queue=[] working_on=- at=1793424629014 conversation=8efa36bd-33c2-459b-b287-73cc1b86569b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20455/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 79 recorded 78: fact Stream type=system subtype=status uuid=2f7fcb55-8a91-4c3a-9b37-543540589a5f
-item 2f7fcb55-8a91-4c3a-9b37-543540589a5f status final at=1793424629021 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 2f7fcb55-8a91-4c3a-9b37-543540589a5f status final at=1793424629021 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 81 recorded 80: fact Stream type=stream_event uuid=863691a4-d466-4846-88f3-bdcb63dd736b
 snapshot WORKING queue=[] working_on=- at=1793424629833 conversation=8efa36bd-33c2-459b-b287-73cc1b86569b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20778/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 82 recorded 81: fact Stream type=stream_event uuid=abcea34c-90fe-46a7-9b01-58b49600370d
@@ -70,7 +70,7 @@ effect reply stdin-5 accepted
 item toolu_01Tm7zDacqrzUDh2WGFLgJHW ask final at=1793424632411 text="" question×1 ASK_OUTCOME_REPLIED answered 0 of 1 [(skipped)] reply="Never mind the shape. Reply with the single word done and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424632718 conversation=8efa36bd-33c2-459b-b287-73cc1b86569b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20778/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 139 recorded 138: fact Stream type=system subtype=status uuid=4317a88b-84f9-4404-b634-8b4042a6ee07
-item 4317a88b-84f9-4404-b634-8b4042a6ee07 status final at=1793424632722 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 4317a88b-84f9-4404-b634-8b4042a6ee07 status final at=1793424632722 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 141 recorded 140: fact Stream type=stream_event uuid=ef117492-afde-4014-b63f-91a1038b7f55
 snapshot WORKING queue=[] working_on=- at=1793424633589 conversation=8efa36bd-33c2-459b-b287-73cc1b86569b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21455/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 142 recorded 141: fact Stream type=stream_event uuid=db15b719-e27d-4041-bdd6-938e5231dfb3
@@ -92,7 +92,7 @@ effect reply stdin-6 accepted
 item toolu_013DrJEKs5PxudroqbP3wK4f ask final at=1793424635135 text="" question×1 ASK_OUTCOME_REPLIED answered 0 of 1 [(skipped)] reply="Never mind the shape. Reply with the single word done and nothing else." turn=1
 snapshot WORKING queue=[] working_on=- at=1793424635515 conversation=8efa36bd-33c2-459b-b287-73cc1b86569b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21455/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 191 recorded 190: fact Stream type=system subtype=status uuid=fab0b243-a146-435e-b082-e1cace838ff7
-item fab0b243-a146-435e-b082-e1cace838ff7 status final at=1793424635518 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item fab0b243-a146-435e-b082-e1cace838ff7 status final at=1793424635518 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 193 recorded 192: fact Stream type=stream_event uuid=e3f14890-84e6-401e-b71d-6bbf0fd0cc2f
 snapshot WORKING queue=[] working_on=- at=1793424636344 conversation=8efa36bd-33c2-459b-b287-73cc1b86569b model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21946/? tasks=? active=[] usage=ok 5h:21%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 194 recorded 193: fact Stream type=stream_event uuid=c0167bb8-64b4-4fba-827e-f0c2659f9142

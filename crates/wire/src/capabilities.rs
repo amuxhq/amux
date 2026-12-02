@@ -10,7 +10,7 @@
 use crate::AgentCapabilities;
 
 impl AgentCapabilities {
-    /// Claude Code headless, behind amux's chat: it stops one job by its
+    /// Claude Code behind amux's chat: it stops one job by its
     /// id and takes a message into its running turn.
     pub fn claude() -> Self {
         Self {

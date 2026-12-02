@@ -1532,7 +1532,7 @@ async fn the_harness_runs_the_tool_server_from_the_install_path(kind: Kind) {
             tool("message_agent", json!({ "to": "ghost", "text": "Anyone?" })),
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let fleet = fleet();
@@ -1631,7 +1631,7 @@ async fn a_one_shot_agent_that_spawns(arguments: Value) -> (Agent, support::Daem
             }),
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let fleet = fleet();

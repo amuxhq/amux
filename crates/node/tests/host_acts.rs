@@ -252,7 +252,7 @@ impl Host {
 
 /// A person's prompt, as a composer sends it.
 pub fn prompt(text: &str) -> wire::Input {
-    sdk_prompt(uuid::Uuid::new_v4().as_bytes(), text)
+    claude_prompt(uuid::Uuid::new_v4().as_bytes(), text)
 }
 
 /// A create in `cwd` with the provider's defaults, and a first prompt when

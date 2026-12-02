@@ -19,7 +19,7 @@ async fn a_codex_agent_handshakes_runs_a_turn_and_resumes_its_thread() {
             },
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -92,7 +92,7 @@ async fn a_codex_thread_that_cannot_be_kept_ends_the_incarnation() {
             },
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -137,7 +137,7 @@ async fn the_catalogue_a_snapshot_names_is_in_the_agent_directory() {
     for kind in [Kind::Claude, Kind::Codex] {
         let agent = Agent::start(Setup {
             kind,
-            ..Setup::sdk()
+            ..Setup::claude()
         })
         .await;
         let _daemon = agent.dial().await;
@@ -177,7 +177,7 @@ async fn claude_gets_a_persons_image_as_an_image_block() {
             },
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let bytes = b"\x89PNG\r\n\x1a\n a tiny square".to_vec();
@@ -247,7 +247,7 @@ async fn a_restart_from_the_checkpoint_re_emits_open_items_and_carries_keys_on()
             Step::TurnEnd,
         ],
         ring_bytes: 4096,
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -366,7 +366,7 @@ async fn a_message_mid_turn_is_consumed_before_a_one_shot_child_exits(kind: Kind
         steps: held_turn(),
         initial_prompt: Some("start"),
         parent: true,
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -477,8 +477,8 @@ fn assert_no_drift(agent: &Agent) {
     );
 }
 
-const SDK_SESSION: &str = "d34066a8-442f-45df-b6b9-8c7054bd21c6";
-const SDK_PROMPT: &str = "Use AskUserQuestion to ask exactly one single-select question with header Color, question 'Which color do you prefer?', and options Red and Blue. Then repeat my answer.";
+const CLAUDE_SESSION: &str = "d34066a8-442f-45df-b6b9-8c7054bd21c6";
+const CLAUDE_PROMPT: &str = "Use AskUserQuestion to ask exactly one single-select question with header Color, question 'Which color do you prefer?', and options Red and Blue. Then repeat my answer.";
 
 /// Claude: the initialize exchange, a turn whose thinking, tool
 /// call and permission request interleave, the answer as a control reply,
@@ -486,14 +486,14 @@ const SDK_PROMPT: &str = "Use AskUserQuestion to ask exactly one single-select q
 #[tokio::test(flavor = "multi_thread")]
 async fn claude_replays_initialization_a_control_reply_and_the_end_of_input() {
     let agent = Agent::start(Setup {
-        replay: Some("sdk_question"),
-        session: Some(SDK_SESSION),
-        ..Setup::sdk()
+        replay: Some("claude_question"),
+        session: Some(CLAUDE_SESSION),
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
     agent.ready().await;
-    assert_eq!(daemon.prompt(b"p1", SDK_PROMPT).await, Verdict::Accepted);
+    assert_eq!(daemon.prompt(b"p1", CLAUDE_PROMPT).await, Verdict::Accepted);
     answer(
         &agent,
         &mut daemon,
@@ -519,14 +519,14 @@ async fn claude_replays_initialization_a_control_reply_and_the_end_of_input() {
 #[tokio::test(flavor = "multi_thread")]
 async fn claude_replays_transport_loss_mid_turn() {
     let agent = Agent::start(Setup {
-        replay: Some("sdk_lost"),
-        session: Some(SDK_SESSION),
-        ..Setup::sdk()
+        replay: Some("claude_lost"),
+        session: Some(CLAUDE_SESSION),
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
     agent.ready().await;
-    assert_eq!(daemon.prompt(b"p1", SDK_PROMPT).await, Verdict::Accepted);
+    assert_eq!(daemon.prompt(b"p1", CLAUDE_PROMPT).await, Verdict::Accepted);
     assert_eq!(agent.exit().await, ExitCause::ProviderExited(Some(1)));
     let log = agent.log();
     assert_eq!(
@@ -548,7 +548,7 @@ async fn codex_replays_the_handshake_an_approval_and_the_end_of_input() {
     let agent = Agent::start(Setup {
         kind: Kind::Codex,
         replay: Some("codex_approval"),
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -576,7 +576,7 @@ async fn codex_replays_transport_loss_mid_turn() {
     let agent = Agent::start(Setup {
         kind: Kind::Codex,
         replay: Some("codex_lost"),
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -596,7 +596,7 @@ async fn codex_replays_transport_loss_mid_turn() {
 /// session, so Claude has no transcript to resume: the next incarnation
 /// starts the session under the same id instead, and takes a prompt.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_headless_session_that_never_began_is_started_not_resumed() {
+async fn a_claude_session_that_never_began_is_started_not_resumed() {
     let agent = Agent::start(Setup {
         steps: vec![
             Step::Text {
@@ -604,7 +604,7 @@ async fn a_headless_session_that_never_began_is_started_not_resumed() {
             },
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -629,7 +629,7 @@ async fn a_headless_session_that_never_began_is_started_not_resumed() {
 /// A `/clear` gives Claude a new session, which the next
 /// incarnation resumes: the conversation after the clear, not before it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_headless_clear_is_the_session_the_next_incarnation_resumes() {
+async fn a_claude_clear_is_the_session_the_next_incarnation_resumes() {
     let agent = Agent::start(Setup {
         steps: vec![
             Step::Text {
@@ -637,7 +637,7 @@ async fn a_headless_clear_is_the_session_the_next_incarnation_resumes() {
             },
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -701,7 +701,7 @@ async fn a_session_file_with_no_conversation_is_replaced_by_a_new_session() {
             },
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -737,7 +737,7 @@ async fn a_session_file_with_no_conversation_is_replaced_by_a_new_session() {
 /// Claude that ran a turn began its session: the next incarnation
 /// resumes it (Claude refuses to start a session under an id it has).
 #[tokio::test(flavor = "multi_thread")]
-async fn a_headless_session_that_began_is_resumed() {
+async fn a_claude_session_that_began_is_resumed() {
     let agent = Agent::start(Setup {
         steps: vec![
             Step::Text {
@@ -745,7 +745,7 @@ async fn a_headless_session_that_began_is_resumed() {
             },
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -777,7 +777,7 @@ async fn a_headless_session_that_began_is_resumed() {
 /// declares it.
 #[tokio::test(flavor = "multi_thread")]
 async fn claude_is_told_at_initialize_that_amux_stops_each_task_on_its_own() {
-    let agent = Agent::start(Setup::sdk()).await;
+    let agent = Agent::start(Setup::claude()).await;
     let _daemon = agent.dial().await;
     agent.ready().await;
     let initialize = agent
@@ -797,7 +797,7 @@ async fn claude_is_told_at_initialize_that_amux_stops_each_task_on_its_own() {
 /// them.
 #[tokio::test(flavor = "multi_thread")]
 async fn claude_is_asked_at_initialize_to_forward_its_subagents_conversations() {
-    let agent = Agent::start(Setup::sdk()).await;
+    let agent = Agent::start(Setup::claude()).await;
     let _daemon = agent.dial().await;
     agent.ready().await;
     let initialize = agent
@@ -827,7 +827,7 @@ fn managed_mcp_folder() -> &'static str {
 /// on its command line and will not start; an agent there launches without
 /// amux's tool server, runs a turn, and says amux's tools are off.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_headless_agent_under_a_managed_mcp_config_runs_and_says_its_tools_are_off() {
+async fn a_claude_agent_under_a_managed_mcp_config_runs_and_says_its_tools_are_off() {
     let agent = Agent::start(Setup {
         env: vec![("CLAUDE_CODE_MANAGED_SETTINGS_PATH", managed_mcp_folder())],
         steps: vec![
@@ -836,7 +836,7 @@ async fn a_headless_agent_under_a_managed_mcp_config_runs_and_says_its_tools_are
             },
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -873,7 +873,7 @@ async fn claude_gets_an_image_block_typed_by_its_bytes_and_anything_else_as_a_fi
             },
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let store = |bytes: &[u8], name: &str, mime: &str| {
@@ -948,7 +948,7 @@ async fn one_job_stops(kind: Kind) {
             }),
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;
@@ -1037,7 +1037,7 @@ async fn codex_stops_a_subagent_in_three_steps() {
             },
             Step::TurnEnd,
         ],
-        ..Setup::sdk()
+        ..Setup::claude()
     })
     .await;
     let mut daemon = agent.dial().await;

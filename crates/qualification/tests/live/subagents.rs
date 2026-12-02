@@ -33,7 +33,7 @@ const UNDER_WAY: Duration = Duration::from_secs(180);
 /// one, see its `__tool-server` mode).
 const ASK_TOOL: &str = "mcp__external__ask_the_operator";
 
-fn sdk(of: claude_input::Of) -> wire::KindInput {
+fn claude(of: claude_input::Of) -> wire::KindInput {
     wire::KindInput::Claude(ClaudeInput { of: Some(of) })
 }
 
@@ -312,7 +312,7 @@ impl Install {
             .ok_or("the subagent's job is gone")?;
         self.input(
             &agent,
-            sdk(claude_input::Of::StopJob(wire::StopJob { key: job.key })),
+            claude(claude_input::Of::StopJob(wire::StopJob { key: job.key })),
         )
         .await?;
         self.quiet(

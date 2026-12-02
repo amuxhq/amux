@@ -811,7 +811,7 @@ impl Engine {
 
     fn item_id(&mut self, prefix: &str) -> String {
         self.next_item += 1;
-        crate::claude::numbered(prefix, self.next_item)
+        crate::claude::support::numbered(prefix, self.next_item)
     }
 
     /// Reports an item started or completed, with the times Codex 0.166

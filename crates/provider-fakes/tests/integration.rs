@@ -4,8 +4,8 @@
 mod support;
 
 mod acp;
+mod claude;
 mod codex;
 mod conformance;
 mod scripted;
 mod scripts;
-mod sdk;

@@ -1,5 +1,5 @@
 //! A dump bundle a real daemon wrote for a real agent on the fake Claude
-//! SDK provider (two turns, thinking and streamed text), opened as the
+//! provider (two turns, thinking and streamed text), opened as the
 //! records it carries.
 
 use prost::Message as _;

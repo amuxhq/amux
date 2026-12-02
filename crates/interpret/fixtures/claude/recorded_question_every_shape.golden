@@ -21,7 +21,7 @@ item boundary:1 boundary final at=1793423395333 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423395333 conversation=37eeedd8-575f-4efb-99d5-94864d31d9ca model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=7509f719-9667-4702-8c8c-ffe849831c27
-item 7509f719-9667-4702-8c8c-ffe849831c27 status final at=1793423395335 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 7509f719-9667-4702-8c8c-ffe849831c27 status final at=1793423395335 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 17 recorded 16: fact Stream type=stream_event uuid=78ec7ccb-e326-4a36-b801-983586fbce6b
 snapshot WORKING queue=[] working_on=- at=1793423396462 conversation=37eeedd8-575f-4efb-99d5-94864d31d9ca model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20585/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 170 recorded 169: fact Stream type=assistant uuid=a3ed88a4-5fe2-4fcc-8dac-73cb51bb42c4
@@ -38,7 +38,7 @@ effect reply stdin-4 accepted
 item toolu_01Ei1M1GbMjw96MWUkuN9at4 ask final at=1793423396462 text="" question×4 ASK_OUTCOME_ANSWERED answered 4 of 4 [Blue; Hammer+Drill; Grid; "Whatever is fresh"] turn=1
 snapshot WORKING queue=[] working_on=- at=1793423398272 conversation=37eeedd8-575f-4efb-99d5-94864d31d9ca model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20585/? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 186 recorded 185: fact Stream type=system subtype=status uuid=0878274a-4506-46f0-bb75-31d27e6c7776
-item 0878274a-4506-46f0-bb75-31d27e6c7776 status final at=1793423398278 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 0878274a-4506-46f0-bb75-31d27e6c7776 status final at=1793423398278 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 188 recorded 187: fact Stream type=stream_event uuid=4a95a647-dc34-4902-97f7-ab367672ba63
 snapshot WORKING queue=[] working_on=- at=1793423399042 conversation=37eeedd8-575f-4efb-99d5-94864d31d9ca model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=21422/? tasks=? active=[] usage=ok 5h:18%(ok) 7d:1%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 190 recorded 189: fact Stream type=stream_event uuid=3aa00b98-a93c-4d4c-b362-32f3018bab09

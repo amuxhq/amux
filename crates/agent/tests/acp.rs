@@ -17,7 +17,7 @@ fn acp(provider: &'static str, steps: Vec<Step>) -> Setup {
         kind: Kind::Acp,
         provider,
         steps,
-        ..Setup::sdk()
+        ..Setup::claude()
     }
 }
 

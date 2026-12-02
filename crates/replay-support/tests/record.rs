@@ -337,7 +337,7 @@ fn marked_history() -> ClientSessionHistory {
             "status",
             4,
             Claude::Status(wire::ClaudeStatus {
-                status: wire::SdkStatus::Compacting as i32,
+                status: wire::ClaudeStatusKind::Compacting as i32,
                 word: marked(),
             }),
         ),

@@ -360,7 +360,7 @@ fn queued(queued: QueuedInput) -> QueuedInput {
 /// An input by its arm, with the ask it answers and the queued input it
 /// withdraws or sends now; a prompt's text and attachments are emptied.
 fn input(input: Input) -> Input {
-    use wire::{KindInput, acp_input as acp, claude_input as sdk, codex_input as codex};
+    use wire::{KindInput, acp_input as acp, claude_input as claude, codex_input as codex};
     let prompt = || wire::PromptInput::default();
     let claude_answer = |answer: wire::ClaudeAnswer| wire::ClaudeAnswer {
         ask_key: answer.ask_key,
@@ -369,17 +369,17 @@ fn input(input: Input) -> Input {
     let outline = match input.decode_body() {
         Some(KindInput::Claude(held)) => KindInput::Claude(wire::ClaudeInput {
             of: held.of.map(|of| match of {
-                sdk::Of::Prompt(_) => sdk::Of::Prompt(prompt()),
-                sdk::Of::Answer(answer) => sdk::Of::Answer(claude_answer(answer)),
+                claude::Of::Prompt(_) => claude::Of::Prompt(prompt()),
+                claude::Of::Answer(answer) => claude::Of::Answer(claude_answer(answer)),
                 // Each names the queued input it acts on by its id.
-                named @ (sdk::Of::Withdraw(_) | sdk::Of::SendNow(_)) => named,
-                sdk::Of::Interrupt(_) => sdk::Of::Interrupt(Default::default()),
-                sdk::Of::Permission(_) => sdk::Of::Permission(Default::default()),
-                sdk::Of::Mode(_) => sdk::Of::Mode(Default::default()),
-                sdk::Of::Model(_) => sdk::Of::Model(Default::default()),
-                sdk::Of::Clear(_) => sdk::Of::Clear(Default::default()),
-                sdk::Of::Effort(_) => sdk::Of::Effort(Default::default()),
-                sdk::Of::StopJob(_) => sdk::Of::StopJob(Default::default()),
+                named @ (claude::Of::Withdraw(_) | claude::Of::SendNow(_)) => named,
+                claude::Of::Interrupt(_) => claude::Of::Interrupt(Default::default()),
+                claude::Of::Permission(_) => claude::Of::Permission(Default::default()),
+                claude::Of::Mode(_) => claude::Of::Mode(Default::default()),
+                claude::Of::Model(_) => claude::Of::Model(Default::default()),
+                claude::Of::Clear(_) => claude::Of::Clear(Default::default()),
+                claude::Of::Effort(_) => claude::Of::Effort(Default::default()),
+                claude::Of::StopJob(_) => claude::Of::StopJob(Default::default()),
             }),
         }),
         Some(KindInput::Codex(held)) => KindInput::Codex(wire::CodexInput {

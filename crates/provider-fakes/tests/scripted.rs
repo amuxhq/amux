@@ -58,7 +58,7 @@ fn binary(kind: Kind) -> &'static str {
 /// fake models.
 fn frame_kind(kind: Kind, frame: &Value) -> Option<String> {
     match kind {
-        Kind::Claude => sdk_kind(frame),
+        Kind::Claude => claude_kind(frame),
         Kind::Codex => codex_kind(frame),
         Kind::Acp => unreachable!("the ACP fake's scenarios are its own suite's"),
     }
@@ -84,7 +84,7 @@ fn blocks(content: &Value) -> String {
         .join(",")
 }
 
-fn sdk_kind(frame: &Value) -> Option<String> {
+fn claude_kind(frame: &Value) -> Option<String> {
     let kind = frame["type"].as_str()?;
     let subtype = frame["subtype"].as_str().unwrap_or_default();
     Some(match kind {

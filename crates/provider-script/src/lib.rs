@@ -318,8 +318,8 @@ pub enum Step {
     TurnEnd,
     /// Exit the provider process with this code, mid-turn or not.
     Exit { code: i32 },
-    /// The account's usage limits as the provider reports them (headless
-    /// Claude, Codex).
+    /// The account's usage limits as the provider reports them
+    /// (Claude, Codex).
     Usage(Usage),
     /// The provider's credential is refused, and the turn fails on it:
     /// Claude says so in an error message, without retrying, and

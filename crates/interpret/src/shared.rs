@@ -336,7 +336,7 @@ impl Reading {
         match item.kind {
             Some(Kind::Message(_)) => Self::Reply,
             Some(Kind::Thinking(_)) => Self::Quiet,
-            Some(Kind::Status(status)) if status.status() != wire::SdkStatus::Compacting => {
+            Some(Kind::Status(status)) if status.status() != wire::ClaudeStatusKind::Compacting => {
                 Self::Quiet
             }
             Some(Kind::Tool(tool))

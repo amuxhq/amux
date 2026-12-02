@@ -303,10 +303,10 @@ enum ComponentCatalog {
         return [
             ask("permission-command", height: 480, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "",
-                description: "Run the spec suite"), F.sdkPermissionChoices)),
+                description: "Run the spec suite"), F.claudePermissionChoices)),
             ask("permission-deny-note", height: 380, preset: .noting(3), F.card(.claude, .command(
                 command: "rm -rf target", cwd: "~/src/amux", reason: "", description: "Clean the build"),
-                F.sdkPermissionChoices)),
+                F.claudePermissionChoices)),
             ask("permission-edit", height: 560, F.card(.claude, .edit(
                 path: "crates/amux-ui/src/pairing.rs", files: 1, added: 1, removed: 2, patch: F.diff,
                 reason: "", created: false, line: 13), [
@@ -381,20 +381,20 @@ enum ComponentCatalog {
                 command: "cargo test", cwd: "", reason: "", description: ""), [], state: .sending)),
             ask("rejected", height: 460, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "", description: ""),
-                F.sdkPermissionChoices, state: .rejected(Refusal(reason: .closedAsk, detail: nil)))),
+                F.claudePermissionChoices, state: .rejected(Refusal(reason: .closedAsk, detail: nil)))),
             ask("not-confirmed", height: 260, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "", reason: "", description: ""),
-                F.sdkPermissionChoices, state: .notConfirmed)),
+                F.claudePermissionChoices, state: .notConfirmed)),
             ask("dismissed", height: 180, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "", reason: "", description: ""),
-                F.sdkPermissionChoices, state: .dismissed)),
+                F.claudePermissionChoices, state: .dismissed)),
             ask("unknown", height: 300, F.card(.claude, .unknown, [])),
             // At accessibility text sizes: nothing overprints, every button
             // is whole, and a choice that does not fit beside another goes
             // under it.
             ask("permission-command-large-text", height: 1500, size: .accessibility3, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "",
-                description: "Run the spec suite"), F.sdkPermissionChoices)),
+                description: "Run the spec suite"), F.claudePermissionChoices)),
             ask("codex-command-large-text", height: 2600, size: .accessibility3, F.card(.codex, .command(
                 command: "curl -s localhost:8080/health", cwd: "~/src/amux", reason: "Check the dev server",
                 description: ""), [
@@ -412,7 +412,7 @@ enum ComponentCatalog {
             ])),
             ask("not-confirmed-large-text", height: 900, size: .accessibility3, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "", reason: "", description: ""),
-                F.sdkPermissionChoices, state: .notConfirmed)),
+                F.claudePermissionChoices, state: .notConfirmed)),
         ]
     }()
 
@@ -694,7 +694,7 @@ enum ComponentCatalog {
             chat("asking", chat: {
                 ScriptedChat(
                     rows: F.conversation + [F.askedCommand], frame: ScriptedChat.frame(phase: .needsYou),
-                    card: F.card(.claude, .command(command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "", description: "Run the spec suite"), F.sdkPermissionChoices))
+                    card: F.card(.claude, .command(command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "", description: "Run the spec suite"), F.claudePermissionChoices))
             }),
             chat("detached", chat: {
                 ScriptedChat(rows: F.conversation, frame: ScriptedChat.frame(mode: .waiting(.detached), caughtUp: false))
@@ -1561,7 +1561,7 @@ enum CatalogFixtures {
             ], allowOther: true, secret: false),
     ]
 
-    static let sdkPermissionChoices = [
+    static let claudePermissionChoices = [
         Choice(outcome: .allowOnce, primary: true, takesNote: false),
         Choice(outcome: .allowAlways(subjects: ["cargo test"], directories: [], mode: "", modeName: "", scope: .project), primary: false, takesNote: false),
         Choice(outcome: .allowForSession, primary: false, takesNote: false),

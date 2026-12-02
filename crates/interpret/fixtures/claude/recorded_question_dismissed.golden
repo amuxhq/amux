@@ -21,7 +21,7 @@ item boundary:1 boundary final at=1793423400464 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423400464 conversation=c66fd26d-cb6c-43b1-9095-d656663d8c19 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=776246e6-9c0c-4d7d-bad7-d48f96aa0f69
-item 776246e6-9c0c-4d7d-bad7-d48f96aa0f69 status final at=1793423400466 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 776246e6-9c0c-4d7d-bad7-d48f96aa0f69 status final at=1793423400466 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 17 recorded 16: fact Stream type=stream_event uuid=51242a16-f5de-4f50-a630-47f1dc583f49
 snapshot WORKING queue=[] working_on=- at=1793423401458 conversation=c66fd26d-cb6c-43b1-9095-d656663d8c19 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20396/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 43 recorded 42: fact Stream type=assistant uuid=1a7afbc0-70b9-4e49-a979-563ef03a5d63

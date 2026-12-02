@@ -644,7 +644,7 @@ internal object CatalogFixtures {
     private fun choice(outcome: ChoiceOutcome, primary: Boolean = false, takesNote: Boolean = false) =
         Choice(outcome, primary = primary, takesNote = takesNote)
 
-    val sdkPermissionChoices = listOf(
+    val claudePermissionChoices = listOf(
         choice(ChoiceOutcome.AllowOnce, primary = true),
         choice(ChoiceOutcome.AllowAlways(listOf("cargo test"), emptyList(), "", "", Scope.Project)),
         choice(ChoiceOutcome.AllowForSession),

@@ -41,7 +41,7 @@ async fn survive_daemon() {
 
     desk.run(&["server", "start"]).await;
     let mut agents: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
-    for (name, agent) in [("headless", "claude"), ("codex", "codex")] {
+    for (name, agent) in [("claude", "claude"), ("codex", "codex")] {
         let created = desk
             .run(&[
                 "new",

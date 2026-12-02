@@ -861,8 +861,8 @@ pub enum SignInOfferOutcome {
 // --- setting up a desktop ------------------------------------------------
 
 /// The installation's everyday settings, as a desktop client shows them.
-/// Which interface the terminal chats in, and which Claude new agents run,
-/// are the terminal's to show and are left out.
+/// Which interface the terminal chats in is the terminal's to show and is
+/// left out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct MachineSettings {

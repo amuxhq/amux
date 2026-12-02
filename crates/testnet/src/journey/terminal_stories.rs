@@ -26,7 +26,7 @@ type Tell = fn(&mut TerminalJourney) -> Proved;
 
 const STORIES: &[(&str, Tell)] = &[
     ("conversation-decision-claude", |j| {
-        conversation_decision(j, "decision-sdk")
+        conversation_decision(j, "decision-claude")
     }),
     ("conversation-decision-codex", |j| {
         conversation_decision(j, "decision-codex")
@@ -490,8 +490,8 @@ fn manage_agent(journey: &mut TerminalJourney) -> Proved {
     let before = ids(&journey.inventory("desk", Some("inventory-before"))?);
     let pane = journey.launch("terminal", "desk", &[])?;
     journey.wait_terms(&pane, &["keeper", "n new"])?;
-    // Started from home with its first prompt: a Claude the desk runs
-    // headless, whose chat opens on the first reply.
+    // Started from home with its first prompt: a Claude agent, whose chat
+    // opens on the first reply.
     journey.keys(&pane, &["n"])?;
     journey.wait_terms(&pane, &["What should the new agent work on?", "Claude"])?;
     journey.type_text(&pane, HELLO)?;

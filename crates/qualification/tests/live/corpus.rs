@@ -33,11 +33,11 @@ const TWO_COMMANDS: &str = "Use Bash to run exactly: python3 -c 'import time; ti
      echo S1. Then use Bash to run exactly: python3 -c 'import time; time.sleep(5)'; echo S2. \
      Then reply exactly DONE plus any extra words the user asked for.";
 
-fn sdk(of: claude_input::Of) -> wire::KindInput {
+fn claude(of: claude_input::Of) -> wire::KindInput {
     wire::KindInput::Claude(ClaudeInput { of: Some(of) })
 }
 
-/// The session's items: both Claude kinds write the same ones.
+/// The session's items.
 pub(super) fn claude_items(log: &Log) -> Vec<Claude> {
     log.ordered()
         .into_iter()
@@ -262,7 +262,7 @@ impl Install {
             1,
         )
         .await?;
-        self.input(&agent, sdk(claude_input::Of::Clear(wire::Clear {})))
+        self.input(&agent, claude(claude_input::Of::Clear(wire::Clear {})))
             .await?;
         follow
             .until(TURN, "a cleared boundary", |log| {
@@ -285,14 +285,14 @@ impl Install {
         };
         self.input(
             &agent,
-            sdk(claude_input::Of::Permission(wire::SetPermission {
+            claude(claude_input::Of::Permission(wire::SetPermission {
                 value: "acceptEdits".into(),
             })),
         )
         .await?;
         self.input(
             &agent,
-            sdk(claude_input::Of::Model(wire::SetModel {
+            claude(claude_input::Of::Model(wire::SetModel {
                 model: Some("sonnet".into()),
             })),
         )
@@ -456,7 +456,7 @@ impl Install {
         }
         self.input(
             &agent,
-            sdk(claude_input::Of::Effort(wire::SetEffort {
+            claude(claude_input::Of::Effort(wire::SetEffort {
                 effort: Some("high".into()),
             })),
         )
@@ -1036,7 +1036,7 @@ impl Install {
             .map_err(|error| format!("the image upload: {error}"))?;
         self.send_input(
             &agent,
-            sdk(claude_input::Of::Prompt(PromptInput {
+            claude(claude_input::Of::Prompt(PromptInput {
                 text: "Name the color of the attached image in one word. Then read square.png \
                        in the working directory with the Read tool and say whether it is the \
                        same image."
@@ -1124,7 +1124,7 @@ impl Install {
             })
             .await?;
         let prompt = |text: &str| {
-            sdk(claude_input::Of::Prompt(PromptInput {
+            claude(claude_input::Of::Prompt(PromptInput {
                 text: text.into(),
                 attachments: Vec::new(),
             }))
@@ -1136,7 +1136,7 @@ impl Install {
             .await?;
         self.input(
             &agent,
-            sdk(claude_input::Of::SendNow(wire::SendQueuedNow {
+            claude(claude_input::Of::SendNow(wire::SendQueuedNow {
                 queued_input_id: steered,
             })),
         )
@@ -1453,7 +1453,7 @@ impl Install {
         let review = self.review_fixture(scenario, &agent)?;
         self.send_input(
             &agent,
-            sdk(claude_input::Of::Prompt(Self::review_prompt(review))),
+            claude(claude_input::Of::Prompt(Self::review_prompt(review))),
         )
         .await?;
         self.settle(&agent, &follow, "the review to be read", |ask| {

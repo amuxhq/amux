@@ -55,7 +55,7 @@ async fn agents_of_the_first_build_work_on_through_two_updates_and_a_daemon_kill
     desk.run(&["server", "start"]).await;
 
     let mut agents: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
-    for (name, agent) in [("headless", "claude"), ("codex", "codex")] {
+    for (name, agent) in [("claude", "claude"), ("codex", "codex")] {
         let created = desk
             .run(&[
                 "new",
@@ -298,7 +298,7 @@ async fn the_previous_build_reopens_a_store_the_new_one_opened_before_prepared()
                 "new",
                 "claude",
                 "--name",
-                "headless",
+                "claude",
                 "--cwd",
                 &work,
                 "--prompt",
@@ -310,7 +310,7 @@ async fn the_previous_build_reopens_a_store_the_new_one_opened_before_prepared()
     until("the first turn ends", || async { turns_ended(&dir, 1) })
         .await
         .unwrap();
-    desk.run(&["settle", "headless"]).await;
+    desk.run(&["settle", "claude"]).await;
     desk.run(&["server", "stop"]).await;
 
     // The build under test starts on the same store as a supervisor would
@@ -359,7 +359,7 @@ async fn the_previous_build_reopens_a_store_the_new_one_opened_before_prepared()
     let chats = client(&desk.socket).await;
     let before = chat(&chats, &agent).await;
     assert_eq!(count(&before, "finished"), 1, "{:?}", texts(&before));
-    desk.run(&["resume", "headless", "second", "task"]).await;
+    desk.run(&["resume", "claude", "second", "task"]).await;
     until("the previous build finishes a new turn", || {
         let chats = chats.clone();
         let agent = &agent;
@@ -371,7 +371,7 @@ async fn the_previous_build_reopens_a_store_the_new_one_opened_before_prepared()
     for item in &before {
         assert!(after.contains(item), "{item:?} is still in the store");
     }
-    desk.run(&["settle", "headless"]).await;
+    desk.run(&["settle", "claude"]).await;
 }
 
 /// Unloads a LaunchAgent however the test ends.
@@ -481,7 +481,7 @@ async fn restarting_the_launch_agent_leaves_the_agent_running() {
                 "new",
                 "claude",
                 "--name",
-                "headless",
+                "claude",
                 "--cwd",
                 &work,
                 "--prompt",
@@ -538,5 +538,5 @@ async fn restarting_the_launch_agent_leaves_the_agent_running() {
     .await
     .unwrap();
     assert_eq!(agent_pid(&dir), Some(pid));
-    desk.run(&["settle", "headless"]).await;
+    desk.run(&["settle", "claude"]).await;
 }

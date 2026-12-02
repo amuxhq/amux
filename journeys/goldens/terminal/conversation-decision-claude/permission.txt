@@ -1,5 +1,5 @@
 
-  decision-sdk │ /tmp/journey/aj-xxxxxxxx/net/desk/work                                  1 │ [Diff] │ [Home]
+  decision-claude │ /tmp/journey/aj-xxxxxxxx/net/desk/work                               1 │ [Diff] │ [Home]
 
 
 

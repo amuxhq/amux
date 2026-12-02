@@ -21,7 +21,7 @@ item boundary:1 boundary final at=1793423906490 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423906490 conversation=22056a81-197b-4af7-a541-c766980f0268 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=eae87e28-bb11-4262-9f37-da4523dc22f8
-item eae87e28-bb11-4262-9f37-da4523dc22f8 status final at=1793423906494 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item eae87e28-bb11-4262-9f37-da4523dc22f8 status final at=1793423906494 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 18 recorded 17: fact Stream type=stream_event uuid=146f4515-0177-498a-a003-0fb4e128bbeb
 snapshot WORKING queue=[] working_on=- at=1793423907399 conversation=22056a81-197b-4af7-a541-c766980f0268 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20379/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 37 recorded 36: fact Stream type=stream_event uuid=f196f329-416f-4442-9f25-c5a5aeed0dd7
@@ -31,7 +31,7 @@ snapshot WORKING queue=[] working_on=- at=1793423907845 conversation=22056a81-19
 ## 49 recorded 48: fact Stream type=user uuid=c5c953db-cc6d-4d1c-8f44-02ba62059198
 item toolu_018f4THttdk9PUwCCSEpKacx tool final at=1793423907816 text="" Bash TOOL_STATE_FAILED ended=1793423910237 input=shell:"ls does-not-exist" out="Exit code 1\nls: does-not-exist: No such file or directory" turn=1
 ## 51 recorded 50: fact Stream type=system subtype=status uuid=69fa2c69-2355-48c4-b089-af53bb993217
-item 69fa2c69-2355-48c4-b089-af53bb993217 status final at=1793423910250 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 69fa2c69-2355-48c4-b089-af53bb993217 status final at=1793423910250 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 53 recorded 52: fact Stream type=stream_event uuid=5d78c9f3-fc0e-432e-b32d-56033f38d6da
 snapshot WORKING queue=[] working_on=- at=1793423911031 conversation=22056a81-197b-4af7-a541-c766980f0268 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20525/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 55 recorded 54: fact Stream type=stream_event uuid=323cf5c6-1c39-41ce-8fca-de3dc8a81a90

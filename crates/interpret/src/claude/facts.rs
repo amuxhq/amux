@@ -266,8 +266,8 @@ impl State {
                 // the compaction row lands; a status of null only ends one.
                 if let Some(word) = status.status.as_deref().map(without_terminal_codes) {
                     let typed = match word.as_str() {
-                        "compacting" => wire::SdkStatus::Compacting,
-                        _ => wire::SdkStatus::Unspecified,
+                        "compacting" => wire::ClaudeStatusKind::Compacting,
+                        _ => wire::ClaudeStatusKind::Unspecified,
                     };
                     self.shared.item(
                         emit,
@@ -1249,7 +1249,7 @@ impl State {
                 }
             }
         }
-        // The compaction summary Claude writes back is its own; the SDK's
+        // The compaction summary Claude writes back is its own; Claude's
         // compaction row carries the counts.
         if message_text(content).trim_start().starts_with(INTERRUPTED) {
             self.interrupted = true;

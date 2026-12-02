@@ -24,11 +24,11 @@ pub fn ready() {
 
 /// The recorded corpus a kind's composed frames are held to.
 pub fn corpus(kind: Kind) -> &'static Corpus {
-    static SDK: OnceLock<Corpus> = OnceLock::new();
+    static CLAUDE: OnceLock<Corpus> = OnceLock::new();
     static CODEX: OnceLock<Corpus> = OnceLock::new();
     static ACP: OnceLock<Corpus> = OnceLock::new();
     let (cell, root) = match kind {
-        Kind::Claude => (&SDK, "../interpret/fixtures/claude/live"),
+        Kind::Claude => (&CLAUDE, "../interpret/fixtures/claude/live"),
         Kind::Codex => (&CODEX, "../interpret/fixtures/codex/live"),
         Kind::Acp => (&ACP, "../interpret/fixtures/acp/live"),
     };

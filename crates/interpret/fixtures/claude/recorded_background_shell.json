@@ -1,5 +1,5 @@
 {
-  "about": "A background shell through the SDK: the tool rows, the task events and the running count.",
+  "about": "A background shell: the tool rows, the task events and the running count.",
   "spec": {
     "created_at_ms": 0
   },

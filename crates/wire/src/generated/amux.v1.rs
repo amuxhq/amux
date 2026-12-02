@@ -16915,7 +16915,7 @@ impl ::prost::Name for ClaudeTask {
 /// read by the activity line until the compaction row lands.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ClaudeStatus {
-    #[prost(enumeration = "SdkStatus", tag = "1")]
+    #[prost(enumeration = "ClaudeStatusKind", tag = "1")]
     pub status: i32,
     /// Claude's own word, always carried.
     #[prost(string, tag = "2")]
@@ -17176,26 +17176,26 @@ impl TaskState {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
-pub enum SdkStatus {
+pub enum ClaudeStatusKind {
     Unspecified = 0,
     Compacting = 1,
 }
-impl SdkStatus {
+impl ClaudeStatusKind {
     /// String value of the enum field names used in the ProtoBuf definition.
     ///
     /// The values are not transformed in any way and thus are considered stable
     /// (if the ProtoBuf definition does not change) and safe for programmatic use.
     pub fn as_str_name(&self) -> &'static str {
         match self {
-            Self::Unspecified => "SDK_STATUS_UNSPECIFIED",
-            Self::Compacting => "SDK_STATUS_COMPACTING",
+            Self::Unspecified => "CLAUDE_STATUS_KIND_UNSPECIFIED",
+            Self::Compacting => "CLAUDE_STATUS_KIND_COMPACTING",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
     pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
         match value {
-            "SDK_STATUS_UNSPECIFIED" => Some(Self::Unspecified),
-            "SDK_STATUS_COMPACTING" => Some(Self::Compacting),
+            "CLAUDE_STATUS_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "CLAUDE_STATUS_KIND_COMPACTING" => Some(Self::Compacting),
             _ => None,
         }
     }

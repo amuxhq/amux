@@ -2149,7 +2149,7 @@ async fn a_restarted_daemon_serves_the_tools_of_the_agents_it_adopts() {
     );
 }
 
-fn sdk_input(of: wire::claude_input::Of) -> wire::Input {
+fn claude_input(of: wire::claude_input::Of) -> wire::Input {
     wire::Input::new(
         uuid::Uuid::new_v4().as_bytes().to_vec(),
         wire::ClaudeInput { of: Some(of) },
@@ -2235,7 +2235,7 @@ async fn a_resume_keeps_the_permission_and_effort_the_agent_last_ran_with() {
         let answer = runtime
             .send_input(&wire::SendInputRequest {
                 agent_id: agent.agent_id.clone(),
-                input: Some(sdk_input(of)),
+                input: Some(claude_input(of)),
             })
             .await
             .unwrap();

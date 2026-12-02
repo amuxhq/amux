@@ -13,7 +13,7 @@
 //! wake-up by `id`, `recurring` or not, whose firing starts a turn). It
 //! writes `user`, `answer` and, on a stop while a turn runs or an ask is
 //! open, `interrupt`; an answer allowing with a scope grants for the
-//! session. Bodies are the SDK's messages under the kind tag `test`.
+//! session. Bodies are Claude's messages under the kind tag `test`.
 //!
 //! It housekeeps while idle as the providers' interpreters compact: after
 //! `housekeeping` (with `after`, in milliseconds), each idle stretch that

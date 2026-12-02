@@ -21,7 +21,7 @@ item boundary:1 boundary final at=1793423924431 text="" BOUNDARY_KIND_STARTED
 snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
 snapshot WORKING queue=[] working_on=- at=1793423924431 conversation=2f1c4ccb-aff3-4983-81a0-537906d0d577 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 14 recorded 13: fact Stream type=system subtype=status uuid=749ed057-059c-4b79-8317-17deb721bb0d
-item 749ed057-059c-4b79-8317-17deb721bb0d status final at=1793423924435 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 749ed057-059c-4b79-8317-17deb721bb0d status final at=1793423924435 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 18 recorded 17: fact Stream type=stream_event uuid=b75dd689-9c90-4fe6-a703-cec1323255f9
 snapshot WORKING queue=[] working_on=- at=1793423925290 conversation=2f1c4ccb-aff3-4983-81a0-537906d0d577 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=20443/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 19 recorded 18: fact Stream type=stream_event uuid=58bc2e70-57a8-45fa-b3f1-d5ba635b00a2
@@ -54,7 +54,7 @@ snapshot WORKING queue=[] working_on=- at=1793423926933 conversation=2f1c4ccb-af
 ## 70 recorded 69: fact Stream type=user uuid=7d823f4c-f588-4b7f-89ce-420d72dbeb68
 item toolu_01H2BDqakWvyGxVHsvsXSKin tool final at=1793423926703 text="" Bash TOOL_STATE_SUCCEEDED background decision=DECISION_OUTCOME_ALLOWED started=1793423926715 ended=1793423926937 input=shell:"for i in 1 2 3; do echo tick $i; sleep 2; done" out="Command running in background with ID: bfijsso8g. Output is …" turn=1
 ## 72 recorded 71: fact Stream type=system subtype=status uuid=5bb963c9-072d-427f-a642-36dfbc429dce
-item 5bb963c9-072d-427f-a642-36dfbc429dce status final at=1793423926940 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 5bb963c9-072d-427f-a642-36dfbc429dce status final at=1793423926940 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 74 recorded 73: fact Stream type=stream_event uuid=50f86b73-c3a9-40dd-9b48-4f7e6a51f2b2
 snapshot WORKING queue=[] working_on=- at=1793423927901 conversation=2f1c4ccb-aff3-4983-81a0-537906d0d577 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[toolu_01H2BDqakWvyGxVHsvsXSKin:"for i in 1 2 3; do echo tick $i; sleep 2; done"@1793423926703] asks=[] context=20949/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 85 recorded 84: fact Stream type=stream_event uuid=7bc8fb34-fb7f-4049-87b0-bcd2b4afa04b
@@ -66,7 +66,7 @@ item notification:54801af7-8a7d-4e4a-ae92-d601357dbfd7 task final at=17934239329
 ## 103 recorded 102: fact Stream type=user uuid=64eeac60-dd2e-44ca-a704-0de66106f5c1
 item toolu_01GJ2NFt1gGgb5m5YsJP1hFa tool final at=1793423927956 text="" Bash TOOL_STATE_SUCCEEDED ended=1793423936009 input=shell:"sleep 8" out="(Bash completed with no output)" turn=1
 ## 107 recorded 106: fact Stream type=system subtype=status uuid=34402754-272a-4cc0-ae1b-346c7d762aa5
-item 34402754-272a-4cc0-ae1b-346c7d762aa5 status final at=1793423936017 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item 34402754-272a-4cc0-ae1b-346c7d762aa5 status final at=1793423936017 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 109 recorded 108: fact Stream type=stream_event uuid=c2b9dbfc-456a-4049-9077-d0dea468ad96
 snapshot WORKING queue=[] working_on=- at=1793423936813 conversation=2f1c4ccb-aff3-4983-81a0-537906d0d577 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21423/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 110 recorded 109: fact Stream type=stream_event uuid=760b5f01-c113-4494-ad5e-9863d4497c89
@@ -84,7 +84,7 @@ item toolu_01Vnr5yexLueaaubqEN22fpG tool final at=1793423937155 text="" Read TOO
 ## 148 recorded 147: fact Stream type=user uuid=8b4a8ad3-0bcd-42b7-b28b-75b1194545fa
 item toolu_01Vnr5yexLueaaubqEN22fpG tool final at=1793423937155 text="" Read TOOL_STATE_SUCCEEDED read ended=1793423937330 input="{\"file_path\":\"<MACHINE_PATH>\"}" out="1\ttick 1\n2\ttick 2\n3\ttick 3\n4\t\n5\t[exited with code 0]\n6\t" turn=1
 ## 153 recorded 152: fact Stream type=system subtype=status uuid=bcc2f7df-5160-41bc-a75e-f30eb62026a7
-item bcc2f7df-5160-41bc-a75e-f30eb62026a7 status final at=1793423937333 text="" SDK_STATUS_UNSPECIFIED requesting turn=1
+item bcc2f7df-5160-41bc-a75e-f30eb62026a7 status final at=1793423937333 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
 ## 155 recorded 154: fact Stream type=stream_event uuid=f01cbd64-d141-4419-8aa5-b28ff60d7e37
 snapshot WORKING queue=[] working_on=- at=1793423938107 conversation=2f1c4ccb-aff3-4983-81a0-537906d0d577 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=[] asks=[] context=21667/? tasks=? active=[] usage=ok 5h:19%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
 ## 156 recorded 155: fact Stream type=stream_event uuid=3c93ac96-b622-4d99-b2d9-58c841515fb5

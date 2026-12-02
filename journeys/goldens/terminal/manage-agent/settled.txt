@@ -13,7 +13,7 @@
 
     ○ decision-codex  Codex · /tmp/journey/aj-xxxxxxxx/net/desk/work                                   now
 
-    ○ decision-sdk  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                    now
+    ○ decision-claude  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                 now
 
 
   ▸ Settled 1 ──────────────────────────────────────────────────────────────────────────────────────────────

@@ -11,7 +11,7 @@
   "settle": true,
   "agents": [
     {
-      "name": "decision-sdk",
+      "name": "decision-claude",
       "host": "desk",
       "kind": "claude",
       "script": {"steps": [

@@ -315,7 +315,7 @@ fn answering(kind: Kind) -> Input {
 fn act_arm(request: &SendInputRequest) -> String {
     let of = request.input.as_ref().unwrap().decode_body();
     match of.as_ref().unwrap() {
-        wire::KindInput::Claude(sdk) => match sdk.of.as_ref().unwrap() {
+        wire::KindInput::Claude(claude) => match claude.of.as_ref().unwrap() {
             claude_input::Of::Withdraw(_) => "withdraw",
             claude_input::Of::SendNow(_) => "send_now",
             claude_input::Of::Interrupt(_) => "interrupt",

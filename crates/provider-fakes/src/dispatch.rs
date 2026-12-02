@@ -568,7 +568,7 @@ fn host(command: &HostCommand, args: &[String]) -> i32 {
                 unsafe { std::env::set_var(key, value) };
             }
             match command.command {
-                Command::Claude => crate::sdk::main(),
+                Command::Claude => crate::claude::main(),
                 Command::Codex => crate::codex::main(),
                 Command::Acp => crate::acp::main(),
             }

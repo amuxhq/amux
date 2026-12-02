@@ -3,8 +3,8 @@
 //! so every call it makes names its host.
 
 use wire::agent_service_client::AgentServiceClient;
+use wire::experimental::workspaces1_client::Workspaces1Client;
 use wire::host_service_client::HostServiceClient;
-use wire::review_service_client::ReviewServiceClient;
 use wire::{
     BlobRef, Filing, Input, MessageBody, PromptSubmission, SendInputResponse, get_changes_request,
 };
@@ -166,21 +166,40 @@ impl Agent {
         )
     }
 
-    /// What deleting the agent now would take with it. Changes nothing.
-    pub async fn preview_delete(&self) -> Result<wire::PreviewDeleteResponse, RpcError> {
-        let request = wire::PreviewDeleteRequest {
+    /// What deleting the agent now would take with it, under the
+    /// workspaces experiment. Changes nothing. None from a host that does
+    /// not run the experiment, which removes no workspace with its agents.
+    pub async fn preview_delete(
+        &self,
+    ) -> Result<Option<wire::experimental::WorkspacesPreviewDeleteResponse>, RpcError> {
+        let request = wire::experimental::WorkspacesPreviewDeleteRequest {
             agent_id: self.id_owned(),
         };
-        Ok(self.agents()?.preview_delete(request).await?.into_inner())
+        let mut workspaces = stub!(Workspaces1Client<Conn>, self.to.conn()?);
+        match workspaces.preview_delete(request).await {
+            Ok(answer) => Ok(Some(answer.into_inner())),
+            Err(status) => match RpcError::from(status) {
+                refused if refused.code() == Some(wire::ErrorCode::Unimplemented) => Ok(None),
+                refused => Err(refused),
+            },
+        }
     }
 
     /// Removes the agent for good. `discard_workspace_changes` is the
     /// person's consent to lose the uncommitted changes the preview named.
     pub async fn delete(&self, discard_workspace_changes: bool) -> Result<(), RpcError> {
-        let request = wire::DeleteAgentRequest {
+        let mut request = wire::DeleteAgentRequest {
             agent_id: self.id_owned(),
-            discard_workspace_changes,
+            ..Default::default()
         };
+        if discard_workspace_changes {
+            wire::experimental::DELETE_CONSENT.put(
+                &mut request.experimental,
+                &wire::experimental::WorkspacesDeleteConsent {
+                    discard_changes: true,
+                },
+            );
+        }
         self.agents()?.delete_agent(request).await?;
         Ok(())
     }
@@ -212,7 +231,6 @@ impl Agent {
             agent_id: self.id_owned(),
             base,
         };
-        let mut reviews = stub!(ReviewServiceClient<Conn>, self.to.conn()?);
-        Ok(reviews.get_changes(request).await?.into_inner())
+        Ok(self.agents()?.get_changes(request).await?.into_inner())
     }
 }

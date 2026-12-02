@@ -13,9 +13,8 @@ application channels on separate native streams.
 | `inventory_service.proto` | `InventoryService`, a local service: the hosts and agent rows the node holds, and names resolved against them |
 | `session_service.proto` | `SessionService`, a local service: the conversations the node holds and the files they reference |
 | `draft_service.proto` | `DraftService`, a local service: what this machine's person has typed and not sent |
-| `agent_service.proto` | `AgentService`, a host service: one host's own agents, their lifecycle, input, messages and files |
+| `agent_service.proto` | `AgentService`, a host service: one host's own agents, their lifecycle, input, messages and files, and what changed in their working trees |
 | `host_service.proto` | `HostService`, a host service: what a host offers before any agent exists, and pinning its folders |
-| `review_service.proto` | `ReviewService`, a host service: what changed in one of a host's agents' working trees |
 | `peer_service.proto` | `PeerService`, served on links only: what a paired daemon asks for itself to keep its copy of this host, and a child's report |
 | `caller.proto` | `Caller`: who a call carried to another host is for, in the `amux-caller-bin` header |
 | `session.proto` | What a conversation is streamed and driven with: session events, input and its verdict, the composer's draft |

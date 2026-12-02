@@ -103,11 +103,18 @@ async fn a_delete_takes_uncommitted_work_only_with_consent() {
             std::fs::write(tree.join("draft.txt"), "work nobody committed\n").unwrap();
             host.runtime.kill_agent(id).await.unwrap();
 
+            let mut delete = wire::DeleteAgentRequest {
+                agent_id: id.as_bytes().to_vec(),
+                ..Default::default()
+            };
+            wire::experimental::DELETE_CONSENT.put(
+                &mut delete.experimental,
+                &wire::experimental::WorkspacesDeleteConsent {
+                    discard_changes: consent,
+                },
+            );
             host.agents(who)
-                .delete_agent(wire::DeleteAgentRequest {
-                    agent_id: id.as_bytes().to_vec(),
-                    discard_workspace_changes: consent,
-                })
+                .delete_agent(delete)
                 .await
                 .unwrap_or_else(|status| panic!("{who:?} deleting: {status:?}"));
             let marker = repo.join(".git/worktrees").join(&name).join("amux-owner");

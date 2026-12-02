@@ -357,7 +357,7 @@ fn queued(queued: QueuedInput) -> QueuedInput {
         attachments: Vec::new(),
         steer: queued.steer,
         sender: None,
-        continued: queued.continued,
+        experimental: queued.experimental,
     }
 }
 

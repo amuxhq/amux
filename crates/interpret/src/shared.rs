@@ -1187,7 +1187,7 @@ impl<A: OpenAsk> Shared<A> {
             .bootstrap
             .as_ref()
             .and_then(|bootstrap| bootstrap.of.as_ref())
-            && submission.continued
+            && wire::experimental::continued(&submission.experimental)
         {
             self.continued = Some(submission.input_id.clone());
         }
@@ -1218,9 +1218,14 @@ impl<A: OpenAsk> Shared<A> {
     /// The item body of the prompt `input_id` names: a continuation when it
     /// is the one this incarnation was resumed with, which nobody sent.
     pub fn prompt(&self, input_id: &[u8]) -> wire::Prompt {
-        wire::Prompt {
-            continued: self.continued.as_deref() == Some(input_id),
+        let mut prompt = wire::Prompt::default();
+        if self.continued.as_deref() == Some(input_id) {
+            wire::experimental::CONTINUATION.put(
+                &mut prompt.experimental,
+                &wire::experimental::SuspensionContinuation {},
+            );
         }
+        prompt
     }
 
     /// The first journal frame: a Snapshot, phase starting, the body at the
@@ -1844,7 +1849,7 @@ impl<A: OpenAsk> Shared<A> {
             attachments: prompt.attachments,
             steer: false,
             sender: Some(sender),
-            continued: false,
+            experimental: Default::default(),
         };
         if self.ready() && self.queue.is_empty() {
             self.mark_submitted(&entry.input_id);
@@ -1952,11 +1957,9 @@ impl<A: OpenAsk> Shared<A> {
     /// the queue.
     pub fn withdraw(&mut self, emit: &mut Emit, input_id: &[u8], target: &[u8]) {
         // amux's own continuation is nobody's to take back.
-        let continued = self
-            .queue
-            .entries()
-            .iter()
-            .any(|entry| entry.continued && entry.input_id == target);
+        let continued = self.queue.entries().iter().any(|entry| {
+            wire::experimental::continued(&entry.experimental) && entry.input_id == target
+        });
         if continued {
             self.reject(emit, input_id, Refusal::Unsupported);
         } else if self.queue.withdraw(target) {
@@ -1995,7 +1998,7 @@ impl<A: OpenAsk> Shared<A> {
                 .and_then(|sender| sender.value.as_ref()),
             Some(sender::Value::Person(_))
         );
-        if !running || !from_person || waiting.continued {
+        if !running || !from_person || wire::experimental::continued(&waiting.experimental) {
             self.reject(emit, input_id, Refusal::Unsupported);
             return None;
         }
@@ -2903,7 +2906,7 @@ fn queued_from_bootstrap(bootstrap: &Bootstrap) -> Option<QueuedInput> {
             attachments: attachments(envelope).to_vec(),
             steer: false,
             sender: envelope.from.clone(),
-            continued: false,
+            experimental: Default::default(),
         },
         bootstrap::Of::Prompt(submission) => {
             let prompt = submission.prompt.as_ref()?;
@@ -2913,7 +2916,7 @@ fn queued_from_bootstrap(bootstrap: &Bootstrap) -> Option<QueuedInput> {
                 attachments: prompt.attachments.clone(),
                 steer: false,
                 sender: Some(person()),
-                continued: submission.continued,
+                experimental: submission.experimental.clone(),
             }
         }
     })
@@ -3239,7 +3242,7 @@ mod tests {
                         text: "Review the parser".into(),
                         ..Default::default()
                     }),
-                    continued: false,
+                    experimental: Default::default(),
                 })),
             }),
             ..Default::default()
@@ -3751,7 +3754,7 @@ mod tests {
                         text: "Run the first thing".into(),
                         ..Default::default()
                     }),
-                    continued: false,
+                    experimental: Default::default(),
                 })),
             }),
             ..Default::default()

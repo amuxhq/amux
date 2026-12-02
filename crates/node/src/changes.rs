@@ -13,11 +13,8 @@ use std::path::{Path, PathBuf};
 use git_facts::{Base, GitError};
 use highlight::Language;
 use store::{AgentKey, AgentRow, StoreError};
-use wire::experimental::WorkspaceKind;
-use wire::{
-    ChangedFile, ErrorCode, FileFlag, FileStatus, GetChangesResponse, PreviewDeleteResponse,
-    get_changes_request,
-};
+use wire::experimental::{WorkspaceKind, WorkspacesPreviewDeleteResponse};
+use wire::{ChangedFile, ErrorCode, FileFlag, FileStatus, GetChangesResponse, get_changes_request};
 
 use crate::runtime::ProfileRuntime;
 use crate::{AgentId, HostId, spec};
@@ -169,7 +166,7 @@ impl ProfileRuntime {
     pub async fn preview_delete(
         &self,
         agent: AgentId,
-    ) -> Result<PreviewDeleteResponse, ChangesError> {
+    ) -> Result<WorkspacesPreviewDeleteResponse, ChangesError> {
         let row = self.own_row(agent).await?;
         self.preview_delete_of(&row).await
     }
@@ -178,7 +175,7 @@ impl ProfileRuntime {
     pub(crate) async fn preview_delete_of(
         &self,
         row: &AgentRow,
-    ) -> Result<PreviewDeleteResponse, ChangesError> {
+    ) -> Result<WorkspacesPreviewDeleteResponse, ChangesError> {
         // Without the experiment this host removes no workspace with its
         // agents, whatever entries rows written while it ran still carry.
         let removes_workspace = self.workspaces_on() && {
@@ -195,7 +192,7 @@ impl ProfileRuntime {
             Some(facts) => (facts.branch, facts.own_commits, facts.uncommitted),
             None => (None, None, git_facts::ChangeTotals::default()),
         };
-        Ok(PreviewDeleteResponse {
+        Ok(WorkspacesPreviewDeleteResponse {
             removes_workspace,
             branch,
             own_commits,

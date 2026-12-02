@@ -2441,15 +2441,21 @@ impl Daemon {
 /// a prompt saying so, marked a continuation for the interpreter to draw as
 /// one rather than as a person's message.
 fn continue_after_restart(row: &AgentRow) -> wire::Bootstrap {
+    let mut submission = wire::PromptSubmission {
+        input_id: continued_input_id(&row.agent.agent, row.incarnation + 1),
+        prompt: Some(wire::PromptInput {
+            text: CONTINUE_AFTER_RESTART.to_owned(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    // Only the suspension experiment continues an agent after a restart.
+    wire::experimental::CONTINUATION.put(
+        &mut submission.experimental,
+        &wire::experimental::SuspensionContinuation {},
+    );
     wire::Bootstrap {
-        of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
-            input_id: continued_input_id(&row.agent.agent, row.incarnation + 1),
-            prompt: Some(wire::PromptInput {
-                text: CONTINUE_AFTER_RESTART.to_owned(),
-                ..Default::default()
-            }),
-            continued: true,
-        })),
+        of: Some(wire::bootstrap::Of::Prompt(submission)),
     }
 }
 
@@ -3229,7 +3235,7 @@ mod tests {
             agent,
             bootstrap: Some(wire::Bootstrap {
                 of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
-                    continued: false,
+                    experimental: Default::default(),
                     input_id: text.as_bytes().to_vec(),
                     prompt: Some(wire::PromptInput {
                         text: text.into(),
@@ -3470,7 +3476,7 @@ mod tests {
             let Some(wire::bootstrap::Of::Prompt(prompt)) = bootstrap.of else {
                 panic!("a prompt: {bootstrap:?}");
             };
-            assert!(prompt.continued);
+            assert!(wire::experimental::continued(&prompt.experimental));
             assert_eq!(prompt.prompt.unwrap().text, CONTINUE_AFTER_RESTART);
             let row = rig.row(agent).unwrap();
             assert_eq!(

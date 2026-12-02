@@ -36,7 +36,7 @@ fn spec(one_shot: bool, prompt: Option<&str>) -> AgentSpec {
         }),
         bootstrap: prompt.map(|text| Bootstrap {
             of: Some(bootstrap::Of::Prompt(PromptSubmission {
-                continued: false,
+                experimental: Default::default(),
                 input_id: b"first".to_vec(),
                 prompt: Some(PromptInput {
                     text: text.to_owned(),

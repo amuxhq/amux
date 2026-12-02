@@ -447,10 +447,9 @@ Three more are answered by the machine a call is addressed to
 ([connecting](#connecting)):
 
 - `AgentService`: starting agents and acting on them, sending them input
-  and messages, and what deleting one would take.
+  and messages, and the files an agent changed.
 - `HostService`: what a machine's Claude and Codex offer before any agent
   runs, and pinning its folders.
-- `ReviewService`: the files an agent changed.
 
 `InventoryService.SubscribeInventory` is the fleet. It sends every host the
 profile knows and every agent on them, then `caught_up`, and from then on
@@ -480,9 +479,10 @@ values, are its catalogue's. Decide what to offer from those, never from
 the kind or the provider's name.
 `SendInput` sends a chat its prompts and answers, and `SetFiling`,
 `ResumeAgent`, `RenameAgent` and `DeleteAgent` act on an agent, each
-addressed to the agent's machine. Before a delete, `PreviewDelete` says what
-it would take with it: the agent's workspace and branch, and any work not
-committed.
+addressed to the agent's machine. With the workspaces experiment on there,
+a delete can take the agent's worktree with it; the experiment's own
+`Workspaces1.PreviewDelete` says what it would take: the workspace and
+branch, and any work not committed.
 
 ### 6. Settings and onboarding
 

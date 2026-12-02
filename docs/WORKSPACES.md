@@ -204,9 +204,10 @@ disk. A removal does not wait for holders: a tree a person holds with
   removed patiently. Still held after that, the worktree is kept with a
   warning.
 
-Consent is `DeleteAgentRequest.discard_workspace_changes`, a permanent
-`amux.v1` field whose zero value keeps changes;
-`amux rm --discard-changes` sets it. A delete's consent covers its own agent
+Consent is the experiment's entry on the delete,
+`DeleteAgentRequest.experimental["workspaces/1"]` holding a
+`WorkspacesDeleteConsent`; without it, changes are kept.
+`amux rm --discard-changes` sends it. A delete's consent covers its own agent
 and the members that follow it by [the family rule](PROTOCOL.md#the-family-rule),
 so it counts only when every other member left in the workspace descends
 from the deleted agent; daemon-core finds them by walking the rows' parent
@@ -215,9 +216,10 @@ deleted with consent still discards when its child, sharing the folder,
 follows without it. Retention and the family rule never discard.
 
 Clients warn before they consent, with what the agent's host answers to
-`AgentService.PreviewDelete`: whether this delete removes the workspace (its
-host made it, the experiment is on there, and no member outside the deleted
-agent's family is left in it), the branch checked out there, how many
+the experiment's own service, `Workspaces1.PreviewDelete`, which a host
+with the experiment off answers `UNIMPLEMENTED`, removing nothing: whether
+this delete removes the workspace (its host made it and no member outside
+the deleted agent's family is left in it), the branch checked out there, how many
 commits only that branch holds (no other branch, tag or remote-tracking ref,
 its own upstream aside), counted by the same function the removal reads so
 zero is exactly when the branch goes, and the uncommitted totals against

@@ -715,7 +715,7 @@ impl Home {
     pub fn delete_previewed(
         &mut self,
         of: &AgentKey,
-        preview: Result<&wire::PreviewDeleteResponse, &String>,
+        preview: Result<Option<&wire::experimental::WorkspacesPreviewDeleteResponse>, &String>,
     ) {
         if let Some(Overlay::Confirm { agent, warning, .. }) = &mut self.overlay
             && agent == of

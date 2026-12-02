@@ -706,10 +706,10 @@ message QueuedInput {
   repeated Attachment attachments = 3;
   bool steer = 4;
   Sender sender = 5;
-  // amux's own prompt carrying the agent on after its device restarted
-  // under its turn (PromptSubmission.continued): nobody's to withdraw or
-  // send now.
-  bool continued = 6;
+  // What experiments say about the input, as its submission's
+  // `experimental` said it. The map is promised; its entries are not.
+  // Empty outside experiments.
+  map<string, bytes> experimental = 1000;
 }
 
 // ---------------------------------------------------------------------------

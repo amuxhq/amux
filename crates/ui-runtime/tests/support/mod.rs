@@ -348,11 +348,11 @@ impl AgentService for FakeRuntime {
         unimplemented!("delete_agent")
     }
 
-    async fn preview_delete(
+    async fn get_changes(
         &self,
-        _: Request<wire::PreviewDeleteRequest>,
-    ) -> Result<Response<wire::PreviewDeleteResponse>, Status> {
-        unimplemented!("preview_delete")
+        _: Request<wire::GetChangesRequest>,
+    ) -> Result<Response<wire::GetChangesResponse>, Status> {
+        unimplemented!("get_changes")
     }
 
     async fn send_input(
@@ -773,7 +773,7 @@ pub fn prompted(order: u64, turn: u64) -> Item {
         ..claude(
             order,
             turn,
-            wire::claude_item::Kind::Prompt(wire::Prompt { continued: false }),
+            wire::claude_item::Kind::Prompt(wire::Prompt::default()),
         )
     }
 }

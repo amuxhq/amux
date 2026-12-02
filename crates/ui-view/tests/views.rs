@@ -45,7 +45,7 @@ fn body(kind: Kind, tool: Option<(&str, bool)>, text: bool) -> Vec<u8> {
         }
         .encode_to_vec(),
         (Kind::Codex, None) => wire::CodexItem {
-            kind: Some(codex::Kind::Prompt(wire::Prompt { continued: false })),
+            kind: Some(codex::Kind::Prompt(wire::Prompt::default())),
         }
         .encode_to_vec(),
         (_, Some((name, explore))) => {
@@ -71,7 +71,7 @@ fn body(kind: Kind, tool: Option<(&str, bool)>, text: bool) -> Vec<u8> {
         }
         .encode_to_vec(),
         (_, None) => wire::ClaudeItem {
-            kind: Some(claude::Kind::Prompt(wire::Prompt { continued: false })),
+            kind: Some(claude::Kind::Prompt(wire::Prompt::default())),
         }
         .encode_to_vec(),
     }

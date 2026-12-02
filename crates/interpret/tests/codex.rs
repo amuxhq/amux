@@ -949,7 +949,7 @@ fn a_mode_chosen_at_creation_is_set_by_the_first_turn() {
                     text: "Plan it.".into(),
                     ..Default::default()
                 }),
-                continued: false,
+                experimental: Default::default(),
             })),
         }),
         ..Default::default()
@@ -3375,7 +3375,7 @@ fn first_prompt_spec() -> wire::AgentSpec {
                     text: "Review the parser.".into(),
                     ..Default::default()
                 }),
-                continued: false,
+                experimental: Default::default(),
             })),
         }),
         ..Default::default()

@@ -102,7 +102,7 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
     match kind {
         Kind::Claude => {
             let kind = match body.clone() {
-                Body::Prompt => claude::Kind::Prompt(wire::Prompt { continued: false }),
+                Body::Prompt => claude::Kind::Prompt(wire::Prompt::default()),
                 Body::Text { complete } => claude::Kind::Message(wire::Text { complete }),
                 Body::Thinking { complete } => claude::Kind::Thinking(wire::Thinking { complete }),
                 Body::Tool {
@@ -121,7 +121,7 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
         }
         Kind::Codex => {
             let kind = match body.clone() {
-                Body::Prompt => codex::Kind::Prompt(wire::Prompt { continued: false }),
+                Body::Prompt => codex::Kind::Prompt(wire::Prompt::default()),
                 Body::Text { complete } => codex::Kind::Message(wire::Text { complete }),
                 Body::Thinking { complete } => codex::Kind::Reasoning(wire::Reasoning {
                     complete,

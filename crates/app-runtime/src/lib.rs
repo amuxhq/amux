@@ -375,7 +375,7 @@ impl AppRuntime {
     /// [`ui_state::DeleteWarning::discards`] of what it drew.
     pub async fn delete_warning(&self, agent: &AgentKey) -> Option<ui_state::DeleteWarning> {
         let preview = self.client.agent(&address(agent)).preview_delete().await;
-        ui_state::DeleteWarning::previewed(preview.as_ref())
+        ui_state::DeleteWarning::previewed(preview.as_ref().map(Option::as_ref))
     }
 
     /// Renames, files or deletes an agent.

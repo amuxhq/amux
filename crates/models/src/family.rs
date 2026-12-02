@@ -1234,7 +1234,9 @@ impl<'a> Transition<'a> {
                             }
                             self.next.written.push((envelope.id, u8::MAX));
                         }
-                        Some(wire::bootstrap::Of::Prompt(prompt)) if prompt.continued => {
+                        Some(wire::bootstrap::Of::Prompt(prompt))
+                            if wire::experimental::continued(&prompt.experimental) =>
+                        {
                             self.next.seen.continued = true;
                         }
                         _ => {}

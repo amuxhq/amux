@@ -17,3 +17,12 @@ message SuspensionSpec {
   // suspends. Zero never suspends.
   uint64 after_ms = 1;
 }
+
+// The prompt amux resumes an agent with to carry on a turn its machine's
+// restart cut short: nobody sent it, and a client draws it as that, not as
+// a person's words. Only a daemon writes it, on a resume's bootstrap, as
+// `PromptSubmission.experimental["suspension/1"]`; the interpreter carries
+// it to the prompt's item (`Prompt.experimental`) and, while it waits, to
+// its queued input (`QueuedInput.experimental`), which is nobody's to
+// withdraw or send now. Its presence is the whole of what it says.
+message SuspensionContinuation {}

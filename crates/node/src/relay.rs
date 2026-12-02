@@ -121,7 +121,7 @@ fn prompt_of(input: &wire::Input) -> Option<wire::PromptSubmission> {
     Some(wire::PromptSubmission {
         input_id: input.input_id.clone(),
         prompt: Some(prompt),
-        continued: false,
+        experimental: Default::default(),
     })
 }
 

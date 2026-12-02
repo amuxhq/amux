@@ -29,9 +29,9 @@ use tonic::{Request, Response, Status};
 use wire::agent_service_server::AgentService;
 use wire::{
     CreateAgentRequest, CreateAgentResponse, DeleteAgentRequest, DeleteAgentResponse, ErrorCode,
-    PreviewDeleteRequest, PreviewDeleteResponse, PutBlobRequest, PutBlobResponse,
-    RenameAgentRequest, RenameAgentResponse, ResumeAgentRequest, ResumeAgentResponse,
-    SendInputRequest, SendMessageRequest, SendMessageResponse, SetFilingRequest, SetFilingResponse,
+    GetChangesRequest, GetChangesResponse, PutBlobRequest, PutBlobResponse, RenameAgentRequest,
+    RenameAgentResponse, ResumeAgentRequest, ResumeAgentResponse, SendInputRequest,
+    SendMessageRequest, SendMessageResponse, SetFilingRequest, SetFilingResponse,
 };
 
 use super::changes::person_or_parent;
@@ -303,22 +303,16 @@ impl AgentService for Agents {
             .await?;
         // The consent covers only the uncommitted changes of a workspace
         // the delete removes; the host looks for them itself as it does.
+        // It is the workspaces experiment's, read whether or not the
+        // experiment is on: without it no workspace is removed.
+        let discard = wire::experimental::DELETE_CONSENT
+            .get(&request.get_ref().experimental)
+            .is_some_and(|consent| consent.discard_changes);
         runtime
-            .delete_discarding(own.id, request.get_ref().discard_workspace_changes)
+            .delete_discarding(own.id, discard)
             .await
             .map(|()| Response::new(DeleteAgentResponse {}))
             .map_err(|error| status(error.to_wire()))
-    }
-
-    async fn preview_delete(
-        &self,
-        request: Request<PreviewDeleteRequest>,
-    ) -> Result<Response<PreviewDeleteResponse>, Status> {
-        // Worked out beside the changes, where the rule that who may ask
-        // is who may delete is applied too.
-        let caller = Caller::of(&request)?;
-        let runtime = self.runtime()?;
-        super::changes::preview_delete(&runtime, request.into_inner(), &caller).await
     }
 
     async fn send_input(
@@ -412,5 +406,16 @@ impl AgentService for Agents {
             .await
             .map(|blob| Response::new(PutBlobResponse { blob: Some(blob) }))
             .map_err(|error| status(error.to_wire()))
+    }
+
+    async fn get_changes(
+        &self,
+        request: Request<GetChangesRequest>,
+    ) -> Result<Response<GetChangesResponse>, Status> {
+        // Worked out beside the delete preview, where the rule about who
+        // may ask is applied too.
+        let caller = Caller::of(&request)?;
+        let runtime = self.runtime()?;
+        super::changes::get_changes(&runtime, request.into_inner(), &caller).await
     }
 }

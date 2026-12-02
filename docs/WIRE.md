@@ -15,9 +15,8 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`inventory_service.proto`](../proto/amux/v1/inventory_service.proto) | `InventoryService`: the hosts and agent rows the node holds, and names resolved against them |
 | [`session_service.proto`](../proto/amux/v1/session_service.proto) | `SessionService`: the conversations the node holds, their older pages and items, and the files they reference |
 | [`draft_service.proto`](../proto/amux/v1/draft_service.proto) | `DraftService`: the composers' unsent drafts, kept on this machine |
-| [`agent_service.proto`](../proto/amux/v1/agent_service.proto) | `AgentService`: one host's own agents: making, naming, filing, resuming and deleting them, what a delete would take, their input and messages, and files put in their directories |
+| [`agent_service.proto`](../proto/amux/v1/agent_service.proto) | `AgentService`: one host's own agents: making, naming, filing, resuming and deleting them, their input and messages, files put in their directories, and the files they changed against a base |
 | [`host_service.proto`](../proto/amux/v1/host_service.proto) | `HostService`: what a host's providers offer with no agent running, and pinning its folders |
-| [`review_service.proto`](../proto/amux/v1/review_service.proto) | `ReviewService`: the files an agent changed against a base |
 | [`peer_service.proto`](../proto/amux/v1/peer_service.proto) | `PeerService`: what a paired daemon asks for itself, the feeds of its copy and a child's report |
 | [`caller.proto`](../proto/amux/v1/caller.proto) | `Caller`: who a call carried to another host is for |
 | [`session.proto`](../proto/amux/v1/session.proto) | What a conversation is streamed and driven with: `SessionEvent`, `Input` and `SendInputResponse`, the composer's `Draft` |
@@ -45,7 +44,7 @@ to show something, ask your node; to do something, address the owner.
   holds: its own agents and its copies of other hosts'. They answer whether
   or not any other host can be reached, so a client never needs to know where
   an agent lives to read it. They are never served on a link.
-- **Host services** (`AgentService`, `HostService`, `ReviewService`) are
+- **Host services** (`AgentService`, `HostService`) are
   answered by the host a call is addressed to, for what that host owns: only
   an agent's own host acts on it, makes an agent, or says what it offers. A
   call addressed to the node itself goes no further.
@@ -227,11 +226,11 @@ it and answers from its copy, so the caller's call is never passed on.
 | `RenameAgent` | `Agent` | A name outside the rule (lowercase letters, digits and hyphens, starting with a letter or digit, at most 64), or one Windows reads as a device's (`con`, `nul`, `aux`, `prn`, `com0`–`com9`, `lpt0`–`lpt9`, refused by every host so a name works on every one), is refused `INVALID_ARGUMENT`, as it is for `CreateAgent`; a name another agent on the host holds, exited ones included, is refused `ALREADY_EXISTS` saying so. The agent's branch keeps the name it was made with |
 | `SetFiling` | `Agent` | Files the agent open, pinned or closed, apart from its lifecycle ([filing](PROTOCOL.md#filing)). Closing ends a live agent now: its running turn is cancelled the provider's own way and it exits, resumable, answered once it has ended. There is no "stop when done". The terminal, the phone and an agent's stop tool all close; the interrupt input is what ends only the turn. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). Pinning is refused for an agent with a parent |
 | `ResumeAgent` | `Agent` | Start the agent's directory again, optionally with a first prompt |
-| `DeleteAgent` | nothing | Stops the agent if live and removes it for good. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). `discard_workspace_changes` agrees to lose the uncommitted changes of a workspace the delete removes ([new workspaces](PROTOCOL.md#new-workspaces)); unset, they are kept |
-| `PreviewDelete` | what the delete would take | Whether deleting the agent now removes its workspace, the branch checked out there, how many commits only that branch holds (by the rule the removal applies: zero is when the branch goes with the workspace), and the uncommitted work's totals. Changes nothing; who may ask is who may delete. Every client's delete warning is this answer |
+| `DeleteAgent` | nothing | Stops the agent if live and removes it for good. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). Under the workspaces experiment, its `experimental["workspaces/1"]` consent agrees to lose the uncommitted changes of a workspace the delete removes ([new workspaces](PROTOCOL.md#new-workspaces)); without it, they are kept |
 | `SendInput` | a verdict | The interpreter's verdict on one input |
 | `SendMessage` | nothing | Agent messaging: who it is from is the caller, never the request (see [Messages](#messages) and [agent tools](AGENT_TOOLS.md)) |
 | `PutBlob` | `BlobRef` | Bytes into an agent's directory, for a prompt or message to reference |
+| `GetChanges` | the files and the base | What changed in the agent's working tree against a base, and which base that was. Stores nothing ([changes](#changes)) |
 
 `service HostService` in [`host_service.proto`](../proto/amux/v1/host_service.proto):
 
@@ -239,12 +238,6 @@ it and answers from its copy, so the caller's call is never passed on.
 | --- | --- | --- |
 | `GetCatalogue` | a catalogue and its hash | What a provider on the host offers with no agent running: the encoded `Catalogue` and its hash. An agent's catalogue is a blob, read with `GetBlob` |
 | `PinFolder` | nothing | Pins a folder among the host's repositories, or unpins it: a person's act, refused to an agent. The folders themselves replicate on the host's entry |
-
-`service ReviewService` in [`review_service.proto`](../proto/amux/v1/review_service.proto):
-
-| Call | Answers with | Meaning |
-| --- | --- | --- |
-| `GetChanges` | the files and the base | What changed in the agent's working tree against a base, and which base that was. Stores nothing ([changes](#changes)) |
 
 ### The peer service
 
@@ -294,11 +287,10 @@ message AgentSettings {
   optional string model = 1;
   optional string effort = 2;
   optional string permission = 3;             // a permission the catalogue lists, never a mode
-  reserved 4;
   optional string mode = 5;
 }
 
-message PromptSubmission { bytes input_id = 1; PromptInput prompt = 2; bool continued = 3; }
+message PromptSubmission { bytes input_id = 1; PromptInput prompt = 2; map<string, bytes> experimental = 1000; }
 message ResumeAgentRequest { bytes agent_id = 1; optional PromptSubmission initial_prompt = 2; }
 ```
 
@@ -936,7 +928,7 @@ as the origin sent them and returns them.
 
 ### Changes
 
-`ReviewService.GetChanges(agent_id, base)` answers, for one of the answering
+`AgentService.GetChanges(agent_id, base)` answers, for one of the answering
 host's agents, the files that differ between a base and the working tree,
 untracked files included, and which base it used. It stores nothing. The
 base is one of three:
@@ -967,10 +959,12 @@ top folder, so an agent working in a subfolder still sees every change. A
 person may ask about any agent, and an agent about its own direct children.
 Every client's overview of an agent's changes is this answer.
 
-`AgentService.PreviewDelete` is what a delete warning shows, from the host
-that would do the removing: whether the delete removes the agent's workspace
-(its host made it, and no agent outside this one's family still works in it,
-which only a host running the workspaces experiment ever says), the branch
+Under the workspaces experiment, `amux.experimental.Workspaces1.PreviewDelete`
+is what a delete warning shows, from the host that would do the removing; a
+host that does not run the experiment answers it `UNIMPLEMENTED`, and removes
+no workspace with its agents. It says whether the delete removes the agent's
+workspace (its host made it, and no agent outside this one's family still
+works in it), the branch
 checked out there, how many commits only that branch holds (no other branch,
 tag or remote-tracking ref, its own upstream aside, by the same function the
 removal reads, so zero is exactly when the branch goes with the workspace),
@@ -1158,9 +1152,10 @@ notification says it with.
 
 An agent the machine restarted under in its turn is resumed, under the
 `suspension` experiment, with a prompt saying so, which nobody sent: its
-`PromptSubmission` is marked `continued`, and so are its item
-(`Prompt.continued`) and its queue entry (`QueuedInput.continued`). Only a
-daemon sets it, on the resume's bootstrap. A client draws that prompt's item
+`PromptSubmission` carries the experiment's continuation entry in its
+`experimental` map, and the interpreter carries it to the prompt's item
+(`Prompt.experimental`) and its queue entry (`QueuedInput.experimental`). Only
+a daemon writes it, on the resume's bootstrap. A client draws that prompt's item
 as a line saying the agent carried on after the restart, and offers no
 withdraw or send-now for it in the queue.
 
@@ -1523,12 +1518,15 @@ its messages. `Reviews1` is the model:
   that owns the agent, carried there unread by any node in between, the
   caller header written by the carrier ([the address](#the-address)). The
   carrier reads no service names, so the phone, whose node runs no
-  experiment, reaches a desk's `Reviews1`.
+  experiment, reaches a desk's `Reviews1`. `Workspaces1`, the workspaces
+  experiment's delete preview, follows the same model.
 - **Called** through the client library, only through `Client::host` or
   `Client::agent`, so no call goes unaddressed: `Agent::reviews()` gives
   `AgentReviews` ([`crates/client/src/reviews.rs`](../crates/client/src/reviews.rs)).
   A client reads `UNIMPLEMENTED` as "not offered on that host" and says so;
-  it never decides from its own node's settings.
+  it never decides from its own node's settings. For `Workspaces1` that
+  answer means the host removes no workspace, so a delete warns of nothing
+  (`Agent::preview_delete` answers `None`).
 - **Switched on** only at the answering host, by `experiments.enabled`
   there; the daemon restarts itself to apply the switch, as for any
   experiment. What the service keeps follows the experiment's rules: its

@@ -337,17 +337,18 @@ fn totals(files: u32, added: u32, removed: u32) -> Option<wire::ChangeTotals> {
 #[test]
 fn a_delete_warning_says_what_the_host_previewed() {
     use ui_state::{DeleteWarning, WorkspaceGoes};
-    use wire::PreviewDeleteResponse;
-    let preview =
-        |removes_workspace, branch: Option<&str>, own_commits, uncommitted| PreviewDeleteResponse {
+    use wire::experimental::WorkspacesPreviewDeleteResponse;
+    let preview = |removes_workspace, branch: Option<&str>, own_commits, uncommitted| {
+        WorkspacesPreviewDeleteResponse {
             removes_workspace,
             branch: branch.map(Into::into),
             own_commits,
             uncommitted,
-        };
+        }
+    };
 
     let dirty = preview(true, Some("fix"), Some(2), totals(3, 42, 7));
-    let goes = DeleteWarning::previewed::<()>(Ok(&dirty)).expect("the workspace goes");
+    let goes = DeleteWarning::previewed::<()>(Ok(Some(&dirty))).expect("the workspace goes");
     assert_eq!(
         goes,
         DeleteWarning::Goes(WorkspaceGoes {
@@ -359,7 +360,7 @@ fn a_delete_warning_says_what_the_host_previewed() {
     assert!(goes.discards());
 
     let clean = preview(true, Some("fix"), Some(0), totals(0, 0, 0));
-    let clean = DeleteWarning::previewed::<()>(Ok(&clean)).unwrap();
+    let clean = DeleteWarning::previewed::<()>(Ok(Some(&clean))).unwrap();
     assert!(
         matches!(&clean, DeleteWarning::Goes(goes) if goes.uncommitted.is_none()),
         "no uncommitted files: {clean:?}"
@@ -369,7 +370,7 @@ fn a_delete_warning_says_what_the_host_previewed() {
     let uncounted = preview(true, Some("fix"), None, None);
     assert!(
         matches!(
-            DeleteWarning::previewed::<()>(Ok(&uncounted)),
+            DeleteWarning::previewed::<()>(Ok(Some(&uncounted))),
             Some(DeleteWarning::Goes(goes)) if goes.branch_commits.is_none()
         ),
         "commits the host could not count stay uncounted"
@@ -378,7 +379,7 @@ fn a_delete_warning_says_what_the_host_previewed() {
     let detached = preview(true, None, Some(4), None);
     assert!(
         matches!(
-            DeleteWarning::previewed::<()>(Ok(&detached)),
+            DeleteWarning::previewed::<()>(Ok(Some(&detached))),
             Some(DeleteWarning::Goes(goes)) if goes.branch.is_none() && goes.branch_commits.is_none()
         ),
         "a detached head has no branch to count"
@@ -386,9 +387,15 @@ fn a_delete_warning_says_what_the_host_previewed() {
 
     let stays = preview(false, Some("fix"), Some(2), totals(3, 42, 7));
     assert_eq!(
-        DeleteWarning::previewed::<()>(Ok(&stays)),
+        DeleteWarning::previewed::<()>(Ok(Some(&stays))),
         None,
         "a workspace that stays warns of nothing, whatever it holds"
+    );
+
+    assert_eq!(
+        DeleteWarning::previewed::<()>(Ok(None)),
+        None,
+        "a host that runs no workspaces removes none"
     );
 
     let failed = DeleteWarning::previewed(Err("unreachable")).unwrap();

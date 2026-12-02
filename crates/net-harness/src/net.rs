@@ -1335,7 +1335,7 @@ impl Net {
             .join("scripts")
             .join(format!("{name}.json"));
         let submission = text.map(|text| wire::PromptSubmission {
-            continued: false,
+            experimental: Default::default(),
             input_id: Uuid::new_v4().as_bytes().to_vec(),
             prompt: Some(PromptInput {
                 text: text.to_owned(),
@@ -4096,7 +4096,7 @@ pub async fn local_channel(
 /// A first prompt for a create or a resume.
 pub fn submission(id: &[u8], text: &str) -> wire::PromptSubmission {
     wire::PromptSubmission {
-        continued: false,
+        experimental: Default::default(),
         input_id: id.to_vec(),
         prompt: Some(PromptInput {
             text: text.to_owned(),

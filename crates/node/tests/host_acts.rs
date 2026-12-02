@@ -150,6 +150,21 @@ pub struct Host {
 impl Host {
     /// AgentService as `who` reaches it.
     pub fn agents(&self, who: Who) -> AgentServiceClient<InMemory> {
+        let (served, calling) = self.reached_by(who);
+        wire::agent_service_client(served_as(&self.runtime, served, calling))
+    }
+
+    /// The workspaces experiment's service as `who` reaches it.
+    pub fn workspaces(
+        &self,
+        who: Who,
+    ) -> wire::experimental::workspaces1_client::Workspaces1Client<InMemory> {
+        let (served, calling) = self.reached_by(who);
+        wire::experimental::workspaces1_client(served_as(&self.runtime, served, calling))
+    }
+
+    /// Where `who` reaches this host, and as whom.
+    fn reached_by(&self, who: Who) -> (Served, Calling) {
         let here = self.runtime.host();
         let (served, calling) = match who {
             Who::PersonHere => (Served::Profile, Calling::PersonHere(Client::Terminal)),
@@ -181,7 +196,7 @@ impl Host {
                 },
             ),
         };
-        wire::agent_service_client(served_as(&self.runtime, served, calling))
+        (served, calling)
     }
 
     /// The agent who calls, when `who` is one: its host and its id.
@@ -314,7 +329,7 @@ enum Act {
     Rename,
     Input,
     PutBlob,
-    PreviewDelete,
+    GetChanges,
     Close,
     Resume,
     Delete,
@@ -322,12 +337,7 @@ enum Act {
 
 impl Act {
     /// Acts on a live agent, and acts on one that has exited.
-    const ON_LIVE: [Self; 4] = [
-        Self::Rename,
-        Self::Input,
-        Self::PutBlob,
-        Self::PreviewDelete,
-    ];
+    const ON_LIVE: [Self; 4] = [Self::Rename, Self::Input, Self::PutBlob, Self::GetChanges];
     const ON_EXITED: [Self; 2] = [Self::Close, Self::Resume];
 }
 
@@ -359,8 +369,11 @@ async fn act(host: &Host, who: Who, act: Act, target: uuid::Uuid) -> Result<(), 
             })
             .await
             .map(drop),
-        Act::PreviewDelete => agents
-            .preview_delete(wire::PreviewDeleteRequest { agent_id })
+        Act::GetChanges => agents
+            .get_changes(wire::GetChangesRequest {
+                agent_id,
+                base: None,
+            })
             .await
             .map(drop),
         Act::Close => agents
@@ -380,7 +393,7 @@ async fn act(host: &Host, who: Who, act: Act, target: uuid::Uuid) -> Result<(), 
         Act::Delete => agents
             .delete_agent(wire::DeleteAgentRequest {
                 agent_id,
-                discard_workspace_changes: false,
+                ..Default::default()
             })
             .await
             .map(drop),
@@ -862,10 +875,12 @@ async fn a_create_without_a_provider_is_invalid() {
     host.stop().await;
 }
 
-/// What a delete would take is answered to whoever may delete: a person,
-/// here or at a paired host, about any agent, and an agent about its own
-/// children only. An agent in a folder no workspace of this host's holds
-/// takes nothing with it but says what is uncommitted there.
+/// What a delete would take is answered to whoever may delete, under the
+/// workspaces experiment: a person, here or at a paired host, about any
+/// agent, and an agent about its own children only. An agent of this host
+/// is not served the experiment's calls on its tools socket at all. An
+/// agent in a folder no workspace of this host's holds takes nothing with
+/// it but says what is uncommitted there.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delete_preview_is_answered_to_whoever_may_delete() {
     let mut setup = Setup::new();
@@ -877,12 +892,17 @@ async fn a_delete_preview_is_answered_to_whoever_may_delete() {
         mine.push(setup.agent(&format!("{who:?}").to_lowercase(), parent, false));
     }
     let stranger = setup.agent("stranger", None, false);
-    let host = setup.start().await;
+    let host = setup
+        .start_with(|options| {
+            options.launch.experiments =
+                ::settings::experiments::Enabled::of(&[&::settings::experiments::WORKSPACES]);
+        })
+        .await;
     let preview = |who: Who, agent: uuid::Uuid| {
-        let mut agents = host.agents(who);
+        let mut workspaces = host.workspaces(who);
         async move {
-            agents
-                .preview_delete(wire::PreviewDeleteRequest {
+            workspaces
+                .preview_delete(wire::experimental::WorkspacesPreviewDeleteRequest {
                     agent_id: agent.as_bytes().to_vec(),
                 })
                 .await
@@ -890,6 +910,11 @@ async fn a_delete_preview_is_answered_to_whoever_may_delete() {
         }
     };
     for (who, agent) in EVERYONE.into_iter().zip(mine) {
+        if who == Who::AgentHere {
+            let refused = preview(who, agent).await.unwrap_err();
+            assert_eq!(refused.code(), Code::Unimplemented, "{refused:?}");
+            continue;
+        }
         let answer = preview(who, agent)
             .await
             .unwrap_or_else(|status| panic!("{who:?}: {status:?}"));

@@ -66,7 +66,6 @@ const PROTO_FILES: &[&str] = &[
     "amux/v1/draft_service.proto",
     "amux/v1/agent_service.proto",
     "amux/v1/host_service.proto",
-    "amux/v1/review_service.proto",
     "amux/v1/peer_service.proto",
     "amux/v1/installation_service.proto",
     "amux/v1/profile_admin_service.proto",
@@ -183,12 +182,16 @@ fn codegen(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     // Every agent row carries its git facts, and the store's records hold
     // rows by value, so the checkout's room is taken only when there is one.
     config.boxed(".amux.v1.Git.checkout");
-    // An experimental map encodes in key order, so a row, a spec or an
-    // attachment encodes to the same bytes every time.
+    // An experimental map encodes in key order, so a message with one
+    // encodes to the same bytes every time.
     config.btree_map([
         ".amux.v1.Agent.experimental",
         ".amux.v1.AgentSpec.experimental",
         ".amux.v1.Attachment.experimental",
+        ".amux.v1.DeleteAgentRequest.experimental",
+        ".amux.v1.Prompt.experimental",
+        ".amux.v1.PromptSubmission.experimental",
+        ".amux.v1.QueuedInput.experimental",
     ]);
     // prost derives neither for a message with a map, though a BTreeMap of
     // strings and bytes is both; rows are compared and hashed.

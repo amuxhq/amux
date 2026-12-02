@@ -3,7 +3,7 @@ syntax = "proto3";
 package amux.experimental;
 
 import "amux/v1/records.proto";
-import "amux/v1/review_service.proto";
+import "amux/v1/agent_service.proto";
 
 // The reviews experiment, at version reviews/1: a person reviews an agent's
 // changes round by round, commenting on lines of snapshots of its working

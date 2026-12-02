@@ -666,7 +666,7 @@ fn spec<I: Interpreter>(spec: &FixtureSpec) -> AgentSpec {
             of: Some(wire::bootstrap::Of::Prompt(wire::PromptSubmission {
                 input_id: b"initial".to_vec(),
                 prompt: Some(prompt(text)),
-                continued: false,
+                experimental: Default::default(),
             })),
         }),
         ..Default::default()

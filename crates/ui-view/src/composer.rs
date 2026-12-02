@@ -146,7 +146,7 @@ pub fn queue_rows(state: &SessionState) -> Vec<QueuedRow> {
         .queue()
         .into_iter()
         // A continuation after a restart is nobody's to withdraw or send.
-        .filter(|row| !row.entry.continued)
+        .filter(|row| !wire::experimental::continued(&row.entry.experimental))
         .map(|row| {
             let from_agent = match row
                 .entry

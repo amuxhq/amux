@@ -551,7 +551,7 @@ impl Server {
             initial_prompt: Some(PromptSubmission {
                 input_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
                 prompt: Some(prompt),
-                continued: false,
+                experimental: Default::default(),
             }),
             new_workspace,
             fork,

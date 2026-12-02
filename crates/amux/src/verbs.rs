@@ -266,7 +266,7 @@ impl std::str::FromStr for CliAgent {
 /// A first prompt for a create or a resume.
 fn submission(text: &str) -> PromptSubmission {
     PromptSubmission {
-        continued: false,
+        experimental: Default::default(),
         input_id: Uuid::new_v4().as_bytes().to_vec(),
         prompt: Some(PromptInput {
             text: text.to_owned(),

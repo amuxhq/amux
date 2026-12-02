@@ -54,11 +54,15 @@ impl DeleteWarning {
     }
 
     /// The warning once the host answered what deleting the agent takes
-    /// with it, or failed to: none when the workspace stays.
-    pub fn previewed<E>(preview: Result<&wire::PreviewDeleteResponse, E>) -> Option<DeleteWarning> {
+    /// with it, or failed to: none when the workspace stays, or when the
+    /// host runs no workspaces and so removes none.
+    pub fn previewed<E>(
+        preview: Result<Option<&wire::experimental::WorkspacesPreviewDeleteResponse>, E>,
+    ) -> Option<DeleteWarning> {
         let Ok(preview) = preview else {
             return Some(DeleteWarning::Unknown);
         };
+        let preview = preview?;
         preview.removes_workspace.then(|| {
             DeleteWarning::Goes(WorkspaceGoes {
                 uncommitted: preview.uncommitted.filter(|totals| totals.files > 0),

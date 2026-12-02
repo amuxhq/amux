@@ -530,8 +530,13 @@ fn a_continuation_after_a_restart_draws_as_its_line_not_as_a_prompt() {
     let mut state = session(&[It::Prompt("fix it"), It::Say("on it")]);
     let mut continued = item(3, &It::Prompt("carry on"));
     continued.body = wire::ClaudeItem {
-        kind: Some(wire::claude_item::Kind::Prompt(wire::Prompt {
-            continued: true,
+        kind: Some(wire::claude_item::Kind::Prompt({
+            let mut prompt = wire::Prompt::default();
+            wire::experimental::CONTINUATION.put(
+                &mut prompt.experimental,
+                &wire::experimental::SuspensionContinuation {},
+            );
+            prompt
         })),
     }
     .encode_to_vec();

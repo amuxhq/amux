@@ -376,11 +376,12 @@ pub enum AppEvent {
         key: crate::chat::FetchKey,
         changes: wire::GetChangesResponse,
     },
-    /// What deleting an agent takes with it, as its host previewed it, or
-    /// why it could not be asked, for home's delete confirmation.
+    /// What deleting an agent takes with it, as its host previewed it
+    /// (none from a host that runs no workspaces), or why it could not be
+    /// asked, for home's delete confirmation.
     DeletePreviewed {
         agent: AgentKey,
-        preview: Result<wire::PreviewDeleteResponse, String>,
+        preview: Result<Option<wire::experimental::WorkspacesPreviewDeleteResponse>, String>,
     },
     /// Onboarding's and the settings screen's calls came back.
     Desk(desk::DeskEvent),
@@ -854,7 +855,8 @@ impl App {
             }
             AppEvent::Notice(words, tone) => self.notice(words, tone),
             AppEvent::DeletePreviewed { agent, preview } => {
-                self.home.delete_previewed(&agent, preview.as_ref());
+                self.home
+                    .delete_previewed(&agent, preview.as_ref().map(Option::as_ref));
             }
             AppEvent::Desk(event) => self.desk_event(event),
             AppEvent::Restore {

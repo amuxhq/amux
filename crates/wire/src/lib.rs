@@ -102,15 +102,6 @@ pub mod amux {
             HostService
         );
         sized_service!(
-            generic review_service_client,
-            review_service_server,
-            review_service_client,
-            ReviewServiceClient,
-            review_service_server,
-            ReviewServiceServer,
-            ReviewService
-        );
-        sized_service!(
             generic peer_service_client,
             peer_service_server,
             peer_service_client,
@@ -154,6 +145,21 @@ pub mod amux {
         /// different message on each map.
         pub const SENT_REVIEW: Entry<SentReview> = Entry::new("reviews/1");
 
+        /// The workspaces experiment's entry on a delete:
+        /// `DeleteAgentRequest.experimental["workspaces/1"]`.
+        pub const DELETE_CONSENT: Entry<WorkspacesDeleteConsent> = Entry::new("workspaces/1");
+
+        /// The suspension experiment's mark on the prompt that carries an
+        /// agent on after its machine restarted under its turn:
+        /// `PromptSubmission`, `Prompt` and `QueuedInput`'s
+        /// `experimental["suspension/1"]`.
+        pub const CONTINUATION: Entry<SuspensionContinuation> = Entry::new("suspension/1");
+
+        /// Whether `map` marks its prompt as a continuation.
+        pub fn continued(map: &Map) -> bool {
+            map.contains_key(CONTINUATION.version())
+        }
+
         sized_service!(
             generic reviews1_client,
             reviews1_server,
@@ -162,6 +168,15 @@ pub mod amux {
             reviews1_server,
             Reviews1Server,
             Reviews1
+        );
+        sized_service!(
+            generic workspaces1_client,
+            workspaces1_server,
+            workspaces1_client,
+            Workspaces1Client,
+            workspaces1_server,
+            Workspaces1Server,
+            Workspaces1
         );
     }
 }
@@ -924,6 +939,8 @@ mod tests {
                     ".amux.experimental.SuspensionSpec",
                     ".amux.experimental.ReviewRowEntry",
                     ".amux.experimental.SentReview",
+                    ".amux.experimental.SuspensionContinuation",
+                    ".amux.experimental.WorkspacesDeleteConsent",
                     ".amux.v1.Caller",
                 ]
                 .map(str::to_owned),

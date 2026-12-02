@@ -3190,7 +3190,7 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
                 use wire::codex_item::Kind as K;
                 wire::CodexItem {
                     kind: Some(if prompt {
-                        K::Prompt(wire::Prompt { continued: false })
+                        K::Prompt(wire::Prompt::default())
                     } else {
                         K::Message(wire::Text { complete: true })
                     }),
@@ -3201,7 +3201,7 @@ fn around_a_chat() -> (Vec<(&'static str, &'static str, ChatScene)>, ChatScene) 
                 use wire::claude_item::Kind as K;
                 wire::ClaudeItem {
                     kind: Some(if prompt {
-                        K::Prompt(wire::Prompt { continued: false })
+                        K::Prompt(wire::Prompt::default())
                     } else {
                         K::Message(wire::Text { complete: true })
                     }),
@@ -3621,7 +3621,7 @@ fn control_chats() -> Vec<(
                 use wire::codex_item::Kind as K;
                 wire::CodexItem {
                     kind: Some(if prompt {
-                        K::Prompt(wire::Prompt { continued: false })
+                        K::Prompt(wire::Prompt::default())
                     } else {
                         K::Message(wire::Text { complete: true })
                     }),
@@ -3632,7 +3632,7 @@ fn control_chats() -> Vec<(
                 use wire::claude_item::Kind as K;
                 wire::ClaudeItem {
                     kind: Some(if prompt {
-                        K::Prompt(wire::Prompt { continued: false })
+                        K::Prompt(wire::Prompt::default())
                     } else {
                         K::Message(wire::Text { complete: true })
                     }),

@@ -822,7 +822,7 @@ directory and journal are otherwise its whole interface (see
 | Endpoint | Services | Who dials it |
 | --- | --- | --- |
 | The installation front door, `<root>/amux.sock` | `InstallationService` | every client on this machine, to find profiles, sign them in and follow them |
-| A profile's client socket, `<data_dir>/profiles/<id>/sock` | The local services (`InventoryService`, `SessionService`, `DraftService`), the host services (`AgentService`, `HostService`, `ReviewService`) and `ProfileAdminService`; a call addressed to another host is carried there | the terminal client, the CLI, the Mac app and third-party clients, at the path the front door reports as `Profile.socket_path` |
+| A profile's client socket, `<data_dir>/profiles/<id>/sock` | The local services (`InventoryService`, `SessionService`, `DraftService`), the host services (`AgentService`, `HostService`) and `ProfileAdminService`; a call addressed to another host is carried there | the terminal client, the CLI, the Mac app and third-party clients, at the path the front door reports as `Profile.socket_path` |
 | An agent's `agents/<id>/tools.sock` | The same, without `ProfileAdminService`, with that agent as the caller | the agent's MCP tool server and, for the child a spawn asks for, its agent process; nothing else |
 | A profile's `link.sock` (not on Windows) | a link, not a service | `amux internal ssh-link`, carrying an SSH link |
 | A link stream whose handshake presented a pinned key | The host services, for that host's people and agents, and `PeerService`, for its daemon | paired daemons, including a phone's embedded daemon |
@@ -935,7 +935,7 @@ calls in full):
 | Kind | Services | Answered by | Served on |
 | --- | --- | --- | --- |
 | Local | `InventoryService` (hosts, agent rows, names resolved), `SessionService` (conversations and their files), `DraftService` (unsent drafts) | The node the client is attached to, from what it holds, its own agents and its copies alike, whether or not any other host is reachable | The profile socket, the phone's entry in memory, an agent's tools socket; never a link |
-| Host | `AgentService` (an agent's lifecycle, the delete preview, input, messages, files put), `HostService` (catalogues, pinning folders), `ReviewService` (changes) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
+| Host | `AgentService` (an agent's lifecycle, input, messages, files put, changes), `HostService` (catalogues, pinning folders) | The host the call is addressed to, for what it owns, the same however the call arrived apart from the rules about the caller | Every entry; a client's entry carries a call addressed to another host there |
 | Peer | `PeerService` (`FollowAgents`, `FollowSession`, `FetchItems`, `FetchEntries`, `FetchBlob`, `DeliverReport`) | A host, to a paired daemon asking for itself | Link streams only |
 
 Each local read has its feed in the peer service: a node keeps its copy of
@@ -1049,8 +1049,9 @@ A git worktree made this way carries this host's id in
 owner `amux:<host id>`. Each goes with its last agent: a clean one is
 removed, with its branch when that has no commits of its own. One with
 changes stays and stops being amux's, unless a delete agreed to lose them:
-`DeleteAgentRequest.discard_workspace_changes`, which a client sets only
-after warning the person. A delete's consent covers its own agent and the
+the workspaces experiment's consent on the delete
+(`DeleteAgentRequest.experimental["workspaces/1"]`), which a client sends
+only after warning the person. A delete's consent covers its own agent and the
 descendants that follow it, so it counts only when every other agent left
 in the workspace descends from it, which is when a client warns of the
 loss. It then holds until the workspace goes or gains an agent, so a parent
@@ -1243,7 +1244,8 @@ for an agent here and for one of a paired host.
   provider forks.
 - `SendMessage`'s sender is the caller, and an agent may message any agent.
 - Every other call naming an agent (`SendInput`, `SetFiling`, `RenameAgent`,
-  `ResumeAgent`, `DeleteAgent`, `PreviewDelete`, `PutBlob`, `GetChanges`)
+  `ResumeAgent`, `DeleteAgent`, `PutBlob`, `GetChanges`, and the workspaces
+  experiment's `PreviewDelete`)
   the owner answers only for one of the caller's own direct children,
   refused with `PERMISSION_DENIED` otherwise, and the node lets an
   agent read only its own children's conversations, files and drafts. `SetFiling`

@@ -329,11 +329,11 @@ impl AgentService for Fleet {
         Err(Status::unimplemented("delete"))
     }
 
-    async fn preview_delete(
+    async fn get_changes(
         &self,
-        _: Request<wire::PreviewDeleteRequest>,
-    ) -> Result<Response<wire::PreviewDeleteResponse>, Status> {
-        Err(Status::unimplemented("preview_delete"))
+        _: Request<wire::GetChangesRequest>,
+    ) -> Result<Response<wire::GetChangesResponse>, Status> {
+        Err(Status::unimplemented("get_changes"))
     }
 
     async fn send_input(

@@ -15,8 +15,10 @@ import "amux/v1/records.proto";
 // A person's prompt as the provider reflected it. Text and attachments are
 // in the envelope.
 message Prompt {
-  // The prompt's submission was a continuation (PromptSubmission.continued).
-  bool continued = 1;
+  // What experiments say about the prompt, as its submission's
+  // `experimental` said it. The map is promised; its entries are not.
+  // Empty outside experiments.
+  map<string, bytes> experimental = 1000;
 }
 
 // A prompt delivered into the running turn; the text is the envelope's.

@@ -2,7 +2,8 @@
 # newest release the fork has carried it onto. The fork's own job replays
 # the patch onto each new rustls 0.23 release and pushes it as
 # amux/<version>; this one notices a newer amux/* branch than the one
-# Cargo.toml pins, moves the pin on a branch of its own, opens a pull
+# Cargo.toml pins, moves the pin (and the lockfile and the third-party BUCK
+# file written from it) on a branch of its own, opens a pull
 # request to main and starts CI there. Everything goes through the
 # workflow's own token: main takes changes only from its owner, and GitHub
 # starts no pull_request run for a pull request that token opens, so CI is
@@ -68,14 +69,21 @@ jobs:
             git checkout -b "$branch"
             sed -i "s|^\(rustls = { git = \"https://github.com/amuxhq/rustls\", rev = \"\)[0-9a-f]*\(\" }\)$|\1$REV\2|" Cargo.toml
             cargo update -p rustls
-            git commit -am "Move rustls to the amux patch on $VERSION"
+            # Buck2 builds the releases from third-party/rust/BUCK, which
+            # reindeer writes from the lockfile: without writing it again
+            # every Buck2-built binary would keep the old rustls. The check
+            # is the one `just parity` runs.
+            "$(scripts/py scripts/buck-tools.py path reindeer)" buckify
+            scripts/py scripts/third_party_lock.py
+            git add Cargo.toml Cargo.lock third-party/rust
+            git commit -m "Move rustls to the amux patch on $VERSION"
             git push origin "$branch"
             pushed=true
           fi
           if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
             gh pr create --base main --head "$branch" \
               --title "Move rustls to the amux patch on $VERSION" \
-              --body "The fork carries the amux patch onto rustls $VERSION (branch amux/$VERSION, commit $REV); this moves Cargo.toml's pin and the lockfile to it. CI was started on the branch by the bump job."
+              --body "The fork carries the amux patch onto rustls $VERSION (branch amux/$VERSION, commit $REV); this moves Cargo.toml's pin, the lockfile and the third-party BUCK file to it. CI was started on the branch by the bump job."
           fi
           # A branch pushed by an earlier run was tested then.
           if [ "$pushed" = true ]; then

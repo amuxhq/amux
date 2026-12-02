@@ -97,7 +97,12 @@ and Buck2 reads them from there:
   turn it on. So a new dependency is a line in the `Cargo.toml` and `just
   buckify`; `just parity`, which `just premerge` runs, fails when the
   generated file is behind a manifest or a Cargo target has no Buck2
-  target. Two things a `BUCK` file says more finely than Cargo
+  target, and when `third-party/rust/BUCK`, which `just buckify` writes
+  from the lockfile with reindeer, fetches a crate version, a checksum or
+  a git revision `Cargo.lock` does not pin
+  ([`scripts/third_party_lock.py`](../scripts/third_party_lock.py)): Cargo
+  builds from the lockfile, so without it a dependency moved there alone
+  would leave every Buck2-built binary on the old one. Two things a `BUCK` file says more finely than Cargo
   can, because a test's declared inputs decide when it is built and run
   again. Each test binary lists only the `[dev-dependencies]` it uses, so
   a crate only the integration tests take doesn't rebuild the unit tests
@@ -672,7 +677,7 @@ The recipes a build or change usually needs:
 | `just test-build` | Compiles every test target without running it |
 | `just goldens` | Re-records the goldens in the checkout |
 | `just lint` | Clippy on every target, warnings denied |
-| `just parity` | Fails when `build/crates.bzl` is behind a crate's `Cargo.toml`, or a Cargo target has no Buck2 target |
+| `just parity` | Fails when `build/crates.bzl` is behind a crate's `Cargo.toml`, a Cargo target has no Buck2 target, or `third-party/rust/BUCK` fetches what `Cargo.lock` does not pin |
 | `just shipping-check` | Fails when a test-only crate or test feature reaches the desktop binary, the extension's WebAssembly or a phone's bridge as they ship, when a provider or agent host reaches a phone's bridge, or when the Android bundle depends on a debug or test-support library |
 | `just buckify` | Regenerates `third-party/rust/BUCK` and `build/crates.bzl` after a dependency or a crate's version changes |
 | `just cargo-test` | The workspace tests under Cargo and nextest, as CI's macOS and Windows jobs run them |

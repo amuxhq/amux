@@ -928,8 +928,9 @@ Two scheduled jobs keep it current. The fork's `follow.yml` replays the
 patch onto each newer `v/0.23.*` release, runs rustls's tests and pushes
 `amux/<version>`, or opens an issue in the fork when it cannot. This
 repository's `rustls-bump.yml` notices a newer `amux/*` branch than the pin,
-moves the pin and the lockfile on a `rustls-bump/<version>` branch, opens a
-pull request to `main` and starts CI on the branch.
+moves the pin, the lockfile and the third-party `BUCK` file reindeer writes
+from it on a `rustls-bump/<version>` branch, opens a pull request to `main` and
+starts CI on the branch.
 
 Only `link_layer::link::client_tickets` uses the patched API: it saves each ticket
 under `profiles/<id>/client-tickets/<peer>/<pinned key>/` (the relay's

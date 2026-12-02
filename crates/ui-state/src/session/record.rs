@@ -226,11 +226,15 @@ fn turn_entry(kind: Kind, entry: wire::TurnEntry, hashes: &mut Hashes) -> wire::
     }
 }
 
-/// A turn record keeps its envelope, whose keys and times the model reads;
-/// its body holds the failure's or the exit's words.
+/// A turn record keeps its envelope, whose keys and times the model reads,
+/// but not the failure's words its body holds nor its exit's.
 fn turn(turn: wire::Turn) -> wire::Turn {
     wire::Turn {
         body: Vec::new(),
+        exit: turn.exit.map(|exit| wire::IncarnationEnd {
+            detail: None,
+            ..exit
+        }),
         ..turn
     }
 }

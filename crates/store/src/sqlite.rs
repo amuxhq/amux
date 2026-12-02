@@ -915,7 +915,7 @@ impl Sqlite {
     /// transaction: an agent's process ending and the provider subagents it
     /// ran ending with it land together, or not at all. Each own row it
     /// writes exited has its unfinished turn ended in the same transaction:
-    /// outcome exited, with the row's exit words. The interpreter ends a
+    /// outcome exited, with the row's exit. The interpreter ends a
     /// turn the provider exits under; this ends the one it never could, its
     /// process killed or gone, so the agent's last turn folds like any other
     /// rather than staying open for ever. Returns each turn it ended, by its
@@ -935,7 +935,7 @@ impl Sqlite {
                         rows,
                         &row.agent,
                         wire::TurnOutcome::Exited,
-                        &row.exit().words().unwrap_or_default(),
+                        Some(row.exit()),
                     )?
                 {
                     ended.push((row.agent.clone(), turn));
@@ -1397,7 +1397,7 @@ impl Writing {
                 &self.row.agent,
                 older,
                 wire::TurnOutcome::Unspecified,
-                "",
+                None,
             )?;
             self.put_turn(rows, ended, None)?;
             self.broke(older_id, TurnBreak::EndedByNewer { newer: turn.id });
@@ -1661,15 +1661,16 @@ struct Part<'a> {
 }
 
 /// The turn ended as the store ends one its interpreter never did: with
-/// `outcome` and `detail`, at its newest item's time, or its start when it
-/// has none, so its length is the work it saw and not however long the
-/// store took to learn it would not go on.
+/// `outcome` and the incarnation end it went with, at its newest item's
+/// time, or its start when it has none, so its length is the work it saw
+/// and not however long the store took to learn it would not go on. Its
+/// body, which only clients read, is left as the interpreter wrote it.
 fn end_turn(
     rows: &Rows<'_>,
     agent: &AgentKey,
     mut turn: Turn,
     outcome: wire::TurnOutcome,
-    detail: &str,
+    exit: Option<wire::IncarnationEnd>,
 ) -> Result<Turn, StoreError> {
     let newest = match rows.turn_span(agent, turn.id)? {
         Some((_, last)) => rows.item_at_ms(agent, last)?,
@@ -1679,13 +1680,7 @@ fn end_turn(
     // What opened and steered it the running record already names: the
     // interpreter writes it again as each input joins.
     turn.outcome = outcome as i32;
-    if !detail.is_empty() {
-        turn.body = wire::TurnBody {
-            detail: detail.to_owned(),
-            duration_ms: None,
-        }
-        .encode_to_vec();
-    }
+    turn.exit = exit;
     Ok(turn)
 }
 
@@ -1695,7 +1690,7 @@ fn end_open_turn(
     rows: &Rows<'_>,
     agent: &AgentKey,
     outcome: wire::TurnOutcome,
-    detail: &str,
+    exit: Option<wire::IncarnationEnd>,
 ) -> Result<Option<Turn>, StoreError> {
     let Some(open) = rows
         .newest_turn(agent)?
@@ -1704,7 +1699,7 @@ fn end_open_turn(
         return Ok(None);
     };
     let mut row = rows.agent(agent)?.ok_or(StoreError::UnknownAgent)?;
-    let mut turn = end_turn(rows, agent, open, outcome, detail)?;
+    let mut turn = end_turn(rows, agent, open, outcome, exit)?;
     turn.revision = row.next_revision;
     row.next_revision += 1;
     rows.put_turn(agent, &turn)?;

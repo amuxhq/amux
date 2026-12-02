@@ -2680,10 +2680,11 @@ fn a_provider_exit_mid_turn_ends_the_turn_exited_with_its_items_settled() {
     let turns = ended_turns(&exited);
     assert_eq!(turns.len(), 1);
     assert_eq!(turns[0].outcome, wire::TurnOutcome::Exited as i32);
-    let words = <wire::TurnBody as prost::Message>::decode(turns[0].body.as_slice())
-        .unwrap()
-        .detail;
-    assert!(words.contains("exit code 1"), "{words}");
+    assert!(turns[0].body.is_empty(), "an exit is no failure's words");
+    assert_eq!(
+        turns[0].exit,
+        Some(wire::IncarnationEnd::provider_exited(Some(1), None))
+    );
     for key in ["message:1", "tool:c1"] {
         let item = exited
             .step

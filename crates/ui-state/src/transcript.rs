@@ -138,9 +138,18 @@ impl HeldTurn {
             .chain(&self.record.answer)
     }
 
-    /// The failure's or the exit's words, from the record's body.
+    /// The failure's words, from the record's body.
     pub fn detail(&self) -> String {
         self.body().detail
+    }
+
+    /// For a turn its provider's exit ended, that exit's own words ("exit
+    /// code 1"), when it has any.
+    pub fn exit_words(&self) -> Option<String> {
+        self.record
+            .exit
+            .as_ref()
+            .and_then(wire::IncarnationEnd::words)
     }
 
     /// How long a finished turn worked: the provider's own measure where it

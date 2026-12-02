@@ -500,13 +500,15 @@ impl TurnCounter {
     }
 
     /// Ends the running turn at `now_ms` as `outcome`, with the failure's
-    /// or the exit's words: its end record goes in the step, whole. The
-    /// turn as it ran and its record are returned; None when none ran.
+    /// words or the incarnation end it exited under: its end record goes in
+    /// the step, whole. The turn as it ran and its record are returned;
+    /// None when none ran.
     pub(crate) fn end(
         &mut self,
         now_ms: i64,
         outcome: wire::TurnOutcome,
         detail: Option<String>,
+        exit: Option<wire::IncarnationEnd>,
     ) -> Option<(OpenTurn, wire::Turn)> {
         let mut turn = self.current.take()?;
         let outcome = match turn.replied.take() {
@@ -537,6 +539,7 @@ impl TurnCounter {
             } else {
                 body.encode_to_vec()
             },
+            exit,
             ..Default::default()
         };
         self.records.push(record.clone());
@@ -1134,12 +1137,15 @@ impl<A: OpenAsk> Shared<A> {
         // process was gone before the interpreter saw it exit, and a new
         // provider process cannot carry on the old one's work. So did the
         // run of each subagent it never ended.
-        if self.close_turn(wire::TurnOutcome::Exited, None).is_some() {
+        if self
+            .close_turn(wire::TurnOutcome::Exited, None, None)
+            .is_some()
+        {
             self.busy = false;
         }
         let now_ms = self.now_ms;
         for turns in self.subagent_turns.values_mut() {
-            turns.end(now_ms, wire::TurnOutcome::Exited, None);
+            turns.end(now_ms, wire::TurnOutcome::Exited, None, None);
         }
         self.stopping = false;
         self.leaving = false;
@@ -2265,7 +2271,7 @@ impl<A: OpenAsk> Shared<A> {
             _ if stopping => wire::TurnOutcome::Stopped,
             _ => outcome,
         };
-        let turn = self.close_turn(outcome, detail)?;
+        let turn = self.close_turn(outcome, detail, None)?;
         emit.step.report = Some(TurnReport {
             turn_id: turn.id,
             // Marked by the agent process, which alone knows whether the
@@ -2281,8 +2287,9 @@ impl<A: OpenAsk> Shared<A> {
         &mut self,
         outcome: wire::TurnOutcome,
         detail: Option<String>,
+        exit: Option<wire::IncarnationEnd>,
     ) -> Option<wire::Turn> {
-        let (turn, record) = self.turn.end(self.now_ms, outcome, detail)?;
+        let (turn, record) = self.turn.end(self.now_ms, outcome, detail, exit)?;
         opener_first(&mut self.watch, &turn);
         Some(record)
     }
@@ -2309,16 +2316,15 @@ impl<A: OpenAsk> Shared<A> {
     /// written: no model turn happened, and no parent hears of it.
     pub fn turn_abandoned(&mut self) {
         self.busy = false;
-        self.close_turn(wire::TurnOutcome::Completed, None);
+        self.close_turn(wire::TurnOutcome::Completed, None, None);
     }
 
     /// The provider is gone as the incarnation ends for `end`: no turn runs
     /// and nothing is submitted. A turn an agent's stop cut short ends
     /// stopped, as the person's stop it is, and a turn cut short otherwise
     /// ends as exited with no report (the daemon reports the incarnation
-    /// failed) and carries only the exit's own words ("exit code 1"): every
-    /// client names the provider that exited itself, as it does for a turn
-    /// the store ends with the row's exit words. A suspension, or the provider's own end
+    /// failed) and carries the end, which clients word as they word a turn
+    /// the store ends for a killed process. A suspension, or the provider's own end
     /// once it had started with no turn under way and no provider subagent
     /// running, leaves the agent idle rather than starting, so its row says
     /// whether work was cut off. A subagent still running is the agent's
@@ -2332,7 +2338,7 @@ impl<A: OpenAsk> Shared<A> {
         let open = if end.cause == ExitCause::Stopped as i32 {
             self.exited(wire::TurnOutcome::Stopped, None)
         } else {
-            self.exited(wire::TurnOutcome::Exited, end.words())
+            self.exited(wire::TurnOutcome::Exited, Some(end.clone()))
         };
         self.ended_idle = end.cause == ExitCause::Suspended as i32 || own && idle && open.is_none();
         open
@@ -2379,8 +2385,12 @@ impl<A: OpenAsk> Shared<A> {
     }
 
     /// The provider is gone: no turn runs and nothing is submitted. The
-    /// turn it cut short ends with `outcome` and the exit's words.
-    fn exited(&mut self, outcome: wire::TurnOutcome, words: Option<String>) -> Option<wire::Turn> {
+    /// turn it cut short ends with `outcome` and the incarnation's `end`.
+    fn exited(
+        &mut self,
+        outcome: wire::TurnOutcome,
+        end: Option<wire::IncarnationEnd>,
+    ) -> Option<wire::Turn> {
         self.watch.exited = true;
         self.started = false;
         // A clean exit stops its jobs; a provider killed alone may orphan
@@ -2393,7 +2403,7 @@ impl<A: OpenAsk> Shared<A> {
         self.idle_since_ms = None;
         self.submitted.clear();
         self.queue.drop_steered();
-        self.close_turn(outcome, words)
+        self.close_turn(outcome, None, end)
     }
 
     /// A one-shot agent may exit: no turn running, nothing queued, no
@@ -3394,11 +3404,9 @@ mod tests {
         };
         let turn = shared.provider_exited_as(&end).unwrap();
         assert_eq!(turn.outcome, wire::TurnOutcome::Exited as i32);
-        // The exit's own words: a client names the provider that exited.
-        assert_eq!(
-            wire::TurnBody::decode(turn.body.as_slice()).unwrap().detail,
-            "exit code 1"
-        );
+        // The end itself, which clients word: no words in the body.
+        assert_eq!(turn.exit.as_ref(), Some(&end));
+        assert!(turn.body.is_empty());
         assert!(
             shared
                 .turn_ended(&mut emit, wire::TurnOutcome::Completed, None)

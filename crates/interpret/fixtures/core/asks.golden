@@ -52,7 +52,7 @@ snapshot NEEDS_YOU queue=[] working_on=- at=600000 conversation=? model_name=? s
 notice ask a3 use "" "Bash" why="" more=0
 ## 18 provider_exit {"code":1}
 snapshot STARTING queue=[] working_on=- at=600000 conversation=? model_name=? sign_in=? background=[] asks=[]
-turn 2 ended exited at=600000 started=600000 opened_by=[u2] steers=[] answer=[] detail="exit code 1"
+turn 2 ended exited at=600000 started=600000 opened_by=[u2] steers=[] answer=[] exit=PROVIDER_EXITED exit_code=1
 incarnation_end PROVIDER_EXITED exit_code=1
 ## 19 input {"answer":{"answer":{"allow":{}},"ask":"a3"},"id":"ans3"}
 effect reply ans3 rejected:CLOSED_ASK

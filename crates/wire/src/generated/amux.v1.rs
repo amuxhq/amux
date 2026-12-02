@@ -1712,6 +1712,12 @@ pub struct Turn {
     /// untouched, so a field it gains passes through an older daemon.
     #[prost(bytes = "vec", tag = "11")]
     pub body: ::prost::alloc::vec::Vec<u8>,
+    /// EXITED: how the incarnation the turn ran in ended, as its row says it,
+    /// for clients to word. The interpreter writes it for an exit it saw; the
+    /// owning daemon writes it for a turn it ends itself because the process
+    /// was killed or gone, which it does without reading or writing a body.
+    #[prost(message, optional, tag = "12")]
+    pub exit: ::core::option::Option<IncarnationEnd>,
 }
 impl ::prost::Name for Turn {
     const NAME: &'static str = "Turn";
@@ -2693,10 +2699,8 @@ impl ::prost::Name for AgentMessage {
 /// What only clients read of a turn record (Turn.body), encoded on its own.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TurnBody {
-    /// Why it failed, in the provider's or the daemon's words; for a turn the
-    /// provider exited under, how it ended, worded from the end's typed exit
-    /// status ("exit code 1"), as clients name the provider that exited
-    /// themselves. Empty otherwise.
+    /// Why it failed, in the provider's words. Empty otherwise: how a turn the
+    /// provider exited under ended is the record's exit.
     #[prost(string, tag = "1")]
     pub detail: ::prost::alloc::string::String,
     /// How long the turn worked, as the provider measured it, where it says;

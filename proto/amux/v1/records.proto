@@ -691,6 +691,11 @@ message Turn {
   // An encoded TurnBody: what only clients read. Daemons forward it
   // untouched, so a field it gains passes through an older daemon.
   bytes body = 11;
+  // EXITED: how the incarnation the turn ran in ended, as its row says it,
+  // for clients to word. The interpreter writes it for an exit it saw; the
+  // owning daemon writes it for a turn it ends itself because the process
+  // was killed or gone, which it does without reading or writing a body.
+  IncarnationEnd exit = 12;
 }
 
 // A person's queued prompt, or an agent's message where its provider has no

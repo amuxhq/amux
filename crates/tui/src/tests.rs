@@ -3881,6 +3881,7 @@ struct Turned {
     items: Vec<Item>,
     outcome: wire::TurnOutcome,
     detail: &'static str,
+    exit: Option<wire::IncarnationEnd>,
     ran_ms: i64,
     opened_by: Vec<u64>,
     steers: Vec<u64>,
@@ -3899,6 +3900,7 @@ impl Turned {
             items,
             outcome,
             detail: "",
+            exit: None,
             ran_ms: 91_000,
             opened_by: vec![first],
             steers: Vec::new(),
@@ -3952,6 +3954,7 @@ fn turned_chat(turns: Vec<Turned>) -> SessionState {
                 }
                 .encode_to_vec()
             },
+            exit: turned.exit.clone(),
         };
         let shown = turned
             .items
@@ -4373,13 +4376,15 @@ fn the_turn_line_says_how_each_turn_ended() {
         }
         turned
     };
-    let state = turned_chat(vec![
+    let mut turns = vec![
         turn(1, 1, O::Completed, 91_000, "", true),
         turn(2, 3, O::Interrupted, 40_000, "", true),
         turn(3, 5, O::Failed, 3_000, "Invalid API key", true),
-        turn(4, 7, O::Exited, 180_000, "exit code 1", true),
+        turn(4, 7, O::Exited, 180_000, "", true),
         turn(5, 9, O::Unspecified, 2_000, "", false),
-    ]);
+    ];
+    turns[3].exit = Some(wire::IncarnationEnd::provider_exited(Some(1), None));
+    let state = turned_chat(turns);
     let mut view = ChatView::new(b"agent".to_vec(), 0);
     let screen = text(&draw(&mut view, &state, 0, W, 60, theme()).0);
     for words in [
@@ -4391,7 +4396,7 @@ fn the_turn_line_says_how_each_turn_ended() {
     ] {
         assert!(screen.contains(words), "{words}:\n{screen}");
     }
-    // A failure's and an exit's words sit under the turn's final message.
+    // A failure's words and an exit's sit under the turn's final message.
     assert!(
         row_of(&screen, "Failed after") < row_of(&screen, "reply number 6")
             && row_of(&screen, "reply number 6") < row_of(&screen, "Invalid API key"),

@@ -390,7 +390,16 @@ impl<A: OpenAsk> Subagent<'_, A> {
             );
             self.watch.broke(checks::SUBAGENT_RUN, detail);
         }
-        let ended = self.turns.end(self.now_ms, outcome, end.detail.clone());
+        // A run its provider's exit cut short says so as a turn the agent's
+        // own provider exited under does; any other end's words are why it
+        // failed.
+        let ended = if outcome == wire::TurnOutcome::Exited {
+            self.turns
+                .end(self.now_ms, outcome, None, Some(end.clone()))
+        } else {
+            self.turns
+                .end(self.now_ms, outcome, end.detail.clone(), None)
+        };
         if let Some((turn, _)) = &ended {
             opener_first(self.watch, turn);
         }

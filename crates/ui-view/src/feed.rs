@@ -394,11 +394,12 @@ impl Out<'_> {
 /// or for a provider that exited under the turn its name and the exit's
 /// own words when it gave any ("Claude exited: exit code 1").
 fn detail(state: &SessionState, turn: &HeldTurn, outcome: TurnEnding) -> String {
-    let words = turn.detail();
     match outcome {
-        TurnEnding::Exited if words.is_empty() => format!("{} exited", state.provider_name()),
-        TurnEnding::Exited => format!("{} exited: {words}", state.provider_name()),
-        _ => words,
+        TurnEnding::Exited => match turn.exit_words() {
+            Some(words) => format!("{} exited: {words}", state.provider_name()),
+            None => format!("{} exited", state.provider_name()),
+        },
+        _ => turn.detail(),
     }
 }
 

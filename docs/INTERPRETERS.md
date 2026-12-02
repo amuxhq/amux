@@ -186,14 +186,14 @@ journal as one frame; a step with nothing in it writes nothing.
   the running turn's record names what opened and steered it so far) and,
   whole, when it ends: its outcome, the
   input items that opened it (`Shared::opened_by`), its steers
-  (`Shared::steered`), its answer and, in its body, the failure's or the
-  exit's words. Every item carries the turn running when it was first
+  (`Shared::steered`), its answer, the incarnation end it exited under
+  (`Turn.exit`) and, in its body, the failure's words. Every item carries the turn running when it was first
   written (`Item.turn`), 0 between turns. The answer is the turn's last
   stretch of replies the kind noted (`Shared::note_message`) with nothing
   between them but thinking and what no client draws. A turn the provider
   never ends still ends: as stopped when an agent's stop ends the provider
-  under it, as exited when the provider exits under it otherwise (with only
-  the exit's own words, such as its exit code; clients name the provider) or
+  under it, as exited when the provider exits under it otherwise (with the
+  end itself, such as its exit code, which clients word) or
   a new incarnation finds it open, as completed when it was a local command
   (`turn_abandoned`) or a person replied to its question instead
   (`replied_instead`). A provider subagent's run is one turn of its own,

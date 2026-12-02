@@ -183,6 +183,10 @@ CREATE TABLE turns (
   steers              BLOB,              -- item keys, length-delimited, oldest first
   answer              BLOB,              -- item keys, length-delimited, oldest first
   body                BLOB,              -- amux.v1.TurnBody, opaque
+  exit_cause          INTEGER,           -- ended exited: amux.v1.ExitCause of the incarnation it went with
+  exit_detail         TEXT,              -- ended exited: the cause's own words, when it has any
+  exit_code           INTEGER,           -- ended exited: the provider's exit code, when it gave one
+  exit_signal         INTEGER,           -- ended exited: the signal that ended the provider, when one did
   PRIMARY KEY (origin_host, agent_id, turn)
 ) STRICT;
 CREATE INDEX turns_by_position ON turns (origin_host, agent_id, first_position);

@@ -251,8 +251,9 @@ contiguous: exactly the orders from its row's `first_position` to its
   newest item's time.
 - When the daemon marks an agent exited (`Sqlite::put_agents`), its
   unfinished turn ends in the same write, outcome exited, with the row's exit
-  words in its body and at its newest item's time: its process was killed or
-  gone before its interpreter could end it. So does each provider subagent's
+  as its `exit` and at its newest item's time: its process was killed or
+  gone before its interpreter could end it. The store leaves the body, which
+  only clients read, as the interpreter wrote it. So does each provider subagent's
   that ends with it. The store names the inputs such an end never stated: the
   items the turn began with that carry an input id opened it, and any later
   one steered it.
@@ -556,7 +557,8 @@ items by order).
 | `started_at_ms`, `ended_at_ms` | When it opened and ended; `ended_at_ms` NULL while unfinished |
 | `outcome` | How it ended, a `TurnOutcome` as its wire integer |
 | `opened_by`, `steers`, `answer` | Item keys, each list length-delimited, oldest first: the inputs that opened it, those delivered into it, and its last stretch of the agent's reply |
-| `body` | An encoded `amux.v1.TurnBody` (the failure's or exit's words, and how long the provider measured the turn to work), never decoded by the store; a dump redacts it |
+| `body` | An encoded `amux.v1.TurnBody` (the failure's words, and how long the provider measured the turn to work), never decoded or written by the store; a dump redacts it |
+| `exit_cause`, `exit_detail`, `exit_code`, `exit_signal` | For a turn that ended exited, the `IncarnationEnd` it went with, as the row's columns hold one; NULL otherwise. A dump redacts `exit_detail` |
 
 Three indexes sit on `turns`: `turns_by_position` (turns by their first order),
 `turns_by_revision`, and `turns_unfinished`, a partial index of the turns not

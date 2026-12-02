@@ -440,6 +440,7 @@ impl Record {
                 }
                 .encode_to_vec()
             },
+            exit: None,
         }
     }
 }

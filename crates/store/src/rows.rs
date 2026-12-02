@@ -29,7 +29,8 @@ const ITEM_COLUMNS: &str =
     "key, position, revision, at_ms, input_id, text, kind, attachments, body, turn";
 
 const TURN_COLUMNS: &str = "turn, revision, first_position, last_position, started_at_ms, \
-    ended_at_ms, outcome, opened_by, steers, answer, body";
+    ended_at_ms, outcome, opened_by, steers, answer, body, exit_cause, exit_detail, exit_code, \
+    exit_signal";
 
 /// Whether a row of `turns` is held with every item: as many items stamped
 /// with it as its orders span, or it has none. Items of a turn are
@@ -438,6 +439,15 @@ fn turn_row(row: &Row<'_>) -> rusqlite::Result<RawTurn> {
             steers: Vec::new(),
             answer: Vec::new(),
             body: row.get::<_, Option<Vec<u8>>>(10)?.unwrap_or_default(),
+            exit: match row.get::<_, Option<i32>>(11)? {
+                Some(cause) => Some(wire::IncarnationEnd {
+                    cause,
+                    detail: row.get(12)?,
+                    exit_code: row.get(13)?,
+                    signal: row.get(14)?,
+                }),
+                None => None,
+            },
         },
         [row.get(7)?, row.get(8)?, row.get(9)?],
     ))
@@ -925,16 +935,20 @@ impl Rows<'_> {
     /// them; zero orders are none.
     pub(crate) fn put_turn(&self, agent: &AgentKey, turn: &Turn) -> Result<(), StoreError> {
         let order = |order: u64| (order != 0).then(|| signed(order));
+        let exit = turn.exit.as_ref();
         self.conn
             .prepare_cached(&format!(
                 "INSERT INTO turns (origin_host, agent_id, {TURN_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+                 ?17) \
                  ON CONFLICT (origin_host, agent_id, turn) DO UPDATE SET \
                  revision = excluded.revision, first_position = excluded.first_position, \
                  last_position = excluded.last_position, started_at_ms = excluded.started_at_ms, \
                  ended_at_ms = excluded.ended_at_ms, outcome = excluded.outcome, \
                  opened_by = excluded.opened_by, steers = excluded.steers, \
-                 answer = excluded.answer, body = excluded.body"
+                 answer = excluded.answer, body = excluded.body, \
+                 exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
+                 exit_code = excluded.exit_code, exit_signal = excluded.exit_signal"
             ))?
             .execute(params![
                 agent.host,
@@ -950,6 +964,10 @@ impl Rows<'_> {
                 encode_keys(&turn.steers),
                 encode_keys(&turn.answer),
                 (!turn.body.is_empty()).then_some(&turn.body),
+                exit.map(|exit| exit.cause),
+                exit.and_then(|exit| exit.detail.as_deref()),
+                exit.and_then(|exit| exit.exit_code),
+                exit.and_then(|exit| exit.signal),
             ])?;
         Ok(())
     }
@@ -958,17 +976,21 @@ impl Rows<'_> {
     /// held. Returns whether it was written.
     pub(crate) fn absorb_turn(&self, agent: &AgentKey, turn: &Turn) -> Result<bool, StoreError> {
         let order = |order: u64| (order != 0).then(|| signed(order));
+        let exit = turn.exit.as_ref();
         let changed = self
             .conn
             .prepare_cached(&format!(
                 "INSERT INTO turns (origin_host, agent_id, {TURN_COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, \
+                 ?17) \
                  ON CONFLICT (origin_host, agent_id, turn) DO UPDATE SET \
                  revision = excluded.revision, first_position = excluded.first_position, \
                  last_position = excluded.last_position, started_at_ms = excluded.started_at_ms, \
                  ended_at_ms = excluded.ended_at_ms, outcome = excluded.outcome, \
                  opened_by = excluded.opened_by, steers = excluded.steers, \
-                 answer = excluded.answer, body = excluded.body \
+                 answer = excluded.answer, body = excluded.body, \
+                 exit_cause = excluded.exit_cause, exit_detail = excluded.exit_detail, \
+                 exit_code = excluded.exit_code, exit_signal = excluded.exit_signal \
                  WHERE excluded.revision > turns.revision"
             ))?
             .execute(params![
@@ -985,6 +1007,10 @@ impl Rows<'_> {
                 encode_keys(&turn.steers),
                 encode_keys(&turn.answer),
                 (!turn.body.is_empty()).then_some(&turn.body),
+                exit.map(|exit| exit.cause),
+                exit.and_then(|exit| exit.detail.as_deref()),
+                exit.and_then(|exit| exit.exit_code),
+                exit.and_then(|exit| exit.signal),
             ])?;
         Ok(changed > 0)
     }

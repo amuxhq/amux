@@ -2062,8 +2062,8 @@ pub fn render_item<I: Interpreter>(item: &Item) -> String {
 /// A turn record as an emission golden prints it, from `turn <id>` on:
 /// when it opened and, while it runs, what opened and steered it so far;
 /// for its end how and when it ended, what opened it, its steers, its
-/// answer, the failure's or the exit's words and how long the provider
-/// measured it to work.
+/// answer, the failure's words, how long the provider measured it to work
+/// and the incarnation end it exited under.
 fn render_turn(turn: &wire::Turn) -> String {
     let keys = |keys: &[String]| format!("[{}]", keys.join(","));
     let Some(ended_at_ms) = turn.ended_at_ms else {
@@ -2084,7 +2084,7 @@ fn render_turn(turn: &wire::Turn) -> String {
     });
     let body = wire::TurnBody::decode(turn.body.as_slice()).unwrap_or_default();
     format!(
-        "turn {} ended {outcome} at={ended_at_ms} started={} opened_by={} steers={} answer={}{}{}",
+        "turn {} ended {outcome} at={ended_at_ms} started={} opened_by={} steers={} answer={}{}{}{}",
         turn.id,
         turn.started_at_ms,
         keys(&turn.opened_by),
@@ -2097,7 +2097,11 @@ fn render_turn(turn: &wire::Turn) -> String {
             String::new()
         } else {
             format!(" detail={}", Value::String(body.detail))
-        }
+        },
+        turn.exit
+            .as_ref()
+            .map(|end| format!(" exit={}", incarnation_end(end)))
+            .unwrap_or_default()
     )
 }
 

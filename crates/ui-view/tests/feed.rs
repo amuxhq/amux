@@ -25,6 +25,8 @@ struct Chat {
     /// The newest turn's id.
     turns: u64,
     first: u64,
+    /// The end the next turn to end exited under, for an exited turn.
+    exit: Option<wire::IncarnationEnd>,
     /// The rows of folded turns each feed built, which the next reuses: every
     /// feed read here is checked against one built afresh.
     cache: std::cell::RefCell<FeedCache>,
@@ -63,6 +65,7 @@ impl Chat {
             turn: 0,
             turns: 0,
             first: 0,
+            exit: None,
             cache: std::cell::RefCell::default(),
         }
     }
@@ -151,6 +154,7 @@ impl Chat {
             } else {
                 body.encode_to_vec()
             },
+            exit: self.exit.take(),
         };
         let shown = record
             .opened_by
@@ -399,7 +403,8 @@ fn a_turn_with_no_answer_shows_the_line_and_the_reason_only() {
     chat.add(It::Prompt("go"));
     chat.add(It::Read("a.rs"));
     chat.add(It::Run("cargo test", 101));
-    chat.end(TurnOutcome::Exited, "exit code 1", &["k1"], &[], &[]);
+    chat.exit = Some(wire::IncarnationEnd::provider_exited(Some(1), None));
+    chat.end(TurnOutcome::Exited, "", &["k1"], &[], &[]);
     let feed = chat.feed(&FoldState::default());
     assert_eq!(ids(&feed), ["k1", "turn-line:1"]);
     let line = line(&feed, 1);

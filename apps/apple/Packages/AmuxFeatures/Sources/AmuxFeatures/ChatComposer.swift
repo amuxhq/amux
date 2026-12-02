@@ -659,7 +659,7 @@ struct ActivityLine: View {
                 words(elapsed: activity.elapsedMs)
             } else {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    words(elapsed: elapsed(at: context.date))
+                    words(elapsed: ChatWords.liveElapsedMs(activity, at: context.date))
                 }
             }
             rule
@@ -671,11 +671,6 @@ struct ActivityLine: View {
     /// The line as one sentence, without its clock.
     private var spoken: String {
         ChatWords.activity(activity.kind, elapsedMs: 0, subject: subject?.text, subagents: subagents)
-    }
-
-    private func elapsed(at date: Date) -> Int64 {
-        let now = Int64(date.timeIntervalSince1970 * 1_000)
-        return activity.sinceMs > 0 ? max(0, now - activity.sinceMs) : activity.elapsedMs
     }
 
     private func words(elapsed: Int64) -> some View {

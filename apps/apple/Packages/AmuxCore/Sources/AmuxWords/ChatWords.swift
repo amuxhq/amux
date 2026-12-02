@@ -466,6 +466,16 @@ public enum ChatWords {
 
     // MARK: - The activity line
 
+    /// How long `activity` has been at it at `date`, for a clock that keeps
+    /// counting between frames. The frame's `elapsedMs` is already "now −
+    /// since" as of when the frame was built, so a live clock counts from the
+    /// start time alone rather than adding to it. With no start time the
+    /// elapsed time stands as given.
+    public static func liveElapsedMs(_ activity: Activity, at date: Date) -> Int64 {
+        guard activity.sinceMs > 0 else { return activity.elapsedMs }
+        return max(0, Int64(date.timeIntervalSince1970 * 1_000) - activity.sinceMs)
+    }
+
     /// "Running cargo test · 12s", as one sentence to hear. `subject` names
     /// the call a Running line points at, when the chat holds it.
     /// `subagents` is how the chat's live subagents stand (see

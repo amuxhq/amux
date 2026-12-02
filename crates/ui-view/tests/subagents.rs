@@ -74,8 +74,8 @@ fn listed(agent: wire::Agent) -> FleetMsg {
     }))
 }
 
-/// Claude's Agent call starting subagent `n`; it names the agent it opens
-/// unless it is from before calls did.
+/// Claude's Agent call starting subagent `n`, in the first turn; it names
+/// the agent it opens unless it is from before calls did.
 fn agent_call(order: u64, n: usize, opens: bool) -> Item {
     let mut call = item(order, &It::Subagent("survey"));
     let mut body = wire::ClaudeItem::decode(call.body.as_slice()).unwrap();
@@ -87,7 +87,13 @@ fn agent_call(order: u64, n: usize, opens: bool) -> Item {
     }
     call.key = format!("agent-call-{n}");
     call.body = body.encode_to_vec();
+    call.turn = 1;
     call
+}
+
+/// `item` as the turn `turn` stamped it.
+fn in_turn(turn: u64, item: Item) -> Item {
+    Item { turn, ..item }
 }
 
 /// A subagent's own step, in its own chat: a command it ran.
@@ -280,16 +286,16 @@ fn a_group_reads_how_its_agents_stand_from_the_fleet() {
 #[test]
 fn calls_group_by_turn_and_a_folded_group_draws_its_first_call() {
     let mut state = session(parent());
-    put(&mut state, item(1, &It::Prompt("one")));
+    put(&mut state, in_turn(1, item(1, &It::Prompt("one"))));
     put(&mut state, agent_call(2, 0, true));
-    put(&mut state, item(3, &It::Prompt("two")));
-    put(&mut state, agent_call(4, 1, true));
+    put(&mut state, in_turn(2, item(3, &It::Prompt("two"))));
+    put(&mut state, in_turn(2, agent_call(4, 1, true)));
     let rows = rows_of(&state, &["agent-call-0", "agent-call-1"], &every(&state));
     assert_eq!(rows.len(), 2);
     assert!(rows.iter().all(|row| row.group.is_none()));
-    put(&mut state, agent_call(5, 2, true));
+    put(&mut state, in_turn(2, agent_call(5, 2, true)));
     // A run of steps does not swallow the calls: they end it.
-    put(&mut state, item(6, &It::Read("a.rs")));
+    put(&mut state, in_turn(2, item(6, &It::Read("a.rs"))));
     let rows = rows_of(
         &state,
         &["agent-call-1", "agent-call-2", "k6"],

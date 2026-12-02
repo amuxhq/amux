@@ -704,6 +704,50 @@ fn a_background_subagent_reads_as_started() {
     ));
 }
 
+/// A call to an agent groups with the other calls of its own turn, by the
+/// turn's id, not with those since the last prompt: a turn an agent's
+/// message opened has no prompt, and its one call, alone in its turn, draws
+/// although the turn before held a call to another agent and is folded.
+#[test]
+fn a_call_in_a_turn_an_agent_message_opened_draws_apart_from_the_last_turns() {
+    let call = |child: &str| {
+        let mut call = item(0, &It::Subagent("survey"));
+        let mut body = wire::ClaudeItem::decode(call.body.as_slice()).unwrap();
+        if let Some(wire::claude_item::Kind::Tool(tool)) = &mut body.kind {
+            tool.child_agent_id = child.as_bytes().to_vec();
+        }
+        call.body = body.encode_to_vec();
+        call
+    };
+    let mut chat = Chat::new();
+    chat.open();
+    chat.add(It::Prompt("survey the first half"));
+    chat.put(call("sub-1"));
+    chat.add(It::Say("asked"));
+    chat.end(TurnOutcome::Completed, "", &["k1"], &[], &["k3"]);
+    chat.open();
+    let mut message = item(0, &It::Say("look at the second half too"));
+    message.body = wire::ClaudeItem {
+        kind: Some(wire::claude_item::Kind::AgentMessage(wire::AgentMessage {
+            kind: wire::EnvelopeKind::Message as i32,
+            ..Default::default()
+        })),
+    }
+    .encode_to_vec();
+    chat.put(message);
+    chat.put(call("sub-2"));
+    let feed = chat.feed(&FoldState::default());
+    let drawn = ids(&feed);
+    assert!(
+        drawn.contains(&"k5".to_owned()),
+        "the second turn's call: {drawn:?}"
+    );
+    assert!(
+        row(&feed, "k5").group.is_none(),
+        "one call alone is no group"
+    );
+}
+
 #[test]
 fn the_running_turn_draws_its_newest_step_and_any_running() {
     let mut chat = Chat::new();

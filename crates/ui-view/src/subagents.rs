@@ -14,18 +14,19 @@
 //! same set that holds open runs, which [`crate::keep_open_runs`] moves to
 //! the group's newest call as calls join it.
 //!
-//! A turn here is what lies between two prompts, steers or turn ends, as
-//! for every fold.
+//! A turn here is the one each item names, so a turn the provider began on
+//! its own, or that an agent's message or a background task's notice
+//! opened, groups its own calls and no other turn's. A call between turns
+//! (none names one) is in no group.
 
-use std::collections::{BTreeSet, HashSet};
-use std::ops::RangeInclusive;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[cfg(feature = "schema")]
 use schemars::JsonSchema;
 use serde::Serialize;
 use ui_state::{
-    AgentKey, Attention, FleetState, Held, ItemClass, Key, PhaseView, SessionState, Transcript,
-    agent_key, attention, exit_cause, shown_name,
+    AgentKey, Attention, FleetState, Held, Key, PhaseView, SessionState, Transcript, agent_key,
+    attention, exit_cause, shown_name,
 };
 use wire::{Agent, Kind};
 
@@ -163,34 +164,33 @@ pub fn chat_agents(state: &SessionState, fleet: &FleetState) -> ChatAgents {
     let transcript = state.transcript();
     let mut seen = BTreeSet::new();
     let mut agents = Vec::new();
-    let mut groups = Vec::new();
-    let mut turn: Vec<(Key, Vec<u8>)> = Vec::new();
-    let mut close = |turn: &mut Vec<(Key, Vec<u8>)>| {
-        let opened = distinct(turn.iter().map(|(_, agent)| agent));
-        if opened.len() > 1 {
-            groups.push(GroupView {
-                first: turn[0].0.clone(),
-                state: group_state(fleet, &opened),
-            });
-        }
-        turn.clear();
-    };
+    let mut turns: BTreeMap<u64, Vec<(Key, Vec<u8>)>> = BTreeMap::new();
     for held in transcript.iter() {
-        if bounds_turn(&held.class) {
-            close(&mut turn);
-            continue;
-        }
         let Some(agent) = ui_state::opens(&held.body) else {
             continue;
         };
-        turn.push((held.item.key.clone(), agent.to_vec()));
+        if held.item.turn != 0 {
+            turns
+                .entry(held.item.turn)
+                .or_default()
+                .push((held.item.key.clone(), agent.to_vec()));
+        }
         if seen.insert(agent.to_vec())
             && let Some(opened) = opened_agent(fleet, agent)
         {
             agents.push(opened);
         }
     }
-    close(&mut turn);
+    let groups = turns
+        .values()
+        .filter_map(|calls| {
+            let opened = distinct(calls.iter().map(|(_, agent)| agent));
+            (opened.len() > 1).then(|| GroupView {
+                first: calls[0].0.clone(),
+                state: group_state(fleet, &opened),
+            })
+        })
+        .collect();
     let opened: Vec<&[u8]> = agents
         .iter()
         .map(|opened| opened.agent.agent.as_slice())
@@ -248,35 +248,25 @@ fn distinct<'a>(agents: impl Iterator<Item = &'a Vec<u8>>) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// The held orders of the turn the item at `order` sits in, without its
-/// bounds: from just after the prompt, steer or turn end before it (else the
-/// window's low edge) to just before the next one (else the head).
-fn turn_span(transcript: &Transcript, order: u64) -> Option<RangeInclusive<u64>> {
-    let (oldest, head) = (transcript.oldest_held()?, transcript.head()?);
-    let lo = transcript
-        .range(oldest..=order.saturating_sub(1).max(oldest))
-        .rev()
-        .filter(|held| held.item.order < order)
-        .find(|held| bounds_turn(&held.class))
-        .map_or(oldest, |held| held.item.order + 1);
-    let hi = transcript
-        .range(order.saturating_add(1).min(head)..=head)
-        .filter(|held| held.item.order > order)
-        .find(|held| bounds_turn(&held.class))
-        .map_or(head, |held| held.item.order - 1);
-    Some(lo..=hi)
-}
+/// A call that opens an agent: its key and agent.
+type Call = (Key, Vec<u8>);
 
-/// A call that opens an agent: its order, key and agent.
-type Call = (u64, Key, Vec<u8>);
-
-/// The calls in `span` that open an agent.
-fn calls(transcript: &Transcript, span: RangeInclusive<u64>) -> Vec<Call> {
+/// The held calls of the turn `turn` that open an agent, oldest first; none
+/// for the calls between turns, which group with nothing.
+fn calls(transcript: &Transcript, turn: u64) -> Vec<Call> {
+    if turn == 0 {
+        return Vec::new();
+    }
+    // A finished turn's record says where its work starts; a running
+    // turn's work is the newest held.
+    let from = transcript
+        .turn(turn)
+        .map_or(0, |held| held.record.first_order);
     transcript
-        .range(span)
+        .range(from..=u64::MAX)
+        .filter(|held| held.item.turn == turn)
         .filter_map(|held| {
-            ui_state::opens(&held.body)
-                .map(|agent| (held.item.order, held.item.key.clone(), agent.to_vec()))
+            ui_state::opens(&held.body).map(|agent| (held.item.key.clone(), agent.to_vec()))
         })
         .collect()
 }
@@ -285,7 +275,7 @@ fn calls(transcript: &Transcript, span: RangeInclusive<u64>) -> Vec<Call> {
 /// many of its calls the read places.
 #[derive(Default)]
 pub(crate) struct Groups {
-    met: Vec<(RangeInclusive<u64>, Vec<Call>)>,
+    met: Vec<(u64, Vec<Call>)>,
 }
 
 impl Groups {
@@ -297,24 +287,22 @@ impl Groups {
         held: &Held,
         open: &HashSet<Key>,
     ) -> Option<SubagentGroup> {
-        let order = held.item.order;
-        let index = match self.met.iter().position(|(span, _)| span.contains(&order)) {
+        let turn = held.item.turn;
+        let index = match self.met.iter().position(|(met, _)| *met == turn) {
             Some(index) => index,
             None => {
-                let span = turn_span(state.transcript(), order)?;
-                let found = calls(state.transcript(), span.clone());
-                self.met.push((span, found));
+                self.met.push((turn, calls(state.transcript(), turn)));
                 self.met.len() - 1
             }
         };
         let calls = &self.met[index].1;
-        let agents = distinct(calls.iter().map(|(_, _, agent)| agent));
+        let agents = distinct(calls.iter().map(|(_, agent)| agent));
         if agents.len() < 2 {
             return None;
         }
-        let open = calls.iter().any(|(_, key, _)| open.contains(key));
+        let open = calls.iter().any(|(key, _)| open.contains(key));
         Some(SubagentGroup {
-            first: calls[0].1.clone(),
+            first: calls[0].0.clone(),
             agents,
             open,
         })
@@ -329,17 +317,14 @@ pub fn toggle_group(state: &SessionState, member: &Key, open: &mut HashSet<Key>)
     let Some(held) = transcript.get(member) else {
         return;
     };
-    let Some(span) = turn_span(transcript, held.item.order) else {
-        return;
-    };
-    let calls = calls(transcript, span);
+    let calls = calls(transcript, held.item.turn);
     let held: Vec<&Key> = calls
         .iter()
-        .map(|(_, key, _)| key)
+        .map(|(key, _)| key)
         .filter(|key| open.contains(*key))
         .collect();
     if held.is_empty() {
-        if let Some((_, newest, _)) = calls.last() {
+        if let Some((newest, _)) = calls.last() {
             open.insert(newest.clone());
         }
     } else {
@@ -360,8 +345,8 @@ pub(crate) fn keep_open_groups(state: &SessionState, open: &mut HashSet<Key>) {
         .filter_map(|key| {
             let held = transcript.get(key)?;
             ui_state::opens(&held.body)?;
-            let calls = calls(transcript, turn_span(transcript, held.item.order)?);
-            let (_, newest, _) = calls.last()?;
+            let calls = calls(transcript, held.item.turn);
+            let (newest, _) = calls.last()?;
             (newest != key).then(|| (key.clone(), newest.clone()))
         })
         .collect();
@@ -369,9 +354,4 @@ pub(crate) fn keep_open_groups(state: &SessionState, open: &mut HashSet<Key>) {
         open.remove(&old);
         open.insert(new);
     }
-}
-
-/// A prompt or a steer: what says where a turn ends.
-fn bounds_turn(class: &ItemClass) -> bool {
-    matches!(class, ItemClass::Prompt | ItemClass::Steer)
 }

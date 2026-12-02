@@ -455,11 +455,13 @@ Codex's calls on children that start none (waiting on, closing, interrupting, li
 them) draw nothing.
 
 **Groups are attributes.** The calls of one turn that opened more than one agent fold into one row, "4 subagents ·
-2 running · 1 waiting on you": each carries `group` (`SubagentGroup`: its `first` held call, each agent it opened
+2 running · 1 waiting on you". The turn is the one each item names (`Item.turn`), so a turn with no prompt (one the
+provider began on its own, or an agent's message or a background task's notice opened) groups only its own calls,
+and a call between turns is in no group. Each call carries `group` (`SubagentGroup`: its `first` held call, each agent it opened
 once, in order, and whether it is `open`). Folded, the first call draws the group's row, from `group_state` over
 its agents, and the feed leaves the rest out; open, each call draws its own row under it. A client holds a group
 open by any of its calls (`FoldState.groups`): `toggle_group` holds its newest call, which no trim at the low edge
-takes first. A call joining a group, a turn bound splitting one, and a cut taking a group's first call change rows
+takes first. A call joining a group and a cut taking a group's first call change rows
 the change does not touch; `feed_changes` finds them by comparing the rows.
 
 **Runs are attributes.** There is one fold for tool steps: a run is every tool step between two pieces of what

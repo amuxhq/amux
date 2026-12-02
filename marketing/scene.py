@@ -43,8 +43,7 @@ MARK = ".git/amux-scene"
 IMAGES = FOLDER / "images"
 # Where the film's takes land.
 TAKES = FOLDER / "takes"
-# Terminals' colours: amux's chat is photographed in each of THEMES, and the
-# agents' own interfaces in a plain dark terminal.
+# Terminals' colours: amux's chat is photographed in each of THEMES.
 PALETTES = HERE / "palettes"
 THEMES = ("gruvbox-dark", "solarized-light", "catppuccin-mocha")
 HOSTS = {

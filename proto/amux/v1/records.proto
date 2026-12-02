@@ -313,7 +313,7 @@ message AgentStatus {
   uint32 background_jobs = 5;
   // What a person reads this agent as, in place of the name when present:
   // the title its provider gave a conversation nobody named, or the one a
-  // person gave inside the provider's own interface. Not unique. Renaming
+  // person gave through the provider's own command for it. Not unique. Renaming
   // the agent clears it on the row.
   optional string title = 6;
   // The line a fleet row quotes from the newest reply the agent wrote to

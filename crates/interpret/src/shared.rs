@@ -912,7 +912,8 @@ pub struct Shared<A: OpenAsk> {
     said: Option<String>,
     /// Nobody chose the name, so the provider's title stands in for it.
     provider_titles: bool,
-    /// The newest title a person gave in the provider's own interface.
+    /// The newest title a person gave the conversation through the
+    /// provider's own command for it (Claude's `/rename`).
     /// Claude writes it again as the conversation goes on and at each
     /// resume; only a new one is news, so a rename in amux stays.
     person_title: Option<String>,
@@ -2421,7 +2422,7 @@ impl<A: OpenAsk> Shared<A> {
         }
     }
 
-    /// A title a person gave inside the provider's own interface.
+    /// A title a person gave through the provider's own command for it.
     pub fn person_titled(&mut self, title: &str) {
         let title = shown_title(title);
         if title.is_some() && title != self.person_title {
@@ -2434,7 +2435,7 @@ impl<A: OpenAsk> Shared<A> {
         self.title.as_deref()
     }
 
-    /// What the provider's own interfaces should call the conversation;
+    /// What the provider's own record should call the conversation;
     /// None while a title is still to come.
     pub fn thread_name(&self, name: &str) -> Option<String> {
         self.title

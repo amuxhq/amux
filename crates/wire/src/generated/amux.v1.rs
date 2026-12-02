@@ -1091,7 +1091,7 @@ pub struct AgentStatus {
     pub background_jobs: u32,
     /// What a person reads this agent as, in place of the name when present:
     /// the title its provider gave a conversation nobody named, or the one a
-    /// person gave inside the provider's own interface. Not unique. Renaming
+    /// person gave through the provider's own command for it. Not unique. Renaming
     /// the agent clears it on the row.
     #[prost(string, optional, tag = "6")]
     pub title: ::core::option::Option<::prost::alloc::string::String>,

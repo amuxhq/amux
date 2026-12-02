@@ -86,8 +86,8 @@ process (`Exit`).
 Claude Code's own terminal compacts a long conversation left idle just
 before its hour-long prompt cache expires, so the summary is written from the
 cache and the next prompt sends the summary instead of the whole
-conversation uncached. Claude and Codex do not, so their
-interpreters do it:
+conversation uncached. Claude Code in the print mode amux runs it in does
+not, and neither does Codex, so their interpreters do it:
 each asks `wake_at` for the moment the agent has been idle long enough, and
 the tick that reaches it starts a compaction.
 

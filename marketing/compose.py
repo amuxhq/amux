@@ -9,9 +9,8 @@ every cell's text and colours) and each phone screen as a PNG. This script
 redraws the frames at twice the terminal renderer's size, so they stay sharp
 on high-density screens, puts each in a window, puts the phone screens in a
 device outline, and writes the README's images, light and dark, to
-`images/readme/`. Two are drawn once for both: the agents' own interfaces
-side by side, and amux's chat in three terminals' colours, which shows
-light and dark itself. Last, the cards for a shared link to the repository
+`images/readme/`. One is drawn once for both: amux's chat in three
+terminals' colours, which shows light and dark itself. Last, the cards for a shared link to the repository
 and for an X profile's header.
 
     uv run marketing/compose.py [SHOTS_FOLDER]

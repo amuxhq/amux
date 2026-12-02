@@ -12,16 +12,14 @@ public protocol CloudService: Sendable {
     func signIn(
         _ intent: SignInIntent, presenting: any WebAuthPresenter
     ) async throws(CloudError) -> SignedInAccount
-    /// Hands over the refresh token a sign-in obtained, once, for the
-    /// runtime to bind the account's profile with. From then on the profile
-    /// alone spends it: a refresh token may be good for one use, so two
-    /// holders would sign each other out.
+    /// Hands over the opaque session token a sign-in obtained, once, for the
+    /// runtime to bind the account's profile with.
     func handOver(_ id: AccountId) async -> Handover?
-    /// Lets go of what this phone holds for an account. The account on
-    /// amux.sh is untouched.
+    /// Revokes the session (when one is held) and lets go of what this phone
+    /// holds for an account. The account on amux.sh is untouched.
     func forgetSession(_ id: AccountId) async throws
-    /// Where a fresh bearer comes from once the one a sign-in obtained has
-    /// expired: the runtime whose profile holds the account's refresh token.
+    /// Where a bearer comes from once the profile holds the account's session
+    /// token (for example, across relaunches).
     func lend(from lender: @escaping @Sendable (AccountId) async -> String?) async
     func entitlement(_ id: AccountId) async throws(CloudError) -> Entitlement
     /// Hands over a purchase the App Store signed, so the subscription it paid
@@ -62,16 +60,14 @@ public struct PushDevice: Sendable, Equatable {
 }
 
 /// What a sign-in leaves for the runtime: the service that issued the
-/// refresh token, the client it was issued to, and the token itself.
+/// session token and the opaque token itself.
 public struct Handover: Sendable, Equatable {
     public var cloud: URL
-    public var client: String
-    public var refreshToken: String
+    public var sessionToken: String
 
-    public init(cloud: URL, client: String, refreshToken: String) {
+    public init(cloud: URL, sessionToken: String) {
         self.cloud = cloud
-        self.client = client
-        self.refreshToken = refreshToken
+        self.sessionToken = sessionToken
     }
 }
 

@@ -83,17 +83,16 @@ class Runtime private constructor(
         actUnit { live -> NativeBridge.runtimeDeleteProfile(live, profileId) }
 
     /**
-     * Binds a profile to an account with the refresh token from a sign-in.
+     * Binds a profile to an account with the session token from a sign-in.
      * Pass `profileId = null` to let the registry pick the account's own
      * profile, an empty unbound profile, or a fresh profile.
      */
     suspend fun bind(
         profileId: String?,
         cloudUrl: String,
-        clientId: String,
-        refreshToken: String,
+        sessionToken: String,
     ): Result<ProfileView> = act { live ->
-        NativeBridge.runtimeBind(live, profileId, cloudUrl, clientId, refreshToken)
+        NativeBridge.runtimeBind(live, profileId, cloudUrl, sessionToken)
     }
 
     /** Signs a profile out while keeping it bound to its account locally. */

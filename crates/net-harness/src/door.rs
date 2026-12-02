@@ -321,7 +321,7 @@ pub struct Readiness {
     pub hosts: Vec<ReadyHost>,
     pub agents: Vec<ReadyAgent>,
     /// The account service a client signs in to, when the topology has a
-    /// relay: a refresh token `refresh-<account>` is its login.
+    /// relay: an opaque session token `amux_session-<account>` is its login.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud_url: Option<String>,
     /// The relay's plaintext TCP carrier, for a client outside the net.

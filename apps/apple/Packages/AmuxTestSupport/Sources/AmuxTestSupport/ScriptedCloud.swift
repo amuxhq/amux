@@ -161,14 +161,13 @@ public final class ScriptedCloudService: CloudService, @unchecked Sendable {
         }
     }
 
-    /// The account's refresh token for the runtime: the scripted relay's own
-    /// login, which that relay's identity endpoint accepts as the CLI's.
+    /// The account's opaque session token for the runtime.
     public func handOver(_ id: AccountId) async -> Handover? {
         let state = record(.handOver(id))
         guard let token = state.token,
               let cloud = URL(string: "http://\(state.relayHost):\(state.relayPort)")
         else { return nil }
-        return Handover(cloud: cloud, client: "cli", refreshToken: token)
+        return Handover(cloud: cloud, sessionToken: token)
     }
 
     public func lend(from lender: @escaping @Sendable (AccountId) async -> String?) async {}

@@ -39,7 +39,8 @@ use app_embedded::{PairRequest, Phone, ProfileView, UsageEvent};
 use app_runtime::values::{
     AgentAct, ChatAct, ChatDelta, Draft, FleetDelta, Found, MachineSettings, NewAgent,
     OnboardingAnswer, OnboardingState, PairingStatusView, PairingWindowView, ReviewChange,
-    ReviewChoice, ReviewOutcome, SettingsChange, SignInAnswer, SignInOfferOutcome, SignInOfferView,
+    ReviewChoice, ReviewOutcome, SettingsChange, SignInAnswer, SignInCodeView, SignInOfferOutcome,
+    SignInOfferView,
 };
 use app_runtime::{AppRuntime, Chat, ReviewSession, Wake};
 pub use client::Surface;
@@ -50,10 +51,20 @@ use tokio::runtime::Handle;
 use ui_state::{AgentKey, Key};
 use ui_view::{Comparison, ReviewContextAsk};
 
+/// An in-flight device sign-in (`InstallationService.SignIn`), kept outside
+/// [`Shared`] so the task holds no strong reference to the transport owner and
+/// [`AmuxRuntime::stop`] can always cancel and drain it cleanly.
+struct ActiveSignIn {
+    ticket: u64,
+    cancel: tokio::sync::oneshot::Sender<()>,
+    task: tokio::task::JoinHandle<()>,
+}
+
 /// The embedded installation and every profile it hosts.
 pub struct AmuxRuntime {
     shared: Arc<Shared>,
     watch: Option<tokio::task::JoinHandle<()>>,
+    sign_in: Arc<Mutex<Option<ActiveSignIn>>>,
 }
 
 /// What the runtime, its profiles and its chats share.
@@ -196,6 +207,8 @@ struct Waiting {
     onboarding: std::collections::BTreeMap<u64, OnboardingState>,
     /// Each open pairing window's status, by fleet, when it moved.
     pairing: std::collections::BTreeMap<u64, PairingStatusView>,
+    /// The browser approval code emitted by an in-flight device sign-in.
+    sign_in_code: Option<SignInCodeView>,
     answers: Vec<Answer>,
 }
 
@@ -214,6 +227,9 @@ struct Stepped {
     onboarding: Vec<OnboardingMoved>,
     /// The profiles whose pairing window's status moved, each as it is now.
     pairing: Vec<PairingMoved>,
+    /// The browser approval code emitted by an in-flight device sign-in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sign_in_code: Option<SignInCodeView>,
     /// The acts that ended since the last step, after what they moved.
     answers: Vec<Answer>,
 }
@@ -296,6 +312,7 @@ impl Outbox {
                 .into_iter()
                 .map(|(fleet, status)| PairingMoved { fleet, status })
                 .collect(),
+            sign_in_code: waiting.sign_in_code,
             ..Stepped::default()
         };
         for (fleet, chat) in waiting.moved {
@@ -340,6 +357,13 @@ impl Outbox {
     fn post_pairing(&self, fleet: u64, status: PairingStatusView) {
         self.post(|waiting| {
             waiting.pairing.insert(fleet, status);
+        });
+    }
+
+    /// Hands the app a device sign-in's browser approval code in the next step.
+    fn post_sign_in_code(&self, code: SignInCodeView) {
+        self.post(|waiting| {
+            waiting.sign_in_code = Some(code);
         });
     }
 
@@ -773,6 +797,7 @@ fn serve(phone: Phone, installation: client::Installation) -> Result<AmuxRuntime
             outbox,
         }),
         watch: Some(watch),
+        sign_in: Arc::new(Mutex::new(None)),
     })
 }
 
@@ -1028,6 +1053,18 @@ impl AmuxRuntime {
     /// Stops the installation: flushes every profile's store and ends its
     /// transport. Close every chat and profile first.
     pub fn stop(mut self) {
+        if let Some(active) = self
+            .sign_in
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+        {
+            let _ = active.cancel.send(());
+            active.task.abort();
+            let _ = self.shared.phone.wait(async move {
+                let _ = active.task.await;
+            });
+        }
         // The watch holds the installation until its task is dropped on the
         // transport, and the phone shuts down only an installation nothing
         // else holds: wait for the abort to land.
@@ -1073,19 +1110,12 @@ impl AmuxRuntime {
         })
     }
 
-    /// Binds a profile to an account with the refresh token obtained for
-    /// `client_id`.
-    pub fn bind(
-        &self,
-        profile: Option<&str>,
-        cloud_url: &str,
-        client_id: &str,
-        refresh_token: &str,
-    ) -> u64 {
+    /// Binds a profile to an account with the opaque session token (`amux_...`)
+    /// obtained from the account service.
+    pub fn bind(&self, profile: Option<&str>, cloud_url: &str, session_token: &str) -> u64 {
         let named = profile.map(str::to_owned);
         let url = cloud_url.to_owned();
-        let client = client_id.to_owned();
-        let token = refresh_token.to_owned();
+        let token = session_token.to_owned();
         let installation = self.shared.installation.clone();
         self.shared.act_on_profiles(async move {
             let profile = match named.map(|named| named.parse::<ProfileId>()) {
@@ -1100,13 +1130,140 @@ impl AmuxRuntime {
                     .bind_profile(wire::BindProfileRequest {
                         profile_id: profile.map(|profile| profile.as_bytes().to_vec()),
                         cloud_url: url,
-                        staged_refresh_token: token,
+                        session_token: token,
                         adopt_non_pristine: profile.is_some(),
-                        client_id: client,
                     })
                     .await,
             )
         })
+    }
+
+    /// Starts a device-flow sign-in through the daemon's `InstallationService.SignIn`
+    /// RPC. When the daemon receives the device code, the next step delivers
+    /// `sign_in_code` carrying this act's ticket and `verification_uri_complete`
+    /// to open in the user's default browser. When the sign-in completes, the
+    /// ticket answers `{"Ok": ProfileView}` or `{"Err": ..}`.
+    ///
+    /// Starting a new sign-in cancels any previous in-flight sign-in.
+    pub fn sign_in(&self, profile: Option<&str>, cloud_url: Option<&str>) -> u64 {
+        use futures_util::{FutureExt as _, StreamExt as _};
+        use wire::sign_in_event::Of;
+
+        self.cancel_sign_in();
+        let named = profile.map(str::to_owned);
+        let url = cloud_url.unwrap_or_default().to_owned();
+        let installation = self.shared.installation.clone();
+        let outbox = self.shared.outbox.clone();
+        let ticket = outbox.tickets.fetch_add(1, Ordering::SeqCst) + 1;
+        let (cancel_tx, mut cancel_rx) = tokio::sync::oneshot::channel();
+
+        let owed = Owed {
+            outbox: outbox.clone(),
+            ticket,
+            answered: false,
+        };
+        let sign_in_slot = self.sign_in.clone();
+        let task = self.handle().spawn(async move {
+            let result: Answered<ProfileView> = async {
+                let profile = match named.map(|named| named.parse::<ProfileId>()) {
+                    None => None,
+                    Some(Ok(profile)) => Some(profile),
+                    Some(Err(_)) => return Answered::Err("the profile is not a profile id".into()),
+                };
+                let request = wire::SignInRequest {
+                    profile_id: profile.map(|profile| profile.as_bytes().to_vec()),
+                    cloud_url: url,
+                    adopt_non_pristine: profile.is_some(),
+                };
+                let mut events = tokio::select! {
+                    biased;
+                    _ = &mut cancel_rx => return Answered::Err("cancelled".into()),
+                    started = installation.sign_in(request) => match started {
+                        Ok(events) => events,
+                        Err(error) => return Answered::Err(error.to_string()),
+                    },
+                };
+                loop {
+                    let next = tokio::select! {
+                        biased;
+                        _ = &mut cancel_rx => {
+                            if let Some(Some(Ok(wire::SignInEvent {
+                                of: Some(Of::SignedIn(bound)),
+                            }))) = events.next().now_or_never()
+                            {
+                                outbox.post_profiles(&installation).await;
+                                return Answered::Ok(ProfileView::from(&bound));
+                            }
+                            return Answered::Err("cancelled".into());
+                        }
+                        item = events.next() => item,
+                    };
+                    match next {
+                        Some(Ok(wire::SignInEvent {
+                            of: Some(Of::Code(code)),
+                        })) => {
+                            outbox.post_sign_in_code(SignInCodeView {
+                                ticket,
+                                verification_uri: code.verification_uri,
+                                verification_uri_complete: code.verification_uri_complete,
+                                user_code: code.user_code,
+                                expires_at_ms: code.expires_at_ms,
+                            });
+                        }
+                        Some(Ok(wire::SignInEvent {
+                            of: Some(Of::Adopt(asked)),
+                        })) => {
+                            if let Err(error) = installation
+                                .answer_sign_in(wire::AnswerSignInRequest {
+                                    sign_in_id: asked.sign_in_id,
+                                    adopt: true,
+                                })
+                                .await
+                            {
+                                return Answered::Err(error.to_string());
+                            }
+                        }
+                        Some(Ok(wire::SignInEvent {
+                            of: Some(Of::SignedIn(bound)),
+                        })) => {
+                            outbox.post_profiles(&installation).await;
+                            return Answered::Ok(ProfileView::from(&bound));
+                        }
+                        Some(Ok(_)) => {}
+                        Some(Err(error)) => return Answered::Err(error.to_string()),
+                        None => {
+                            return Answered::Err("the sign-in ended before it finished".into());
+                        }
+                    }
+                }
+            }
+            .await;
+            let mut guard = sign_in_slot.lock().unwrap_or_else(|p| p.into_inner());
+            if guard.as_ref().is_some_and(|active| active.ticket == ticket) {
+                guard.take();
+            }
+            drop(guard);
+            owed.answer(serde_json::to_string(&result).unwrap_or_else(|_| "null".to_owned()));
+        });
+        *self.sign_in.lock().unwrap_or_else(|p| p.into_inner()) = Some(ActiveSignIn {
+            ticket,
+            cancel: cancel_tx,
+            task,
+        });
+        ticket
+    }
+
+    /// Cancels any in-flight device sign-in started with [`AmuxRuntime::sign_in`],
+    /// closing the daemon stream so polling stops immediately.
+    pub fn cancel_sign_in(&self) {
+        if let Some(active) = self
+            .sign_in
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+        {
+            let _ = active.cancel.send(());
+        }
     }
 
     /// Signs a profile out of its account; it stays tied to the account.

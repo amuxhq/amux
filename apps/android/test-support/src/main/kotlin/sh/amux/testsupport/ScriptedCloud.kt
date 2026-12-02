@@ -154,8 +154,7 @@ class ScriptedCloudService(
         val token = snapshot.token ?: return null
         return Handover(
             cloudUrl = "http://${snapshot.relayHost}:${snapshot.relayPort}",
-            clientId = "cli",
-            refreshToken = token,
+            sessionToken = token,
         )
     }
 

@@ -1905,7 +1905,7 @@ fn pair_through_the_relay<D: Driver>(journey: &mut D, host: &str) -> Result<(), 
 /// Signed in to `account` on the served relay, through the door.
 fn connect<D: Driver>(journey: &mut D, account: &str) -> Result<(), String> {
     let relay = journey.cloud_url();
-    journey.app(json!({"kind": "connect", "relay": relay, "token": format!("refresh-{account}"), "user": account}))?;
+    journey.app(json!({"kind": "connect", "relay": relay, "token": net_harness::Relay::login(account), "user": account}))?;
     Ok(())
 }
 
@@ -1926,7 +1926,9 @@ fn keep_authority<D: Driver>(journey: &mut D) -> Proved {
     journey.wait_for(&[&row])?;
 
     // A second account is a profile of its own, on its own empty fleet.
-    journey.app(json!({"kind": "addAccount", "user": "bob", "token": "refresh-bob"}))?;
+    journey.app(
+        json!({"kind": "addAccount", "user": "bob", "token": net_harness::Relay::login("bob")}),
+    )?;
     journey.wait(
         |drawn| !drawn.has(&row) && drawn.has("home"),
         "bob's empty fleet",
@@ -2066,7 +2068,7 @@ fn relay_cloud<D: Driver>(journey: &mut D, fields: Value) -> Result<Value, Strin
     let mut script = json!({
         "account": account,
         "email": format!("{account}@example.com"),
-        "token": format!("refresh-{account}"),
+        "token": net_harness::Relay::login(&account),
         "relayHost": host,
         "relayPort": port.parse::<u16>().ok(),
     });

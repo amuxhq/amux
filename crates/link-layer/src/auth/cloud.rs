@@ -49,37 +49,21 @@ impl From<ApiConnectResult> for CloudRoutingConnectionDetails {
     }
 }
 
-/// Fetch connection details from the cloud API using the consumer-owned token.
+/// Fetch connection details from the cloud API using the profile's opaque
+/// session token.
 ///
-/// Shared by both initial connection and connection-JWT refresh. The
-/// `CredentialProvider` owns access-token refresh and persistence; this layer
-/// only presents its bearer to `/api/connect`.
-async fn refresh_and_fetch_connection(
-    cloud_url: &str,
-    credentials: &dyn CredentialProvider,
-) -> std::result::Result<ApiConnectResult, CloudError> {
-    let access_token = credentials
-        .access_token()
-        .await
-        .map_err(cloud_error_from_auth)?;
-    match fetch_connection(cloud_url, credentials, &access_token).await {
-        Ok(connection) => Ok(connection),
-        Err(CloudError::Auth(_)) => {
-            let access_token = credentials
-                .access_token()
-                .await
-                .map_err(cloud_error_from_auth)?;
-            fetch_connection(cloud_url, credentials, &access_token).await
-        }
-        Err(error) => Err(error),
-    }
-}
-
+/// Shared by both initial connection and connection-JWT refresh. There is no
+/// token refresh retry loop: a 401 Unauthorized response immediately fails
+/// authentication so the profile transitions to `SignInAgain`.
 pub async fn fetch_routing_connection_details(
     cloud_url: &str,
     credentials: &dyn CredentialProvider,
 ) -> std::result::Result<CloudRoutingConnectionDetails, CloudError> {
-    refresh_and_fetch_connection(cloud_url, credentials)
+    let access_token = credentials
+        .access_token()
+        .await
+        .map_err(cloud_error_from_auth)?;
+    fetch_connection(cloud_url, credentials, &access_token)
         .await
         .map(Into::into)
 }
@@ -90,7 +74,7 @@ async fn fetch_connection(
     access_token: &AccessToken,
 ) -> std::result::Result<ApiConnectResult, CloudError> {
     let response = reqwest::Client::new()
-        .get(format!("{cloud_url}/api/connect"))
+        .get(format!("{}/api/connect", cloud_url.trim_end_matches('/')))
         .bearer_auth(&access_token.bearer)
         .send()
         .await

@@ -293,11 +293,8 @@ message CreateProfileResponse {
 message BindProfileRequest {
   optional bytes profile_id = 1;
   string cloud_url = 2;
-  string staged_refresh_token = 3;
+  string session_token = 3;
   bool adopt_non_pristine = 4;
-  // The OAuth client the refresh token was issued to; empty is the CLI's.
-  // A token refreshes only under the client that obtained it.
-  string client_id = 5;
 }
 
 message BindProfileResponse {

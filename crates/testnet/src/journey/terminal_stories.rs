@@ -2213,7 +2213,7 @@ fn first_run(journey: &mut TerminalJourney) -> Proved {
         return Err(format!("the browser was not opened:\n{waiting}"));
     }
     journey.frame(&pane, "sign-in-waiting")?;
-    let approval = format!("/device?user_code={code}");
+    let approval = format!("/device?userCode={code}");
     // The browser is spawned and not waited for, so the words can reach the
     // screen before it has written anything down.
     let opened_approval = poll(

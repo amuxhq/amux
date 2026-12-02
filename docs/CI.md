@@ -374,7 +374,7 @@ pinned Rust and the system's C compiler as a release does:
 | Offline tests | `offline` | `just offline-test`, the workspace tests with no network but loopback, after fetching the crates |
 | Simulated stories, 2000 seeds | `seeds` | `scripts/sim.py --seeds 2000`, every simulated story under 2000 seeds |
 | Release build | `release` | `just release-check`, the shipping binary under the release profile and the release dependency policy, on Linux |
-| Quarantine probe | `quarantine` | `scripts/quarantine.py probe --rounds 10 --fail-on-broken` (non-blocking): re-probes every quarantined flaky test to spot healed (`10/10`) and hard-broken (`0/10`) tests |
+| Quarantine probe | `quarantine` | `scripts/quarantine.py probe --load --rounds 10 --fail-on-broken` (non-blocking): re-probes every quarantined flaky test under load to spot passing (`10/10` un-quarantine candidates), flaking, and hard-broken (`0/10`) tests |
 
 The models run one job each, the list read from the modules of their
 integration tests, because all of them one after another take longer than a

@@ -46,7 +46,7 @@ public final class SignInStore {
     public var pending: SignInIntent? { working ? intent : nil }
 
     /// Keeps an account that signed in: binds its installation with the
-    /// sign-in's refresh token and puts it on screen. Answers what stopped
+    /// sign-in's session token and puts it on screen. Answers what stopped
     /// it, if anything.
     public typealias Keep = @MainActor (SignedInAccount) async -> CloudError?
 

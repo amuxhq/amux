@@ -983,8 +983,7 @@ impl Edge {
     }
 
     /// A bearer for the account service, for a client that calls it on the
-    /// account's behalf. The refresh token stays here: it may be single use,
-    /// so only this process ever spends it.
+    /// account's behalf: the profile's stored opaque session token.
     pub async fn access_token(
         &self,
     ) -> Result<link_layer::auth::AccessToken, link_layer::auth::AuthError> {
@@ -1033,6 +1032,7 @@ impl Edge {
                 .with_clock(self.clock.clone());
         *cloud = Some(establish_cloud_link(
             cloud_url,
+            self.account.clone(),
             credentials,
             self.dir.clone(),
             self.clock.clone(),

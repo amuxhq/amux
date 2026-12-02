@@ -60,13 +60,13 @@ class OAuthBrowserTest {
 
         val deferred = async(start = CoroutineStart.UNDISPATCHED) {
             browser.present(
-                url = "https://amux.sh/connect/authorize?client_id=mobile&state=abc",
+                url = "https://amux.sh/sign-in/app?client=mobile&state=abc",
                 callbackScheme = "amux",
             )
         }
 
         assertEquals(1, launched.size)
-        assertEquals("https://amux.sh/connect/authorize?client_id=mobile&state=abc", launched.single().toString())
+        assertEquals("https://amux.sh/sign-in/app?client=mobile&state=abc", launched.single().toString())
         assertTrue(browser.hasPendingSession)
 
         val callback = Uri.parse("amux://callback?code=auth-123&state=abc")
@@ -89,7 +89,7 @@ class OAuthBrowserTest {
 
         val deferred = async(start = CoroutineStart.UNDISPATCHED) {
             browser.present(
-                url = "https://amux.sh/connect/authorize?state=xyz",
+                url = "https://amux.sh/sign-in/app?client=mobile&state=xyz",
                 callbackScheme = "amux",
             )
         }
@@ -115,10 +115,10 @@ class OAuthBrowserTest {
         )
 
         val first = async(start = CoroutineStart.UNDISPATCHED) {
-            browser.present("https://amux.sh/connect/authorize?state=first", "amux")
+            browser.present("https://amux.sh/sign-in/app?client=mobile&state=first", "amux")
         }
         val second = async(start = CoroutineStart.UNDISPATCHED) {
-            browser.present("https://amux.sh/connect/authorize?state=second", "amux")
+            browser.present("https://amux.sh/sign-in/app?client=mobile&state=second", "amux")
         }
 
         try {
@@ -144,7 +144,7 @@ class OAuthBrowserTest {
         )
 
         val deferred = async(start = CoroutineStart.UNDISPATCHED) {
-            browser.present("https://amux.sh/connect/authorize?state=cancel-me", "amux")
+            browser.present("https://amux.sh/sign-in/app?client=mobile&state=cancel-me", "amux")
         }
 
         browser.onActivityResumed()
@@ -174,7 +174,7 @@ class OAuthBrowserTest {
         )
 
         val deferred = async(start = CoroutineStart.UNDISPATCHED) {
-            browser.present("https://amux.sh/connect/authorize?state=in-time", "amux")
+            browser.present("https://amux.sh/sign-in/app?client=mobile&state=in-time", "amux")
         }
 
         browser.onActivityResumed()
@@ -188,7 +188,7 @@ class OAuthBrowserTest {
     @Test
     fun defaultLauncherFallsBackToActionViewWhenNoCustomTabsProviderInstalled() {
         val app = RuntimeEnvironment.getApplication()
-        val uri = Uri.parse("https://amux.sh/connect/authorize?client_id=mobile")
+        val uri = Uri.parse("https://amux.sh/sign-in/app?client=mobile")
 
         OAuthBrowser.openInCustomTabsOrBrowser(app, uri)
 

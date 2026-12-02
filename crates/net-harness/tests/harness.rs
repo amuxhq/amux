@@ -852,9 +852,10 @@ fn plan(net: &Net, account: &str) -> Value {
     let addr = url.trim_start_matches("http://");
     let body = r#"{"query":"{ me { access { pro until grant { __typename } } } }"}"#;
     let mut stream = TcpStream::connect(addr).unwrap();
+    let token = net_harness::Relay::login(account);
     write!(
         stream,
-        "POST /api/graphql HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer access-{account}\r\n\
+        "POST /api/graphql HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\n\
          Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )

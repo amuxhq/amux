@@ -125,7 +125,8 @@ struct AppWindow: View {
                 now: stores?.fleet.orderedAt ?? Date()),
             hosts: stores?.hosts.hosts ?? [], thisMac: stores?.hosts.local,
             toFinish: model.setup?.toFinish ?? 0, problem: model.problem, note: model.note,
-            signingIn: model.signingIn, updateReady: model.update != nil,
+            signingIn: model.signingIn, signInCode: model.signInCode?.userCode,
+            updateReady: model.update != nil,
             member: { model.member($0) }, head: { model.head(of: $0) },
             opened: opened)
     }
@@ -143,6 +144,7 @@ struct AppWindow: View {
         MainActions(
             openProfile: { model.selected = $0 },
             signIn: { Task { await model.signInFromMenu() } },
+            cancelSignIn: { model.cancelSignIn() },
             signOut: { Task { await model.signOut() } },
             finishSettingUp: { model.setup?.finishSettingUp() },
             dismissFinishing: { model.setup?.dismissFinishing() },

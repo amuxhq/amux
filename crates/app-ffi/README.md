@@ -88,12 +88,14 @@ before its profile, and every profile before stopping the runtime.
 
 The installation's registry, by profile id, each an act answering under its
 ticket: `amux_runtime_create_profile`, `amux_runtime_delete_profile` (the
-installation keeps at least one), `amux_runtime_bind` (a sign-in's refresh
-token with the OAuth client it was issued to; a named profile is adopted even
-when it paired machines before, null lets the registry pick the account's own
-profile, else one that holds nothing, else a new one), `amux_runtime_sign_out`
-(the profile stays tied to its account), `amux_runtime_access_token` (a
-bearer for the account service; the profile alone spends the refresh token),
+installation keeps at least one), `amux_runtime_bind` (a sign-in's opaque
+session token; a named profile is adopted even when it paired machines before,
+null lets the registry pick the account's own profile, else one that holds
+nothing, else a new one), `amux_runtime_sign_in` / `amux_runtime_cancel_sign_in`
+(device-flow sign-in through the daemon's `InstallationService.SignIn`,
+delivering `sign_in_code` in `amux_runtime_step`), `amux_runtime_sign_out`
+(the profile stays tied to its account), `amux_runtime_access_token` (the
+profile's stored opaque session token as a bearer for the account service),
 `amux_runtime_refresh_entitlement` (asks what the account buys now, so a
 purchase lifts the relay's tier at once), `amux_runtime_host_id` (the id a
 notification for the profile is addressed to),

@@ -4,7 +4,7 @@
     quarantine.py check [--root DIR] [--tracked FILE]
     quarantine.py list [--root DIR] [--json]
     quarantine.py run [--root DIR] [FILTER]
-    quarantine.py probe [--root DIR] [--rounds N] [--fail-on-broken] [FILTER]
+    quarantine.py probe [--root DIR] [--rounds N] [--load] [--fail-on-broken] [FILTER]
     quarantine.py verify [--no-load] [--no-fetch] TARGET TEST [COUNT]
     quarantine.py diff-check [--root DIR] [--base REF] [--head REF]
 
@@ -29,6 +29,7 @@ quarantine alone off `origin/main`, then `just merge-main`.
 from __future__ import annotations
 
 import argparse
+import contextlib
 from dataclasses import asdict, dataclass
 import datetime
 import json
@@ -39,6 +40,8 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+from typing import Callable, Iterator
 
 ROOT = Path(os.path.abspath(__file__)).parents[1]
 
@@ -1068,16 +1071,106 @@ def _can_run_on_host(entry: Entry, host: str) -> bool:
     return True
 
 
-def _run_entry_rounds(root: Path, entry: Entry, rounds: int) -> tuple[int, int, str]:
+def probe_verdict(passed: int, total: int, probe: bool) -> str:
+    """Classify a single run or multi-round probe outcome. A single probe
+    passing N/N is reported as PASSED (not HEALED), since a load-sensitive
+    flake can pass a small probe without being fixed."""
+    if passed == total:
+        return "PASSED" if probe else "PASS"
+    if passed == 0:
+        return "BROKEN" if probe else "FAIL"
+    return "FLAKING" if probe else "FAIL"
+
+
+def probe_rust_command(root: Path, entry: Entry, rounds: int, load: bool = False) -> tuple[list[str], dict[str, str]]:
+    """Build the command and extra env vars to probe a quarantined Rust test."""
+    env = {
+        "AMUX_RUN_QUARANTINED": "1",
+        "AMUX_TEST_NO_RETRY": "1",
+    }
+    if load:
+        cmd = [
+            "sh",
+            str(root / "scripts" / "flaky.sh"),
+            "--load",
+            "--ignored",
+            "--probe",
+            entry.target,
+            entry.name,
+            str(rounds),
+        ]
+        return cmd, env
+    env.update(
+        {
+            "AMUX_TEST_IGNORED": "only",
+            "AMUX_TEST_REPEAT": str(rounds),
+            "AMUX_TEST_PROBE": "1",
+        }
+    )
+    cmd = [str(root / "scripts" / "buck2"), "run", entry.target, "--", entry.name]
+    return cmd, env
+
+
+def _try_lock(lock) -> bool:
+    if os.name == "nt":
+        import msvcrt
+
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError:
+            return False
+    import fcntl
+
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+
+
+def _wait_lock(lock) -> None:
+    if os.name == "nt":
+        while not _try_lock(lock):
+            time.sleep(0.2)
+        return
+    import fcntl
+
+    fcntl.flock(lock, fcntl.LOCK_EX)
+
+
+@contextlib.contextmanager
+def acquire_lock(lock_path: Path, on_wait: Callable[[], None] | None = None) -> Iterator[None]:
+    """Serialize access to a shared cache directory across concurrent agents."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "w", encoding="utf-8") as lock:
+        if not _try_lock(lock):
+            if on_wait is not None:
+                on_wait()
+            _wait_lock(lock)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                import msvcrt
+
+                with contextlib.suppress(OSError):
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                with contextlib.suppress(OSError):
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+def _run_entry_rounds(root: Path, entry: Entry, rounds: int, load: bool = False) -> tuple[int, int, str]:
     """Run one quarantined entry `rounds` times. Returns (passed, total, detail)."""
     env = dict(os.environ)
     env["AMUX_RUN_QUARANTINED"] = "1"
     env["AMUX_TEST_NO_RETRY"] = "1"
     if entry.surface == "rust":
-        env["AMUX_TEST_IGNORED"] = "only"
-        env["AMUX_TEST_REPEAT"] = str(rounds)
-        env["AMUX_TEST_PROBE"] = "1"
-        cmd = [str(root / "scripts" / "buck2"), "run", entry.target, "--", entry.name]
+        cmd, extra_env = probe_rust_command(root, entry, rounds, load=load)
+        env.update(extra_env)
         proc = subprocess.run(cmd, cwd=root, env=env, text=True, capture_output=True)
         out = proc.stdout + proc.stderr
         match = re.search(r"(\d+)\s+passed,\s+(\d+)\s+failed", out)
@@ -1163,6 +1256,7 @@ def cmd_run_or_probe(args: argparse.Namespace, probe: bool) -> int:
         print("No matching quarantined tests.")
         return 0
     rounds = args.rounds if probe else 1
+    load = bool(getattr(args, "load", False)) if probe else False
     host = host_platform()
     today = datetime.date.today()
     broken = 0
@@ -1171,17 +1265,14 @@ def cmd_run_or_probe(args: argparse.Namespace, probe: bool) -> int:
         if not _can_run_on_host(e, host):
             print(f"SKIPPED  [{e.surface}] {e.target} :: {e.name} (incompatible with {host}; age {e.age_days(today)}d)")
             continue
-        passed, total, output = _run_entry_rounds(root, e, rounds)
-        if passed == total:
-            verdict = "HEALED" if probe else "PASS"
-        elif passed == 0:
-            verdict = "BROKEN" if probe else "FAIL"
+        passed, total, output = _run_entry_rounds(root, e, rounds, load=load)
+        verdict = probe_verdict(passed, total, probe)
+        if passed == 0:
             broken += 1
+        if passed < total:
             failed_any += 1
-        else:
-            verdict = "FLAKING" if probe else "FAIL"
-            failed_any += 1
-        print(f"{verdict:8} [{e.surface}] {e.target} :: {e.name} ({passed}/{total} passed; age {e.age_days(today)}d)")
+        load_note = " under --load" if load and e.surface == "rust" else ""
+        print(f"{verdict:8} [{e.surface}] {e.target} :: {e.name} ({passed}/{total} passed{load_note}; age {e.age_days(today)}d)")
         if verdict in ("BROKEN", "FLAKING", "FAIL"):
             tail = "\n".join(output.splitlines()[-25:])
             if tail:
@@ -1222,26 +1313,29 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     state = Path.home() / ".cache" / "amux" / "flake-verify"
     tree = state / "tree"
-    state.mkdir(parents=True, exist_ok=True)
-    if not (tree / ".git").exists():
-        print(f"flake-verify: creating clean worktree at {tree}", flush=True)
-        _git(root, "worktree", "add", "--detach", str(tree), main_sha)
-    else:
-        _git(tree, "reset", "--quiet", "--hard")
-        _git(tree, "clean", "--quiet", "-fdx", "-e", ".buckconfig.local", "-e", "buck-out", "-e", "js/node_modules")
-        _git(tree, "switch", "--quiet", "--detach", main_sha)
+    with acquire_lock(
+        state / "lock",
+        on_wait=lambda: print("flake-verify: another verify is running; waiting for it", flush=True),
+    ):
+        if not (tree / ".git").exists():
+            print(f"flake-verify: creating clean worktree at {tree}", flush=True)
+            _git(root, "worktree", "add", "--detach", str(tree), main_sha)
+        else:
+            _git(tree, "reset", "--quiet", "--hard")
+            _git(tree, "clean", "--quiet", "-fdx", "-e", ".buckconfig.local", "-e", "buck-out", "-e", "js/node_modules")
+            _git(tree, "switch", "--quiet", "--detach", main_sha)
 
-    # Mirror .buckconfig.local so the verify worktree shares the same build host / NativeLink cache.
-    local_cfg = root / ".buckconfig.local"
-    if local_cfg.is_file():
-        shutil.copy2(local_cfg, tree / ".buckconfig.local")
+        # Mirror .buckconfig.local so the verify worktree shares the same build host / NativeLink cache.
+        local_cfg = root / ".buckconfig.local"
+        if local_cfg.is_file():
+            shutil.copy2(local_cfg, tree / ".buckconfig.local")
 
-    cmd = ["sh", str(tree / "scripts" / "flaky.sh")]
-    if not args.no_load:
-        cmd.append("--load")
-    cmd.extend([args.target, args.test, str(args.count)])
-    print(f"flake-verify: running {args.target} {args.test} ({args.count} rounds) on origin/main@{short_sha}", flush=True)
-    proc = subprocess.run(cmd, cwd=tree)
+        cmd = ["sh", str(tree / "scripts" / "flaky.sh")]
+        if not args.no_load:
+            cmd.append("--load")
+        cmd.extend([args.target, args.test, str(args.count)])
+        print(f"flake-verify: running {args.target} {args.test} ({args.count} rounds) on origin/main@{short_sha}", flush=True)
+        proc = subprocess.run(cmd, cwd=tree)
     if proc.returncode == 0:
         print(
             f"\nflake-verify: NOT REPRODUCED on origin/main@{short_sha} ({args.count}/{args.count} passed).\n"
@@ -1285,9 +1379,10 @@ def main() -> int:
     p_run.add_argument("--root", default=str(ROOT))
     p_run.add_argument("filter", nargs="?")
 
-    p_probe = sub.add_parser("probe", help="probe every quarantined test for N rounds to detect healed/broken tests")
+    p_probe = sub.add_parser("probe", help="probe every quarantined test for N rounds to spot passing/flaking/broken tests")
     p_probe.add_argument("--root", default=str(ROOT))
     p_probe.add_argument("--rounds", type=int, default=10)
+    p_probe.add_argument("--load", action="store_true", help="keep every CPU core busy beside Rust probes")
     p_probe.add_argument("--fail-on-broken", action="store_true")
     p_probe.add_argument("filter", nargs="?")
 

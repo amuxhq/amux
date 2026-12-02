@@ -10,7 +10,8 @@ struct SettingsWindow: View {
     var body: some View {
         SettingsScreen(
             state: state,
-            account: SettingsAccount(profile: model.current, signingIn: model.signingIn),
+            account: SettingsAccount(
+                profile: model.current, signingIn: model.signingIn, signInCode: model.signInCode?.userCode),
             repositories: model.settings?.repositories ?? [],
             actions: SettingsActions(
                 apply: { await model.apply($0) },
@@ -21,6 +22,7 @@ struct SettingsWindow: View {
                     return failed
                 },
                 signIn: { Task { await model.signInFromMenu() } },
+                cancelSignIn: { model.cancelSignIn() },
                 signOut: { Task { await model.signOut() } }))
             // Changed beside the app (`amux config`, the terminal's settings),
             // so read again whenever the window is opened.

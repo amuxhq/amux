@@ -26,14 +26,13 @@ pub enum AuthError {
 
 #[async_trait::async_trait]
 pub trait CredentialProvider: Send + Sync + 'static {
-    /// Return a current access token.
+    /// Return the current session bearer token for the account service.
     ///
-    /// The provider owns credential-source-specific freshness work, such as
-    /// token refresh, access-token caching, credential persistence, refresh
-    /// concurrency control, and classification of failures as unauthenticated
-    /// vs retriable provider errors. The core only consumes the returned bearer.
+    /// The profile stores an opaque first-party session token (`amux_...`)
+    /// presented directly as `Authorization: Bearer <token>`. The core only
+    /// consumes the returned bearer.
     async fn access_token(&self) -> Result<AccessToken, AuthError>;
 
-    /// Called when the server learns that this token was rejected.
+    /// Called when the server rejects this token with 401 Unauthorized.
     fn invalidate(&self, token: &AccessToken);
 }

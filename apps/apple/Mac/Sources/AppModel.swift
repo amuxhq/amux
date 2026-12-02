@@ -12,8 +12,8 @@ import os
 /// and the profile's setting up.
 ///
 /// Everything is amux's. The app installs nothing of its own beyond amux,
-/// keeps no store, and signs in only to hand the account to the daemon,
-/// which holds the refresh token from then on.
+/// keeps no store, and signs in through the daemon, which holds the session
+/// token from then on.
 @MainActor
 @Observable
 final class AppModel {
@@ -66,6 +66,8 @@ final class AppModel {
     /// phone started.
     private(set) var note: String?
     private(set) var signingIn = false
+    /// The browser device-flow code while a sign-in is waiting for approval.
+    private(set) var signInCode: SignInCodeView?
     private(set) var problem: String?
     /// A newer version of the app, staged and swapped in when the app quits.
     private(set) var update: AppUpdate?
@@ -73,17 +75,13 @@ final class AppModel {
     @ObservationIgnored private(set) var runtime: Runtime?
     @ObservationIgnored private var profile: Profile?
     @ObservationIgnored private var checking: Task<Void, Never>?
-    @ObservationIgnored private let cloud = AmuxCloudService(endpoint: AppModel.endpoint)
     private static let log = Logger(subsystem: "sh.amux.desktop", category: "app")
 
-    /// The account service the app signs in at. `AMUX_CLOUD` points a
-    /// development build at another one, as it does the daemon.
-    private static var endpoint: CloudEndpoint {
-        var endpoint = CloudEndpoint.desktop
-        if let base = environment("AMUX_CLOUD").flatMap(URL.init(string:)) {
-            endpoint.base = base
-        }
-        return endpoint
+    /// The account service the daemon signs in at when `AMUX_CLOUD` points a
+    /// development build at another one; nil lets the daemon use its own
+    /// configured service.
+    private static var cloudURL: URL? {
+        environment("AMUX_CLOUD").flatMap(URL.init(string:))
     }
 
     /// The installation's config file: the default one unless `AMUX_CONFIG`
@@ -155,6 +153,7 @@ final class AppModel {
 
     /// Puts a profile's fleet on screen in place of the one there.
     private func open(_ id: String?) {
+        if signingIn { cancelSignIn() }
         setup?.close()
         setup = nil
         chat = nil
@@ -483,34 +482,44 @@ final class AppModel {
         case failed(String)
     }
 
-    /// Signs the profile on screen in at amux.sh in the system's browser and
-    /// hands the account to the daemon. The profile is the one the person
-    /// is setting up or looking at, so what it already holds, such as the
-    /// phone just paired, is theirs and stays with it.
+    /// Signs the profile on screen in through the daemon's device flow,
+    /// opening the approval page in the person's default browser. The profile
+    /// is the one the person is setting up or looking at, so what it already
+    /// holds, such as the phone just paired, is theirs and stays with it.
     @discardableResult
     func signIn() async -> SignedIn {
         guard let runtime, let selected, !signingIn else { return .cancelled }
         signingIn = true
+        signInCode = nil
         problem = nil
-        defer { signingIn = false }
-        do {
-            let account = try await cloud.signIn(.adding, presenting: WebSignIn())
-            guard let handover = await cloud.handOver(account.id) else {
-                return .failed("Sign-in didn’t finish. Try again.")
-            }
-            await cloud.forgetSession(account.id)
-            switch await runtime.bind(
-                selected, cloud: handover.cloud, client: handover.client,
-                refreshToken: handover.refreshToken)
-            {
-            case .success: return .signedIn
-            case .failure(let error): return .failed(error.description)
-            }
-        } catch .cancelled {
-            return .cancelled
-        } catch {
-            return .failed(String(describing: error))
+        defer {
+            signingIn = false
+            signInCode = nil
         }
+        let outcome = await runtime.signIn(selected, cloud: Self.cloudURL) { [weak self] code in
+            self?.signInCode = code
+            let link = code.verificationUriComplete.isEmpty
+                ? code.verificationUri
+                : code.verificationUriComplete
+            if let url = URL(string: link) {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        switch outcome {
+        case .success:
+            return .signedIn
+        case .failure(let error) where error.description == "cancelled":
+            return .cancelled
+        case .failure(let error):
+            return .failed(error.description)
+        }
+    }
+
+    /// Cancels any in-flight device-flow sign-in, closing the daemon stream
+    /// so polling stops immediately.
+    func cancelSignIn() {
+        signInCode = nil
+        runtime?.cancelSignIn()
     }
 
     /// Signs in from the main window or Settings, where a failure is said
@@ -572,9 +581,10 @@ final class AppModel {
         NSApplication.shared.terminate(nil)
     }
 
-    /// Closes what setting up holds open, such as a pairing window. Called
-    /// as the app quits.
+    /// Closes what setting up holds open, such as a pairing window or an
+    /// in-flight device sign-in. Called as the app quits.
     func close() {
+        cancelSignIn()
         setup?.close()
     }
 

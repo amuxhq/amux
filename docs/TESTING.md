@@ -307,7 +307,7 @@ just flaky --load --ignored <target> <test> 100  # stress-test a quarantined tes
 just flake-verify <target> <test>          # prove whether a failing test reproduces on origin/main
 just quarantine list                       # every quarantined test sorted by age, with repro commands
 just quarantine run [filter]               # run quarantined tests compatible with this host once
-just quarantine probe --rounds 10          # probe every quarantined test to spot healed or hard-broken ones
+just quarantine probe --load --rounds 10   # probe every quarantined test under load to spot passing/flaking/broken ones
 just quarantine-check                      # validate quarantine metadata and ban unclassified skips/ignores
 just fuzz-smoke                            # each fuzz target for 30 s; fails on a crash
 just sanitize address                      # the unsafe code's tests under the address sanitizer
@@ -413,8 +413,9 @@ Two checks enforce the rules ([`scripts/quarantine.py`](../scripts/quarantine.py
    with unrelated code changes or test deletions. Containment lands as a standalone commit off `origin/main`; feature
    branches then run `just merge-main`.
 
-The Nightly workflow probes every quarantined test ten times (`scripts/nightly.py quarantine`, non-blocking) to report
-healed (`10/10`), flaking, and hard-broken (`0/10`) tests alongside the soft budget (`<= 5` tests, `<= 14` days).
+The Nightly workflow probes every quarantined test ten times under load (`scripts/nightly.py quarantine`, non-blocking)
+to report passing (`10/10`, candidate for 50–100 round verification), flaking, and hard-broken (`0/10`) tests alongside
+the soft budget (`<= 5` tests, `<= 14` days).
 Dedicated triage/fix passes inspect `just quarantine list` and resolve each entry by fixing the root cause (proven with
 50–100 passes of `just flaky --load --ignored`), moving coverage to a deterministic boundary (`DrivenClock`, simulated
 `simnet`, or `crates/models`), or deleting it with boundary-coverage justification.

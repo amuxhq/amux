@@ -11153,13 +11153,9 @@ pub struct BindProfileRequest {
     #[prost(string, tag = "2")]
     pub cloud_url: ::prost::alloc::string::String,
     #[prost(string, tag = "3")]
-    pub staged_refresh_token: ::prost::alloc::string::String,
+    pub session_token: ::prost::alloc::string::String,
     #[prost(bool, tag = "4")]
     pub adopt_non_pristine: bool,
-    /// The OAuth client the refresh token was issued to; empty is the CLI's.
-    /// A token refreshes only under the client that obtained it.
-    #[prost(string, tag = "5")]
-    pub client_id: ::prost::alloc::string::String,
 }
 impl ::prost::Name for BindProfileRequest {
     const NAME: &'static str = "BindProfileRequest";

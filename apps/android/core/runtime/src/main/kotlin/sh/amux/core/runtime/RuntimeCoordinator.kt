@@ -534,14 +534,13 @@ class RuntimeCoordinator(
     suspend fun bind(
         account: AccountId,
         cloudUrl: String,
-        clientId: String,
-        refreshToken: String,
+        sessionToken: String,
     ): Result<Unit> {
         val activeRuntime = awaitStarted()
             ?: return Result.failure(RuntimeFailure("this phone’s runtime did not start"))
         val knownProfile = registry.accounts.firstOrNull { it.id == account }?.profile
         val target = knownProfile ?: if (registry.selected == null) registry.unbound else null
-        return activeRuntime.bind(target, cloudUrl, clientId, refreshToken).map { view ->
+        return activeRuntime.bind(target, cloudUrl, sessionToken).map { view ->
             registry.select(AccountId(view.subject))
         }
     }

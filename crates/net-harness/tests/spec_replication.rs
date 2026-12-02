@@ -951,6 +951,14 @@ fn carried_since(net: &Net, what: &str, from: &mut u64) {
 /// room, the copy folds its oldest whole turn to its outline before it
 /// drops any history, and the desk fills it again when it is opened. The
 /// link's bytes for each step are printed.
+// quarantine:
+//   since: 2026-12-02
+//   main: f1addae7f3
+//   platforms: linux, macos
+//   rate: 1/2 under --load (failed round 2 of 50)
+//   repro: just flaky --load --ignored //crates/net-harness:integration spec_replication::a_copy_holds_the_outline_and_opens_turns_from_the_desk 50
+//   symptom: the reconnected copy holds turn 2 outlined, or the desk's relay files a dump
+#[ignore = "quarantine: the reconnected copy holds turn 2 outlined, or the desk's relay files a dump"]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_holds_the_outline_and_opens_turns_from_the_desk() {
     // No first prompt: the laptop must be following before turn 1 opens to

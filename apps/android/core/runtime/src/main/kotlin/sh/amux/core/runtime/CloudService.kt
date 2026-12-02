@@ -18,8 +18,8 @@ interface CloudService {
     suspend fun signIn(intent: SignInIntent, presenter: WebAuthPresenter): SignedInAccount
 
     /**
-     * Hands over the refresh token obtained by a sign-in, once, so the runtime
-     * can bind the account's profile and own token rotation from then on.
+     * Hands over the session token obtained by a sign-in, once, so the runtime
+     * can bind the account's profile and own the session from then on.
      */
     suspend fun handOver(id: AccountId): Handover?
 
@@ -72,8 +72,7 @@ data class PushDevice(
 /** What a sign-in hands over to bind a profile on the embedded runtime. */
 data class Handover(
     val cloudUrl: String,
-    val clientId: String,
-    val refreshToken: String,
+    val sessionToken: String,
 )
 
 /** Which account a browser sign-in flow is asking for. */

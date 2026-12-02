@@ -40,10 +40,9 @@ async fn sign_in(net: &Net, host: &str, account: &str) {
         .bind_profile(BindProfileRequest {
             profile_id: Some(profile(net, host)),
             cloud_url: net.relay().unwrap().url().to_owned(),
-            staged_refresh_token: Relay::login(account),
+            session_token: Relay::login(account),
             // It is paired already, as a first run's sign-in finds it.
             adopt_non_pristine: true,
-            ..BindProfileRequest::default()
         })
         .await
         .expect("the profile binds to the account");
@@ -175,11 +174,6 @@ async fn an_accepted_offer_signs_the_peer_in_to_the_same_account() {
         relay.redeemed(),
         vec![("cli".to_owned(), true)],
         "the laptop redeemed it as the daemon's own client"
-    );
-    assert_eq!(
-        relay.refreshed_as().last().map(String::as_str),
-        Some("cli"),
-        "the laptop's own refresh token, under its own client"
     );
     until("the laptop's relay link", || async {
         let links = relay.links("ada").await;

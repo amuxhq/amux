@@ -40,7 +40,7 @@ impl Edge {
             .build()
             .map_err(|error| Status::internal(error.to_string()))?
             .post(format!(
-                "{}/api/web-sign-in-links",
+                "{}/api/auth/web-links",
                 service.trim_end_matches('/')
             ))
             .bearer_auth(&token.bearer)

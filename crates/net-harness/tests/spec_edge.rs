@@ -516,7 +516,7 @@ async fn sign_in_desk(net: &Net) {
         .bind_profile(BindProfileRequest {
             profile_id: Some(id(net, "desk")),
             cloud_url: net.relay().unwrap().url().to_owned(),
-            staged_refresh_token: Relay::login("ada"),
+            session_token: Relay::login("ada"),
             ..BindProfileRequest::default()
         })
         .await
@@ -696,7 +696,7 @@ async fn a_signed_in_profile_refreshes_its_relay_credential_on_the_runtime_clock
         .bind_profile(BindProfileRequest {
             profile_id: Some(id(&net, "desk")),
             cloud_url: relay.url().to_owned(),
-            staged_refresh_token: Relay::login("ada"),
+            session_token: Relay::login("ada"),
             ..BindProfileRequest::default()
         })
         .await

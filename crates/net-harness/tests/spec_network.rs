@@ -1980,13 +1980,13 @@ async fn a_subscriber_that_stops_reading_is_closed_while_one_beside_it_keeps_its
     net.shutdown().await.unwrap();
 }
 
-/// Signs profile `profile` on `host` in with `refresh`, as a login hands
-/// the daemon its staged token.
+/// Signs profile `profile` on `host` in with `session_token`, as a login hands
+/// the daemon its opaque session token.
 async fn bind(
     net: &Net,
     host: &str,
     profile: &[u8],
-    refresh: String,
+    session_token: String,
     adopt: bool,
 ) -> Result<wire::Profile, tonic::Status> {
     door(net, host)
@@ -1994,9 +1994,8 @@ async fn bind(
         .bind_profile(wire::BindProfileRequest {
             profile_id: Some(profile.to_vec()),
             cloud_url: net.relay().unwrap().url().to_owned(),
-            staged_refresh_token: refresh,
+            session_token,
             adopt_non_pristine: adopt,
-            ..wire::BindProfileRequest::default()
         })
         .await
         .map(|answer| answer.into_inner().profile.expect("a bound profile"))
@@ -2119,7 +2118,7 @@ async fn an_unnamed_sign_in_takes_the_only_profile_with_what_it_holds() {
     .unwrap();
     let main = profile(&net, "desk");
     pair(&net, "laptop", "desk").await;
-    let unnamed = |refresh: String| {
+    let unnamed = |session_token: String| {
         let net = &net;
         async move {
             door(net, "desk")
@@ -2127,9 +2126,8 @@ async fn an_unnamed_sign_in_takes_the_only_profile_with_what_it_holds() {
                 .bind_profile(wire::BindProfileRequest {
                     profile_id: None,
                     cloud_url: net.relay().unwrap().url().to_owned(),
-                    staged_refresh_token: refresh,
+                    session_token,
                     adopt_non_pristine: false,
-                    ..wire::BindProfileRequest::default()
                 })
                 .await
                 .map(|answer| answer.into_inner().profile.unwrap())
@@ -2207,7 +2205,7 @@ async fn accounts_sign_in_out_pause_and_go_one_profile_at_a_time() {
         (
             "a login the cloud refuses",
             &work,
-            "refresh-nobody".to_owned(),
+            "amux_session-nobody".to_owned(),
             tonic::Code::Unauthenticated,
         ),
     ] {
@@ -2302,7 +2300,7 @@ async fn accounts_sign_in_out_pause_and_go_one_profile_at_a_time() {
         .bind_profile(wire::BindProfileRequest {
             profile_id: None,
             cloud_url: net.relay().unwrap().url().to_owned(),
-            staged_refresh_token: relay_login("ada"),
+            session_token: relay_login("ada"),
             ..wire::BindProfileRequest::default()
         })
         .await
@@ -2338,7 +2336,7 @@ async fn accounts_sign_in_out_pause_and_go_one_profile_at_a_time() {
         let request = wire::BindProfileRequest {
             profile_id: None,
             cloud_url: net.relay().unwrap().url().to_owned(),
-            staged_refresh_token: relay_login("dan"),
+            session_token: relay_login("dan"),
             ..wire::BindProfileRequest::default()
         };
         async move {
@@ -3642,7 +3640,7 @@ async fn a_sign_in_the_daemon_runs_hands_out_its_code_and_the_profile_stream_fol
     assert_eq!(relay.device_codes(), std::slice::from_ref(&code.user_code));
     assert!(
         code.verification_uri_complete
-            .ends_with(&format!("user_code={}", code.user_code)),
+            .ends_with(&format!("userCode={}", code.user_code)),
         "{code:?}"
     );
     assert!(code.expires_at_ms > 0);

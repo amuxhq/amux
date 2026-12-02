@@ -2016,6 +2016,7 @@ struct Kept {
     answers: HashMap<u64, Value>,
     onboarding: Vec<Value>,
     pairing: Vec<Value>,
+    sign_in_codes: Vec<Value>,
 }
 
 impl Kept {
@@ -2032,6 +2033,9 @@ impl Kept {
         for moved in stepped["pairing"].as_array().into_iter().flatten() {
             assert_eq!(moved["fleet"], fleet);
             self.pairing.push(moved["status"].clone());
+        }
+        if !stepped["sign_in_code"].is_null() {
+            self.sign_in_codes.push(stepped["sign_in_code"].clone());
         }
     }
 
@@ -2215,5 +2219,74 @@ fn an_attached_mac_app_sets_up_through_the_c_abi() {
         amux_profile_close(profile);
         amux_runtime_stop(runtime);
     }
+    tokio.block_on(net.shutdown()).unwrap();
+}
+
+/// The Mac app signs in through the daemon's `InstallationService.SignIn`
+/// device flow via `amux_runtime_sign_in`, receives the browser approval URL
+/// in `step().sign_in_code`, can cancel an in-flight sign-in, and completes
+/// sign-in when the user approves the code in their default browser.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "starts an installation: SQLite's C code, files and sockets, which Miri cannot run"
+)]
+fn an_attached_mac_app_signs_in_through_device_flow_and_can_cancel() {
+    let tokio = tokio::runtime::Runtime::new().unwrap();
+    let net = tokio
+        .block_on(Net::start(Topology::new().relay(&["ada"]).host("desk")))
+        .unwrap();
+    let relay = net.relay().unwrap();
+    let door = net.host("desk").unwrap().front_door.clone();
+    let runtime = Box::into_raw(attach(&door).unwrap());
+    let queue = Queue::start(runtime);
+    let id = c(&net.host("desk").unwrap().profile.to_string());
+    let cloud_url = c(relay.url());
+    let mut kept = Kept::default();
+
+    // First attempt: receives a browser approval code, then cancels cleanly.
+    // SAFETY: the runtime is live; the strings live for the call.
+    let cancelled_ticket =
+        unsafe { amux_runtime_sign_in(runtime, id.as_ptr(), cloud_url.as_ptr()) };
+    assert_ne!(cancelled_ticket, 0);
+    let code = kept.until(&queue, 0, "first device code", |kept| {
+        kept.sign_in_codes.pop()
+    });
+    assert_eq!(code["ticket"], cancelled_ticket);
+    assert!(
+        code["verification_uri_complete"]
+            .as_str()
+            .unwrap()
+            .contains("userCode="),
+        "{code}"
+    );
+    // SAFETY: the runtime is live.
+    unsafe { amux_runtime_cancel_sign_in(runtime) };
+    let cancelled = kept.answer(&queue, 0, cancelled_ticket);
+    assert_eq!(cancelled["Err"], "cancelled", "{cancelled}");
+
+    // Second attempt: approved in the browser, signs the profile in.
+    // SAFETY: the runtime is live; the strings live for the call.
+    let ticket = unsafe { amux_runtime_sign_in(runtime, id.as_ptr(), cloud_url.as_ptr()) };
+    assert_ne!(ticket, 0);
+    let code = kept.until(&queue, 0, "second device code", |kept| {
+        kept.sign_in_codes.pop()
+    });
+    assert_eq!(code["ticket"], ticket);
+    let user_code = code["user_code"].as_str().unwrap().to_owned();
+    relay.approve_device(&user_code, "ada");
+    let signed_in = kept.answer(&queue, 0, ticket);
+    assert_eq!(
+        signed_in["Ok"]["account"]["binding"], "SignedIn",
+        "{signed_in}"
+    );
+    assert_eq!(
+        signed_in["Ok"]["account"]["email"], "ada@example.com",
+        "{signed_in}"
+    );
+
+    drop(queue);
+    // SAFETY: from `attach`, not used again.
+    unsafe { amux_runtime_stop(runtime) };
     tokio.block_on(net.shutdown()).unwrap();
 }

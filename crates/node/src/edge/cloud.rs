@@ -125,6 +125,7 @@ impl Refresher {
 
 struct CloudConnectionContext {
     cloud_url: String,
+    account: Arc<super::account::Account>,
     credentials: Arc<dyn CredentialProvider>,
     /// Where the relay token is kept between launches.
     profile: PathBuf,
@@ -194,6 +195,7 @@ impl CloudLink {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn establish_cloud_link(
     cloud_url: String,
+    account: Arc<super::account::Account>,
     credentials: Arc<dyn CredentialProvider>,
     profile: PathBuf,
     clock: Arc<dyn Clock>,
@@ -207,6 +209,7 @@ pub(crate) fn establish_cloud_link(
     let refresh_rx = Arc::new(tokio::sync::Mutex::new(refresh_rx));
     let ctx = Arc::new(CloudConnectionContext {
         cloud_url,
+        account,
         credentials,
         profile,
         clock,
@@ -359,6 +362,7 @@ async fn prepare_cloud_connection(
         }
         relay_outcome_from_fetch(error, &ctx.status)
     })?;
+    sync_account_in_background(&ctx.account, ctx.credentials.as_ref()).await;
     Ok(Prepared {
         token: token.connector_token(),
         host: token.host,
@@ -389,6 +393,22 @@ async fn fetch_and_keep(
         tracing::warn!(%error, "the relay token could not be kept for the next launch");
     }
     Ok(token)
+}
+
+/// Syncs display name, email, and avatar in the background whenever the daemon
+/// fetches fresh relay credentials without blocking the relay link.
+async fn sync_account_in_background(
+    account: &Arc<super::account::Account>,
+    credentials: &dyn CredentialProvider,
+) {
+    if let Ok(bearer) = credentials.access_token().await {
+        let account = account.clone();
+        tokio::spawn(async move {
+            if let Err(error) = account.read_account(&bearer).await {
+                tracing::debug!(%error, "reading the account after fetching relay credentials");
+            }
+        });
+    }
 }
 
 /// The relay refused the token: whatever is kept is not presented again.
@@ -653,6 +673,7 @@ async fn run_cloud_connection_with_details(
         details.token,
         Arc::new(CloudLinkTokenRefresher {
             cloud_url: ctx.cloud_url.clone(),
+            account: ctx.account.clone(),
             credentials: ctx.credentials.clone(),
             profile: ctx.profile.clone(),
             clock: ctx.clock.clone(),
@@ -812,6 +833,7 @@ impl Drop for AbortTaskOnDrop {
 
 struct CloudLinkTokenRefresher {
     cloud_url: String,
+    account: Arc<super::account::Account>,
     credentials: Arc<dyn CredentialProvider>,
     profile: PathBuf,
     clock: Arc<dyn Clock>,
@@ -848,6 +870,8 @@ impl LinkConnectorTokenRefresher for CloudLinkTokenRefresher {
         )
         .await
         .map_err(cloud_token_refresh_status)?;
+
+        sync_account_in_background(&self.account, self.credentials.as_ref()).await;
 
         if token.host != self.current_host || token.port != self.current_port {
             return Err(tonic::Status::unavailable(

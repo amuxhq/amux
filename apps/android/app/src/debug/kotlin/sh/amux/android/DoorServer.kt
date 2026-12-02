@@ -32,7 +32,7 @@ internal object DoorServer {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val jsonSecretPattern = Regex(
-        """("(?:door_token|doorToken|refresh_token|refreshToken)"\s*:\s*")([^"\\]*(?:\\.[^"\\]*)*)(")""",
+        """("(?:door_token|doorToken|refresh_token|refreshToken|session_token|sessionToken)"\s*:\s*")([^"\\]*(?:\\.[^"\\]*)*)(")""",
     )
 
     private val lock = Any()

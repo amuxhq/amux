@@ -670,17 +670,15 @@ async fn bind(
     embedded: &EmbeddedRuntime,
     profile: Option<ProfileId>,
     cloud_url: &str,
-    client_id: &str,
-    refresh_token: &str,
+    session_token: &str,
 ) -> Result<ProfileView, client::RpcError> {
     let installation = embedded.installation().unwrap();
     let bound = installation
         .bind_profile(wire::BindProfileRequest {
             profile_id: profile.map(|profile| profile.as_bytes().to_vec()),
             cloud_url: cloud_url.to_owned(),
-            staged_refresh_token: refresh_token.to_owned(),
+            session_token: session_token.to_owned(),
             adopt_non_pristine: profile.is_some(),
-            client_id: client_id.to_owned(),
         })
         .await?;
     Ok(ProfileView::from(&bound))
@@ -742,20 +740,14 @@ async fn each_account_is_a_profile_and_only_the_resumed_one_holds_a_relay_link()
         .await
         .unwrap();
     let ada = only_profile(&embedded).await;
-    bind(
-        &embedded,
-        Some(ada),
-        relay.url(),
-        "mobile",
-        &Relay::login("ada"),
-    )
-    .await
-    .unwrap();
+    bind(&embedded, Some(ada), relay.url(), &Relay::login("ada"))
+        .await
+        .unwrap();
     relay_link(&embedded, ada, RelayLink::Connected).await;
 
     // A second account signs in: the registry makes it a profile of its
     // own, and the watch announces it.
-    let bob = bind(&embedded, None, relay.url(), "mobile", &Relay::login("bob"))
+    let bob = bind(&embedded, None, relay.url(), &Relay::login("bob"))
         .await
         .unwrap();
     assert_eq!(bob.subject, "bob");
@@ -795,7 +787,7 @@ async fn each_account_is_a_profile_and_only_the_resumed_one_holds_a_relay_link()
     assert_eq!(out.account.email, "bob@example.com");
     // A signed-out profile has no relay link.
     relay_link(&embedded, bob, RelayLink::Off).await;
-    let again = bind(&embedded, None, relay.url(), "mobile", &Relay::login("bob"))
+    let again = bind(&embedded, None, relay.url(), &Relay::login("bob"))
         .await
         .unwrap();
     assert_eq!(again.id, bob.to_string());
@@ -843,31 +835,22 @@ async fn a_phone_signed_in_to_the_account_reaches_its_hosts_over_the_relay() {
     .await
     .unwrap();
     let phone = only_profile(&embedded).await;
-    let before = relay.refreshed_as().len();
     // The first sign-in names the profile the phone had before any account.
-    let bound = bind(
-        &embedded,
-        Some(phone),
-        relay.url(),
-        "mobile",
-        &Relay::login("ada"),
-    )
-    .await
-    .unwrap();
+    let bound = bind(&embedded, Some(phone), relay.url(), &Relay::login("ada"))
+        .await
+        .unwrap();
     assert_eq!(bound.id, phone.to_string());
     assert_eq!(bound.subject, "ada");
     assert_eq!(
         bound.account.name.is_empty(),
         bound.account.email.is_empty()
     );
-    // The token refreshes as the client that obtained it.
-    assert_eq!(relay.refreshed_as()[before..], ["mobile"]);
     let account = listed(&embedded, phone).await.account;
     assert_eq!(account.binding, AccountBinding::SignedIn);
     assert_eq!(account.email, "ada@example.com");
     assert_eq!(
         embedded.access_token(phone).await.unwrap().bearer,
-        "access-ada"
+        Relay::login("ada")
     );
     relay_link(&embedded, phone, RelayLink::Connected).await;
     assert_eq!(listed(&embedded, phone).await.account.pro, Some(true));
@@ -1204,10 +1187,6 @@ async fn a_phone_paired_with_a_signed_in_desk_takes_its_offered_account() {
     assert_eq!(view.account.binding, AccountBinding::SignedIn);
     assert_eq!(view.account.email, "ada@example.com");
     assert_eq!(relay.redeemed(), vec![("mobile".to_owned(), true)]);
-    assert_eq!(
-        relay.refreshed_as().last().map(String::as_str),
-        Some("mobile")
-    );
     relay_link(&embedded, phone, RelayLink::Connected).await;
 
     drop(app);

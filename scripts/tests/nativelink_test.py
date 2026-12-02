@@ -98,6 +98,16 @@ class ConfigTest(unittest.TestCase):
         self.assertIn('execution: [{ instance_name: "main", cas_store: "CAS",', template)
         self.assertIn('bytestream: [{ instance_name: "main", cas_store: "SHARED_CAS" }]', template)
 
+    def test_a_result_counts_outputs_wherever_the_worker_left_them(self):
+        # The worker uploads no output the remote already holds, so a result
+        # checked against this machine's layer alone would be called missing
+        # and its action run again by every new Buck2 daemon.
+        template = nativelink.TEMPLATE.read_text()
+        ac = template[template.index('name: "LOCAL_AC",'):]
+        ac = ac[: ac.index("\n    },")]
+        self.assertIn('cas_store: { ref_store: { name: "WORKER_CAS" } }', ac)
+        self.assertIn('cas_fast_slow_store: "WORKER_CAS"', template[template.index("local: {"):])
+
     def test_the_remotes_worker_reads_this_machines_layer_where_it_registers(self):
         workers = nativelink.remote_workers("100.64.0.1:50062")
         self.assertIn('socket_address: "100.64.0.1:50062"', workers)

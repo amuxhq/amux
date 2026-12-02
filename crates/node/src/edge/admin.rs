@@ -13,7 +13,6 @@ use daemon_core::pairing::{
 };
 use daemon_core::payload::{CallError, ClientRequest, Response};
 use daemon_core::trust::{TrustChange, TrustChanged, TrustError};
-use link_layer::auth::AccessToken;
 use link_layer::pairing::PAIR_MODE_TTL;
 use link_layer::trust::{Reachability, TrustEntry, TrustStore};
 use tonic::Status;
@@ -586,13 +585,9 @@ impl Edge {
 
     /// Binds the profile to an account, or signs a bound profile back in,
     /// and starts its cloud link.
-    pub(crate) async fn bind_account(
-        &self,
-        record: AccountRecord,
-        access: AccessToken,
-    ) -> std::io::Result<()> {
+    pub(crate) async fn bind_account(&self, record: AccountRecord) -> std::io::Result<()> {
         self.stop_cloud().await;
-        self.account.bind(record, access).await?;
+        self.account.bind(record).await?;
         self.account_moved_for_offers();
         self.start_cloud().await;
         Ok(())

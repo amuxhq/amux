@@ -67,8 +67,8 @@ struct CloudState {
     connects: Vec<String>,
     /// Every credential the relay was shown, in order.
     presented: Vec<String>,
-    /// The OAuth client each refresh named, in order.
-    refreshed_as: Vec<String>,
+    /// Accounts whose session was revoked via `POST /api/auth/logout`, in order.
+    logouts: Vec<String>,
     /// How far the relay's clock runs ahead of the hosts'.
     ahead: Duration,
     /// How long credentials minted from now on live, when not the default.
@@ -312,9 +312,9 @@ impl Relay {
         }
     }
 
-    /// The refresh token a person signing in as `account` hands the daemon.
+    /// The opaque session token a person signing in as `account` hands the daemon.
     pub fn login(account: &str) -> String {
-        format!("refresh-{account}")
+        format!("amux_session-{account}")
     }
 
     /// What the relay knows `account` by.
@@ -396,9 +396,9 @@ impl Relay {
         self.cloud.state.lock().unwrap().connects.clone()
     }
 
-    /// The OAuth client each refresh-token exchange named, in order.
-    pub fn refreshed_as(&self) -> Vec<String> {
-        self.cloud.state.lock().unwrap().refreshed_as.clone()
+    /// Every account whose session was revoked via `POST /api/auth/logout`, in order.
+    pub fn logouts(&self) -> Vec<String> {
+        self.cloud.state.lock().unwrap().logouts.clone()
     }
 
     /// Every sign-in ticket minted so far, in order.
@@ -584,6 +584,27 @@ async fn serve_cloud(listener: tokio::net::TcpListener, cloud: Arc<Cloud>) {
 }
 
 impl Cloud {
+    fn session_json(&self, account: &str) -> serde_json::Value {
+        let state = self.state.lock().unwrap();
+        let user_id = state
+            .accounts
+            .get(account)
+            .map(|known| known.user.to_string())
+            .unwrap_or_else(|| account.to_owned());
+        let picture = state.pictures.get(account).cloned();
+        serde_json::json!({
+            "token": Relay::login(account),
+            "expires_at": "2099-01-01T00:00:00Z",
+            "session_id": Uuid::new_v4().to_string(),
+            "user": {
+                "id": user_id,
+                "email": format!("{account}@example.com"),
+                "name": account,
+                "picture": picture,
+            },
+        })
+    }
+
     async fn answer(&self, request: hyper::Request<Incoming>) -> hyper::Response<Full<Bytes>> {
         let path = request.uri().path().to_owned();
         let bearer = request
@@ -591,7 +612,7 @@ impl Cloud {
             .get(hyper::header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.strip_prefix("Bearer "))
-            .and_then(|token| token.strip_prefix("access-"))
+            .and_then(|token| token.strip_prefix("amux_session-"))
             .map(str::to_owned);
         let content_type = request
             .headers()
@@ -605,14 +626,9 @@ impl Cloud {
             .await
             .map(|body| body.to_bytes())
             .unwrap_or_default();
-        let form = String::from_utf8_lossy(&body).into_owned();
-        let field = |name: &str| {
-            form.split('&')
-                .find_map(|pair| pair.strip_prefix(&format!("{name}=")[..]))
-                .map(str::to_owned)
-        };
+        let json_body = || serde_json::from_slice::<serde_json::Value>(&body).ok();
         match path.as_str() {
-            "/connect/deviceauthorization" => {
+            "/api/auth/device" => {
                 let mut state = self.state.lock().unwrap();
                 let code = format!("CODE-{}", state.devices.len() + 1);
                 state.devices.push((code.clone(), None));
@@ -620,13 +636,15 @@ impl Cloud {
                     "device_code": format!("device-{code}"),
                     "user_code": code,
                     "verification_uri": format!("{}/device", self.url),
-                    "verification_uri_complete": format!("{}/device?user_code={code}", self.url),
+                    "verification_uri_complete": format!("{}/device?userCode={code}", self.url),
                     "expires_in": 600,
                     "interval": 1,
                 }))
             }
-            "/connect/token" if field("device_code").is_some() => {
-                let code = field("device_code").unwrap_or_default();
+            "/api/auth/device/poll" => {
+                let code = json_body()
+                    .and_then(|v| v["device_code"].as_str().map(str::to_owned))
+                    .unwrap_or_default();
                 let approved = self
                     .state
                     .lock()
@@ -636,82 +654,91 @@ impl Cloud {
                     .find(|(user_code, _)| format!("device-{user_code}") == code)
                     .and_then(|(_, approved)| approved.clone());
                 match approved {
-                    Some(account) => json(serde_json::json!({
-                        "access_token": format!("access-{account}"),
-                        "token_type": "bearer",
-                        "expires_in": 3600,
-                        "refresh_token": format!("refresh-{account}"),
-                    })),
-                    None => status(400, serde_json::json!({ "error": "authorization_pending" })),
+                    Some(account) => json(self.session_json(&account)),
+                    None => status(
+                        400,
+                        serde_json::json!({
+                            "error": "authorization_pending",
+                            "error_description": "Waiting for approval.",
+                        }),
+                    ),
                 }
             }
-            // A sign-in ticket a paired device minted for this host: spent
-            // once, and only by the host it names.
-            "/connect/token" if field("ticket").is_some() => {
-                let ticket = field("ticket").unwrap_or_default();
-                let host = field("host_id").unwrap_or_default();
-                let client = field("client_id").unwrap_or_default();
+            // A sign-in ticket a paired device minted for this host: spent on
+            // first presentation, and honoured only for the host it names.
+            "/api/auth/tickets/redeem" => {
+                let parsed = json_body();
+                let ticket = parsed
+                    .as_ref()
+                    .and_then(|v| v["ticket"].as_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                let host = parsed
+                    .as_ref()
+                    .and_then(|v| v["host_id"].as_str())
+                    .unwrap_or_default()
+                    .to_owned();
+                let client = parsed
+                    .as_ref()
+                    .and_then(|v| v["client"].as_str())
+                    .unwrap_or_default()
+                    .to_owned();
                 let mut state = self.state.lock().unwrap();
                 let honoured = state
                     .tickets
                     .iter_mut()
-                    .find(|minted| {
-                        minted.ticket == ticket && !minted.spent && minted.host_id == host
-                    })
-                    .map(|minted| {
+                    .find(|minted| minted.ticket == ticket && !minted.spent)
+                    .and_then(|minted| {
                         minted.spent = true;
-                        minted.account.clone()
+                        (minted.host_id == host).then(|| minted.account.clone())
                     });
                 state.redeemed.push((client, honoured.is_some()));
+                drop(state);
                 match honoured {
-                    Some(account) => json(serde_json::json!({
-                        "access_token": format!("access-{account}"),
-                        "token_type": "bearer",
-                        "expires_in": 3600,
-                        "refresh_token": format!("refresh-{account}"),
-                    })),
-                    None => status(400, serde_json::json!({ "error": "invalid_grant" })),
+                    Some(account) => json(self.session_json(&account)),
+                    None => status(
+                        400,
+                        serde_json::json!({
+                            "error": "invalid_grant",
+                            "error_description": "The sign-in ticket is invalid or has expired.",
+                        }),
+                    ),
                 }
             }
-            "/connect/token" => {
-                let client = form
-                    .split('&')
-                    .find_map(|pair| pair.strip_prefix("client_id="))
-                    .unwrap_or_default()
-                    .to_owned();
-                self.state.lock().unwrap().refreshed_as.push(client);
-                let account = form
-                    .split('&')
-                    .find_map(|pair| pair.strip_prefix("refresh_token="))
-                    .and_then(|token| token.strip_prefix("refresh-"))
-                    .filter(|account| self.signed_in(account));
-                match account {
-                    Some(account) => json(serde_json::json!({
-                        "access_token": format!("access-{account}"),
-                        "token_type": "bearer",
-                        "expires_in": 3600,
-                        "refresh_token": format!("refresh-{account}"),
-                    })),
-                    None => status(400, serde_json::json!({ "error": "invalid_grant" })),
+            "/api/auth/logout" => match bearer.filter(|account| self.signed_in(account)) {
+                Some(account) => {
+                    self.state.lock().unwrap().logouts.push(account);
+                    hyper::Response::builder()
+                        .status(204)
+                        .body(Full::new(Bytes::new()))
+                        .expect("a response")
                 }
-            }
-            "/connect/userinfo" => match bearer.filter(|account| self.signed_in(account)) {
-                Some(account) => json(serde_json::json!({
-                    "sub": account,
-                    "name": account,
-                    "email": format!("{account}@example.com"),
-                    "picture": self.state.lock().unwrap().pictures.get(&account),
-                })),
                 None => status(401, serde_json::json!({})),
             },
-            "/api/sign-in-tickets" => match bearer.filter(|account| self.signed_in(account)) {
+            "/api/me" => match bearer.filter(|account| self.signed_in(account)) {
+                Some(account) => {
+                    let state = self.state.lock().unwrap();
+                    let tier = match state.accounts.get(&account).map(|a| a.tier) {
+                        Some(Tier::Pro) => "pro",
+                        _ => "free",
+                    };
+                    json(serde_json::json!({
+                        "sub": account,
+                        "name": account,
+                        "email": format!("{account}@example.com"),
+                        "picture": state.pictures.get(&account),
+                        "tier": tier,
+                    }))
+                }
+                None => status(401, serde_json::json!({})),
+            },
+            "/api/auth/tickets" => match bearer.filter(|account| self.signed_in(account)) {
                 Some(_) if self.state.lock().unwrap().refusing_tickets => {
                     status(503, serde_json::json!({ "error": "unavailable" }))
                 }
                 Some(account) => {
-                    let host = serde_json::from_slice::<serde_json::Value>(&body)
-                        .ok()
-                        .and_then(|body| body["host_id"].as_str().map(str::to_owned));
+                    let host =
+                        json_body().and_then(|body| body["host_id"].as_str().map(str::to_owned));
                     match host {
                         Some(host) => json(serde_json::json!({
                             "ticket": self.mint_ticket(&account, &host),
@@ -722,10 +749,9 @@ impl Cloud {
                 }
                 None => status(401, serde_json::json!({})),
             },
-            "/api/web-sign-in-links" => match bearer.filter(|account| self.signed_in(account)) {
+            "/api/auth/web-links" => match bearer.filter(|account| self.signed_in(account)) {
                 Some(account) => {
-                    let path = serde_json::from_slice::<serde_json::Value>(&body)
-                        .ok()
+                    let path = json_body()
                         .and_then(|body| body["path"].as_str().map(str::to_owned))
                         .filter(|path| path.starts_with('/') && !path.starts_with("//"));
                     match path {

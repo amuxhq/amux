@@ -313,7 +313,7 @@ pub(crate) fn run(folder: &Folder, command: PhoneCommand) -> Result<Outcome, Str
                 json!({
                     "kind": "connect",
                     "relay": cloud,
-                    "token": format!("refresh-{account}"),
+                    "token": net_harness::Relay::login(&account),
                     "user": account,
                 }),
             )

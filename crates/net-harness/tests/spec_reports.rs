@@ -99,10 +99,9 @@ async fn a_report_is_sent_once_signed_in_and_a_checks_dump_goes_on_its_own() {
         .bind_profile(BindProfileRequest {
             profile_id: Some(profile(&net, "desk")),
             cloud_url: relay.url().to_owned(),
-            staged_refresh_token: Relay::login("ada"),
+            session_token: Relay::login("ada"),
             // The desk already runs the worker.
             adopt_non_pristine: true,
-            ..BindProfileRequest::default()
         })
         .await
         .expect("the profile binds to the account");

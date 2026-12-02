@@ -501,6 +501,8 @@ pub unsafe extern "C" fn amux_runtime_wake_fd(runtime: *const AmuxRuntime) -> c_
 ///   followed profile whose setting up moved.
 /// - `pairing`: `[{"fleet": n, "status": PairingStatusView}]`, each open
 ///   pairing window whose status moved.
+/// - `sign_in_code`: `SignInCodeView`, present when an in-flight device
+///   sign-in (`amux_runtime_sign_in`) received its browser approval code.
 /// - `answers`: `[{"ticket": n, "json": text}]`, each act that ended, its
 ///   result under the ticket the act returned, after the deltas of what it
 ///   moved.
@@ -603,12 +605,12 @@ pub unsafe extern "C" fn amux_runtime_delete_profile(
     })
 }
 
-/// Binds a profile to an account with the refresh token the app's sign-in
-/// obtained as the OAuth client `client_id`; the relay link comes up from
-/// there, and the profile alone spends the token. A named `profile` is
-/// adopted even when it paired machines before; null lets the registry pick
-/// the account's own profile, else one that holds nothing, else a new one.
-/// The ticket answers `{"Ok": ProfileView}` or `{"Err": ..}`.
+/// Binds a profile to an account with the opaque session token (`amux_...`)
+/// the app's sign-in obtained from the account service; the relay link comes
+/// up from there. A named `profile` is adopted even when it paired machines
+/// before; null lets the registry pick the account's own profile, else one
+/// that holds nothing, else a new one. The ticket answers `{"Ok": ProfileView}`
+/// or `{"Err": ..}`.
 ///
 /// # Safety
 /// `runtime` is from `amux_runtime_start`; `profile` is null or a
@@ -618,8 +620,7 @@ pub unsafe extern "C" fn amux_runtime_bind(
     runtime: *const AmuxRuntime,
     profile: *const c_char,
     cloud_url: *const c_char,
-    client_id: *const c_char,
-    refresh_token: *const c_char,
+    session_token: *const c_char,
 ) -> u64 {
     guard(0, || {
         // SAFETY: the caller's contract.
@@ -631,11 +632,54 @@ pub unsafe extern "C" fn amux_runtime_bind(
         // SAFETY: the caller's contract.
         let url = unsafe { text(cloud_url) }.unwrap_or_default();
         // SAFETY: the caller's contract.
-        let client = unsafe { text(client_id) }.unwrap_or_default();
-        // SAFETY: the caller's contract.
-        let token = unsafe { text(refresh_token) }.unwrap_or_default();
-        runtime.0.bind(named, url, client, token)
+        let token = unsafe { text(session_token) }.unwrap_or_default();
+        runtime.0.bind(named, url, token)
     })
+}
+
+/// Starts a device-flow sign-in through the daemon's `InstallationService.SignIn`
+/// RPC. The browser approval code is delivered in the next step's `sign_in_code`
+/// (`SignInCodeView`, carrying this ticket and `verification_uri_complete` to
+/// open in the user's default browser). The ticket answers `{"Ok": ProfileView}`
+/// once approved, or `{"Err": ..}`.
+///
+/// Starting a new sign-in cancels any previous in-flight sign-in.
+///
+/// # Safety
+/// `runtime` is from `amux_runtime_start` or `amux_runtime_attach`; `profile`
+/// and `cloud_url` are null or NUL-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amux_runtime_sign_in(
+    runtime: *const AmuxRuntime,
+    profile: *const c_char,
+    cloud_url: *const c_char,
+) -> u64 {
+    guard(0, || {
+        // SAFETY: the caller's contract.
+        let Some(runtime) = (unsafe { live_runtime(runtime) }) else {
+            return 0;
+        };
+        // SAFETY: the caller's contract.
+        let named = unsafe { text(profile) };
+        // SAFETY: the caller's contract.
+        let url = unsafe { text(cloud_url) };
+        runtime.0.sign_in(named, url)
+    })
+}
+
+/// Cancels any in-flight device-flow sign-in started by `amux_runtime_sign_in`,
+/// closing the daemon stream so polling stops immediately.
+///
+/// # Safety
+/// `runtime` is null or from `amux_runtime_start` or `amux_runtime_attach`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn amux_runtime_cancel_sign_in(runtime: *const AmuxRuntime) {
+    guard((), || {
+        // SAFETY: the caller's contract.
+        if let Some(runtime) = unsafe { live_runtime(runtime) } {
+            runtime.0.cancel_sign_in();
+        }
+    });
 }
 
 /// Signs a profile out of its account; it stays tied to the account. The
@@ -762,8 +806,9 @@ pub unsafe extern "C" fn amux_runtime_discovered(
     });
 }
 
-/// A bearer for a profile's account, which the profile refreshes; the
-/// ticket answers `{"Ok": Bearer}` or `{"Err": ..}`.
+/// A bearer for a profile's account: its stored opaque session token, returned
+/// directly without a network call; the ticket answers `{"Ok": Bearer}` or
+/// `{"Err": ..}`.
 ///
 /// # Safety
 /// As for `amux_runtime_delete_profile`.

@@ -55,20 +55,31 @@ use crate::{
 /// The interpreter for kind `claude_sdk`.
 pub struct ClaudeSdk;
 
-/// What the agent process tells the interpreter about the Claude it
-/// launched, on the agent channel: amux's own facts, not Claude's.
+/// The one fact the agent process tells the interpreter about the Claude
+/// it launched, on the agent channel (amux's own fact, not Claude's): it
+/// launched Claude without amux's tool server, which an organization's
+/// managed MCP config forbids. Written `{"type":"tools_withheld"}`.
+const TOOLS_WITHHELD: &str = "tools_withheld";
+
+/// An agent-channel fact, read by its `type`.
 #[derive(Debug, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum AgentFact {
-    /// The agent launched Claude without amux's tool server, which an
-    /// organization's managed MCP config forbids.
-    ToolsWithheld,
+struct AgentFact {
+    #[serde(rename = "type")]
+    kind: String,
 }
 
 /// The fact that Claude was launched without amux's tool server because
 /// the organization manages its MCP servers.
 pub fn tools_withheld_fact() -> Vec<u8> {
-    serde_json::to_vec(&AgentFact::ToolsWithheld).expect("an agent fact serializes")
+    serde_json::to_vec(&AgentFact {
+        kind: TOOLS_WITHHELD.to_owned(),
+    })
+    .expect("an agent fact serializes")
+}
+
+/// Whether an agent-channel payload is [`tools_withheld_fact`].
+fn is_tools_withheld(payload: &[u8]) -> bool {
+    serde_json::from_slice::<AgentFact>(payload).is_ok_and(|fact| fact.kind == TOOLS_WITHHELD)
 }
 
 /// The uuid a user message for this input or envelope id carries. Claude
@@ -1394,5 +1405,21 @@ impl Interpreter for ClaudeSdk {
 
     fn recording(format: &str, bytes: &[u8]) -> Result<Vec<Event>, String> {
         recording::read(format, bytes)
+    }
+}
+
+#[cfg(test)]
+mod fact_tests {
+    /// The tools-withheld fact keeps the shape recordings hold, and a fact
+    /// of another type is not read as it.
+    #[test]
+    fn the_tools_withheld_fact_is_written_and_read_as_recordings_hold_it() {
+        assert_eq!(
+            super::tools_withheld_fact(),
+            br#"{"type":"tools_withheld"}"#
+        );
+        assert!(super::is_tools_withheld(br#"{"type":"tools_withheld"}"#));
+        assert!(!super::is_tools_withheld(br#"{"type":"something_else"}"#));
+        assert!(!super::is_tools_withheld(b"{}"));
     }
 }

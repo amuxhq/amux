@@ -135,7 +135,7 @@ impl State {
 
     pub(super) fn fact(&mut self, emit: &mut Emit, fact: Fact) {
         if fact.channel == Channel::Agent {
-            if let Ok(super::AgentFact::ToolsWithheld) = serde_json::from_slice(&fact.payload) {
+            if super::is_tools_withheld(&fact.payload) {
                 self.tools_withheld = true;
             }
             return;

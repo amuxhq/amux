@@ -248,7 +248,7 @@ impl Engine {
             args,
             session,
             models: OfferedModel::offered(&script.models, &model),
-            commands: script.commands,
+            commands: with_project_commands(script.commands, std::path::Path::new(&cwd)),
             effort: args_effort,
             model,
             mode,
@@ -2294,6 +2294,39 @@ fn now_s() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs() as i64)
         .unwrap_or_default()
+}
+
+/// The script's commands, then the project's own: as Claude does, those
+/// in `.claude/commands` of the folder it was started in, each named by its
+/// file and described by its first line. Claude lists a project's commands
+/// only when started inside that project.
+fn with_project_commands(
+    mut commands: Vec<OfferedCommand>,
+    cwd: &std::path::Path,
+) -> Vec<OfferedCommand> {
+    let Ok(entries) = std::fs::read_dir(cwd.join(".claude").join("commands")) else {
+        return commands;
+    };
+    let mut project: Vec<OfferedCommand> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let name = path
+                .extension()
+                .is_some_and(|extension| extension == "md")
+                .then(|| path.file_stem()?.to_str().map(str::to_owned))??;
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            Some(OfferedCommand {
+                name,
+                description: text.lines().next().unwrap_or_default().trim().to_owned(),
+                argument_hint: String::new(),
+            })
+        })
+        .filter(|command| commands.iter().all(|listed| listed.name != command.name))
+        .collect();
+    project.sort_by(|a, b| a.name.cmp(&b.name));
+    commands.extend(project);
+    commands
 }
 
 /// The Claude tool a scripted call names, with its input.

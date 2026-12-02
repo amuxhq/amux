@@ -494,6 +494,41 @@ fn a_record_keeps_a_setting_only_in_the_providers_own_form() {
 }
 
 #[test]
+fn a_tool_servers_form_keeps_its_own_shape_and_none_of_its_field_names() {
+    let spec = AgentSpec {
+        agent_id: b"agent".to_vec(),
+        kind: wire::Kind::ClaudeSdk as i32,
+        incarnation: 1,
+        ..AgentSpec::default()
+    };
+    let (state, _) = ClaudeSdk::initial(&spec);
+    let request = fact(
+        json!({"type": "control_request", "request_id": "r1", "request": {
+        "subtype": "elicitation", "mcp_server_name": "forms", "message": "Fill this in",
+        "mode": "form", "property_order": [MARKER],
+        "requested_schema": {"type": "object", "required": [MARKER],
+            "properties": {MARKER: {"type": "string", "title": MARKER}}}}}),
+    );
+    let record = interpret::record::record::<ClaudeSdk>(
+        &spec,
+        [3; 16],
+        Value::Null,
+        [(interpret::encode_checkpoint(&state), line(&request))],
+    );
+    let text = record.to_string();
+    assert!(!text.contains(MARKER), "{text}");
+    let schema =
+        &record["segments"][0]["events"][0]["event"]["shape"]["request"]["requested_schema"];
+    assert_eq!(schema["type"], "=object", "{text}");
+    let fields = schema["properties"].as_object().unwrap();
+    assert_eq!(fields.len(), 1, "{text}");
+    let field = fields.values().next().unwrap();
+    assert_eq!(field["type"], "=string", "{text}");
+    assert_eq!(field.as_object().unwrap().len(), 2, "{text}");
+    assert!(field.get("title").is_none(), "{text}");
+}
+
+#[test]
 fn a_field_the_providers_schema_does_not_know_is_named_by_where_it_sits() {
     let spec = AgentSpec {
         agent_id: b"agent".to_vec(),

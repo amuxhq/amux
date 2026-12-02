@@ -340,14 +340,14 @@ Press `,` on home for settings:
 
   With `suspension` on, an agent you started yourself that has sat idle
   for 30 minutes closes its Claude or Codex to free the device. It still
-  shows as idle, and starts again on its own when a message reaches it,
-  including a report from an agent it started, or when you open its
-  terminal. It doesn't suspend while it's working, waiting for agents it
-  started, running something in the background, holding a wake-up it
-  scheduled or a permission you gave it for the session (a change of
-  permission mode, approving a plan included, doesn't count: it wakes up in
-  the mode it was in), or while a
-  terminal is open on it. A long conversation is first compacted while
+  shows as idle, and starts again on its own when a message reaches it: one
+  you send it, or a report from an agent it started. Opening its chat
+  doesn't wake it, and leaving the chat open doesn't keep it awake. It
+  doesn't suspend while it's working, waiting for agents it started,
+  running something in the background, or holding a wake-up it scheduled
+  or a permission you gave it for the session (a change of permission mode,
+  approving a plan included, doesn't count: it wakes up in the mode it was
+  in). A long conversation is first compacted while
   the provider still has it cached, so it isn't read again in full when you
   come back: with the 30-minute delay, a Codex agent compacts after 25
   minutes and still suspends at 30, and a Claude agent compacts

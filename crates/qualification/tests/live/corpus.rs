@@ -322,6 +322,116 @@ impl Install {
         self.judged(scenario, &follow)
     }
 
+    /// A command asked about and answered from amux by `answer`, given the
+    /// ask: the call ends decided as `decided`.
+    async fn permission_answered(
+        &self,
+        scenario: Scenario,
+        command: &str,
+        answer: impl Fn(&wire::ClaudePermissionAsk) -> Result<wire::permission_answer::Of, String>,
+        decided: wire::DecisionOutcome,
+    ) -> Result<Verdict, String> {
+        let (agent, follow) = match self
+            .claude_agent(scenario, super::CLAUDE_MODEL, &[], &[])
+            .await?
+        {
+            Ok(ready) => ready,
+            Err(verdict) => return Ok(verdict),
+        };
+        self.send(
+            scenario,
+            &format!("Use the Bash tool to run exactly: {command}. Then stop."),
+        )
+        .await?;
+        let kind = self.kind;
+        let mut asked = 0;
+        self.drive(
+            &agent,
+            &follow,
+            "the command to be decided and the turn to end",
+            |ask| match ask {
+                OpenAsk::Claude(claude) => match &claude.body {
+                    Some(wire::claude_ask::Body::Permission(permission)) => {
+                        asked += 1;
+                        Ok(Answer::Claude(claude_answer::Of::Permission(
+                            wire::PermissionAnswer {
+                                of: Some(answer(permission)?),
+                            },
+                        )))
+                    }
+                    _ => self.by_the_way(ask),
+                },
+                _ => self.by_the_way(ask),
+            },
+            |log| settled(kind, log),
+        )
+        .await?;
+        if asked == 0 {
+            return Err("the command was not asked about".into());
+        }
+        let outcomes: Vec<_> = tools(&follow.snapshot())
+            .iter()
+            .filter_map(|call| call.decision.as_ref().map(|decision| decision.outcome()))
+            .collect();
+        if !outcomes.contains(&decided) {
+            return Err(format!(
+                "no call reads {}: {outcomes:?}",
+                decided.as_str_name()
+            ));
+        }
+        self.judged(scenario, &follow)
+    }
+
+    /// A command allowed with the first scope Claude offered: the call
+    /// runs and the file exists.
+    pub(super) async fn permission_scoped(&self) -> Result<Verdict, String> {
+        let scenario = Scenario::PermissionScoped;
+        let effect = self.project(scenario)?.join("allow-scoped.txt");
+        let verdict = self
+            .permission_answered(
+                scenario,
+                "printf allow-scoped > allow-scoped.txt; printf allow-scoped",
+                |ask| {
+                    if ask.scopes.is_empty() {
+                        return Err("the ask offered no scope".into());
+                    }
+                    Ok(wire::permission_answer::Of::Allow(wire::PermissionAllow {
+                        scope: Some(0),
+                    }))
+                },
+                wire::DecisionOutcome::Allowed,
+            )
+            .await?;
+        if matches!(verdict, Verdict::Pass) && !effect.exists() {
+            return Err(format!("allowed, but {} does not exist", effect.display()));
+        }
+        Ok(verdict)
+    }
+
+    /// A command denied with a note: the call reads denied, the note
+    /// reaches Claude and the file is never made.
+    pub(super) async fn permission_denied(&self) -> Result<Verdict, String> {
+        let scenario = Scenario::PermissionDenied;
+        let effect = self.project(scenario)?.join("denied.txt");
+        let verdict = self
+            .permission_answered(
+                scenario,
+                "printf denied > denied.txt",
+                |_| {
+                    Ok(wire::permission_answer::Of::Deny(wire::PermissionDeny {
+                        note: "Use a read-only command instead".into(),
+                        stop: false,
+                    }))
+                },
+                wire::DecisionOutcome::Denied,
+            )
+            .await?;
+        if effect.exists() {
+            return Err(format!("denied, but {} exists", effect.display()));
+        }
+        Ok(verdict)
+    }
+
     /// A turn at a launch effort, then the effort changed and a second
     /// turn: the session reads each in turn.
     pub(super) async fn effort(&self) -> Result<Verdict, String> {

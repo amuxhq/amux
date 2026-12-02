@@ -8,8 +8,8 @@
 //! was said: each event's kind and size, a tool's name and the keys of its
 //! input and result, the items it opened, updated and closed by key and
 //! arm, the snapshot's phase and queue, turn ends, effects by kind and size
-//! with the ids they answer, what its two queries answered after the step,
-//! and the check the step broke. Ids, item keys and a tool server's names
+//! with the ids they answer, the messages its pending-messages query
+//! answered after the step, and the check the step broke. Ids, item keys and a tool server's names
 //! become aliases, salted per record, so equal values stay equal within it
 //! and none can be looked up. The checks run in the replay as they ran
 //! live, since they judge the same steps.

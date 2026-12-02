@@ -692,7 +692,9 @@ pub(crate) fn permission_choices(view: &SettingsView) -> Vec<Choice> {
         .collect()
 }
 
-/// The modes, the one in force marked.
+/// The modes, the one in force marked. A current mode the catalogue does
+/// not list is shown but not picked: the agent did not offer it, so
+/// setting it could only fail.
 pub(crate) fn mode_choices(view: &SettingsView) -> Vec<Choice> {
     view.modes
         .iter()
@@ -701,7 +703,7 @@ pub(crate) fn mode_choices(view: &SettingsView) -> Vec<Choice> {
             detail: String::new(),
             value: mode.value.clone(),
             current: mode.current,
-            disabled: false,
+            disabled: mode.unlisted,
             typed: false,
             caution: false,
         })
@@ -1241,7 +1243,44 @@ pub fn draw_flyover(
 
 #[cfg(test)]
 mod tests {
-    use super::{host_of_value, host_value};
+    use ui_view::{ModeChoice, SettingsView};
+
+    use super::{host_of_value, host_value, mode_choices};
+
+    /// A mode the agent reports but its catalogue does not list stays in
+    /// the picker as the current one, and cannot be picked: setting it
+    /// would ask for a mode the agent never offered.
+    #[test]
+    fn an_unlisted_current_mode_is_shown_but_not_picked() {
+        let mode = |value: &str, current, unlisted| ModeChoice {
+            value: value.into(),
+            display_name: value.into(),
+            current,
+            unlisted,
+            normal: value == "default",
+        };
+        let view = SettingsView {
+            modes: vec![
+                mode("default", false, false),
+                mode("plan", false, false),
+                mode("odd", true, true),
+            ],
+            ..SettingsView::default()
+        };
+        let choices = mode_choices(&view);
+        let picked: Vec<_> = choices
+            .iter()
+            .map(|choice| (choice.value.as_str(), choice.current, choice.disabled))
+            .collect();
+        assert_eq!(
+            picked,
+            [
+                ("default", false, false),
+                ("plan", false, false),
+                ("odd", true, true)
+            ]
+        );
+    }
 
     /// A host id survives a choice's value whatever its bytes: ids are
     /// rarely valid text.

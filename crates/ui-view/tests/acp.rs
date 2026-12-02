@@ -539,7 +539,8 @@ fn settling_asks_when_it_cuts_work_or_ends_the_conversation_for_good() {
 
 /// How a card may be answered is what its ask says, read where the ask is
 /// decoded: any ACP ask takes words instead, stops the turn, and approves
-/// by no default.
+/// by no default. One this build cannot read (a newer protocol's) offers
+/// only the stop: no choices, and no reply instead of what it never shows.
 #[test]
 fn a_cards_rules_come_from_what_its_ask_says() {
     let question = || wire::AcpSnapshot {
@@ -568,6 +569,17 @@ fn a_cards_rules_come_from_what_its_ask_says() {
     assert!(asked.reply_instead && asked.stops_turn && !asked.default_to_no);
     let permission = card(permission_ask());
     assert!(permission.reply_instead && permission.stops_turn && !permission.default_to_no);
+    let unknown = card(wire::AcpSnapshot {
+        asks: vec![wire::AcpAsk {
+            key: "ask-2".into(),
+            item_key: "ask:ask-2".into(),
+            body: None,
+        }],
+        ..Default::default()
+    });
+    assert_eq!(unknown.body, AskBody::Unknown);
+    assert!(unknown.choices.is_empty());
+    assert!(!unknown.reply_instead && unknown.stops_turn);
 }
 
 /// The tool servers an ACP agent reports (Grok's) are in the overview as

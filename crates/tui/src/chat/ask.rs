@@ -3054,7 +3054,7 @@ impl AskUi {
         push(&mut head, "Can't answer this here", theme.text(), width);
         out.lines.push(head);
         out.lines.push(Line::default());
-        let reason = "The agent is showing something this build cannot read.";
+        let reason = "The agent is asking something this version of amux can't read. Interrupt the turn to move on.";
         for part in text::wrap(reason, width.max(1)) {
             let mut line = Line::default();
             push(&mut line, part, theme.muted(), width);

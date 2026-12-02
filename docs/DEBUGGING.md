@@ -296,7 +296,8 @@ so a report shows that the provider wrote something new, and where, without its 
 the provider's fixed phrases only the phrase is kept, never what follows it. For each event the record
 also keeps what the interpreter concluded: each item opened, updated or closed by key and arm, appends by key and
 size, the snapshot's phase and queue, turn ends, its effects by kind with their sizes and the ids they answer, what
-its two queries (messages pending, typed input unrecorded) answered after the step, and the check the step broke.
+its pending-messages query (`pending_messages`: the agent messages accepted but not yet taken by the provider)
+answered after the step, and the check the step broke.
 Each provider subagent's part of a step is kept the same way under the subagent's aliased id, with whether it started
 or ended there; a person's input to a subagent is an event of its own (`child_input`) naming it.
 Each segment starts from the interpreter's open items, queue, asks and pending inputs by key. Git facts are counts:

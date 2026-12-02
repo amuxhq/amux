@@ -273,6 +273,9 @@ pub fn ask_card(state: &SessionState) -> Option<AskCard> {
             None => CardState::Open,
         }
     };
+    // An ask this build cannot read offers only Stop: a reply instead would
+    // answer something the person was never shown.
+    let reply_instead = rules.reply_instead && !matches!(body, AskBody::Unknown);
     Some(AskCard {
         kind: state.kind(),
         key: head.key().to_owned(),
@@ -281,7 +284,7 @@ pub fn ask_card(state: &SessionState) -> Option<AskCard> {
         count: asks.len(),
         body,
         choices,
-        reply_instead: rules.reply_instead,
+        reply_instead,
         stops_turn: rules.stops_turn,
         default_to_no: rules.default_to_no,
         state: card_state,

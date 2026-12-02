@@ -92,6 +92,8 @@ pub enum Scenario {
     Cleared,
     Controls,
     Effort,
+    PermissionScoped,
+    PermissionDenied,
     ConfiguredTurn,
     QuestionAsked,
     QuestionEveryShape,
@@ -145,7 +147,7 @@ pub enum Scenario {
 }
 
 /// Every scenario, in the order a run takes them.
-pub const SCENARIOS: [Scenario; 67] = [
+pub const SCENARIOS: [Scenario; 69] = [
     Scenario::Initialize,
     Scenario::Respond,
     Scenario::Decide,
@@ -163,6 +165,8 @@ pub const SCENARIOS: [Scenario; 67] = [
     Scenario::Cleared,
     Scenario::Controls,
     Scenario::Effort,
+    Scenario::PermissionScoped,
+    Scenario::PermissionDenied,
     Scenario::ConfiguredTurn,
     Scenario::QuestionAsked,
     Scenario::QuestionEveryShape,
@@ -235,6 +239,8 @@ impl Scenario {
             Scenario::Cleared => "cleared",
             Scenario::Controls => "controls",
             Scenario::Effort => "effort",
+            Scenario::PermissionScoped => "permission_scoped",
+            Scenario::PermissionDenied => "permission_denied",
             Scenario::ConfiguredTurn => "configured_turn",
             Scenario::QuestionAsked => "question_asked",
             Scenario::QuestionEveryShape => "question_every_shape",
@@ -294,10 +300,12 @@ impl Scenario {
         self.name().replace('_', "-")
     }
 
-    /// Whether `kind` has what the scenario exercises: only Codex has
-    /// amux-set permissions and modes; the rest record each kind's corpus
-    /// (corpus.rs for Claude, codex_corpus.rs for Codex), a failing command,
-    /// an image and a message sent into the running turn on every kind.
+    /// Whether `kind` has what the scenario exercises. `Permission` and
+    /// `Mode` change Codex's settings from amux; Claude's are changed in
+    /// `Controls` (a session permission and a model, sent over stream-json)
+    /// and `Effort`. The rest record each kind's corpus (corpus.rs for
+    /// Claude, codex_corpus.rs for Codex); a failing command, an image and
+    /// a message sent into the running turn are on every kind.
     fn applies(self, kind: Kind) -> bool {
         match self {
             Scenario::Initialize
@@ -316,6 +324,8 @@ impl Scenario {
             | Scenario::ReviewAttachment => true,
             Scenario::Controls
             | Scenario::Effort
+            | Scenario::PermissionScoped
+            | Scenario::PermissionDenied
             | Scenario::ElicitationAccepted
             | Scenario::ElicitationDeclined
             | Scenario::ElicitationCancelled
@@ -928,8 +938,7 @@ impl Install {
         self.create_with(scenario, &[]).await
     }
 
-    /// `amux new` with more of the provider's own arguments. Which Claude
-    /// runs is the host's config's (`new_agent.claude.kind`).
+    /// `amux new` with more of the provider's own arguments.
     async fn create_with(&self, scenario: Scenario, extra: &[&str]) -> Result<Vec<u8>, String> {
         self.create_as(scenario, CLAUDE_MODEL, &[], extra).await
     }
@@ -1221,6 +1230,8 @@ impl Install {
             Scenario::Cleared => self.cleared().await,
             Scenario::Controls => self.controls().await,
             Scenario::Effort => self.effort().await,
+            Scenario::PermissionScoped => self.permission_scoped().await,
+            Scenario::PermissionDenied => self.permission_denied().await,
             Scenario::ConfiguredTurn => self.configured_turn().await,
             Scenario::QuestionAsked => self.question_asked().await,
             Scenario::QuestionEveryShape => self.question_every_shape().await,

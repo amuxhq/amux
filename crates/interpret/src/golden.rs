@@ -2519,14 +2519,7 @@ fn event_label(event: &Event) -> String {
 /// A recorded fact in a golden: the fields that say what it is, since
 /// recorded payloads are long.
 fn summary(payload: &[u8]) -> String {
-    const NAMING: [&str; 6] = [
-        "hook_event_name",
-        "type",
-        "subtype",
-        "uuid",
-        "tool_use_id",
-        "method",
-    ];
+    const NAMING: [&str; 5] = ["type", "subtype", "uuid", "tool_use_id", "method"];
     if let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(payload) {
         let named = NAMING
             .iter()

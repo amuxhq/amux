@@ -472,6 +472,81 @@ async fn a_host_under_a_managed_mcp_config_still_asks_claude() {
     daemon.shutdown().await.unwrap();
 }
 
+/// Claude offers the commands of the project it runs in: it lists a
+/// project's own commands only when started inside that project, so an
+/// agent's catalogue is what its own `initialize` answered in its folder,
+/// not the host's copy asked elsewhere.
+/// QA: a project's own slash commands never appeared in Claude's command
+/// list.
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_offers_the_commands_of_the_project_it_runs_in() {
+    use wire::session_event;
+
+    let host = Host::new(&Script {
+        commands: vec![provider_fakes::script::OfferedCommand {
+            name: "review".into(),
+            description: "review, scripted".into(),
+            argument_hint: String::new(),
+        }],
+        ..Script::default()
+    });
+    let project = host.install.path("project");
+    std::fs::create_dir_all(project.join(".claude/commands")).unwrap();
+    std::fs::write(
+        project.join(".claude/commands/deploy.md"),
+        "Deploy this project.\n",
+    )
+    .unwrap();
+    let daemon = serving(&host.install, "boot-1", host.launch()).await;
+    let runtime = runtime(&daemon, &host.install);
+    let socket = profile_socket(&runtime).await;
+    let hosts = runtime.host_catalogue("claude").await.unwrap();
+    assert_eq!(
+        values(&hosts.catalogue.commands, |command| &command.name),
+        ["review"],
+        "the host's copy was asked outside any project"
+    );
+
+    let agent = runtime
+        .spawn(create(&project, "deployer", None), None)
+        .await
+        .unwrap();
+    let mut subscription = runtime
+        .subscribe_session(&agent.agent_id, 10)
+        .await
+        .unwrap();
+    let mut seen = Vec::new();
+    let named = |seen: &[wire::SessionEvent]| {
+        seen.iter().rev().find_map(|event| match &event.of {
+            Some(session_event::Of::Snapshot(snapshot)) => snapshot.catalogue.clone(),
+            _ => None,
+        })
+    };
+    read_until(&mut subscription, &mut seen, "a catalogue", |seen| {
+        named(seen).is_some()
+    })
+    .await;
+    let blob = wire::session_service_client(socket.clone())
+        .get_blob(Request::new(wire::GetBlobRequest {
+            agent_id: agent.agent_id.clone(),
+            hash: named(&seen).unwrap(),
+        }))
+        .await
+        .unwrap()
+        .into_inner();
+    let offered = Catalogue::decode(blob.bytes.as_slice()).unwrap();
+
+    drop(subscription);
+    kill_all(&runtime).await;
+    drop((socket, runtime));
+    daemon.shutdown().await.unwrap();
+    assert_eq!(
+        values(&offered.commands, |command| &command.name),
+        ["review", "deploy"],
+        "the project's own command is offered only if Claude was asked in the project"
+    );
+}
+
 /// A provider wrapper that starts a program on its own output and exits
 /// leaves the helper waiting for an answer that never comes. The ask times
 /// out, and what the wrapper left ends with the helper, though nothing

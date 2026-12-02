@@ -213,11 +213,13 @@ sends its ticks and the typed words together; a single choice is one or the othe
 - Several picks, several questions, previews and "Something else" collect picks and send from a review screen,
   where every answer shows before sending.
 - Several questions go one at a time, with the headers as steps.
-- A question may be skipped where the agent takes one (`question_skip`): the review reads it skipped and the
-  answer leaves it out. Where it takes none, an unanswered question blocks Send.
-- A note may go out with each question's answer (`question_note`).
-- Instead of answering, the person may reply in their own words (`question_reply`); the answer carries the words
-  and whatever was answered so far, and the row reads replied instead.
+Every client offers three more actions on every question, whatever the agent:
+
+- Skip: a question may be left unanswered. The review reads it skipped, the answer leaves it out, and Send is
+  never blocked by one.
+- Note: a note may go out with each question's answer.
+- Reply: instead of answering, the person may reply in their own words; the answer carries the words and
+  whatever was answered so far, and the row reads replied instead.
 
 ![One pick-one question with the recommended option tagged and Something else last.](figures/vocabulary/ask_question_single.light.png)
 

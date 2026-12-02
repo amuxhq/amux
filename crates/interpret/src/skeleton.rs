@@ -574,13 +574,9 @@ const KEPT: &[(&str, &[&str])] = &[
     ("message.content[].input", &["@input"]),
     ("event.content_block.input", &["@input"]),
     ("request.input", &["@input"]),
-    ("tool_input", &["@input"]),
     ("permission_denials[].tool_input", &["@input"]),
     ("wire_tool_inputs", &["*.@input"]),
-    ("wireToolInputs", &["*.@input"]),
     ("tool_use_result", &["@result"]),
-    ("toolUseResult", &["@result"]),
-    ("tool_response", &["@result"]),
     // A tool result's content blocks.
     (
         "message.content[].content",
@@ -635,8 +631,6 @@ const KEPT: &[(&str, &[&str])] = &[
     ),
     // A tool server's form: its fields are the server's own.
     ("request.requested_schema", FORM_SCHEMA),
-    ("requested_schema", FORM_SCHEMA),
-    ("permission_suggestions", PERMISSION_UPDATES),
     ("request.permission_suggestions", PERMISSION_UPDATES),
     // What a control request answers, either way: initialize's catalogue,
     // a permission's verdict, a form's content (by the server's fields).

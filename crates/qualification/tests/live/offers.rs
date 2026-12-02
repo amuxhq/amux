@@ -171,40 +171,20 @@ impl Install {
         if catalogue.permissions.is_empty() {
             return Err("the catalogue offers no permission".into());
         }
-        // Terminal Claude's models are the host's to offer, not the agent's.
-        if kind != Kind::ClaudePty && catalogue.models.is_empty() {
+        if catalogue.models.is_empty() {
             return Err("the catalogue offers no model".into());
         }
         if kind == Kind::Codex && catalogue.modes.is_empty() {
             return Err("Codex's catalogue offers no mode".into());
         }
         let captured = self.captured(Scenario::Catalogue)?;
-        // Terminal Claude is handed the host's models and commands (the
-        // permissions a running agent may take are its own); the others
-        // offer what their provider told the interpreter.
-        let (expected, from) = match kind {
-            Kind::ClaudePty => {
-                let host = self.host_entry().await?;
-                let (_, copy) = self
-                    .host_catalogue_of(host.host_id().to_vec(), "claude")
-                    .await?;
-                (
-                    Some(wire::Catalogue {
-                        permissions: catalogue.permissions.clone(),
-                        modes: catalogue.modes.clone(),
-                        ..copy
-                    }),
-                    "the host",
-                )
-            }
-            _ => (captured.catalogue.clone(), "the replay"),
-        };
-        if let Some(expected) = expected
-            && Offered::of(&expected) != Offered::of(&catalogue)
+        // The agent offers what its provider told the interpreter.
+        if let Some(expected) = &captured.catalogue
+            && Offered::of(expected) != Offered::of(&catalogue)
         {
             return Err(format!(
-                "{from} offers {:?}, the agent {:?}",
-                Offered::of(&expected),
+                "the replay offers {:?}, the agent {:?}",
+                Offered::of(expected),
                 Offered::of(&catalogue)
             ));
         }

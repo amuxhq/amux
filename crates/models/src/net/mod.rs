@@ -63,7 +63,7 @@ pub struct AgentPlan {
     pub prompt: Option<String>,
 }
 
-/// The spec a client's create hands a host for a headless Claude agent the
+/// The spec a client's create hands a host for a Claude agent the
 /// test kind speaks for: its first incarnation, its prompt queued.
 pub fn agent_spec(
     agent: AgentId,
@@ -75,7 +75,7 @@ pub fn agent_spec(
 ) -> wire::AgentSpec {
     wire::AgentSpec {
         agent_id: agent.0.to_vec(),
-        kind: wire::Kind::ClaudeSdk as i32,
+        kind: wire::Kind::Claude as i32,
         cwd: cwd.to_owned(),
         parent,
         config: Some(wire::EffectiveConfig {
@@ -119,12 +119,12 @@ pub fn create(name: &str, spec: wire::AgentSpec) -> ClientRequest {
     }))
 }
 
-/// A person's prompt to a headless Claude agent.
+/// A person's prompt to a Claude agent.
 pub fn prompt(input_id: &[u8], text: &str) -> wire::Input {
     wire::Input::new(
         input_id.to_vec(),
-        wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Prompt(wire::PromptInput {
+        wire::KindInput::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: text.to_owned(),
                 attachments: Vec::new(),
             })),

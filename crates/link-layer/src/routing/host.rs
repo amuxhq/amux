@@ -174,17 +174,6 @@ pub fn local_platform() -> wire::Platform {
     wire::Platform::here()
 }
 
-/// The agent kinds this build hosts on this platform
-/// ([`wire::Kind::hosted_on`]): terminal Claude everywhere but Windows,
-/// which gives it a terminal of its own; the others on every platform.
-pub fn local_kinds() -> Vec<wire::Kind> {
-    use wire::Kind;
-    [Kind::ClaudePty, Kind::ClaudeSdk, Kind::Codex, Kind::Acp]
-        .into_iter()
-        .filter(|kind| kind.hosted_on(local_platform()))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

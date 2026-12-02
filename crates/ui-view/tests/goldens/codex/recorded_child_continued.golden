@@ -67,7 +67,7 @@
   permission  "full-access" "Full access" never_asks
   mode  "default" "Normal" normal
   mode  "plan" "Plan"
-  changes: model Pick · effort Pick · permission Pick · mode Pick
+  changes: model effort permission mode
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /effort source="" hint="[effort]" "Choose how hard the model thinks"
   command /rename source="" hint="<name>" "Rename the agent"
@@ -97,4 +97,4 @@
      2 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(1803), outcome: Completed, detail: "", answer: Some("msg_0e066d487713d71a016afa48f59f1087d2ada7907e62f7476d"), open: true, loading: false, unreachable: false, failed: false })
      2 msg_0e066d487713d71a016afa48f59f1087d2ada7907e62f7476d Prose { text: [Text("SECOND_ANSWER")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-  changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0
+  changes: none commands=0

@@ -10,7 +10,7 @@ use wire::{
     SendInputResponse, SessionEvent, Snapshot, ToolClass, ToolState, session_event,
 };
 
-pub const KINDS: [Kind; 3] = [Kind::ClaudePty, Kind::ClaudeSdk, Kind::Codex];
+pub const KINDS: [Kind; 2] = [Kind::Claude, Kind::Codex];
 
 /// The window's cap in cases about something else: more rows than any of
 /// them delivers.
@@ -74,7 +74,7 @@ pub enum Body {
 }
 
 pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
-    use wire::{claude_item as pty, claude_item as sdk, codex_item as codex};
+    use wire::{claude_item as claude, codex_item as codex};
     let class = |name: &str, explore: bool| {
         (match (explore, name) {
             (false, _) => ToolClass::Consequential,
@@ -100,36 +100,20 @@ pub fn encode(kind: Kind, body: &Body) -> Vec<u8> {
         ..wire::ApiError::default()
     };
     match kind {
-        Kind::ClaudePty => {
+        Kind::Claude => {
             let kind = match body.clone() {
-                Body::Prompt => pty::Kind::Prompt(wire::Prompt { continued: false }),
-                Body::Text { complete } => pty::Kind::Message(wire::Text { complete }),
-                Body::Thinking { complete } => pty::Kind::Thinking(wire::Thinking { complete }),
+                Body::Prompt => claude::Kind::Prompt(wire::Prompt { continued: false }),
+                Body::Text { complete } => claude::Kind::Message(wire::Text { complete }),
+                Body::Thinking { complete } => claude::Kind::Thinking(wire::Thinking { complete }),
                 Body::Tool {
                     name,
                     state,
                     explore,
                     subagent,
-                } => pty::Kind::Tool(tool(name, state, explore, subagent)),
-                Body::Retry { attempt, max } => pty::Kind::ApiError(retry(attempt, max)),
-                Body::Compacting => pty::Kind::Compaction(wire::Compaction::default()),
-            };
-            wire::ClaudeItem { kind: Some(kind) }.encode_to_vec()
-        }
-        Kind::ClaudeSdk => {
-            let kind = match body.clone() {
-                Body::Prompt => sdk::Kind::Prompt(wire::Prompt { continued: false }),
-                Body::Text { complete } => sdk::Kind::Message(wire::Text { complete }),
-                Body::Thinking { complete } => sdk::Kind::Thinking(wire::Thinking { complete }),
-                Body::Tool {
-                    name,
-                    state,
-                    explore,
-                    subagent,
-                } => sdk::Kind::Tool(tool(name, state, explore, subagent)),
-                Body::Retry { attempt, max } => sdk::Kind::ApiError(retry(attempt, max)),
-                Body::Compacting => sdk::Kind::Status(wire::ClaudeStatus {
-                    status: wire::SdkStatus::Compacting as i32,
+                } => claude::Kind::Tool(tool(name, state, explore, subagent)),
+                Body::Retry { attempt, max } => claude::Kind::ApiError(retry(attempt, max)),
+                Body::Compacting => claude::Kind::Status(wire::ClaudeStatus {
+                    status: wire::ClaudeStatusKind::Compacting as i32,
                     word: "compacting".into(),
                 }),
             };
@@ -281,15 +265,7 @@ pub fn ask(kind: Kind, key: &str) -> Vec<u8> {
 /// explicit unknown.
 pub fn snapshot_body(kind: Kind, asks: &[&str]) -> Vec<u8> {
     match kind {
-        Kind::ClaudePty => wire::ClaudeSnapshot {
-            asks: asks
-                .iter()
-                .map(|key| ClaudeAsk::decode(&ask(kind, key)[..]).unwrap())
-                .collect(),
-            ..Default::default()
-        }
-        .encode_to_vec(),
-        Kind::ClaudeSdk => wire::ClaudeSnapshot {
+        Kind::Claude => wire::ClaudeSnapshot {
             asks: asks
                 .iter()
                 .map(|key| ClaudeAsk::decode(&ask(kind, key)[..]).unwrap())
@@ -341,9 +317,8 @@ pub fn snapshot(
 /// snapshot (an ACP agent here is one that offered nothing at `initialize`).
 pub fn capabilities(kind: Kind) -> wire::AgentCapabilities {
     match kind {
-        Kind::ClaudePty => wire::AgentCapabilities::claude_pty(),
-        Kind::ClaudeSdk => wire::AgentCapabilities::claude_sdk(),
-        Kind::Codex => wire::AgentCapabilities::codex(wire::Platform::here()),
+        Kind::Claude => wire::AgentCapabilities::claude(),
+        Kind::Codex => wire::AgentCapabilities::codex(),
         _ => wire::AgentCapabilities::acp(false, false, false),
     }
 }
@@ -550,11 +525,8 @@ pub fn prompt_input(kind: Kind, id: &[u8], text: &str) -> Input {
         attachments: vec![],
     };
     let of = match kind {
-        Kind::ClaudePty => Of::ClaudePty(wire::ClaudePtyInput {
-            of: Some(wire::claude_pty_input::Of::Prompt(prompt)),
-        }),
-        Kind::ClaudeSdk => Of::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Prompt(prompt)),
+        Kind::Claude => Of::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Prompt(prompt)),
         }),
         _ => Of::Codex(wire::CodexInput {
             of: Some(wire::codex_input::Of::Prompt(prompt)),
@@ -570,11 +542,8 @@ pub fn answer_input(kind: Kind, id: &[u8], ask_key: &str) -> Input {
         of: None,
     };
     let of = match kind {
-        Kind::ClaudePty => Of::ClaudePty(wire::ClaudePtyInput {
-            of: Some(wire::claude_pty_input::Of::Answer(answer)),
-        }),
-        Kind::ClaudeSdk => Of::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Answer(answer)),
+        Kind::Claude => Of::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Answer(answer)),
         }),
         _ => Of::Codex(wire::CodexInput {
             of: Some(wire::codex_input::Of::Answer(wire::CodexAnswer {
@@ -594,11 +563,8 @@ pub fn send_now_input(kind: Kind, id: &[u8], target: &[u8]) -> Input {
         queued_input_id: target.to_vec(),
     };
     let of = match kind {
-        Kind::ClaudePty => Of::ClaudePty(wire::ClaudePtyInput {
-            of: Some(wire::claude_pty_input::Of::SendNow(now)),
-        }),
-        Kind::ClaudeSdk => Of::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::SendNow(now)),
+        Kind::Claude => Of::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::SendNow(now)),
         }),
         _ => Of::Codex(wire::CodexInput {
             of: Some(wire::codex_input::Of::SendNow(now)),

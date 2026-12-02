@@ -56,15 +56,14 @@ struct SettingsCard: View {
         VStack(alignment: .leading, spacing: 16) {
             if !view.models.isEmpty { models }
             if !view.efforts.isEmpty { efforts }
-            if let typing = ChatWords.byTyping(view.changeable) { sentence(typing, id: "chat.settings.typing") }
-            if !view.permissions.isEmpty || view.changeable.permission == .cycle { permissions }
+            if !view.permissions.isEmpty { permissions }
             if !shownModes.isEmpty { modes }
         }
     }
 
     // MARK: - Model
 
-    private var picksModel: Bool { view.changeable.model == .pick }
+    private var picksModel: Bool { view.changeable.model }
 
     @ViewBuilder
     private var models: some View {
@@ -91,7 +90,7 @@ struct SettingsCard: View {
     // MARK: - Effort
 
     /// A track needs somewhere to move to: one effort is stated, not picked.
-    private var picksEffort: Bool { view.changeable.effort == .pick && view.efforts.count > 1 }
+    private var picksEffort: Bool { view.changeable.effort && view.efforts.count > 1 }
 
     @ViewBuilder
     private var efforts: some View {
@@ -127,32 +126,7 @@ struct SettingsCard: View {
     private var permissions: some View {
         VStack(alignment: .leading, spacing: 4) {
             heading(ChatWords.permissionsHeading(provider?.name))
-            if view.changeable.permission == .cycle {
-                HStack(alignment: .center, spacing: 10) {
-                    if let current = view.permissions.first(where: { $0.current }) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(ChatWords.permission(current))
-                                .designFont(.bodyEmphasis, design)
-                                .foregroundStyle(current.neverAsks ? design.removed.color : design.ink.color)
-                            let detail = ChatWords.permissionDetail(current)
-                            if !detail.isEmpty {
-                                Text(detail)
-                                    .designFont(.detail, design)
-                                    .foregroundStyle(design.inkMuted.color)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .identified("chat.settings.mode", label: ChatWords.permission(current))
-                    }
-                    Spacer(minLength: 6)
-                    Button { change(.cyclePermission) } label: {
-                        ActionLabel(String(localized: "Cycle"), kind: .outline)
-                    }
-                    .buttonStyle(.amuxControl)
-                    .identified("chat.settings.cycle", label: "Cycle")
-                }
-                sentence(ChatWords.cyclesOnly, id: "chat.settings.mode.cycles")
-            } else if view.changeable.permission != .pick {
+            if !view.changeable.permission {
                 if let current = view.permissions.first(where: { $0.current }) {
                     fact(ChatWords.permission(current), id: "chat.settings.mode")
                 }
@@ -175,8 +149,8 @@ struct SettingsCard: View {
     /// The modes a pick can set and the current one, where modes are picked;
     /// otherwise the current one alone.
     private var shownModes: [ModeChoice] {
-        view.changeable.mode == .pick
-            ? view.modes.filter { $0.settable || $0.current }
+        view.changeable.mode
+            ? view.modes.filter { !$0.unlisted || $0.current }
             : view.modes.filter(\.current)
     }
 
@@ -192,7 +166,7 @@ struct SettingsCard: View {
                     title: ChatWords.mode(choice),
                     detail: choice.unlisted ? String(localized: "Reported by the agent") : "",
                     current: choice.current, warn: false
-                ) { if choice.settable { change(.mode(choice.value)) } }
+                ) { if !choice.unlisted { change(.mode(choice.value)) } }
             }
         }
     }
@@ -217,14 +191,6 @@ struct SettingsCard: View {
         Text(text)
             .designFont(.mono, design)
             .foregroundStyle(design.ink.color)
-            .identified(id, label: text)
-    }
-
-    private func sentence(_ text: String, id: String) -> some View {
-        Text(text)
-            .designFont(.detail, design)
-            .foregroundStyle(design.inkMuted.color)
-            .fixedSize(horizontal: false, vertical: true)
             .identified(id, label: text)
     }
 

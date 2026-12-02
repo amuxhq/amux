@@ -424,7 +424,7 @@ fn last_mark(chat: &Chat) -> String {
 }
 
 /// The served machine: one desk on the emulator's network, its agents on
-/// the fake headless Claude, playing the benchmark chats.
+/// the fake Claude, playing the benchmark chats.
 fn topology(dir: &Path, short: &Chat, long: &Chat, stream: &Chat) -> Result<PathBuf, String> {
     let mut topology = Topology::new().scope(SCOPE).host_decl(HostDecl {
         name: "desk".to_owned(),
@@ -439,7 +439,7 @@ fn topology(dir: &Path, short: &Chat, long: &Chat, stream: &Chat) -> Result<Path
         let text = serde_json::to_vec(&test_chats::script(name, &parts))
             .map_err(|error| error.to_string())?;
         std::fs::write(&script, text).map_err(|error| error.to_string())?;
-        let mut agent = AgentDecl::new(name, "desk").kind(FakeKind::ClaudeSdk);
+        let mut agent = AgentDecl::new(name, "desk").kind(FakeKind::Claude);
         agent.script_file = Some(script);
         topology = topology.agent(agent);
     }

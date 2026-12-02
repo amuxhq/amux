@@ -18,8 +18,7 @@ use std::path::Path;
 
 use daemon_core::{AgentId, Daemon, Input, Output, Recorded, StepBudget};
 use interpret::acp::Acp;
-use interpret::claude_pty::ClaudePty;
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
 use interpret::{Event, Interpreter};
 pub use models::lifecycle::RESUME_CONTINUES;
@@ -651,8 +650,7 @@ pub fn replay_facts(agents: &Path) -> Verdict {
             Err(why) => return Verdict::Unreadable(format!("agent {id}'s spec: {why}")),
         };
         let replay = match kind {
-            wire::Kind::ClaudeSdk => replay_agent::<ClaudeSdk>(&id, &dir),
-            wire::Kind::ClaudePty => replay_agent::<ClaudePty>(&id, &dir),
+            wire::Kind::Claude => replay_agent::<Claude>(&id, &dir),
             wire::Kind::Codex => replay_agent::<Codex>(&id, &dir),
             wire::Kind::Acp => replay_agent::<Acp>(&id, &dir),
             wire::Kind::Unspecified => continue,

@@ -1,17 +1,14 @@
 //! The provider child: how it is started for each kind, how its output
 //! becomes facts, and how the interpreter's effects reach it.
 //!
-//! Headless Claude is a plain child speaking stream-JSON on stdin and
-//! stdout. Claude in a terminal runs on a pseudo-terminal whose raw bytes
-//! go to the terminal log; its facts are hook payloads (on
-//! private/hooks.sock) and its transcript rows. Codex's app server listens
-//! on private/codex.sock with the agent as one of its clients. An ACP agent
-//! is a plain child speaking JSON-RPC on stdin and stdout, on every
-//! platform. Every child is started into the agent's [`Family`], so a kill
-//! reaches whatever it started.
+//! Claude is a plain child speaking stream-JSON on stdin and
+//! stdout. Codex's app server and an ACP agent are plain children speaking
+//! JSON-RPC on stdin and stdout, one message per line, on every platform.
+//! Every child is started into the agent's [`Family`], so a kill reaches
+//! whatever it started.
 //!
 //! The child's exit is what ends the agent, never the end of its output: a
-//! straggler the provider left behind can hold a terminal or a pipe open
+//! straggler the provider left behind can hold a pipe open
 //! forever, so after the exit the output still buffered is collected for a
 //! moment and the reader is then abandoned, not joined.
 
@@ -35,28 +32,28 @@ use tokio::process::ChildStdin;
 use tokio::sync::{mpsc, oneshot};
 use wire::{AgentSpec, Attachment};
 
-use crate::tail::{Tail, Watch};
-use crate::terminal::{self, KeyStep};
 use crate::{Family, dir};
 
 /// How long output still in flight is collected after the child exits.
 const TRAILING_OUTPUT: Duration = Duration::from_millis(300);
-/// How long terminal Claude's output must stay quiet after its input goes
-/// live before it counts as ready, so a first screen that is its
-/// folder-trust dialog is seen before anything is typed into it.
-const FIRST_SCREEN_QUIET: Duration = Duration::from_millis(100);
-/// The longest the first screen is waited for once input is live.
-const FIRST_SCREEN_WAIT: Duration = Duration::from_millis(500);
 /// The request ids of the agent's own Codex handshake; the interpreter's
 /// requests are numbered amux-N.
 const CODEX_INITIALIZE: &str = "agent-initialize";
 const CODEX_THREAD: &str = interpret::codex::THREAD_REQUEST;
-/// The longest a starting Codex server is waited for to listen.
-const CODEX_LISTEN_WAIT: Duration = Duration::from_secs(30);
 /// How long an ACP agent has to answer each request of its handshake:
 /// long enough for an agent that loads a lot at its start, or reaches a
 /// slow network for its sign-in.
 pub const ACP_HANDSHAKE_WAIT: Duration = Duration::from_secs(60);
+/// How long Codex's app server has to answer the agent's `initialize`, so a
+/// server that runs but never answers does not leave the agent starting
+/// for good. Codex answers in well under a second; the rest is room for a
+/// slow machine's first start.
+pub const CODEX_HANDSHAKE_WAIT: Duration = Duration::from_secs(60);
+/// The longest line a provider's output may hold, ending included. One
+/// Codex item can carry a turn's screenshots, tens of MiB; a line past this
+/// is a provider gone wrong, and reading it whole would only grow the
+/// agent's memory until something gave.
+pub(crate) const MAX_LINE: usize = 128 * 1024 * 1024;
 /// How long a resume keeps asking for a thread another Codex server still
 /// writes. A killed agent's server is told to finish by its tether, but
 /// Codex can take seconds to exit and holds the thread until it does.
@@ -68,13 +65,8 @@ const CODEX_WRITER_RETRY: Duration = Duration::from_millis(250);
 #[derive(Debug)]
 pub enum ProviderEvent {
     Fact(Fact),
-    /// Raw terminal bytes, for the terminal log.
-    Output(Vec<u8>),
     /// The child exited, with its code when it had one.
     Exited(Option<i32>),
-    /// Terminal Claude's messaging socket and the token it takes, as its
-    /// hooks report them.
-    Messaging(crate::claude::hooks::MessagingCredentials),
     /// A write of the provider's own state into private/ failed. The state
     /// is what the next incarnation resumes from, so an incarnation that
     /// cannot record it ends rather than run on as if it had.
@@ -108,19 +100,6 @@ async fn persist(events: &mpsc::Sender<ProviderEvent>, path: &Path, bytes: impl 
 pub enum ProviderError {
     #[error("starting {command}: {source}")]
     Spawn { command: String, source: io::Error },
-    /// Terminal Claude is hosted on Unix only: ConPTY re-renders the child's
-    /// output in its own escape sequences, and Claude's messaging socket and
-    /// the fake's raw console mode are Unix-only. docs/ARCHITECTURE.md
-    /// records the gap under "Windows, as a stated cost".
-    #[error(
-        "terminal Claude is not hosted on Windows in this build; headless Claude and Codex are"
-    )]
-    TerminalOnWindows,
-    #[error(
-        "terminal Claude needs Claude Code {} or later; this machine has {found}. Update Claude, or chat in amux",
-        crate::claude::version::MIN_TERMINAL
-    )]
-    ClaudeTooOld { found: String },
     /// A later process of an ACP agent with a conversation whose saved id
     /// cannot be read: opening a new session would pass a fresh
     /// conversation off as the old one reopened.
@@ -135,15 +114,18 @@ pub enum ProviderError {
 
 /// A plain child's stdin, shared with the handshake that writes first.
 type Stdin = Arc<tokio::sync::Mutex<Option<ChildStdin>>>;
-/// The agent's connection to its Codex server, shared the same way; None
-/// once closed, or when the server ended before it took a client.
-type CodexSender = Arc<tokio::sync::Mutex<Option<crate::codex::Sender>>>;
+
+/// How a plain child is asked to finish, beside the end of its input.
+#[derive(Clone, Copy)]
+enum Finish {
+    /// The end of its input, and on Unix SIGTERM too.
+    Signal,
+    /// The end of its input alone.
+    EndOfInput,
+}
 
 enum Input {
-    Stdin(Stdin),
-    Codex(CodexSender),
-    /// Keystrokes for the typing task.
-    Terminal(mpsc::UnboundedSender<Vec<KeyStep>>),
+    Stdin(Stdin, Finish),
     Closed,
 }
 
@@ -157,16 +139,9 @@ pub struct Provider {
     family: Family,
     /// Tells the task waiting on a plain child that it was killed.
     kill: Option<oneshot::Sender<()>>,
-    terminal: Option<pty_host::PtyHandle>,
-    messaging: Option<crate::claude::hooks::MessagingCredentials>,
     session: String,
     dir: PathBuf,
     events: mpsc::Sender<ProviderEvent>,
-    followers: Vec<Follower>,
-    /// The transcript followed last, beside which Claude writes its
-    /// subagents' files.
-    transcript: Option<PathBuf>,
-    subagents: crate::claude::subagents::Followers,
     /// What an ACP agent's prompts may carry, as its `initialize` answer
     /// said; None for the other kinds.
     takes: Option<Arc<std::sync::Mutex<crate::acp::Takes>>>,
@@ -212,7 +187,7 @@ fn start_member(
     }
 }
 
-/// Asked of headless Claude so a command's row can open on what it is for
+/// Asked of Claude so a command's row can open on what it is for
 /// while the model is still writing the command: Claude streams a call's
 /// input in the order the model writes its fields, and by its own tool
 /// definition's order the description comes last, after commands that can
@@ -250,9 +225,8 @@ impl Provider {
         family: Family,
     ) -> Result<Self, ProviderError> {
         match wire::Kind::try_from(spec.kind) {
-            Ok(wire::Kind::ClaudeSdk) => Self::spawn_sdk(spec, dir, events, family).await,
-            Ok(wire::Kind::ClaudePty) => Self::spawn_terminal(spec, dir, events, family).await,
-            Ok(wire::Kind::Codex) => Self::spawn_codex(spec, dir, events, family).await,
+            Ok(wire::Kind::Claude) => Self::spawn_claude(spec, dir, events, family).await,
+            Ok(wire::Kind::Codex) => Self::spawn_codex(spec, dir, events, clock, family).await,
             Ok(wire::Kind::Acp) => Self::spawn_acp(spec, dir, events, clock, family).await,
             Ok(wire::Kind::Unspecified) | Err(_) => {
                 unreachable!("run refuses any other kind")
@@ -260,10 +234,10 @@ impl Provider {
         }
     }
 
-    /// Headless Claude: `claude -p` over stream-JSON, told to echo each
+    /// Claude: `claude -p` over stream-JSON, told to echo each
     /// user message so its reflection carries the uuid it was sent with,
     /// and to send its reply as it is written rather than whole.
-    async fn spawn_sdk(
+    async fn spawn_claude(
         spec: &AgentSpec,
         dir: &Path,
         events: mpsc::Sender<ProviderEvent>,
@@ -274,7 +248,7 @@ impl Provider {
         // A `.cmd` shim's shell can carry neither a line break nor a long
         // line: what Claude takes as a file goes as one.
         let by_file = crate::program::through_cmd(&program);
-        let (mut args, settings, withheld) = claude_launch(spec, dir, false, by_file)?;
+        let (mut args, settings, withheld) = claude_launch(spec, dir, by_file)?;
         append_system_prompt(&mut args, DESCRIPTION_FIRST);
         if by_file {
             system_prompt_by_file(&mut args, dir)?;
@@ -283,7 +257,7 @@ impl Provider {
             let _ = events
                 .send(ProviderEvent::Fact(Fact {
                     channel: Channel::Agent,
-                    payload: interpret::claude_pty::tools_withheld_fact(),
+                    payload: interpret::claude::tools_withheld_fact(),
                 }))
                 .await;
         }
@@ -352,18 +326,16 @@ impl Provider {
         });
 
         let mut provider = Self {
-            input: Input::Stdin(Arc::new(tokio::sync::Mutex::new(Some(stdin)))),
+            input: Input::Stdin(
+                Arc::new(tokio::sync::Mutex::new(Some(stdin))),
+                Finish::Signal,
+            ),
             process,
             family,
             kill: Some(kill),
-            terminal: None,
-            messaging: None,
             session,
             dir: dir.to_owned(),
             events,
-            followers: Vec::new(),
-            transcript: None,
-            subagents: Default::default(),
             takes: None,
             acp_opening: None,
         };
@@ -394,17 +366,22 @@ impl Provider {
         Ok(provider)
     }
 
-    /// Codex: one app server per agent, listening on a socket in the
-    /// agent's private folder (over stdio on Windows), with the agent as one
-    /// client; Codex's own app can join the same thread on that socket. The
-    /// agent does the handshake (initialize, initialized, then thread/start
-    /// or, for a later incarnation, thread/resume); every message the server
-    /// sends the agent is a fact, and the interpreter writes everything after
-    /// the handshake.
+    /// Codex: one app server per agent, on stdio (`app-server --listen
+    /// stdio://`), with the agent as its one client. The agent does the
+    /// handshake (initialize, initialized, then thread/start or, for a later
+    /// incarnation, thread/resume); every message the server sends the agent
+    /// is a fact, and the interpreter writes everything after the handshake.
+    ///
+    /// The server has [`CODEX_HANDSHAKE_WAIT`] on `clock` to answer
+    /// `initialize`; one that runs but never answers is reported unstarted,
+    /// and the host kills it. When the server's output ends, or cannot be
+    /// read on, while it still runs, it is asked to finish, and its exit
+    /// then ends the incarnation.
     async fn spawn_codex(
         spec: &AgentSpec,
         dir: &Path,
         events: mpsc::Sender<ProviderEvent>,
+        clock: Arc<dyn crate::clock::Clock>,
         family: Family,
     ) -> Result<Self, ProviderError> {
         let session_path = dir.join(dir::PRIVATE).join(dir::PROVIDER_SESSION);
@@ -412,43 +389,27 @@ impl Provider {
             .ok()
             .map(|thread| thread.trim().to_owned())
             .filter(|thread| !thread.is_empty() && spec.incarnation > 1);
-        let listen = codex_listen(dir)?;
         let program = crate::program::find(&spec.provider_command, &spec.provider_env);
         let mut command = tokio::process::Command::new(program);
         command
             .args(codex_args(spec, dir))
+            .args(["app-server", "--listen", "stdio://"])
             .current_dir(&spec.cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
             .stderr(provider_log(dir)?)
             .kill_on_drop(false);
         environment(&mut command, spec);
-        // On a socket the server outlives its clients: in the family, it
-        // ends when the agent dies.
+        // In the family, the server and the commands it runs end when the
+        // agent dies.
         let (mut child, member, process) =
-            start_member(&family, command, spec, "Codex", |command| {
-                crate::codex::spawn_server(command, &listen)
+            start_member(&family, command, spec, "Codex", |mut command| {
+                command.spawn()
             })?;
-        let connection =
-            match crate::codex::Connection::connect(&listen, &mut child, CODEX_LISTEN_WAIT).await {
-                Ok(connection) => Some(connection),
-                // A server that ends at its start ends the incarnation as
-                // any provider exit does, with its code.
-                Err(crate::codex::ConnectError::Exited(_)) => None,
-                Err(error) => {
-                    let _ = child.start_kill();
-                    return Err(ProviderError::Spawn {
-                        command: spec.provider_command.clone(),
-                        source: io::Error::other(error),
-                    });
-                }
-            };
-        let (sender, mut receiver) = match connection {
-            Some(connection) => {
-                let (sender, receiver) = connection.into_split();
-                (Some(sender), Some(receiver))
-            }
-            None => (None, None),
-        };
-        let sender: CodexSender = Arc::new(tokio::sync::Mutex::new(sender));
+        let stdin: Stdin = Arc::new(tokio::sync::Mutex::new(Some(
+            child.stdin.take().expect("stdin is piped"),
+        )));
+        let mut stdout = BufReader::new(child.stdout.take().expect("stdout is piped"));
 
         let (initialized, on_initialized) = oneshot::channel();
         let (ended, on_ended) = oneshot::channel::<()>();
@@ -457,10 +418,15 @@ impl Provider {
         let writer_wait = tokio::time::Instant::now() + CODEX_WRITER_WAIT;
         let reader = tokio::spawn(async move {
             let mut initialized = Some(initialized);
-            while let Some(Some(Ok(line))) = match &mut receiver {
-                Some(receiver) => Some(receiver.next().await),
-                None => None,
-            } {
+            loop {
+                let line = match read_line(&mut stdout, MAX_LINE).await {
+                    Some(Ok(line)) => line,
+                    None => break,
+                    Some(Err(error)) => {
+                        eprintln!("amux agent: reading Codex's output: {error}");
+                        break;
+                    }
+                };
                 let decoded = codex_protocol::decode(&line);
                 // The previous incarnation's server still writes the thread:
                 // ask again until it lets go, rather than hand the refusal
@@ -515,7 +481,6 @@ impl Provider {
         });
         let (kill, killed) = oneshot::channel();
         let exited = events.clone();
-        let on_socket = matches!(listen, crate::codex::Listen::Unix(_));
         tokio::spawn(async move {
             let mut killed = killed;
             let mut on_ended = Some(on_ended);
@@ -526,16 +491,19 @@ impl Provider {
                         let _ = child.start_kill();
                         break child.wait().await;
                     }
-                    // On a socket the server outlives its clients, so the
-                    // end of the agent's connection, whether the agent
-                    // closed it or the server dropped it, is when the server
-                    // is asked to finish. It finishes what is running and
-                    // exits.
+                    // A server whose output has ended, or could not be read
+                    // on, can tell the agent nothing more: it is asked to
+                    // finish, and its exit, with its own code, ends the
+                    // incarnation.
                     _ = async { on_ended.as_mut().expect("guarded").await },
-                        if on_socket && on_ended.is_some() =>
+                        if on_ended.is_some() =>
                     {
                         on_ended = None;
-                        ask_to_finish(&child);
+                        // A reaped child can't be pinned, so this never
+                        // signals a reused pid.
+                        if let Ok(process) = os::process::ProcessRef::of_child(&child) {
+                            let _ = process.ask_to_finish();
+                        }
                     }
                 }
             };
@@ -547,13 +515,14 @@ impl Provider {
             let _ = exited.send(ProviderEvent::Exited(code)).await;
         });
 
-        let handshake = sender.clone();
+        let handshake = stdin.clone();
         let cwd = spec.cwd.clone();
         let model = spec
             .config
             .as_ref()
             .and_then(|config| config.settings.as_ref()?.model.clone());
         let fork = codex_fork(spec);
+        let unanswered = events.clone();
         tokio::spawn(async move {
             let initialize = ClientMessage::request(
                 RequestId::String(CODEX_INITIALIZE.into()),
@@ -575,11 +544,30 @@ impl Provider {
                     extra: Default::default(),
                 }),
             );
-            if send_codex(&handshake, &codex_protocol::encode(&initialize))
-                .await
-                .is_err()
-                || on_initialized.await.is_err()
-            {
+            let deadline = clock.sleep_until(
+                clock
+                    .now_ms()
+                    .saturating_add(CODEX_HANDSHAKE_WAIT.as_millis() as i64),
+            );
+            // A server that ends first ends the incarnation with its exit.
+            let answered = async {
+                write_line(&handshake, &codex_protocol::encode(&initialize))
+                    .await
+                    .is_ok()
+                    && on_initialized.await.is_ok()
+            };
+            let answered = tokio::select! {
+                answered = answered => answered,
+                () = deadline => {
+                    let why = format!(
+                        "Codex did not answer initialize within {} seconds",
+                        CODEX_HANDSHAKE_WAIT.as_secs()
+                    );
+                    let _ = unanswered.send(ProviderEvent::Unstarted(why)).await;
+                    return;
+                }
+            };
+            if !answered {
                 return;
             }
             // The resume leaves the turns out, as Codex's own app does: a
@@ -618,38 +606,33 @@ impl Provider {
                 },
             };
             let initialized = ClientMessage::notification(ClientNotification::Initialized(()));
-            let _ = send_codex(&handshake, &codex_protocol::encode(&initialized)).await;
+            let _ = write_line(&handshake, &codex_protocol::encode(&initialized)).await;
             let start = codex_protocol::encode(&start);
-            let _ = send_codex(&handshake, &start).await;
+            let _ = write_line(&handshake, &start).await;
             while on_held.recv().await.is_some() {
                 tokio::time::sleep(CODEX_WRITER_RETRY).await;
-                if send_codex(&handshake, &start).await.is_err() {
+                if write_line(&handshake, &start).await.is_err() {
                     break;
                 }
             }
         });
 
         Ok(Self {
-            input: Input::Codex(sender),
+            input: Input::Stdin(stdin, Finish::EndOfInput),
             process,
             family,
             kill: Some(kill),
-            terminal: None,
-            messaging: None,
             session: String::new(),
             dir: dir.to_owned(),
             events,
-            followers: Vec::new(),
-            transcript: None,
-            subagents: Default::default(),
             takes: None,
             acp_opening: None,
         })
     }
 
     /// An ACP agent: its command and arguments in the agent's folder, over
-    /// stdio pipes, in the family and with the environment scrubbed as headless
-    /// Claude is. The agent does the handshake, as it does Codex's:
+    /// stdio pipes, in the family and with the environment scrubbed as
+    /// Claude's is. The agent does the handshake, as it does Codex's:
     /// `initialize`, then the session the interpreter's [`opening`] picks
     /// from that answer and the session saved by the last incarnation. Every
     /// line the agent writes is a fact, the answers to the handshake
@@ -860,176 +843,15 @@ impl Provider {
         });
 
         Ok(Self {
-            input: Input::Stdin(stdin),
+            input: Input::Stdin(stdin, Finish::Signal),
             process,
             family,
             kill: Some(kill),
-            terminal: None,
-            messaging: None,
             session: String::new(),
             dir: dir.to_owned(),
             events,
-            followers: Vec::new(),
-            transcript: None,
-            subagents: Default::default(),
             takes: Some(takes),
             acp_opening: Some(opening_sent),
-        })
-    }
-
-    /// Claude in a terminal. The agent reads its version first, refuses a
-    /// Claude older than [`crate::claude::version::MIN_TERMINAL`], and reports it
-    /// as the launch fact before anything Claude says. Its hooks report to private/hooks.sock; its
-    /// messaging socket is private/messaging.sock.
-    async fn spawn_terminal(
-        spec: &AgentSpec,
-        dir: &Path,
-        events: mpsc::Sender<ProviderEvent>,
-        family: Family,
-    ) -> Result<Self, ProviderError> {
-        if !wire::Kind::ClaudePty.hosted_on(wire::Platform::here()) {
-            return Err(ProviderError::TerminalOnWindows);
-        }
-        let (session, resume) = claude_session(spec, dir)?;
-        let program = crate::program::find(&spec.provider_command, &spec.provider_env);
-        // A version that cannot be read starts anyway: a wrapper or an odd
-        // banner is likelier than an old Claude.
-        match crate::claude::version::probe_version(&program).await {
-            Ok(version) if version < crate::claude::version::MIN_TERMINAL => {
-                return Err(ProviderError::ClaudeTooOld {
-                    found: version.to_string(),
-                });
-            }
-            Ok(_) => {}
-            Err(error) => eprintln!("amux agent: reading the Claude version: {error}"),
-        }
-        let launch = interpret::claude_pty::launch_fact();
-        let _ = events
-            .send(ProviderEvent::Fact(Fact {
-                channel: Channel::Agent,
-                payload: launch,
-            }))
-            .await;
-        let private = dir.join(dir::PRIVATE);
-        let (mut args, settings, withheld) = claude_launch(spec, dir, true, false)?;
-        if withheld {
-            let _ = events
-                .send(ProviderEvent::Fact(Fact {
-                    channel: Channel::Agent,
-                    payload: interpret::claude_pty::tools_withheld_fact(),
-                }))
-                .await;
-        }
-        args.extend(claude_opening(spec, &session, resume));
-        args.extend([
-            "--settings".to_owned(),
-            settings,
-            "--messaging-socket-path".to_owned(),
-            messaging_address(&private.join(dir::MESSAGING_SOCK))?
-                .display()
-                .to_string(),
-        ]);
-        let mut env: Vec<(std::ffi::OsString, std::ffi::OsString)> = spec
-            .provider_env
-            .iter()
-            .map(|(key, value)| (key.into(), value.into()))
-            .collect();
-        env.push((
-            crate::claude::hooks::HOOK_SOCKET_ENV.into(),
-            socket_address(&private.join(dir::HOOKS_SOCK))?.into(),
-        ));
-        let process = pty_host::spawn(pty_host::PtySpawn {
-            command: program,
-            args,
-            cwd: PathBuf::from(&spec.cwd),
-            env,
-            env_remove: crate::claude::launch::CHILD_SESSION_ENV_SCRUB
-                .iter()
-                .map(Into::into)
-                .collect(),
-            size: pty_host::PtySize::default(),
-        })
-        .map_err(|error| ProviderError::Spawn {
-            command: spec.provider_command.clone(),
-            source: io::Error::other(error),
-        })?;
-        let handle = process.handle.clone();
-        let mut output = handle.output();
-        let mut exit = process.exit;
-        let forward = events.clone();
-        tokio::spawn(async move {
-            let agent_fact = |payload| {
-                ProviderEvent::Fact(Fact {
-                    channel: Channel::Agent,
-                    payload,
-                })
-            };
-            let mut ready = crate::ready::InputLive::default();
-            // Only a first screen is the trust dialog; later output that
-            // happens to read like it is not.
-            let mut trust = Some(crate::ready::TrustDialog::default());
-            // Input is live: when the first screen has settled (quiet, or
-            // waited for long enough), Claude is ready.
-            let mut settling: Option<(tokio::time::Instant, tokio::time::Instant)> = None;
-            let status = loop {
-                let settled = settling.map(|(quiet, cap)| quiet.min(cap));
-                tokio::select! {
-                    bytes = output.recv() => match bytes {
-                        Some(bytes) => {
-                            let _ = forward.send(ProviderEvent::Output(bytes.to_vec())).await;
-                            if trust.as_mut().is_some_and(|trust| trust.watch(&bytes)) {
-                                trust = None;
-                                let payload = interpret::claude_pty::trust_dialog_fact();
-                                let _ = forward.send(agent_fact(payload)).await;
-                            }
-                            let now = tokio::time::Instant::now();
-                            if ready.watch(&bytes) {
-                                settling = Some((now + FIRST_SCREEN_QUIET, now + FIRST_SCREEN_WAIT));
-                            } else if let Some((quiet, _)) = &mut settling {
-                                *quiet = now + FIRST_SCREEN_QUIET;
-                            }
-                        }
-                        None => break exit.wait().await,
-                    },
-                    () = tokio::time::sleep_until(settled.unwrap_or_else(tokio::time::Instant::now)),
-                        if settled.is_some() =>
-                    {
-                        settling = None;
-                        trust = None;
-                        let payload = interpret::claude_pty::ready_fact();
-                        let _ = forward.send(agent_fact(payload)).await;
-                    }
-                    status = exit.wait() => break status,
-                }
-            };
-            // The reader ends only when every holder of the terminal has
-            // closed it; take what is already there and leave it.
-            while let Ok(Some(bytes)) = tokio::time::timeout(TRAILING_OUTPUT, output.recv()).await {
-                let _ = forward.send(ProviderEvent::Output(bytes.to_vec())).await;
-            }
-            let code = if status.signal().is_some() {
-                None
-            } else {
-                Some(status.exit_code() as i32)
-            };
-            let _ = forward.send(ProviderEvent::Exited(code)).await;
-        });
-        Ok(Self {
-            input: Input::Terminal(terminal::typist(handle.clone())),
-            // The terminal's process is signalled through its group.
-            process: None,
-            family,
-            kill: None,
-            terminal: Some(handle),
-            messaging: None,
-            session,
-            dir: dir.to_owned(),
-            events,
-            followers: Vec::new(),
-            transcript: None,
-            subagents: Default::default(),
-            takes: None,
-            acp_opening: None,
         })
     }
 
@@ -1046,9 +868,8 @@ impl Provider {
                 id,
                 text,
                 attachments,
-                via: interpret::Carrier::Stdin,
             } => {
-                let uuid = interpret::claude_sdk::client_uuid(&id);
+                let uuid = interpret::claude::client_uuid(&id);
                 // Files another agent sent were brought into this agent's
                 // blobs by its daemon, so their elements name paths here.
                 self.user_message(&uuid, &text, &attachments).await
@@ -1091,52 +912,6 @@ impl Provider {
                     // The handshake has not sent it yet; it will.
                     None => Ok(()),
                 }
-            }
-            Effect::FollowTranscript { path } => {
-                let path = PathBuf::from(path);
-                // A transcript is named by its session. A new one (a
-                // `/clear`, or a resume Claude ran itself) is the session
-                // the next incarnation resumes.
-                if let Some(session) = path.file_stem().and_then(|stem| stem.to_str()) {
-                    self.adopt_session(session).await;
-                }
-                self.transcript = Some(path.clone());
-                self.follow(path);
-                Ok(())
-            }
-            Effect::FollowSubagent { agent_id } => {
-                if let Some(transcript) = &self.transcript {
-                    self.subagents
-                        .follow(&self.dir, transcript, &agent_id, &self.events);
-                }
-                Ok(())
-            }
-            Effect::DrainSubagent {
-                agent_id,
-                last_reply,
-            } => {
-                self.subagents.drain(&agent_id, last_reply, &self.events);
-                Ok(())
-            }
-            Effect::Terminal(input) => {
-                let text = match &input {
-                    interpret::claude_pty::TerminalInput::Prompt { text, attachments }
-                    | interpret::claude_pty::TerminalInput::SendNow { text, attachments } => {
-                        self.with_attachments(text, attachments)
-                    }
-                    _ => String::new(),
-                };
-                let steps = terminal::steps(&input, &text)?;
-                self.type_keys(steps)
-            }
-            Effect::Inject {
-                text,
-                attachments,
-                via: interpret::Carrier::MessagingSocket,
-                ..
-            } => {
-                let text = self.with_attachments(&text, &attachments);
-                self.message_terminal(&text).await
             }
             other => Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -1224,42 +999,6 @@ impl Provider {
         claude_stream::MessageContent::Blocks(blocks)
     }
 
-    fn type_keys(&self, steps: Vec<KeyStep>) -> io::Result<()> {
-        match &self.input {
-            Input::Terminal(keys) => keys.send(steps).map_err(|_| closed()),
-            _ => Err(closed()),
-        }
-    }
-
-    pub fn set_messaging(&mut self, messaging: crate::claude::hooks::MessagingCredentials) {
-        self.messaging = Some(messaging);
-    }
-
-    /// An agent message for terminal Claude: onto its messaging socket,
-    /// which queues it the way Claude queues a peer's message; pasted into
-    /// the terminal when the socket is not known yet or refuses it.
-    async fn message_terminal(&mut self, text: &str) -> io::Result<()> {
-        if let Some(messaging) = &self.messaging {
-            let sent = async {
-                let mut socket = crate::claude::messaging::MessagingSocket::connect(
-                    &messaging.socket_path,
-                    &messaging.token,
-                )
-                .await?;
-                socket.send(text).await
-            }
-            .await;
-            match sent {
-                Ok(_) => return Ok(()),
-                Err(error) => {
-                    eprintln!("amux agent: the messaging socket failed ({error}); pasting")
-                }
-            }
-        }
-        let steps = terminal::prompt(&terminal::pasted_message(text))?;
-        self.type_keys(steps)
-    }
-
     async fn user_message(
         &mut self,
         uuid: &str,
@@ -1282,12 +1021,7 @@ impl Provider {
 
     async fn write_line(&mut self, bytes: &[u8]) -> io::Result<()> {
         match &mut self.input {
-            Input::Stdin(stdin) => write_line(stdin, bytes).await,
-            Input::Codex(sender) => send_codex(sender, bytes).await,
-            Input::Terminal(_) => Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "terminal Claude takes keystrokes, not lines",
-            )),
+            Input::Stdin(stdin, _) => write_line(stdin, bytes).await,
             Input::Closed => Err(closed()),
         }
     }
@@ -1308,77 +1042,24 @@ impl Provider {
         session.clone_into(&mut self.session);
     }
 
-    /// Reads a transcript's rows as they are written. A transcript an
-    /// earlier incarnation followed is read on from where it stopped, so a
-    /// resumed session's old rows are not read twice; any other from its
-    /// start. The position is kept in private/ after every row.
-    fn follow(&mut self, path: PathBuf) {
-        let file = self.dir.join(dir::PRIVATE).join(dir::TRANSCRIPT_CURSOR);
-        let tail = Tail::new(file, path);
-        let task = tokio::spawn(follow_transcript(
-            tail.clone(),
-            tail.watch(),
-            self.events.clone(),
-        ));
-        self.followers.push(Follower { tail, task });
-    }
-
-    /// Stops following and returns the rows the followers had not read,
-    /// the agent's own and then its subagents': the provider has exited, so
-    /// its transcripts are complete, and rows it wrote just before exiting
-    /// must not be lost to the poll interval.
-    pub async fn finish_transcripts(&mut self) -> Vec<Fact> {
-        let mut rows = Vec::new();
-        for follower in std::mem::take(&mut self.followers) {
-            follower.task.abort();
-            let _ = follower.task.await;
-            // A file that cannot be read on has no rows to add; its
-            // follower said why when it ended.
-            for row in follower.tail.unread().unwrap_or_default() {
-                follower.tail.advance(&self.events, row.len() + 1).await;
-                if row.is_empty() {
-                    continue;
-                }
-                rows.push(Fact {
-                    channel: Channel::Transcript,
-                    payload: row,
-                });
-            }
-        }
-        rows.extend(self.subagents.finish(&self.events).await);
-        rows
-    }
-
-    /// Asks the provider to finish: the end of its input for a plain child
-    /// (and on Unix SIGTERM, on which every provider cleans up the commands
-    /// it runs), a terminate signal for a terminal one. Codex on a socket
-    /// is sent its signal once its server has closed the agent's connection
-    /// in turn. No console control event is sent on Windows: most programs
-    /// take one as "exit now", a `.cmd` shim's shell answers it with a
-    /// question, and it reaches every process on the console. The family is
-    /// counted first, so what the provider leaves when it exits ends with
-    /// the agent (or with the kill the grace's end brings).
+    /// Asks the provider to finish: the end of its input. Claude and an ACP
+    /// agent are sent SIGTERM too on Unix, on which they clean up the
+    /// commands they run: Claude does not exit on the end of its
+    /// input while a background shell runs. Codex is not: at the end of its
+    /// input it finishes what is running and exits, as it always has on
+    /// Windows, and the agent's stop deadline kills one that does not. No
+    /// console control event is sent on Windows: most programs take one as
+    /// "exit now", a `.cmd` shim's shell answers it with a question, and it
+    /// reaches every process on the console. The family is counted first,
+    /// so what the provider leaves when it exits ends with the agent (or
+    /// with the kill the grace's end brings).
     pub fn close(&mut self) {
         self.family.count();
         match std::mem::replace(&mut self.input, Input::Closed) {
-            Input::Stdin(stdin) => {
+            Input::Stdin(stdin, finish) => {
                 tokio::spawn(async move { stdin.lock().await.take() });
-                // Headless Claude does not exit on the end of its input
-                // while a background shell runs.
-                if let Some(process) = &self.process {
+                if let (Finish::Signal, Some(process)) = (finish, &self.process) {
                     let _ = process.ask_to_finish();
-                }
-            }
-            Input::Codex(sender) => {
-                tokio::spawn(async move {
-                    if let Some(mut sender) = sender.lock().await.take() {
-                        let _ = sender.close().await;
-                    }
-                });
-            }
-            Input::Terminal(_) => {
-                if let Some(terminal) = &self.terminal {
-                    let _ = terminal.signal_process_group(pty_host::ProcessGroupSignal::Terminate);
                 }
             }
             Input::Closed => {}
@@ -1393,36 +1074,13 @@ impl Provider {
     /// inherited. An uncontained agent kills the provider alone. The task
     /// waiting on the child then sees it exit.
     pub fn kill(&mut self) {
-        if !self.family.kill_others() {
-            if let Some(terminal) = &self.terminal {
-                let _ = terminal.signal_process_group(pty_host::ProcessGroupSignal::Kill);
-            } else if let Some(process) = &self.process {
-                let _ = process.kill();
-            }
+        if !self.family.kill_others()
+            && let Some(process) = &self.process
+        {
+            let _ = process.kill();
         }
         if let Some(kill) = self.kill.take() {
             let _ = kill.send(());
-        }
-    }
-
-    /// Bytes an attached terminal typed, in order with the keystrokes the
-    /// interpreter asked for.
-    pub fn type_raw(&self, bytes: Vec<u8>) {
-        let _ = self.type_keys(vec![KeyStep::Write(bytes)]);
-    }
-
-    /// Resizes the terminal, for a provider that has one.
-    pub fn resize(&self, rows: u16, cols: u16) {
-        if let Some(terminal) = &self.terminal {
-            let _ = terminal.resize(pty_host::PtySize { rows, cols });
-        }
-    }
-}
-
-impl Drop for Provider {
-    fn drop(&mut self) {
-        for follower in &self.followers {
-            follower.task.abort();
         }
     }
 }
@@ -1574,47 +1232,6 @@ async fn acp_stderr(
     let _ = log.flush().await;
 }
 
-/// A followed transcript and the task reading it.
-struct Follower {
-    tail: Tail,
-    task: tokio::task::JoinHandle<()>,
-}
-
-/// Sends a transcript's rows as `watch` says it grew, until the agent
-/// stops reading or the file cannot be read on.
-async fn follow_transcript(tail: Tail, mut watch: Watch, events: mpsc::Sender<ProviderEvent>) {
-    loop {
-        let rows = match tail.unread() {
-            Ok(rows) => rows,
-            Err(error) => {
-                eprintln!(
-                    "amux agent: following {} no further: {error}",
-                    tail.path().display()
-                );
-                return;
-            }
-        };
-        for row in rows {
-            let length = row.len() + 1;
-            if !row.is_empty() {
-                let fact = Fact {
-                    channel: Channel::Transcript,
-                    payload: row,
-                };
-                // Sending is where an abort lands; the row counts as read
-                // only once it is sent.
-                if events.send(ProviderEvent::Fact(fact)).await.is_err() {
-                    return;
-                }
-            }
-            if !tail.advance(&events, length).await {
-                return;
-            }
-        }
-        watch.changed().await;
-    }
-}
-
 fn closed() -> io::Error {
     io::Error::new(io::ErrorKind::BrokenPipe, "the provider's input is closed")
 }
@@ -1623,18 +1240,14 @@ fn closed() -> io::Error {
 /// amux's tool server, and the one settings value the agent passes
 /// instead: the user's settings with the agent's merged over them; and
 /// whether amux's tool server was left out because the organization
-/// manages Claude's MCP servers, so Claude would refuse to start with it. Every
-/// Claude accepts messages from other sessions at once, so a
-/// bypass-permissions agent does not hold an agent message behind an
-/// approval nobody is there to give, and runs amux's own tools, all but
-/// `attach`, without asking; terminal Claude also reports its hook events to the agent
-/// through the hook binary at the install path. `by_file` writes the tool
+/// manages Claude's MCP servers, so Claude would refuse to start with it.
+/// Claude runs amux's own tools, all but `attach`, without asking.
+/// `by_file` writes the tool
 /// server's configuration and the settings to files in private/ and
 /// names those instead, as Claude takes either.
 fn claude_launch(
     spec: &AgentSpec,
     dir: &Path,
-    hooks: bool,
     by_file: bool,
 ) -> io::Result<(Vec<String>, String, bool)> {
     let carried = |name: &str, value: String| -> io::Result<String> {
@@ -1672,32 +1285,18 @@ fn claude_launch(
     let sources = crate::claude::launch::take_settings_args(&mut args).map_err(io::Error::other)?;
     let user = crate::claude::launch::load_user_settings(Path::new(&spec.cwd), &sources)
         .map_err(io::Error::other)?;
-    let config = spec.config.clone().unwrap_or_default();
-    let managed = crate::claude::launch::ManagedSettings {
-        hook_command: if hooks && !config.install_path.is_empty() {
-            vec![
-                config.install_path,
-                "internal".into(),
-                "hook".into(),
-                "claude".into(),
-            ]
-        } else {
-            Vec::new()
-        },
-        accept_cross_session: true,
-        // amux's tools by name, so one that asks first is left out. The
-        // files amux attaches live in the agent's blob folder, outside the
-        // working folder: without the read rule Claude asks to read a file
-        // the person just attached, naming only its hash path. `//` makes
-        // the rule's path absolute.
-        permissions_allow: tools
-            .iter()
-            .flat_map(|_| crate::tools::unasked())
-            .map(|tool| format!("mcp__{}__{tool}", interpret::AMUX_TOOL_SERVER))
-            .chain([format!("Read(/{}/**)", rule_path(&dir.join(dir::BLOBS)))])
-            .collect(),
-    };
-    let settings = crate::claude::launch::merged_settings(user, &managed);
+    // amux's tools by name, so one that asks first is left out. The files
+    // amux attaches live in the agent's blob folder, outside the working
+    // folder: without the read rule Claude asks to read a file the person
+    // just attached, naming only its hash path. `//` makes the rule's path
+    // absolute.
+    let allow: Vec<String> = tools
+        .iter()
+        .flat_map(|_| crate::tools::unasked())
+        .map(|tool| format!("mcp__{}__{tool}", interpret::AMUX_TOOL_SERVER))
+        .chain([format!("Read(/{}/**)", rule_path(&dir.join(dir::BLOBS)))])
+        .collect();
+    let settings = crate::claude::launch::merged_settings(user, &allow);
     Ok((
         args,
         carried(dir::CLAUDE_SETTINGS, settings.to_string())?,
@@ -1775,41 +1374,6 @@ fn codex_args(spec: &AgentSpec, dir: &Path) -> Vec<String> {
     args
 }
 
-/// Codex's own terminal app on the agent's live thread, on a terminal of
-/// its own: one more client of the agent's app server, so what it does
-/// reaches amux as what the server reports. It takes no configuration of
-/// its own; the server has the agent's. None where the server has no
-/// socket (Windows), which leaves no room for a second client.
-pub fn codex_view(
-    spec: &AgentSpec,
-    dir: &Path,
-    thread: &str,
-    size: pty_host::PtySize,
-) -> Option<pty_host::PtySpawn> {
-    let args = crate::codex::attach_args(thread, &codex_listen(dir).ok()?)?;
-    Some(pty_host::PtySpawn {
-        command: crate::program::find(&spec.provider_command, &spec.provider_env),
-        args,
-        cwd: PathBuf::from(&spec.cwd),
-        env: spec
-            .provider_env
-            .iter()
-            .map(|(key, value)| (key.into(), value.into()))
-            .collect(),
-        env_remove: crate::claude::launch::CHILD_SESSION_ENV_SCRUB
-            .iter()
-            .map(Into::into)
-            .collect(),
-        size,
-    })
-}
-
-/// The Codex thread this agent runs, once its app server has made or
-/// resumed one.
-pub fn codex_thread(dir: &Path) -> Option<String> {
-    saved_session(dir)
-}
-
 /// The provider's own id for this agent's conversation, as last saved.
 fn saved_session(dir: &Path) -> Option<String> {
     std::fs::read_to_string(dir.join(dir::PRIVATE).join(dir::PROVIDER_SESSION))
@@ -1835,50 +1399,6 @@ fn tool_server(spec: &AgentSpec, dir: &Path) -> Option<(String, Vec<String>)> {
     })
 }
 
-/// The path a Unix socket in the agent directory is bound and dialled at,
-/// for a child that dials it with no knowledge of the short links long
-/// paths need.
-fn socket_address(path: &Path) -> io::Result<PathBuf> {
-    crate::local_socket::unix_address(path)
-}
-
-/// Where terminal Claude binds its messaging socket. Claude binds it itself
-/// and refuses a directory reached through a symbolic link, so a path too
-/// long for a socket moves to a real private directory rather than behind
-/// the link the agent's own sockets use.
-fn messaging_address(path: &Path) -> io::Result<PathBuf> {
-    crate::local_socket::unix_private_address(path)
-}
-
-async fn send_codex(sender: &CodexSender, bytes: &[u8]) -> io::Result<()> {
-    match sender.lock().await.as_mut() {
-        Some(sender) => sender.send(bytes).await,
-        None => Err(closed()),
-    }
-}
-
-/// Asks a Codex server to finish, while it is still running.
-fn ask_to_finish(child: &tokio::process::Child) {
-    // A reaped child can't be pinned, so this never signals a reused pid.
-    if let Ok(process) = os::process::ProcessRef::of_child(child) {
-        let _ = process.ask_to_finish();
-    }
-}
-
-/// Where this agent's Codex server listens: a socket in its private
-/// folder, which Codex's own app joins to attach, where this platform's
-/// Codex is attachable ([`wire::AgentCapabilities::codex`]); stdio on
-/// Windows, where it is not.
-pub fn codex_listen(dir: &Path) -> io::Result<crate::codex::Listen> {
-    if wire::AgentCapabilities::codex(wire::Platform::here()).attachable {
-        Ok(crate::codex::Listen::Unix(socket_address(
-            &dir.join(dir::PRIVATE).join(dir::CODEX_SOCK),
-        )?))
-    } else {
-        Ok(crate::codex::Listen::Stdio)
-    }
-}
-
 async fn write_line(stdin: &Stdin, bytes: &[u8]) -> io::Result<()> {
     let mut stdin = stdin.lock().await;
     let Some(stdin) = stdin.as_mut() else {
@@ -1890,6 +1410,43 @@ async fn write_line(stdin: &Stdin, bytes: &[u8]) -> io::Result<()> {
     stdin.write_all(bytes).await?;
     stdin.write_all(b"\n").await?;
     stdin.flush().await
+}
+
+/// The next line `reader` holds, without its line ending (LF or CRLF); None
+/// at the end of its input. A line is read whole up to `max` bytes, ending
+/// included ([`MAX_LINE`] for a provider): one Codex message can carry a
+/// turn's screenshots, tens of MiB of them. A longer line is an
+/// `InvalidData` error, after which the reader is not read on. A line is
+/// bytes, not text, so one that is not UTF-8 reaches the interpreter as it
+/// was written rather than ending the reading.
+pub(crate) async fn read_line(
+    reader: &mut (impl tokio::io::AsyncBufRead + Unpin),
+    max: usize,
+) -> Option<io::Result<Vec<u8>>> {
+    use tokio::io::AsyncReadExt as _;
+    let mut line = Vec::new();
+    let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
+    match (&mut *reader)
+        .take(limit)
+        .read_until(b'\n', &mut line)
+        .await
+    {
+        Ok(0) => None,
+        Ok(_) if line.len() > max => Some(Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("a line longer than {max} bytes"),
+        ))),
+        Ok(_) => {
+            if line.last() == Some(&b'\n') {
+                line.pop();
+                if line.last() == Some(&b'\r') {
+                    line.pop();
+                }
+            }
+            Some(Ok(line))
+        }
+        Err(error) => Some(Err(error)),
+    }
 }
 
 /// The provider's own session id for this agent, and whether this
@@ -2026,9 +1583,7 @@ fn provider_log(dir: &Path) -> io::Result<std::fs::File> {
 
 /// The child's environment: ours without the variables a parent Claude
 /// session sets, plus the spec's additions, and the `PATH` its program was
-/// found on where that isn't ours ([`crate::program::refreshed_path`]). A
-/// terminal's provider (Unix only) needs no such `PATH`: there the `PATH`
-/// it is found on is ours.
+/// found on where that isn't ours ([`crate::program::refreshed_path`]).
 fn environment(command: &mut tokio::process::Command, spec: &AgentSpec) {
     for key in crate::claude::launch::CHILD_SESSION_ENV_SCRUB {
         command.env_remove(key);
@@ -2066,58 +1621,6 @@ fn acp_developer_dir(
 #[cfg(test)]
 mod tests {
     use std::path::Path;
-    use std::time::Duration;
-
-    use interpret::Channel;
-    use tokio::sync::mpsc;
-
-    use crate::provider::ProviderEvent;
-    use crate::tail::{Tail, Watch};
-
-    /// A transcript made after following began, in a folder that did not
-    /// exist either, is read as it appears and as it grows, each row once,
-    /// whole and in order however its writes split it, on the watcher's
-    /// reports alone: the fallback is an hour.
-    #[tokio::test]
-    async fn a_transcript_made_after_following_began_is_read_as_it_is_written() {
-        use std::io::Write as _;
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("project").join("s1.jsonl");
-        let tail = Tail::new(root.path().join("cursor"), path.clone());
-        let watch = Watch::with_fallback(path.clone(), Duration::from_secs(3600));
-        let (events, mut sent) = mpsc::channel(4);
-        let follower = tokio::spawn(super::follow_transcript(tail, watch, events));
-        let append = |text: &str| {
-            std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-                .unwrap()
-                .write_all(text.as_bytes())
-                .unwrap();
-        };
-        let mut next = async || match tokio::time::timeout(patience::PATIENCE, sent.recv())
-            .await
-            .expect("a row in time")
-            .expect("the follower running")
-        {
-            ProviderEvent::Fact(fact) => {
-                assert_eq!(fact.channel, Channel::Transcript);
-                String::from_utf8(fact.payload).unwrap()
-            }
-            other => panic!("not a row: {other:?}"),
-        };
-
-        std::fs::create_dir(root.path().join("project")).unwrap();
-        append("{\"a\":");
-        append("1}\n");
-        assert_eq!(next().await, "{\"a\":1}");
-        append("{\"b\":2}\n\n{\"c\"");
-        assert_eq!(next().await, "{\"b\":2}", "an empty row is not sent");
-        append(":3}\n");
-        assert_eq!(next().await, "{\"c\":3}");
-        follower.abort();
-    }
 
     /// amux's line joins a prompt the agent's own arguments append, in
     /// either spelling of the flag, and stands alone otherwise.
@@ -2139,6 +1642,42 @@ mod tests {
         let mut args = strings(&["--append-system-prompt=A"]);
         super::append_system_prompt(&mut args, "B");
         assert_eq!(args, strings(&["--append-system-prompt=A\n\nB"]));
+    }
+
+    /// A provider's messages are its lines, LF- or CRLF-ended, the last
+    /// one with or without an ending. One Codex message can carry a turn's
+    /// screenshots, so a line tens of MiB long is read whole, and a line
+    /// that is not UTF-8 is read as it was written.
+    #[tokio::test]
+    async fn a_line_is_read_whole_without_its_ending() {
+        let big = "a".repeat(20 * 1024 * 1024);
+        let mut bytes = format!("one\r\n{big}\n").into_bytes();
+        // Not UTF-8: a lone continuation byte.
+        bytes.extend([b'x', 0x80, b'\n']);
+        bytes.extend(b"two");
+        let mut reader = tokio::io::BufReader::new(&bytes[..]);
+        let mut next = async || {
+            super::read_line(&mut reader, super::MAX_LINE)
+                .await
+                .map(Result::unwrap)
+        };
+        assert_eq!(next().await.as_deref(), Some(&b"one"[..]));
+        assert_eq!(next().await.map(|line| line.len()), Some(big.len()));
+        assert_eq!(next().await.as_deref(), Some(&[b'x', 0x80][..]));
+        assert_eq!(next().await.as_deref(), Some(&b"two"[..]));
+        assert_eq!(next().await, None);
+    }
+
+    /// A line longer than the cap is refused rather than read on without
+    /// bound; one exactly at the cap, ending included, is read.
+    #[tokio::test]
+    async fn a_line_past_the_cap_is_an_error() {
+        let bytes = b"abcd\nabcde\n".to_vec();
+        let mut reader = tokio::io::BufReader::new(&bytes[..]);
+        let line = super::read_line(&mut reader, 5).await.unwrap().unwrap();
+        assert_eq!(line, b"abcd");
+        let error = super::read_line(&mut reader, 5).await.unwrap().unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     }
 
     /// A file reaches Codex as its element naming where the file is, so the
@@ -2369,7 +1908,7 @@ mod tests {
 
     /// Claude may read the files amux attaches without asking: the agent's
     /// blob folder lies outside the working folder, so without a grant
-    /// headless Claude asks permission to read a file the person just
+    /// Claude asks permission to read a file the person just
     /// attached, naming only its hash path.
     #[test]
     fn claude_may_read_the_attachments_amux_gives_it() {
@@ -2378,7 +1917,7 @@ mod tests {
             cwd: std::env::temp_dir().to_string_lossy().into_owned(),
             ..Default::default()
         };
-        let (_, settings, _) = super::claude_launch(&spec, &dir, false, false).unwrap();
+        let (_, settings, _) = super::claude_launch(&spec, &dir, false).unwrap();
         let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();
         let rule = format!("Read(/{}/**)", super::rule_path(&dir.join("blobs")));
         assert!(
@@ -2408,7 +1947,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let (_, settings, withheld) = super::claude_launch(&spec, &dir, false, false).unwrap();
+        let (_, settings, withheld) = super::claude_launch(&spec, &dir, false).unwrap();
         assert!(!withheld);
         let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();
         let allow: Vec<&str> = settings["permissions"]["allow"]
@@ -2433,7 +1972,7 @@ mod tests {
     }
 
     /// Behind a `.cmd` shim, whose shell carries no line break and cuts a
-    /// long line, headless Claude's settings, tool server and appended
+    /// long line, Claude's settings, tool server and appended
     /// system prompt go as files in private/, each named in the value's
     /// place, with the values as they would have gone inline.
     #[test]
@@ -2455,8 +1994,8 @@ mod tests {
             ..Default::default()
         };
         let (inline_args, inline_settings, _) =
-            super::claude_launch(&spec, dir.path(), false, false).unwrap();
-        let (mut args, settings, _) = super::claude_launch(&spec, dir.path(), false, true).unwrap();
+            super::claude_launch(&spec, dir.path(), false).unwrap();
+        let (mut args, settings, _) = super::claude_launch(&spec, dir.path(), true).unwrap();
         super::append_system_prompt(&mut args, super::DESCRIPTION_FIRST);
         super::system_prompt_by_file(&mut args, dir.path()).unwrap();
 

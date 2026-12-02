@@ -2,7 +2,7 @@
 
 You are testing as someone whose agents ask them a lot: clarifying questions, permission prompts, plans to
 approve. They answer from wherever they happen to be, often the phone, often in a hurry, and they rely on every
-answer reaching the agent exactly as given. They lean on terminal Claude most, because it is what they used before
+answer reaching the agent exactly as given. They lean on Claude most, because it is what they used before
 amux.
 
 ## What they are trying to get done
@@ -33,9 +33,9 @@ amux.
 
 - A desk and a laptop with real providers, linked: `ctl host add desk --lan --provider real`,
   `ctl host add laptop --lan --provider real`, `ctl link desk laptop`.
-- Mostly terminal Claude (`--kind claude-pty`), with headless Claude and Codex beside it for comparison.
+- Mostly Claude (`--kind claude`), with Codex beside it for comparison.
 - When they hold a phone: agents created on the desk, then asked and answered from the phone.
-- The native view (`ctl tui attach desk AGENT`) to see what the agent itself received.
+- The host's record (`ctl chat desk AGENT`) to see what the agent itself received.
 
 ## What would make them unhappy
 
@@ -46,5 +46,5 @@ amux.
 - A plan approval that starts in a different permission than the one chosen.
 - A question too long or too wide to read and answer on a small terminal or a phone at a large text size.
 
-After every answer, check what the agent actually received (its reply, the native view, `ctl chat`), not only
+After every answer, check what the agent actually received (its reply, `ctl chat`), not only
 what amux shows.

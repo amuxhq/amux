@@ -1,8 +1,0 @@
-== feed, folded
-     2 u1 Prompt { text: [Text("go")], steered: false }
-     3 sn1 AgentMessage { from: "", kind: Message, text: [Text("Please review the parser change.\nIt is on branch parser.")], to: "reviewer", sent: Sent, rejection: "" }
-     4 sn2 AgentMessage { from: "", kind: Message, text: [Text("Are you there?")], to: "ghost", sent: Rejected, rejection: "no agent named ghost" }
-== feed, every turn open
-     2 u1 Prompt { text: [Text("go")], steered: false }
-     3 sn1 AgentMessage { from: "", kind: Message, text: [Text("Please review the parser change.\nIt is on branch parser.")], to: "reviewer", sent: Sent, rejection: "" }
-     4 sn2 AgentMessage { from: "", kind: Message, text: [Text("Are you there?")], to: "ghost", sent: Rejected, rejection: "no agent named ghost" }

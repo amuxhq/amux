@@ -185,7 +185,7 @@ mod tests {
             cut: false,
         };
         let card = ui_view::AskCard {
-            kind: wire::Kind::ClaudeSdk,
+            kind: wire::Kind::Claude,
             key: "ask".into(),
             item_key: "item".into(),
             position: 1,
@@ -201,9 +201,6 @@ mod tests {
                 created: Some(false),
             },
             choices: Vec::new(),
-            question_note: false,
-            question_skip: false,
-            question_reply: false,
             stops_turn: true,
             default_to_no: false,
             reply_instead: false,

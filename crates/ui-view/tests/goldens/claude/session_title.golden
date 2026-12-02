@@ -1,0 +1,15 @@
+## 0 initial
+  composer Send activity=None queue=[] underway=[] refused=[]
+## 2 fact {"channel":"stream","json":{"claude_code_version":"2.1.319","model":"claude-opus-5-5","permissionMode":"default","session_id":"s1","subtype":"init","type":"system","uuid":"init-s1"}}
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+== chat
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("Please fix the flaky login retry test")], steered: false }
+== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== context None sign-in None
+== settings
+  model* unlisted claude-opus-5-5 "Opus 5.5" efforts=[]
+  permission* unlisted "default" "default" unsettable
+  mode* unlisted "default" "default"
+  changes: none
+  command /rename source="" hint="<name>" "Rename the agent"
+  controls: model=Some("Opus 5.5") effort=None permission=None mode=None

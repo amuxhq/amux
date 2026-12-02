@@ -8,7 +8,6 @@ TEST_DEPS = [
     "//crates/journal:journal",
     "//crates/patience:patience",
     "//crates/provider-fakes:provider-fakes",
-    "//crates/pty-host:pty-host",
     "//crates/release:release",
     "//third-party/rust:http-body-util",
     "//third-party/rust:hyper",
@@ -16,7 +15,8 @@ TEST_DEPS = [
     "//third-party/rust:rcgen",
     "//third-party/rust:ring",
     "//third-party/rust:tempfile",
-] + select({"DEFAULT": ["//third-party/rust:libc"], "prelude//os:windows": [], "prelude//os:none": []})
+    "//third-party/rust:vt100",
+] + select({"DEFAULT": ["//third-party/rust:libc", "//third-party/rust:portable-pty"], "prelude//os:windows": [], "prelude//os:none": []})
 
 amux_rust_binary(
     name = "amux",

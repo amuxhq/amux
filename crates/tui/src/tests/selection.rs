@@ -21,7 +21,7 @@ fn agent_says(order: u64, words: &str) -> Item {
         order,
         revision: order,
         text: words.into(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem {
             kind: Some(K::Message(wire::Text { complete: true })),
         }
@@ -81,7 +81,7 @@ const PARAGRAPH: &str = "alpha bravo charlie delta echo foxtrot golf hotel india
 #[test]
 fn a_drag_over_wrapped_words_copies_them_as_one_line_without_the_margin() {
     let state = chat(vec![agent_says(1, PARAGRAPH)]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let drawn = rows(&mut view, &state);
     let start = find(&drawn, "alpha");
     let end = find(&drawn, "lima");
@@ -102,7 +102,7 @@ fn a_drag_over_wrapped_words_copies_them_as_one_line_without_the_margin() {
 #[test]
 fn a_drag_inside_a_line_copies_just_the_cells_it_covers() {
     let state = chat(vec![agent_says(1, PARAGRAPH)]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let drawn = rows(&mut view, &state);
     let start = find(&drawn, "bravo");
     let effects = drag(&mut view, &state, start, (start.0 + 4, start.1));
@@ -113,7 +113,7 @@ fn a_drag_inside_a_line_copies_just_the_cells_it_covers() {
 fn a_code_block_keeps_its_indentation_and_paragraphs_keep_a_blank_between() {
     let source = "first\n\n```\n    indented\nplain\n```";
     let state = chat(vec![agent_says(1, source)]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let drawn = rows(&mut view, &state);
     let start = find(&drawn, "first");
     let end = find(&drawn, "plain");
@@ -124,7 +124,7 @@ fn a_code_block_keeps_its_indentation_and_paragraphs_keep_a_blank_between() {
 #[test]
 fn your_message_is_copied_without_its_time() {
     let state = chat(vec![prompt_item(1, "what did the build say")]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let drawn = rows(&mut view, &state);
     let start = find(&drawn, "what");
     let effects = drag(&mut view, &state, (0, start.1), (WIDE - 1, start.1));
@@ -136,7 +136,7 @@ fn a_selection_stays_on_its_words_while_the_feed_moves() {
     let mut items = vec![agent_says(1, "keep this sentence")];
     items.extend(replies(2, 4));
     let state = chat(items);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let drawn = rows(&mut view, &state);
     let start = find(&drawn, "keep");
     let end = find(&drawn, "sentence");
@@ -153,7 +153,7 @@ fn a_selection_stays_on_its_words_while_the_feed_moves() {
 #[test]
 fn r_quotes_the_selection_at_the_cursor_and_leaves_the_reply_to_you() {
     let state = chat(vec![agent_says(1, PARAGRAPH)]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let drawn = rows(&mut view, &state);
     let start = find(&drawn, "bravo");
     drag(&mut view, &state, start, (start.0 + 4, start.1));
@@ -175,7 +175,7 @@ fn a_quote_starts_its_own_lines_after_a_draft() {
 #[test]
 fn another_key_lets_the_selection_go_and_reaches_the_draft() {
     let state = chat(vec![agent_says(1, PARAGRAPH)]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let drawn = rows(&mut view, &state);
     let start = find(&drawn, "bravo");
     drag(&mut view, &state, start, (start.0 + 4, start.1));
@@ -192,7 +192,7 @@ fn another_key_lets_the_selection_go_and_reaches_the_draft() {
 #[test]
 fn with_copying_off_the_clipboard_waits_for_c() {
     let state = chat(vec![agent_says(1, PARAGRAPH)]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.copy_on_select = false;
     let drawn = rows(&mut view, &state);
     let start = find(&drawn, "bravo");
@@ -207,7 +207,7 @@ fn with_copying_off_the_clipboard_waits_for_c() {
 fn a_click_acts_on_the_release_and_a_drag_from_the_same_place_does_not() {
     let source = "see [the docs](https://example.com/docs) now";
     let state = chat(vec![agent_says(1, source)]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let drawn = rows(&mut view, &state);
     let link = find(&drawn, "docs");
     let left = MouseButton::Left;
@@ -228,7 +228,7 @@ fn a_click_acts_on_the_release_and_a_drag_from_the_same_place_does_not() {
 #[test]
 fn a_drag_held_past_the_top_of_the_feed_reaches_rows_scrolled_in() {
     let state = chat(replies(1, 60));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let drawn = rows(&mut view, &state);
     let left = MouseButton::Left;
     let start = (6, drawn.len() as u16 - 8);
@@ -251,7 +251,7 @@ fn a_drag_held_past_the_top_of_the_feed_reaches_rows_scrolled_in() {
 #[test]
 fn the_review_page_copies_code_without_its_gutter() {
     let state = chat(replies(1, 3));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     open_review(&mut view);
     let drawn = rows(&mut view, &state);
     let row = drawn
@@ -410,7 +410,7 @@ fn one_backspace_below_a_folded_quote_removes_it() {
 #[test]
 fn a_sent_quote_draws_on_a_rail() {
     let state = chat(vec![prompt_item(1, "> what you said\n\nOh really?")]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let drawn = rows(&mut view, &state);
     let row = &drawn[usize::from(find(&drawn, "what").1)];
     assert!(row.contains("│ what you said"), "{row}");
@@ -421,7 +421,7 @@ fn a_sent_quote_draws_on_a_rail() {
 fn the_selected_words_are_lit_and_nothing_else_is() {
     for theme in [theme(), Theme::dark(crate::theme::ColorMode::Ansi)] {
         let state = chat(vec![agent_says(1, PARAGRAPH)]);
-        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
         let (buffer, _) = draw(&mut view, &state, 0, WIDE, TALL, theme);
         let drawn: Vec<String> = text(&buffer).lines().map(str::to_owned).collect();
         let (x, y) = find(&drawn, "bravo");
@@ -460,7 +460,7 @@ fn a_selection_shows_on_a_palette_with_no_surfaces_to_paint() {
 /// file's name is.
 fn pane_with_a_file() -> (SessionState, ChatView, (u16, u16)) {
     let state = chat_in_git(replies(1, 2), Some("main"));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.open_pane();
     view.changes = Some(crate::chat::Fetched {
         key: view
@@ -512,7 +512,7 @@ fn a_drag_from_a_side_pane_item_selects_it_instead_of_opening_it() {
 #[test]
 fn a_shorter_terminal_lets_a_review_selection_go_without_a_crash() {
     let state = chat(replies(1, 3));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     open_review(&mut view);
     let drawn = rows(&mut view, &state);
     let (x, y) = find(&drawn, REVIEW_CODE);
@@ -563,7 +563,7 @@ fn a_sent_message_reads_as_markdown_and_opens_its_links() {
         1,
         "a **bold** word, [docs](https://example.com)",
     )]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let drawn = rows(&mut view, &state);
     assert!(!drawn.join("\n").contains("**"), "{}", drawn.join("\n"));
     let (x, y) = find(&drawn, "bold");
@@ -602,7 +602,7 @@ fn a_drag_over_an_opened_edit_copies_its_code_and_not_its_gutter() {
     }
     .encode_to_vec();
     let state = chat(vec![write]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let heading = find(&rows(&mut view, &state), "a.rs");
     let left = MouseButton::Left;
     view.mouse(&state, mouse(MouseEventKind::Down(left), heading), theme());

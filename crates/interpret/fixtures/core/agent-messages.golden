@@ -14,7 +14,7 @@ turn 1 open at=1000 opened_by=[u1]
 item s1 tool final at=1000 text="" set_working_on TOOL_STATE_RUNNING turn=1
 snapshot WORKING queue=[] working_on="auditing the queue" at=1000 conversation=? model_name=? sign_in=? background=? asks=[]
 ## 5 agent_message {"envelope":"env-1","from":"reviewer","text":"also check withdraws"}
-effect inject env-1 via Stdin
+effect inject env-1
 effect reply env-1 queued
 item agent-message:656e762d31 agent_message final input=env-1 at=1000 text="also check withdraws" turn=1
 pending [env-1]

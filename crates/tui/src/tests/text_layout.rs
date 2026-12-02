@@ -28,7 +28,7 @@ fn reply(order: u64, words: &str) -> Item {
         order,
         revision: order,
         text: words.into(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem {
             kind: Some(K::Message(wire::Text { complete: true })),
         }
@@ -43,7 +43,7 @@ fn reply(order: u64, words: &str) -> Item {
 fn an_agents_words_run_the_full_width_of_a_wide_terminal() {
     let said = "word ".repeat(60);
     let state = chat(vec![reply(1, said.trim_end())]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let rows = rows_of(&mut view, &state, 0, 200, 24);
     let widest = rows
         .iter()
@@ -133,7 +133,7 @@ fn words_after_a_chip_that_fills_its_row_start_on_the_next_line() {
 #[test]
 fn an_agents_single_line_breaks_stay_line_breaks() {
     let state = chat(vec![reply(1, "alpha\nbeta\ngamma")]);
-    let mut view = ChatView::new(b"agent".to_vec(), 1_000, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 1_000);
     let rows = rows_of(&mut view, &state, 1_000, 100, 30);
     let screen = rows.join("\n");
     for word in ["alpha", "beta", "gamma"] {
@@ -153,7 +153,7 @@ fn a_multi_line_answer_shows_its_line_breaks_before_it_is_sent() {
     let Some(AskBody::Question(questions)) = ask_card(&state).map(|card| card.body) else {
         unreachable!()
     };
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     for _ in 0..questions[0].options.len() {
         view.key(&state, key(KeyCode::Down), theme());
     }
@@ -190,9 +190,6 @@ fn a_long_edit_path_keeps_the_files_name() {
             created: Some(true),
         },
         choices: Vec::<Choice>::new(),
-        question_note: false,
-        question_skip: false,
-        question_reply: false,
         reply_instead: false,
         stops_turn: true,
         default_to_no: false,
@@ -263,9 +260,6 @@ fn a_codex_rule_for_a_long_command_reads_whole() {
             ),
             choice(ui_view::ChoiceOutcome::Deny, wire::CodexDecision::Deny),
         ],
-        question_note: false,
-        question_skip: false,
-        question_reply: false,
         reply_instead: false,
         stops_turn: true,
         default_to_no: false,
@@ -350,7 +344,7 @@ fn a_long_commands_choices_stay_on_a_short_screen() {
     let first = "1. Yes".to_owned();
     let last = format!("{}. No", card.choices.len() - 1);
     for (width, height) in [(80, 24), (80, 18), (80, 14)] {
-        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
         let screen = rows_of(&mut view, &state, 0, width, height).join("\n");
         assert!(
             screen.contains(&first) && screen.contains(&last),
@@ -446,9 +440,6 @@ fn code_question() -> AskCard {
             secret: false,
         }]),
         choices: vec![],
-        question_note: false,
-        question_skip: false,
-        question_reply: true,
         reply_instead: false,
         stops_turn: true,
         default_to_no: false,
@@ -550,7 +541,6 @@ fn toppings() -> SessionState {
                     allow_other: true,
                     ..Default::default()
                 }],
-                ..Default::default()
             })),
             ..Default::default()
         }],
@@ -569,7 +559,7 @@ fn toppings() -> SessionState {
 fn a_question_card_on_a_short_screen_keeps_the_focused_option_in_sight() {
     let state = toppings();
     for (width, height) in [(80, 16), (40, 16), (80, 14)] {
-        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
         let rows = rows_of(&mut view, &state, 0, width, height);
         for (step, label) in [
             "1. [ ] Cheese",
@@ -625,7 +615,6 @@ fn long_question() -> (SessionState, String) {
                     allow_other: true,
                     ..Default::default()
                 }],
-                ..Default::default()
             })),
             ..Default::default()
         }],
@@ -652,7 +641,7 @@ fn a_long_question_on_a_small_screen_keeps_its_ask_and_shows_the_rest_on_f() {
     let whole = question.split_whitespace().collect::<Vec<_>>().join(" ");
     let flat = |rows: &[String]| words(rows).split_whitespace().collect::<Vec<_>>().join(" ");
     for (width, height) in [(80, 20), (40, 30), (80, 16)] {
-        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
         rows_of(&mut view, &state, 0, width, height);
         let rows = rows_of(&mut view, &state, 0, width, height);
         let screen = rows.join("\n");
@@ -731,7 +720,7 @@ fn a_patch_card_on_a_short_screen_keeps_its_choices() {
     let (state, at) = three_file_patch();
     assert!(ask_card(&state).is_some(), "the patch ask is open");
     for (width, height) in [(80, 16), (80, 14), (40, 16)] {
-        let mut view = ChatView::new(b"agent".to_vec(), at, false);
+        let mut view = ChatView::new(b"agent".to_vec(), at);
         rows_of(&mut view, &state, at, width, height);
         for down in 0..3 {
             if down > 0 {

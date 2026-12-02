@@ -149,11 +149,7 @@ async fn the_polling_waiters_fail_on_a_false_a_broken_or_a_hung_check() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_agent_runs_on_each_fake_and_its_stream_opens_with_a_snapshot() {
     let mut topology = Topology::new().host("desk");
-    let mut fakes = vec![("sdk", FakeKind::ClaudeSdk), ("codex", FakeKind::Codex)];
-    // out of scope on Windows: terminal Claude (claude_pty)
-    if !cfg!(windows) {
-        fakes.insert(0, ("pty", FakeKind::ClaudePty));
-    }
+    let fakes = [("claude", FakeKind::Claude), ("codex", FakeKind::Codex)];
     let names: Vec<&str> = fakes.iter().map(|(name, _)| *name).collect();
     for (name, kind) in fakes {
         topology = topology.agent(
@@ -395,7 +391,7 @@ async fn the_block_invariant_holds_at_the_origin_and_catches_a_replica_with_a_ho
         )
         .unwrap();
         store
-            .put_agent(&AgentRow::new(key.clone(), wire::Kind::ClaudeSdk, "/"))
+            .put_agent(&AgentRow::new(key.clone(), wire::Kind::Claude, "/"))
             .unwrap();
         store
             .absorb(

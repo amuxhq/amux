@@ -512,7 +512,7 @@ mod tests {
         _dir: tempfile::TempDir,
     }
 
-    /// A daemon past its sweep with one live headless Claude agent, HOST,
+    /// A daemon past its sweep with one live Claude agent, HOST,
     /// whose process said Hello.
     fn rig() -> Rig {
         let dir = tempfile::tempdir().expect("a temporary directory");
@@ -563,7 +563,7 @@ mod tests {
                 recent: None,
                 spec: AgentSpec {
                     agent_id: agent.0.to_vec(),
-                    kind: wire::Kind::ClaudeSdk as i32,
+                    kind: wire::Kind::Claude as i32,
                     parent: parent.map(|parent| wire::AgentRef {
                         host_id: OWN.to_vec(),
                         agent_id: parent.0.to_vec(),
@@ -719,7 +719,7 @@ mod tests {
             Some(PROVIDER_ID)
         );
         assert_eq!(row.parent, Some(rig.key(HOST)));
-        assert_eq!(row.kind, wire::Kind::ClaudeSdk as i32, "its host's kind");
+        assert_eq!(row.kind, wire::Kind::Claude as i32, "its host's kind");
         assert_eq!(row.cwd, "/src", "its host's folder");
         assert_eq!(row.name, "sub-7375622d", "named for its id");
         assert_eq!(row.title.as_deref(), Some("Look at the logs"));
@@ -824,7 +824,7 @@ mod tests {
             recent: None,
             spec: AgentSpec {
                 agent_id: CHILD.0.to_vec(),
-                kind: wire::Kind::ClaudeSdk as i32,
+                kind: wire::Kind::Claude as i32,
                 parent: Some(wire::AgentRef {
                     host_id: OWN.to_vec(),
                     agent_id: HOST.0.to_vec(),
@@ -877,7 +877,7 @@ mod tests {
         rig.host_writes(&[starts(SUB, &["s1"])]);
         // Working, as a snapshot says: an agent with a parent would owe one.
         let working = wire::Snapshot {
-            kind: wire::Kind::ClaudeSdk as i32,
+            kind: wire::Kind::Claude as i32,
             status: wire::AgentStatus::in_phase(wire::Phase::Working),
             ..wire::Snapshot::default()
         };
@@ -1057,7 +1057,7 @@ mod tests {
             job: job(&out),
             result: crate::payload::JobResult::Spec(Some(Box::new(AgentSpec {
                 agent_id: HOST.0.to_vec(),
-                kind: wire::Kind::ClaudeSdk as i32,
+                kind: wire::Kind::Claude as i32,
                 incarnation: 2,
                 ..AgentSpec::default()
             }))),
@@ -1120,9 +1120,9 @@ mod tests {
     /// The snapshot of a subagent whose provider offers a stop for it.
     fn stoppable() -> wire::Snapshot {
         wire::Snapshot {
-            kind: wire::Kind::ClaudeSdk as i32,
+            kind: wire::Kind::Claude as i32,
             status: wire::AgentStatus::in_phase(wire::Phase::Working),
-            capabilities: Some(Box::new(wire::AgentCapabilities::claude_sdk())),
+            capabilities: Some(Box::new(wire::AgentCapabilities::claude())),
             jobs: Some(wire::BackgroundJobs {
                 known: true,
                 jobs: vec![wire::BackgroundJob {

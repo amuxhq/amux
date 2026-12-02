@@ -42,7 +42,6 @@ enum Row {
     KeepAwake,
     Repository(usize),
     AddRepository,
-    ChatIn,
     CopyOnSelect,
     Telemetry,
     AutoReports,
@@ -164,7 +163,6 @@ impl SettingsScreen {
         rows.extend((0..self.repositories.len()).map(Row::Repository));
         rows.extend([
             Row::AddRepository,
-            Row::ChatIn,
             Row::CopyOnSelect,
             Row::Telemetry,
             Row::AutoReports,
@@ -337,13 +335,6 @@ impl SettingsScreen {
                 keep_awake: Some(!settings.keep_awake),
                 ..Default::default()
             },
-            Row::ChatIn => wire::UpdateSettingsRequest {
-                chat_in: Some(match settings.chat_in() {
-                    wire::ChatIn::Native => wire::ChatIn::Amux,
-                    _ => wire::ChatIn::Native,
-                } as i32),
-                ..Default::default()
-            },
             Row::Telemetry => wire::UpdateSettingsRequest {
                 telemetry: Some(!settings.telemetry),
                 ..Default::default()
@@ -405,7 +396,6 @@ impl SettingsScreen {
             Row::KeepAwake => format!("Keep this {} awake while it's plugged in", self.machine),
             Row::Repository(at) => text::tilde(&self.repositories[at]),
             Row::AddRepository => "+ Add a repository…".to_owned(),
-            Row::ChatIn => "Chat with agents in".to_owned(),
             Row::CopyOnSelect => "Copy text when you select it".to_owned(),
             Row::Telemetry => "Send usage counts".to_owned(),
             Row::AutoReports => "Send reports automatically".to_owned(),
@@ -430,11 +420,6 @@ impl SettingsScreen {
             Row::Name => settings.host_name.clone(),
             Row::StartAtLogin => on_off(settings.start_at_login == Some(true)).to_owned(),
             Row::KeepAwake => on_off(settings.keep_awake).to_owned(),
-            Row::ChatIn => match settings.chat_in() {
-                wire::ChatIn::Native => "each agent's own interface",
-                _ => "amux's chat",
-            }
-            .to_owned(),
             Row::CopyOnSelect => on_off(self.copy_on_select).to_owned(),
             Row::Telemetry => on_off(settings.telemetry).to_owned(),
             Row::AutoReports => on_off(settings.auto_reports).to_owned(),
@@ -455,7 +440,7 @@ impl SettingsScreen {
         let section = |row: Row| match row {
             Row::Name | Row::StartAtLogin | Row::KeepAwake => "This device",
             Row::Repository(_) | Row::AddRepository => "Repositories",
-            Row::ChatIn | Row::CopyOnSelect => "Chats",
+            Row::CopyOnSelect => "Chats",
             Row::Telemetry | Row::AutoReports => "Help improve amux",
             Row::Account => "Account",
             Row::Experiment(_) => "Experiments",

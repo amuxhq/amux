@@ -15,7 +15,7 @@ use wire::{
 /// an item kind this build does not know; views draw it as unrecognized.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ItemBody {
-    /// Either Claude kind's item.
+    /// Claude's item.
     Claude(wire::claude_item::Kind),
     Codex(wire::codex_item::Kind),
     /// Any ACP agent's item: one envelope serves them all.
@@ -26,7 +26,7 @@ pub enum ItemBody {
 impl ItemBody {
     pub fn decode(kind: Kind, body: &[u8]) -> ItemBody {
         let decoded = match kind {
-            Kind::ClaudePty | Kind::ClaudeSdk => ClaudeItem::decode(body)
+            Kind::Claude => ClaudeItem::decode(body)
                 .ok()
                 .and_then(|item| item.kind)
                 .map(ItemBody::Claude),
@@ -61,7 +61,7 @@ impl ItemBody {
                 Claude::ApiError(error) => api_error(error),
                 Claude::Boundary(_) => ItemClass::Boundary,
                 Claude::AgentMessage(_) => ItemClass::AgentMessage,
-                Claude::Status(status) if status.status() == wire::SdkStatus::Compacting => {
+                Claude::Status(status) if status.status() == wire::ClaudeStatusKind::Compacting => {
                     ItemClass::Compacting
                 }
                 Claude::Status(_) => ItemClass::Silent,
@@ -133,7 +133,7 @@ fn acp_class(kind: &wire::acp_item::Kind) -> ItemClass {
 /// Those fields are whether a message or thinking block is complete; a
 /// tool call's state, its parent's key, whether its subagent finished,
 /// whether its input is a task list or a subagent, and the agent it opens; an error's retry, attempt, limit and
-/// time; headless Claude's status; whether Codex's safety check runs; and
+/// time; Claude's status; whether Codex's safety check runs; and
 /// the arm of Codex's work, with the agent a spawn opens and a collab
 /// call's tool. Every other field, text and value is emptied.
 /// A body this build cannot decode becomes an empty one, which reads the
@@ -438,8 +438,8 @@ fn codex_work(work: &wire::Work) -> ItemClass {
 }
 
 /// The agent a call opens: the provider subagent or amux child it started
-/// or continues, once the interpreter knows it. Headless and terminal
-/// Claude name it on the Agent call, on a SendMessage continuing it and on
+/// or continues, once the interpreter knows it. Claude
+/// names it on the Agent call, on a SendMessage continuing it and on
 /// amux's spawn; Codex on a collab call that starts or continues a child
 /// thread, and on amux's spawn. A call from before amux knew it names none,
 /// and draws as it always did.
@@ -553,7 +553,7 @@ pub struct AgentState {
     /// provider says.
     pub catalogue: Option<Vec<u8>>,
     /// The models the agent's catalogue offers, each with its efforts;
-    /// empty until the catalogue is fetched, and always for terminal Claude.
+    /// empty until the catalogue is fetched.
     pub models: Vec<OfferedModel>,
     /// The commands the agent's catalogue offers.
     pub commands: Vec<OfferedCommand>,
@@ -572,12 +572,6 @@ pub struct AgentState {
     pub sign_in: SignIn,
     pub background: BackgroundJobs,
     pub provider_session: Option<String>,
-    /// Terminal Claude's calls its hooks announced before their rows
-    /// landed, oldest first.
-    pub running_calls: Vec<wire::RunningCall>,
-    /// Terminal Claude's own view resumed another conversation, this
-    /// session: prompts are refused until it is back on the agent's own.
-    pub switched_away: bool,
 }
 
 /// An agent's usage limits as its provider names them.
@@ -622,7 +616,7 @@ pub fn decode_snapshot(kind: Kind, body: &[u8]) -> AgentState {
         return state;
     }
     match kind {
-        Kind::ClaudePty | Kind::ClaudeSdk => {
+        Kind::Claude => {
             let Ok(snapshot) = ClaudeSnapshot::decode(body) else {
                 return state;
             };
@@ -632,8 +626,6 @@ pub fn decode_snapshot(kind: Kind, body: &[u8]) -> AgentState {
             state.active_tasks = snapshot.active_tasks;
             state.usage = snapshot.usage.map_or(Usage::Unknown, Usage::Claude);
             state.servers = snapshot.servers;
-            state.running_calls = snapshot.running_calls;
-            state.switched_away = snapshot.switched_away.unwrap_or(false);
         }
         Kind::Codex => {
             let Ok(snapshot) = CodexSnapshot::decode(body) else {
@@ -663,13 +655,12 @@ pub fn decode_snapshot(kind: Kind, body: &[u8]) -> AgentState {
 
 /// A snapshot body as a session's record carries it: of its fields only
 /// those the session model reads, an ask's key and the item it points at,
-/// terminal Claude's announced calls by id and time, headless Claude's
-/// tasks by id and state, and whether its view switched away. What a
+/// and Claude's tasks by id and state. What a
 /// client draws from the rest (the model's name, the meters, the task
 /// list) is out of the record.
 pub fn snapshot_structure(kind: Kind, body: &[u8]) -> Vec<u8> {
     match kind {
-        Kind::ClaudePty | Kind::ClaudeSdk => {
+        Kind::Claude => {
             let Ok(snapshot) = ClaudeSnapshot::decode(body) else {
                 return Vec::new();
             };
@@ -683,15 +674,6 @@ pub fn snapshot_structure(kind: Kind, body: &[u8]) -> Vec<u8> {
                         ..Default::default()
                     })
                     .collect(),
-                running_calls: snapshot
-                    .running_calls
-                    .into_iter()
-                    .map(|call| wire::RunningCall {
-                        tool_use_id: call.tool_use_id,
-                        since_ms: call.since_ms,
-                        ..Default::default()
-                    })
-                    .collect(),
                 active_tasks: snapshot
                     .active_tasks
                     .into_iter()
@@ -701,7 +683,6 @@ pub fn snapshot_structure(kind: Kind, body: &[u8]) -> Vec<u8> {
                         ..Default::default()
                     })
                     .collect(),
-                switched_away: snapshot.switched_away,
                 ..Default::default()
             }
             .encode_to_vec()

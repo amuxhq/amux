@@ -168,8 +168,8 @@ final class PhoneDecisionsTests: XCTestCase {
             rows: CatalogFixtures.conversation + [CatalogFixtures.askedCommand],
             frame: ScriptedChat.frame(phase: .needsYou),
             card: CatalogFixtures.card(
-                .claudeSdk, .command(command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "", description: "Run the spec suite"),
-                CatalogFixtures.sdkPermissionChoices)))
+                .claude, .command(command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "", description: "Run the spec suite"),
+                CatalogFixtures.claudePermissionChoices)))
         XCTAssertNil(try menuItem("Stop the turn"), "the ask card still offers \"Stop the turn\"")
         XCTAssertNotNil(try menuItem("Interrupt"), "the ask card offers Interrupt to end the turn")
     }
@@ -260,23 +260,6 @@ final class PhoneDecisionsTests: XCTestCase {
         XCTAssertEqual(acted, [.delete], "a card that could not check agreed to lose changes")
     }
 
-    /// Terminal Claude's own view resumed another conversation: the chat
-    /// says so above the composer and offers the way back, at a large text
-    /// size too.
-    func testAChatWhoseClaudeViewSwitchedAwaySaysSoAndOffersSwitchBack() async throws {
-        _ = try await chat(
-            ScriptedChat(
-                rows: CatalogFixtures.conversation,
-                frame: ScriptedChat.frame(kind: .claudePty, phase: .idle, switchedAway: true)),
-            size: .accessibility3)
-        let notice = try XCTUnwrap(element("chat.switchedAway"), "the chat does not say its conversation left")
-        XCTAssertEqual(notice.label, "Claude’s own view switched to another conversation")
-        let back = try XCTUnwrap(element("chat.switchBack"), "the chat offers no way back")
-        XCTAssertTrue(
-            try XCTUnwrap(window).bounds.contains(back.frame),
-            "Switch Back is off screen at accessibility3: \(back.frame)")
-    }
-
     // MARK: - Ask cards
 
     /// At a large text size a long question card squeezed into the space
@@ -299,7 +282,7 @@ final class PhoneDecisionsTests: XCTestCase {
         _ = try await chat(
             ScriptedChat(
                 rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: .needsYou),
-                card: CatalogFixtures.card(.claudeSdk, .question([question]), [])),
+                card: CatalogFixtures.card(.claude, .question([question]), [])),
             size: .accessibility3)
         let bounds = try XCTUnwrap(window).bounds
         let asked = try XCTUnwrap(element("ask.question"), "the card shows its question")
@@ -329,7 +312,7 @@ final class PhoneDecisionsTests: XCTestCase {
     func testAQuestionWithPreviewsShowsOneBeforeAnythingIsPicked() async throws {
         _ = try await chat(ScriptedChat(
             rows: CatalogFixtures.conversation, frame: ScriptedChat.frame(phase: .needsYou),
-            card: CatalogFixtures.card(.claudeSdk, .question([CatalogFixtures.previewQuestion]), [])))
+            card: CatalogFixtures.card(.claude, .question([CatalogFixtures.previewQuestion]), [])))
         XCTAssertNotNil(element("ask.question"), "the card shows its question")
         XCTAssertNotNil(element("ask.preview"), "a question whose options carry previews shows none until one is picked")
     }
@@ -338,7 +321,7 @@ final class PhoneDecisionsTests: XCTestCase {
     /// "Something else" together: typing does not untick anything.
     func testAMultiSelectSendsItsTicksAndItsOwnWordsTogether() async throws {
         var sent: [AskAction] = []
-        try host(AskCardView(card: CatalogFixtures.card(.claudeSdk, .question([CatalogFixtures.platformQuestion]), [])) {
+        try host(AskCardView(card: CatalogFixtures.card(.claude, .question([CatalogFixtures.platformQuestion]), [])) {
             sent.append($0)
         })
         await spin()
@@ -393,12 +376,12 @@ final class PhoneDecisionsTests: XCTestCase {
     /// A switch on an ask card is drawn whole, its rounded right end inside
     /// the card: the list the card's choices scroll in cut it flat.
     func testAnAskCardsSwitchesAreDrawnWhole() async throws {
-        let plan = CatalogFixtures.card(.claudePty, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
+        let plan = CatalogFixtures.card(.claude, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
             Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false),
             Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false),
             Choice(outcome: .sendBack, primary: false, takesNote: true),
         ])
-        let form = CatalogFixtures.card(.claudeSdk, .form(
+        let form = CatalogFixtures.card(.claude, .form(
             server: "github", message: "Create the issue in which repository?", fields: CatalogFixtures.formFields), [
                 Choice(outcome: .submit, primary: true, takesNote: false),
                 Choice(outcome: .decline, primary: false, takesNote: false),
@@ -436,7 +419,7 @@ final class PhoneDecisionsTests: XCTestCase {
     /// switch to offer, so the card says what Approve will do instead of
     /// changing the mode unannounced.
     func testAPlanApprovedOnlyWithASwitchSaysSoWhereTheSwitchWouldBe() async throws {
-        let plan = CatalogFixtures.card(.claudePty, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
+        let plan = CatalogFixtures.card(.claude, .plan(body: CatalogFixtures.planBody, title: CatalogFixtures.planTitle), [
             Choice(outcome: .approvePlan(mode: "acceptEdits", modeName: "Accept edits"), primary: true, takesNote: false),
             Choice(outcome: .sendBack, primary: false, takesNote: true),
         ])
@@ -568,7 +551,7 @@ final class PhoneDecisionsTests: XCTestCase {
     func testAHomeRowCountsItsBackgroundJobs() async throws {
         let card = FleetCard(
             agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 9, count: 16)),
-            name: "cx", handle: "cx", kind: .codex, provider: "codex", providerName: "Codex", attachable: true, attention: .idle, cwd: "~/src", phaseSinceMs: 0,
+            name: "cx", handle: "cx", kind: .codex, provider: "codex", providerName: "Codex", attention: .idle, cwd: "~/src", phaseSinceMs: 0,
             host: "desk", hostReach: .online(.direct), children: 0, familyAttention: .idle,
             members: 1, descendants: 0, backgroundJobs: 2, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil, repository: nil)
         let fleet = FleetStore()

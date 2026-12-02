@@ -58,7 +58,7 @@ impl Install {
         let work = root.path().join("work");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::create_dir_all(&work).unwrap();
-        for (name, fake) in [("claude", "fake-claude-sdk"), ("codex", "fake-codex")] {
+        for (name, fake) in [("claude", "fake-claude"), ("codex", "fake-codex")] {
             dispatch::link(
                 &dispatch::program(binaries(), fake),
                 &dispatch::program(&bin, name),
@@ -337,15 +337,13 @@ async fn a_daemon_killed_mid_turn_loses_nothing() {
     install.run_daemon().await;
     let work = install.work.to_string_lossy().into_owned();
 
-    let sdk = created_id(
+    let claude = created_id(
         &install
             .ok(&[
                 "new",
                 "claude",
-                "--in",
-                "amux",
                 "--name",
-                "sdk",
+                "claude",
                 "--cwd",
                 &work,
                 "--prompt",
@@ -368,7 +366,7 @@ async fn a_daemon_killed_mid_turn_loses_nothing() {
             .await,
     );
     let client = install.client().await;
-    for agent in [&sdk, &codex] {
+    for agent in [&claude, &codex] {
         until("both agents are mid-turn", || {
             let client = client.clone();
             async move {
@@ -382,14 +380,14 @@ async fn a_daemon_killed_mid_turn_loses_nothing() {
         .await
         .unwrap();
     }
-    assert!(line_of(&install.ok(&["ls"]).await, "sdk").contains("working"));
+    assert!(line_of(&install.ok(&["ls"]).await, "claude").contains("working"));
 
     // The daemon dies mid-turn. Nothing tells the agents but their control
     // sockets closing; they carry on and finish their turns into their
     // journals with no daemon to read them.
     install.kill_daemon().await;
     std::fs::write(&gate, b"").unwrap();
-    for agent in [&sdk, &codex] {
+    for agent in [&claude, &codex] {
         let dir = install.agent_dir(agent);
         until("each agent finishes its turn with no daemon", || async {
             let turns = turns_journaled(&dir);
@@ -406,7 +404,7 @@ async fn a_daemon_killed_mid_turn_loses_nothing() {
     install.run_daemon().await;
     let client = install.client().await;
     let before: BTreeMap<&str, Vec<(String, String)>> = [
-        ("sdk", chat(&client, &sdk).await),
+        ("claude", chat(&client, &claude).await),
         ("codex", chat(&client, &codex).await),
     ]
     .into();
@@ -419,23 +417,23 @@ async fn a_daemon_killed_mid_turn_loses_nothing() {
         );
     }
     let listing = install.ok(&["ls"]).await;
-    for name in ["sdk", "codex"] {
+    for name in ["claude", "codex"] {
         assert!(
             line_of(&listing, name).contains("idle"),
             "{name} is adopted, live and idle:\n{listing}"
         );
     }
 
-    // Stopped and resumed through the CLI, the headless agent keeps every
+    // Stopped and resumed through the CLI, the Claude agent keeps every
     // item of its first incarnation and adds its second turn.
-    install.ok(&["settle", "sdk"]).await;
-    assert!(line_of(&install.ok(&["ls"]).await, "sdk").contains("settled"));
-    install.ok(&["resume", "sdk", "second", "task"]).await;
+    install.ok(&["settle", "claude"]).await;
+    assert!(line_of(&install.ok(&["ls"]).await, "claude").contains("settled"));
+    install.ok(&["resume", "claude", "second", "task"]).await;
     until("the resumed agent finishes its second turn", || {
         let client = client.clone();
-        let sdk = &sdk;
+        let claude = &claude;
         async move {
-            let chat = chat(&client, sdk).await;
+            let chat = chat(&client, claude).await;
             (count(&chat, "finished") == 2)
                 .then_some(())
                 .ok_or_else(|| format!("chat: {chat:?}"))
@@ -443,8 +441,8 @@ async fn a_daemon_killed_mid_turn_loses_nothing() {
     })
     .await
     .unwrap();
-    let after = chat(&client, &sdk).await;
-    for item in &before["sdk"] {
+    let after = chat(&client, &claude).await;
+    for item in &before["claude"] {
         assert!(after.contains(item), "{item:?} survives the resume");
     }
     assert!(texts(&after).contains(&"second task"));
@@ -494,7 +492,7 @@ async fn a_daemon_killed_mid_turn_loses_nothing() {
         assert!(after.contains(item), "{item:?} survives the resume");
     }
 
-    for name in ["sdk", "codex"] {
+    for name in ["claude", "codex"] {
         install.ok(&["settle", name]).await;
     }
 }
@@ -554,9 +552,7 @@ async fn the_cli_verbs_work_against_a_started_daemon() {
 
     let helper = created_id(
         &install
-            .ok(&[
-                "new", "claude", "--in", "amux", "--name", "helper", "--cwd", &work,
-            ])
+            .ok(&["new", "claude", "--name", "helper", "--cwd", &work])
             .await,
     );
     let client = install.client().await;
@@ -637,9 +633,7 @@ async fn uninstall_stops_agents_and_the_daemon_and_deletes_the_installation() {
     install.run_daemon().await;
     created_id(
         &install
-            .ok(&[
-                "new", "claude", "--in", "amux", "--name", "busy", "--cwd", &work,
-            ])
+            .ok(&["new", "claude", "--name", "busy", "--cwd", &work])
             .await,
     );
 
@@ -769,15 +763,13 @@ async fn switching_an_experiment_restarts_the_daemon_in_place_once() {
         .id()
         .expect("the daemon runs");
     let work = install.work.to_string_lossy().into_owned();
-    let sdk = created_id(
+    let claude = created_id(
         &install
             .ok(&[
                 "new",
                 "claude",
-                "--in",
-                "amux",
                 "--name",
-                "sdk",
+                "claude",
                 "--cwd",
                 &work,
                 "--prompt",
@@ -788,9 +780,9 @@ async fn switching_an_experiment_restarts_the_daemon_in_place_once() {
     let client = install.client().await;
     until("the agent is mid-turn", || {
         let client = client.clone();
-        let sdk = &sdk;
+        let claude = &claude;
         async move {
-            let chat = chat(&client, sdk).await;
+            let chat = chat(&client, claude).await;
             texts(&chat)
                 .contains(&"started")
                 .then_some(())
@@ -859,7 +851,7 @@ async fn switching_an_experiment_restarts_the_daemon_in_place_once() {
         install.daemon = None;
         install.detached = true;
     }
-    let dir = install.agent_dir(&sdk);
+    let dir = install.agent_dir(&claude);
     assert!(agent_dir::locked(&dir), "the agent kept running");
 
     // The turn the agent was in finishes, and the restarted daemon has it.
@@ -867,9 +859,9 @@ async fn switching_an_experiment_restarts_the_daemon_in_place_once() {
     let client = install.client().await;
     until("the agent finishes its turn", || {
         let client = client.clone();
-        let sdk = &sdk;
+        let claude = &claude;
         async move {
-            let chat = chat(&client, sdk).await;
+            let chat = chat(&client, claude).await;
             (count(&chat, "finished") == 1)
                 .then_some(())
                 .ok_or_else(|| format!("chat: {chat:?}"))
@@ -877,7 +869,7 @@ async fn switching_an_experiment_restarts_the_daemon_in_place_once() {
     })
     .await
     .unwrap();
-    assert_eq!(count(&chat(&client, &sdk).await, "first task"), 1);
+    assert_eq!(count(&chat(&client, &claude).await, "first task"), 1);
 
     // A name only another build has changes nothing this daemon runs.
     install
@@ -898,7 +890,7 @@ async fn switching_an_experiment_restarts_the_daemon_in_place_once() {
 
     // The agent the replaced image started exits under the new one, which
     // waits for it.
-    install.ok(&["settle", "sdk"]).await;
+    install.ok(&["settle", "claude"]).await;
     until("the agent exits", || async {
         (!agent_dir::locked(&dir))
             .then_some(())

@@ -34,7 +34,7 @@ fn topology() -> Topology {
     steps.push(Step::TurnEnd);
     Topology::new().host("desk").agent(
         AgentDecl::new("worker", "desk")
-            .kind(FakeKind::ClaudeSdk)
+            .kind(FakeKind::Claude)
             .steps(steps)
             .prompt("go"),
     )
@@ -179,7 +179,7 @@ async fn a_session_over_the_socket_reconnects_across_a_daemon_restart() {
     let mut net = Net::start(
         Topology::new().host("desk").agent(
             AgentDecl::new("worker", "desk")
-                .kind(FakeKind::ClaudeSdk)
+                .kind(FakeKind::Claude)
                 .steps(vec![
                     text("before"),
                     Step::TurnEnd,
@@ -274,7 +274,7 @@ async fn a_prompt_for_an_unreachable_host_is_refused_and_goes_only_when_sent_aga
             .link("desk", "laptop")
             .agent(
                 AgentDecl::new("far", "laptop")
-                    .kind(FakeKind::ClaudeSdk)
+                    .kind(FakeKind::Claude)
                     .steps(vec![
                         text("Ready."),
                         Step::TurnEnd,
@@ -371,7 +371,7 @@ async fn no_report_carries_a_word_of_the_chat_on_screen() {
     let net = Net::start(
         Topology::new().host("desk").agent(
             AgentDecl::new(&format!("worker-{MARKER}"), "desk")
-                .kind(FakeKind::ClaudeSdk)
+                .kind(FakeKind::Claude)
                 .cwd(&format!("work-{MARKER}"))
                 .branch(&format!("{MARKER}-branch"))
                 .steps(vec![

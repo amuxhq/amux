@@ -21,7 +21,7 @@
     {
       "name": "site-keeper",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "repository": "site",
       "prompt": "Check the site builds.",
       "script": {"steps": [{"text": {"chunks": ["The site builds."]}}, "turn_end"]}

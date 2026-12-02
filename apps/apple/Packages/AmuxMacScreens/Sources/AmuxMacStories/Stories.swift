@@ -163,8 +163,8 @@ public enum Stories {
     ) -> FleetCard {
         FleetCard(
             agent: AgentKey(host: host == machine ? Array(repeating: 1, count: 16) : elsewhere, agent: Array(repeating: number, count: 16)),
-            name: name, handle: name, kind: (["claude": .claudeSdk, "codex": .codex] as [String: Kind])[agent.provider] ?? .acp,
-            provider: agent.provider, providerName: agent.name, attachable: agent.capabilities.attachable,
+            name: name, handle: name, kind: (["claude": .claude, "codex": .codex] as [String: Kind])[agent.provider] ?? .acp,
+            provider: agent.provider, providerName: agent.name,
             attention: attention, cwd: home(cwd),
             phaseSinceMs: Int64(Date.now.timeIntervalSince1970 * 1000) - ago * 1000,
             host: host, hostReach: reach, children: children, familyAttention: attention,
@@ -434,7 +434,7 @@ public enum Stories {
             provider: ProviderLabel(provider: card.provider, name: card.providerName),
             capabilities: agents.first { $0.provider == card.provider }?.capabilities ?? .claude, phase: phase,
             composer: ComposerView(
-                mode: mode, switchedAway: false,
+                mode: mode,
                 // The turn started when the agent went to work, so the chat's
                 // clock and the list's agree; the step at work began 4s ago.
                 activity: activity.map {
@@ -615,7 +615,7 @@ public enum Stories {
                 }
                 return OpenedAgent(
                     agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: number, count: 16)),
-                    name: title, kind: .claudeSdk, phase: phase)
+                    name: title, kind: .claude, phase: phase)
             },
             groups: [GroupView(first: "d4", state: GroupState(
                 agents: 4, running: 2, needsYou: 1, idle: 0, finished: 1, ended: 0, failed: 0, unknown: 0))],
@@ -659,7 +659,7 @@ public enum Stories {
             StillChat(
                 rows: askRows, frame: frame(flaky.card, .needsYou),
                 ask: AskCard(
-                    kind: .claudeSdk, key: "a", itemKey: "r7", position: 1, count: 1,
+                    kind: .claude, key: "a", itemKey: "r7", position: 1, count: 1,
                     body: .command(
                         command: "cargo test -p relay -- --test-threads 1", cwd: home("/src/amux"),
                         reason: "", description: "Run the relay tests one at a time to rule out cross-test interference"),
@@ -669,7 +669,7 @@ public enum Stories {
                             outcome: .allowSimilar(prefix: ["cargo", "test"]), primary: false, takesNote: false),
                         Choice(outcome: .deny, primary: false, takesNote: true),
                     ],
-                    questionNote: true, questionSkip: true, questionReply: true, replyInstead: false, stopsTurn: true, defaultToNo: false,
+                    replyInstead: false, stopsTurn: true, defaultToNo: false,
                     state: .open),
                 changes: ChangeTotals(files: 1, added: 3, removed: 2), settings: claude)
         },
@@ -1462,15 +1462,15 @@ private struct MainStory: View {
 }
 
 extension Capabilities {
-    /// What headless Claude, Codex and an ACP agent that reopens its
+    /// What Claude, Codex and an ACP agent that reopens its
     /// conversations can do, for the stories.
     static let claude = Capabilities(
-        stopsJob: true, switchesBack: false, attachable: false, resumable: true, sendsNow: true, images: true,
+        stopsJob: true, resumable: true, sendsNow: true, images: true,
         files: true, passesUnknownCommands: true)
     static let codex = Capabilities(
-        stopsJob: true, switchesBack: false, attachable: true, resumable: true, sendsNow: true, images: true,
+        stopsJob: true, resumable: true, sendsNow: true, images: true,
         files: true, passesUnknownCommands: false)
     static let acp = Capabilities(
-        stopsJob: false, switchesBack: false, attachable: false, resumable: true, sendsNow: false, images: true,
+        stopsJob: false, resumable: true, sendsNow: false, images: true,
         files: true, passesUnknownCommands: true)
 }

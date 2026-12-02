@@ -156,10 +156,6 @@ public final class Chat: ChatSource, @unchecked Sendable {
         await value(ActOutcome.self, .stopJob(key))
     }
 
-    public func switchBack() async -> ActOutcome? {
-        await value(ActOutcome.self, .switchBack)
-    }
-
     /// Sends a pick from the settings view in the agent's kind.
     public func command(_ draft: Draft) async -> CommandOutcome? {
         await value(CommandOutcome.self, .command(draft))

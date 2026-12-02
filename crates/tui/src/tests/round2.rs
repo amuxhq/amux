@@ -26,7 +26,7 @@ fn said(order: u64, words: &str) -> Item {
         order,
         revision: order,
         text: words.into(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem {
             kind: Some(K::Message(wire::Text { complete: true })),
         }
@@ -44,7 +44,7 @@ fn asked(order: u64, words: &str) -> Item {
         order,
         revision: order,
         text: words.into(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem {
             kind: Some(K::Prompt(wire::Prompt::default())),
         }
@@ -85,7 +85,6 @@ fn long_question() -> SessionState {
                     allow_other: true,
                     ..Default::default()
                 }],
-                ..Default::default()
             })),
             ..Default::default()
         }],
@@ -111,7 +110,7 @@ fn a_long_questions_way_out_and_keys_stay_on_a_short_screen() {
         "the question is open"
     );
     for (width, height) in [(80, 24), (60, 18)] {
-        let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+        let mut view = ChatView::new(b"agent".to_vec(), 0);
         let screen = screen_of(&mut view, &state, 0, width, height);
         for words in ["Something else", "Reply instead", "enter"] {
             assert!(
@@ -141,7 +140,7 @@ fn paging_down_a_long_answer_skips_no_line() {
         asked(1, "Print the numbers one per line."),
         said(2, &body.join("\n")),
     ]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     screen_of(&mut view, &state, 0, 80, 24);
     view.key(
         &state,
@@ -173,7 +172,7 @@ fn paging_down_a_long_answer_skips_no_line() {
 #[test]
 fn the_composer_draws_a_combining_accent() {
     let state = chat(replies(1, 2));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     typed(&mut view, &state, "cafe\u{301} ok");
     assert_eq!(
         view.editor.text(),
@@ -238,7 +237,7 @@ fn the_composer_cursor_snaps_to_a_whole_character() {
 #[test]
 fn backspace_removes_a_whole_emoji() {
     let state = chat(replies(1, 2));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     typed(&mut view, &state, "a\u{1F44D}\u{1F3FD}");
     view.key(&state, key(KeyCode::Backspace), theme());
     assert_eq!(
@@ -254,7 +253,7 @@ fn backspace_removes_a_whole_emoji() {
 #[test]
 fn a_tab_in_an_agents_code_block_keeps_the_words_apart() {
     let state = chat(vec![said(1, "Here:\n\n```\ntab\there\n  two spaces\n```")]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let screen = screen_of(&mut view, &state, 0, 80, 24);
     assert!(
         !screen.contains("tabhere") && screen.contains("tab") && screen.contains("here"),
@@ -267,7 +266,7 @@ fn a_tab_in_an_agents_code_block_keeps_the_words_apart() {
 #[test]
 fn a_prompt_of_only_spaces_is_not_sent() {
     let state = chat(replies(1, 2));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     typed(&mut view, &state, "   ");
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     assert!(
@@ -284,7 +283,7 @@ fn a_prompt_of_only_spaces_is_not_sent() {
 #[test]
 fn a_key_after_the_settings_key_that_is_no_setting_reaches_the_draft() {
     let state = chat(replies(1, 2));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.key(&state, ctrl('s'), theme());
     typed(&mut view, &state, "/model sonnet");
     assert_eq!(
@@ -300,7 +299,7 @@ fn a_key_after_the_settings_key_that_is_no_setting_reaches_the_draft() {
 #[test]
 fn the_settings_key_under_an_ask_opens_no_hidden_picker() {
     let (state, at) = fixtures::Named::ClaudePermissionAsk.state();
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     screen_of(&mut view, &state, at, W, H);
     view.key(&state, ctrl('s'), theme());
     view.key(&state, key(KeyCode::Char('m')), theme());
@@ -309,8 +308,8 @@ fn the_settings_key_under_an_ask_opens_no_hidden_picker() {
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     let changed_model = matches!(
         sent(&effects),
-        Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Model(_)),
+        Some(wire::KindInput::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Model(_)),
         }))
     );
     assert!(
@@ -773,11 +772,7 @@ fn the_new_agents_settings_line_keeps_its_keys_at_80_columns() {
 /// else.
 #[test]
 fn choosing_another_host_drops_this_hosts_folder() {
-    let mut setup = crate::setup::Setup::defaults(
-        settings::ChatInSetting::Amux,
-        "/Users/me/laptop-project",
-        b"\x0a",
-    );
+    let mut setup = crate::setup::Setup::defaults("/Users/me/laptop-project", b"\x0a");
     setup.pick(crate::setup::Item::Host, "0b");
     assert_eq!(setup.host, b"\x0b".to_vec(), "the host changed");
     assert_ne!(
@@ -842,7 +837,7 @@ fn a_sentence_typed_on_home_stops_nothing() {
 #[test]
 fn a_prompt_sent_while_its_file_attaches_waits_for_the_file() {
     let state = chat(replies(1, 3));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("big2.bin");
     std::fs::write(&path, b"bytes").unwrap();
@@ -879,7 +874,7 @@ fn a_prompt_sent_while_the_host_is_away_stays_in_the_composer() {
         ..Default::default()
     }));
     state.update(event(session_event::Of::Detached(wire::Detached {})));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     typed(&mut view, &state, "send this when studio is back");
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     assert!(
@@ -894,9 +889,9 @@ fn a_prompt_sent_while_the_host_is_away_stays_in_the_composer() {
 
 // --- decided behaviour: commands the client handles -----------------------
 
-/// A headless Claude chat whose catalogue lists models and efforts.
+/// A Claude chat whose catalogue lists models and efforts.
 fn claude_with_models() -> SessionState {
-    offering(Kind::ClaudeSdk, "recorded_controls", |state| {
+    offering(Kind::Claude, "recorded_controls", |state| {
         ui_view::settings(state).models.len() > 1
     })
 }
@@ -918,13 +913,13 @@ fn slash_model_with_a_value_sets_the_model_and_sends_no_prompt() {
         .into_iter()
         .find(|model| !model.current)
         .expect("a model other than the current one");
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     typed(&mut view, &state, &format!("/model {}", other.value));
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     let set = matches!(
         sent(&effects),
-        Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Model(ref model)),
+        Some(wire::KindInput::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Model(ref model)),
         })) if model.model.as_deref() == Some(other.value.as_str())
     );
     assert!(
@@ -940,7 +935,7 @@ fn slash_model_with_a_value_sets_the_model_and_sends_no_prompt() {
 fn bare_slash_model_opens_amuxs_picker_and_slash_effort_sets_the_effort() {
     let state = claude_with_models();
     let settings = ui_view::settings(&state);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     typed(&mut view, &state, "/model");
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     let screen = screen_of(&mut view, &state, 0, W, H);
@@ -956,7 +951,7 @@ fn bare_slash_model_opens_amuxs_picker_and_slash_effort_sets_the_effort() {
     let Some(effort) = settings.efforts.iter().find(|effort| !effort.current) else {
         return;
     };
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     typed(&mut view, &state, &format!("/effort {}", effort.value));
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     assert!(
@@ -970,7 +965,7 @@ fn bare_slash_model_opens_amuxs_picker_and_slash_effort_sets_the_effort() {
 #[test]
 fn slash_rename_is_amuxs_rename_not_a_prompt() {
     let state = claude_with_models();
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     typed(&mut view, &state, "/rename release-notes");
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     assert!(
@@ -986,7 +981,7 @@ fn slash_rename_is_amuxs_rename_not_a_prompt() {
 #[test]
 fn a_slash_rename_the_name_rule_refuses_keeps_the_name_and_says_why_whole() {
     let state = claude_with_models();
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     typed(&mut view, &state, "/rename ünï-日本-🚀");
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     let words = effects
@@ -1021,7 +1016,7 @@ fn a_slash_rename_the_name_rule_refuses_keeps_the_name_and_says_why_whole() {
 #[test]
 fn a_slash_command_codex_does_not_offer_is_refused_in_the_composer() {
     let state = offering(Kind::Codex, "offered", |_| true);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     typed(&mut view, &state, "/status");
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     assert!(
@@ -1055,7 +1050,6 @@ fn enter_on_a_multi_select_with_nothing_ticked_submits_an_empty_pick() {
                     multi_select: true,
                     ..Default::default()
                 }],
-                ..Default::default()
             })),
             ..Default::default()
         }],
@@ -1063,7 +1057,7 @@ fn enter_on_a_multi_select_with_nothing_ticked_submits_an_empty_pick() {
     };
     let mut state = chat(replies(1, 2));
     state.update(snapshot(Phase::NeedsYou, body.encode_to_vec(), vec![]));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     screen_of(&mut view, &state, 0, W, H);
     let effects = view.key(&state, key(KeyCode::Enter), theme());
     let screen = screen_of(&mut view, &state, 0, W, H);
@@ -1097,7 +1091,6 @@ fn a_multi_select_sends_its_ticks_with_the_words_typed_as_something_else() {
                     allow_other: true,
                     ..Default::default()
                 }],
-                ..Default::default()
             })),
             ..Default::default()
         }],
@@ -1105,7 +1098,7 @@ fn a_multi_select_sends_its_ticks_with_the_words_typed_as_something_else() {
     };
     let mut state = chat(replies(1, 2));
     state.update(snapshot(Phase::NeedsYou, body.encode_to_vec(), vec![]));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     screen_of(&mut view, &state, 0, W, H);
     let mut effects = Vec::new();
     for code in [KeyCode::Char('1'), KeyCode::Char('3'), KeyCode::Char('4')] {
@@ -1123,9 +1116,9 @@ fn a_multi_select_sends_its_ticks_with_the_words_typed_as_something_else() {
             _ => None,
         })
         .unwrap_or_else(|| panic!("no answer from {effects:?}:\n{screen}"));
-    let Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
+    let Some(wire::KindInput::Claude(wire::ClaudeInput {
         of:
-            Some(wire::claude_sdk_input::Of::Answer(wire::ClaudeAnswer {
+            Some(wire::claude_input::Of::Answer(wire::ClaudeAnswer {
                 of: Some(wire::claude_answer::Of::Question(sent)),
                 ..
             })),
@@ -1137,43 +1130,6 @@ fn a_multi_select_sends_its_ticks_with_the_words_typed_as_something_else() {
     assert_eq!(sent.answers[0].other.as_deref(), Some("pepper"), "{screen}");
 }
 
-/// Terminal Claude's own view on another conversation: the composer's edge
-/// says so and offers the way back, and Ctrl+B takes it.
-#[test]
-fn a_conversation_switched_away_in_claudes_view_offers_switch_back() {
-    let mut state = SessionState::new(
-        fixtures::agent(Kind::ClaudePty),
-        crate::chat::layout::CAP as usize,
-    );
-    state.update(Msg::Connection(ui_state::Connection::Live));
-    state.update(event(session_event::Of::Snapshot(wire::Snapshot {
-        kind: Kind::ClaudePty as i32,
-        body: wire::ClaudeSnapshot {
-            switched_away: Some(true),
-            ..Default::default()
-        }
-        .encode_to_vec(),
-        status: wire::AgentStatus::in_phase(Phase::Idle),
-        ..wire::Snapshot::default()
-    })));
-    state.update(caught_up(0));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
-    let screen = screen_of(&mut view, &state, 0, W, H);
-    assert!(
-        screen.contains("switched to another conversation") && screen.contains("ctrl+b"),
-        "{screen}"
-    );
-    let effects = view.key(
-        &state,
-        KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL),
-        theme(),
-    );
-    assert!(
-        matches!(effects.as_slice(), [ChatEffect::SwitchBack]),
-        "ctrl+b did {effects:?}"
-    );
-}
-
 /// Up in an empty composer with nothing queued recalls this chat's last
 /// sent prompt: there was no way to send an earlier prompt again without
 /// retyping it.
@@ -1183,7 +1139,7 @@ fn up_in_an_empty_composer_recalls_the_last_prompt() {
         asked(1, "Run the whole suite and report failures."),
         said(2, "All green."),
     ]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     screen_of(&mut view, &state, 0, W, H);
     view.key(&state, key(KeyCode::Up), theme());
     assert_eq!(
@@ -1203,7 +1159,7 @@ fn leader_o_with_nothing_focused_opens_the_newest_fold() {
         item(3, Some("/work/beta-notes.md")),
         said(4, "Read both."),
     ]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let folded = screen_of(&mut view, &state, 0, W, H);
     assert!(
         !folded.contains("beta-notes.md"),
@@ -1229,7 +1185,7 @@ fn a_file_over_the_attachment_limit_is_refused_naming_the_limit() {
     file.set_len(wire::ATTACHMENT_SIZE_LIMIT as u64 + 1)
         .unwrap();
     drop(file);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let result = view.paste(&chat(replies(1, 3)), ClipboardContent::Path(path));
     let words = match &result {
         Err(words) | Ok(Some(ChatEffect::Notice(words))) => words.clone(),
@@ -1271,49 +1227,6 @@ fn choosing_an_away_host_for_a_new_agent_says_why() {
     );
 }
 
-/// `a` on an exited agent's home row says it is stopped, as the headless
-/// and far-host refusals say why, instead of trying its terminal and
-/// failing with the socket's path ("attach failed: attaching to pt's
-/// terminal at /Users/…").
-#[test]
-fn raw_attach_to_a_stopped_agent_says_it_is_stopped() {
-    let config = crate::TuiConfig {
-        working_dir: ".".into(),
-        leader: 'a',
-        theme: theme(),
-        initial_chat: None,
-        version: String::new(),
-        local_host: b"a".to_vec(),
-        layout: None,
-        chat_in: settings::ChatInSetting::Amux,
-        system_clipboard: false,
-    };
-    // Codex has a terminal to attach to everywhere but Windows, where it
-    // runs over a pipe and is refused for that first.
-    let attachable = [Kind::ClaudePty]
-        .into_iter()
-        .chain((!cfg!(windows)).then_some(Kind::Codex));
-    for kind in attachable {
-        let stopped = wire::Agent {
-            host_id: b"a".to_vec(),
-            kind: kind as i32,
-            provider: match kind {
-                Kind::Codex => wire::agents::CODEX,
-                _ => wire::agents::CLAUDE,
-            }
-            .into(),
-            name: "pt".into(),
-            lifecycle: wire::Lifecycle::Exited as i32,
-            ..Default::default()
-        };
-        let refusal = crate::app::terminal_refusal(&super::terminal_fleet(), &stopped, &config);
-        assert!(
-            refusal.as_ref().is_some_and(|why| why.contains("stopped")),
-            "attaching to the stopped {kind:?} agent is not refused as stopped: {refusal:?}"
-        );
-    }
-}
-
 /// A chat reconnecting is this machine's own amux daemon gone (the client
 /// talks to no other), so it names this machine, never the agent's host:
 /// with laptop's daemon killed, a chat with an agent on desk said
@@ -1330,7 +1243,7 @@ fn a_chat_reconnecting_to_its_own_daemon_does_not_blame_the_agents_host() {
         ..Default::default()
     }));
     state.update(Msg::Connection(ui_state::Connection::Reconnecting));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let screen = screen_of(&mut view, &state, 0, W, H);
     assert!(screen.contains("reconnecting"), "{screen}");
     assert!(

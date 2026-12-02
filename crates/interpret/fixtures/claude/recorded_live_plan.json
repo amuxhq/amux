@@ -1,0 +1,10 @@
+{
+  "about": "A plan for a one-line change, approved from amux: the plan reads approved and the change is made.",
+  "spec": {
+    "created_at_ms": 0
+  },
+  "recording": {
+    "path": "live/plan/io.jsonl",
+    "format": "claude_io"
+  }
+}

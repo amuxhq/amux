@@ -20,11 +20,11 @@ Three rules shape the library:
   from that node's copy of the fleet, and addresses every act to the host that owns the agent, which the node
   carries there unread. A client never opens a store, never dials another host, never holds a cursor, and never
   reads disk.
-- **Per-kind knowledge lives in one thin layer.** The model knows an agent's kind (terminal Claude, headless
-  Claude, Codex, an ACP agent) only where it decodes a snapshot or item body, or builds the input in a kind's
+- **Per-kind knowledge lives in one thin layer.** The model knows an agent's kind (Claude, Codex, an ACP
+  agent) only where it decodes a snapshot or item body, or builds the input in a kind's
   arm. Everything above that works on kind-neutral facts; the views read the decoded bodies to produce typed rows
   and cards. What an agent can do is its `AgentCapabilities` (on its snapshot, else what its host's
-  `ProviderOnHost` lists for its kind), and how a provider is named, started and signed in to is that host's `ProviderDescriptor`
+  `ProviderOnHost` lists for its provider), and how a provider is named, started and signed in to is that host's `ProviderDescriptor`
   ([the wire](WIRE.md#capabilities)); a client never decides either by matching a kind or a provider id.
   `just client-kind-check` holds the client crates to this: it lists every place in them that still matches a
   kind or a provider's name, each with why, and fails on any other.
@@ -107,8 +107,8 @@ parts:
 - **`AgentState`**, the newest snapshot decoded. What every kind says the same way (phase, working-on, the
   settings, the model's display name, sign-in, background jobs, the catalogue's hash, capabilities) is read from
   the snapshot's envelope. [`body.rs`](../crates/ui-state/src/body.rs) is the thin per-kind layer:
-  `decode_snapshot` reads a `ClaudeSnapshot` (either Claude kind), a `CodexSnapshot` or an `AcpSnapshot` into one
-  shape for the rest (open asks, tasks, context, usage, tool servers, Codex's approval policy, running calls).
+  `decode_snapshot` reads a `ClaudeSnapshot`, a `CodexSnapshot` or an `AcpSnapshot` into one
+  shape for the rest (open asks, tasks, context, usage, tool servers, Codex's approval policy).
   The offered
   models and commands come from the catalogue the snapshot names. The driver reads it as a blob, `GetBlob` with the
   agent and the hash the snapshot names, only while a chat shows the session, never for a session held for a
@@ -230,7 +230,7 @@ The state answers the questions every client asks, so no client re-derives them:
 |---|---|
 | `can_send()` | Caught up, the entry does not say exited, and the agent is not a provider subagent. Drafting is never gated. |
 | `composer()` | `Send`; `Resume` for an exited agent that can be resumed (`capabilities().resumable`; the draft becomes the next incarnation's first prompt), `Ended` for one that cannot (no text box, and a fresh conversation is never passed off as a resume); `Waiting(Waiting)` with `CatchingUp`, `Detached` or `Reconnecting`: the chat is not current, so nothing sends and the draft stays in the composer; or `Native { stop }` for a provider subagent (see below). |
-| `native()`, `native_stop()` | Whether the agent is a subagent its parent's provider runs (`Agent.native`), and its Stop: a `JobStop` from its own job in its snapshot's background jobs, the one of kind `SUBAGENT` keyed by the provider's id for it. Offered while listed and not stopping, `Stopping` once a stop went, `Refused` with the provider's words, and `Unavailable` once it ended, when it is not listed, and always on terminal Claude. |
+| `native()`, `native_stop()` | Whether the agent is a subagent its parent's provider runs (`Agent.native`), and its Stop: a `JobStop` from its own job in its snapshot's background jobs, the one of kind `SUBAGENT` keyed by the provider's id for it. Offered while listed and not stopping, `Stopping` once a stop went, `Refused` with the provider's words, and `Unavailable` once it ended or when it is not listed. |
 | `phase()` | `PhaseView`: lifecycle from the entry, everything else from the snapshot. |
 | `open_asks()` | The asks to draw, head first. Before CaughtUp an ask is drawn only if the entry says needs-you, so an ask answered on another device does not flash from a cached snapshot and vanish. |
 | `activity(now_ms)` | The activity line, derived from the newest items and the phase (see [the chat vocabulary](CHAT_VOCABULARY.md)). |
@@ -319,7 +319,6 @@ record, what opened and steered it, and its newest items; `tail` and `cap` count
 | `withdraw(queued)`, `send_now(queued)` | Take a queued prompt back, or steer it into the running turn; send-now is refused at once for an agent whose capabilities say it does not take a prompt into a running turn. |
 | `answer(input)` | Answer an ask with the input `ui_view::answer_input` built. Any open ask can be answered. |
 | `interrupt()` | Interrupt the turn; the agent stays live and idle. |
-| `switch_back()` | Takes terminal Claude's own view back to the agent's conversation after it switched to another. |
 | `rename(name)` | amux's rename: an unreachable host fails it at once with its reason. |
 | `discard(id)` | Forget an input that was not confirmed. |
 | `blob(hash)`, `fetch_blob(hash)`, `put_blob(name, mime, bytes)` | Attachment bytes; see [attachments](#attachments). |
@@ -397,19 +396,19 @@ directly (a name, a path, a count the state holds), but never works out a judgem
 | `feed(state, fold)`, `feed_changes(before, after)` | The chat as the reader has it folded: the rows that draw, in order. Every client's call. How one feed became another: the splices between the rows both hold, and the rows whose content moved. |
 | `ask_card(state)` | The head ask as an `AskCard`, with its count, or `None`. |
 | `answer_input(card, answer, note)`, `question_answer(card, responses)`, `reply_answer(card, words, responses)` | The input that answers the card in its kind's arm; a question's response carries its picks and its typed "Something else" words together; the person's own words instead of an answer, on a question that takes them or on any ask whose card says `reply_instead`. |
-| `act_input(kind, act)`, `create_request(provider, kind, chosen)` | The input for a prompt, withdraw, send-now, interrupt, job stop or switch-back in the kind's arm (None for an act the kind has no input for), and a new agent's create request: the picked provider, the kind its host starts it as, and the chosen settings. The runtimes and the browser bridge build their inputs here, so no client holds a kind arm of its own. |
+| `act_input(kind, act)`, `create_request(provider, chosen)` | The input for a prompt, withdraw, send-now, interrupt or job stop in the kind's arm (None for an act the kind has no input for), and a new agent's create request: the picked provider and the chosen settings. The runtimes and the browser bridge build their inputs here, so no client holds a kind arm of its own. |
 | `form_problems(fields, values)`, `form_answer(card, values)` | A tool server's form, checked and encoded once for every client: given one `FormValue` per field (typed text, a toggle, a choice or picks by position), each field's `FieldProblem` (required and empty, not a number or not a whole one, out of the schema's range, too short or long, too few or many picked), or the Submit carrying the JSON object the schema describes. |
-| `composer(state, now_ms)`, `waiting(state)`, `switched_away(state)` | The composer mode, the activity line inside it, and whether terminal Claude's own view is on another conversation (prompts are refused until `Session::switch_back` takes it back); the waiting reason. |
+| `composer(state, now_ms)`, `waiting(state)` | The composer mode and the activity line inside it; the waiting reason. |
 | `composer_tokens(draft, attachments)`, `segments(text, attachments)` | Text runs and attachment chips at their placeholder positions. |
 | `queue_rows(state)`, `sends_to_feed(state)`, `prompts_underway(state, in_feed)`, `refused_prompts(state)` | Queued prompts (withdraw, and send now only where the agent's capabilities say `sends_now`); whether a new prompt lands at the feed's end or in the queue; this client's prompts on their way, each where it was first drawn, sending or may not have arrived; the prompts the agent refused, with why. |
 | `overview(state, changed)`, `changes(changed)`, `Comparison::base()`, `lists_changes(state)` | The `Overview`: tasks, background jobs (each with its `JobStop`: unavailable where the agent's capabilities say it stops no one job, or for a job with no key, offered with its key, stopping, or refused with the provider's words), failed tool servers, usage near a limit, and the changed files by folder (root files first, renames with their old path) as the agent's host answered `GetChanges`, with the base it used; what a comparison asks for: HEAD, or nothing for the host's own rule on the branch. |
 | `context(state)`, `sign_in(state)` | Context use (near full from 80%) and a sign-in problem, with the provider's name and its host's words for signing in (the descriptor's `sign_in_hint`, which may mark commands in backticks). |
 | `untaken(state, attachments)`, `untaken_file(state, mime)` | The first attachment the agent's capabilities say it does not take (`Untaken::Images` or `Files`), so a client refuses it before storing the file; pasted text and page comments always go. |
-| `settings(state)`, `setting_input(kind, change)` | What the agent offers to change (models, efforts, permissions, modes, commands), each choice named and its current one marked; how each setting changes (`Changeable`: a pick, the agent's own cycle, typing its own command, or not offered); and the input a pick sends. |
+| `settings(state)`, `setting_input(kind, change)` | What the agent offers to change (models, efforts, permissions, modes, commands), each choice named and its current one marked; whether each setting is offered, which the catalogue alone decides; and the input a pick sends. |
 | `controls(state)` | The `ControlsSummary` beside the composer: the running model by its one name, the effort in force, and the permission and mode only while they are not the agent's normal ones. |
 | `new_agent_settings(catalogue, chosen)`, `new_agent_pick(catalogue, chosen, pick)` | A new agent's settings from its host's catalogue, in the settings view's own choices (what can be set at start, the chosen ones marked, the normal mode in force when none is chosen, a chosen value the host does not list kept); and what is chosen after a pick: another model starts at its default effort and gives up a permission it does not take for the normal one, and picking the normal mode leaves the mode unchosen. |
 | `fleet_view(fleet, local_host, lines, expand, keep)`, `session_line(state, now_ms)` | Home's sections (needs you, live, exited) with each family in its loudest member's section, newest since-when first, whether each starts folded, and every row's second line; the fleet-wide counts of agents that need you and that are working; what one session knows for that line. |
-| `fleet_card(fleet, local_host, agent_id)`, `family_header(fleet, local_host, agent_id)` | One agent's card (name, branch, host and its reach, how it ended, family counts, whether it is a provider subagent, its provider id and the name its host's descriptor gives it, else the name `wire::agents::display_name` knows the id by (Claude, Codex, a built-in ACP agent), else the id, and whether it can be attached in its own terminal, from what its host's entry says its provider can do when the host starts that provider as the agent's own kind, else not), and a chat's family header with how many of the family need you. |
+| `fleet_card(fleet, local_host, agent_id)`, `family_header(fleet, local_host, agent_id)` | One agent's card (name, branch, host and its reach, how it ended, family counts, whether it is a provider subagent, its provider id and the name its host's descriptor gives it, else the name `wire::agents::display_name` knows the id by (Claude, Codex, a built-in ACP agent), else the id), and a chat's family header with how many of the family need you. |
 | `opened_agent(fleet, agent_id)`, `group_state(fleet, agents)`, `chat_agents(state, fleet)` | The agent a call row opens as its fleet row has it (its key to open, its title else its name, its kind, its `PhaseView`), or None when the fleet does not hold it; what a group's agents come to (`GroupState`: running, needing you, idle, finished, ended, failed, unknown); and every agent a chat's held rows open with each group's state, which the phone is handed when the fleet moves. |
 | `toggle_group(state, member, open)`, `toggle_run(state, member, open)` | Opens or closes the group a call belongs to, or the run a step belongs to, in the set the client's `FoldState` holds for it. |
 | `reach(fleet, local_host, host)` | How this machine reaches a host: online over a route; away, meaning only that the relay refused it for the account's free plan and upgrading reaches it; or offline, for a reason this machine can name (this machine is signed out, or the host no longer trusts it) or for none. |
@@ -532,8 +531,8 @@ if the runtime's source for that agent is current, or after the delta if it is c
   answered as any ask is, to its id; the daemon passes answers and stops to the process that runs it and refuses
   the rest. Nothing keyed on a folder, a terminal or a composer applies to it: `settings` offers nothing to pick
   and no command, `lists_changes` is false (its files are its parent's), the runtime fetches no catalogue and keeps no
-  draft for it, terminal attach refuses it, and its fleet card says `native`, so no client offers it a resume, a
-  delete, a pin or a terminal. Its overview leaves out its own job, which the composer stops.
+  draft for it, and its fleet card says `native`, so no client offers it a resume, a
+  delete or a pin. Its overview leaves out its own job, which the composer stops.
 
 ### Sending
 
@@ -563,11 +562,9 @@ session is `Ended` instead.
 Some commands are the client's, the same on every client, and never reach the agent: `/model` and `/effort` (bare,
 they open amux's picker; with a value, they set it through the kind's typed input) and `/rename` (amux's rename).
 `settings(state).commands` lists them first, `/model` only with two models to choose between and `/effort` only
-with two efforts, and a provider command of the same name gives way to them (headless Claude lists all three
+with two efforts, and a provider command of the same name gives way to them (Claude lists all three
 itself). `slash(state, text)` says what a typed draft is: `Prompt` (send it as typed; Claude runs its own commands
-from the text), `Pick`, `Set(input)`, `Rename(name)`, `Typed(text)` (where the agent's capabilities say a setting
-changes by a typed command, as terminal Claude's model and effort do, the pick is typed as that command and the
-value, `/model <value>`), `Unknown` for a value the agent does not offer, and
+from the text), `Pick`, `Set(input)`, `Rename(name)`, `Unknown` for a value the agent does not offer, and
 `Refused` for a command Codex does not run: Codex runs only the commands amux implements for it, and any other `/…`
 would reach its model as words; for a skill's name `hint` carries the `$name` mention to type. Only a first word of
 a slash and a name is a command, so a path is words. Each `CommandView` says how it is typed: `sigil` is `/` for a

@@ -18,9 +18,8 @@
 //! armed fires.
 //!
 //! An agent without a parent whose spec carries the suspension delay
-//! suspends itself once it has been idle that long. For it the world also
-//! attaches and detaches terminal clients, and its provider runs background
-//! jobs in a turn (each one's end reported in a turn the provider then
+//! suspends itself once it has been idle that long. For it the provider
+//! also runs background jobs in a turn (each one's end reported in a turn the provider then
 //! starts itself), schedules a wake-up in a turn (which later fires as a
 //! turn of its own), and is granted a permission for its session when the
 //! daemon answers an ask. The daemon resumes a suspended agent with a
@@ -83,8 +82,6 @@ pub struct AgentLifecycle {
     /// The spec carries the suspension delay: an agent without a parent
     /// suspends once idle that long.
     pub suspends: bool,
-    /// Terminal clients that attach, all told; each may leave.
-    pub attaches: u8,
     /// Background jobs the provider starts in a turn, all told.
     pub jobs: u8,
     /// Wake-ups the provider schedules in a turn, all told.
@@ -109,7 +106,6 @@ impl AgentLifecycle {
             provider_exits: 1,
             stops: 2,
             suspends: false,
-            attaches: 0,
             jobs: 0,
             wakeups: 0,
             grants: 0,
@@ -118,9 +114,9 @@ impl AgentLifecycle {
     }
 
     /// An agent without a parent that suspends, with every input to its
-    /// idleness once: a terminal client, a background job, a wake-up and
-    /// a grant for the session, at bounds that keep `just test` quick:
-    /// 1,819,692 states, in about 5 s on an M-series Mac's cores.
+    /// idleness once: a background job, a wake-up and a grant for the
+    /// session, at bounds that keep `just test` quick:
+    /// 502,023 states, in about 5 s on an M-series Mac's cores.
     pub const fn suspending() -> Self {
         Self {
             one_shot: false,
@@ -131,7 +127,6 @@ impl AgentLifecycle {
             provider_exits: 1,
             stops: 1,
             suspends: true,
-            attaches: 1,
             jobs: 1,
             wakeups: 1,
             grants: 1,
@@ -160,7 +155,6 @@ impl AgentLifecycle {
             provider_exits: 2,
             stops: 2,
             suspends: false,
-            attaches: 0,
             jobs: 0,
             wakeups: 0,
             grants: 0,
@@ -169,8 +163,8 @@ impl AgentLifecycle {
     }
 
     /// The suspending agent whose interpreter housekeeps while idle after
-    /// `after_ms`, with a terminal client to break its stretches: about
-    /// 217,000 states in under two seconds on an M-series Mac's cores.
+    /// `after_ms`, with messages to break its stretches: about
+    /// 51,000 states in about a second on an M-series Mac's cores.
     pub const fn housekeeping(after_ms: u64) -> Self {
         Self {
             jobs: 0,
@@ -256,10 +250,6 @@ pub enum Action {
     /// The daemon resumes the exited agent with the message it refused, or
     /// a suspended one with a new message.
     Resume,
-    /// A terminal client attaches to the agent's terminal.
-    Attach,
-    /// A terminal client leaves.
-    Leave,
     /// The provider starts background job `n` in the turn it runs.
     JobStart(u8),
     /// Background job `n` ends; between turns, the provider owes a turn
@@ -410,7 +400,6 @@ struct Seen {
     resumed_from_suspension: bool,
     /// The provider was interrupted while its agent was exiting suspended.
     interrupted_suspending: bool,
-    attaches: u8,
     jobs: u8,
     wakeups: u8,
     grants: u8,
@@ -469,8 +458,6 @@ pub struct State {
     timers: BTreeMap<TimerId, u64>,
     provider: Provider,
     daemon: Daemon,
-    /// Terminal clients attached to this incarnation's terminal.
-    attached: u8,
     seen: Seen,
 }
 
@@ -491,7 +478,6 @@ impl State {
     fn quiet(&self) -> bool {
         !self.exited()
             && self.provider.quiet()
-            && self.attached == 0
             && self.seen.queued.is_empty()
             && self.seen.accepted.is_subset(&self.seen.taken)
     }
@@ -782,7 +768,6 @@ impl Machine for AgentLifecycle {
             timers: BTreeMap::new(),
             provider: Provider::STARTED,
             daemon: Daemon::default(),
-            attached: 0,
             seen: Seen::default(),
         };
         self.started(&mut state, agent, out);
@@ -798,12 +783,6 @@ impl Machine for AgentLifecycle {
                 out.push(Action::Resume);
             }
             return;
-        }
-        if s.seen.attaches < self.attaches {
-            out.push(Action::Attach);
-        }
-        if s.attached > 0 {
-            out.push(Action::Leave);
         }
         if s.timers.contains_key(&TimerId::Suspend) {
             out.push(Action::SuspendExpires);
@@ -920,7 +899,6 @@ impl AgentLifecycle {
                 }),
             );
             state.provider = Provider::STARTED;
-            state.attached = 0;
             state.seen.accepted.clear();
             state.seen.decided = None;
             state.seen.exited = None;
@@ -936,17 +914,6 @@ impl AgentLifecycle {
         let deciding = agent.exiting().is_none();
         let turn_running = s.provider.turn;
         let fed = match action {
-            Action::Attach | Action::Leave => {
-                if *action == Action::Attach {
-                    state.seen.attaches += 1;
-                    state.attached += 1;
-                } else {
-                    state.attached -= 1;
-                }
-                VecDeque::from([Input::Attached {
-                    clients: u32::from(state.attached),
-                }])
-            }
             Action::JobStart(n) => {
                 state.seen.jobs += 1;
                 state.provider.jobs.insert(*n);
@@ -979,8 +946,8 @@ impl AgentLifecycle {
                 state.seen.grants += 1;
                 let answer = wire::Input::new(
                     format!("g{}", state.seen.grants).into_bytes(),
-                    wire::ClaudeSdkInput {
-                        of: Some(wire::claude_sdk_input::Of::Answer(wire::ClaudeAnswer {
+                    wire::ClaudeInput {
+                        of: Some(wire::claude_input::Of::Answer(wire::ClaudeAnswer {
                             ask_key: format!("a{}", state.seen.asks),
                             of: Some(wire::claude_answer::Of::Permission(
                                 wire::PermissionAnswer {
@@ -1043,7 +1010,7 @@ impl AgentLifecycle {
             Action::Input => {
                 state.daemon.inputs += 1;
                 let id = format!("i{}", state.daemon.inputs);
-                let input = interpret::claude_sdk_input(
+                let input = interpret::claude_input(
                     id.clone().into_bytes(),
                     &FixtureInput::Prompt {
                         text: format!("input {id}"),
@@ -1105,7 +1072,6 @@ impl AgentLifecycle {
                     alive: false,
                     ..Provider::STARTED
                 };
-                state.attached = 0;
                 VecDeque::from([Input::ProviderExited { code: Some(0) }])
             }
             Action::Resume => unreachable!("taken above"),
@@ -1181,7 +1147,7 @@ impl AgentLifecycle {
             Property::always(
                 "an agent suspends only after unbroken quiet: when it decides to suspend, the world \
                  has had no turn, nothing queued or pending, no background job, no turn owed, no \
-                 wake-up, no grant for the session and no terminal attached for the whole delay",
+                 wake-up and no grant for the session for the whole delay",
                 |_, s: &State| {
                     s.seen.decided.as_ref().is_none_or(|decided| {
                         decided.cause != ExitCause::Suspended

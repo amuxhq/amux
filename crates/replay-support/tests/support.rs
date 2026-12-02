@@ -94,7 +94,7 @@ impl Dumped {
     }
 }
 
-/// `amux dump` on a net of one host and one headless Claude agent on the
+/// `amux dump` on a net of one host and one Claude agent on the
 /// fake provider, after two turns: thinking and an answer, then another,
 /// each streamed in two chunks. No client is attached, as from the command line.
 pub fn healthy() -> Dumped {
@@ -142,7 +142,7 @@ pub fn healthy() -> Dumped {
     Dumped { dir }
 }
 
-/// `amux dump` on a net of one host and one headless Claude agent in a git
+/// `amux dump` on a net of one host and one Claude agent in a git
 /// repository on `main`, a branch shorter than any alias of the kind
 /// `branch-1`, after two turns; beside it each of the live store's rows as
 /// [`shapes`] writes them, read once the dump was taken.
@@ -394,7 +394,7 @@ pub fn core_violation() -> Dumped {
     let mut store = Sqlite::open(&core.join("store.sqlite"), host.to_vec()).unwrap();
     let row = AgentRow::new(
         AgentKey::new(host.to_vec(), agent.to_vec()),
-        wire::Kind::ClaudeSdk,
+        wire::Kind::Claude,
         "/src/amux",
     );
     store.put_agent(&row).unwrap();
@@ -455,7 +455,7 @@ pub fn client_violation() -> Dumped {
     let row = wire::Agent {
         agent_id: id.clone(),
         host_id: host,
-        kind: wire::Kind::ClaudeSdk as i32,
+        kind: wire::Kind::Claude as i32,
         lifecycle: wire::Lifecycle::Live as i32,
         ..wire::Agent::default()
     };
@@ -463,7 +463,7 @@ pub fn client_violation() -> Dumped {
         key: format!("item-{order}"),
         order,
         revision: order + 1,
-        kind: wire::Kind::ClaudeSdk as i32,
+        kind: wire::Kind::Claude as i32,
         ..wire::Item::default()
     };
     let opening = [

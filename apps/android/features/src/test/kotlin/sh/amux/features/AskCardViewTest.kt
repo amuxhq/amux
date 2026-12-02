@@ -76,21 +76,15 @@ class AskCardViewTest {
         state: CardState = CardState.Open,
         position: Long = 1L,
         count: Long = 1L,
-        questionNote: Boolean = false,
-        questionSkip: Boolean = false,
-        questionReply: Boolean = false,
         stopsTurn: Boolean = true,
     ): AskCard = AskCard(
-        kind = Kind.ClaudeSdk,
+        kind = Kind.Claude,
         key = "ask-1",
         itemKey = "item-1",
         position = position,
         count = count,
         body = body,
         choices = choices,
-        questionNote = questionNote,
-        questionSkip = questionSkip,
-        questionReply = questionReply,
         replyInstead = false,
         stopsTurn = stopsTurn,
         defaultToNo = false,
@@ -311,7 +305,6 @@ class AskCardViewTest {
                 ),
             ),
             choices = emptyList(),
-            questionSkip = true,
         )
 
         composeRule.setContent {
@@ -442,7 +435,7 @@ class AskCardViewTest {
     }
 
     @Test
-    fun linkAccessAndUnanswerableAsksEmitExpectedActions() {
+    fun linkAndAccessAsksEmitExpectedActions() {
         val actions = mutableListOf<AskAction>()
         val linkCard = card(
             body = AskBody.Link(
@@ -565,19 +558,19 @@ class AskCardViewTest {
     }
 
     @Test
-    fun unanswerableAndCardStatesRenderCorrectly() {
+    fun anAskThisBuildCannotReadSaysSoAndOffersOnlyTheStop() {
         val actions = mutableListOf<AskAction>()
-        val unanswerable = card(
-            body = AskBody.Unanswerable("Custom provider prompt"),
-            choices = emptyList(),
-        )
+        val unknown = card(body = AskBody.Unknown, choices = emptyList())
         composeRule.setContent {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
-                AskCardView(card = unanswerable, onAction = { actions += it })
+                AskCardView(card = unknown, onAction = { actions += it })
             }
         }
 
-        composeRule.onNodeWithText("Custom provider prompt").assertIsDisplayed()
+        composeRule.onNodeWithText("Can\u2019t answer this here").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "The agent is asking something this version of amux can\u2019t read. Interrupt the turn to move on.",
+        ).assertIsDisplayed()
         composeRule.onNodeWithTag(AskReviewTags.ASK_STOP).performClick()
         assertEquals(AskAction.Interrupt, actions.last())
     }
@@ -657,8 +650,6 @@ class AskCardViewTest {
                 ),
             ),
             choices = emptyList(),
-            questionNote = true,
-            questionReply = true,
         )
 
         composeRule.setContent {
@@ -861,7 +852,6 @@ class AskCardViewTest {
                 ),
             ),
             choices = emptyList(),
-            questionReply = true,
         )
 
         composeRule.setContent {

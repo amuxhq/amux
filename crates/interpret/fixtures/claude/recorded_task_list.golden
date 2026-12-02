@@ -1,0 +1,87 @@
+## 0 initial
+snapshot capabilities stops_job resumable sends_now images files passes_unknown_commands forks permission_ends_plan
+snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+## 2 recorded 1: fact Stream type=control_response
+effect write "{\"request\":{\"subtype\":\"get_settings\"},\"request_id\":\"amux-1\",\"type\":\"control_request\"}"
+effect catalogue b2e079ac models=[opus{low/medium/high/xhigh/max},fable{low/medium/high/xhigh/max},sonnet{low/medium/high/xhigh/max},haiku{low/medium/high/xhigh/max},claude-haiku-4-5-20251001,claude-sonnet-5{low/medium/high/xhigh/max},claude-opus-5{low/medium/high/xhigh/max},claude-fable-5{low/medium/high/xhigh/max},claude-opus-4-8{low/medium/high/xhigh/max},claude-opus-4-7{low/medium/high/xhigh/max},claude-opus-4-6{low/medium/high/max},claude-sonnet-4-6{low/medium/high/max}] commands=47 permissions=[default,acceptEdits,auto] modes=[default,plan]
+snapshot catalogue b2e079ac
+snapshot IDLE queue=[] working_on=- at=1793424957792 conversation=? model_name=? sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+## 4 recorded 3: fact Stream type=control_response
+snapshot settings model=claude-haiku-5-5 effort=high permission=? mode=?
+snapshot IDLE queue=[] working_on=- at=1793424957799 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+## 6 recorded 5: input 0x3ddeaf36359b49ca9f0dec2c4b827104
+effect reply 0x3ddeaf36359b49ca9f0dec2c4b827104 accepted
+effect user 3ddeaf36-359b-49ca-9f0d-ec2c4b827104 "Track this work with your task or todo tool: create three tasks named Draft, Review and Publish. Then mark Draft in progress, then mark Draft completed. Do nothing else, then stop."
+item boundary:1 boundary final at=1793424957841 text="" BOUNDARY_KIND_STARTED
+item 3ddeaf36-359b-49ca-9f0d-ec2c4b827104 prompt final input=0x3ddeaf36359b49ca9f0dec2c4b827104 at=1793424957841 text="Track this work with your task or todo tool: create three tasks named Draft, Review and Publish. Then mark Draft in progress, then mark Draft completed. Do nothing else, then stop." turn=1
+snapshot WORKING queue=[] working_on=- at=1793424957841 conversation=? model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[]
+turn 1 open at=1793424957841 opened_by=[3ddeaf36-359b-49ca-9f0d-ec2c4b827104]
+## 12 recorded 11: fact Stream type=system subtype=init uuid=5a0981dc-40a2-4943-8fe0-50a1e4891911
+item boundary:1 boundary final at=1793424957956 text="" BOUNDARY_KIND_STARTED
+snapshot settings model=claude-haiku-5-5 effort=high permission=default mode=default
+snapshot WORKING queue=[] working_on=- at=1793424957956 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+## 14 recorded 13: fact Stream type=system subtype=status uuid=69b67ce0-4390-4b3c-af85-c14159f043a4
+item 69b67ce0-4390-4b3c-af85-c14159f043a4 status final at=1793424957959 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
+## 17 recorded 16: fact Stream type=stream_event uuid=73be261e-5692-4ce2-b90b-8638ccc164a7
+snapshot WORKING queue=[] working_on=- at=1793424958843 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=8586/? tasks=? active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+## 37 recorded 36: fact Stream type=user uuid=4bbe2483-576f-498c-a883-f3102a775fab
+snapshot WORKING queue=[] working_on=- at=1793424959140 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=8586/? tasks=[1:TASK_LIST_STATUS_PENDING:"Draft"] active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+## 54 recorded 53: fact Stream type=user uuid=944cfb09-456e-487b-8efb-56185c3b7a60
+snapshot WORKING queue=[] working_on=- at=1793424959513 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=8586/? tasks=[1:TASK_LIST_STATUS_PENDING:"Draft",2:TASK_LIST_STATUS_PENDING:"Review"] active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+## 56 recorded 55: fact Stream type=user uuid=08cc7681-109b-4c89-be83-b50476536a42
+snapshot WORKING queue=[] working_on=- at=1793424959515 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=8586/? tasks=[1:TASK_LIST_STATUS_PENDING:"Draft",2:TASK_LIST_STATUS_PENDING:"Review",3:TASK_LIST_STATUS_PENDING:"Publish"] active=[] usage=? servers=[amux:TOOL_SERVER_STATUS_READY]
+## 61 recorded 60: fact Stream type=rate_limit_event uuid=23037a8d-2603-45df-8ab1-6bcc3f611fce
+snapshot WORKING queue=[] working_on=- at=1793424959524 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=8586/? tasks=[1:TASK_LIST_STATUS_PENDING:"Draft",2:TASK_LIST_STATUS_PENDING:"Review",3:TASK_LIST_STATUS_PENDING:"Publish"] active=[] usage=ok 5h:22%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+## 63 recorded 62: fact Stream type=system subtype=status uuid=64321aaf-ca6f-48af-90c3-ccf24a8c1c02
+item 64321aaf-ca6f-48af-90c3-ccf24a8c1c02 status final at=1793424959528 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
+## 65 recorded 64: fact Stream type=stream_event uuid=e40b0f26-5328-44d0-b5f3-a484d52ec417
+snapshot WORKING queue=[] working_on=- at=1793424960348 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=8961/? tasks=[1:TASK_LIST_STATUS_PENDING:"Draft",2:TASK_LIST_STATUS_PENDING:"Review",3:TASK_LIST_STATUS_PENDING:"Publish"] active=[] usage=ok 5h:22%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+## 81 recorded 80: fact Stream type=user uuid=2b030979-e1c0-447e-83c8-934fc375f713
+snapshot WORKING queue=[] working_on=- at=1793424960493 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=8961/? tasks=[1:TASK_LIST_STATUS_IN_PROGRESS:"Draft",2:TASK_LIST_STATUS_PENDING:"Review",3:TASK_LIST_STATUS_PENDING:"Publish"] active=[] usage=ok 5h:22%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+## 86 recorded 85: fact Stream type=system subtype=status uuid=cdd8061a-5b3b-4a13-9154-2f7798fffafa
+item cdd8061a-5b3b-4a13-9154-2f7798fffafa status final at=1793424960506 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
+## 88 recorded 87: fact Stream type=stream_event uuid=e96a7895-37b6-47e2-87f2-a22c561ec13c
+snapshot WORKING queue=[] working_on=- at=1793424961379 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=9075/? tasks=[1:TASK_LIST_STATUS_IN_PROGRESS:"Draft",2:TASK_LIST_STATUS_PENDING:"Review",3:TASK_LIST_STATUS_PENDING:"Publish"] active=[] usage=ok 5h:22%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+## 102 recorded 101: fact Stream type=user uuid=6a516153-4dd4-4b0c-a6f0-4786564a3fc7
+snapshot WORKING queue=[] working_on=- at=1793424961520 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=9075/? tasks=[1:TASK_LIST_STATUS_COMPLETED:"Draft",2:TASK_LIST_STATUS_PENDING:"Review",3:TASK_LIST_STATUS_PENDING:"Publish"] active=[] usage=ok 5h:22%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+## 107 recorded 106: fact Stream type=system subtype=status uuid=5516b0ce-1a63-4d4e-a1a2-85119a0f956f
+item 5516b0ce-1a63-4d4e-a1a2-85119a0f956f status final at=1793424961531 text="" CLAUDE_STATUS_KIND_UNSPECIFIED requesting turn=1
+## 109 recorded 108: fact Stream type=stream_event uuid=7a5634ea-359c-461c-9c4a-8cfd1b42c72c
+snapshot WORKING queue=[] working_on=- at=1793424962400 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=9187/? tasks=[1:TASK_LIST_STATUS_COMPLETED:"Draft",2:TASK_LIST_STATUS_PENDING:"Review",3:TASK_LIST_STATUS_PENDING:"Publish"] active=[] usage=ok 5h:22%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+## 110 recorded 109: fact Stream type=stream_event uuid=7b34a25f-56f9-45b5-b085-6b9b9c642ee4
+item msg_011CgZmmsLxyaGsPZJnsPRnC:0 message open at=1793424962400 text="" turn=1
+## 111 recorded 110: fact Stream type=stream_event uuid=c938d3ae-4f58-47a3-bcb1-516ee89dc9ac
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 "Created three tasks ("
+## 113 recorded 112: fact Stream type=stream_event uuid=d15d89e4-4f93-4edb-8a7e-b75b745f38b3
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 "Draft, Review,"
+## 115 recorded 114: fact Stream type=stream_event uuid=5d598fa0-5ab5-4ea2-ac4a-235bfbd52a44
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 " Publish)."
+## 117 recorded 116: fact Stream type=stream_event uuid=9db1a4bb-5083-40b7-a46c-54a3745f2688
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 " Marked Draft in prog"
+## 119 recorded 118: fact Stream type=stream_event uuid=3a6414a7-8d5c-4e75-ba81-c333ada8966b
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 "ress,"
+## 121 recorded 120: fact Stream type=stream_event uuid=12c49295-d13d-4b44-9946-ebc86f17bd47
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 " then completed."
+## 122 recorded 121: fact Stream type=stream_event uuid=52452e2d-9403-441f-8754-ec55ef993274
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 " Review"
+## 124 recorded 123: fact Stream type=stream_event uuid=f328dc7a-5ce3-48d7-bf76-a975556085b4
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 " and Publish are still pending"
+## 126 recorded 125: fact Stream type=stream_event uuid=8761ea32-5008-4fd0-a20b-b14a4f1578e1
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 ","
+## 127 recorded 126: fact Stream type=stream_event uuid=1edc6871-d544-483c-890e-2b0ad9523cd9
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 " and I've"
+## 128 recorded 127: fact Stream type=stream_event uuid=32e01cba-0663-40fe-b52d-6e6adaf8ec44
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 " stopped here"
+## 130 recorded 129: fact Stream type=stream_event uuid=5a588435-d1b1-48c4-b373-b6122adc266d
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 " as"
+## 132 recorded 131: fact Stream type=stream_event uuid=5e1bff8d-9611-4faa-8fac-c1774217720a
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 " as"
+## 134 recorded 133: fact Stream type=stream_event uuid=425b1ac3-2f78-4110-a8aa-eebbce2fb011
+append msg_011CgZmmsLxyaGsPZJnsPRnC:0 "ked."
+## 136 recorded 135: fact Stream type=assistant uuid=508ecec3-a68d-40d3-9260-97fc1ce415fe
+item msg_011CgZmmsLxyaGsPZJnsPRnC:0 message final at=1793424962400 text="Created three tasks (Draft, Review, Publish). Marked Draft in progress, then completed. Review and Publish are still pending, and I've stopped here as asked." turn=1
+## 143 recorded 142: fact Stream type=result subtype=success uuid=e20a5ada-67cc-4b8f-b3c5-56a944431a02
+snapshot said "Created three tasks (Draft, Review, Publish). Marked Draft in progress, then completed. Review and Publish are still pending, and I've stopped here as asked."
+snapshot IDLE queue=[] working_on=- at=1793424962666 conversation=50a7b903-a04c-4432-af2d-4b024b97a8f1 model_name="Haiku 5.5" sign_in=SIGNED_IN <REDACTED_IDENTIFIER> background=? asks=[] context=9187/1000000 tasks=[1:TASK_LIST_STATUS_COMPLETED:"Draft",2:TASK_LIST_STATUS_PENDING:"Review",3:TASK_LIST_STATUS_PENDING:"Publish"] active=[] usage=ok 5h:22%(ok) 7d:2%(?) servers=[amux:TOOL_SERVER_STATUS_READY]
+turn 1 ended completed at=1793424962666 started=1793424957841 opened_by=[3ddeaf36-359b-49ca-9f0d-ec2c4b827104] steers=[] answer=[msg_011CgZmmsLxyaGsPZJnsPRnC:0] measured=4723
+report 1

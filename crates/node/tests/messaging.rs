@@ -16,8 +16,8 @@ use support::synthetic::*;
 use support::*;
 use tonic::Code;
 use wire::{
-    AgentRef, ClaudeSdkInput, Envelope, Input, Lifecycle, PromptInput, SendInputRequest,
-    SendInputResponse, claude_sdk_input, send_input_response, sender,
+    AgentRef, ClaudeInput, Envelope, Input, Lifecycle, PromptInput, SendInputRequest,
+    SendInputResponse, claude_input, send_input_response, sender,
 };
 
 use crate::support;
@@ -58,8 +58,8 @@ async fn crash(daemon: Daemon, runtime: Arc<ProfileRuntime>) {
 fn prompt(id: &[u8], text: &str) -> Input {
     Input::new(
         id.to_vec(),
-        ClaudeSdkInput {
-            of: Some(claude_sdk_input::Of::Prompt(PromptInput {
+        ClaudeInput {
+            of: Some(claude_input::Of::Prompt(PromptInput {
                 text: text.to_owned(),
                 attachments: Vec::new(),
             })),

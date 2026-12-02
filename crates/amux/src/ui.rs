@@ -1,19 +1,11 @@
 //! Bare `amux`: the terminal client on the selected profile; and `amux
-//! attach`, which opens one agent's chat in it or in the agent's own
-//! interface, whose fleet chord opens the client over it.
+//! attach`, which opens it on one agent's chat.
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Result, anyhow};
-use settings::{ChatInSetting, InstallationConfig, ThemeSetting, UiSettings};
-use tui::{
-    AttachFn, AttachReturn, TerminalColors, Theme, TuiConfig, detect_color_mode,
-    query_terminal_colors,
-};
-use wire::Agent;
-
-use crate::attach::{Attacher, Outcome, farewell};
+use anyhow::Result;
+use settings::{InstallationConfig, ThemeSetting, UiSettings};
+use tui::{TerminalColors, Theme, TuiConfig, detect_color_mode, query_terminal_colors};
 
 /// How long to wait for a terminal to say what colours it paints with.
 /// Terminals that answer do so in a few milliseconds; the bound is for the
@@ -26,9 +18,8 @@ pub async fn run(
     cloud_url: &str,
 ) -> Result<()> {
     let profile = crate::connect::profile(config, profile).await?;
-    let attacher = Attacher::new(&profile, config.keybinds.leader.clone())?;
     let desk = desk(config, &profile, cloud_url, true).await;
-    open(config, &profile, attacher, None, desk).await
+    open(config, &profile, None, desk).await
 }
 
 /// Onboarding and the settings screen, through the front door; none when
@@ -57,43 +48,18 @@ async fn desk(
     })
 }
 
-/// `amux attach`: the agent's chat on this terminal, in the interface asked
-/// for or configured. Its own interface opens where it has one here, with
-/// the fleet over it on the fleet chord; anywhere else, amux's chat opens,
-/// unless its own was asked for by name, which is refused with the reason.
-pub async fn attach(
-    config: &InstallationConfig,
-    profile: Option<&str>,
-    agent: &str,
-    asked: Option<ChatInSetting>,
-) -> Result<()> {
+/// `amux attach`: the terminal client, open on the agent's chat.
+pub async fn attach(config: &InstallationConfig, profile: Option<&str>, agent: &str) -> Result<()> {
     let profile = crate::connect::profile(config, profile).await?;
     let client = crate::connect::client_of(&profile).await?;
     let agent = crate::verbs::resolve(&client, agent).await?;
-    let mut attacher = Attacher::new(&profile, config.keybinds.leader.clone())?;
     let desk = desk(config, &profile, "", false).await;
-    if asked.unwrap_or(config.ui.chat_in) == ChatInSetting::Native {
-        match attacher.refusal(&agent) {
-            None => {
-                return match attacher.attach(&agent).await? {
-                    Outcome::Fleet => open(config, &profile, attacher, None, desk).await,
-                    outcome => {
-                        println!("{}", farewell(&agent, &outcome));
-                        Ok(())
-                    }
-                };
-            }
-            Some(why) if asked == Some(ChatInSetting::Native) => return Err(anyhow!(why)),
-            Some(_) => {}
-        }
-    }
-    open(config, &profile, attacher, Some(agent.agent_id), desk).await
+    open(config, &profile, Some(agent.agent_id), desk).await
 }
 
 async fn open(
     config: &InstallationConfig,
     profile: &wire::Profile,
-    attacher: Attacher,
     initial_chat: Option<Vec<u8>>,
     desk: Option<tui::DeskConfig>,
 ) -> Result<()> {
@@ -111,32 +77,12 @@ async fn open(
         theme,
         initial_chat,
         version: node::version().to_owned(),
-        local_host: attacher.local_host().to_vec(),
+        local_host: profile.id.clone(),
         layout: Some(config.root.join("tui").join("layout.json")),
-        chat_in: config.ui.chat_in,
         system_clipboard: std::env::var_os("SSH_TTY").is_none()
             && std::env::var_os("SSH_CONNECTION").is_none(),
     };
-    tui::run(node, tui_config, desk, attach_fn(attacher)).await
-}
-
-/// The fleet's raw attach. Only the fleet chord comes back to the fleet;
-/// a detach or the agent ending leaves for the shell, as `amux attach`
-/// does.
-fn attach_fn(attacher: Attacher) -> AttachFn {
-    let attacher = Arc::new(tokio::sync::Mutex::new(attacher));
-    Box::new(move |agent: Agent| {
-        let attacher = attacher.clone();
-        Box::pin(async move {
-            match attacher.lock().await.attach(&agent).await? {
-                Outcome::Fleet => Ok(AttachReturn::Fleet(None)),
-                outcome => {
-                    println!("{}", farewell(&agent, &outcome));
-                    Ok(AttachReturn::Exit)
-                }
-            }
-        })
-    })
+    tui::run(node, tui_config, desk).await
 }
 
 /// The colour facts the environment states, read once at the edge.

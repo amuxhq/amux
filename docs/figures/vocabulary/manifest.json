@@ -65,13 +65,13 @@
       "theme": "light",
       "viewport": [
         100,
-        26
+        37
       ],
       "pixels": [
         1000,
-        902
+        814
       ],
-      "sha256": "a07a83c66661cd3a97355434e1083abba7c8275700ed9b9fb1b0e28ff9c249ab"
+      "sha256": "3e4e1914d7d64406843947d90d2e324c1bf446caeb4153af3ac832f332073318"
     },
     {
       "fixture": "row_boundary",
@@ -184,20 +184,6 @@
         242
       ],
       "sha256": "3d2cc1a81cb860ae8540d742f9d2d85ce07befd19ed46e0118f752d1d8ed82ca"
-    },
-    {
-      "fixture": "ask_unanswerable",
-      "file": "ask_unanswerable.light.png",
-      "theme": "light",
-      "viewport": [
-        100,
-        6
-      ],
-      "pixels": [
-        1000,
-        132
-      ],
-      "sha256": "da841ecb36a4e23fdaec0edc713a4bca2590a6c470d7d1cb22a198597a8d8915"
     },
     {
       "fixture": "row_subagent",

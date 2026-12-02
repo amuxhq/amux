@@ -2,7 +2,7 @@
 //! the program's stdin and stdout, on every platform. The messages are
 //! `acp_protocol` types, built here for the handshake and read back by the
 //! interpreter; the process itself is started by the provider module, the
-//! way headless Claude's is.
+//! way Claude's is.
 //!
 //! amux offers the agent no files and no terminals, so the agent does its
 //! own I/O; it does offer elicitation forms and links, which the

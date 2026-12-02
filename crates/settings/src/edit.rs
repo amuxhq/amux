@@ -131,7 +131,7 @@ mod tests {
             text,
             &[
                 ("keep_awake", Some(false.into())),
-                ("new_agent.claude.kind", Some("terminal".into())),
+                ("new_agent.claude.model", Some("opus".into())),
                 ("ui.theme", None),
             ],
         )
@@ -143,15 +143,12 @@ mod tests {
         assert!(!edited.contains("theme"), "{edited}");
         assert!(edited.contains("mystery = 1"), "{edited}");
         assert!(
-            edited.contains("[new_agent.claude]\nkind = \"terminal\""),
+            edited.contains("[new_agent.claude]\nmodel = \"opus\""),
             "{edited}"
         );
         assert!(!config.keep_awake);
-        assert_eq!(
-            config.new_agent.claude_kind,
-            Some(crate::ClaudeKindSetting::Terminal)
-        );
-        assert!(is_set(&edited, "new_agent.claude.kind"));
+        assert_eq!(config.new_agent.of("claude").model.as_deref(), Some("opus"));
+        assert!(is_set(&edited, "new_agent.claude.model"));
         assert!(!is_set(&edited, "ui.theme"));
 
         let refused = edit(text, &[("keep_awake", Some("sometimes".into()))]);

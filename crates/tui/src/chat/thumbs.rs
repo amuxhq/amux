@@ -87,12 +87,6 @@ impl Thumbs {
         self.picker.is_some()
     }
 
-    /// The terminal was left and has come back: what it held is gone.
-    pub fn forget(&mut self) {
-        self.thumbs.clear();
-        self.wanted.clear();
-    }
-
     /// The images to make thumbnails for, each asked once.
     pub fn take_wanted(&mut self) -> Vec<Vec<u8>> {
         self.wanted.drain().collect()

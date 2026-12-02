@@ -7,7 +7,7 @@ fn row(host: &str, id: &str, phase: Phase, parent: Option<(&str, &str)>) -> Agen
     Agent {
         agent_id: id.as_bytes().to_vec(),
         host_id: host.as_bytes().to_vec(),
-        kind: wire::Kind::ClaudeSdk as i32,
+        kind: wire::Kind::Claude as i32,
         name: id.into(),
         lifecycle: Lifecycle::Live as i32,
         status: wire::AgentStatus::in_phase(phase),

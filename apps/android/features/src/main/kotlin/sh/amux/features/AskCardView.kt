@@ -415,7 +415,7 @@ private fun askBodyIcon(body: AskBody): ImageVector = when (body) {
     is AskBody.Form -> Icons.AutoMirrored.Filled.ListAlt
     is AskBody.Link -> Icons.Filled.Link
     is AskBody.Access -> Icons.Filled.Lock
-    is AskBody.Unanswerable -> Icons.Filled.PriorityHigh
+    AskBody.Unknown -> Icons.Filled.PriorityHigh
 }
 
 @Composable
@@ -444,9 +444,6 @@ private fun AskCardBody(
             QuestionAskSection(
                 cardKey = card.key,
                 questions = body.value,
-                takesNote = card.questionNote,
-                skips = card.questionSkip,
-                replies = card.questionReply,
                 keptDraft = keptQuestionDraft,
                 onDraftChange = onQuestionDraftChange,
                 onRespond = { onAction(AskAction.Respond(it, askKey = card.key)) },
@@ -590,7 +587,7 @@ private fun AskCardBody(
                 modifier = modifier,
             )
         }
-        is AskBody.Unanswerable -> {
+        AskBody.Unknown -> {
             Column(
                 modifier = modifier,
                 verticalArrangement = Arrangement.spacedBy(Space.m),
@@ -601,10 +598,7 @@ private fun AskCardBody(
                         .weight(1f, fill = false)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    val reason = body.reason.ifEmpty {
-                        stringResource(R.string.ask_unanswerable_default)
-                    }
-                    AskWhyText(text = reason)
+                    AskWhyText(text = stringResource(R.string.ask_unknown))
                 }
                 AmuxActionButton(
                     label = stringResource(R.string.ask_interrupt),

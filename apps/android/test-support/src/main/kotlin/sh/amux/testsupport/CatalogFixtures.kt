@@ -17,7 +17,6 @@ import sh.amux.values.CardState
 import sh.amux.values.ChangeTotals
 import sh.amux.values.ChangedFile
 import sh.amux.values.Changeability
-import sh.amux.values.Changeable
 import sh.amux.values.Changes
 import sh.amux.values.ChatFrame
 import sh.amux.values.Choice
@@ -312,14 +311,14 @@ internal object CatalogFixtures {
                 "c12",
                 12,
                 command("cargo test -p amux-ui", CallPhase.Succeeded, ms = 12_000L),
-                decision = Decision(outcome = DecisionView.Allowed, elsewhere = false, granted = PermissionGrant.Session),
+                decision = Decision(outcome = DecisionView.Allowed, granted = PermissionGrant.Session),
             ),
             r("c13", 13, command("cargo clippy -p amux-ui", CallPhase.Failed, exit = 1, ms = 6_100L, output = listOf("warning: unused import: `PinError`"), more = 12L)),
             r(
                 "c14",
                 14,
                 command("rm -rf target", CallPhase.Denied, exit = null),
-                decision = Decision(outcome = DecisionView.Denied, elsewhere = false, note = "Use cargo clean instead"),
+                decision = Decision(outcome = DecisionView.Denied, note = "Use cargo clean instead"),
             ),
         ),
         failed = setOf("c13"),
@@ -420,7 +419,7 @@ internal object CatalogFixtures {
     fun subagent(index: Int): AgentKey = AgentKey(host = List(16) { 1 }, agent = List(16) { index })
 
     private fun opened(index: Int, title: String, phase: PhaseView): OpenedAgent =
-        OpenedAgent(agent = subagent(index), name = title, kind = Kind.ClaudeSdk, phase = phase)
+        OpenedAgent(agent = subagent(index), name = title, kind = Kind.Claude, phase = phase)
 
     /** The Agent call that started subagent [agent]. */
     private fun call(id: String, order: Long, description: String, agent: Int, state: CallPhase): Row = ScriptedChat.row(
@@ -479,7 +478,7 @@ internal object CatalogFixtures {
 
     fun nativeFrame(stop: JobStop): ChatFrame = ScriptedChat.frame(
         name = "sub-3f9a01c2",
-        kind = Kind.ClaudeSdk,
+        kind = Kind.Claude,
         phase = PhaseView.Working,
         mode = Composer.Native(stop),
         activity = Activity(kind = ActivityKind.Running("s07"), sinceMs = 0L, elapsedMs = 19_000L, turnElapsedMs = 19_000L),
@@ -503,10 +502,9 @@ internal object CatalogFixtures {
             agent = AgentKey(host = List(16) { 1 }, agent = List(16) { 2 }),
             name = "pairing-audit",
             handle = "pairing-audit",
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             provider = "claude",
             providerName = "Claude",
-            attachable = false,
             attention = Attention.Working,
             cwd = "/Users/ada/src/amux",
             phaseSinceMs = 0L,
@@ -555,7 +553,6 @@ internal object CatalogFixtures {
         kind = kind,
         provider = FixtureProviders.of(kind).first.provider,
         providerName = FixtureProviders.of(kind).first.name,
-        attachable = FixtureProviders.of(kind).second.attachable,
         attention = attention,
         cwd = "",
         phaseSinceMs = 0L,
@@ -576,14 +573,14 @@ internal object CatalogFixtures {
     /** The agents a parent started: one waiting on the person, one working. */
     val family = FamilyHeader(
         children = listOf(
-            startedCard(3, "worker-2", Kind.ClaudeSdk, Attention.NeedsYou, "Laptop"),
+            startedCard(3, "worker-2", Kind.Claude, Attention.NeedsYou, "Laptop"),
             startedCard(4, "worker-3", Kind.Codex, Attention.Working, "Studio"),
         ),
         attention = Attention.NeedsYou,
         needYou = 1,
     )
 
-    val docsSweep = startedCard(5, "docs-sweep", Kind.ClaudeSdk, Attention.Exited, "Studio", ExitCause.Finished)
+    val docsSweep = startedCard(5, "docs-sweep", Kind.Claude, Attention.Exited, "Studio", ExitCause.Finished)
 
     // --- Settings -----------------------------------------------------------
 
@@ -595,7 +592,7 @@ internal object CatalogFixtures {
         "bypassPermissions" to "Bypass permissions",
     )
 
-    fun claudeSdkSettings(mode: String = "plan"): SettingsView {
+    fun claudeSettings(mode: String = "plan"): SettingsView {
         val efforts = listOf("low", "medium", "high", "xhigh", "max")
         return SettingsView(
             models = listOf(
@@ -617,27 +614,10 @@ internal object CatalogFixtures {
                 )
             },
             modes = emptyList(),
-            changeable = Changeability(Changeable.Pick, Changeable.Pick, Changeable.Pick, Changeable.NotOffered),
+            changeable = Changeability(true, true, true, false),
             commands = emptyList(),
         )
     }
-
-    /** Terminal Claude: its model and effort are changed by typing, its permission by cycling. */
-    val settingsClaudePty = SettingsView(
-        models = listOf(ModelChoice("claude-sonnet-5", "Sonnet 5", "", emptyList(), current = true, unlisted = true, defaultEffort = null)),
-        efforts = listOf(EffortChoice("high", current = true, default = false, unlisted = true)),
-        permissions = listOf(
-            PermissionChoice("acceptEdits", "Accept edits", custom = false, current = true, unlisted = false, normal = false, neverAsks = false, settable = false),
-        ),
-        modes = emptyList(),
-        changeable = Changeability(
-            model = Changeable.ByTyping("/model"),
-            effort = Changeable.ByTyping("/effort"),
-            permission = Changeable.Cycle,
-            mode = Changeable.NotOffered,
-        ),
-        commands = emptyList(),
-    )
 
     // --- Asks ---------------------------------------------------------------
 
@@ -655,9 +635,6 @@ internal object CatalogFixtures {
         count = count,
         body = body,
         choices = choices,
-        questionNote = kind != Kind.ClaudePty,
-        questionSkip = kind != Kind.ClaudePty,
-        questionReply = true,
         replyInstead = false,
         stopsTurn = true,
         defaultToNo = false,
@@ -667,7 +644,7 @@ internal object CatalogFixtures {
     private fun choice(outcome: ChoiceOutcome, primary: Boolean = false, takesNote: Boolean = false) =
         Choice(outcome, primary = primary, takesNote = takesNote)
 
-    val sdkPermissionChoices = listOf(
+    val claudePermissionChoices = listOf(
         choice(ChoiceOutcome.AllowOnce, primary = true),
         choice(ChoiceOutcome.AllowAlways(listOf("cargo test"), emptyList(), "", "", Scope.Project)),
         choice(ChoiceOutcome.AllowForSession),
@@ -1038,7 +1015,7 @@ internal object CatalogFixtures {
             PermissionChoice("bypassPermissions", "Bypass permissions", custom = false, current = false, unlisted = false, normal = false, neverAsks = true, settable = true),
         ),
         modes = emptyList(),
-        changeable = Changeability(Changeable.Pick, Changeable.Pick, Changeable.Pick, Changeable.NotOffered),
+        changeable = Changeability(true, true, true, false),
         commands = emptyList(),
     )
 }

@@ -2,9 +2,8 @@
 //! process and its daemon.
 //!
 //! The agent process holds the directory's lock for its lifetime, listens
-//! on `ctl.sock` (and `pty.sock` for terminal clients) and appends to
-//! `journal/`; the daemon writes `spec.<n>`, listens on `tools.sock`, dials
-//! `ctl.sock` and reads the journal. This crate holds what both sides must
+//! on `ctl.sock` and appends to `journal/`; the daemon writes `spec.<n>`,
+//! listens on `tools.sock`, dials `ctl.sock` and reads the journal. This crate holds what both sides must
 //! agree on: the names, the lock, the local sockets both kinds of socket
 //! are, the framing on the control socket, and the clock every deadline on
 //! either side runs on. The agent's tool server is a third process that
@@ -30,15 +29,11 @@ use os::process::ProcessRef;
 pub const LOCK: &str = "lock";
 /// The agent listens; the daemon is its only client.
 pub const CTL_SOCK: &str = "ctl.sock";
-/// The agent listens; local terminal clients connect.
-pub const PTY_SOCK: &str = "pty.sock";
 /// The daemon listens; the agent's tool server is its only client, and the
 /// socket it arrives on is its identity.
 pub const TOOLS_SOCK: &str = "tools.sock";
 /// Journal segments, named by the global offset of their first byte.
 pub const JOURNAL: &str = "journal";
-/// Raw terminal bytes, named like the journal.
-pub const PTY: &str = "pty";
 /// The agent's own state; the daemon never reads it.
 pub const PRIVATE: &str = "private";
 /// The agent listens, under `private/`; its tool server is the only

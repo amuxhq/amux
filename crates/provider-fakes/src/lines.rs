@@ -1,4 +1,4 @@
-//! Newline-delimited JSON over stdio, the transport of the headless Claude
+//! Newline-delimited JSON over stdio, the transport of the Claude
 //! and Codex fakes.
 
 use serde_json::Value;
@@ -84,12 +84,6 @@ where
                 }
             }
             Channel::Exit => return Ok(Some(crate::playback::exit_code(event))),
-            Channel::Transcript | Channel::Hook | Channel::Subagent => {
-                return Err(format!(
-                    "event {index}: a stdio process has no {:?}",
-                    event.channel
-                ));
-            }
         }
     }
     match input.next_line().await {

@@ -63,7 +63,6 @@ interface ChatSource {
     fun fetchBlob(hash: List<Int>) {}
     suspend fun openOverview(comparison: Comparison): Result<Overview>
     suspend fun command(draft: Draft): CommandOutcome? = CommandOutcome.Send
-    suspend fun switchBack(): ActOutcome? = ActOutcome.Done
     fun keptDraft(): Draft? = null
     fun keep(draft: Draft) {}
 
@@ -244,8 +243,6 @@ class Chat internal constructor(
     override suspend fun interrupt(): ActOutcome? = valueAct(ChatAct.Interrupt)
 
     override suspend fun stopJob(key: String): ActOutcome? = valueAct(ChatAct.StopJob(key))
-
-    override suspend fun switchBack(): ActOutcome? = valueAct(ChatAct.SwitchBack)
 
     override suspend fun command(draft: Draft): CommandOutcome? =
         valueAct(ChatAct.Command(draft))

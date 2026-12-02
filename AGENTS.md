@@ -22,7 +22,7 @@ things are promises, and a change keeps them:
   keeps the old name working. A key no build knows is ignored with a
   warning, so a config a release accepted never stops amux starting.
 - **Commands amux runs on itself.** `amux supervise`, `amux daemon`,
-  `amux relay`, the `--config` option, and `amux internal mcp`, `hook`,
+  `amux relay`, the `--config` option, and `amux internal mcp`,
   `ssh-pair`, `ssh-link` and `browser` keep their names and arguments, and
   `browser` its message framing. So does Windows' launcher:
   `amux-launch <args>` runs `amux <args>` from its own folder, and

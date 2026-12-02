@@ -33,6 +33,7 @@ use wire::{
     UsageMeter, UsageState, Work, codex_ask, codex_item, work,
 };
 
+use super::children::STOP_NOTE_PREFIX;
 use super::{
     AskMeta, DROPPED_NOTIFICATIONS, FRESH_THREAD_REQUEST, IdleCompaction, ListedSkill, Proposed,
     RESUME_REQUEST, Request, State, Streamed, WorkState, ask_key, background_ended_key,
@@ -1125,10 +1126,10 @@ impl State {
         self.list_skills(emit);
     }
 
-    /// Gives the thread the agent's name, so Codex's own app shows the name
-    /// amux does. Naming also has Codex write a thread that has run no turn
-    /// to disk (codex-cli 0.161 onwards), which Codex's own app resumes
-    /// from, so the app can attach before the first turn.
+    /// Gives the thread the agent's name, so Codex's desktop app, which
+    /// reads threads and their names from disk, shows the name amux does.
+    /// Naming also has Codex write a thread that has run no turn to disk
+    /// (codex-cli 0.161 onwards).
     pub(super) fn name_thread(&mut self, emit: &mut Emit) {
         if self.name.is_empty() {
             return;
@@ -1336,10 +1337,7 @@ impl State {
                     CodexAsk {
                         key: key.clone(),
                         item_key: String::new(),
-                        body: Some(codex_ask::Body::Question(QuestionAsk {
-                            questions,
-                            provider_dialog: false,
-                        })),
+                        body: Some(codex_ask::Body::Question(QuestionAsk { questions })),
                         decisions: Vec::new(),
                     },
                     AskMeta {
@@ -1608,9 +1606,9 @@ impl State {
         );
     }
 
-    /// An ask the server resolved without an answer from here: withdrawn
-    /// when amux interrupted its turn, else answered by another client. A
-    /// child thread's is its subagent's.
+    /// An ask the server resolved without an answer from here, as it does
+    /// when the turn that raised it is interrupted: dismissed. A child
+    /// thread's is its subagent's.
     fn ask_resolved(&mut self, emit: &mut Emit, key: &str) {
         let child = self
             .asks
@@ -1628,15 +1626,7 @@ impl State {
             return;
         };
         let meta = self.asks.remove(key);
-        let withdrawn = match &self.speaking {
-            None => self.interrupted_here,
-            Some(child) => self.children.get(child).is_some_and(|child| child.stopping),
-        };
-        if withdrawn {
-            self.dismiss(emit, &ask, meta);
-        } else {
-            self.answered_elsewhere(emit, &ask, meta);
-        }
+        self.dismiss(emit, &ask, meta);
     }
 
     // --- notifications ---------------------------------------------------
@@ -1658,17 +1648,6 @@ impl State {
             return self.child_notification(emit, &theirs, notification);
         }
         match notification {
-            // Not the agent's name and not the title amux gave it: a person
-            // renamed the thread in Codex's own interface.
-            ServerNotification::ThreadNameUpdated(updated) => {
-                if let Some(name) = updated.thread_name
-                    && !self.name.is_empty()
-                    && name != self.name
-                    && Some(name.as_str()) != self.shared.title()
-                {
-                    self.shared.person_titled(&name);
-                }
-            }
             ServerNotification::ThreadStarted(started) => {
                 self.thread_started(emit, &started.thread, None, false);
             }
@@ -1693,8 +1672,6 @@ impl State {
             ServerNotification::TurnStarted(started) => {
                 self.plan_overtaken(emit);
                 self.shared.turn_started();
-                self.turn_prompted = false;
-                self.interrupted_here = false;
                 self.active_turn = some(&started.turn.id).or(self.active_turn.take());
                 if std::mem::take(&mut self.interrupt_pending)
                     && let Some(turn) = self.active_turn.clone()
@@ -1815,8 +1792,10 @@ impl State {
                 self.left_plan(emit);
             }
             ServerNotification::ServerRequestResolved(_) => {}
-            // Nothing a client draws, or what another fact already covers.
-            ServerNotification::ThreadStatusChanged(_)
+            // Nothing a client draws, or what another fact already covers:
+            // a thread name is amux's own rename coming back.
+            ServerNotification::ThreadNameUpdated(_)
+            | ServerNotification::ThreadStatusChanged(_)
             | ServerNotification::ThreadGoalCleared(_)
             | ServerNotification::RemoteControlStatusChanged(_)
             | ServerNotification::TerminalInteraction(_)
@@ -2337,13 +2316,11 @@ impl State {
         );
     }
 
-    /// A prompt as Codex reflects it. One this interpreter sent is already
-    /// an item; one typed into an attached terminal becomes one.
     /// A user message Codex reports: the echo of amux's own prompt or
-    /// steer, matched by the client message id it was sent with, or another
-    /// client's, drawn as amux's own would be. Without an id (a Codex that
-    /// echoes none) order is the only evidence: the oldest prompt awaiting
-    /// its reflection, then the oldest steer.
+    /// steer, matched by the client message id it was sent with. Without an
+    /// id (a Codex that echoes none) order is the only evidence: the oldest
+    /// prompt awaiting its reflection, then the oldest steer. amux is
+    /// Codex's only client, so a message that is neither draws nothing.
     fn user_message(
         &mut self,
         emit: &mut Emit,
@@ -2381,7 +2358,6 @@ impl State {
             );
             return self.shared.subagent(emit, &thread).opened_by(id);
         }
-        let first_in_turn = !std::mem::replace(&mut self.turn_prompted, true);
         let typed = content
             .iter()
             .filter_map(|input| match input {
@@ -2419,36 +2395,30 @@ impl State {
             );
             return self.shared.steered(&key);
         }
-        let text = content
-            .iter()
-            .filter_map(|part| match part {
-                UserInput::Text(text) => Some(text.text.as_str()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        // Another client's: the prompt that started the turn, or a steer.
-        let kind = if first_in_turn {
-            codex_item::Kind::Prompt(wire::Prompt::default())
-        } else {
-            codex_item::Kind::Steer(wire::Steer {})
-        };
-        self.emit_item(
-            emit,
-            ItemDraft {
-                key: id.to_owned(),
-                text,
-                body: item_body(kind),
-                complete: true,
-                ..Default::default()
-            },
-        );
-        // A message Codex reports with none of its turns running here is
-        // nobody's opener: it is drawn between turns.
-        match (self.shared.turn().is_some(), first_in_turn) {
-            (true, true) => self.shared.opened_by(id),
-            (true, false) => self.shared.steered(id),
-            (false, _) => {}
+        // amux's own note that a subagent the turn waits on was stopped,
+        // steered into the running turn: drawn as the steer it is.
+        if client_id.is_some_and(|sent| sent.starts_with(STOP_NOTE_PREFIX)) {
+            let text = content
+                .iter()
+                .filter_map(|part| match part {
+                    UserInput::Text(text) => Some(text.text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            self.emit_item(
+                emit,
+                ItemDraft {
+                    key: id.to_owned(),
+                    text,
+                    body: item_body(codex_item::Kind::Steer(wire::Steer {})),
+                    complete: true,
+                    ..Default::default()
+                },
+            );
+            if self.shared.turn().is_some() {
+                self.shared.steered(id);
+            }
         }
     }
 
@@ -2610,23 +2580,10 @@ impl State {
             _ => return,
         };
         let prior_work = prior.as_ref().and_then(|prior| prior.work.clone());
-        let mut decision = prior_work
+        let decision = prior_work
             .as_ref()
             .and_then(|work| work.decision.clone())
             .or_else(|| self.reviewed.remove(id));
-        // An approval answered by another client: how the work ended says
-        // what was decided.
-        if let Some(decision) = &mut decision
-            && decision.elsewhere
-            && decision.outcome == DecisionOutcome::Unknown as i32
-            && completed
-        {
-            decision.outcome = if state == ToolState::Denied {
-                DecisionOutcome::Denied
-            } else {
-                DecisionOutcome::Allowed
-            } as i32;
-        }
         let (background, dropped) = prior_work
             .as_ref()
             .and_then(|work| match &work.of {

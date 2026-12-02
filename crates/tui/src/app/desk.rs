@@ -211,11 +211,6 @@ impl App {
                 };
             }
             DeskEvent::Settings(settings) => {
-                self.config.chat_in = match settings.chat_in() {
-                    wire::ChatIn::Native => settings::ChatInSetting::Native,
-                    _ => settings::ChatInSetting::Amux,
-                };
-                self.home.place.chat_in = self.config.chat_in;
                 if let Some(onboarding) = &mut desk.onboarding {
                     onboarding.settings_changed(settings.clone());
                 }

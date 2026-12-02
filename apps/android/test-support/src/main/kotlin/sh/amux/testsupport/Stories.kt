@@ -411,7 +411,7 @@ object Stories {
                 chat(
                     rows = F.conversation + F.askedCommand,
                     frame = ScriptedChat.frame(phase = PhaseView.NeedsYou),
-                    card = F.card(Kind.ClaudeSdk, F.specSuite, F.sdkPermissionChoices),
+                    card = F.card(Kind.Claude, F.specSuite, F.claudePermissionChoices),
                 ),
             )
         },
@@ -516,18 +516,18 @@ object Stories {
             id = "chat.settings",
             area = "Chat",
             title = "Chat settings sheet",
-            description = "Terminal Claude's settings over its chat: the model and effort changed by typing, the permission by cycling.",
+            description = "Claude's settings over its chat: a model, effort, permission and mode each picked from its list.",
         ) {
             val chat = chat(
                 rows = F.conversation,
-                frame = ScriptedChat.frame(kind = Kind.ClaudePty),
-                strip = ScriptedChat.strip(model = "claude-sonnet-5", effort = "high", mode = "acceptEdits"),
-                settings = F.settingsClaudePty,
+                frame = ScriptedChat.frame(kind = Kind.Claude),
+                strip = ScriptedChat.strip(model = "claude-opus-5-5", effort = "low", mode = "plan"),
+                settings = F.claudeSettings(),
             )
             SheetStoryFrame(background = { StoryChatScreen(chat) }) {
                 ChatSettingsSheetContent(
                     state = ChatSettingsState(
-                        settings = F.settingsClaudePty,
+                        settings = F.claudeSettings(),
                         provider = chat.state.frame?.provider?.name,
                         context = chat.state.frame?.context,
                     ),
@@ -651,14 +651,14 @@ object Stories {
         // --- Asks ----------------------------------------------------------
         // The iOS catalogue's ask examples, by its ids. iOS draws each card on
         // its own; here each is docked over a chat, where the app draws it.
-        askStory("permission-command", "Command permission", F.card(Kind.ClaudeSdk, F.specSuite, F.sdkPermissionChoices)),
+        askStory("permission-command", "Command permission", F.card(Kind.Claude, F.specSuite, F.claudePermissionChoices)),
         askStory(
             "permission-deny-note",
             "Denying with a note",
             F.card(
-                Kind.ClaudeSdk,
+                Kind.Claude,
                 AskBody.Command(command = "rm -rf target", cwd = "~/src/amux", reason = "", description = "Clean the build"),
-                F.sdkPermissionChoices,
+                F.claudePermissionChoices,
             ),
             taps = listOf(AskReviewTags.ASK_DENY),
         ),
@@ -666,7 +666,7 @@ object Stories {
             "permission-edit",
             "Edit permission",
             F.card(
-                Kind.ClaudeSdk,
+                Kind.Claude,
                 AskBody.Edit(
                     path = "crates/amux-ui/src/pairing.rs",
                     files = 1,
@@ -688,7 +688,7 @@ object Stories {
             "permission-create",
             "New file permission",
             F.card(
-                Kind.ClaudeSdk,
+                Kind.Claude,
                 AskBody.Edit(
                     path = "crates/amux-ui/src/pairing/refusals/every_reason_a_pairing_is_refused.rs",
                     files = 1,
@@ -706,7 +706,7 @@ object Stories {
             "permission-tool",
             "Tool permission",
             F.card(
-                Kind.ClaudeSdk,
+                Kind.Claude,
                 AskBody.Tool(
                     server = "github",
                     tool = "create_issue",
@@ -715,25 +715,12 @@ object Stories {
                 F.allowOrDeny,
             ),
         ),
-        askStory(
-            "permission-terminal",
-            "Terminal Claude command permission",
-            F.card(
-                Kind.ClaudePty,
-                F.bareSpecSuite,
-                listOf(
-                    Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false),
-                    Choice(ChoiceOutcome.AllowAlways(listOf("cargo test"), emptyList(), "", "", Scope.Project), primary = false, takesNote = false),
-                    Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
-                ),
-            ),
-        ),
         askStory("codex-command", "Codex command permission", F.card(Kind.Codex, F.curlHealth, F.codexCommandChoices, count = 2L)),
-        askStory("question-single", "Question", F.card(Kind.ClaudeSdk, AskBody.Question(listOf(F.redactionQuestion)), emptyList())),
+        askStory("question-single", "Question", F.card(Kind.Claude, AskBody.Question(listOf(F.redactionQuestion)), emptyList())),
         askStory(
             "question-multi",
             "Multi-select question",
-            F.card(Kind.ClaudeSdk, AskBody.Question(listOf(F.platformQuestion)), emptyList()),
+            F.card(Kind.Claude, AskBody.Question(listOf(F.platformQuestion)), emptyList()),
             draft = questionDraft(1, highlighted = listOf(0)),
         ),
         askStory("questions-step", "Stepped questions", F.card(Kind.Codex, AskBody.Question(F.threeQuestions), emptyList())),
@@ -763,7 +750,7 @@ object Stories {
         askStory(
             "question-note",
             "Question with a note",
-            F.card(Kind.ClaudeSdk, AskBody.Question(listOf(F.redactionQuestion)), emptyList()),
+            F.card(Kind.Claude, AskBody.Question(listOf(F.redactionQuestion)), emptyList()),
             draft = questionDraft(1, notes = listOf("Keep the old strings for one release"), noting = listOf(true)),
         ),
         askStory(
@@ -772,17 +759,16 @@ object Stories {
             F.card(Kind.Codex, AskBody.Question(F.threeQuestions), emptyList()),
             draft = questionDraft(3, replying = true, replyText = "Hold off; I want to read the diff first."),
         ),
-        askStory("question-terminal", "Terminal Claude question", F.card(Kind.ClaudePty, AskBody.Question(listOf(F.redactionQuestion)), emptyList())),
         askStory(
             "question-previews",
             "Question with previews",
-            F.card(Kind.ClaudeSdk, AskBody.Question(listOf(F.previewQuestion)), emptyList()),
+            F.card(Kind.Claude, AskBody.Question(listOf(F.previewQuestion)), emptyList()),
             draft = questionDraft(1, highlighted = listOf(0)),
         ),
         askStory(
             "question-other",
             "Something else typed",
-            F.card(Kind.ClaudeSdk, AskBody.Question(listOf(F.redactionQuestion)), emptyList()),
+            F.card(Kind.Claude, AskBody.Question(listOf(F.redactionQuestion)), emptyList()),
             draft = questionDraft(1, others = listOf("Put it in amux-wire next to the codes")),
         ),
         askStory(
@@ -795,7 +781,7 @@ object Stories {
         askStory(
             "plan",
             "Plan approval",
-            F.card(Kind.ClaudeSdk, F.plan, F.claudePlanChoices),
+            F.card(Kind.Claude, F.plan, F.claudePlanChoices),
             taps = listOf(AskReviewTags.ASK_PLAN_SWITCH),
         ),
         askStory("plan-codex", "Codex plan approval", F.card(Kind.Codex, F.plan, F.codexPlanChoices)),
@@ -803,7 +789,7 @@ object Stories {
             "form",
             "Tool-server form",
             F.card(
-                Kind.ClaudeSdk,
+                Kind.Claude,
                 AskBody.Form(server = "github", message = "Create the issue in which repository?", fields = F.formFields),
                 listOf(
                     Choice(ChoiceOutcome.Submit, primary = true, takesNote = false),
@@ -845,20 +831,20 @@ object Stories {
         askStory(
             "sending",
             "Answer sending",
-            F.card(Kind.ClaudeSdk, AskBody.Command(command = "cargo test", cwd = "", reason = "", description = ""), emptyList(), state = CardState.Sending),
+            F.card(Kind.Claude, AskBody.Command(command = "cargo test", cwd = "", reason = "", description = ""), emptyList(), state = CardState.Sending),
         ),
         askStory(
             "rejected",
             "Answer refused",
-            F.card(Kind.ClaudeSdk, F.specSuite.copy(description = ""), F.sdkPermissionChoices, state = F.closedAsk),
+            F.card(Kind.Claude, F.specSuite.copy(description = ""), F.claudePermissionChoices, state = F.closedAsk),
         ),
-        askStory("not-confirmed", "Answer not confirmed", F.card(Kind.ClaudeSdk, F.bareSpecSuite, F.sdkPermissionChoices, state = CardState.NotConfirmed)),
-        askStory("dismissed", "Ask dismissed", F.card(Kind.ClaudeSdk, F.bareSpecSuite, F.sdkPermissionChoices, state = CardState.Dismissed)),
-        askStory("unanswerable", "Unanswerable ask", F.card(Kind.ClaudePty, AskBody.Unanswerable(reason = ""), emptyList())),
+        askStory("not-confirmed", "Answer not confirmed", F.card(Kind.Claude, F.bareSpecSuite, F.claudePermissionChoices, state = CardState.NotConfirmed)),
+        askStory("dismissed", "Ask dismissed", F.card(Kind.Claude, F.bareSpecSuite, F.claudePermissionChoices, state = CardState.Dismissed)),
+        askStory("unknown", "Ask this build can't read", F.card(Kind.Claude, AskBody.Unknown, emptyList())),
         askStory(
             "permission-command-large-text",
             "Command permission (large text)",
-            F.card(Kind.ClaudeSdk, F.specSuite, F.sdkPermissionChoices),
+            F.card(Kind.Claude, F.specSuite, F.claudePermissionChoices),
             fontScale = LARGEST_FONT_SCALE,
         ),
         askStory(
@@ -870,20 +856,20 @@ object Stories {
         askStory(
             "question-large-text",
             "Question (large text)",
-            F.card(Kind.ClaudeSdk, AskBody.Question(listOf(F.redactionQuestion)), emptyList()),
+            F.card(Kind.Claude, AskBody.Question(listOf(F.redactionQuestion)), emptyList()),
             fontScale = LARGEST_FONT_SCALE,
             description = "A question at Android's largest text size: the question, every option and Something else clear of each other.",
         ),
         askStory(
             "plan-large-text",
             "Plan approval (large text)",
-            F.card(Kind.ClaudeSdk, F.plan, F.claudePlanChoices),
+            F.card(Kind.Claude, F.plan, F.claudePlanChoices),
             fontScale = LARGEST_FONT_SCALE,
         ),
         askStory(
             "not-confirmed-large-text",
             "Answer not confirmed (large text)",
-            F.card(Kind.ClaudeSdk, F.bareSpecSuite, F.sdkPermissionChoices, state = CardState.NotConfirmed),
+            F.card(Kind.Claude, F.bareSpecSuite, F.claudePermissionChoices, state = CardState.NotConfirmed),
             fontScale = LARGEST_FONT_SCALE,
         ),
 

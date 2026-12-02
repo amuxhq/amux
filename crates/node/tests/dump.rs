@@ -150,7 +150,7 @@ async fn a_dump_carries_this_hosts_records_and_our_logs_and_no_secret() {
     let answer = runtime
         .send_input(&wire::SendInputRequest {
             agent_id: live.as_bytes().to_vec(),
-            input: Some(sdk_prompt(
+            input: Some(claude_prompt(
                 b"later",
                 &format!("retry with {TOKEN} and {KEY}; cc {EMAIL}"),
             )),
@@ -406,7 +406,7 @@ async fn a_conversation_reaches_no_log_amux_writes() {
     runtime
         .send_input(&wire::SendInputRequest {
             agent_id: agent.as_bytes().to_vec(),
-            input: Some(sdk_prompt(b"later", &format!("and {MARKER} again"))),
+            input: Some(claude_prompt(b"later", &format!("and {MARKER} again"))),
         })
         .await
         .unwrap();
@@ -518,7 +518,7 @@ async fn no_report_carries_a_word_and_an_agents_record_holds_what_its_interprete
     runtime
         .send_input(&wire::SendInputRequest {
             agent_id: agent.as_bytes().to_vec(),
-            input: Some(sdk_prompt(b"later", &format!("and {MARKER} again"))),
+            input: Some(claude_prompt(b"later", &format!("and {MARKER} again"))),
         })
         .await
         .unwrap();
@@ -603,7 +603,7 @@ async fn no_report_carries_a_word_and_an_agents_record_holds_what_its_interprete
 
     let bytes = std::fs::read(bundle.join(&dir).join(node::AGENT_RECORD)).unwrap();
     let record: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(record["settings"]["kind"], "KIND_CLAUDE_SDK");
+    assert_eq!(record["settings"]["kind"], "KIND_CLAUDE");
     assert_eq!(record["core"]["mode"], "running", "{}", record["core"]);
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let events: Vec<&serde_json::Value> = record["segments"]

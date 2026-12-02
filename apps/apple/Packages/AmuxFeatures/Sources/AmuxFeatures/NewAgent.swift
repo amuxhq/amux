@@ -311,10 +311,10 @@ public struct NewAgent: View {
     private var pickers: [AnyView] {
         guard case .offered? = model.offer, let view = model.settings else { return [] }
         var rows: [AnyView] = []
-        if view.changeable.model == .pick, !view.models.isEmpty { rows.append(AnyView(modelPicker(view))) }
-        if view.changeable.effort == .pick { rows.append(AnyView(effortPicker(view))) }
-        if view.changeable.permission == .pick { rows.append(AnyView(permissionPicker(view))) }
-        if view.changeable.mode == .pick { rows.append(AnyView(modePicker(view))) }
+        if view.changeable.model, !view.models.isEmpty { rows.append(AnyView(modelPicker(view))) }
+        if view.changeable.effort { rows.append(AnyView(effortPicker(view))) }
+        if view.changeable.permission { rows.append(AnyView(permissionPicker(view))) }
+        if view.changeable.mode { rows.append(AnyView(modePicker(view))) }
         return rows
     }
 

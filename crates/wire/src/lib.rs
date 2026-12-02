@@ -255,7 +255,7 @@ pub const PROVIDER_EXIT_CODE: &str = "exit code ";
 /// Whether a provider's own end, by its detail, was a signal: killed by one
 /// (see [`PROVIDER_SIGNALLED`]), or exiting with the status a shell gives for
 /// one, 128 and its number, as a provider that catches the signal does
-/// (headless Claude exits 143 on SIGTERM). Only the signals a machine
+/// (Claude exits 143 on SIGTERM). Only the signals a machine
 /// shutting down or a closed terminal sends count: SIGHUP, SIGINT, SIGKILL
 /// and SIGTERM.
 pub fn provider_signalled(detail: Option<&str>) -> bool {
@@ -279,8 +279,7 @@ pub const HOST_NEEDS_UPDATE: &str = "that device needs updating to do this";
 /// what the agent of that kind decodes from [`Input::body`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum KindInput {
-    ClaudePty(ClaudePtyInput),
-    ClaudeSdk(ClaudeSdkInput),
+    Claude(ClaudeInput),
     Codex(CodexInput),
     Acp(AcpInput),
 }
@@ -288,8 +287,7 @@ pub enum KindInput {
 impl KindInput {
     pub fn kind(&self) -> Kind {
         match self {
-            Self::ClaudePty(_) => Kind::ClaudePty,
-            Self::ClaudeSdk(_) => Kind::ClaudeSdk,
+            Self::Claude(_) => Kind::Claude,
             Self::Codex(_) => Kind::Codex,
             Self::Acp(_) => Kind::Acp,
         }
@@ -298,23 +296,16 @@ impl KindInput {
     fn encode(&self) -> Vec<u8> {
         use prost::Message as _;
         match self {
-            Self::ClaudePty(input) => input.encode_to_vec(),
-            Self::ClaudeSdk(input) => input.encode_to_vec(),
+            Self::Claude(input) => input.encode_to_vec(),
             Self::Codex(input) => input.encode_to_vec(),
             Self::Acp(input) => input.encode_to_vec(),
         }
     }
 }
 
-impl From<ClaudePtyInput> for KindInput {
-    fn from(input: ClaudePtyInput) -> Self {
-        Self::ClaudePty(input)
-    }
-}
-
-impl From<ClaudeSdkInput> for KindInput {
-    fn from(input: ClaudeSdkInput) -> Self {
-        Self::ClaudeSdk(input)
+impl From<ClaudeInput> for KindInput {
+    fn from(input: ClaudeInput) -> Self {
+        Self::Claude(input)
     }
 }
 
@@ -348,8 +339,7 @@ impl Input {
         use prost::Message as _;
         let body = self.body.as_slice();
         match Kind::try_from(self.kind).ok()? {
-            Kind::ClaudePty => ClaudePtyInput::decode(body).ok().map(KindInput::ClaudePty),
-            Kind::ClaudeSdk => ClaudeSdkInput::decode(body).ok().map(KindInput::ClaudeSdk),
+            Kind::Claude => ClaudeInput::decode(body).ok().map(KindInput::Claude),
             Kind::Codex => CodexInput::decode(body).ok().map(KindInput::Codex),
             Kind::Acp => AcpInput::decode(body).ok().map(KindInput::Acp),
             Kind::Unspecified => None,
@@ -364,13 +354,6 @@ impl CreateAgentRequest {
             provider: provider.into(),
             ..Self::default()
         }
-    }
-
-    /// The same create, run by `kind`.
-    #[must_use]
-    pub fn as_kind(mut self, kind: Kind) -> Self {
-        self.kind = kind as i32;
-        self
     }
 
     /// The same create, starting on `settings`.
@@ -693,32 +676,6 @@ impl HostEntry {
 }
 
 impl ProviderOnHost {
-    /// The kind a new agent of this provider starts as on its host.
-    pub fn kind(&self) -> Kind {
-        self.descriptor
-            .as_ref()
-            .map_or(Kind::Unspecified, ProviderDescriptor::kind)
-    }
-
-    /// Whether the provider runs as `kind` on its host.
-    pub fn runs(&self, kind: Kind) -> bool {
-        self.kinds.iter().any(|listed| listed.kind() == kind)
-    }
-
-    /// What an agent of `kind` started on its host now can do; none for a
-    /// kind the provider does not run there.
-    pub fn capabilities_of(&self, kind: Kind) -> Option<&AgentCapabilities> {
-        self.kinds
-            .iter()
-            .find(|listed| listed.kind() == kind)
-            .and_then(|listed| listed.capabilities.as_ref())
-    }
-
-    /// What a new agent of it, of the kind it starts as, can do.
-    pub fn capabilities(&self) -> Option<&AgentCapabilities> {
-        self.capabilities_of(self.kind())
-    }
-
     /// What people call it, else its id.
     pub fn name(&self) -> &str {
         self.descriptor
@@ -914,14 +871,13 @@ mod tests {
     }
 
     /// The types code encodes on its own rather than inside another
-    /// message or a call: frames on an agent's sockets, the journal's
+    /// message or a call: frames on an agent's socket, the journal's
     /// steps, the spec an agent starts from, the link's framing, the error
     /// reason, each provider's item, input and snapshot bodies, and a turn
     /// record's body, which travel as bytes.
     const ENCODED_ON_THEIR_OWN: &[&str] = &[
         "AgentSpec",
         "CtlFrame",
-        "PtyFrame",
         "AgentAsk",
         "AgentAnswer",
         "ProviderOffer",
@@ -931,8 +887,7 @@ mod tests {
         "ErrorReason",
         "ClaudeItem",
         "ClaudeSnapshot",
-        "ClaudePtyInput",
-        "ClaudeSdkInput",
+        "ClaudeInput",
         "CodexItem",
         "CodexInput",
         "CodexSnapshot",

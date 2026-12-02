@@ -10,8 +10,7 @@
 use std::path::PathBuf;
 
 use interpret::acp::Acp;
-use interpret::claude_pty::ClaudePty;
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
 use interpret::ring::Entry;
 use interpret::skeleton::Skeleton;
@@ -177,7 +176,7 @@ fn derived(difference: &str) -> bool {
     size || answer
 }
 
-/// Whether a difference is where a shell call's row opens while headless
+/// Whether a difference is where a shell call's row opens while
 /// Claude streams the call's input. The row opens once the input's
 /// description has streamed in whole, which only its words say, so a
 /// made-up stream opens it with the finished call instead: the recorded
@@ -253,8 +252,8 @@ fn counted(difference: &str, recorded: &Value) -> bool {
 /// The fixtures whose title comes out of the words of a provider's answer.
 /// A record keeps no words, so its replay has no title to take.
 const TITLED_FROM_WORDS: &[&str] = &[
-    "claude_sdk/session_title.json",
-    "claude_sdk/untitled_greeting.json",
+    "claude/session_title.json",
+    "claude/untitled_greeting.json",
     "codex/thread_title.json",
 ];
 
@@ -336,14 +335,8 @@ fn round_trip<I: Interpreter>(kind: &str) -> Outcome {
 }
 
 #[test]
-fn every_headless_claude_fixture_survives_its_record() {
-    let outcome = round_trip::<ClaudeSdk>("claude_sdk");
-    assert!(outcome.failures.is_empty(), "{:#?}", outcome.failures);
-}
-
-#[test]
-fn every_terminal_claude_fixture_survives_its_record() {
-    let outcome = round_trip::<ClaudePty>("claude_pty");
+fn every_claude_fixture_survives_its_record() {
+    let outcome = round_trip::<Claude>("claude");
     assert!(outcome.failures.is_empty(), "{:#?}", outcome.failures);
 }
 
@@ -471,12 +464,12 @@ fn a_tool_result_for_a_call_never_seen_reproduces_from_its_record() {
             ]}}),
         ),
     ];
-    let spec = spec(wire::Kind::ClaudeSdk);
+    let spec = spec(wire::Kind::Claude);
     assert_eq!(
-        broken::<ClaudeSdk>(&spec, &events),
+        broken::<Claude>(&spec, &events),
         [None, Some(checks::TOOL_RESULT_WITHOUT_CALL.id)]
     );
-    let record = record::<ClaudeSdk>(&spec, RECORDED, &events);
+    let record = record::<Claude>(&spec, RECORDED, &events);
     assert!(!record.to_string().contains("secret"));
     assert_eq!(
         reproduced(&record),
@@ -558,10 +551,10 @@ fn a_record_cut_to_fit_still_reproduces_its_check() {
     );
 }
 
-/// Headless Claude dying halfway through a reply, as a report's record
+/// Claude dying halfway through a reply, as a report's record
 /// carries it: the record the interpreter wrote before it closed what was
 /// streaming on the provider's exit.
-const DIED_MID_MESSAGE: &str = include_str!("fixtures/claude_sdk_died_mid_message.json");
+const DIED_MID_MESSAGE: &str = include_str!("fixtures/claude_died_mid_message.json");
 
 /// The stream the record above was made from.
 fn died_mid_message() -> Vec<Event> {
@@ -584,7 +577,7 @@ fn died_mid_message() -> Vec<Event> {
 
 #[test]
 fn a_provider_dying_mid_message_runs_clean_from_the_record_that_broke() {
-    let live = broken::<ClaudeSdk>(&spec(wire::Kind::ClaudeSdk), &died_mid_message());
+    let live = broken::<Claude>(&spec(wire::Kind::Claude), &died_mid_message());
     assert!(live.iter().all(Option::is_none), "{live:?}");
     let record: Value = serde_json::from_str(DIED_MID_MESSAGE).unwrap();
     assert!(!DIED_MID_MESSAGE.contains("secret"));
@@ -603,9 +596,11 @@ fn a_provider_dying_mid_message_runs_clean_from_the_record_that_broke() {
     let streamed = &reproduction.steps[2].step.items;
     assert_eq!(streamed.len(), 1, "{streamed:?}");
     assert!(
-        reproduction.steps[4].step.items.iter().any(
-            |item| item.key == streamed[0].key && ClaudeSdk::describe_item(&item.body).complete
-        ),
+        reproduction.steps[4]
+            .step
+            .items
+            .iter()
+            .any(|item| item.key == streamed[0].key && Claude::describe_item(&item.body).complete),
         "{:?}",
         reproduction.steps[4].step.items
     );

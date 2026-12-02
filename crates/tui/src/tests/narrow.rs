@@ -15,7 +15,7 @@ fn agent_reply(order: u64, words: &str) -> Item {
         order,
         revision: order,
         text: words.into(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem {
             kind: Some(K::Message(wire::Text { complete: true })),
         }
@@ -30,7 +30,7 @@ fn agent_reply(order: u64, words: &str) -> Item {
 #[test]
 fn the_review_pages_key_line_keeps_its_way_out_at_80_columns() {
     let state = chat(replies(1, 3));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     open_review(&mut view);
     let (buffer, _) = draw(&mut view, &state, 0, NARROW, SHORT, theme());
     let screen = text(&buffer);
@@ -70,22 +70,6 @@ fn the_keys_reference_wraps_at_80_columns() {
     );
 }
 
-/// Terminal Claude's model and effort change by typing its own commands;
-/// the one-line notice saying so fits 80 columns whole.
-#[test]
-fn terminal_claudes_model_hint_fits_80_columns() {
-    use ui_view::Changeable;
-    let words = crate::words::by_typing_words(
-        &Changeable::ByTyping("/model".into()),
-        &Changeable::ByTyping("/effort".into()),
-    )
-    .unwrap_or_default();
-    assert!(
-        words.contains("/effort <level>") && crate::text::str_width(&words) <= 76,
-        "the hint does not fit 80 columns: {words:?}"
-    );
-}
-
 /// A running step whose permission was answered "always allow" keeps its
 /// verb and command at 80 columns; the long grant gives way instead.
 #[test]
@@ -112,7 +96,6 @@ fn a_step_after_always_allow_keeps_its_command_at_80_columns() {
             destination: Scope::Project,
         }),
         note: None,
-        elsewhere: false,
     });
     let lines = crate::chat::feed::row_lines(
         &row,
@@ -152,7 +135,7 @@ fn a_folder_with_no_separators_keeps_kind_and_host_on_its_row() {
     let mut row = home_agent(b"d8", "dir8", Phase::Idle, None, now() - 1_000);
     if let wire::inventory_event::Of::Agent(agent) = &mut row {
         agent.host_id = b"b".to_vec();
-        agent.kind = Kind::ClaudeSdk as i32;
+        agent.kind = Kind::Claude as i32;
         agent.cwd = "x".repeat(120);
     }
     inventory(&mut fleet, row);
@@ -184,7 +167,7 @@ fn the_overview_wraps_the_chat_rather_than_hide_its_words() {
     let said = "I'll create all three files in a single patch; the read-only sandbox \
                 should prompt for your approval before anything is written.";
     let state = chat(vec![agent_reply(1, said)]);
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     view.pane_open = true;
     let (buffer, _) = draw(&mut view, &state, 0, NARROW, SHORT, theme());
     let screen = text(&buffer);

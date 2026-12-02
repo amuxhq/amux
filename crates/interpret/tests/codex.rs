@@ -36,9 +36,7 @@ goldens! {
     a_limit_after_a_warning_stays_said => "limit_after_a_warning",
     a_message_whose_turn_ended_before_its_acknowledgement_is_kicked => "inject_drained_turn_end",
     amuxs_own_tools_draw_a_message_or_nothing => "amux_tools",
-    another_client_drives_the_same_thread => "co_drive",
     plans_open_a_decision_amux_answers => "plans",
-    a_plan_is_decided_from_codexs_own_app => "co_drive_plan",
     questions_are_skipped_noted_or_replied_to => "question_answers",
     the_thread_carries_the_agents_name => "thread_name",
     an_unnamed_thread_is_titled_on_a_hidden_thread => "thread_title",
@@ -90,7 +88,6 @@ goldens! {
     recorded_live_usage => "recorded_live_usage",
     recorded_live_permission => "recorded_live_permission",
     recorded_live_mode => "recorded_live_mode",
-    recorded_live_attach => "recorded_live_attach",
 }
 
 #[test]
@@ -1969,9 +1966,8 @@ fn exits(stepped: &interpret::Stepped) -> bool {
 }
 
 /// Codex warns that reading a thread with its turns is deprecated, so no
-/// thread is read so. A new thread that has run no turn is written to disk
-/// by naming it, which is what lets Codex's own app attach before the
-/// first turn; a resumed thread is on disk already, and its answer leaves
+/// thread is read so. A new thread is named, so Codex's desktop app, which
+/// reads names from disk, shows amux's; a resumed thread's answer leaves
 /// the turns out however long the thread.
 #[test]
 fn no_thread_is_read_back_in_full_and_a_new_one_is_named() {
@@ -2675,7 +2671,7 @@ fn an_interrupted_child_stays_until_the_command_it_left_running_ends() {
 
 /// A child's command ask is the subagent's: it opens in its snapshot,
 /// pointing at its own command row, outlives the parent's turn end, and
-/// closes when Codex says it was answered elsewhere.
+/// closes when Codex says it resolved.
 #[test]
 fn a_childs_command_approval_is_the_subagents_own() {
     let mut agent = with_a_child();
@@ -2711,7 +2707,7 @@ fn a_childs_command_approval_is_the_subagents_own() {
     agent.rpc(json!({"method": "serverRequest/resolved", "params": {"threadId": "child", "requestId": 7}}));
     assert!(
         agent.sub("child").body.as_ref().unwrap().asks.is_empty(),
-        "Codex said it was answered"
+        "Codex said it resolved"
     );
 }
 

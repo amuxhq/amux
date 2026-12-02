@@ -256,7 +256,6 @@ pub fn listed_catalogue(agent: &str, printed: &str) -> Catalogue {
                 value: value.to_owned(),
                 display_name: display_name.to_owned(),
                 normal: false,
-                settable: true,
             })
             .to_vec()
         })

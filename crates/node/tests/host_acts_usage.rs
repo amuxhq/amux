@@ -53,13 +53,13 @@ async fn usage_is_counted_by_the_host_that_acts_saying_where_it_came_from() {
             By::Person(surface)
         };
         expected.push(Event::AgentCreated {
-            kind: Kind::ClaudeSdk,
+            kind: Kind::Claude,
             from,
             by,
         });
         if !who.is_agent() {
             expected.push(Event::PromptSent {
-                kind: Kind::ClaudeSdk,
+                kind: Kind::Claude,
                 from,
                 surface,
                 queued: false,
@@ -83,7 +83,7 @@ async fn usage_is_counted_by_the_host_that_acts_saying_where_it_came_from() {
         );
         if !who.is_agent() {
             expected.push(Event::PromptSent {
-                kind: Kind::ClaudeSdk,
+                kind: Kind::Claude,
                 from,
                 surface,
                 queued: true,
@@ -92,8 +92,8 @@ async fn usage_is_counted_by_the_host_that_acts_saying_where_it_came_from() {
 
         let answer = wire::Input::new(
             uuid::Uuid::new_v4().as_bytes().to_vec(),
-            wire::ClaudeSdkInput {
-                of: Some(wire::claude_sdk_input::Of::Answer(wire::ClaudeAnswer {
+            wire::ClaudeInput {
+                of: Some(wire::claude_input::Of::Answer(wire::ClaudeAnswer {
                     ask_key: "ask-1".into(),
                     of: Some(wire::claude_answer::Of::Question(
                         wire::QuestionAnswer::default(),
@@ -110,7 +110,7 @@ async fn usage_is_counted_by_the_host_that_acts_saying_where_it_came_from() {
             .unwrap_or_else(|status| panic!("{who:?}: {status:?}"));
         if !who.is_agent() {
             expected.push(Event::AskAnswered {
-                kind: Kind::ClaudeSdk,
+                kind: Kind::Claude,
                 from,
                 surface,
                 ask: analytics::Ask::Question,

@@ -37,11 +37,11 @@ paths to the `.md` files, so they work both here and on the site.
 
 - [Architecture](ARCHITECTURE.md) — the problem, the vocabulary, the mental model, the processes, the agent
   directory, startup, remote hosts and the cloud, and the crate map with its dependency policy.
-- [The agent process](AGENT_PROCESS.md) — lifecycle, control socket, provider children, facts and hooks, the pty
-  socket and raw attach, the tool server, exit and self-destruct.
+- [The agent process](AGENT_PROCESS.md) — lifecycle, control socket, provider children, facts, the tool
+  server, exit and self-destruct.
 - [Provider crates](PROVIDER_CRATES.md) — each provider's protocol, host and client layers, who uses each, and
   the checks that hold them to the recordings.
-- [Interpreters](INTERPRETERS.md) — how terminal Claude, headless Claude, Codex and ACP agents' output becomes
+- [Interpreters](INTERPRETERS.md) — how Claude, Codex and ACP agents' output becomes
   chat items: the step rule, checkpoints, redaction, provider crates, recordings and the coverage test.
 - [ACP agents](ACP.md) — agents that speak the Agent Client Protocol: the layers, quirks by agent, resumability,
   sign-in, the host's catalogue, capabilities and descriptors, and how to add a built-in.
@@ -72,7 +72,7 @@ paths to the `.md` files, so they work both here and on the site.
   what interpreters and views must cover.
 - [Syntax highlighting](HIGHLIGHTING.md) — one tree-sitter engine for every client and the host: languages and
   how one is picked, grammars built in the background, streaming blocks, definitions, sizes and what was left out.
-- [Terminal client](TERMINAL.md) — screens, keys, the leader, raw attach and the CLI verbs.
+- [Terminal client](TERMINAL.md) — screens, keys, the leader and the CLI verbs.
 - [iPhone app](IOS.md) — packages, the chat and fleet, driving the app, snapshots and journeys.
 - [Android app](ANDROID.md) — modules, the JNI bridge, platform integrations, storybook, audits and journeys.
 - [Mac app](MAC.md) — a client of the daemon: installing and attaching, sign-in, building and running.

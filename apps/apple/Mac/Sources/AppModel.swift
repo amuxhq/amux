@@ -341,43 +341,6 @@ final class AppModel {
         }
     }
 
-    // MARK: - Opening an agent elsewhere
-
-    /// Whether the agent has a terminal interface of its own to attach to
-    /// here: a provider subagent has no interface of its own, an agent whose
-    /// program runs only behind amux's chat has none, and one on another
-    /// computer has its interface only there, where `amux attach` refuses
-    /// to open it from this Mac.
-    func attachable(_ agent: AgentKey) -> Bool {
-        runsHere(agent) && (row(agent).map { !$0.native && $0.card.attachable } ?? false)
-    }
-
-    /// The agent runs on this Mac.
-    func runsHere(_ agent: AgentKey) -> Bool {
-        stores?.hosts.local.map { $0.hostId == agent.host } ?? false
-    }
-
-    /// The agent's own interface in Terminal: a script that runs
-    /// `amux attach` there, opened as Terminal opens any `.command` file.
-    func openTerminal(_ agent: AgentKey) {
-        guard attachable(agent), let row = self.row(agent) else { return }
-        var script = "#!/bin/zsh -l\n"
-        if let config = Self.config { script += "export AMUX_CONFIG=\(Self.quoted(config))\n" }
-        script += "exec amux attach \(Self.quoted(row.card.handle)) --in native\n"
-        let url = FileManager.default.temporaryDirectory.appending(path: "amux-attach-\(row.card.handle).command")
-        do {
-            try script.write(to: url, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
-            NSWorkspace.shared.open(url)
-        } catch {
-            problem = "Couldn’t open Terminal: \(error.localizedDescription)"
-        }
-    }
-
-    private static func quoted(_ text: String) -> String {
-        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
-    }
-
     /// The agent's folder, when it is on this Mac, for Show in Finder. An
     /// agent elsewhere has none here.
     func local(_ agent: AgentKey) -> String? {

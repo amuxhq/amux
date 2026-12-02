@@ -21,7 +21,6 @@ base64 = { workspace = true }
 bytes = { workspace = true }
 client = { workspace = true }
 clap = { workspace = true }
-crossterm = { workspace = true }
 futures-util = { workspace = true }
 hyper-util = { workspace = true }
 node = { workspace = true }
@@ -40,11 +39,12 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
 tui = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
-vt100 = { workspace = true }
 wire = { workspace = true, features = ["grpc"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = { workspace = true }
+# The terminal the TUI tests drive amux in (tests/support/term.rs).
+portable-pty = { workspace = true }
 
 # build.rs links the manifest and version information into amux.exe.
 [build-dependencies]
@@ -54,7 +54,6 @@ exe-resource = { workspace = true }
 exe-resource = { workspace = true }
 source-tree = { workspace = true }
 release = { workspace = true, features = ["test-key"] }
-pty-host = { workspace = true }
 patience = { workspace = true }
 http-body-util = { workspace = true }
 hyper = { workspace = true }
@@ -67,6 +66,7 @@ provider-fakes = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true }
 uuid = { workspace = true }
+vt100 = { workspace = true }
 wire = { workspace = true, features = ["grpc"] }
 
 [[test]]

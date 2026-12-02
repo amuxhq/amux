@@ -144,7 +144,6 @@ _CARGO_PACKAGES = ["//crates/{}:cargo-package".format(name) for name in [
     "preview",
     "provider-fakes",
     "provider-script",
-    "pty-host",
     "qualification",
     "redaction",
     "relay-core",
@@ -281,7 +280,7 @@ _CRATES = [
     "git-facts", "highlight", "installer", "interpret", "ios-tools", "journal", "launch", "link-layer",
     "log-file", "models", "net-harness", "node", "os", "path-core", "patience", "preview", "provider-fakes",
     "provider-script",
-    "pty-host", "qualification", "redaction", "relay-core", "release", "replay-support", "settings",
+    "qualification", "redaction", "relay-core", "release", "replay-support", "settings",
     "shot", "simnet", "socket-core", "source-tree", "store", "supervisor-core", "testnet", "tui",
     "test-chats", "ui-code", "ui-runtime", "ui-state", "ui-view", "wire", "workspace-core", "xtask",
 ]

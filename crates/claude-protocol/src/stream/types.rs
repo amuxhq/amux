@@ -64,7 +64,7 @@ impl<'de> Deserialize<'de> for Extensions {
     }
 }
 
-/// A valid protocol object whose discriminant is not known to this SDK.
+/// A valid protocol object whose discriminant is not known to this crate.
 /// The complete object is retained so newer producers remain observable.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]

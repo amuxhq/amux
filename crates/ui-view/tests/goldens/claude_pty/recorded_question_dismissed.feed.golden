@@ -1,7 +1,0 @@
-== feed, folded
-     2 4b153d8e-69fd-465b-a740-dd43a61cd57e Prompt { text: [Text("Use AskUserQuestion to ask one single-select question with header Color, question 'Which color do you prefer?', and options Red and Blue.")], steered: false }
-     2 turn-line:1 ── Stopped after 1s ›
-== feed, every turn open
-     2 4b153d8e-69fd-465b-a740-dd43a61cd57e Prompt { text: [Text("Use AskUserQuestion to ask one single-select question with header Color, question 'Which color do you prefer?', and options Red and Blue.")], steered: false }
-     2 turn-line:1 ── Stopped after 1s ⌄
-     3 toolu_01KrbfYZ1FTbcUg4s3H4R1T2 [Dismissed:  skipped=0] Ask(Questions { questions: [QuestionView { header: "Color", question: "Which color do you prefer?", header_runs: ["Color"], question_runs: ["Which color do you prefer?"], multi_select: false, options: [OptionView { label: "Red", description: "Select red as your preferred color.", preview: "", recommended: false, label_runs: ["Red"], descr…

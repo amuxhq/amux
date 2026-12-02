@@ -1,8 +1,8 @@
 ## 0 initial
-snapshot capabilities resumable files passes_unknown_commands model=pick effort=pick permission=pick mode=pick
+snapshot capabilities resumable files passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=0 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 2 recorded 1: fact Rpc "{\"id\":\"agent-initialize\",\"jsonrpc\":\"2.0\",\"result\":{\"_meta\":{\"agent…
-snapshot capabilities resumable images files passes_unknown_commands model=pick effort=pick permission=pick mode=pick
+snapshot capabilities resumable images files passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=332 conversation=? model_name=? sign_in=SIGNED_IN - background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 20 recorded 19: fact Rpc method=session/update
 effect catalogue 58dcf7a1 models=[] commands=63 permissions=[] modes=[]

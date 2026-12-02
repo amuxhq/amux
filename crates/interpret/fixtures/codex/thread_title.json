@@ -1,5 +1,5 @@
 {
-  "about": "A thread nobody named is titled from its first prompt on a hidden thread of its own, which nothing else hears of. The thread takes the title; a person's rename in Codex or in amux outranks it.",
+  "about": "A thread nobody named is titled from its first prompt on a hidden thread of its own, which nothing else hears of. The thread takes the title; a person's rename in amux outranks it.",
   "spec": {
     "created_at_ms": 1800000000000,
     "name": "quiet-otter",
@@ -192,18 +192,6 @@
           "params": {
             "threadId": "t1",
             "threadName": "Fix flaky login retry test"
-          }
-        }
-      }
-    },
-    {
-      "fact": {
-        "channel": "rpc",
-        "json": {
-          "method": "thread/name/updated",
-          "params": {
-            "threadId": "t1",
-            "threadName": "Login retries"
           }
         }
       }

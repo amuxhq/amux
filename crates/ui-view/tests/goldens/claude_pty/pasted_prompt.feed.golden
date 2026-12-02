@@ -1,8 +1,0 @@
-== feed, folded
-     2 u1 Prompt { text: [Text("Call the AskUserQuestion tool exactly once, now, with these four questions and nothing else first. Q1 header \"Database\", question \"Which database should the service use?\", single select, options: \"SQLite\" (description \"One file, no server\"), \"Postgres\" (description \"A server, more features\"). Q2 header \"Checks\", question \"Which checks should run before …
-     2 turn-line:1 ── Worked for 20ms ›
-     3 a1 Prose { text: [Text("Asking now.")], streaming: false, working_note: false }
-== feed, every turn open
-     2 u1 Prompt { text: [Text("Call the AskUserQuestion tool exactly once, now, with these four questions and nothing else first. Q1 header \"Database\", question \"Which database should the service use?\", single select, options: \"SQLite\" (description \"One file, no server\"), \"Postgres\" (description \"A server, more features\"). Q2 header \"Checks\", question \"Which checks should run before …
-     2 turn-line:1 ── Worked for 20ms ⌄
-     3 a1 Prose { text: [Text("Asking now.")], streaming: false, working_note: false }

@@ -8,7 +8,7 @@
     {
       "name": "asker",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "prompt": "Get ready.",
       "script": {"steps": [
         {"text": {"chunks": ["Ready to deploy."]}},
@@ -26,7 +26,7 @@
     {
       "name": "bystander",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "prompt": "Get ready.",
       "script": {"steps": [
         {"text": {"chunks": ["Watching the logs."]}},

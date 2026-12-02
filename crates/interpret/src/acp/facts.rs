@@ -1315,10 +1315,7 @@ impl State {
         self.work_ask(
             emit,
             &id,
-            acp_ask::Body::Question(wire::QuestionAsk {
-                questions,
-                provider_dialog: false,
-            }),
+            acp_ask::Body::Question(wire::QuestionAsk { questions }),
             Some(request.tool_call_id),
         );
     }

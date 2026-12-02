@@ -9,9 +9,9 @@
   ],
   "agents": [
     {
-      "name": "decision-sdk",
+      "name": "decision-claude",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {
         "steps": [
           {

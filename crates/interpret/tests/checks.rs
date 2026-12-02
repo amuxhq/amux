@@ -5,8 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use interpret::checks::{self, Check};
-use interpret::claude_pty::ClaudePty;
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
 use interpret::{Channel, Event, Fact, Interpreter, replay};
 use serde_json::{Value, json};
@@ -49,8 +48,7 @@ fn fired<I: Interpreter>(kind: &str, check: Check) -> Vec<String> {
 
 /// The check stays quiet on every fixture of every kind.
 fn quiet_everywhere(check: Check) {
-    let mut all = fired::<ClaudeSdk>("claude_sdk", check);
-    all.extend(fired::<ClaudePty>("claude_pty", check));
+    let mut all = fired::<Claude>("claude", check);
     all.extend(fired::<Codex>("codex", check));
     assert!(all.is_empty(), "{}: {all:#?}", check.id);
 }
@@ -88,8 +86,8 @@ fn run<I: Interpreter>(kind: wire::Kind, events: Vec<Event>) -> Vec<Option<&'sta
 
 #[test]
 fn a_tool_result_for_a_call_never_seen_breaks_its_check() {
-    let steps = run::<ClaudeSdk>(
-        wire::Kind::ClaudeSdk,
+    let steps = run::<Claude>(
+        wire::Kind::Claude,
         vec![fact(
             Channel::Stream,
             json!({
@@ -119,10 +117,8 @@ fn a_tool_result_for_a_call_never_seen_breaks_its_check() {
 
 #[test]
 fn an_exit_that_leaves_an_item_streaming_breaks_its_check() {
-    let mut shared = interpret::Shared::<wire::ClaudeAsk>::new(
-        &spec(wire::Kind::ClaudeSdk),
-        wire::Kind::ClaudeSdk,
-    );
+    let mut shared =
+        interpret::Shared::<wire::ClaudeAsk>::new(&spec(wire::Kind::Claude), wire::Kind::Claude);
     let mut emit = interpret::Emit::default();
     shared.item(
         &mut emit,
@@ -174,8 +170,7 @@ fn an_exit_closes_what_streamed<I: Interpreter>(kind: &str, prefix: &str) {
 
 #[test]
 fn an_exit_closes_what_each_kind_was_streaming() {
-    an_exit_closes_what_streamed::<ClaudeSdk>("claude_sdk", "msg_");
-    an_exit_closes_what_streamed::<ClaudePty>("claude_pty", "stream:");
+    an_exit_closes_what_streamed::<Claude>("claude", "msg_");
     an_exit_closes_what_streamed::<Codex>("codex", "");
     // Codex holds a turn's answer for a safety check and dies holding it.
     let (mut state, _) = Codex::initial(&spec(wire::Kind::Codex));
@@ -195,10 +190,8 @@ fn an_exit_closes_what_each_kind_was_streaming() {
 
 #[test]
 fn an_answer_accepted_for_a_closed_ask_breaks_its_check() {
-    let mut shared = interpret::Shared::<wire::ClaudeAsk>::new(
-        &spec(wire::Kind::ClaudeSdk),
-        wire::Kind::ClaudeSdk,
-    );
+    let mut shared =
+        interpret::Shared::<wire::ClaudeAsk>::new(&spec(wire::Kind::Claude), wire::Kind::Claude);
     shared.open_ask(wire::ClaudeAsk {
         key: "ask:1".into(),
         ..wire::ClaudeAsk::default()
@@ -260,7 +253,7 @@ fn subagent_answers(step: &wire::Step) -> Vec<(String, String)> {
         .collect()
 }
 
-/// No call that opens a subagent, on either Claude kind, ever hands back a
+/// No call that opens a subagent ever hands back a
 /// JSON object: that is Claude's bookkeeping for its model (a resumed
 /// subagent's `{"success":true,"message":"Resuming agent …"}`), never what
 /// the subagent said.
@@ -276,19 +269,8 @@ fn no_subagent_call_hands_back_claudes_json() {
             }
         }
     };
-    for fixture in fixtures("claude_pty") {
-        sweep(
-            "claude_pty",
-            replay::<ClaudePty>(&fixture).unwrap(),
-            &fixture,
-        );
-    }
-    for fixture in fixtures("claude_sdk") {
-        sweep(
-            "claude_sdk",
-            replay::<ClaudeSdk>(&fixture).unwrap(),
-            &fixture,
-        );
+    for fixture in fixtures("claude") {
+        sweep("claude", replay::<Claude>(&fixture).unwrap(), &fixture);
     }
     assert!(found.is_empty(), "{found:#?}");
 }

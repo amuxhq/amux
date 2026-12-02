@@ -1091,7 +1091,7 @@ pub struct AgentStatus {
     pub background_jobs: u32,
     /// What a person reads this agent as, in place of the name when present:
     /// the title its provider gave a conversation nobody named, or the one a
-    /// person gave inside the provider's own interface. Not unique. Renaming
+    /// person gave through the provider's own command for it. Not unique. Renaming
     /// the agent clears it on the row.
     #[prost(string, optional, tag = "6")]
     pub title: ::core::option::Option<::prost::alloc::string::String>,
@@ -1154,26 +1154,17 @@ impl ::prost::Name for AgentSettings {
 /// What an agent can do that differs between agents and kinds, as data: a
 /// client offers a control when the capability says the agent takes it, and
 /// never decides by the agent's kind or provider. The values a setting can
-/// take are said by the agent's catalogue; how a client changes it is said
-/// here. Filled for a running agent by its interpreter (on its snapshot)
-/// and for a provider a host offers by that host (on ProviderOnHost), which
-/// is what a client reads until the agent's first snapshot. False and
-/// unspecified are the safe reading of every field: a client
-/// that leaves out a control the agent has loses only that control, and
-/// never sends an input the agent would refuse.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+/// take are said by the agent's catalogue. Filled for a running agent by its
+/// interpreter (on its snapshot) and for a provider a host offers by that
+/// host (on ProviderOnHost), which is what a client reads until the agent's
+/// first snapshot. False is the safe reading of every field: a client that
+/// leaves out a control the agent has loses only that control, and never
+/// sends an input the agent would refuse.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AgentCapabilities {
     /// One background job can be stopped on its own (a StopJob input).
     #[prost(bool, tag = "1")]
     pub stops_job: bool,
-    /// The agent's own view can go to another of its conversations, and be
-    /// brought back (a SwitchBack input): terminal Claude's.
-    #[prost(bool, tag = "2")]
-    pub switches_back: bool,
-    /// The agent runs with a terminal interface of its own, which a client on
-    /// its host can attach to.
-    #[prost(bool, tag = "3")]
-    pub attachable: bool,
     /// A later process of its program reopens its conversation, so the agent
     /// can be suspended and resumed once it has exited. An agent with no
     /// conversation yet is true, since a later process starts its first. One
@@ -1199,15 +1190,6 @@ pub struct AgentCapabilities {
     /// new one of its own.
     #[prost(bool, tag = "9")]
     pub forks: bool,
-    /// How a client changes each of the agent's settings.
-    #[prost(message, optional, tag = "10")]
-    pub model: ::core::option::Option<SettingChange>,
-    #[prost(message, optional, tag = "11")]
-    pub effort: ::core::option::Option<SettingChange>,
-    #[prost(message, optional, tag = "12")]
-    pub permission: ::core::option::Option<SettingChange>,
-    #[prost(message, optional, tag = "13")]
-    pub mode: ::core::option::Option<SettingChange>,
     /// Choosing a permission ends planning, since the agent holds plan and
     /// its permission in one setting (Claude, Antigravity): a client offering
     /// plan beside the permissions shows a chosen permission leaving it.
@@ -1222,26 +1204,6 @@ impl ::prost::Name for AgentCapabilities {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AgentCapabilities".into()
-    }
-}
-/// How a client changes one of an agent's settings.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SettingChange {
-    #[prost(enumeration = "SettingControl", tag = "1")]
-    pub control: i32,
-    /// For COMMAND: the command a person types, with the value after it
-    /// ("/model").
-    #[prost(string, tag = "2")]
-    pub command: ::prost::alloc::string::String,
-}
-impl ::prost::Name for SettingChange {
-    const NAME: &'static str = "SettingChange";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SettingChange".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SettingChange".into()
     }
 }
 /// Session strip: sign-in state; a problem shows as a notice above the
@@ -1983,43 +1945,6 @@ impl ::prost::Name for Lagged {
         "type.googleapis.com/amux.v1.Lagged".into()
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum SettingControl {
-    /// Not offered: the agent takes no change to it.
-    Unspecified = 0,
-    /// A Set input naming one of the values its catalogue lists.
-    Pick = 1,
-    /// One step input moves it to the next value, in the program's own order
-    /// (terminal Claude's permission cycle).
-    Step = 2,
-    /// Typed into the agent as a command and a value, as a prompt.
-    Command = 3,
-}
-impl SettingControl {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "SETTING_CONTROL_UNSPECIFIED",
-            Self::Pick => "SETTING_CONTROL_PICK",
-            Self::Step => "SETTING_CONTROL_STEP",
-            Self::Command => "SETTING_CONTROL_COMMAND",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "SETTING_CONTROL_UNSPECIFIED" => Some(Self::Unspecified),
-            "SETTING_CONTROL_PICK" => Some(Self::Pick),
-            "SETTING_CONTROL_STEP" => Some(Self::Step),
-            "SETTING_CONTROL_COMMAND" => Some(Self::Command),
-            _ => None,
-        }
-    }
-}
 #[derive(serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -2103,8 +2028,7 @@ impl BackgroundKind {
 #[repr(i32)]
 pub enum Kind {
     Unspecified = 0,
-    ClaudePty = 1,
-    ClaudeSdk = 2,
+    Claude = 2,
     Codex = 3,
     /// An agent program that speaks the Agent Client Protocol; which one is
     /// the agent's provider id.
@@ -2118,8 +2042,7 @@ impl Kind {
     pub fn as_str_name(&self) -> &'static str {
         match self {
             Self::Unspecified => "KIND_UNSPECIFIED",
-            Self::ClaudePty => "KIND_CLAUDE_PTY",
-            Self::ClaudeSdk => "KIND_CLAUDE_SDK",
+            Self::Claude => "KIND_CLAUDE",
             Self::Codex => "KIND_CODEX",
             Self::Acp => "KIND_ACP",
         }
@@ -2128,8 +2051,7 @@ impl Kind {
     pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
         match value {
             "KIND_UNSPECIFIED" => Some(Self::Unspecified),
-            "KIND_CLAUDE_PTY" => Some(Self::ClaudePty),
-            "KIND_CLAUDE_SDK" => Some(Self::ClaudeSdk),
+            "KIND_CLAUDE" => Some(Self::Claude),
             "KIND_CODEX" => Some(Self::Codex),
             "KIND_ACP" => Some(Self::Acp),
             _ => None,
@@ -2169,8 +2091,8 @@ pub enum ExitCause {
     /// The process ended while a daemon watched, and its journal does not say
     /// why.
     EndedUnexpectedly = 10,
-    /// The provider process ended on its own with a clean status, as it does
-    /// when a person quits it in its terminal.
+    /// The provider process ended on its own with a clean status: the program
+    /// finished of its own accord, not through a stop.
     Quit = 11,
     /// The agent had nothing to do for long enough, so it stopped its provider
     /// process; the next message resumes it. Its row stays live, so a client
@@ -2601,12 +2523,9 @@ pub struct ToolDecision {
     pub outcome: i32,
     #[prost(string, tag = "2")]
     pub note: ::prost::alloc::string::String,
-    /// Answered in the provider's own interface rather than through amux.
-    #[prost(bool, tag = "3")]
-    pub elsewhere: bool,
     /// What an allowance granted beyond this one call. Absent when it allowed
     /// the call alone, and when the provider did not say which choice was
-    /// made: Claude's own terminal does not report it.
+    /// made.
     #[prost(oneof = "tool_decision::Granted", tags = "4, 5")]
     pub granted: ::core::option::Option<tool_decision::Granted>,
 }
@@ -2614,7 +2533,7 @@ pub struct ToolDecision {
 pub mod tool_decision {
     /// What an allowance granted beyond this one call. Absent when it allowed
     /// the call alone, and when the provider did not say which choice was
-    /// made: Claude's own terminal does not report it.
+    /// made.
     #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Granted {
         #[prost(message, tag = "4")]
@@ -3006,9 +2925,6 @@ pub struct OfferedPermission {
     /// Acts without asking; clients warn.
     #[prost(bool, tag = "4")]
     pub never_asks: bool,
-    /// False: only reachable in the provider's own interface.
-    #[prost(bool, tag = "5")]
-    pub settable: bool,
     /// Empty: every model. Otherwise only these.
     #[prost(string, repeated, tag = "6")]
     pub models: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
@@ -3033,8 +2949,6 @@ pub struct OfferedMode {
     pub display_name: ::prost::alloc::string::String,
     #[prost(bool, tag = "3")]
     pub normal: bool,
-    #[prost(bool, tag = "4")]
-    pub settable: bool,
 }
 impl ::prost::Name for OfferedMode {
     const NAME: &'static str = "OfferedMode";
@@ -3121,7 +3035,7 @@ pub struct ClaudeAsk {
     pub item_key: ::prost::alloc::string::String,
     #[prost(int64, tag = "9")]
     pub opened_at_ms: i64,
-    #[prost(oneof = "claude_ask::Body", tags = "3, 4, 5, 6, 7, 8")]
+    #[prost(oneof = "claude_ask::Body", tags = "3, 4, 5, 6, 7")]
     pub body: ::core::option::Option<claude_ask::Body>,
 }
 /// Nested message and enum types in `ClaudeAsk`.
@@ -3138,8 +3052,6 @@ pub mod claude_ask {
         Form(super::FormAsk),
         #[prost(message, tag = "7")]
         Link(super::LinkAsk),
-        #[prost(message, tag = "8")]
-        Unanswerable(super::UnanswerableAsk),
     }
 }
 impl ::prost::Name for ClaudeAsk {
@@ -3188,10 +3100,6 @@ impl ::prost::Name for ClaudePermissionAsk {
 pub struct QuestionAsk {
     #[prost(message, repeated, tag = "1")]
     pub questions: ::prost::alloc::vec::Vec<Question>,
-    /// The provider's own dialog rather than a question the agent asked in a
-    /// turn (Claude's folder trust): there is no turn to reply into instead.
-    #[prost(bool, tag = "2")]
-    pub provider_dialog: bool,
 }
 impl ::prost::Name for QuestionAsk {
     const NAME: &'static str = "QuestionAsk";
@@ -3354,8 +3262,8 @@ impl ::prost::Name for AccessGrant {
         "type.googleapis.com/amux.v1.AccessGrant".into()
     }
 }
-/// An ask that is the work: a question, a tool server's form or link, an
-/// access grant, or something the provider shows that this build cannot read.
+/// An ask that is the work: a question, a tool server's form or link, or an
+/// access grant.
 /// It is its own item, written when the ask opens (the ask's
 /// item_key names it) and revised once with how it closed, so its decision
 /// row stays in the chat after the ask leaves the snapshot.
@@ -3364,7 +3272,7 @@ pub struct AskItem {
     /// Absent while the ask is open.
     #[prost(message, optional, tag = "6")]
     pub closed: ::core::option::Option<AskClosed>,
-    #[prost(oneof = "ask_item::Ask", tags = "1, 2, 3, 4, 5")]
+    #[prost(oneof = "ask_item::Ask", tags = "1, 2, 3, 4")]
     pub ask: ::core::option::Option<ask_item::Ask>,
 }
 /// Nested message and enum types in `AskItem`.
@@ -3379,8 +3287,6 @@ pub mod ask_item {
         Link(super::LinkAsk),
         #[prost(message, tag = "4")]
         Access(super::AccessGrant),
-        #[prost(message, tag = "5")]
-        Unanswerable(super::UnanswerableAsk),
     }
 }
 impl ::prost::Name for AskItem {
@@ -3445,23 +3351,6 @@ impl ::prost::Name for AnsweredQuestion {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AnsweredQuestion".into()
-    }
-}
-/// The provider is asking something this build cannot read; the only way out
-/// here is to stop the agent or attach a terminal.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct UnanswerableAsk {
-    #[prost(string, tag = "1")]
-    pub reason: ::prost::alloc::string::String,
-}
-impl ::prost::Name for UnanswerableAsk {
-    const NAME: &'static str = "UnanswerableAsk";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.UnanswerableAsk".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.UnanswerableAsk".into()
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -4724,7 +4613,7 @@ impl ::prost::Name for Candidate {
 /// not a per-kind body: a client reads it to name an agent and decide what
 /// New Agent offers before any agent of the program exists, for programs
 /// it has never heard of.
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ProviderOnHost {
     /// The provider's id: "claude", "codex", or an ACP agent's id
     /// ("antigravity", "opencode", "grok", or one a person added in the host's
@@ -4743,11 +4632,10 @@ pub struct ProviderOnHost {
     /// How clients name and start it.
     #[prost(message, optional, tag = "4")]
     pub descriptor: ::core::option::Option<ProviderDescriptor>,
-    /// Each kind the provider runs as on this host, the descriptor's `kind`
-    /// among them: what CreateAgentRequest.kind may name. Terminal Claude is
-    /// not hosted on Windows.
-    #[prost(message, repeated, tag = "5")]
-    pub kinds: ::prost::alloc::vec::Vec<KindOnHost>,
+    /// What an agent of the provider started on this host now can do: what a
+    /// client reads for an agent until its first snapshot says what it can.
+    #[prost(message, optional, tag = "6")]
+    pub capabilities: ::core::option::Option<AgentCapabilities>,
 }
 impl ::prost::Name for ProviderOnHost {
     const NAME: &'static str = "ProviderOnHost";
@@ -4759,26 +4647,6 @@ impl ::prost::Name for ProviderOnHost {
         "type.googleapis.com/amux.v1.ProviderOnHost".into()
     }
 }
-/// One kind a provider runs as on a host.
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct KindOnHost {
-    #[prost(enumeration = "Kind", tag = "1")]
-    pub kind: i32,
-    /// What an agent of this kind started on this host now can do: what a
-    /// client reads for an agent until its first snapshot says what it can.
-    #[prost(message, optional, tag = "2")]
-    pub capabilities: ::core::option::Option<AgentCapabilities>,
-}
-impl ::prost::Name for KindOnHost {
-    const NAME: &'static str = "KindOnHost";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.KindOnHost".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.KindOnHost".into()
-    }
-}
 /// What a client needs to name a provider and start one of its agents,
 /// without knowing the provider.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4787,10 +4655,6 @@ pub struct ProviderDescriptor {
     /// person gave their own agent).
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
-    /// The kind a new agent of this provider starts as on this host: for
-    /// Claude, the one the host's settings choose (terminal or headless).
-    #[prost(enumeration = "Kind", tag = "2")]
-    pub kind: i32,
     /// What a person does to sign in, in the provider's or amux's words
     /// ("Run `opencode auth login` in the terminal"); empty when nothing is
     /// known. amux never signs in for a person.
@@ -5454,7 +5318,7 @@ pub struct Input {
     pub input_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(enumeration = "Kind", tag = "2")]
     pub kind: i32,
-    /// ClaudePtyInput, ClaudeSdkInput, CodexInput or AcpInput, as `kind` names.
+    /// ClaudeInput, CodexInput or AcpInput, as `kind` names.
     #[prost(bytes = "vec", tag = "3")]
     pub body: ::prost::alloc::vec::Vec<u8>,
 }
@@ -5538,8 +5402,8 @@ impl ::prost::Name for Accepted {
 pub struct Rejected {
     #[prost(enumeration = "Refusal", tag = "1")]
     pub refusal: i32,
-    /// The provider's or interpreter's own words, when it has any: terminal
-    /// Claude's sentence about a send-now it cannot do.
+    /// The provider's or interpreter's own words, when it has any: the limit
+    /// a too-long prompt went over.
     #[prost(string, optional, tag = "2")]
     pub detail: ::core::option::Option<::prost::alloc::string::String>,
 }
@@ -5566,9 +5430,6 @@ pub enum Refusal {
     Draining = 4,
     Exiting = 5,
     Exited = 6,
-    /// Terminal Claude's own view switched to another conversation; this
-    /// agent's conversation is not the one on its screen.
-    ConversationElsewhere = 7,
     /// The prompt is longer than the agent takes; the detail names the limit.
     TooLong = 8,
     /// The agent is closed: only the person or its own parent resume it.
@@ -5588,7 +5449,6 @@ impl Refusal {
             Self::Draining => "REFUSAL_DRAINING",
             Self::Exiting => "REFUSAL_EXITING",
             Self::Exited => "REFUSAL_EXITED",
-            Self::ConversationElsewhere => "REFUSAL_CONVERSATION_ELSEWHERE",
             Self::TooLong => "REFUSAL_TOO_LONG",
             Self::AgentClosed => "REFUSAL_AGENT_CLOSED",
         }
@@ -5603,7 +5463,6 @@ impl Refusal {
             "REFUSAL_DRAINING" => Some(Self::Draining),
             "REFUSAL_EXITING" => Some(Self::Exiting),
             "REFUSAL_EXITED" => Some(Self::Exited),
-            "REFUSAL_CONVERSATION_ELSEWHERE" => Some(Self::ConversationElsewhere),
             "REFUSAL_TOO_LONG" => Some(Self::TooLong),
             "REFUSAL_AGENT_CLOSED" => Some(Self::AgentClosed),
             _ => None,
@@ -7488,13 +7347,6 @@ pub struct CreateAgentRequest {
     /// the host does not list.
     #[prost(string, tag = "4")]
     pub provider: ::prost::alloc::string::String,
-    /// Which of the provider's interpreters runs it, among the ones its
-    /// descriptor lists (ProviderDescriptor.kinds): only Claude has two, its
-    /// own terminal and headless. Unspecified is the descriptor's own kind.
-    /// Refused with FAILED_PRECONDITION for a kind the provider does not run
-    /// on this host.
-    #[prost(enumeration = "Kind", tag = "5")]
-    pub kind: i32,
     /// The model, effort, permission and mode to start on, by the values the
     /// provider's catalogue lists; each absent leaves the host's remembered
     /// pick, else the provider's own. A person picks any of them but a
@@ -7652,12 +7504,6 @@ pub struct ResumeAgentRequest {
     pub agent_id: ::prost::alloc::vec::Vec<u8>,
     #[prost(message, optional, tag = "2")]
     pub initial_prompt: ::core::option::Option<PromptSubmission>,
-    /// Resume it only if it is suspended (live with no process), as when a
-    /// client acts on a row it holds that may be out of date: an agent stopped
-    /// since is refused with FAILED_PRECONDITION rather than started again.
-    /// Unset, any agent that is not running is resumed.
-    #[prost(bool, tag = "3")]
-    pub if_suspended: bool,
 }
 impl ::prost::Name for ResumeAgentRequest {
     const NAME: &'static str = "ResumeAgentRequest";
@@ -10750,14 +10596,6 @@ pub struct Settings {
     /// an agent works.
     #[prost(bool, tag = "3")]
     pub keep_awake: bool,
-    #[prost(enumeration = "ChatIn", tag = "4")]
-    pub chat_in: i32,
-    /// Which Claude a new agent runs; KIND_UNSPECIFIED follows chat_in. The
-    /// person's setting: the kind it resolves to is what the host's entry
-    /// lists as the Claude provider's ProviderDescriptor.kind, which is what
-    /// clients start Claude agents with.
-    #[prost(enumeration = "Kind", tag = "5")]
-    pub claude_kind: i32,
     #[prost(bool, tag = "6")]
     pub telemetry: bool,
     #[prost(bool, tag = "7")]
@@ -10830,10 +10668,6 @@ pub struct UpdateSettingsRequest {
     pub start_at_login: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "3")]
     pub keep_awake: ::core::option::Option<bool>,
-    #[prost(enumeration = "ChatIn", optional, tag = "4")]
-    pub chat_in: ::core::option::Option<i32>,
-    #[prost(enumeration = "Kind", optional, tag = "5")]
-    pub claude_kind: ::core::option::Option<i32>,
     #[prost(bool, optional, tag = "6")]
     pub telemetry: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "7")]
@@ -11547,38 +11381,6 @@ impl ::prost::Name for AnswerSignInResponse {
     }
     fn type_url() -> ::prost::alloc::string::String {
         "type.googleapis.com/amux.v1.AnswerSignInResponse".into()
-    }
-}
-/// Where the terminal client chats with agents.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum ChatIn {
-    Unspecified = 0,
-    /// amux's own chat.
-    Amux = 1,
-    /// Each agent's own interface.
-    Native = 2,
-}
-impl ChatIn {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "CHAT_IN_UNSPECIFIED",
-            Self::Amux => "CHAT_IN_AMUX",
-            Self::Native => "CHAT_IN_NATIVE",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "CHAT_IN_UNSPECIFIED" => Some(Self::Unspecified),
-            "CHAT_IN_AMUX" => Some(Self::Amux),
-            "CHAT_IN_NATIVE" => Some(Self::Native),
-            _ => None,
-        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
@@ -16482,11 +16284,6 @@ pub struct AgentSpec {
     /// supplies an envelope.
     #[prost(message, optional, tag = "12")]
     pub bootstrap: ::core::option::Option<Bootstrap>,
-    /// What the host's provider offers, from the daemon's copy for the host,
-    /// for a kind that cannot be asked itself: terminal Claude. Absent when
-    /// the host has no copy.
-    #[prost(message, optional, tag = "13")]
-    pub offered: ::core::option::Option<Catalogue>,
     /// The branch the agent's worktree was made from, when its host made one:
     /// what its git facts measure the branch against. Absent otherwise, and
     /// the repository's default branch is the base.
@@ -16960,95 +16757,6 @@ impl ::prost::Name for Verdict {
         "type.googleapis.com/amux.v1.Verdict".into()
     }
 }
-/// pty.sock frames, framed as on ctl.sock. Raw attach is local only: a
-/// terminal client on the agent's machine finds pty.sock by path and is
-/// attached for as long as it holds the connection. EOF from the agent means
-/// the view ended (the agent exited, or a Codex view's process did).
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PtyFrame {
-    #[prost(oneof = "pty_frame::Of", tags = "1, 2, 3, 4, 5, 6, 7")]
-    pub of: ::core::option::Option<pty_frame::Of>,
-}
-/// Nested message and enum types in `PtyFrame`.
-pub mod pty_frame {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum Of {
-        /// Agent to client, first frame.
-        #[prost(message, tag = "1")]
-        Hello(super::PtyHello),
-        /// Agent to client, files mode: the terminal log now ends at this
-        /// position.
-        #[prost(uint64, tag = "2")]
-        Written(u64),
-        /// Agent to client, stream mode: what the view's terminal drew.
-        #[prost(bytes, tag = "3")]
-        Output(::prost::alloc::vec::Vec<u8>),
-        /// Client to agent: bytes for the terminal, as typed.
-        #[prost(bytes, tag = "4")]
-        Keys(::prost::alloc::vec::Vec<u8>),
-        /// Client to agent.
-        #[prost(message, tag = "5")]
-        Resize(super::PtyResize),
-        /// Agent to client, last frame: why the connection ends.
-        #[prost(string, tag = "6")]
-        Closed(::prost::alloc::string::String),
-        /// Client to agent: whether this client's terminal shows the agent's
-        /// screen now. A client shows it from the hello until it says false, as
-        /// a terminal client does when it leaves the screen for its fleet with
-        /// the connection kept, and true again when it comes back.
-        #[prost(bool, tag = "7")]
-        Shown(bool),
-    }
-}
-impl ::prost::Name for PtyFrame {
-    const NAME: &'static str = "PtyFrame";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PtyFrame".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PtyFrame".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PtyHello {
-    #[prost(enumeration = "PtyMode", tag = "1")]
-    pub mode: i32,
-    /// Files mode: the oldest byte the pty/ files still hold, where a client
-    /// rebuilding the screen starts reading.
-    #[prost(uint64, tag = "2")]
-    pub start: u64,
-    /// Files mode: where the terminal log ends now.
-    #[prost(uint64, tag = "3")]
-    pub written: u64,
-}
-impl ::prost::Name for PtyHello {
-    const NAME: &'static str = "PtyHello";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PtyHello".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PtyHello".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PtyResize {
-    #[prost(uint32, tag = "1")]
-    pub rows: u32,
-    #[prost(uint32, tag = "2")]
-    pub cols: u32,
-}
-impl ::prost::Name for PtyResize {
-    const NAME: &'static str = "PtyResize";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.PtyResize".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.PtyResize".into()
-    }
-}
 /// What an agent's tool server asks its own agent process, on
 /// private/agent.sock in the agent directory. One connection carries one ask
 /// and its answer, each framed as on ctl.sock.
@@ -17113,39 +16821,6 @@ impl ::prost::Name for AgentAnswer {
         "type.googleapis.com/amux.v1.AgentAnswer".into()
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum PtyMode {
-    Unspecified = 0,
-    /// Terminal Claude: the one terminal's bytes are the pty/ files; the
-    /// client reads them by position and the agent says how far they go.
-    Files = 1,
-    /// Codex: each connection is its own `codex resume` on the agent's thread,
-    /// its bytes streamed and never retained.
-    Stream = 2,
-}
-impl PtyMode {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "PTY_MODE_UNSPECIFIED",
-            Self::Files => "PTY_MODE_FILES",
-            Self::Stream => "PTY_MODE_STREAM",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "PTY_MODE_UNSPECIFIED" => Some(Self::Unspecified),
-            "PTY_MODE_FILES" => Some(Self::Files),
-            "PTY_MODE_STREAM" => Some(Self::Stream),
-            _ => None,
-        }
-    }
-}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClaudeItem {
     #[prost(
@@ -17181,8 +16856,7 @@ pub mod claude_item {
         /// A prompt delivered into the running turn; the text is the envelope's.
         #[prost(message, tag = "12")]
         Steer(super::Steer),
-        /// An ask that is its own row: a tool server's form or link, or a
-        /// dialog terminal Claude shows that no hook can answer.
+        /// An ask that is its own row: a tool server's form or link.
         #[prost(message, tag = "13")]
         Ask(super::AskItem),
         /// The plan Claude declared, keyed by the call that declared it.
@@ -17206,7 +16880,7 @@ impl ::prost::Name for ClaudeItem {
         "type.googleapis.com/amux.v1.ClaudeItem".into()
     }
 }
-/// A task headless Claude reports whose starting call it never showed; a
+/// A task Claude reports whose starting call it never showed; a
 /// task of a known call is progress on that call instead.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ClaudeTask {
@@ -17233,11 +16907,11 @@ impl ::prost::Name for ClaudeTask {
         "type.googleapis.com/amux.v1.ClaudeTask".into()
     }
 }
-/// A status headless Claude reports as an event worth a row; drawn hidden,
+/// A status Claude reports as an event worth a row; drawn hidden,
 /// read by the activity line until the compaction row lands.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ClaudeStatus {
-    #[prost(enumeration = "SdkStatus", tag = "1")]
+    #[prost(enumeration = "ClaudeStatusKind", tag = "1")]
     pub status: i32,
     /// Claude's own word, always carried.
     #[prost(string, tag = "2")]
@@ -17268,18 +16942,7 @@ pub struct ClaudeSnapshot {
     pub usage: ::core::option::Option<ClaudeUsage>,
     #[prost(message, repeated, tag = "5")]
     pub servers: ::prost::alloc::vec::Vec<ToolServer>,
-    /// Terminal Claude's calls PreToolUse hooks announced that no result has
-    /// ended yet, oldest first. A call's transcript row can lag its hook by
-    /// seconds while a background task runs, so the activity line reads the
-    /// call from here until then.
-    #[prost(message, repeated, tag = "6")]
-    pub running_calls: ::prost::alloc::vec::Vec<RunningCall>,
-    /// Terminal Claude's own view resumed another conversation, so it shows
-    /// one that is not this agent's; prompts are refused until it is back.
-    /// The phase is left as it is.
-    #[prost(bool, optional, tag = "7")]
-    pub switched_away: ::core::option::Option<bool>,
-    /// The subagents and tasks headless Claude reports running.
+    /// The subagents and tasks Claude reports running.
     #[prost(message, repeated, tag = "8")]
     pub active_tasks: ::prost::alloc::vec::Vec<ClaudeTask>,
 }
@@ -17293,99 +16956,13 @@ impl ::prost::Name for ClaudeSnapshot {
         "type.googleapis.com/amux.v1.ClaudeSnapshot".into()
     }
 }
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct RunningCall {
-    #[prost(string, tag = "1")]
-    pub tool_use_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub tool_name: ::prost::alloc::string::String,
-    #[prost(int64, tag = "3")]
-    pub since_ms: i64,
-}
-impl ::prost::Name for RunningCall {
-    const NAME: &'static str = "RunningCall";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.RunningCall".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.RunningCall".into()
-    }
-}
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ClaudePtyInput {
-    #[prost(oneof = "claude_pty_input::Of", tags = "1, 2, 3, 4, 5, 6, 7, 8")]
-    pub of: ::core::option::Option<claude_pty_input::Of>,
+pub struct ClaudeInput {
+    #[prost(oneof = "claude_input::Of", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11")]
+    pub of: ::core::option::Option<claude_input::Of>,
 }
-/// Nested message and enum types in `ClaudePtyInput`.
-pub mod claude_pty_input {
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Of {
-        #[prost(message, tag = "1")]
-        Prompt(super::PromptInput),
-        #[prost(message, tag = "2")]
-        Answer(super::ClaudeAnswer),
-        /// Terminal Claude's permission-mode cycle, the one keystroke a remote
-        /// client sends; the agent process emits the bytes for the Claude it
-        /// runs. Raw terminal bytes never cross the wire; anything else is
-        /// typed at the machine.
-        #[prost(message, tag = "3")]
-        CyclePermissionMode(super::CyclePermissionMode),
-        #[prost(message, tag = "4")]
-        Clear(super::Clear),
-        #[prost(message, tag = "5")]
-        Interrupt(super::Interrupt),
-        #[prost(message, tag = "6")]
-        Withdraw(super::WithdrawQueued),
-        #[prost(message, tag = "7")]
-        SendNow(super::SendQueuedNow),
-        /// Back to this agent's conversation after Claude's own view switched
-        /// away: types `/resume <this agent's session>`.
-        #[prost(message, tag = "8")]
-        SwitchBack(super::SwitchBack),
-    }
-}
-impl ::prost::Name for ClaudePtyInput {
-    const NAME: &'static str = "ClaudePtyInput";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ClaudePtyInput".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ClaudePtyInput".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct CyclePermissionMode {}
-impl ::prost::Name for CyclePermissionMode {
-    const NAME: &'static str = "CyclePermissionMode";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.CyclePermissionMode".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.CyclePermissionMode".into()
-    }
-}
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct SwitchBack {}
-impl ::prost::Name for SwitchBack {
-    const NAME: &'static str = "SwitchBack";
-    const PACKAGE: &'static str = "amux.v1";
-    fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.SwitchBack".into()
-    }
-    fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.SwitchBack".into()
-    }
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ClaudeSdkInput {
-    #[prost(oneof = "claude_sdk_input::Of", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11")]
-    pub of: ::core::option::Option<claude_sdk_input::Of>,
-}
-/// Nested message and enum types in `ClaudeSdkInput`.
-pub mod claude_sdk_input {
+/// Nested message and enum types in `ClaudeInput`.
+pub mod claude_input {
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Of {
         #[prost(message, tag = "1")]
@@ -17412,14 +16989,14 @@ pub mod claude_sdk_input {
         Mode(super::SetMode),
     }
 }
-impl ::prost::Name for ClaudeSdkInput {
-    const NAME: &'static str = "ClaudeSdkInput";
+impl ::prost::Name for ClaudeInput {
+    const NAME: &'static str = "ClaudeInput";
     const PACKAGE: &'static str = "amux.v1";
     fn full_name() -> ::prost::alloc::string::String {
-        "amux.v1.ClaudeSdkInput".into()
+        "amux.v1.ClaudeInput".into()
     }
     fn type_url() -> ::prost::alloc::string::String {
-        "type.googleapis.com/amux.v1.ClaudeSdkInput".into()
+        "type.googleapis.com/amux.v1.ClaudeInput".into()
     }
 }
 /// Claude's usage limits. `state` says whether the agent can work at all,
@@ -17595,26 +17172,26 @@ impl TaskState {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
-pub enum SdkStatus {
+pub enum ClaudeStatusKind {
     Unspecified = 0,
     Compacting = 1,
 }
-impl SdkStatus {
+impl ClaudeStatusKind {
     /// String value of the enum field names used in the ProtoBuf definition.
     ///
     /// The values are not transformed in any way and thus are considered stable
     /// (if the ProtoBuf definition does not change) and safe for programmatic use.
     pub fn as_str_name(&self) -> &'static str {
         match self {
-            Self::Unspecified => "SDK_STATUS_UNSPECIFIED",
-            Self::Compacting => "SDK_STATUS_COMPACTING",
+            Self::Unspecified => "CLAUDE_STATUS_KIND_UNSPECIFIED",
+            Self::Compacting => "CLAUDE_STATUS_KIND_COMPACTING",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
     pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
         match value {
-            "SDK_STATUS_UNSPECIFIED" => Some(Self::Unspecified),
-            "SDK_STATUS_COMPACTING" => Some(Self::Compacting),
+            "CLAUDE_STATUS_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "CLAUDE_STATUS_KIND_COMPACTING" => Some(Self::Compacting),
             _ => None,
         }
     }

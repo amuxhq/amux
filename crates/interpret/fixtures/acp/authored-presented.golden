@@ -1,5 +1,5 @@
 ## 0 initial
-snapshot capabilities resumable files passes_unknown_commands model=pick effort=pick permission=pick mode=pick
+snapshot capabilities resumable files passes_unknown_commands
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] context=? plan=? usage=in:?/out:?/thought:?/total:? cost=?
 ## 1 fact {"channel":"rpc","json":{"id":"agent-initialize","jsonrpc":"2.0","result":{"agentCapabilities":{"loadSession":true},"protocolVersion":1}}}
 ## 2 fact {"channel":"rpc","json":{"id":"agent-session","jsonrpc":"2.0","result":{"sessionId":"s1"}}}

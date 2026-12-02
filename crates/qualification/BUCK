@@ -9,13 +9,12 @@ TEST_DEPS = [
     "//crates/interpret:interpret",
     "//crates/os:os",
     "//crates/ui-state:ui-state",
-    "//third-party/rust:bytes",
+    "//third-party/rust:futures-util",
     "//third-party/rust:hyper-util",
     "//third-party/rust:prost",
     "//third-party/rust:tempfile",
     "//third-party/rust:tower",
     "//third-party/rust:unicode-width",
-    "//third-party/rust:vt100",
 ]
 
 amux_rust_library(
@@ -73,24 +72,7 @@ amux_rust_binary(
 # The live lanes, which Cargo builds only with `--features live`: the
 # `live` label keeps them out of `just test`, and `just live` runs them.
 amux_rust_test(
-    name = "claude_pty_live",
-    deps = DEPS + TEST_DEPS,
-    run_env = {
-        "TESTNET_BINARIES": "$(location :live-binaries)",
-        "CARGO_BIN_EXE_acp-probe": "$(location :acp-probe)",
-        "CARGO_BIN_EXE_claude-probe": "$(location :claude-probe)",
-        "CARGO_BIN_EXE_codex-probe": "$(location :codex-probe)",
-        "CARGO_BIN_EXE_perf": "$(location :perf)",
-        "CARGO_BIN_EXE_perf-topology": "$(location :perf-topology)",
-        "CARGO_BIN_EXE_relay-curve": "$(location :relay-curve)",
-    },
-    labels = ["live"],
-    harness = False,
-    resources = ["//crates/interpret:fixtures"],
-)
-
-amux_rust_test(
-    name = "claude_sdk_live",
+    name = "claude_live",
     deps = DEPS + TEST_DEPS,
     run_env = {
         "TESTNET_BINARIES": "$(location :live-binaries)",

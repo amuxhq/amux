@@ -7,12 +7,9 @@
 //! initialization and capabilities, one response, one native decision,
 //! interrupt and resume; a plan decided, questions skipped and replied to
 //! instead (asks.rs); usage windows read, and what the agent and the host
-//! offer (offers.rs). Codex adds a permission change, a mode change and
-//! attach: its own app co-driving the agent beside amux's client, captured
-//! terminal by terminal (attach.rs). Each kind's corpus scenarios follow
-//! (corpus.rs for both Claude kinds, codex_corpus.rs), and terminal Claude
-//! adds its own (pty.rs) and asks answered in its own attached terminal
-//! (terminal.rs). A scenario asserts protocol structure
+//! offer (offers.rs). Codex adds a permission change and a mode change.
+//! Each kind's corpus scenarios follow (corpus.rs for Claude,
+//! codex_corpus.rs for Codex). A scenario asserts protocol structure
 //! and real effects, never generated prose: the item classes, asks,
 //! decisions, phase changes and turn ends the interpreter records have the
 //! shape it records for the matching probe recording, replayed from the
@@ -29,16 +26,12 @@
 //! target reports not_run for each one and starts nothing.
 
 mod asks;
-mod attach;
 mod capture;
 mod codex_corpus;
 mod codex_subagents;
 mod corpus;
 mod offers;
-mod pty;
-mod pty_subagents;
 mod subagents;
-mod terminal;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -54,9 +47,9 @@ use tonic::transport::{Channel, Endpoint};
 use ui_state::{AgentState, ItemBody, OpenAsk};
 use wire::installation_service_client::InstallationServiceClient;
 use wire::{
-    AgentSettings, ClaudeAnswer, ClaudePtyInput, ClaudeSdkInput, CodexInput, Input, Item, Kind,
-    Phase, Snapshot, claude_answer, claude_pty_input, claude_sdk_input, codex_input,
-    permission_answer, send_input_response, session_event,
+    AgentSettings, ClaudeAnswer, ClaudeInput, CodexInput, Input, Item, Kind, Phase, Snapshot,
+    claude_answer, claude_input, codex_input, permission_answer, send_input_response,
+    session_event,
 };
 
 /// Claude runs on its cheapest model; the lane judges structure, not wit.
@@ -80,15 +73,6 @@ const SCENARIO: Duration = Duration::from_secs(600);
 const VERB: Duration = Duration::from_secs(60);
 /// The stack the run's thread has: Linux's default main thread's.
 const RUN_STACK: usize = 8 << 20;
-/// Whether an agent's Codex listens on a socket another client can join:
-/// Codex's own app attached (attach.rs), or the second client that stops a
-/// child (codex_subagents/stop.rs). A Windows host runs Codex over stdio.
-// out of scope on Windows: attach.
-const CODEX_SOCKET: bool = cfg!(unix);
-/// Why a scenario that needs Codex's socket did not run.
-const NO_CODEX_SOCKET: &str = "it needs Codex's socket, which a Windows host doesn't open \
-     (attach is out of scope on Windows)";
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scenario {
     Initialize,
@@ -103,12 +87,13 @@ pub enum Scenario {
     HostCatalogue,
     Permission,
     Mode,
-    Attach,
     MultiTurn,
     Compacted,
     Cleared,
     Controls,
     Effort,
+    PermissionScoped,
+    PermissionDenied,
     ConfiguredTurn,
     QuestionAsked,
     QuestionEveryShape,
@@ -146,14 +131,6 @@ pub enum Scenario {
     AccessGrant,
     AutomaticReview,
     ApprovalScopes,
-    ModeCycle,
-    LongPrompt,
-    ApiError,
-    PermissionScoped,
-    PermissionDenied,
-    TerminalAllow,
-    TerminalEscape,
-    TerminalQuestion,
     SubagentsParallel,
     SubagentNested,
     SubagentAsk,
@@ -164,23 +141,13 @@ pub enum Scenario {
     SubagentElicitation,
     ChildCommand,
     ChildApproval,
-    ChildStop,
     ChildContinued,
     ChildResume,
     ChildTools,
-    PtySubagentsParallel,
-    PtySubagentNested,
-    PtySubagentAsk,
-    PtySubagentStopped,
-    PtySubagentStoppedForeground,
-    PtySubagentContinued,
-    PtySubagentResumed,
-    PtySubagentAmuxTools,
-    PtySubagentElicitation,
 }
 
 /// Every scenario, in the order a run takes them.
-pub const SCENARIOS: [Scenario; 86] = [
+pub const SCENARIOS: [Scenario; 69] = [
     Scenario::Initialize,
     Scenario::Respond,
     Scenario::Decide,
@@ -193,12 +160,13 @@ pub const SCENARIOS: [Scenario; 86] = [
     Scenario::HostCatalogue,
     Scenario::Permission,
     Scenario::Mode,
-    Scenario::Attach,
     Scenario::MultiTurn,
     Scenario::Compacted,
     Scenario::Cleared,
     Scenario::Controls,
     Scenario::Effort,
+    Scenario::PermissionScoped,
+    Scenario::PermissionDenied,
     Scenario::ConfiguredTurn,
     Scenario::QuestionAsked,
     Scenario::QuestionEveryShape,
@@ -236,14 +204,6 @@ pub const SCENARIOS: [Scenario; 86] = [
     Scenario::AccessGrant,
     Scenario::AutomaticReview,
     Scenario::ApprovalScopes,
-    Scenario::ModeCycle,
-    Scenario::LongPrompt,
-    Scenario::ApiError,
-    Scenario::PermissionScoped,
-    Scenario::PermissionDenied,
-    Scenario::TerminalAllow,
-    Scenario::TerminalEscape,
-    Scenario::TerminalQuestion,
     Scenario::SubagentsParallel,
     Scenario::SubagentNested,
     Scenario::SubagentAsk,
@@ -254,19 +214,9 @@ pub const SCENARIOS: [Scenario; 86] = [
     Scenario::SubagentElicitation,
     Scenario::ChildCommand,
     Scenario::ChildApproval,
-    Scenario::ChildStop,
     Scenario::ChildContinued,
     Scenario::ChildResume,
     Scenario::ChildTools,
-    Scenario::PtySubagentsParallel,
-    Scenario::PtySubagentNested,
-    Scenario::PtySubagentAsk,
-    Scenario::PtySubagentStopped,
-    Scenario::PtySubagentStoppedForeground,
-    Scenario::PtySubagentContinued,
-    Scenario::PtySubagentResumed,
-    Scenario::PtySubagentAmuxTools,
-    Scenario::PtySubagentElicitation,
 ];
 
 impl Scenario {
@@ -284,12 +234,13 @@ impl Scenario {
             Scenario::HostCatalogue => "host_catalogue",
             Scenario::Permission => "permission",
             Scenario::Mode => "mode",
-            Scenario::Attach => "attach",
             Scenario::MultiTurn => "multi_turn",
             Scenario::Compacted => "compacted",
             Scenario::Cleared => "cleared",
             Scenario::Controls => "controls",
             Scenario::Effort => "effort",
+            Scenario::PermissionScoped => "permission_scoped",
+            Scenario::PermissionDenied => "permission_denied",
             Scenario::ConfiguredTurn => "configured_turn",
             Scenario::QuestionAsked => "question_asked",
             Scenario::QuestionEveryShape => "question_every_shape",
@@ -327,14 +278,6 @@ impl Scenario {
             Scenario::AccessGrant => "access_grant",
             Scenario::AutomaticReview => "automatic_review",
             Scenario::ApprovalScopes => "approval_scopes",
-            Scenario::ModeCycle => "mode_cycle",
-            Scenario::LongPrompt => "long_prompt",
-            Scenario::ApiError => "api_error",
-            Scenario::PermissionScoped => "permission_scoped",
-            Scenario::PermissionDenied => "permission_denied",
-            Scenario::TerminalAllow => "terminal_allow",
-            Scenario::TerminalEscape => "terminal_escape",
-            Scenario::TerminalQuestion => "terminal_question",
             Scenario::SubagentsParallel => "subagents_parallel",
             Scenario::SubagentNested => "subagent_nested",
             Scenario::SubagentAsk => "subagent_ask",
@@ -345,19 +288,9 @@ impl Scenario {
             Scenario::SubagentElicitation => "subagent_elicitation",
             Scenario::ChildCommand => "child_command",
             Scenario::ChildApproval => "child_approval",
-            Scenario::ChildStop => "child_stop",
             Scenario::ChildContinued => "child_continued",
             Scenario::ChildResume => "child_resume",
             Scenario::ChildTools => "child_tools",
-            Scenario::PtySubagentsParallel => "subagents_parallel",
-            Scenario::PtySubagentNested => "subagent_nested",
-            Scenario::PtySubagentAsk => "subagent_ask",
-            Scenario::PtySubagentStopped => "subagent_stopped",
-            Scenario::PtySubagentStoppedForeground => "subagent_stopped_foreground",
-            Scenario::PtySubagentContinued => "subagent_continued",
-            Scenario::PtySubagentResumed => "subagent_resumed",
-            Scenario::PtySubagentAmuxTools => "subagent_amux_tools",
-            Scenario::PtySubagentElicitation => "subagent_elicitation",
         }
     }
 
@@ -367,17 +300,12 @@ impl Scenario {
         self.name().replace('_', "-")
     }
 
-    /// Whether `kind` has what the scenario exercises: terminal Claude
-    /// reports no usage or tool-server health and takes no permission,
-    /// model or effort from amux, and its capture cannot show how amux
-    /// answered a tool server's form on its hook (authored fixtures cover
-    /// that); only Codex has amux-set permissions and modes and an app of
-    /// its own to attach; the rest record each kind's corpus (corpus.rs for
-    /// both Claude kinds, pty.rs and terminal.rs for terminal Claude alone,
-    /// codex_corpus.rs for Codex), a failing command, an image and a
-    /// message sent into the running turn on every kind. A sent review is
-    /// recorded where the corpora that the strict decode tests read are
-    /// taken, headless Claude and Codex.
+    /// Whether `kind` has what the scenario exercises. `Permission` and
+    /// `Mode` change Codex's settings from amux; Claude's are changed in
+    /// `Controls` (a session permission and a model, sent over stream-json)
+    /// and `Effort`. The rest record each kind's corpus (corpus.rs for
+    /// Claude, codex_corpus.rs for Codex); a failing command, an image and
+    /// a message sent into the running turn are on every kind.
     fn applies(self, kind: Kind) -> bool {
         match self {
             Scenario::Initialize
@@ -391,10 +319,13 @@ impl Scenario {
             | Scenario::HostCatalogue
             | Scenario::FailingCommand
             | Scenario::Image
-            | Scenario::SteerFolded => true,
-            Scenario::Usage | Scenario::ReviewAttachment => kind != Kind::ClaudePty,
+            | Scenario::SteerFolded
+            | Scenario::Usage
+            | Scenario::ReviewAttachment => true,
             Scenario::Controls
             | Scenario::Effort
+            | Scenario::PermissionScoped
+            | Scenario::PermissionDenied
             | Scenario::ElicitationAccepted
             | Scenario::ElicitationDeclined
             | Scenario::ElicitationCancelled
@@ -407,7 +338,7 @@ impl Scenario {
             | Scenario::SubagentContinued
             | Scenario::SubagentResumed
             | Scenario::SubagentAmuxTools
-            | Scenario::SubagentElicitation => kind == Kind::ClaudeSdk,
+            | Scenario::SubagentElicitation => kind == Kind::Claude,
             Scenario::MultiTurn
             | Scenario::Compacted
             | Scenario::Cleared
@@ -420,17 +351,8 @@ impl Scenario {
             | Scenario::BackgroundShell
             | Scenario::SubagentTask
             | Scenario::SignInProblem => kind != Kind::Codex,
-            Scenario::ModeCycle
-            | Scenario::LongPrompt
-            | Scenario::ApiError
-            | Scenario::PermissionScoped
-            | Scenario::PermissionDenied
-            | Scenario::TerminalAllow
-            | Scenario::TerminalEscape
-            | Scenario::TerminalQuestion => kind == Kind::ClaudePty,
             Scenario::Permission
             | Scenario::Mode
-            | Scenario::Attach
             | Scenario::ApprovalDeny
             | Scenario::InjectIdle
             | Scenario::InjectDrain
@@ -452,21 +374,9 @@ impl Scenario {
             | Scenario::ApprovalScopes
             | Scenario::ChildCommand
             | Scenario::ChildApproval
-            | Scenario::ChildStop
             | Scenario::ChildContinued
             | Scenario::ChildResume
             | Scenario::ChildTools => kind == Kind::Codex,
-            // Terminal Claude's own subagents, named as headless Claude's
-            // are (pty_subagents.rs).
-            Scenario::PtySubagentsParallel
-            | Scenario::PtySubagentNested
-            | Scenario::PtySubagentAsk
-            | Scenario::PtySubagentStopped
-            | Scenario::PtySubagentStoppedForeground
-            | Scenario::PtySubagentContinued
-            | Scenario::PtySubagentResumed
-            | Scenario::PtySubagentAmuxTools
-            | Scenario::PtySubagentElicitation => kind == Kind::ClaudePty,
         }
     }
 }
@@ -493,8 +403,7 @@ impl Driver {
 
     fn tag(&self) -> &'static str {
         match self.kind {
-            Kind::ClaudePty => "claude_pty",
-            Kind::ClaudeSdk => "claude_sdk",
+            Kind::Claude => "claude",
             Kind::Codex => "codex",
             Kind::Acp => "acp",
             Kind::Unspecified => "unknown",
@@ -646,12 +555,6 @@ pub fn main(driver: Driver) -> ExitCode {
     report
         .results
         .sort_by_key(|(scenario, _)| driver.scenarios().iter().position(|s| s == scenario));
-    // The attach capture carries its verdict beside it.
-    if let Some((_, verdict)) = report.results.iter().find(|(scenario, verdict)| {
-        *scenario == Scenario::Attach && !matches!(verdict, Verdict::NotRun(_))
-    }) {
-        attach::write_verdict(verdict);
-    }
     report.print();
     if report.failed() {
         ExitCode::FAILURE
@@ -844,8 +747,8 @@ struct Install {
     /// Codex's scratch home, holding the operator's login (codex_corpus.rs
     /// writes a config into it for a scenario's start).
     codex_home: Option<PathBuf>,
-    /// Each scenario's agent, as it was created.
-    agents: Mutex<Vec<(Scenario, Vec<u8>)>>,
+    /// The scenarios that created an agent.
+    agents: Mutex<Vec<Scenario>>,
 }
 
 impl Install {
@@ -1035,8 +938,7 @@ impl Install {
         self.create_with(scenario, &[]).await
     }
 
-    /// `amux new` with more of the provider's own arguments. Claude runs in
-    /// a terminal for its own interface and headless for amux's.
+    /// `amux new` with more of the provider's own arguments.
     async fn create_with(&self, scenario: Scenario, extra: &[&str]) -> Result<Vec<u8>, String> {
         self.create_as(scenario, CLAUDE_MODEL, &[], extra).await
     }
@@ -1051,9 +953,8 @@ impl Install {
     ) -> Result<Vec<u8>, String> {
         let cwd = self.project(scenario)?.to_string_lossy().into_owned();
         let agent: &[&str] = match self.kind {
-            Kind::ClaudePty => &["claude", "--in", "native"],
             Kind::Codex => &["codex"],
-            _ => &["claude", "--in", "amux"],
+            _ => &["claude"],
         };
         let mut args = vec!["new"];
         args.extend(agent);
@@ -1073,53 +974,25 @@ impl Install {
                 "--strict-mcp-config",
             ]);
         }
-        // Terminal Claude's interrupt recording cancels a running Bash
-        // command it was allowed to run without asking.
-        if self.kind == Kind::ClaudePty && scenario == Scenario::Interrupt {
-            args.extend(["--allowedTools", "Bash"]);
-        }
-        // Terminal Claude takes the operator's default permission mode even
-        // with only project settings, and an `auto` default runs commands
-        // without asking: a scenario starts in the default one unless it
-        // names its own.
-        if self.kind == Kind::ClaudePty && !extra.contains(&"--permission-mode") {
-            args.extend(["--permission-mode", "default"]);
-        }
         args.extend(extra);
         let output = self.amux(&args).await?;
         let agent = created_id(&output).ok_or_else(|| format!("amux create said {output:?}"))?;
-        self.created(scenario, &agent);
+        self.created(scenario);
         Ok(agent)
     }
 
-    fn created(&self, scenario: Scenario, agent: &[u8]) {
-        self.agents.lock().unwrap().push((scenario, agent.to_vec()));
+    fn created(&self, scenario: Scenario) {
+        self.agents.lock().unwrap().push(scenario);
     }
 
     fn has_agent(&self, scenario: Scenario) -> bool {
-        self.agents
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|(s, _)| *s == scenario)
+        self.agents.lock().unwrap().contains(&scenario)
     }
 
     /// Writes the scenario's recorded traffic beside the run and returns
     /// the fixture that replays it.
     fn collect(&self, scenario: Scenario) -> Result<PathBuf, String> {
-        let agent = self
-            .agents
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|(s, _)| *s == scenario)
-            .map(|(_, agent)| agent.clone());
-        let prelude = match (self.kind, agent) {
-            (Kind::ClaudePty, Some(agent)) => capture::launch_facts(self.root.path(), &agent),
-            _ => Vec::new(),
-        };
-        self.capture
-            .collect(scenario, &self.project(scenario)?, prelude)
+        self.capture.collect(scenario, &self.project(scenario)?)
     }
 
     /// What the real provider did in this scenario, as the interpreter
@@ -1164,7 +1037,7 @@ impl Install {
             })
             .await
             .map_err(|error| error.to_string())?;
-        self.created(scenario, &agent.agent_id);
+        self.created(scenario);
         Ok(agent.agent_id)
     }
 
@@ -1281,11 +1154,8 @@ impl Install {
             Kind::Codex => wire::KindInput::Codex(CodexInput {
                 of: Some(codex_input::Of::Interrupt(wire::Interrupt {})),
             }),
-            Kind::ClaudeSdk => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Interrupt(wire::Interrupt {})),
-            }),
-            _ => wire::KindInput::ClaudePty(ClaudePtyInput {
-                of: Some(claude_pty_input::Of::Interrupt(wire::Interrupt {})),
+            _ => wire::KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::Interrupt(wire::Interrupt {})),
             }),
         }
     }
@@ -1308,14 +1178,9 @@ impl Install {
                         })),
                     })),
                 };
-                Ok(match self.kind {
-                    Kind::ClaudeSdk => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                        of: Some(claude_sdk_input::Of::Answer(answer)),
-                    }),
-                    _ => wire::KindInput::ClaudePty(ClaudePtyInput {
-                        of: Some(claude_pty_input::Of::Answer(answer)),
-                    }),
-                })
+                Ok(wire::KindInput::Claude(ClaudeInput {
+                    of: Some(claude_input::Of::Answer(answer)),
+                }))
             }
             OpenAsk::Codex(ask) => {
                 if !matches!(
@@ -1360,13 +1225,13 @@ impl Install {
             Scenario::HostCatalogue => self.host_catalogue().await,
             Scenario::Permission => self.permission().await,
             Scenario::Mode => self.mode().await,
-            Scenario::Attach if !CODEX_SOCKET => Ok(Verdict::NotRun(NO_CODEX_SOCKET.into())),
-            Scenario::Attach => self.attach().await,
             Scenario::MultiTurn => self.multi_turn().await,
             Scenario::Compacted => self.compacted().await,
             Scenario::Cleared => self.cleared().await,
             Scenario::Controls => self.controls().await,
             Scenario::Effort => self.effort().await,
+            Scenario::PermissionScoped => self.permission_scoped().await,
+            Scenario::PermissionDenied => self.permission_denied().await,
             Scenario::ConfiguredTurn => self.configured_turn().await,
             Scenario::QuestionAsked => self.question_asked().await,
             Scenario::QuestionEveryShape => self.question_every_shape().await,
@@ -1412,14 +1277,6 @@ impl Install {
             Scenario::AccessGrant => self.access_grant().await,
             Scenario::AutomaticReview => self.automatic_review().await,
             Scenario::ApprovalScopes => self.approval_scopes().await,
-            Scenario::ModeCycle => self.mode_cycle().await,
-            Scenario::LongPrompt => self.long_prompt().await,
-            Scenario::ApiError => self.api_error().await,
-            Scenario::PermissionScoped => self.permission_scoped().await,
-            Scenario::PermissionDenied => self.permission_denied().await,
-            Scenario::TerminalAllow => self.terminal_allow().await,
-            Scenario::TerminalEscape => self.terminal_escape().await,
-            Scenario::TerminalQuestion => self.terminal_question().await,
             Scenario::SubagentsParallel => self.subagents_parallel().await,
             Scenario::SubagentNested => self.subagent_nested().await,
             Scenario::SubagentAsk => self.subagent_ask().await,
@@ -1430,23 +1287,9 @@ impl Install {
             Scenario::SubagentElicitation => self.subagent_elicitation().await,
             Scenario::ChildCommand => self.child_command().await,
             Scenario::ChildApproval => self.child_approval().await,
-            // out of scope on Windows: attach (codex_subagents/stop.rs).
-            #[cfg(unix)]
-            Scenario::ChildStop => self.child_stop().await,
-            #[allow(unreachable_patterns)]
-            Scenario::ChildStop => Ok(Verdict::NotRun(NO_CODEX_SOCKET.into())),
             Scenario::ChildContinued => self.child_continued().await,
             Scenario::ChildResume => self.child_resume().await,
             Scenario::ChildTools => self.child_tools().await,
-            Scenario::PtySubagentsParallel => self.pty_subagents_parallel().await,
-            Scenario::PtySubagentNested => self.pty_subagent_nested().await,
-            Scenario::PtySubagentAsk => self.pty_subagent_ask().await,
-            Scenario::PtySubagentStopped => self.pty_subagent_stopped().await,
-            Scenario::PtySubagentStoppedForeground => self.pty_subagent_stopped_foreground().await,
-            Scenario::PtySubagentContinued => self.pty_subagent_continued().await,
-            Scenario::PtySubagentResumed => self.pty_subagent_resumed().await,
-            Scenario::PtySubagentAmuxTools => self.pty_subagent_amux_tools().await,
-            Scenario::PtySubagentElicitation => self.pty_subagent_elicitation().await,
         }
     }
 
@@ -1461,8 +1304,8 @@ impl Install {
         }
         let recorded = self.replayed(Scenario::Initialize, true)?;
         // What the provider reports at start may land just after it takes
-        // input: terminal Claude's start hook races its prompt drawing, and
-        // Codex's account may be read a second after its thread starts.
+        // input: Codex's account may be read a second after its thread
+        // starts.
         let kind = self.kind;
         let items = recorded.shape(kind).items;
         let recorded_known = known(&recorded.state(kind));
@@ -1582,15 +1425,8 @@ impl Install {
         if let Some(why) = follow.signed_out() {
             return Ok(Verdict::Unavailable(why));
         }
-        // Each kind's prompt is its recording's: the terminal recording
-        // interrupts a long command, the others a long reply.
-        let prompt = match self.kind {
-            Kind::ClaudePty => {
-                "Use Bash to run exactly: python3 -c 'import select; select.select([], [], [], \
-                 30)'; printf SHOULD_NOT_FINISH. Do not do anything else."
-            }
-            _ => "Count from 1 to 1000, one number per line, in plain text.",
-        };
+        // The recordings interrupt a long reply.
+        let prompt = "Count from 1 to 1000, one number per line, in plain text.";
         self.send(Scenario::Interrupt, prompt).await?;
         // The turn is under way once the provider has said anything of its
         // own: an interrupt before that races the prompt, not the turn.
@@ -1794,7 +1630,7 @@ impl Log {
     }
 
     /// Something of the provider's own follows the prompt: more than the
-    /// status headless Claude reports as it sends each request.
+    /// status Claude reports as it sends each request.
     fn under_way(&self, kind: Kind) -> bool {
         let items = self.ordered();
         items
@@ -1922,44 +1758,6 @@ struct Shape {
 }
 
 impl Shape {
-    /// Terminal Claude's capture carries none of amux's keys, so its replay
-    /// cannot tell a question amux replied to instead from one dismissed:
-    /// it reads the last question dismissed, and idle from the interruption
-    /// that cancels it until the row of the reply amux typed in its place;
-    /// the session, which typed the reply the moment the interruption
-    /// landed, reads it replied and working throughout.
-    fn reply_typed_at_once(&mut self) {
-        if let Some(at) = self
-            .phases
-            .iter()
-            .rposition(|phase| *phase == Phase::NeedsYou)
-            && self.phases[at + 1..].starts_with(&[Phase::Working, Phase::Idle, Phase::Working])
-        {
-            self.phases.drain(at + 2..at + 4);
-        }
-        if let Some(last) = self
-            .items
-            .iter_mut()
-            .rev()
-            .find(|item| item.starts_with("ask "))
-            && last == "ask dismissed"
-        {
-            *last = "ask replied".into();
-        }
-    }
-
-    /// A command amux typed into terminal Claude that Claude runs on its
-    /// own, as `/compact` is, writes no prompt row: its replay stays idle
-    /// where the session, which sent it, reads working until it is done.
-    fn command_typed_unseen(&mut self) {
-        if self
-            .phases
-            .ends_with(&[Phase::Idle, Phase::Working, Phase::Idle])
-        {
-            self.phases.truncate(self.phases.len() - 2);
-        }
-    }
-
     /// A prompt queued behind a turn starts the moment that turn ends. Its
     /// recording carries the prompt as a line written after the turn's
     /// result, so the replay reads idle in between, which a session never
@@ -1976,9 +1774,8 @@ impl Shape {
 }
 
 /// The live shape matches the recording's. A recording that stops before
-/// its turn ends (terminal Claude's permission recording ends at the tool
-/// result) judges the live run only as far as it goes; the scenario checks
-/// how the live turn ended itself.
+/// its turn ends judges the live run only as far as it goes; the scenario
+/// checks how the live turn ended itself.
 fn judge(recorded: &Shape, live: &Shape) -> Result<(), String> {
     if recorded == live {
         return Ok(());
@@ -2087,7 +1884,6 @@ fn ask_token(ask: &OpenAsk) -> String {
             Some(wire::claude_ask::Body::Plan(_)) => "plan",
             Some(wire::claude_ask::Body::Form(_)) => "form",
             Some(wire::claude_ask::Body::Link(_)) => "link",
-            Some(wire::claude_ask::Body::Unanswerable(_)) => "unanswerable",
             None => "empty",
         },
         OpenAsk::Codex(ask) => match &ask.body {

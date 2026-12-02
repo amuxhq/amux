@@ -22,7 +22,7 @@ use crate::support;
 /// The review of the authored agent, keeping its reads in `cache`.
 fn review(client: &client::Client, cache: &ReviewCache) -> Arc<Review> {
     Arc::new(Review::with_cache(
-        client.agent(&agent(wire::Kind::ClaudeSdk)),
+        client.agent(&agent(wire::Kind::Claude)),
         cache.clone(),
     ))
 }
@@ -76,7 +76,7 @@ fn row(entry: Option<(u64, bool)>) -> wire::Agent {
 
 /// The agent's row with the entry of the review `id`, or none.
 fn row_of(id: &[u8], entry: Option<(u64, bool)>) -> wire::Agent {
-    let mut row = agent(wire::Kind::ClaudeSdk);
+    let mut row = agent(wire::Kind::Claude);
     if let Some((counter, moved)) = entry {
         let entry = ReviewRowEntry {
             drafts: 0,
@@ -742,7 +742,7 @@ async fn a_round_reads_its_whole_diff() {
     // The host has since dropped the round's snapshot: the comments show
     // with their stored code.
     let again = Arc::new(Review::with_cache(
-        client.agent(&agent(wire::Kind::ClaudeSdk)),
+        client.agent(&agent(wire::Kind::Claude)),
         ReviewCache::new(CACHE_BYTES),
     ));
     let reading = tokio::spawn({
@@ -765,7 +765,7 @@ async fn a_round_reads_its_whole_diff() {
 
     // With the host out of reach and nothing loaded, the host's error.
     let empty = Arc::new(Review::with_cache(
-        client.agent(&agent(wire::Kind::ClaudeSdk)),
+        client.agent(&agent(wire::Kind::Claude)),
         ReviewCache::new(CACHE_BYTES),
     ));
     let reading = tokio::spawn({
@@ -850,13 +850,13 @@ async fn a_chats_review_is_addressed_to_the_agents_host() {
     let (client, mut calls) = runtime();
     let opening = tokio::spawn(Session::open(
         client,
-        agent(wire::Kind::ClaudeSdk),
+        agent(wire::Kind::Claude),
         40,
         200,
         ManualClock::new(0),
     ));
     let (_, feed) = calls.subscribe_session().await;
-    feed.send(snapshot(wire::Kind::ClaudeSdk, 0, &[]));
+    feed.send(snapshot(wire::Kind::Claude, 0, &[]));
     feed.send(caught_up(0));
     let session = opening.await.unwrap().unwrap();
     let review = Arc::new(session.reviews());

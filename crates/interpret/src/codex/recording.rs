@@ -12,9 +12,7 @@
 //! empty turn after an inject is the interpreter's own kick and is left out
 //! too.
 //!
-//! A recording holds amux's own client's lines alone: what another client
-//! of the same server caused reaches amux as what Codex tells it. amux's
-//! prompts and steers carry their input id in hex as Codex's client message
+//! amux's prompts and steers carry their input id in hex as Codex's client message
 //! id, and the inputs read here take that id back, so the interpreter's
 //! echo matching sees what it would live.
 //!

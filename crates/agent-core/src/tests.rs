@@ -93,7 +93,7 @@ impl Run {
     }
 
     fn prompt(&mut self, id: &str, text: &str) -> Vec<Output> {
-        let input = interpret::claude_sdk_input(
+        let input = interpret::claude_input(
             id.as_bytes().to_vec(),
             &FixtureInput::Prompt {
                 text: text.to_owned(),
@@ -479,7 +479,7 @@ fn a_draining_agent_refuses_new_input() {
 }
 
 fn child_answer(child: &str, id: &str, ask: &str) -> ctl_frame::Of {
-    let input = interpret::claude_sdk_input(
+    let input = interpret::claude_input(
         id.as_bytes().to_vec(),
         &FixtureInput::Answer {
             ask: ask.to_owned(),
@@ -793,23 +793,6 @@ fn a_turn_cancels_the_timer_and_its_end_arms_it_afresh() {
     assert!(!closes(&out) && run.agent.exiting().is_none(), "{out:?}");
 }
 
-#[test]
-fn a_terminal_client_attached_keeps_the_agent_awake() {
-    let mut run = idle_suspending();
-    let out = run.on(Input::Attached { clients: 1 });
-    assert_eq!(suspension_timer(&out), Some(None));
-    assert_eq!(
-        suspension_timer(&run.on(Input::Attached { clients: 2 })),
-        None
-    );
-    assert_eq!(
-        suspension_timer(&run.on(Input::Attached { clients: 1 })),
-        None
-    );
-    let out = run.on(Input::Attached { clients: 0 });
-    assert_eq!(suspension_timer(&out), Some(Some(run.now_ms + AFTER_MS)));
-}
-
 /// A background job, the turn the provider owes for its end, a wake-up
 /// and a grant for the session each keep the agent from suspending.
 #[test]
@@ -852,8 +835,8 @@ fn what_the_provider_holds_keeps_the_agent_awake() {
     run.fact(json!({"type": "ask", "id": "a1", "tool": "t", "tool_name": "Bash"}));
     let answer = wire::Input::new(
         b"ok".to_vec(),
-        wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Answer(wire::ClaudeAnswer {
+        wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Answer(wire::ClaudeAnswer {
                 ask_key: "a1".into(),
                 of: Some(wire::claude_answer::Of::Permission(
                     wire::PermissionAnswer {
@@ -1294,24 +1277,27 @@ mod codex {
     }
 }
 
-/// The core around headless Claude's own interpreter, for rules that hang
+/// The core around Claude's own interpreter, for rules that hang
 /// on what Claude's stream says rather than on the stand-in's.
-mod headless_claude {
-    use interpret::claude_sdk::ClaudeSdk;
-
+mod claude {
     use super::*;
 
     struct Claude {
-        agent: Agent<ClaudeSdk>,
+        agent: Agent<interpret::claude::Claude>,
         now_ms: u64,
     }
 
     impl Claude {
-        /// A one-shot headless Claude started on its spawn prompt, with its
+        /// A one-shot Claude started on its spawn prompt, with its
         /// daemon connected.
         fn one_shot(prompt: &str) -> Self {
             let mut out = Vec::new();
-            let agent = Agent::<ClaudeSdk>::start(&spec(true, Some(prompt)), None, 1_000, &mut out);
+            let agent = Agent::<interpret::claude::Claude>::start(
+                &spec(true, Some(prompt)),
+                None,
+                1_000,
+                &mut out,
+            );
             let mut claude = Self {
                 agent,
                 now_ms: 1_000,
@@ -1363,7 +1349,7 @@ mod headless_claude {
     }
 
     impl Claude {
-        /// A headless Claude without a parent whose spec carries the
+        /// A Claude without a parent whose spec carries the
         /// suspension delay `after_ms`, started on a first prompt, with its
         /// daemon connected.
         fn suspending(after_ms: u64) -> Self {
@@ -1373,7 +1359,7 @@ mod headless_claude {
                 &wire::experimental::SuspensionSpec { after_ms },
             );
             let mut out = Vec::new();
-            let agent = Agent::<ClaudeSdk>::start(&spec, None, 1_000, &mut out);
+            let agent = Agent::<interpret::claude::Claude>::start(&spec, None, 1_000, &mut out);
             let mut claude = Self {
                 agent,
                 now_ms: 1_000,
@@ -1419,7 +1405,7 @@ mod headless_claude {
     /// suspending would kill the subagent with the provider. The timer is
     /// armed only once the notification's follow-up turn has ended.
     #[test]
-    fn a_headless_claude_without_a_parent_stays_awake_while_its_background_subagent_runs() {
+    fn a_claude_without_a_parent_stays_awake_while_its_background_subagent_runs() {
         const AFTER_MS: u64 = 30 * 60_000;
         let mut claude = Claude::suspending(AFTER_MS);
         claude.assistant(
@@ -1467,10 +1453,10 @@ mod headless_claude {
     }
 
     const MINUTE: u64 = 60_000;
-    /// When headless Claude compacts an idle conversation.
+    /// When Claude compacts an idle conversation.
     const COMPACTS_AT: u64 = 55 * MINUTE;
 
-    /// A suspending headless Claude under delay `after_ms` whose first turn
+    /// A suspending Claude under delay `after_ms` whose first turn
     /// read a conversation of `tokens`, writing to the hour-long cache or
     /// the five-minute one, and has just ended: the outputs of its end and
     /// when it ended.
@@ -1518,7 +1504,7 @@ mod headless_claude {
     /// cache is not left to go cold: the agent waits past the delay for its
     /// compaction at 55 minutes, and suspends the moment it is over.
     #[test]
-    fn a_large_headless_claude_compacts_before_it_suspends_under_a_shorter_delay() {
+    fn a_large_claude_compacts_before_it_suspends_under_a_shorter_delay() {
         let (mut claude, out, ended) = after_a_turn(30 * MINUTE, 250_000, true);
         assert_eq!(claude.suspension(), None, "not while its compaction is due");
         let wake = wake_armed(&out).expect("the compaction's time is armed");
@@ -1550,7 +1536,7 @@ mod headless_claude {
     /// Nothing to compact, a conversation too small or not on the hour
     /// cache, suspends at the delay.
     #[test]
-    fn a_headless_claude_with_nothing_to_compact_suspends_at_its_delay() {
+    fn a_claude_with_nothing_to_compact_suspends_at_its_delay() {
         for (tokens, hour_cache) in [(50_000, true), (250_000, false)] {
             let (mut claude, out, ended) = after_a_turn(30 * MINUTE, tokens, hour_cache);
             assert_eq!(wake_armed(&out), None, "{tokens} {hour_cache}");
@@ -1565,7 +1551,7 @@ mod headless_claude {
     /// it suspends at its delay, its last snapshot saying the mode it left
     /// plan for.
     #[test]
-    fn a_headless_claude_that_left_plan_mode_suspends_in_its_current_mode() {
+    fn a_claude_that_left_plan_mode_suspends_in_its_current_mode() {
         const AFTER_MS: u64 = 30 * MINUTE;
         let mut claude = Claude::suspending(AFTER_MS);
         claude.says(json!({
@@ -1575,8 +1561,8 @@ mod headless_claude {
         }));
         let approve = wire::Input::new(
             b"a1".to_vec(),
-            wire::ClaudeSdkInput {
-                of: Some(wire::claude_sdk_input::Of::Answer(wire::ClaudeAnswer {
+            wire::ClaudeInput {
+                of: Some(wire::claude_input::Of::Answer(wire::ClaudeAnswer {
                     ask_key: "req-1".into(),
                     of: Some(wire::claude_answer::Of::Plan(wire::PlanAnswer {
                         choice: wire::PlanChoice::Start as i32,
@@ -1617,7 +1603,7 @@ mod headless_claude {
         );
     }
 
-    /// Headless Claude starts the subagents its Agent tool asks for in the
+    /// Claude starts the subagents its Agent tool asks for in the
     /// background: the call's result only says the subagent was launched,
     /// and the parent's turn ends while the subagent still works. A
     /// one-shot agent that left then would kill the subagent and report
@@ -1625,7 +1611,7 @@ mod headless_claude {
     /// notification has started Claude's follow-up turn and that turn has
     /// ended, and only then finishes.
     #[test]
-    fn a_one_shot_headless_claude_stays_while_a_background_subagent_it_started_runs() {
+    fn a_one_shot_claude_stays_while_a_background_subagent_it_started_runs() {
         let mut claude = Claude::one_shot("count the files with a subagent");
         claude.says(json!({"type": "system", "subtype": "init", "uuid": "i1", "session_id": "s", "model": "claude-test"}));
         claude.assistant(
@@ -1832,10 +1818,6 @@ mod hosting {
 
         fn pending_messages(state: &Self::State) -> Vec<Vec<u8>> {
             Kind::pending_messages(state)
-        }
-
-        fn typed_unrecorded(state: &Self::State) -> bool {
-            Kind::typed_unrecorded(state)
         }
 
         fn wake_at(state: &Self::State) -> Option<i64> {

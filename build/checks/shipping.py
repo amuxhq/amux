@@ -41,9 +41,9 @@ TEST_CRATES = {
 # Each workspace crate's features that exist for tests and tools.
 TEST_FEATURES = {"debug-tools", "explore", "fixtures", "schema", "synthetic", "test-key", "testing", "testkind"}
 
-# What no phone's bridge links: the agent's process and its terminal, the
-# interpreters and the providers' message types.
-OFF_THE_PHONE = {"agent", "claude-protocol", "codex-protocol", "interpret", "pty-host"}
+# What no phone's bridge links: the agent's process, the interpreters and the
+# providers' message types.
+OFF_THE_PHONE = {"agent", "claude-protocol", "codex-protocol", "interpret"}
 # Third-party crates the same holds for: the schema generator.
 OFF_THE_PHONE_THIRD_PARTY = ("schemars",)
 

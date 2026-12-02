@@ -58,8 +58,6 @@ public protocol ChatSource: AnyObject, Sendable {
     /// `/effort`, `/rename`) or one the agent does not run; `.send` says to
     /// send it as typed.
     func command(_ draft: Draft) async -> CommandOutcome?
-    /// Brings terminal Claude's own view back to this agent's conversation.
-    func switchBack() async -> ActOutcome?
     /// The draft this device kept for the agent when the chat opened.
     func keptDraft() -> Draft?
     /// Keeps the draft as it now stands, past the chat and the app.
@@ -100,9 +98,6 @@ public protocol ChatSource: AnyObject, Sendable {
 extension ChatSource {
     /// A source with no client commands of its own sends every draft.
     public func command(_ draft: Draft) async -> CommandOutcome? { .send }
-    /// A source whose agent never leaves its conversation has nothing to
-    /// switch back to.
-    public func switchBack() async -> ActOutcome? { .done }
     /// A source that keeps no drafts opens with none and forgets what is
     /// typed.
     public func keptDraft() -> Draft? { nil }
@@ -1006,10 +1001,6 @@ public final class ChatModel {
                 case .failed(let reason): notice = reason
                 case .notConfirmed: notice = Self.notConfirmed
                 }
-            case .sent?:
-                if composed == typed { clearDraft() }
-                setFollowing(true)
-                toNewest += 1
             case .refused(let command, let offered, let hint)?:
                 notice = Self.refused(command: command, offered: offered, hint: hint, agent: frame?.provider.name)
             case .unknown(let command, let value, let offered)?:
@@ -1425,7 +1416,6 @@ public final class ChatModel {
         case .unsupported: String(localized: "this agent can’t take it")
         case .closedAsk: String(localized: "the ask had already closed")
         case .notQueued: String(localized: "it was no longer queued")
-        case .conversationElsewhere: String(localized: "Claude’s own view switched to another conversation")
         case .tooLong: String(localized: "it is longer than the agent takes")
         case .unspecified: String(localized: "it was refused")
         }
@@ -1454,13 +1444,6 @@ public final class ChatModel {
     @discardableResult
     public func stopJob(_ key: String) -> Task<Void, Never>? {
         return act({ await $0.stopJob(key) })
-    }
-
-    /// Terminal Claude's own view resumed another conversation: puts this
-    /// agent's back, so prompts reach it again.
-    @discardableResult
-    public func switchBack() -> Task<Void, Never>? {
-        return act({ await $0.switchBack() })
     }
 
     /// Sends a pick from the settings card. Nothing changes here until the

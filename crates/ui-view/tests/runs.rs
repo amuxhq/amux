@@ -123,7 +123,7 @@ pub(crate) fn item(order: u64, it: &It) -> Item {
         order,
         revision: order,
         text: text.into(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem { kind: Some(kind) }.encode_to_vec(),
         at_ms: order as i64 * 1_000,
         ..Item::default()
@@ -140,7 +140,7 @@ pub(crate) fn session_from(first: u64, cap: usize, items: &[It]) -> SessionState
     let agent = wire::Agent {
         agent_id: b"agent".to_vec(),
         host_id: b"host".to_vec(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         lifecycle: wire::Lifecycle::Live as i32,
         status: wire::AgentStatus::in_phase(Phase::Working),
         incarnation: 1,

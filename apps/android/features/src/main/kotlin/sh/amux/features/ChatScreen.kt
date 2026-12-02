@@ -324,7 +324,6 @@ data class ChatScreenCallbacks(
     val onResend: (List<Int>) -> Unit = {},
     val onDiscard: (List<Int>) -> Unit = {},
     val onDismissRefused: (List<Int>) -> Unit = {},
-    val onSwitchBack: () -> Unit = {},
     val onStopJob: (String) -> Unit = {},
     val onToggleDictation: () -> Unit = {},
     val onOpenDictationSettings: () -> Unit = {},

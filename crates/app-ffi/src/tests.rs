@@ -85,7 +85,7 @@ fn topology() -> Topology {
         })
         .agent(
             AgentDecl::new("worker", "desk")
-                .kind(FakeKind::ClaudeSdk)
+                .kind(FakeKind::Claude)
                 .steps(steps)
                 .prompt("go"),
         )
@@ -1638,7 +1638,7 @@ fn a_new_agents_settings_and_picks_come_from_the_shared_view() {
     // SAFETY: the strings live for the call.
     let view = take(unsafe { amux_new_agent_settings(catalogue.as_ptr(), chosen.as_ptr()) });
     assert_eq!(view["models"][1]["display_name"], json!("sol"));
-    assert_eq!(view["changeable"]["effort"], json!("Pick"));
+    assert_eq!(view["changeable"]["effort"], json!(true));
     let pick = c(r#"{"Model": "sol"}"#);
     // SAFETY: the strings live for the call.
     let next =

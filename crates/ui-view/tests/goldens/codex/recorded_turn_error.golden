@@ -27,7 +27,7 @@
   permission  "full-access" "Full access" never_asks
   mode* "default" "Normal" normal
   mode  "plan" "Plan"
-  changes: model Pick · effort NotOffered · permission Pick · mode Pick
+  changes: model permission mode
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /effort source="" hint="[effort]" "Choose how hard the model thinks"
   command /rename source="" hint="<name>" "Rename the agent"

@@ -2,20 +2,19 @@
 
 *For developers changing an interpreter, a view, or how either client draws a chat.*
 
-This page is the client contract: everything terminal Claude, headless Claude and Codex can tell amux, sorted
-into one set of rows, asks and session facts that the terminal client and the iPhone app both draw. It says where
-each kind of fact goes, what each row and ask carries, how the three agent kinds differ, and what the
-interpreters and views must cover.
+This page is the client contract: everything Claude and Codex can tell amux, sorted into one set of rows, asks
+and session facts that the terminal client and the iPhone app both draw. It says where each kind of fact goes,
+what each row and ask carries, how the agent kinds differ, and what the interpreters and views must cover.
 
-The three agent kinds are named by their `wire::Kind`: `claude_pty` (Claude in its own terminal, read from its
-transcript and hooks), `claude_sdk` (headless Claude over stream-JSON) and `codex` (Codex over its app-server
-protocol). [INTERPRETERS.md](INTERPRETERS.md) covers how each one's native events become items.
+The agent kinds are named by their `wire::Kind`: `claude` (Claude Code run headless over stream-JSON) and
+`codex` (Codex over its app-server protocol). [INTERPRETERS.md](INTERPRETERS.md) covers how each one's native
+events become items.
 
-A fourth kind, `acp`, runs any agent that speaks the Agent Client Protocol (Antigravity, OpenCode, Grok, or one a
+A third kind, `acp`, runs any agent that speaks the Agent Client Protocol (Antigravity, OpenCode, Grok, or one a
 person adds). Its interpreter's availability for every row is the `acp` column of
 [`vocabulary.toml`](../crates/interpret/tests/vocabulary.toml), held by the same coverage test. Its items are drawn
 with the same rows and asks as the other kinds; [ACP agents](#acp-agents) says how each maps, and the tables
-below keep to the three kinds they compare.
+below keep to the two kinds they compare.
 
 The pictures on this page are the terminal client's own renderings of each component, drawn from authored view
 values at 100 columns. The phone draws the same facts in its own idiom; neither is a pixel spec for the other.
@@ -50,12 +49,12 @@ kind is the [`ui_view::RowKind`](../crates/ui-view/src/rows.rs) variant the view
 
 ### Conversation
 
-| Item | Row kind | How it is drawn | claude_pty | claude_sdk | codex |
-|---|---|---|---|---|---|
-| Your message | `Prompt { text, steered }` | Your text, images and files as chips. Sent while a turn runs, it waits under the composer as a queued row with withdraw and send-now; send-now steers it into the running turn, and it reads "steered" until its reflection lands. | full | full | full |
-| Agent reply | `Prose { text, streaming, working_note }` | Markdown prose. Streams where the provider streams; Codex marks working notes apart from the final answer. | partial: arrives a whole message at a time | full | full |
-| Thinking | `Thinking { text, open, duration_ms }` | A quiet "Thought for 8s" row that opens to the text when there is text. | partial | full | full: summary and full text |
-| Message between agents | `AgentMessage { from, kind, text, to, sent, rejection }` | Sender and first line, opening to the body; a sent message shows its recipient and how the send went. | full | full | full |
+| Item | Row kind | How it is drawn | claude | codex |
+|---|---|---|---|---|
+| Your message | `Prompt { text, steered }` | Your text, images and files as chips. Sent while a turn runs, it waits under the composer as a queued row with withdraw and send-now; send-now steers it into the running turn, and it reads "steered" until its reflection lands. | full | full |
+| Agent reply | `Prose { text, streaming, working_note }` | Markdown prose. Streams where the provider streams; Codex marks working notes apart from the final answer. | full | full |
+| Thinking | `Thinking { text, open, duration_ms }` | A quiet "Thought for 8s" row that opens to the text when there is text. | full | full: summary and full text |
+| Message between agents | `AgentMessage { from, kind, text, to, sent, rejection }` | Sender and first line, opening to the body; a sent message shows its recipient and how the send went. | full | full |
 
 ![Chat prose rows in the terminal: a finished reply with markdown, a reply still streaming, a working note, a focused row with its left bar, and a row flagged for attention.](figures/vocabulary/row_prose.light.png)
 
@@ -63,18 +62,18 @@ kind is the [`ui_view::RowKind`](../crates/ui-view/src/rows.rs) variant the view
 
 ### Work
 
-| Item | Row kind | How it is drawn | claude_pty | claude_sdk | codex |
-|---|---|---|---|---|---|
-| Exploring | `Explore { verb, subject, state, result }` | Reads, searches, listings, fetches and web searches; each is a step of its run and folds with it. `result` is why it failed or what a search, listing or fetch found, in the provider's words; a read's result is the file, which the row does not carry. A file in the agent's folder is named from it. Codex's opened page reads as a fetch of its address, a find within a page as a search for its words. | full | full | partial: web search is its own item; reads and searches are shell commands Codex labels |
-| Command | `Command { command, description, state, exit_code, output_trimmed, output_tail, output_lines, duration_ms }` | "Ran cmd · time" (or, when the agent said what the command is for, `description` in Claude's own words, which Codex never gives: those words · time, the command faint under them) with no output in the list, opening to how it ended: the output's last lines (`OUTPUT_TAIL_LINES` = 12) under a count of the lines before them. The output is as a terminal leaves it on screen: no colour codes, and what follows a carriage return writes over the line. The time runs from when the call started running, after any wait for approval, where the provider says (the call's `started_at_ms`: terminal Claude's PostToolUse duration, headless Claude's allow, Codex's duration). When a long command's output lost its start to the bound, `output_trimmed` is set and the opened step says its earlier output was trimmed. A failure shows its exit code where the provider gives one. | partial: failed flag, no exit code | partial | full: exit code, duration, streamed output |
-| File edit | `FileChange { files, state }` | Each `FileRow` as path +N −N, opening that file's diff. A file in the agent's folder is named from it. A Codex patch that did not land made no file, so a file it would have added reads `Writing`, never `Created`. | full: exact patch and counts | full | partial: per-file diff |
-| File created, deleted, moved | `FileChange` with `Created { lines }`, `Deleted`, `Moved { to }` | "Created path · 38 lines", "Deleted path", "Moved a → b". | partial: create and overwrite only | partial | full |
-| Tool call | `ToolCall { server, tool, fact, state, result }` | "Used github · create_issue" plus one fact, opening to input and result. | partial: name and text result | full | full |
-| Subagent started or stopped | `Child { action, name, host, kind, state, result }` | amux's own `start_subagent` and `stop_subagent` calls in their own words: "Started payment-tests on build · Codex", "Stopped copy-pass". The machine shows only when it is another one; a failure reads "Could not start …" and opens to why. amux's `list_agents` and `list_hosts` listings are the agent looking around, and hidden. | full | full | full |
-| Subagent | `Subagent { description, continued, state, answer, duration_ms }` | The call that started a subagent its provider runs, or continued it: Claude's Agent call and a SendMessage to it, Codex's spawn and follow-up of a child thread. It opens the subagent's own chat (`Row.opens`); how the subagent stands (running, waiting on you, done, stopped) is its fleet row's, never the call's; its answer once the call returned it. The calls of one turn that opened more than one agent fold into one "N subagents" row with their combined state, opening to each. A call from history names no agent and reads its own `state`. | full | full | full: a Codex child's description is its fleet title |
-| Background process | `Background { command, description, running }` | "Started in background npm run dev"; the running job is listed in the overview. | partial | partial | partial |
-| Image | `Image { image, path, generated }` | A thumbnail opening full size on the phone and on a terminal that can draw images; elsewhere a line that opens it. Codex can report generated images. An image a Claude tool read is what the tool saw, not something presented, so it is no row. | none | none | full |
-| Slash command output | `SlashOutput { command, args, output }` | The command, then its output block. | partial | partial | partial: a review's notices |
+| Item | Row kind | How it is drawn | claude | codex |
+|---|---|---|---|---|
+| Exploring | `Explore { verb, subject, state, result }` | Reads, searches, listings, fetches and web searches; each is a step of its run and folds with it. `result` is why it failed or what a search, listing or fetch found, in the provider's words; a read's result is the file, which the row does not carry. A file in the agent's folder is named from it. Codex's opened page reads as a fetch of its address, a find within a page as a search for its words. | full | partial: web search is its own item; reads and searches are shell commands Codex labels |
+| Command | `Command { command, description, state, exit_code, output_trimmed, output_tail, output_lines, duration_ms }` | "Ran cmd · time" (or, when the agent said what the command is for, `description` in Claude's own words, which Codex never gives: those words · time, the command faint under them) with no output in the list, opening to how it ended: the output's last lines (`OUTPUT_TAIL_LINES` = 12) under a count of the lines before them. The output is as a terminal leaves it on screen: no colour codes, and what follows a carriage return writes over the line. The time runs from when the call started running, after any wait for approval, where the provider says (the call's `started_at_ms`: Claude's allow, Codex's duration). When a long command's output lost its start to the bound, `output_trimmed` is set and the opened step says its earlier output was trimmed. A failure shows its exit code where the provider gives one. | partial | full: exit code, duration, streamed output |
+| File edit | `FileChange { files, state }` | Each `FileRow` as path +N −N, opening that file's diff. A file in the agent's folder is named from it. A Codex patch that did not land made no file, so a file it would have added reads `Writing`, never `Created`. | full | partial: per-file diff |
+| File created, deleted, moved | `FileChange` with `Created { lines }`, `Deleted`, `Moved { to }` | "Created path · 38 lines", "Deleted path", "Moved a → b". | partial | full |
+| Tool call | `ToolCall { server, tool, fact, state, result }` | "Used github · create_issue" plus one fact, opening to input and result. | full | full |
+| Subagent started or stopped | `Child { action, name, host, kind, state, result }` | amux's own `start_subagent` and `stop_subagent` calls in their own words: "Started payment-tests on build · Codex", "Stopped copy-pass". The machine shows only when it is another one; a failure reads "Could not start …" and opens to why. amux's `list_agents` and `list_hosts` listings are the agent looking around, and hidden. | full | full |
+| Subagent | `Subagent { description, continued, state, answer, duration_ms }` | The call that started a subagent its provider runs, or continued it: Claude's Agent call and a SendMessage to it, Codex's spawn and follow-up of a child thread. It opens the subagent's own chat (`Row.opens`); how the subagent stands (running, waiting on you, done, stopped) is its fleet row's, never the call's; its answer once the call returned it. The calls of one turn that opened more than one agent fold into one "N subagents" row with their combined state, opening to each. A call from history names no agent and reads its own `state`. | full | full: a Codex child's description is its fleet title |
+| Background process | `Background { command, description, running }` | "Started in background npm run dev"; the running job is listed in the overview. | partial | partial |
+| Image | `Image { image, path, generated }` | A thumbnail opening full size on the phone and on a terminal that can draw images; elsewhere a line that opens it. Codex can report generated images. An image a Claude tool read is what the tool saw, not something presented, so it is no row. | none | full |
+| Slash command output | `SlashOutput { command, args, output }` | The command, then its output block. | partial | partial: a review's notices |
 
 A call's `state` is a `CallPhase`, decided once in the view for both clients: `Asking` while an open ask points
 at the call and nothing has decided it (it runs only if the person allows it, and both clients mark it as
@@ -94,7 +93,7 @@ folding into one. Codex's calls on children that start none (wait, close, interr
 In a provider subagent's own chat everything is drawn as in any chat: its prompt, thinking, text, tool calls,
 asks and the calls that started its own subagents. Its composer has no text box (`Composer::Native { stop }`): it
 says Claude or Codex runs this subagent and it takes no messages, and offers Stop where the provider stops one
-subagent on request (headless Claude and Codex; never terminal Claude). An ask there is answered as any ask is.
+subagent on request (Claude and Codex). An ask there is answered as any ask is.
 
 ![Calls that started subagents, each drawn as its subagent stands in the fleet: at work, waiting on you, done with its answer opened, stopped and failed; then a call from history reading its own state.](figures/vocabulary/row_subagent.light.png)
 
@@ -108,14 +107,14 @@ subagent on request (headless Claude and Codex; never terminal Claude). An ask t
 
 ### Session events
 
-| Item | Row kind | How it is drawn | claude_pty | claude_sdk | codex |
-|---|---|---|---|---|---|
-| Turn finished | `TurnLine { turn, duration_ms, outcome, detail, open, loading, unreachable }`, from the turn's record (its duration the provider's measure where it gives one, else the record's start to its end) | The line of a folded turn, between what opened it and its answer: "Worked for 1m 31s ›", "Stopped after 40s ›" (the person stopped it), "Failed after 3s ›" in the failure ink with the failure's words under the answer, "Ended after 3m ›" with "Claude exited" under the answer, or with nothing more when the store closed a turn its interpreter left open. A turn interrupted so the person's reply could go instead of answering a question worked, since nobody stopped it. Opened, it reads "⌄" and its work draws under it. | full | full | full |
-| Compaction | `Compaction { tokens_before, tokens_after, automatic, idle }` | A rule: "Compacted · 148k → 22k"; "Compacted while idle · 248k → 31k" for one amux ran while the agent sat idle. | full | full | partial: no counts, and not who started it |
-| Error | `Error { error_kind, message, attempts, gave_up }` | What failed and what to do. While the provider retries, the retry shows on the activity line instead. | full | full | full: typed error kind and will-retry |
-| Model switched | `ModelSwitch { from, to, reason }` | A notice: "Switched to Sonnet · reason". | none | full: refusal fallback | full: reroute with reason |
-| Session boundaries | `Boundary { kind, exit }` | A rule where the chat above no longer holds: cleared, or amux stopped. A start, resume, restart, fork or exit carries the same conversation on and is not drawn; how an exited agent ended is the composer's to say. Claude's compacted boundary sits beside its compaction row and is not drawn. | full | full | full |
-| Automatic review | `AutoReview { status, status_word, risk, rationale, subject }` | "Auto-approved · low risk", opening to the reviewer's rationale; a status amux has no words for shows the reviewer's own word. | n/a | n/a | partial |
+| Item | Row kind | How it is drawn | claude | codex |
+|---|---|---|---|---|
+| Turn finished | `TurnLine { turn, duration_ms, outcome, detail, open, loading, unreachable }`, from the turn's record (its duration the provider's measure where it gives one, else the record's start to its end) | The line of a folded turn, between what opened it and its answer: "Worked for 1m 31s ›", "Stopped after 40s ›" (the person stopped it), "Failed after 3s ›" in the failure ink with the failure's words under the answer, "Ended after 3m ›" with "Claude exited" under the answer, or with nothing more when the store closed a turn its interpreter left open. A turn interrupted so the person's reply could go instead of answering a question worked, since nobody stopped it. Opened, it reads "⌄" and its work draws under it. | full | full |
+| Compaction | `Compaction { tokens_before, tokens_after, automatic, idle }` | A rule: "Compacted · 148k → 22k"; "Compacted while idle · 248k → 31k" for one amux ran while the agent sat idle. | full | partial: no counts, and not who started it |
+| Error | `Error { error_kind, message, attempts, gave_up }` | What failed and what to do. While the provider retries, the retry shows on the activity line instead. | full | full: typed error kind and will-retry |
+| Model switched | `ModelSwitch { from, to, reason }` | A notice: "Switched to Sonnet · reason". | full: refusal fallback | full: reroute with reason |
+| Session boundaries | `Boundary { kind, exit }` | A rule where the chat above no longer holds: cleared, or amux stopped. A start, resume, restart, fork or exit carries the same conversation on and is not drawn; how an exited agent ended is the composer's to say. Claude's compacted boundary sits beside its compaction row and is not drawn. | full | full |
+| Automatic review | `AutoReview { status, status_word, risk, rationale, subject }` | "Auto-approved · low risk", opening to the reviewer's rationale; a status amux has no words for shows the reviewer's own word. | n/a | partial |
 
 ![Session boundaries drawn as rules across the chat: cleared, and amux stopped.](figures/vocabulary/row_boundary.light.png)
 
@@ -128,8 +127,8 @@ one of:
 | Kind | When |
 |---|---|
 | `Working` | The default whenever the agent is busy and nothing more specific applies, including right after sending and while a reply streams. |
-| `Thinking` | A thinking item is still open. Terminal Claude writes its thinking row only when thinking ends, so it stays on Working. |
-| `Running { key }` | A tool is in flight, named by its subject. For terminal Claude, a call its hooks announced (`running_calls` in the snapshot) counts before its row lands. |
+| `Thinking` | A thinking item is still open. |
+| `Running { key }` | A tool is in flight, named by its subject. |
 | `Subagents { count }` | The parent waits on its children: its calls to subagents still under way, or the tasks it says run. Only the fleet knows of an ask a subagent waits on, so while one of them waits on the person each client words the line from `ChatAgents.live`, the chat's subagents still at work or waiting, as their group's row does: "3 subagents · 2 running · 1 waiting on you". |
 | `Compacting` | Until the compaction row lands. |
 | `Retrying { attempt, max_attempts, retry_at_ms }` | The provider failed a request and says it will try again. |
@@ -214,11 +213,13 @@ sends its ticks and the typed words together; a single choice is one or the othe
 - Several picks, several questions, previews and "Something else" collect picks and send from a review screen,
   where every answer shows before sending.
 - Several questions go one at a time, with the headers as steps.
-- A question may be skipped where the agent takes one (`question_skip`): the review reads it skipped and the
-  answer leaves it out. Where it takes none, an unanswered question blocks Send.
-- A note may go out with each question's answer (`question_note`).
-- Instead of answering, the person may reply in their own words (`question_reply`); the answer carries the words
-  and whatever was answered so far, and the row reads replied instead.
+Every client offers three more actions on every question, whatever the agent:
+
+- Skip: a question may be left unanswered. The review reads it skipped, the answer leaves it out, and Send is
+  never blocked by one.
+- Note: a note may go out with each question's answer.
+- Reply: instead of answering, the person may reply in their own words; the answer carries the words and
+  whatever was answered so far, and the row reads replied instead.
 
 ![One pick-one question with the recommended option tagged and Something else last.](figures/vocabulary/ask_question_single.light.png)
 
@@ -230,7 +231,6 @@ sends its ticks and the typed words together; a single choice is one or the othe
 | `Form { server, message, fields }` | `Submit` and `Decline`. The view reads the tool server's schema once into fields in the order it writes them, each text, a number, a toggle, one choice or several picks, with its title, whether it is required, the limits the schema sets and what it starts holding: the schema's default, else nothing entered or chosen and a toggle off. The client draws native controls and holds what is entered as a `FormValue` per field; `form_problems` says what keeps each field back and `form_answer` builds the Submit. An untouched toggle is sent off, and a required one is answered by it; text is sent without its surrounding spaces, and a whole number as a whole number. |
 | `Link { server, message, url }` | `OpenLink` and `Decline`. |
 | `Access { reason, read, write, network, hosts }` | `GrantForTurn`, `GrantForSession` and `Deny` (Codex). A grant covers everything the agent asked for; the row records what was granted and for how long. |
-| `Unanswerable { reason }` | None: the provider showed something this build cannot read. The only ways out are Stop and, where the agent's own terminal is on this machine, attaching to it. No interpreter in this build raises one; clients keep drawing it for agents that do. |
 
 A plan's title is its first line when that line is a `#` heading, past any blank lines, unless the heading only
 says "plan"; the body is the rest. While the first line is still arriving there is no title yet, so a heading
@@ -240,8 +240,6 @@ both clients draw the title and body they are handed.
 ![A plan's decision in the composer's box, the plan itself in the feed above: implement the plan, implement it and switch to the permission the agent offers, or keep planning with a note.](figures/vocabulary/ask_plan.light.png)
 
 ![A form from a tool server, a step per field in the server's order, the first a required text field, with decline as the way out.](figures/vocabulary/ask_form.light.png)
-
-![The escape from an ask this client cannot answer: the reason, which sends the person to Claude's own terminal, and opening that terminal; ctrl+x interrupts the turn.](figures/vocabulary/ask_unanswerable.light.png)
 
 ## ACP agents
 
@@ -294,40 +292,39 @@ Once settled, an ask leaves one of two things behind, because rows are one per i
 
 - **A permission decision is meta on the tool call's own row**, since the ask pointed at that item. `Row.decision`
   is a `Decision` with its `DecisionView` (`Allowed`, `Denied`, `AutoApproved`, or `Dismissed` when a fact closed
-  it without saying how), the `scope` and the `note` when the provider says them, and `elsewhere` when it was
-  answered in the provider's own interface. When the scope cannot be recovered (terminal Claude), it is left off
+  it without saying how), the `scope` and the `note` when the provider says them. A scope the provider does not say is left off
   rather than guessed.
 - **An ask that is the work is its own row**, `RowKind::Ask(AskRow)`, which resolves in place: `Question`
   (Claude's question tool: its questions, then each `AnswerView` with the picks, what was typed and whether it was
   hidden, whether it was skipped, and the note), `Questions` (Codex and Grok), `Plan` with its title, body, `PlanVerdict`, the permission an approval switched to (`mode`, `mode_name`) and send-back note, `Form` with the
-  fields sent by their titles (the name where the form gives none), `Link`, `Grant` with what was `Granted` and for how long, and `Unanswerable`. Each carries a
+  fields sent by their titles (the name where the form gives none), `Link`, and `Grant` with what was `Granted` and for how long. Each carries a
   `Resolution`: `Open`, `Answered`, `Declined`, `Cancelled` or `Dismissed`.
 
 The attention ink is reserved for what needs you and for failures: `Row.attention` is set when an open ask points at the
 row or the row failed.
 
-![Asks that became rows: a question answered, two questions answered, a plan approved and one sent back with its note, three fields sent to a tool server, a link declined, write access granted for the turn, and a dialog this build could not read, dismissed twice.](figures/vocabulary/row_ask.light.png)
+![Asks that became rows: a question answered with a note, two questions answered, one of two skipped with a note, a reply instead of two questions, a plan approved and one sent back with its note, three fields sent to a tool server, a link declined, and write access granted for the turn.](figures/vocabulary/row_ask.light.png)
 
 ## Session facts
 
 `overview(state, changed)` returns the `Overview`, what is still in flight around the chat; each part is empty or
 `None` when there is nothing to show. The composer's edge reads it folded and the overview reads it whole:
 
-| Field | Shown | claude_pty | claude_sdk | codex |
-|---|---|---|---|---|
-| `tasks` | "3/7 · Updating the pairing copy", opening to the list (Claude's task list, Codex's plan steps) | partial | partial | full |
-| `jobs` | Each background job still running: its command, when it started, the step that started it, and its own stop where the kind has one (behind a confirm; `Stopping…`; the provider's refusal). A provider subagent's own job is left out: its composer stops it. | partial | partial | partial |
-| `failed_servers` | Only tool servers that failed to start or need signing in | none | full | full |
-| `usage_near_limit` | Nothing while fine; a warning near a limit; a foot card when blocked | none | full | full |
-| `changes` | The changed files by folder, root files first, renames with their old path, once the agent's host answers `GetChanges` (`changes(answer)`), with the base branch the host compared against | full | full | full |
+| Field | Shown | claude | codex |
+|---|---|---|---|
+| `tasks` | "3/7 · Updating the pairing copy", opening to the list (Claude's task list, Codex's plan steps) | partial | full |
+| `jobs` | Each background job still running: its command, when it started, the step that started it, and its own stop where the kind has one (behind a confirm; `Stopping…`; the provider's refusal). A provider subagent's own job is left out: its composer stops it. | partial | partial |
+| `failed_servers` | Only tool servers that failed to start or need signing in | full | full |
+| `usage_near_limit` | Nothing while fine; a warning near a limit; a foot card when blocked | full | full |
+| `changes` | The changed files by folder, root files first, renames with their old path, once the agent's host answers `GetChanges` (`changes(answer)`), with the base branch the host compared against | full | full |
 
 Beside it, read from the same state:
 
-| Function | Shown | claude_pty | claude_sdk | codex |
-|---|---|---|---|---|
-| `context(state)` | Always in settings; set apart from 80% used (`CONTEXT_NEAR_FULL_PERCENT`, `near_full`) | partial: tokens, no window | full | full |
-| `controls(state)`: the model's name, the effort in force, a permission or mode other than the normal one | Composer facts and the settings view | partial | full | full |
-| `sign_in(state)` | A notice above the composer when there is a problem; the composer still sends, which is how to try again | partial: as an API error | full | full |
+| Function | Shown | claude | codex |
+|---|---|---|---|
+| `context(state)` | Always in settings; set apart from 80% used (`CONTEXT_NEAR_FULL_PERCENT`, `near_full`) | full | full |
+| `controls(state)`: the model's name, the effort in force, a permission or mode other than the normal one | Composer facts and the settings view | full | full |
+| `sign_in(state)` | A notice above the composer when there is a problem; the composer still sends, which is how to try again | full | full |
 
 `Comparison::base()` names what the changed files are counted against: the uncommitted work against HEAD, or
 nothing, so the agent's host picks the base for everything on the branch by its own rule.
@@ -338,14 +335,13 @@ uses unless the page names another.
 `settings(state)` is the settings view, read from the agent's catalogue: the offered models with their efforts,
 the permissions (how much the agent may do without asking), the modes (how it works: whether it plans first,
 Codex's, Claude's and Antigravity's plan beside a mode that does not plan, and an ACP agent's other modes), the
-commands the agent offers, and for each setting how it changes (`changeable`). A client with room shows plan as a
+commands the agent offers, and for each setting whether there is anything to pick (`changeable`). A client with room shows plan as a
 toggle beside the permissions; one that steps settings with a single key takes `cycle_step` (`next_setting` for a
 running agent), which, where choosing a permission ends planning (`AgentCapabilities.permission_ends_plan`: Claude
 and Antigravity), runs one cycle through the permissions that still ask and then plan, stepping off plan onto a
-permission as Claude's own Shift+Tab does. Every choice carries the name a person reads: the catalogue's, else for the running model the
+permission as Claude Code's own Shift+Tab does. Every choice carries the name a person reads: the catalogue's, else for the running model the
 interpreter's, else its value. A permission is settable only while a model it names runs. Codex settings that match
-no named permission are reported as `custom`. Terminal Claude offers no model or effort pick (`ByTyping`, naming its
-own `/model` and `/effort`, typed in the composer), and its permission changes only by its own cycle (`Cycle`).
+no named permission are reported as `custom`.
 
 ## Hidden
 
@@ -355,10 +351,10 @@ command-list changes, persisted files, plugin installs, memory recall, prompt su
 injected into a turn, checkpoints, session-state changes and model verification metadata.
 
 Some hidden facts are journal records: items kept, keyed and replicated like any other, that no client draws as a
-row. Headless Claude's `ClaudeStatus` items (Claude's "compacting" and "requesting", typed, with its own word kept;
+row. Claude's `ClaudeStatus` items (Claude's "compacting" and "requesting", typed, with its own word kept;
 "compacting" is what the activity line reads until the compaction row lands) map to `RowKind::Hidden` in the view.
-Terminal Claude's compaction summary, an interruption marker (the turn's end says it was stopped), a failed tool
-server's startup (the snapshot's server list carries it) and Codex's whole-turn patch become no item at all. A body this build cannot decode is an
+A failed tool server's startup (the snapshot's server list carries it) and Codex's whole-turn patch become no item
+at all. A body this build cannot decode is an
 `Unrecognized` row, never hidden.
 
 ## Claude versus Codex
@@ -366,23 +362,18 @@ server's startup (the snapshot's server list carries it) and Codex's whole-turn 
 Far more is shared than not, and differences show up as extra choices or extra meta on the same object, never
 as a different screen.
 
-**Shared:** messages with images; replies (streaming everywhere but terminal Claude); thinking or reasoning;
-commands, edits, web search and tool-server calls; subagents; a task list or plan steps; compaction, stop and
-errors with retry; context, model, effort, usage limits and tool-server health (headless Claude and Codex);
-permission once, for longer, or deny; structured questions with an "Other" answer; forms from tool servers
-(headless Claude and Codex).
+**Shared:** messages with images; streaming replies; thinking or reasoning; commands, edits, web search and
+tool-server calls; subagents; a task list or plan steps; compaction, stop and errors with retry; context, model,
+effort, usage limits and tool-server health; permission once, for longer, or deny; structured questions with an
+"Other" answer; forms from tool servers.
 
 **Claude only:** question previews and multi-select, up to four questions; plan approval that switches
-permission as the work starts; scope choices tied to saved rules and directories; cost per turn (headless).
+permission as the work starts; scope choices tied to saved rules and directories; cost per turn.
 
 **Codex only:** exit codes and durations on commands; "allow similar commands" and
-per-host network rules; decline and stop as a separate choice (headless Claude has it too); access grants for
+per-host network rules; decline and stop as a separate choice (Claude has it too); access grants for
 files and network; secret answers to questions; image generation; automatic reviewer verdicts and model
 reroutes; working notes marked apart from the final answer.
-
-**Terminal Claude's limits** follow from reading a terminal: replies stream a line at a time rather than a word at
-a time, thinking has no live phase, a scope answered in Claude's own terminal is not recovered, and usage and
-tool-server health are not reported.
 
 ## What interpreters and views must cover
 
@@ -404,7 +395,7 @@ and raising the row count in the test; a provider that starts reporting somethin
 naming the carrier and the golden line that shows it.
 
 **The views.** [`crates/ui-view/tests/goldens.rs`](../crates/ui-view/tests/goldens.rs) replays every interpreter
-fixture of all three kinds, commits its emission the way the daemon does, reduces it into a `SessionState`, and
+fixture of every kind, commits its emission the way the daemon does, reduces it into a `SessionState`, and
 records into `crates/ui-view/tests/goldens/<kind>/<fixture>.golden` where the ask card (with its choices) and the
 composer (queue, prompts underway and refused) moved after each frame, then the rows, overview and settings the
 fixture leaves. Authored goldens cover inputs and composer states;

@@ -103,14 +103,10 @@ fn refused(refusal: Refusal) -> Rejected {
 /// The prompt a person's input carries, as a resume's first input takes
 /// it; none for any other input, or a body this build cannot read.
 fn prompt_of(input: &wire::Input) -> Option<wire::PromptSubmission> {
-    use wire::{KindInput, acp_input, claude_pty_input, claude_sdk_input, codex_input};
+    use wire::{KindInput, acp_input, claude_input, codex_input};
     let prompt = match input.decode_body()? {
-        KindInput::ClaudePty(input) => match input.of? {
-            claude_pty_input::Of::Prompt(prompt) => prompt,
-            _ => return None,
-        },
-        KindInput::ClaudeSdk(input) => match input.of? {
-            claude_sdk_input::Of::Prompt(prompt) => prompt,
+        KindInput::Claude(input) => match input.of? {
+            claude_input::Of::Prompt(prompt) => prompt,
             _ => return None,
         },
         KindInput::Codex(input) => match input.of? {
@@ -178,10 +174,6 @@ fn said(rejected: &Rejected) -> String {
         Refusal::AgentClosed => {
             "the recipient is settled, done with; only the person or its parent start it again"
         }
-        Refusal::ConversationElsewhere => {
-            "Claude's own view switched to another conversation, so the recipient's \
-             conversation is not the one on its screen"
-        }
         Refusal::TooLong => "the message is longer than the recipient takes",
     }
     .to_owned()
@@ -194,16 +186,12 @@ fn passes_to_subagent(input: &wire::Input) -> bool {
     use prost::Message as _;
     let body = input.body.as_slice();
     match input.kind() {
-        wire::Kind::ClaudeSdk => wire::ClaudeSdkInput::decode(body).is_ok_and(|input| {
+        wire::Kind::Claude => wire::ClaudeInput::decode(body).is_ok_and(|input| {
             matches!(
                 input.of,
-                Some(
-                    wire::claude_sdk_input::Of::Answer(_) | wire::claude_sdk_input::Of::StopJob(_)
-                )
+                Some(wire::claude_input::Of::Answer(_) | wire::claude_input::Of::StopJob(_))
             )
         }),
-        wire::Kind::ClaudePty => wire::ClaudePtyInput::decode(body)
-            .is_ok_and(|input| matches!(input.of, Some(wire::claude_pty_input::Of::Answer(_)))),
         wire::Kind::Codex => wire::CodexInput::decode(body).is_ok_and(|input| {
             matches!(
                 input.of,

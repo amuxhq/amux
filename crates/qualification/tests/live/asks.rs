@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use ui_state::{ItemBody, OpenAsk};
 use wire::{
-    AgentSettings, ClaudeAnswer, ClaudePtyInput, ClaudeSdkInput, CodexAnswer, CodexInput, Kind,
-    Phase, claude_answer, claude_pty_input, claude_sdk_input, codex_answer, codex_input,
+    AgentSettings, ClaudeAnswer, ClaudeInput, CodexAnswer, CodexInput, Kind, Phase, claude_answer,
+    claude_input, codex_answer, codex_input,
 };
 
 use super::{Install, Log, Scenario, TURN, Verdict, expect_outcome, judge};
@@ -90,14 +90,8 @@ impl Install {
     fn answer_input(&self, ask: &OpenAsk, answer: Answer) -> Result<wire::KindInput, String> {
         let ask_key = ask.key().to_owned();
         Ok(match (self.kind, answer) {
-            (Kind::ClaudeSdk, Answer::Claude(of)) => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Answer(ClaudeAnswer {
-                    ask_key,
-                    of: Some(of),
-                })),
-            }),
-            (Kind::ClaudePty, Answer::Claude(of)) => wire::KindInput::ClaudePty(ClaudePtyInput {
-                of: Some(claude_pty_input::Of::Answer(ClaudeAnswer {
+            (Kind::Claude, Answer::Claude(of)) => wire::KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::Answer(ClaudeAnswer {
                     ask_key,
                     of: Some(of),
                 })),
@@ -354,10 +348,7 @@ impl Install {
         {
             return Err(format!("no record reads replied instead: {records:?}"));
         }
-        let mut recorded = self.captured(Scenario::Questions)?.shape(kind);
-        if kind == Kind::ClaudePty {
-            recorded.reply_typed_at_once();
-        }
+        let recorded = self.captured(Scenario::Questions)?.shape(kind);
         judge(&recorded, &live.shape(kind))?;
         Ok(Verdict::Pass)
     }
@@ -367,9 +358,7 @@ impl Install {
 pub(super) fn questions(ask: &OpenAsk) -> Option<Vec<wire::Question>> {
     match ask {
         OpenAsk::Claude(ask) => match &ask.body {
-            Some(wire::claude_ask::Body::Question(question)) if !question.provider_dialog => {
-                Some(question.questions.clone())
-            }
+            Some(wire::claude_ask::Body::Question(question)) => Some(question.questions.clone()),
             _ => None,
         },
         OpenAsk::Codex(ask) => match &ask.body {
@@ -443,17 +432,4 @@ pub(super) fn opened_subagents(kind: Kind, log: &Log) -> Vec<Vec<u8>> {
             _ => None,
         })
         .collect()
-}
-
-/// Whether a call row in `log` that opens a provider subagent's chat still
-/// runs: an Agent or SendMessage call runs until its subagent reports.
-pub(super) fn subagent_call_running(kind: Kind, log: &Log) -> bool {
-    log.ordered()
-        .into_iter()
-        .any(|item| match ItemBody::decode(kind, &item.body) {
-            ItemBody::Claude(wire::claude_item::Kind::Tool(tool)) => {
-                !tool.child_agent_id.is_empty() && tool.state() == wire::ToolState::Running
-            }
-            _ => false,
-        })
 }

@@ -2769,7 +2769,6 @@ fn agent_input(input: &agent_core::Input) -> &'static str {
         In::ProviderExited { .. } => "ProviderExited",
         In::DaemonDials { .. } => "DaemonDials",
         In::DaemonGone { .. } => "DaemonGone",
-        In::Attached { .. } => "Attached",
         In::Control { frame, .. } => match &frame.of {
             Some(ctl_frame::Of::Children(_)) => "Control Children",
             Some(ctl_frame::Of::AgentMessage(_)) => "Control AgentMessage",

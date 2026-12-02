@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Fail when an interpreter, the agent's provider handshake or Claude's
-messaging socket handles provider JSON by hand.
+"""Fail when an interpreter or the agent's provider handshake handles
+provider JSON by hand.
 
 The interpreters read and write Codex's and Claude's messages through the
-`codex-protocol` and `claude-protocol` crates, the agent process builds its
-handshake from them, and its `claude` module writes Claude's messaging socket
-from them. This check searches those sources for the ways of going around the
+`codex-protocol` and `claude-protocol` crates, and the agent process builds
+its handshake from them. This check searches those sources for the ways of going around the
 types: building JSON with `json!`, looking a field up by its name
 (`.get("…")`, `["…"]`, `.pointer(…)`, `.remove("…")`, or a path of names
 passed as `&["…", …]`), opening a value as an object or array, and parsing
@@ -33,13 +32,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCES = [
     "crates/interpret/src/acp",
     "crates/interpret/src/codex",
-    "crates/interpret/src/claude_sdk",
-    "crates/interpret/src/claude_pty",
-    "crates/interpret/src/claude_common.rs",
-    "crates/interpret/src/claude_answers.rs",
+    "crates/interpret/src/claude",
     "crates/agent/src/acp.rs",
     "crates/agent/src/provider.rs",
-    "crates/agent/src/claude/messaging.rs",
 ]
 
 # What going around the types looks like.
@@ -87,37 +82,43 @@ EXEMPTIONS = [
         "Codex's launch configuration: each MCP server is whatever the person configured, sent back whole",
     ),
     Exemption(
-        "crates/interpret/src/claude_common.rs",
+        "crates/interpret/src/claude/items.rs",
         "without_image_bytes",
         r".",
         "Read's result is a tool payload kept as written; only the base64 copy of an image it read is cut out",
     ),
     Exemption(
-        "crates/interpret/src/claude_common.rs",
-        "same_json",
-        r"from_str::<Value>",
-        "compares tool inputs, which stay JSON as the model wrote them",
-    ),
-    Exemption(
-        "crates/interpret/src/claude_common.rs",
+        "crates/interpret/src/claude/items.rs",
         "apply_to_tasks",
         r"from_str::<Value>\(&self\.input\)",
         "a task tool's input, kept as text on its call, read back for the task list",
     ),
     Exemption(
-        "crates/interpret/src/claude_answers.rs",
+        "crates/interpret/src/claude/conversation.rs",
+        "resumed_in_background",
+        r".",
+        "a SendMessage's result is a tool payload, read as Claude happened to write it",
+    ),
+    Exemption(
+        "crates/interpret/src/claude/conversation.rs",
+        "launched_in_background",
+        r".",
+        "an Agent, SendMessage or shell call's result is a tool payload, read as Claude happened to write it",
+    ),
+    Exemption(
+        "crates/interpret/src/claude/answers.rs",
         "decide",
         r"from_str::<Value>\(input\)|Value::Object\(input\)",
         "AskUserQuestion's input is handed back to the tool with the answers added",
     ),
     Exemption(
-        "crates/interpret/src/claude_sdk/mod.rs",
+        "crates/interpret/src/claude/mod.rs",
         "leave_plan",
         r"from_str::<Value>\(&meta\.input\)",
         "ExitPlanMode's input is handed back to the tool unchanged when the plan is approved",
     ),
     Exemption(
-        "crates/interpret/src/claude_answers.rs",
+        "crates/interpret/src/claude/answers.rs",
         "decide",
         r"Value::Object\(serde_json::Map::new\(\)\)",
         "a tool server's form content is whatever its schema asks for",
@@ -147,7 +148,7 @@ EXEMPTIONS = [
         "a tool server's form schema is kept as the server wrote it; a Value would sort its keys and so the form's fields",
     ),
     Exemption(
-        "crates/interpret/src/claude_sdk/facts.rs",
+        "crates/interpret/src/claude/facts.rs",
         "control_request_in",
         r"json_as_written\(payload, &\[\"request\", \"requested_schema\"\]\)",
         "a tool server's form schema is kept as the server wrote it; a Value would sort its keys and so the form's fields",
@@ -159,16 +160,10 @@ EXEMPTIONS = [
         "the empty form content an approval accepts with",
     ),
     Exemption(
-        "crates/interpret/src/claude_sdk/recording.rs",
+        "crates/interpret/src/claude/recording.rs",
         "read",
         r"from_str::<serde_json::Value>\(written\)",
         "a recorded line becomes the fact's payload as written; it is decoded through the types beside it",
-    ),
-    Exemption(
-        "crates/interpret/src/claude_pty/recording.rs",
-        "read",
-        r"from_str::<Value>\(line\)",
-        "a recorded row becomes the fact's payload as written; it is decoded through the types where it is read",
     ),
     Exemption(
         "crates/agent/src/provider.rs",

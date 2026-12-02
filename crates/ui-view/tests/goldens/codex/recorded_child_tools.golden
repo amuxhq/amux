@@ -92,7 +92,7 @@
   permission  "full-access" "Full access" never_asks
   mode  "default" "Normal" normal
   mode  "plan" "Plan"
-  changes: model Pick · effort Pick · permission Pick · mode Pick
+  changes: model effort permission mode
   command /model source="" hint="[model]" "Choose the model the agent runs"
   command /effort source="" hint="[effort]" "Choose how hard the model thinks"
   command /rename source="" hint="<name>" "Rename the agent"
@@ -121,4 +121,4 @@
      1 exec-defcd16e-011a-4eaf-b215-306f74b8d5f8 ToolCall { server: "meta", tool: "whoami", fact: "child", state: Succeeded, result: "{\"_meta\":null,\"content\":[{\"text\":\"process 66980 heard child\",\"type\":\"text\"}],\"structuredContent\":null}" } run[exec-defcd16e-011a-4eaf-b215-306f74b8d5f8..exec-defcd16e-011a-4eaf-b215-306f74b8d5f8 x1 recent=0 RunCounts { commands: 0, edits: 0, reads: 0, se…
      2 msg_0f3c585ed1d4184b016afa491546c487d2ad1e82ef70072151 Prose { text: [Text("process 66980 heard child")], streaming: false, working_note: false }
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-  changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0
+  changes: none commands=0

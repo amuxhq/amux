@@ -336,7 +336,7 @@ impl Reading {
         match item.kind {
             Some(Kind::Message(_)) => Self::Reply,
             Some(Kind::Thinking(_)) => Self::Quiet,
-            Some(Kind::Status(status)) if status.status() != wire::SdkStatus::Compacting => {
+            Some(Kind::Status(status)) if status.status() != wire::ClaudeStatusKind::Compacting => {
                 Self::Quiet
             }
             Some(Kind::Tool(tool))
@@ -912,7 +912,8 @@ pub struct Shared<A: OpenAsk> {
     said: Option<String>,
     /// Nobody chose the name, so the provider's title stands in for it.
     provider_titles: bool,
-    /// The newest title a person gave in the provider's own interface.
+    /// The newest title a person gave the conversation through the
+    /// provider's own command for it (Claude's `/rename`).
     /// Claude writes it again as the conversation goes on and at each
     /// resume; only a new one is news, so a rename in amux stays.
     person_title: Option<String>,
@@ -943,9 +944,6 @@ pub struct Shared<A: OpenAsk> {
     /// The hash of the catalogue last written; None until the provider
     /// says what it offers.
     catalogue: Option<Vec<u8>>,
-    /// A submitted prompt starts no turn: the provider's own record of the
-    /// prompt does (terminal Claude, where keys typed may never arrive).
-    turn_on_reflection: bool,
     /// The agent is being stopped: the turn the stop cuts short ends
     /// stopped, however the provider words its end.
     stopping: bool,
@@ -1109,7 +1107,6 @@ impl<A: OpenAsk> Shared<A> {
             git: None,
             jobs: None,
             catalogue: None,
-            turn_on_reflection: false,
             stopping: false,
             leaving: false,
             ended_idle: false,
@@ -1419,7 +1416,7 @@ impl<A: OpenAsk> Shared<A> {
             status: Some(Box::new(status)),
             catalogue: self.catalogue.clone(),
             notice: notice.map(Box::new),
-            capabilities: self.capabilities.clone().map(Box::new),
+            capabilities: self.capabilities.map(Box::new),
             model_name: self.reported.model_name.clone(),
             sign_in: Some(
                 self.reported
@@ -1646,7 +1643,7 @@ impl<A: OpenAsk> Shared<A> {
     }
 
     /// A background job ended while no turn ran, and the provider reports
-    /// its end in a turn it starts itself, as both Claudes do: until that
+    /// its end in a turn it starts itself, as Claude does: until that
     /// turn starts the agent is not idle. Nothing while a turn runs, which
     /// takes the report into itself.
     pub fn turn_owed(&mut self) {
@@ -1663,11 +1660,6 @@ impl<A: OpenAsk> Shared<A> {
     /// A wake-up ran for the last time or was cancelled.
     pub fn wakeup_gone(&mut self, id: &str) {
         self.held.wakeups.remove(id);
-    }
-
-    /// The provider said which wake-ups it has: they replace those known.
-    pub fn wakeups_listed(&mut self, wakeups: impl IntoIterator<Item = (String, Wakeup)>) {
-        self.held.wakeups = wakeups.into_iter().collect();
     }
 
     /// The wake-ups known to be pending, by id.
@@ -1794,11 +1786,10 @@ impl<A: OpenAsk> Shared<A> {
         });
     }
 
-    /// The provider takes the next prompt: started, no turn, no ask, no
-    /// steered prompt still waiting to be reflected (the provider may run
-    /// it as a turn of its own, which a new submission must not overtake),
-    /// and no typed prompt still unrecorded (keys typed after it would join
-    /// it as one prompt).
+    /// The provider takes the next prompt: started, no turn, no ask, and
+    /// no steered prompt still waiting to be reflected (the provider may
+    /// run it as a turn of its own, which a new submission must not
+    /// overtake).
     fn ready(&self) -> bool {
         self.started
             && !self.leaving
@@ -1806,17 +1797,6 @@ impl<A: OpenAsk> Shared<A> {
             && !self.housekeeping
             && self.asks.is_empty()
             && !self.queue.has_steered()
-            && !self.typed_unrecorded()
-    }
-
-    /// A submitted prompt the provider has not recorded yet, where its
-    /// record and not the submission starts the turn (terminal Claude). It
-    /// is in flight although no turn runs. One typed while one of Claude's
-    /// own screens is open is never recorded: it stays in flight, and what
-    /// is queued waits behind it, until a prompt row, a slash command or
-    /// the provider's exit takes it.
-    pub fn typed_unrecorded(&self) -> bool {
-        self.turn_on_reflection && !self.submitted.is_empty()
     }
 
     /// Refuses a prompt holding an attachment this build cannot read, and
@@ -1933,24 +1913,16 @@ impl<A: OpenAsk> Shared<A> {
 
     fn mark_submitted(&mut self, input_id: &[u8]) {
         self.submitted.push(input_id.to_vec());
-        if !self.turn_on_reflection {
-            self.busy = true;
-            // Any turn takes the report of a job that ended before it, and
-            // ends the idle stretch, its housekeeping with it.
-            self.held.turn_owed = false;
-            self.idle_since_ms = None;
-            self.housekept = false;
-            self.turn.begin(self.now_ms);
-            // A turn that never reaches the model, as a local command's
-            // doesn't, starts no provider turn to clear this.
-            self.trouble = None;
-        }
-    }
-
-    /// A submitted prompt starts no turn; the kind calls
-    /// [`Self::turn_started`] when the provider records the prompt.
-    pub fn start_turns_on_reflection(&mut self) {
-        self.turn_on_reflection = true;
+        self.busy = true;
+        // Any turn takes the report of a job that ended before it, and
+        // ends the idle stretch, its housekeeping with it.
+        self.held.turn_owed = false;
+        self.idle_since_ms = None;
+        self.housekept = false;
+        self.turn.begin(self.now_ms);
+        // A turn that never reaches the model, as a local command's
+        // doesn't, starts no provider turn to clear this.
+        self.trouble = None;
     }
 
     /// The input id of the oldest submitted prompt the provider has not yet
@@ -2150,10 +2122,9 @@ impl<A: OpenAsk> Shared<A> {
     /// begins here as a submission's does, and the provider's own turn
     /// start finds it open: a stop arriving before that start must find
     /// the turn running and cancel it the provider's way. A message handed
-    /// while a turn runs joins that turn and changes nothing. A kind whose
-    /// turns start on the provider's reflection begins none.
+    /// while a turn runs joins that turn and changes nothing.
     pub fn message_handed(&mut self) {
-        if self.turn_on_reflection || self.busy {
+        if self.busy {
             return;
         }
         self.busy = true;
@@ -2225,8 +2196,7 @@ impl<A: OpenAsk> Shared<A> {
     /// The provider's own measure of how long the running turn worked,
     /// where it reports one. The turn's line reads it in place of the
     /// interval between the interpreter's first and last sight of the
-    /// turn, which runs long when the provider's rows reach it late (a
-    /// terminal transcript read after a resume, say).
+    /// turn, which runs long when the provider's rows reach it late.
     pub fn turn_measured(&mut self, duration_ms: u64) {
         self.turn.measured(duration_ms);
     }
@@ -2319,8 +2289,7 @@ impl<A: OpenAsk> Shared<A> {
 
     /// The daemon asked the agent to stop: the turn the kind now cancels
     /// ends as stopped, however the provider words its end. Set whether or
-    /// not a turn is known to run: terminal Claude's turn starts on its
-    /// transcript row, which may come after the stop.
+    /// not a turn is known to run.
     pub fn stop_requested(&mut self) {
         self.stopping = true;
         self.leaving();
@@ -2334,8 +2303,8 @@ impl<A: OpenAsk> Shared<A> {
         self.leaving = true;
     }
 
-    /// What began as a turn was a local command (terminal Claude's
-    /// /compact runs no model turn): nothing runs any more. Its record was
+    /// What began as a turn was a local command (one that runs no model
+    /// turn): nothing runs any more. Its record was
     /// written when it began, so it ends completed, but no report is
     /// written: no model turn happened, and no parent hears of it.
     pub fn turn_abandoned(&mut self) {
@@ -2384,7 +2353,6 @@ impl<A: OpenAsk> Shared<A> {
             && self.asks.is_empty()
             && self.queue.is_empty()
             && self.opening.is_none()
-            && !self.typed_unrecorded()
             && self.pending_messages.is_empty();
         self.idle_since_ms.filter(|_| idle)?;
         Some(from_ms.saturating_add(after_ms))
@@ -2429,15 +2397,13 @@ impl<A: OpenAsk> Shared<A> {
         self.close_turn(outcome, words)
     }
 
-    /// A one-shot agent may exit: no turn running, nothing queued, no typed
-    /// prompt waiting to be recorded, no accepted agent message waiting to
-    /// be consumed.
+    /// A one-shot agent may exit: no turn running, nothing queued, no
+    /// accepted agent message waiting to be consumed.
     pub fn quiescent(&self) -> bool {
         !self.busy
             && !self.housekeeping
             && self.queue.is_empty()
             && self.opening.is_none()
-            && !self.typed_unrecorded()
             && self.pending_messages.is_empty()
     }
 
@@ -2456,7 +2422,7 @@ impl<A: OpenAsk> Shared<A> {
         }
     }
 
-    /// A title a person gave inside the provider's own interface.
+    /// A title a person gave through the provider's own command for it.
     pub fn person_titled(&mut self, title: &str) {
         let title = shown_title(title);
         if title.is_some() && title != self.person_title {
@@ -2469,7 +2435,7 @@ impl<A: OpenAsk> Shared<A> {
         self.title.as_deref()
     }
 
-    /// What the provider's own interfaces should call the conversation;
+    /// What the provider's own record should call the conversation;
     /// None while a title is still to come.
     pub fn thread_name(&self, name: &str) -> Option<String> {
         self.title
@@ -3086,14 +3052,13 @@ pub(crate) fn subagent_capabilities(stops_job: bool) -> wire::AgentCapabilities 
 }
 
 /// What every agent of `kind` can do, for the kinds whose agents are all
-/// alike: Claude's two and Codex. None for an ACP agent, whose interpreter
+/// alike: Claude and Codex. None for an ACP agent, whose interpreter
 /// says it from its program's handshake. The interpreter runs on the
 /// agent's own host, so it says what the agent can do there.
 fn fixed_capabilities(kind: wire::Kind) -> Option<wire::AgentCapabilities> {
     match kind {
-        wire::Kind::ClaudePty => Some(wire::AgentCapabilities::claude_pty()),
-        wire::Kind::ClaudeSdk => Some(wire::AgentCapabilities::claude_sdk()),
-        wire::Kind::Codex => Some(wire::AgentCapabilities::codex(wire::Platform::here())),
+        wire::Kind::Claude => Some(wire::AgentCapabilities::claude()),
+        wire::Kind::Codex => Some(wire::AgentCapabilities::codex()),
         wire::Kind::Acp | wire::Kind::Unspecified => None,
     }
 }
@@ -3868,14 +3833,5 @@ mod tests {
             Some("tidy claude-haiku-4-5")
         );
         assert_eq!(name(None, Some("opus")), None);
-    }
-
-    #[test]
-    fn claude_ids_tidy_into_names() {
-        let claude = crate::claude_common::tidy_model;
-        assert_eq!(claude("claude-opus-4-1-20250805"), "Opus 4.1");
-        assert_eq!(claude("claude-opus-5[1m]"), "Opus 5");
-        assert_eq!(claude("claude-haiku-4-5-20251001"), "Haiku 4.5");
-        assert_eq!(claude("opus"), "Opus");
     }
 }

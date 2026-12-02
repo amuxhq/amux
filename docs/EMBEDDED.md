@@ -47,14 +47,14 @@ local edge to a fixed list:
 | `app-jni` | `app-bridge` |
 
 `app-runtime` is also one of the UI crates, which may not reach `node`,
-`store`, `interpret`, `agent` or `pty-host` directly or through anything
+`store`, `interpret` or `agent` directly or through anything
 else, and no production crate may depend on test support.
 `app-embedded`, `app-bridge`, `app-ffi` and `app-jni` host the runtime in
 process and are the deliberate exception to "no UI crate links the daemon".
 
 What ships on a phone is checked from the other end too. `just
 shipping-check` asks Buck2 for the graph of `app-ffi` and of `app-jni`, as
-each ships and as a driven build carries it, and fails if `pty-host`,
+each ships and as a driven build carries it, and fails if
 `agent`, `interpret`, `claude-protocol`, `codex-protocol`, `schemars` or a
 crate that exists for tests appears. `just mobile-check`
 checks `node`, `client`, `ui-state`, `ui-runtime`, `app-runtime`,
@@ -72,7 +72,7 @@ checks `node`, `client`, `ui-state`, `ui-runtime`, `app-runtime`,
   `app-runtime` hosts them for one profile and adds what a host with its own
   main thread needs: a wake at most once per turn, and rows handed out by key.
 - **The runtime.** `EmbeddedRuntime` in `app-embedded` is `node` started in
-  process with no agent kinds, so it hosts no agents and serves replicas of
+  process set to run no agents, so it hosts none and serves replicas of
   the agents on the machines it pairs with.
 - **The values.** Everything a host passes in or gets back is a plain Rust
   value serialized as JSON, with a generated mirror in the client's language.

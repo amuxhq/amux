@@ -131,8 +131,8 @@ struct Composer: View {
         if let settings = chat.settings, let current = settings.permissions.first(where: \.current) {
             let label = ChipLabel(
                 icon: current.neverAsks ? "shield-alert" : "lock", text: ChatWords.permission(current),
-                tint: current.neverAsks ? Palette.caution : Palette.textSecondary, menu: settings.changeable.permission == .pick)
-            if settings.changeable.permission == .pick {
+                tint: current.neverAsks ? Palette.caution : Palette.textSecondary, menu: settings.changeable.permission)
+            if settings.changeable.permission {
                 Menu {
                     ForEach(settings.permissions.filter(\.settable), id: \.value) { choice in
                         Toggle(
@@ -164,7 +164,7 @@ struct Composer: View {
     @ViewBuilder private var model: some View {
         let settings = chat.settings
         let picks = settings.map {
-            $0.changeable.model == .pick || $0.changeable.effort == .pick || $0.changeable.mode == .pick
+            $0.changeable.model || $0.changeable.effort || $0.changeable.mode
         } ?? false
         if let chip = ChatWords.chip(chat.frame?.controls ?? empty, context: chat.frame?.context)
             ?? (picks ? (model: "", detail: "", unusual: []) : nil)

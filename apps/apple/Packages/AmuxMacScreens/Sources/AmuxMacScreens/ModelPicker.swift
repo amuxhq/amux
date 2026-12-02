@@ -63,7 +63,7 @@ struct ModelPicker: View {
     }
 
     private var efforts: [EffortChoice] { settings?.efforts ?? [] }
-    private var modes: [ModeChoice] { (settings?.modes ?? []).filter(\.settable) }
+    private var modes: [ModeChoice] { (settings?.modes ?? []).filter { !$0.unlisted } }
     private var hasSide: Bool { !efforts.isEmpty || !modes.isEmpty }
 
     // MARK: - Columns
@@ -127,7 +127,7 @@ struct ModelPicker: View {
                     .padding(8)
             }
             ForEach(shown, id: \.value) { choice in
-                PickerRow(selected: choice.current, enabled: settings?.changeable.model == .pick) {
+                PickerRow(selected: choice.current, enabled: settings?.changeable.model == true) {
                     chooseModel(choice.value)
                 } content: {
                     VStack(alignment: .leading, spacing: 1) {
@@ -155,7 +155,7 @@ struct ModelPicker: View {
             if !efforts.isEmpty {
                 ColumnHead("Effort")
                 ForEach(efforts, id: \.value) { choice in
-                    PickerRow(selected: choice.current, enabled: settings?.changeable.effort == .pick) {
+                    PickerRow(selected: choice.current, enabled: settings?.changeable.effort == true) {
                         chooseEffort(choice.value)
                     } content: {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -175,7 +175,7 @@ struct ModelPicker: View {
                     }
                 }
                 ForEach(modes, id: \.value) { choice in
-                    PickerRow(selected: choice.current, enabled: settings?.changeable.mode == .pick) {
+                    PickerRow(selected: choice.current, enabled: settings?.changeable.mode == true) {
                         chooseMode(choice.value)
                     } content: {
                         Text(ChatWords.mode(choice))

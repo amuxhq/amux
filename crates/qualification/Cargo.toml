@@ -56,11 +56,9 @@ path = "src/bin/acp_probe/main.rs"
 [dependencies]
 source-tree = { workspace = true }
 anyhow = { workspace = true }
-futures-util = { workspace = true }
 jiff = { workspace = true }
 node = { workspace = true }
 provider-fakes = { workspace = true }
-pty-host = { workspace = true }
 quinn = { workspace = true }
 rcgen = { workspace = true }
 redaction = { workspace = true }
@@ -79,7 +77,6 @@ wire = { workspace = true, features = ["grpc"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
-tokio-tungstenite = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true }
@@ -87,8 +84,8 @@ windows-sys = { workspace = true }
 [dev-dependencies]
 agent-dir = { workspace = true }
 attachments = { workspace = true }
-bytes = { workspace = true }
 client = { workspace = true }
+futures-util = { workspace = true }
 hyper-util = { workspace = true }
 interpret = { workspace = true }
 os = { workspace = true, features = ["async"] }
@@ -97,17 +94,10 @@ tempfile = { workspace = true }
 tower = { workspace = true }
 ui-state = { workspace = true }
 unicode-width = "0.2"
-vt100 = { workspace = true }
 
 [[test]]
-name = "claude_pty_live"
-path = "tests/claude_pty_live.rs"
-harness = false
-required-features = ["live"]
-
-[[test]]
-name = "claude_sdk_live"
-path = "tests/claude_sdk_live.rs"
+name = "claude_live"
+path = "tests/claude_live.rs"
 harness = false
 required-features = ["live"]
 

@@ -140,7 +140,7 @@ async fn startup_prepares_after_looking_and_writes_only_after_go() {
         for id in [away, missing] {
             let key = AgentKey::new(host.as_bytes().to_vec(), id.as_bytes().to_vec());
             store
-                .put_agent(&AgentRow::new(key, wire::Kind::ClaudeSdk, "/tmp"))
+                .put_agent(&AgentRow::new(key, wire::Kind::Claude, "/tmp"))
                 .unwrap();
         }
     }
@@ -417,7 +417,7 @@ async fn an_ingested_cause_survives_a_daemon_that_died_before_marking() {
         )
         .unwrap();
         store
-            .put_agent(&AgentRow::new(key.clone(), wire::Kind::ClaudeSdk, "/tmp"))
+            .put_agent(&AgentRow::new(key.clone(), wire::Kind::Claude, "/tmp"))
             .unwrap();
         let clock = store::CommitClock {
             now_ms: 1_000,
@@ -482,7 +482,6 @@ async fn an_acp_agent_is_created_by_its_agents_id() {
     let runtime = runtime(&daemon, &install);
     let acp = |agent: &str| wire::CreateAgentRequest {
         provider: agent.to_owned(),
-        kind: wire::Kind::Acp as i32,
         settings: Some(wire::AgentSettings {
             model: None,
             effort: None,
@@ -595,7 +594,7 @@ async fn spawn_writes_spec_one_and_starts_the_agent_process() {
 
     let spec = spec(&dir, 1);
     assert_eq!(spec.agent_id, id.as_bytes().to_vec());
-    assert_eq!(spec.kind(), wire::Kind::ClaudeSdk);
+    assert_eq!(spec.kind(), wire::Kind::Claude);
     assert_eq!(
         std::path::Path::new(&spec.cwd).canonicalize().unwrap(),
         install.work.canonicalize().unwrap(),
@@ -1280,7 +1279,6 @@ async fn a_create_without_a_provider_is_invalid() {
         .spawn(
             wire::CreateAgentRequest {
                 provider: String::new(),
-                kind: 0,
                 ..create(&install.work, "kindless", None)
             },
             None,
@@ -1312,7 +1310,6 @@ async fn an_unnamed_agent_shows_its_providers_title_until_it_is_renamed() {
         .spawn(
             wire::CreateAgentRequest {
                 provider: "claude".into(),
-                kind: wire::Kind::ClaudeSdk as i32,
                 initial_prompt: Some(submission(b"p1", "fix the login test")),
                 name: None,
                 ..create(&install.work, "unused", None)
@@ -1359,7 +1356,6 @@ async fn renaming_a_live_codex_agent_renames_its_thread() {
             .spawn(
                 wire::CreateAgentRequest {
                     provider: "codex".into(),
-                    kind: wire::Kind::Codex as i32,
                     ..create(&install.work, "before", None)
                 },
                 None,
@@ -1832,7 +1828,6 @@ async fn a_codex_resume_after_a_kill_waits_for_the_old_server_instead_of_racing_
             .spawn(
                 wire::CreateAgentRequest {
                     provider: "codex".into(),
-                    kind: wire::Kind::Codex as i32,
                     ..create(&install.work, "codex", Some("first"))
                 },
                 None,
@@ -1902,6 +1897,10 @@ async fn a_codex_resume_after_a_kill_waits_for_the_old_server_instead_of_racing_
         )
     });
     assert_eq!(turns, 2, "the resumed incarnation ran its prompt");
+    assert!(
+        resumes > 1,
+        "the resume never met the old server still writing the thread: Codex read {resumes} thread/resume"
+    );
 }
 
 /// The same kill, but the Codex server never finishes on the terminate
@@ -1953,7 +1952,6 @@ async fn a_codex_server_that_ignores_terminate_does_not_hold_its_thread_from_the
             .spawn(
                 wire::CreateAgentRequest {
                     provider: "codex".into(),
-                    kind: wire::Kind::Codex as i32,
                     ..create(&install.work, "codex", Some("first"))
                 },
                 None,
@@ -2023,6 +2021,10 @@ async fn a_codex_server_that_ignores_terminate_does_not_hold_its_thread_from_the
         )
     });
     assert_eq!(turns, 2, "the resumed incarnation ran its prompt");
+    assert!(
+        resumes > 1,
+        "the resume never met the old server still writing the thread: Codex read {resumes} thread/resume"
+    );
 }
 
 /// A child agent ends after its one turn, as finished. When its daemon is
@@ -2147,10 +2149,10 @@ async fn a_restarted_daemon_serves_the_tools_of_the_agents_it_adopts() {
     );
 }
 
-fn sdk_input(of: wire::claude_sdk_input::Of) -> wire::Input {
+fn claude_input(of: wire::claude_input::Of) -> wire::Input {
     wire::Input::new(
         uuid::Uuid::new_v4().as_bytes().to_vec(),
-        wire::ClaudeSdkInput { of: Some(of) },
+        wire::ClaudeInput { of: Some(of) },
     )
 }
 
@@ -2223,17 +2225,17 @@ async fn a_resume_keeps_the_permission_and_effort_the_agent_last_ran_with() {
         .unwrap();
     let id = id_of(&agent);
     for of in [
-        wire::claude_sdk_input::Of::Permission(wire::SetPermission {
+        wire::claude_input::Of::Permission(wire::SetPermission {
             value: "acceptEdits".into(),
         }),
-        wire::claude_sdk_input::Of::Effort(wire::SetEffort {
+        wire::claude_input::Of::Effort(wire::SetEffort {
             effort: Some("high".into()),
         }),
     ] {
         let answer = runtime
             .send_input(&wire::SendInputRequest {
                 agent_id: agent.agent_id.clone(),
-                input: Some(sdk_input(of)),
+                input: Some(claude_input(of)),
             })
             .await
             .unwrap();

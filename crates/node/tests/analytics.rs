@@ -11,8 +11,8 @@ use support::synthetic::*;
 use support::*;
 use tonic::Request;
 use wire::{
-    ClaudeAnswer, ClaudeSdkInput, Input, Interrupt, Kind as WireKind, PromptInput, QuestionAnswer,
-    SendInputRequest, claude_answer, claude_sdk_input,
+    ClaudeAnswer, ClaudeInput, Input, Interrupt, Kind as WireKind, PromptInput, QuestionAnswer,
+    SendInputRequest, claude_answer, claude_input,
 };
 
 use crate::support;
@@ -34,10 +34,10 @@ async fn start(install: &Install, boot: &str, recording: &Arc<Recording>) -> Dae
         .expect("the daemon starts")
 }
 
-fn sdk(of: claude_sdk_input::Of) -> Input {
+fn claude(of: claude_input::Of) -> Input {
     Input::new(
         uuid::Uuid::new_v4().as_bytes().to_vec(),
-        ClaudeSdkInput { of: Some(of) },
+        ClaudeInput { of: Some(of) },
     )
 }
 
@@ -157,7 +157,7 @@ async fn a_persons_prompts_and_answers_count_and_keys_do_not() {
         );
     }
 
-    let prompt = sdk(claude_sdk_input::Of::Prompt(PromptInput {
+    let prompt = claude(claude_input::Of::Prompt(PromptInput {
         text: "a prompt the analytics never carries".into(),
         attachments: Vec::new(),
     }));
@@ -165,12 +165,12 @@ async fn a_persons_prompts_and_answers_count_and_keys_do_not() {
         .send_input(send(&worker, prompt.clone()))
         .await
         .unwrap();
-    let answer = sdk(claude_sdk_input::Of::Answer(ClaudeAnswer {
+    let answer = claude(claude_input::Of::Answer(ClaudeAnswer {
         ask_key: "ask-1".into(),
         of: Some(claude_answer::Of::Question(QuestionAnswer::default())),
     }));
     person.send_input(send(&worker, answer)).await.unwrap();
-    let interrupt = sdk(claude_sdk_input::Of::Interrupt(Interrupt {}));
+    let interrupt = claude(claude_input::Of::Interrupt(Interrupt {}));
     person.send_input(send(&worker, interrupt)).await.unwrap();
 
     // The phone's app counts its own coming to the front, so its listing
@@ -201,7 +201,7 @@ async fn a_persons_prompts_and_answers_count_and_keys_do_not() {
             (
                 host,
                 Event::PromptSent {
-                    kind: Kind::ClaudeSdk,
+                    kind: Kind::Claude,
                     from: Origin::Here,
                     surface: Client::Terminal,
                     queued: true
@@ -210,7 +210,7 @@ async fn a_persons_prompts_and_answers_count_and_keys_do_not() {
             (
                 host,
                 Event::AskAnswered {
-                    kind: Kind::ClaudeSdk,
+                    kind: Kind::Claude,
                     from: Origin::Here,
                     surface: Client::Terminal,
                     ask: Ask::Question
@@ -244,7 +244,7 @@ async fn undecodable_input_is_still_delivered() {
         // Not a protobuf message: a field key with no value after it.
         Input {
             input_id: b"torn".to_vec(),
-            kind: WireKind::ClaudeSdk as i32,
+            kind: WireKind::Claude as i32,
             body: vec![0x0a],
         },
         // A kind this daemon has no name for.
@@ -325,13 +325,13 @@ async fn a_profile_checks_in_a_minute_after_start_and_daily_after_that() {
     let Event::CheckedIn(check_in) = recording.named("checked_in").remove(0) else {
         unreachable!()
     };
-    assert_eq!(check_in.agents_running.get(Kind::ClaudeSdk), 1);
+    assert_eq!(check_in.agents_running.get(Kind::Claude), 1);
     assert_eq!(
-        check_in.agents_created_24h.get(Kind::ClaudeSdk),
+        check_in.agents_created_24h.get(Kind::Claude),
         0,
         "the worker was created long before"
     );
-    assert_eq!(check_in.turns_24h.get(Kind::ClaudeSdk), 2);
+    assert_eq!(check_in.turns_24h.get(Kind::Claude), 2);
     assert_eq!(check_in.paired_hosts, 0);
     assert!(!check_in.signed_in);
     // The event is recorded before the time is written down.
@@ -359,7 +359,7 @@ async fn a_profile_checks_in_a_minute_after_start_and_daily_after_that() {
         unreachable!()
     };
     assert_eq!(
-        check_in.turns_24h.get(Kind::ClaudeSdk),
+        check_in.turns_24h.get(Kind::Claude),
         0,
         "the turns were reported once"
     );

@@ -1575,15 +1575,6 @@ private struct AskRowView: View {
                 } ?? ""),
                 detail: expanded && !reason.isEmpty ? reason : nil, detailFace: .text,
                 opens: !reason.isEmpty, open: expanded, toggle: toggle)
-        case .unanswerable(let reason, let resolution):
-            GridRow(
-                kind: "unanswerable", glyph: "exclamationmark.bubble",
-                accented: resolution == .open, rail: rail,
-                verb: resolution == .open
-                    ? String(localized: "Can’t answer this here")
-                    : String(localized: "\(ChatWords.resolution(resolution, answered: String(localized: "Answered"))) a dialog this build can’t read"),
-                detail: expanded && !reason.isEmpty ? reason : nil, detailFace: .text,
-                opens: !reason.isEmpty, open: expanded, toggle: toggle)
         }
     }
 

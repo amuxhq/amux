@@ -136,20 +136,20 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(words(.pending, row(.hidden)), "Running")
         XCTAssertEqual(words(.running, row(.hidden)), "Running")
         XCTAssertEqual(words(.succeeded, row(.hidden)), "Ran")
-        let denied = Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean")
+        let denied = Decision(outcome: .denied, granted: nil, note: "Use cargo clean")
         XCTAssertEqual(words(.denied, row(.hidden, decision: denied)), "Denied")
-        let allowed = Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil)
+        let allowed = Decision(outcome: .allowed, granted: .session, note: nil)
         XCTAssertEqual(words(.succeeded, row(.hidden, decision: allowed)), "Allowed")
         XCTAssertEqual(words(.running, row(.hidden, decision: allowed)), "Running")
         XCTAssertEqual(words(.failed, row(.hidden, decision: allowed)), "Ran")
     }
 
     func testAVerbThatNamesTheOutcomeLeavesItOutOfTheMeta() {
-        let allowed = Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil)
+        let allowed = Decision(outcome: .allowed, granted: .session, note: nil)
         XCTAssertEqual(
             ChatWords.meta(["12s"], row(.hidden, decision: allowed), verbPhase: .succeeded),
             "12s · this session")
-        let denied = Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean")
+        let denied = Decision(outcome: .denied, granted: nil, note: "Use cargo clean")
         XCTAssertEqual(
             ChatWords.meta([], row(.hidden, decision: denied), verbPhase: .denied, note: false), "")
         XCTAssertNil(ChatWords.state(.denied, decided: true), "the decision says it")
@@ -244,30 +244,28 @@ final class ChatWordsTests: XCTestCase {
     }
 
     func testADecisionIsMetaWithScopeNoteAndWhereItWasAnswered() {
-        let allowed = Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil)
+        let allowed = Decision(outcome: .allowed, granted: .session, note: nil)
         XCTAssertEqual(ChatWords.meta(["12s"], row(.hidden, decision: allowed)), "12s · allowed · this session")
-        let denied = Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean\nplease")
+        let denied = Decision(outcome: .denied, granted: nil, note: "Use cargo clean\nplease")
         XCTAssertEqual(
             ChatWords.meta([], row(.hidden, decision: denied), verbPhase: .denied),
             "“Use cargo clean”")
-        let elsewhere = Decision(outcome: .allowed, elsewhere: true, granted: nil, note: nil)
-        XCTAssertEqual(ChatWords.decision(elsewhere), "allowed · in the terminal")
     }
 
     func testADecidedPermissionSaysWhatWasGranted() {
         let always = Decision(
-            outcome: .allowed, elsewhere: false,
+            outcome: .allowed,
             granted: .claude(subjects: ["cargo test"], directories: [], mode: "", modeName: "", destination: .project),
             note: nil)
         XCTAssertEqual(ChatWords.decision(always), "allowed · always cargo test in this project")
         let switched = Decision(
-            outcome: .allowed, elsewhere: false,
+            outcome: .allowed,
             granted: .claude(subjects: [], directories: [], mode: "acceptEdits", modeName: "Accept edits", destination: .session),
             note: nil)
         XCTAssertEqual(ChatWords.decision(switched), "allowed · switched to Accept edits")
-        let prefix = Decision(outcome: .allowed, elsewhere: false, granted: .commandPrefix(words: ["curl", "-s"]), note: nil)
+        let prefix = Decision(outcome: .allowed, granted: .commandPrefix(words: ["curl", "-s"]), note: nil)
         XCTAssertEqual(ChatWords.decision(prefix), "allowed · commands starting with curl -s")
-        let hosts = Decision(outcome: .allowed, elsewhere: false, granted: .networkHosts(hosts: ["example.com"]), note: nil)
+        let hosts = Decision(outcome: .allowed, granted: .networkHosts(hosts: ["example.com"]), note: nil)
         XCTAssertEqual(ChatWords.decision(hosts), "allowed · network access to example.com")
     }
 
@@ -287,7 +285,7 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(ChatWords.permissionDetail(permission("odd", "odd", unlisted: true)), "Reported by the agent")
         XCTAssertEqual(ChatWords.permissionDetail(permission("auto", "Auto", settable: false)), "Can’t be picked from here")
         XCTAssertEqual(
-            ChatWords.mode(ModeChoice(value: "plan", displayName: "Plan", current: true, unlisted: false, normal: false, settable: true)),
+            ChatWords.mode(ModeChoice(value: "plan", displayName: "Plan", current: true, unlisted: false, normal: false)),
             "Plan")
         let switching = Choice(
             outcome: .allowAlways(subjects: [], directories: [], mode: "acceptEdits", modeName: "Accept edits", scope: .session),
@@ -578,8 +576,7 @@ final class ChatWordsTests: XCTestCase {
             value: "acceptEdits", displayName: "Accept edits", custom: false, current: true,
             unlisted: false, normal: false, neverAsks: false, settable: true)
         let plan = ModeChoice(
-            value: "plan", displayName: "Plan", current: true, unlisted: false, normal: false,
-            settable: true)
+            value: "plan", displayName: "Plan", current: true, unlisted: false, normal: false)
         let summary = ControlsSummary(effort: "high", mode: nil, model: "Sonnet 5", permission: nil)
         let chip = ChatWords.chip(summary)
         XCTAssertEqual(chip?.model, "Sonnet 5")
@@ -607,16 +604,8 @@ final class ChatWordsTests: XCTestCase {
         XCTAssertEqual(ChatWords.contextUsed(full), "184k of 200k tokens")
     }
 
-    /// Where only the agent's own commands change the model and effort,
-    /// the phone says so, naming the commands the view hands over.
-    func testTypedChangesNameTheAgentsCommands() {
-        let typed = Changeability(
-            model: .byTyping("/model"), effort: .byTyping("/effort"), permission: .cycle, mode: .notOffered)
-        XCTAssertEqual(
-            ChatWords.byTyping(typed),
-            "To change the model or effort, type /model <name> or /effort <level> in the composer.")
-        let picked = Changeability(model: .pick, effort: .pick, permission: .pick, mode: .notOffered)
-        XCTAssertNil(ChatWords.byTyping(picked))
+    /// A count of lines reads as one line or as many.
+    func testLinesAreCountedInWords() {
         XCTAssertEqual(ChatWords.lines(1), "1 line")
         XCTAssertEqual(ChatWords.lines(3), "3 lines")
     }
@@ -631,7 +620,7 @@ final class ChatWordsTests: XCTestCase {
                 body: .edit(
                     path: "/work/notes.txt", files: 1, added: 1, removed: 0, patch: [], reason: "",
                     created: created, line: 1),
-                choices: [], questionNote: false, questionSkip: false, questionReply: false, replyInstead: false,
+                choices: [], replyInstead: false,
                 stopsTurn: false, defaultToNo: false, state: .open)
         }
         XCTAssertEqual(ChatWords.headline(card(false)), "Wants to edit a file")
@@ -646,7 +635,7 @@ final class ChatWordsTests: XCTestCase {
     /// holds it, the call's own state only in its place.
     func testASubagentStandsAsItsFleetRowSays() {
         let opened = { (phase: PhaseView) in
-            OpenedAgent(agent: AgentKey(host: [1], agent: [2]), name: "Survey", kind: .claudeSdk, phase: phase)
+            OpenedAgent(agent: AgentKey(host: [1], agent: [2]), name: "Survey", kind: .claude, phase: phase)
         }
         XCTAssertEqual(AgentStanding.of(opened(.working), call: .succeeded).words, "running")
         XCTAssertEqual(AgentStanding.of(opened(.needsYou), call: .running).words, "waiting on you")

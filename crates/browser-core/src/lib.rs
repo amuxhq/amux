@@ -370,16 +370,16 @@ fn answer(request: Request) -> Result<Value, String> {
                     Some(provider) => host.provider(provider),
                     None => host.providers.first(),
                 }?;
-                Some((offered.provider.clone(), offered.kind()))
+                Some(offered.provider.clone())
             })?;
-            let (provider, kind) = offered.ok_or_else(|| match &provider {
+            let provider = offered.ok_or_else(|| match &provider {
                 Some(provider) => format!("this device does not offer {provider}"),
                 None => "this device offers no agent yet".to_owned(),
             })?;
             encoded(&wire::CreateAgentRequest {
                 agent_id: unhex(&agent)?,
                 cwd,
-                ..ui_view::create_request(&provider, kind, &ui_view::NewAgentChoices::default())
+                ..ui_view::create_request(&provider, &ui_view::NewAgentChoices::default())
             })
         }
         Request::Element { page } => json!(attachments::element(

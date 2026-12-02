@@ -68,12 +68,6 @@ message Settings {
   // On power the machine stays awake while amux runs; on battery only while
   // an agent works.
   bool keep_awake = 3;
-  ChatIn chat_in = 4;
-  // Which Claude a new agent runs; KIND_UNSPECIFIED follows chat_in. The
-  // person's setting: the kind it resolves to is what the host's entry
-  // lists as the Claude provider's ProviderDescriptor.kind, which is what
-  // clients start Claude agents with.
-  Kind claude_kind = 5;
   bool telemetry = 6;
   bool auto_reports = 7;
   // Every experiment this build implements, in the order a settings screen
@@ -108,23 +102,12 @@ message Experiment {
   bool applying = 5;
 }
 
-// Where the terminal client chats with agents.
-enum ChatIn {
-  CHAT_IN_UNSPECIFIED = 0;
-  // amux's own chat.
-  CHAT_IN_AMUX = 1;
-  // Each agent's own interface.
-  CHAT_IN_NATIVE = 2;
-}
-
 // Absent fields are left as they are.
 message UpdateSettingsRequest {
   // An empty name returns to the machine's default name.
   optional string host_name = 1;
   optional bool start_at_login = 2;
   optional bool keep_awake = 3;
-  optional ChatIn chat_in = 4;
-  optional Kind claude_kind = 5;
   optional bool telemetry = 6;
   optional bool auto_reports = 7;
   // The whole new list of experiments switched on; absent leaves it as it

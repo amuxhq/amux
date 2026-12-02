@@ -25,7 +25,7 @@ different versions talking. Host-to-host links, pairing and the relay are in
 | [`records.proto`](../proto/amux/v1/records.proto) | The kind-neutral records: `Step`, `Item`, `Append`, `Snapshot` and the `AgentStatus` the row repeats, `AgentSettings`, `AgentCapabilities`, sign-in and background jobs, `Kind`, `ExitCause`, agent messages, attachments, blobs, and the streams' `CaughtUp` and `Lagged` |
 | [`chat.proto`](../proto/amux/v1/chat.proto) | What the kinds share inside a body: item bodies, snapshot pieces, asks, input and answer pieces, the catalogue |
 | [`claude.proto`](../proto/amux/v1/claude.proto), [`codex.proto`](../proto/amux/v1/codex.proto), [`acp.proto`](../proto/amux/v1/acp.proto) | The per-kind item, snapshot and input bodies |
-| [`agent_process.proto`](../proto/amux/v1/agent_process.proto) | The agent spec and what seeds its queue, the `ctl.sock` and `pty.sock` frames, and what an agent's tool server asks its agent process on `private/agent.sock` |
+| [`agent_process.proto`](../proto/amux/v1/agent_process.proto) | The agent spec and what seeds its queue, the `ctl.sock` frames, and what an agent's tool server asks its agent process on `private/agent.sock` |
 | [`error.proto`](../proto/amux/v1/error.proto) | `ErrorReason`, the amux reasons an error's `google.rpc.ErrorInfo` names |
 | [`link.proto`](../proto/amux/v1/link.proto), [`pairing_service.proto`](../proto/amux/v1/pairing_service.proto) | Host-to-host link control, and pairing |
 | [`installation_service.proto`](../proto/amux/v1/installation_service.proto) | `InstallationService`: the installation and its profiles |
@@ -226,7 +226,7 @@ it and answers from its copy, so the caller's call is never passed on.
 | `CreateAgent` | `Agent` | Spawn, optionally with a first prompt (see [Creating and resuming](#creating-and-resuming)). Names are unique on a host, counting exited agents: a given name another agent on the host holds gets the next free suffix (`worker-2`), and the returned `Agent` says the name it got. Without a name the daemon gives a word pair (`quiet-otter`) that no other agent on the host and no branch in the folder's repository has. With `new_workspace` the agent's host first makes a worktree on a branch named after the agent, and the agent starts there; under the workspaces experiment it answers with the row first and makes the workspace after ([new workspaces](PROTOCOL.md#new-workspaces)) |
 | `RenameAgent` | `Agent` | A name outside the rule (lowercase letters, digits and hyphens, starting with a letter or digit, at most 64), or one Windows reads as a device's (`con`, `nul`, `aux`, `prn`, `com0`–`com9`, `lpt0`–`lpt9`, refused by every host so a name works on every one), is refused `INVALID_ARGUMENT`, as it is for `CreateAgent`; a name another agent on the host holds, exited ones included, is refused `ALREADY_EXISTS` saying so. The agent's branch keeps the name it was made with |
 | `SetFiling` | `Agent` | Files the agent open, pinned or closed, apart from its lifecycle ([filing](PROTOCOL.md#filing)). Closing ends a live agent now: its running turn is cancelled the provider's own way and it exits, resumable, answered once it has ended. There is no "stop when done". The terminal, the phone and an agent's stop tool all close; the interrupt input is what ends only the turn. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). Pinning is refused for an agent with a parent |
-| `ResumeAgent` | `Agent` | Start the agent's directory again, optionally with a first prompt; with `if_suspended`, only if it is live with no process, so a client acting on a row that may be out of date never starts an agent stopped since |
+| `ResumeAgent` | `Agent` | Start the agent's directory again, optionally with a first prompt |
 | `DeleteAgent` | nothing | Stops the agent if live and removes it for good. Its children follow on their own hosts by [the family rule](PROTOCOL.md#the-family-rule). `discard_workspace_changes` agrees to lose the uncommitted changes of a workspace the delete removes ([new workspaces](PROTOCOL.md#new-workspaces)); unset, they are kept |
 | `PreviewDelete` | what the delete would take | Whether deleting the agent now removes its workspace, the branch checked out there, how many commits only that branch holds (by the rule the removal applies: zero is when the branch goes with the workspace), and the uncommitted work's totals. Changes nothing; who may ask is who may delete. Every client's delete warning is this answer |
 | `SendInput` | a verdict | The interpreter's verdict on one input |
@@ -281,7 +281,6 @@ message CreateAgentRequest {
   optional string name = 2;
   string cwd = 3;
   string provider = 4;                        // "claude", "codex", an ACP agent's id
-  Kind kind = 5;                              // unspecified: the provider's own
   AgentSettings settings = 6;                 // model, effort, permission, mode
   repeated string args = 7;                   // a person's only
   optional PromptSubmission initial_prompt = 8;
@@ -300,8 +299,7 @@ message AgentSettings {
 }
 
 message PromptSubmission { bytes input_id = 1; PromptInput prompt = 2; bool continued = 3; }
-message ResumeAgentRequest { bytes agent_id = 1; optional PromptSubmission initial_prompt = 2;
-                             bool if_suspended = 3; }
+message ResumeAgentRequest { bytes agent_id = 1; optional PromptSubmission initial_prompt = 2; }
 ```
 
 A create names no host: it is made on the host it is addressed to, so a
@@ -319,12 +317,8 @@ under (`ProviderOnHost.provider`), and the host picks the interpreter from
 that provider's descriptor. A create naming no provider is refused
 `INVALID_ARGUMENT`, and one naming a provider the host does not list
 `FAILED_PRECONDITION` in words; a host that runs no agents at all, as a
-phone, says so ("phone runs no agents"). `kind` matters only
-for Claude, the one provider with two interpreters: it picks terminal or
-headless Claude among the kinds the provider lists
-(`ProviderOnHost.kinds`), and unspecified is the descriptor's own `kind`.
-A kind the provider does not run on that host is refused
-`FAILED_PRECONDITION`; terminal Claude is not hosted on Windows.
+phone, says so ("phone runs no agents"). Each provider runs exactly one
+kind, so a create never names one.
 
 `settings` are the values to start on, as the provider's catalogue lists
 them, and each one left absent is the host's remembered pick, else the
@@ -560,49 +554,28 @@ do (see [capabilities](#capabilities)).
 What one agent can do and another cannot is said as data, so a client
 decides what to offer from `AgentCapabilities` and never from the agent's
 kind or provider id. The interpreter fills them on the agent's snapshot, from
-what the agent's program said; a host fills them for each kind of each `ProviderOnHost` it
-lists, for an agent of that kind started there now, and a client reads the
-ones for an agent's own kind until its first snapshot says its own. Both are
-said on the agent's own host, for that host's platform (Codex attaches
-everywhere but Windows), so a client never works them out from its own: a
-Mac shows a Windows host's Codex as not attachable because that host said
-so. False and unspecified are the safe
+what the agent's program said; a host fills them for each `ProviderOnHost` it
+lists, for an agent of that provider started there now, and a client reads the
+ones for an agent's provider until its first snapshot says its own. Both are
+said on the agent's own host, for that host's platform, so a client never
+works them out from its own. False and unspecified are the safe
 reading of each: a client that leaves a control out loses only that control.
 
-| Field | Means | Terminal Claude | Headless Claude | Codex | An ACP agent |
-| --- | --- | --- | --- | --- | --- |
-| `stops_job` | one background job can be stopped (`StopJob`) | no | yes | yes | no |
-| `switches_back` | its own view can go to another conversation and back (`SwitchBack`) | yes | no | no | no |
-| `attachable` | it has a terminal of its own a client on its host can attach to | yes | no | yes, but not on Windows | no |
-| `resumable` | a later process reopens its conversation, so it can suspend and be resumed after it exits | yes | yes | yes | when its `initialize` offered `session/resume` or `session/load`; unknown is no |
-| `sends_now` | a queued prompt can go into the running turn (`SendQueuedNow`) | yes | yes | yes | only an agent known to fold a prompt into its turn (Antigravity) |
-| `images` | a prompt may carry images | yes | yes | yes | when its prompt capabilities take them |
-| `files` | a prompt may carry files | yes | yes | yes | yes |
-| `passes_unknown_commands` | a slash command it does not list goes to it as typed | yes | yes | no | yes |
-| `forks` | a create can start a child from a copy of its conversation (`CreateAgentRequest.fork`) | yes | yes | yes | where its `initialize` offered `session/fork` |
-| `model` | how a client changes the model | command `/model` | pick | pick | pick |
-| `effort` | how a client changes the effort | command `/effort` | pick | pick | pick |
-| `permission` | how a client changes the permission | step | pick | pick | pick |
-| `mode` | how a client changes the mode | not offered | not offered | pick | pick |
+| Field | Means | Claude | Codex | An ACP agent |
+| --- | --- | --- | --- | --- |
+| `stops_job` | one background job can be stopped (`StopJob`) | yes | yes | no |
+| `resumable` | a later process reopens its conversation, so it can suspend and be resumed after it exits | yes | yes | when its `initialize` offered `session/resume` or `session/load`; unknown is no |
+| `sends_now` | a queued prompt can go into the running turn (`SendQueuedNow`) | yes | yes | only an agent known to fold a prompt into its turn (Antigravity) |
+| `images` | a prompt may carry images | yes | yes | when its prompt capabilities take them |
+| `files` | a prompt may carry files | yes | yes | yes |
+| `passes_unknown_commands` | a slash command it does not list goes to it as typed | yes | no | yes |
+| `forks` | a create can start a child from a copy of its conversation (`CreateAgentRequest.fork`) | yes | yes | where its `initialize` offered `session/fork` |
 
-The last four are a `SettingChange`, which says as data how a setting is
-changed, so a client never decides it by kind:
-
-```proto
-message SettingChange { SettingControl control = 1; string command = 2; }
-
-enum SettingControl {
-  SETTING_CONTROL_UNSPECIFIED = 0;   // not offered: the agent takes no change to it
-  SETTING_CONTROL_PICK = 1;          // a Set input naming a value the catalogue lists
-  SETTING_CONTROL_STEP = 2;          // one step input moves it to the next value
-  SETTING_CONTROL_COMMAND = 3;       // typed into the agent as `command` and a value
-}
-```
-
-Terminal Claude takes no setting input: it runs its own commands, typed as
-any prompt, and steps its permission with its own cycle key. The values a
-setting can take are said by the agent's catalogue, and which of them a
-person can set now by each entry's `settable` flag.
+Settings are not a capability. Every setting a client changes is a pick: a
+`Set` input naming a value the agent's catalogue lists. The catalogue alone
+says which settings are offered: the model whenever it lists one, the effort
+when the current model takes some, the permission when it lists any, and the
+mode when it lists two to choose between.
 
 `phase_since_ms` is the interpreter's clock when `phase` last changed. The
 part every interpreter shares stamps it, so streamed output and other changes
@@ -629,8 +602,8 @@ The daemon and the store read only the envelope. A `body` is bytes to them,
 stored and forwarded without decoding, so a body written by a later agent
 binary passes through an earlier daemon intact. Bodies are decoded only at the
 two ends: the interpreter that wrote them and the client's per-kind layer. The
-`kind` tag says which message a body holds (`ClaudeItem` for both Claude
-kinds, `CodexItem`, `AcpItem` for every ACP agent, and the matching
+`kind` tag says which message a body holds (`ClaudeItem` for Claude,
+`CodexItem`, `AcpItem` for every ACP agent, and the matching
 snapshots), as a `Kind`. A kind the reader has
 no name for is still a number it keeps: a replica of an agent of a newer kind
 is listed with that kind, and its items carry it. The item vocabulary itself is
@@ -661,11 +634,9 @@ explicit unknown value until the interpreter learns it.
 - Durations are differences of two `at_ms` values ("Thought for 8s");
   no item's body carries a duration. A finished turn's line ("Worked for
   1m 42s") is the turn record's: the provider's own measure where it gives
-  one (`TurnBody.duration_ms`: terminal Claude's turn-duration row, headless
-  Claude's result, Codex's completed turn), else the interval between the
-  record's start and end. The interpreter sees a turn begin and end only
-  as the provider's rows reach it, which can be long after the work, as
-  when terminal Claude's transcript is read after a resume.
+  one (`TurnBody.duration_ms`: Claude's result, Codex's completed turn),
+  else the interval between the record's start and end. The interpreter
+  sees a turn begin and end only as the provider's rows reach it.
 - A prompt yields exactly one item carrying its `input_id`: the provider's
   reflection of it. Every other input is answered by the `SendInput` reply and
   shows in the next snapshot. There are no rejection items.
@@ -828,20 +799,13 @@ message SendInputRequest { bytes agent_id = 1; Input input = 2; }
 message Input {
   bytes input_id = 1;                    // generated by the client
   Kind kind = 2;
-  bytes body = 3;                        // ClaudePtyInput, ClaudeSdkInput, CodexInput or AcpInput
+  bytes body = 3;                        // ClaudeInput, CodexInput or AcpInput
 }
 ```
 
 A client sends semantic inputs in the agent's kind: a prompt, an answer to an
 open ask, a withdrawal or send-now of a queued prompt, an interrupt, a model,
-effort, permission or mode setting, and for terminal Claude its
-permission-mode cycle, the one keystroke a remote client sends, and
-`SwitchBack`, which returns Claude's own view to this agent's conversation
-after it switched to another (refused as unsupported until terminal Claude
-notices such a switch). Raw terminal
-bytes never cross the wire; anything else in Claude's terminal is typed at the
-machine, and a dialog amux cannot answer is left by stopping the agent or
-attaching there. The shared pieces (`PromptInput`, `WithdrawQueued`,
+effort, permission or mode setting. The shared pieces (`PromptInput`, `WithdrawQueued`,
 `SendQueuedNow`, `Interrupt`, `Clear`, `SetModel`, `SetEffort`) and the
 answer pieces are in `chat.proto`; each kind's input
 oneof, with its own settings and its answer message (`ClaudeAnswer`,
@@ -876,7 +840,7 @@ message Rejected { Refusal refusal = 1; optional string detail = 2; }
 
 The reply is the interpreter's verdict, not a receipt for a handover. A prompt
 is submitted or queued; an answer's ask is open or closed; a withdrawal's
-target is queued or not; a setting or the mode cycle is applied or
+target is queued or not; a setting is applied or
 unsupported.
 
 ![The reply is the interpreter's verdict, so a rejection never touches the transcript. The Snapshot's queue is how a queued prompt exists for other clients and for the sender after it reconnects.](figures/input-verdict.svg)
@@ -898,7 +862,6 @@ The `Refusal` says why:
 | `REFUSAL_EXITING` | the agent | A one-shot child decided to exit |
 | `REFUSAL_EXITED` | the owning daemon | The agent has exited; the composer offers Resume |
 | `REFUSAL_AGENT_CLOSED` | the owning daemon | The agent is closed: only the person or its own parent resume it |
-| `REFUSAL_CONVERSATION_ELSEWHERE` | interpreter | Terminal Claude's own view switched to another conversation, so a prompt would land in a conversation that is not this agent's |
 | `REFUSAL_TOO_LONG` | interpreter | The prompt is longer than the agent takes: Codex takes at most 1,048,576 characters (2^20), and would refuse a longer one only after amux had taken it; the detail names the limit and the prompt's length |
 
 `detail` carries a sentence for a person when the refusal depends on the
@@ -933,7 +896,7 @@ agent may have received it. A resend is a fresh input with a fresh id. The
 state machine is `SessionState` in
 [`crates/ui-state/src/session.rs`](../crates/ui-state/src/session.rs).
 
-The queue lives in the interpreter, not in the provider. A second client's
+The queue lives in the interpreter, not in the provider. Another client's
 prompt lands in the same queue, and every client sees it in the snapshot. It
 holds what waits behind something: a new agent's first prompt, with nothing
 ahead of it, is accepted unqueued and is in the transcript while the provider
@@ -1057,9 +1020,7 @@ is one: a copy that is due is asked again in the background, one ask at a time
 per provider, and when the answer moves what the host's entry says (the hash,
 the sign-in or the version) the entry is published again, so every client
 fetches the new copy by the hash it already follows. Only a host that holds no
-copy yet waits for the helper. Both Claude kinds share
-Claude's copy; terminal Claude, which offers nothing a program can read,
-offers its host's Claude models and commands. An ACP agent is asked with
+copy yet waits for the helper. An ACP agent is asked with
 `initialize`, and then for its models in a way that leaves nothing behind
 in the agent's history or folders: Grok lists them in `initialize` itself,
 and Antigravity and OpenCode, which list them only in a session, by their
@@ -1083,7 +1044,7 @@ picked per provider id (`new_agent.<id>.model` and `.effort` in its config)
 and lays them over what a new agent starts with in the copy it serves
 (`Catalogue.new_agent`, an `AgentSettings`). A pick
 made in a chat is kept once it holds: Codex's as its input is accepted, and
-headless Claude's or an ACP agent's once the program took it, which the
+Claude's or an ACP agent's once the program took it, which the
 interpreter says on that step (`Step.picked`, an `AgentSettings` holding
 only the model and effort); a pick the program refuses is
 never kept, and a mode or permission never is.
@@ -1212,12 +1173,10 @@ provider by its id (`provider`, a string because a person can add an agent
 no build knows), and once asked, the hash of what it offers there and
 whether it is signed in (`signed_in` says nothing while `catalogue` is
 absent). Its `descriptor` is what a client needs to offer it without knowing
-it: the name people call it, the kind a new agent of it starts as on that host
-(`kind`; for Claude, terminal or headless as the host's settings choose),
-what a person does to sign in, and its version. Its `kinds` are every kind
-it runs there (what a create may name), each with what an agent of that
-kind started there now can do, which a client reads until the agent's first
-snapshot (see [capabilities](#capabilities)). A paired host's come from that host's own
+it: the name people call it, what a person does to sign in, and its
+version. Its `capabilities` are what an agent of it started there now can do,
+which a client reads until the agent's first snapshot (see
+[capabilities](#capabilities)). A paired host's come from that host's own
 entry. Its `standing` is one of two arms. A pairing candidate is `Candidate`,
 carrying the addresses discovery found it at and `announced_by`, the
 neighbors that announce it, nearest route first, each a `Host` whose

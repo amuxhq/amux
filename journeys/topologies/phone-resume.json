@@ -9,7 +9,7 @@
     {
       "name": "desk-work",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {"steps": [
         {"text": {"chunks": ["The desk is here."]}},
         "turn_end"
@@ -18,7 +18,7 @@
     {
       "name": "laptop-work",
       "host": "laptop",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {"steps": [
         {"text": {"chunks": ["The laptop is here."]}},
         "turn_end"

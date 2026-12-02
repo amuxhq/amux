@@ -124,10 +124,10 @@ mod tests {
     /// A store with a live host and its live provider subagent.
     fn store() -> Sqlite {
         let mut store = Sqlite::open_in_memory(OWN).unwrap();
-        let mut host = AgentRow::new(key(b"host-00000000000"), wire::Kind::ClaudeSdk, "/src");
+        let mut host = AgentRow::new(key(b"host-00000000000"), wire::Kind::Claude, "/src");
         host.name = "host".into();
         store.put_agent(&host).unwrap();
-        let mut sub = AgentRow::new(key(b"sub-000000000000"), wire::Kind::ClaudeSdk, "/src");
+        let mut sub = AgentRow::new(key(b"sub-000000000000"), wire::Kind::Claude, "/src");
         sub.name = "sub-73756221".into();
         sub.parent = Some(host.agent.clone());
         sub.owes_report = false;

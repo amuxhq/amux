@@ -4,9 +4,8 @@
 
 Every agent runs in a process of its own: `amux internal agent <dir>`, a hidden
 subcommand of the amux binary, started on the agent's directory. It hosts
-exactly one provider child (Claude in a terminal, headless Claude, or a Codex
-app server), runs that kind's interpreter over everything the provider says,
-and appends the interpreter's steps to the journal in its directory. It never
+exactly one provider child (Claude, a Codex app server or an ACP agent),
+runs that kind's interpreter over everything the provider says, and appends the interpreter's steps to the journal in its directory. It never
 dials the daemon, never reads the store and never talks to a client over the
 network. The directory and the journal are its whole interface; the daemon
 dials in over the directory's control socket when it wants something.
@@ -28,13 +27,12 @@ provider children, and how it ends.
 
 | Crate or file | What it holds |
 |---|---|
-| [`crates/agent`](../crates/agent/src/lib.rs) | The process: `run` and `main` in `lib.rs`; the driver that runs the agent core over the provider child, the sockets and the journal in `host.rs`; provider children in `provider.rs`; typing into terminal Claude in `terminal.rs`; reading terminal Claude's first screen in `ready.rs`; the facts ring in `crates/core-ring`; raw attach on `pty.sock` in `attach.rs`; the tool server in `tools.rs`; the agent's end of the socket its tool server asks on in `spawns.rs`; the agent's part of a dump in `dump.rs`; directory helpers in `dir.rs` |
+| [`crates/agent`](../crates/agent/src/lib.rs) | The process: `run` and `main` in `lib.rs`; the driver that runs the agent core over the provider child, the sockets and the journal in `host.rs`; provider children in `provider.rs`; the facts ring in `crates/core-ring`; the tool server in `tools.rs`; the agent's end of the socket its tool server asks on in `spawns.rs`; the agent's part of a dump in `dump.rs`; directory helpers in `dir.rs` |
 | [`crates/agent-core`](../crates/agent-core/src/lib.rs) | The lifecycle as a state machine around the interpreter: one step per input (a provider fact, a daemon dialling in or leaving, a control frame, a timer, a failed write, a job's result), asking for journal steps, provider writes, frames, timers, jobs and the exit; how the next incarnation starts from the facts ring |
-| [`crates/agent-dir`](../crates/agent-dir/src/lib.rs) | What the agent and the daemon must agree on: the file and socket names, the directory lock, the frame format on `ctl.sock` and `pty.sock` (`ctl.rs`), the socket its tool server asks the agent on, `private/agent.sock` (`agent_sock.rs`), local sockets (`local_socket/`) and the injectable clock (`clock.rs`) |
+| [`crates/agent-dir`](../crates/agent-dir/src/lib.rs) | What the agent and the daemon must agree on: the file and socket names, the directory lock, the frame format on `ctl.sock` (`ctl.rs`), the socket its tool server asks the agent on, `private/agent.sock` (`agent_sock.rs`), local sockets (`local_socket/`) and the injectable clock (`clock.rs`) |
 | [`crates/journal`](../crates/journal/src/lib.rs) | The segmented, append-only journal writer and reader |
-| [`crates/pty-host`](../crates/pty-host/src/lib.rs) | Provider-neutral pseudo-terminal hosting: spawn in a process group, output stream, input, resize, signals |
 | [`crates/interpret`](../crates/interpret/src/lib.rs) | The per-kind interpreters the process runs |
-| [`crates/amux/src/main.rs`](../crates/amux/src/main.rs) | The hidden subcommands a harness runs from the install path: `amux internal agent <dir>`, `amux internal mcp <dir>` (the tool server) and `amux internal hook claude` (terminal Claude's hook command) |
+| [`crates/amux/src/main.rs`](../crates/amux/src/main.rs) | The hidden subcommands a harness runs from the install path: `amux internal agent <dir>` and `amux internal mcp <dir>` (the tool server) |
 
 The daemon's side of the relationship is the agent registry: what to
 start, stop, kill, delete, resume or rename, and when, is decided in the
@@ -55,25 +53,17 @@ agents/<agent id>/
   spec.1, spec.2, …      one immutable spec per incarnation, written by the daemon
   lock                   held by the agent process for its lifetime; holds its pid
   ctl.sock               the agent listens; the daemon is its only client
-  pty.sock               the agent listens; local terminal clients connect
-                         (terminal Claude and Codex only)
   tools.sock             the daemon listens; its clients are the agent's tool server
                          and, for a spawn, the agent process itself
   <name>.sock.lock       Unix: locked for a moment by each bind and unbind of
                          that socket, in any process; it stays
   journal/0000000000 …   steps, in segments named by the offset of their first byte
-  pty/0000000000 …       terminal Claude's raw terminal bytes, named the same way
   blobs/<sha256>         bytes items refer to, and what the agent offers as an
                          encoded Catalogue its snapshot names, each named by its hash
   agent.log              the agent process's stderr
   private/               the agent's own state; the daemon never reads it
     agent.sock           the agent listens; its tool server asks it here, for a child
-    hooks.sock           terminal Claude's hook command connects here
-    messaging.sock       terminal Claude's messaging socket (Claude binds it)
-    codex.sock           Codex's app server listens here; the agent is one client
     facts/               the facts ring and its checkpoints
-    transcript-cursor    how far Claude's transcript has been read, and which file
-    subagent-cursors/    the same for each of terminal Claude's subagents' files, by its id
     provider-session     the provider's session or thread id, for the next incarnation
     provider.log         the provider child's stderr
 ```
@@ -111,10 +101,8 @@ to 1 MiB each, checking every 30 seconds and moving a log past its cap to
    which is how the daemon tells a live agent from a dead one.
 2. Reads the newest `spec.<n>` and creates `private/`.
 3. Binds `ctl.sock` first, so a daemon can dial in as soon as the process
-   exists; then `pty.sock` for terminal Claude and Codex, and
-   `private/hooks.sock` for terminal Claude.
-4. Opens the journal writer and, for terminal Claude, the terminal log in
-   `pty/`, and starts serving `pty.sock`.
+   exists.
+4. Opens the journal writer.
 5. Builds the interpreter's state: from nothing for a first incarnation, or
    from the facts ring for a later one (see [the facts ring](#the-facts-ring)),
    and journals the steps it starts with.
@@ -136,12 +124,10 @@ a prompt.
 The lifecycle is decided by the agent core,
 [`agent_core::Agent`](../crates/agent-core/src/lib.rs): one step per input,
 with no I/O of its own. The driver in [`host.rs`](../crates/agent/src/host.rs)
-is a single loop over six sources (provider events, daemon connections,
-control frames, keys and resizes from attached terminals, finished jobs, and
-the next timer the core armed); it steps the core with each, at the clock's
-time, and carries out what the step asks in order. Keys and sizes from an
-attached terminal and raw terminal output never meet the core: they are not
-the agent's state. The process is in one of three modes:
+is a single loop over five sources (provider events, daemon connections,
+control frames, finished jobs, and the next timer the core armed); it steps
+the core with each, at the clock's time, and carries out what the step asks
+in order. The process is in one of three modes:
 
 | Mode | Meaning |
 |---|---|
@@ -166,12 +152,12 @@ action, `exit(cause)`:
    the cause (an `ExitCause`) and its own words, in a step whose
    `incarnation_end` carries the same;
 2. count the agent's family (below), then ask the provider to finish: the
-   end of its input for headless Claude (and on Unix SIGTERM), the end of
-   its connection for Codex (on which the agent sends a Codex server on a
-   socket SIGTERM), SIGTERM to the process group for terminal Claude. Every
-   provider cleans up the commands it runs on SIGTERM, and headless Claude
-   does not exit on the end of its input alone while a background shell
-   runs. Windows has no such ask: no console control event is sent, since
+   end of its input for Claude and an ACP agent (and on Unix
+   SIGTERM), the end of its input alone for Codex. Every provider cleans up the commands it
+   runs on SIGTERM, and Claude does not exit on the end of its
+   input alone while a background shell runs; Codex finishes its running
+   turn and exits at the end of its input. Windows has no such ask: no
+   console control event is sent, since
    most programs take one as "exit now", a `.cmd` shim's shell answers it
    with a question, and it reaches every process on the console;
 3. enter `Exiting` with a ten-second deadline, after which the family is
@@ -204,11 +190,11 @@ a kill, which kills the family at once and writes nothing.
 | `Running` | `Stop` arrives | The interpreter cancels the turn the provider's own way, so an open ask closes as dismissed and its call as cancelled; `Draining` (stop) |
 | `Draining` | The turn ends, or no turn is running | A turn end is marked `last`; `exit` with `DAEMON_LOST` or `STOPPED`; a one-shot agent whose turn ends quiescent while it drains for a lost daemon exits `FINISHED`, as its parent hears it |
 | `Draining` after the daemon was lost | An ask is open (phase needs you) | A drain deadline is armed; when it passes, `exit` with `ORPHANED` |
-| `Running`, the agent has a parent | A turn ends with nothing running, nothing queued, no accepted agent message still unconsumed, no typed prompt the provider has yet to record, no child it asked for still unsettled, the last report of every child incarnation it made or was told is live already taken, and no provider subagent of its own running | The turn end is marked `last`; `exit` with `FINISHED` (the one-shot rule) |
+| `Running`, the agent has a parent | A turn ends with nothing running, nothing queued, no accepted agent message still unconsumed, no child it asked for still unsettled, the last report of every child incarnation it made or was told is live already taken, and no provider subagent of its own running | The turn end is marked `last`; `exit` with `FINISHED` (the one-shot rule) |
 | `Running`, the agent has no parent and its spec carries the suspension delay | It has been idle for the delay without a break (see below) | `exit` with `SUSPENDED` |
 | `Running`, the agent has a parent and sits idle | A child it asked for is settled as never made, and nothing else is waited for: a later daemon's `children` frame leaves out a spawn its predecessor never answered, or a refusal arrives after a turn cut short has ended | `exit` with `FINISHED`; no turn end was marked `last`, so the daemon reports the exit to the parent |
 | Any | The interpreter asks to exit (`Effect::Exit`) | `exit` with `ENDED_UNEXPECTEDLY` and the interpreter's words |
-| Any | A write to the directory fails (in practice, a full disk): a journal frame, a blob, or the provider's own state in `private/` that the next incarnation resumes from (Codex's thread id, the transcript position) | `exit` with `DIRECTORY_FAILED` and the failed write as the detail; if even that cannot be written, the provider is killed. The cause is then not in the journal either, so the row says `ENDED_UNEXPECTEDLY` (or `ENDED_WHILE_AWAY`) |
+| Any | A write to the directory fails (in practice, a full disk): a journal frame, a blob, or the provider's own state in `private/` that the next incarnation resumes from (the provider's session or thread id) | `exit` with `DIRECTORY_FAILED` and the failed write as the detail; if even that cannot be written, the provider is killed. The cause is then not in the journal either, so the row says `ENDED_UNEXPECTEDLY` (or `ENDED_WHILE_AWAY`) |
 | Any | The provider exits | The loop ends; `PROVIDER_EXITED` with the exit code or signal |
 | Any | `Stop { kill }` arrives | The family is killed; `KILLED` |
 | Start | The provider cannot be started | `COULD_NOT_START`, with why |
@@ -309,8 +295,7 @@ experiment, whose daemon writes a delay into its spec
 after`, 30 minutes unless set). The delay counts from the start of the
 agent's **idle stretch**. Idle is `Running` with no turn, nothing queued or
 pending, every child's last report taken, no provider subagent running
-(Claude's or Codex's own, which would die with the provider), no terminal
-client attached (the driver feeds the attached count as an input), and
+(Claude's or Codex's own, which would die with the provider), and
 nothing the interpreter says the provider holds (`Interpreter::holds`:
 background jobs, a turn the provider owes for a job that ended between
 turns, a scheduled wake-up, or a rule or directory amux granted for the
@@ -340,16 +325,15 @@ never restarts the delay. With the 30-minute default:
 |---|---|---|
 | Small, or not on a cache worth keeping | never | at 30 minutes |
 | Large, Codex | at 25 minutes | at 30 minutes |
-| Large, headless Claude on the hour cache | at 55 minutes | as the compaction ends |
+| Large, Claude on the hour cache | at 55 minutes | as the compaction ends |
 | Large, under a delay longer than the compaction point | at its time | at the delay |
 
 The core checks after every step that the timer runs only while the agent
 is idle (`agent.suspension_while_busy`), and that it never suspends, and its
 timer never runs, while the housekeeping is due or running
 (`agent.suspension_before_housekeeping`). A hold that lets go starts a new
-stretch, so the delay counts from its end: someone at the terminal, or a
-job or subagent at work, is the agent in use, which amux's own housekeeping
-is not. A suspended agent has no process to arm a wake timer, so it is
+stretch, so the delay counts from its end: a job or subagent at work is the
+agent in use, which amux's own housekeeping is not. A suspended agent has no process to arm a wake timer, so it is
 never woken to compact, which is why it waits for a compaction that is
 due rather than leaving the conversation to go cold.
 
@@ -395,9 +379,6 @@ suspensions:
   close), and its children follow as for any exit; deleting it removes it;
 - it is no awake member of its workspace while it has no process, and a
   resume takes the workspace's claim before it launches;
-- `amux attach` wakes it, with no input, before it dials the terminal: it
-  asks the resume only of a suspended agent (`if_suspended`), since the row
-  it goes by may be out of date, and an agent stopped since stays stopped.
 
 A child's report is for one incarnation of its parent. Under the experiment
 the parent's host keeps, in `exp_suspension_1_runs`, the incarnation each of
@@ -422,13 +403,10 @@ the provider's own end: a signal, which amux never sends a provider, since
 its own stops and kills end with causes of their own (`PROVIDER_EXITED`,
 "killed by a signal", or the exit status 128 and the signal's number a
 provider that catches it gives: 129, 130, 137 or 143 for SIGHUP, SIGINT,
-SIGKILL and SIGTERM, as headless Claude exits 143); or a clean exit
+SIGKILL and SIGTERM, as Claude exits 143); or a clean exit
 (`QUIT`), as a provider that exits cleanly when signalled gives (Codex's
 app server does, even mid-turn). Each counts as no cause here. A quit is
-recorded as one when the machine did not restart. Only terminal Claude can
-be quit by a person, in its terminal (Codex's terminal is a view that
-leaves its app server running), so its quit in a turn is the person's and
-is never continued. The interpreter's last
+recorded as one when the machine did not restart. The interpreter's last
 snapshot after a provider's own end reads idle unless it cut work off, a
 turn or a provider subagent still running (which ends with it), so the
 phase tells the two apart:
@@ -474,7 +452,7 @@ reaches. Each choice above follows from that, and these were rejected:
 - **Letting an idle compaction count as activity,** which cancelled the
   timer and re-armed it from the compaction's end. Whether a conversation
   was compacted before it went cold then depended on which constant was
-  larger: under the default delay a large headless Claude conversation
+  larger: under the default delay a large Claude conversation
   suspended at 30 minutes, before its compaction at 55, and was read
   uncached on the next prompt.
 - **The core knowing each provider's compaction point,** to arm the timer
@@ -525,7 +503,7 @@ version integer, and a frame a reader does not know is ignored.
 | `nudge` | agent → daemon | The journal grew. Sent after every step that wrote bytes; an empty step writes nothing and sends nothing |
 | `input` | daemon → agent | A person's `Input` (a prompt, an answer, an interrupt, a setting, …), its body as the client encoded it |
 | `child_input` | daemon → agent | `ChildInput { agent_id, input_id, of }`: a person's act on one of the provider subagents this agent's provider runs, either an `Input` of the subagent's kind answering one of its asks, or a `StopJob { key }` naming a job in the subagent's own snapshot (its own job, keyed by the provider's id for it, stops it). The daemon sends the job stop as the shared `StopJob` for every kind, so it never builds a kind's input. The core hands it to the interpreter as `Event::ChildInput`, through the facts ring like any input, and the interpreter answers the provider for the subagent; the `reply` is keyed by the input id, and a draining or exiting agent refuses it as it refuses its own input. The daemon refuses every other input to a subagent itself |
-| `agent_message` | daemon → agent | An `Envelope` with the sender the daemon set; the recipient's interpreter picks the carrier |
+| `agent_message` | daemon → agent | An `Envelope` with the sender the daemon set; the recipient's interpreter writes it to the provider's input |
 | `dump_request` | daemon → agent | `AgentDumpRequest { dump_id }`: asks for the agent's record for a report, answered in any mode |
 | `rename` | daemon → agent | `Rename { name }`: a Codex agent's thread takes the agent's new name, so Codex's own app shows what amux does; other kinds have nothing to rename |
 | `stop` | daemon → agent | `Stop { kill }`: without `kill`, cancel the turn the provider's own way and exit; with it, kill the agent's family at once (the daemon's escalation past the stop deadline) |
@@ -567,10 +545,10 @@ an ACP agent's own variables replace the host's under any spelling Windows
 takes for the name (`os::paths::set_vars`: its `PATH` over the host's
 `Path`), so the lookup reads the value the provider starts with. A provider found on a `PATH` the agent's own lacks
 starts with that `PATH`, so what it runs in turn (the shim's `node`) is found
-there too. The catalogue's helper and the version probe find it and start it
+there too. The catalogue's helper finds it and starts it
 the same way, and the daemon gives the helper that `PATH` too. Windows runs a `.cmd` through
 `cmd.exe`, which carries no line break and cuts a command line past 8191
-characters, so behind one headless Claude's settings, its tool server's
+characters, so behind one Claude's settings, its tool server's
 configuration and the system prompt the agent appends go as files in
 `private/` (`--settings`, `--mcp-config` and `--append-system-prompt-file`
 name them). Its environment is the agent's, minus the variables a parent
@@ -579,109 +557,48 @@ spec's additions. Its stderr goes to `private/provider.log`, and the agent's
 own to `agent.log`, which it points its standard error at as it starts.
 
 The child's exit ends the agent, never the end of its output. A straggler the
-provider left behind can hold a terminal or a pipe open forever, so after the
+provider left behind can hold a pipe open forever, so after the
 exit the output already on its way is collected for 300 ms and the reader is
 abandoned, not joined. Before the exit is recorded, the agent feeds the
-interpreter everything the provider said first: events already queued, then
-any transcript rows a follower has not read yet, the agent's own and then
-its subagents'.
+interpreter every event the provider sent that is already queued.
 
 A provider's background jobs do not outlive the agent's exit: every provider
 ends them on SIGTERM, and the family's kill ends any it left. A provider process killed on its
-own leaves them running, orphaned (on Windows, until the agent exits), and terminal Claude's `/exit` lets the
-person move the session and its jobs into Claude's own background, where
-they keep running after the pane closes. Either way the agent's list of
+own leaves them running, orphaned (on Windows, until the agent exits). Either way the agent's list of
 jobs is emptied at the exit ([background jobs](INTERPRETERS.md#background-jobs)).
 
 | Kind | Child | Facts | Input |
 |---|---|---|---|
-| `claude_pty` | `claude` in a pseudo-terminal | Hook payloads on `private/hooks.sock`, transcript rows, and the agent's own launch, trust-dialog, ready and watched facts | Decisions written back on the hooks Claude waits on, and keystrokes for what has no hook |
-| `claude_sdk` | `claude --print` over stream-JSON on stdin and stdout | Each stdout line | Stream-JSON lines on stdin |
-| `codex` | `codex app-server` listening on `private/codex.sock` (stdio on Windows), the agent one of its clients | Each JSON-RPC message the server sends the agent | JSON-RPC messages from the agent's client |
+| `claude` | `claude --print` over stream-JSON on stdin and stdout | Each stdout line | Stream-JSON lines on stdin |
+| `codex` | `codex app-server` over JSON lines on stdin and stdout | Each JSON-RPC message the server sends | JSON-RPC messages on stdin |
 
-Terminal Claude is hosted on Unix only. On Windows an agent of kind
-`claude_pty` ends before spawning anything, with the cause "could not start
-the provider: terminal Claude is not hosted on Windows in this build;
-headless Claude and Codex are"; the other two kinds run there as here.
-[Windows, as a stated cost](ARCHITECTURE.md#windows-as-a-stated-cost) gives
-the reasons.
+Every kind runs on every OS. An ACP agent's child and handshake are in
+[ACP](ACP.md).
 
-### Terminal Claude
-
-Before Claude starts, the agent runs `claude --version` and reports the
-version as its launch fact, ahead of anything Claude reports; the boundary
-item records it. Claude older than 2.1.251, the first with every
-hook the agent registers, is refused: the agent ends before spawning it,
-with the cause "could not start: the provider: terminal Claude needs
-Claude Code 2.1.251 or later; this machine has …", and `amux attach --in
-native` to it answers with that cause. An older Claude would start
-and never report the events the interpreter follows. A version the agent
-cannot read starts anyway, since a wrapper script or an unfamiliar banner
-is likelier than an old Claude.
-
-Claude is started through `pty_host::spawn` with the spec's arguments plus:
-
-- `--session-id <id>` for the first incarnation, `--resume <id>` for later
-  ones. The id is a UUID the agent makes up and keeps in
-  `private/provider-session`. A session Claude never began (it exited at its
-  folder-trust dialog, say) has no transcript and cannot be resumed, so it is
-  started again under the same id. One whose transcript holds no user or
-  assistant row (Claude stopped as it wrote its first message, leaving only
-  metadata) can neither be resumed nor started again under that id, so a new
-  id replaces it. The check looks where Claude does: a resume across the
-  projects Claude searches, a new session in this folder's project alone.
-- `--settings <json>`: the user's own settings with the agent's merged over
-  them. The agent's part registers `<install path> internal hook claude`, as a
-  program and its arguments with no shell between, as the hook command for
-  `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PermissionRequest`,
-  `PermissionDenied`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`,
-  `Stop`, `SubagentStart`, `Elicitation`, `MessageDisplay` and
-  `PostModelSwitch`, the two that wait for a decision with a timeout of
-  seven days, accepts messages from other sessions at once, and allows amux's own tools
-  (all but `attach_file`, which asks like any read) and reading the agent's `blobs/` folder (where the files a person attaches
-  are) without asking. Headless Claude gets the same settings.
-- `--mcp-config` naming amux's tool server (see [the tool server](#the-tool-server)).
-- `--messaging-socket-path private/messaging.sock`.
-
-Its environment also carries `CLAUDE_HOOK_SOCKET`, the address of
-`private/hooks.sock`.
-
-Every byte Claude draws is appended to `pty/` and watched for two things on
-its first screen. If the screen is Claude's folder-trust dialog, the agent
-sends a trust-dialog fact, which the interpreter turns into a question.
-Claude takes keys once bracketed paste is on and it has drawn its first
-screen; the agent sends a ready fact once the first text drawn with bracketed
-paste on has been followed by 100 ms of quiet, or 500 ms at most. The
-`SessionStart` hook is no signal on its own, because some Claude versions run
-it only after the first prompt.
-
-The agent also sends a watched fact when the first terminal client shows
-Claude's screen and again when the last one stops: a client shows it from
-its hello on `pty.sock` until it leaves, or until it says it no longer
-does, as the terminal client does when it goes to its fleet with the
-connection kept (`PtyFrame.shown`). Claude draws a tool server's form or
-link only once its `Elicitation` hook returns, so while someone looks at
-Claude's own terminal the interpreter lets that hook go and leaves the
-dialog to Claude. A new agent process counts its clients afresh.
-
-Nothing else is read off the screen. The permission Claude runs in is the
-one amux cycled it to with Shift+Tab, confirmed by the permission Claude
-records next; the permission approving a plan switches to follows from the
-launch arguments and the catalogue (see [the interpreters](INTERPRETERS.md)).
-
-Keystrokes are typed by one task, in order, with the pauses a paste needs
-(see [keys](INTERPRETERS.md#keys)); what an attached terminal types goes
-through the same task, so it never interleaves with a prompt half-way.
-
-### Headless Claude
+### Claude
 
 The agent runs the spec's command with the spec's arguments plus
 `--print --input-format stream-json --output-format stream-json --verbose
 --include-partial-messages --permission-prompt-tool stdio
---replay-user-messages`, `--session-id <id>` or `--resume <id>` (kept in
-`private/provider-session` as for terminal Claude, and replaced the same
-way), `--settings <json>` and `--mcp-config` (files behind a `.cmd` shim;
-see [Provider children](#provider-children)). It also appends one sentence to
+--replay-user-messages`, and:
+
+- `--session-id <id>` for the first incarnation, `--resume <id>` for later
+  ones. The id is a UUID the agent makes up and keeps in
+  `private/provider-session`. A session Claude never began has no
+  transcript and cannot be resumed, so it is started again under the same
+  id. One whose transcript holds no user or assistant row (Claude stopped as
+  it wrote its first message, leaving only metadata) can neither be resumed
+  nor started again under that id, so a new id replaces it. The check looks
+  where Claude does: a resume across the projects Claude searches, a new
+  session in this folder's project alone.
+- `--settings <json>`: the user's own settings with the agent's merged over
+  them. The agent's part allows amux's own tools (all but `attach_file`,
+  which asks like any read) and reading the agent's `blobs/` folder (where
+  the files a person attaches are) without asking.
+- `--mcp-config` naming amux's tool server (see [the tool server](#the-tool-server)).
+
+Behind a `.cmd` shim the settings and the tool server's configuration go as
+files (see [Provider children](#provider-children)). It also appends one sentence to
 Claude's system prompt, joined to any `--append-system-prompt` the spec's
 arguments carry: write a Bash call's `description` before its `command`.
 Claude streams a call's input in the order the model writes its fields, and
@@ -691,17 +608,22 @@ first, so the call's row can open on it.
 A reset gives Claude a new session, which the interpreter names once Claude's
 next `init` reports it; the agent saves it and names it on later user
 messages. Claude finishes its turn after its input closes, so it is in the
-agent's family: on Unix it leads a process group of its own, tethered as a
-Codex server on a socket is (see [Codex](#codex)), and on Windows it is born
-in the agent's job. An agent that dies, however it dies, takes it with it. Claude reports nothing until
+agent's family: on Windows it is born in the agent's job, and on Unix it
+leads a process group of its own with a tether beside it, a shell in that
+group reading a pipe only the agent holds. When the agent dies, however it
+dies, the pipe closes and the shell sends the group SIGTERM, and, if the
+provider is still running five seconds later, SIGKILL. After the provider
+exits on its own, the agent lets the tether go, which ends whatever it left
+in its group. Codex is held the same way. Claude reports nothing until
 asked, so the agent writes an `initialize` control request at once, built
 from `claude_protocol::stream` types like every line written to Claude; its
 answer is what says Claude takes input, and it lists the models and commands
 the agent offers.
 
-The interpreter writes everything after that: user messages carry a UUID
-derived from the input or envelope id, which Claude echoes on its replay of
-the message, and images a person attached go as base64 image blocks beside
+The interpreter writes everything after that. A person's prompt and an
+agent message alike go to Claude as user messages on its stdin, which Claude
+queues into a running turn; each carries a UUID derived from the input or
+envelope id, which Claude echoes on its replay of the message, and images a person attached go as base64 image blocks beside
 the element that names their blob. Closing the child is closing its stdin
 and sending it SIGTERM. Its `initialize` declares `perTaskStopAffordance`:
 amux's interrupt ends the turn and leaves background work running on every
@@ -712,67 +634,59 @@ amux can: a person stops one job with `stop_task` (see
 
 ### Codex
 
-The agent runs `codex <args> app-server --listen unix://<private/codex.sock>`
-(the socket's address, through a short link when the path is too long), with
-amux's tool server added as `--config mcp_servers.amux.command=…` and
-`--config mcp_servers.amux.args=…`, and connects to it as one client. Codex's
-socket speaks WebSocket: one JSON-RPC message per text frame. The server
-outlives any one client, so other clients (Codex's own app) can join the same
-thread there. A socket file a killed server left is removed before the next
-start. The agent waits up to 30 seconds for the server to listen; a server
-that exits first ends the incarnation with its exit code. On Windows the
-agent runs `--listen stdio://` and speaks JSON lines on the child's stdin and
-stdout instead. It performs the handshake itself, every
-message a `codex_protocol` value: `initialize` (client `amux`, experimental
-API on), `initialized`, then `thread/start` (id `agent-thread`), or for a
-later incarnation `thread/resume` (id `agent-resume`) with the thread id from
-`private/provider-session` and `excludeTurns`, as Codex's own app resumes, so
-a long thread's history never has to fit one message; both carry the spec's
-working directory and model. Messages from the server's socket may be up to
-128 MiB, past the websocket library's 16 MiB frame default, since one item can
-carry a turn's screenshots. A resume Codex refuses because the thread is
-archived is answered by the interpreter with `thread/unarchive` and a second
-resume; one refused because the thread's history is gone ("no rollout found")
-draws a notice and starts a new thread (`amux-fresh-thread`), which becomes
-the agent's conversation. A killed agent's server, told to finish
-by its tether, can take seconds to exit and holds the thread until it does,
-refusing anyone else's resume ("thread … already has an active writer"); the
-agent asks again every quarter of a second for up to 30 seconds before it
-hands the refusal on, and a refusal handed on ends the incarnation with
-Codex's words rather than leave it starting. The thread id a `thread/start`
-answers with is written to `private/provider-session`, as is the thread a
-`/clear` starts (the interpreter's `thread/start`, ids `amux-clear-<n>`) and
-the one that replaces a thread with no history: from then on that thread is
-the agent's conversation. A resume keeps the thread it resumed. Straight after, the interpreter names the thread
-with the agent's name (`thread/name/set`), and names it again when the agent
-is renamed: the daemon tells a running agent with a `rename` frame, and a
-resumed agent's spec carries its current name, so Codex's own app shows the
-name amux does. An agent nobody named has its thread left unnamed until its
-title comes, and the thread then takes the title ([INTERPRETERS](INTERPRETERS.md)). A thread that has not run a turn has nothing on disk, and
-Codex's own app, which resumes from what is on disk, cannot attach to it;
-naming does not change that. When a started thread has no turns the
-interpreter also reads it with its turns (`thread/read`), which has Codex
-write it, so the app can attach before the first turn; a resumed thread is
-already on disk, and its answer has no turns because the resume left them
-out. Every message the server sends the agent is a fact; the
-interpreter writes every request after the handshake with ids of its own
-(`amux-<n>`). A turn whose prompt carries attachments has them appended to
-its input, each as the element text the model reads (naming it and where it
-is), and an image then also as a local image at its blob's path, so the
-model can tell which attached image is which.
+The agent runs `codex <args> app-server --listen stdio://`, with amux's tool
+server added as `--config mcp_servers.amux.command=…` and
+`--config mcp_servers.amux.args=…`, and speaks JSON lines on the child's
+stdin and stdout, one JSON-RPC message per line, on every OS. A line may be
+up to 128 MiB, since one item can carry a turn's screenshots. It performs
+the handshake itself, every message a `codex_protocol` value: `initialize`
+(client `amux`, experimental API on), `initialized`, then `thread/start` (id
+`agent-thread`), or for a later incarnation `thread/resume` (id
+`agent-resume`) with the thread id from `private/provider-session` and
+`excludeTurns`, as Codex's own app resumes, so a long thread's history never
+has to fit one message; both carry the spec's working directory and model. A
+server that exits before it answers ends the incarnation with its exit code;
+one that runs but has not answered `initialize` 60 seconds after it was sent
+(`CODEX_HANDSHAKE_WAIT`, on the agent's clock) is killed, and the
+incarnation ends as one that could not start, saying so. A line longer than
+128 MiB ends the reading, as does the end of the server's output; either
+while the server still runs asks it to finish (SIGTERM on Unix), and its
+exit then ends the incarnation.
+A resume Codex refuses because the thread is archived is answered by the
+interpreter with `thread/unarchive` and a second resume; one refused because
+the thread's history is gone ("no rollout found") draws a notice and starts
+a new thread (`amux-fresh-thread`), which becomes the agent's conversation.
+A killed agent's server, told to finish by its tether, can take seconds to
+exit and holds the thread until it does, refusing the next incarnation's
+resume ("thread … already has an active writer"); the agent asks again every
+quarter of a second for up to 30 seconds before it hands the refusal on, and
+a refusal handed on ends the incarnation with Codex's words rather than
+leave it starting. The thread id a `thread/start` answers with is written to
+`private/provider-session`, as is the thread a `/clear` starts (the
+interpreter's `thread/start`, ids `amux-clear-<n>`) and the one that
+replaces a thread with no history: from then on that thread is the agent's
+conversation. A resume keeps the thread it resumed. Straight after, the
+interpreter names the thread with the agent's name (`thread/name/set`), and
+names it again when the agent is renamed: the daemon tells a running agent
+with a `rename` frame, and a resumed agent's spec carries its current name,
+so Codex's own app, reading the thread from disk, shows the name amux does.
+An agent nobody named has its thread left unnamed until its title comes, and
+the thread then takes the title ([INTERPRETERS](INTERPRETERS.md)). Every
+message the server sends is a fact; the interpreter writes every request
+after the handshake with ids of its own (`amux-<n>`). A turn whose prompt
+carries attachments has them appended to its input, each as the element text
+the model reads (naming it and where it is), and an image then also as a
+local image at its blob's path, so the model can tell which attached image
+is which.
 
-Closing the agent's connection ends a stdio server. On a socket, the end of
-the agent's connection (closed by the agent, or dropped by the server) is
-when the agent sends the server SIGTERM; Codex then finishes any running
-turn and exits. Nothing tells a socket server that the agent died, so the
-agent's family (on Unix, where Codex has its socket) also starts a tether
-beside it: a shell in the server's process group
-reading a pipe only the agent holds. When the agent dies, however it dies,
-the pipe closes and the shell sends the server's group SIGTERM, and, if the
-server is still running five seconds later (one with an approval open
-ignores SIGTERM, and would hold its thread from the next incarnation for
-good), SIGKILL. After the server exits on its own, the agent lets the tether
-go, which ends whatever the server left in its group.
+Closing the child is closing its stdin, with no signal: Codex then
+finishes any running turn and exits, and one that does not is killed when
+the agent's ten-second exit deadline passes. The server
+is in the agent's family and tethered as Claude is (see
+[Claude](#claude)); the tether's SIGKILL five seconds after
+its SIGTERM matters here, since a server with an approval open ignores
+SIGTERM and would otherwise hold its thread from the next incarnation for
+good.
 
 ## Git facts
 
@@ -810,9 +724,7 @@ It is segmented like the journal, and each segment has a checkpoint beside it,
 first entry.
 
 - An entry is one JSON line: a fact with its channel and its payload (as text
-  when it is UTF-8, as hex otherwise; terminal Claude's subagent transcript
-  rows on a channel of their own, `subagent_transcript`, apart from its main
-  transcript's), a person's input, a person's input to one of its provider
+  when it is UTF-8, as hex otherwise), a person's input, a person's input to one of its provider
   subagents (`child_input`, the encoded `ChildInput`) or an agent message
   as its encoded protobuf in hex, a Codex agent's new name, a tick, the
   provider's exit, the daemon being lost, a stop, the
@@ -842,146 +754,6 @@ through the kind's interpreter from their checkpoints, keeping what it
 concluded and none of what was said (`dump.rs`). The segments themselves
 never leave the machine. See [the agent's record](DEBUGGING.md#the-agents-record).
 
-## Hooks and the transcript
-
-Terminal Claude has no protocol a program can read. What the agent knows
-about it comes from its hooks, its transcript file and its terminal.
-
-A hook reaches the agent like this:
-
-1. Claude runs the hook command, `<install path> internal hook claude`, for
-   each registered hook event, with the payload on stdin.
-2. The command reads `CLAUDE_HOOK_SOCKET`, connects to `private/hooks.sock`,
-   writes the payload and closes its side for writing, then prints whatever
-   the agent writes back before closing, which Claude reads as the hook's
-   decision. When Claude put its
-   messaging socket's path and token in the hook's environment
-   (`CLAUDE_CODE_MESSAGING_SOCKET`, `CLAUDE_CODE_MESSAGING_TOKEN`), the
-   command wraps the payload in an envelope that carries them
-   (`claude::hooks::forward_from_env`).
-3. The command always exits 0, even when it could not deliver: Claude reads a
-   hook's exit code as a verdict, and 2 would block the action.
-4. The agent reads one connection at a time, in the order Claude ran its
-   hooks. Anything Claude runs can reach the socket, so a payload is held to
-   what Claude writes, and dropped otherwise: its `session_id` is a UUID,
-   and a `transcript_path` it names is that session's `<id>.jsonl` in
-   Claude's project folder for the working folder or a sibling git
-   worktree. Messaging credentials go to the provider, which uses them to
-   hand agent messages to Claude; the payload Claude wrote becomes a hook
-   fact, which the interpreter decodes with `claude_protocol::hooks`. Once a
-   session has started, the interpreter ignores any hook but a
-   `SessionStart` that names another session.
-5. A `PermissionRequest` or `Elicitation` connection is held open: Claude
-   waits on it for amux's decision. The agent numbers it and adds the
-   number to the payload as `amux_reply`; the interpreter's answer
-   (`Effect::HookAnswer`) is written on the connection with that number,
-   which then closes. An empty answer closes it with no decision, so Claude
-   carries on with its own dialog. At most 64 are held at once; a payload
-   past that is dropped. Every other connection is closed as soon
-   as it is read, so Claude waits on it no longer than the delivery takes.
-   If the agent goes away, the connection closes, and Claude falls back to
-   its own dialog as it does for an empty answer.
-
-The transcript is found through the hooks. `SessionStart` names the
-transcript file; when the path changes (a start, a resume, `/clear`, a
-compaction) the interpreter asks the agent to follow it. A follower holds the
-file open and reads only what was written since it last looked, when the
-platform reports a change (kqueue on macOS, inotify on Linux, to the file
-once it exists and to the nearest folder above it until then) and at least
-once a second in case no report comes. It passes on whole lines only, keeps
-the start of a line still being written until its newline arrives, and
-records its position in `private/transcript-cursor` (the offset and the
-file's path) after every row. A file gone, shorter than what was read or
-replaced by another is followed no further. The files share one watcher, so
-a session's hundred subagents cost no more watchers than one; `tail.rs`
-holds the reader and its watch.
-A later incarnation following the same file continues from the saved
-position, so a resumed session's rows are not read twice.
-
-Each subagent's conversation is a file of its own beside the transcript,
-`<session>/subagents/agent-<id>.jsonl`, with `agent-<id>.meta.json` naming
-the call that launched it. When Claude's `SubagentStart` hook names one, the
-interpreter asks the agent to follow its file (`FollowSubagent`). A subagent
-has one follower, as a continued one writes on in the same file. Its follower sends
-the meta first (rows wait up to half a second for it), then the user,
-assistant and system rows, on the `subagent_transcript` channel; Claude's
-attachment and bookkeeping rows are not sent. Each keeps its own position in
-`private/subagent-cursors/<id>`. A follower reads its file as the
-transcript's does, and one follows each subagent, finished ones included,
-until Claude exits. A drained one lets its watch, its open file and its
-timers go and waits only to be asked again: Claude fires `SubagentStart`
-for a subagent its model continues before the subagent writes. A file it can no
-longer read, or one now shorter than what it read, is reported once and its
-follower ends. The interpreter asks again at each `SubagentStart` for a
-subagent, as Claude fires one when its model continues a subagent: that
-wakes a follower to read at once, or
-starts anew, from the saved position, one that ended. Claude
-can tell the agent a subagent finished before writing its last rows, so the
-interpreter asks for the file to be drained (`DrainSubagent`): the follower
-reads it to its end and reports it drained: at once, or for a completed
-subagent as soon as it reads the final reply the interpreter names, giving
-up on it after two seconds.
-
-An agent message for terminal Claude goes onto Claude's messaging socket,
-which queues it the way Claude queues a peer's message. When the socket is
-not known yet or refuses the message, the agent pastes it into the terminal
-wrapped as Claude wraps what arrives on the socket
-(`<cross-session-message from="amux">`), so the interpreter reads its
-reflection the same way.
-
-## Raw attach on pty.sock
-
-A terminal client on the agent's own machine can take over a terminal and
-talk to the provider's own interface: `amux attach <agent>`, or entering an
-agent from the terminal client (see [the terminal client](TERMINAL.md)).
-Nothing on the wire carries terminal bytes, so raw attach is local only. The
-client finds `pty.sock` by the directory convention and connects directly;
-the daemon is not involved. An agent on another host, or headless Claude,
-which has no terminal, is only a chat.
-
-![The daemon is not in this picture. A local caller derives the agent directory by convention and connects directly. This is files mode; codex uses stream mode with a codex resume per connection and no files. Late attachers replay the retained tail through their terminal; retention only needs to cover one full-screen redraw.](figures/pty-socket.svg)
-
-Frames on `pty.sock` are `PtyFrame` messages, framed as on `ctl.sock`. The
-agent speaks first with a `PtyHello` naming the mode.
-
-**Files mode**, for terminal Claude, whose one terminal's bytes are already
-on disk in `pty/`:
-
-- The hello carries `start`, the oldest byte the `pty/` files still hold, and
-  `written`, where the log ends now. The client reads the files itself, by
-  position, from `start`.
-- As the terminal draws, the agent sends `written` frames with where the log
-  ends now; the client reads up to it.
-- The client sends `keys` and `resize`. Keys go to the one terminal, in order
-  with whatever the interpreter types; with two clients, the last resize
-  wins.
-- The log keeps four segments of 256 KiB, enough to rebuild one full screen.
-  When a client replays history from before it attached, it strips the
-  terminal queries out of those bytes (`agent::attach::without_queries`),
-  since the terminal replaying them would answer, and the answers would reach
-  Claude as typed keys.
-
-**Stream mode**, for Codex, whose terminal is a view on the thread rather
-than the agent: each connection gets its own Codex app in a terminal of its
-own, `codex resume <thread> --remote unix://<private/codex.sock>`, which joins
-the agent's app server as one more client on the live thread. It takes no
-configuration of its own; the server has the agent's. What a person does in
-it (a prompt, a steer, an interrupt, a settings change, an answer to an
-approval) reaches amux as what the server reports, and an approval either
-side is asked can be answered from either; nothing is locked. The view's
-bytes arrive as `output` frames and are never retained; its TUI repaints the
-thread each time it starts. The view ends with its connection, and two
-connections are two views on one thread. A client that attaches before the
-thread exists is told so in a `closed` frame. A thread that has not run a
-turn can be attached to because the agent has Codex write it to disk as soon
-as it starts (see [Codex](#codex)). On Windows, where the server is on stdio and has room for
-the agent alone, `amux attach` on a Codex agent says attach is not available
-and starts nothing.
-
-The last frame from the agent is `closed` with the reason, when it has one;
-end of stream means the view ended. The client side is
-`agent::attach::Attached`.
-
 ## The tool server
 
 amux's tools (agents, hosts, send, spawn, stop, status, attach) are served by
@@ -999,8 +771,7 @@ Where an organization manages Claude's MCP servers (a `managed-mcp.json` in
 the managed-settings folder: `/Library/Application Support/ClaudeCode`,
 `/etc/claude-code` or `C:\Program Files\ClaudeCode`, or the folder
 `CLAUDE_CODE_MANAGED_SETTINGS_PATH` names), Claude refuses a server added on
-its command line and does not start. The agent then launches Claude, either
-kind, without amux's tool server and tells its interpreter so on the agent
+its command line and does not start. The agent then launches Claude without amux's tool server and tells its interpreter so on the agent
 channel; the agent's tool-server health lists `amux` as failed, saying the
 organization's policy turned amux's tools off. The agent says so at each
 launch, so an incarnation launched once the policy is gone reads amux's
@@ -1073,8 +844,8 @@ of why is recorded `ENDED_WHILE_AWAY`.
 On the way out, the listeners are dropped before the lock is released, which
 removes the sockets, so the next incarnation never has its socket removed by
 this one. The runtime is shut down without waiting for its blocking threads:
-a terminal read can stay blocked for as long as a straggler holds the
-terminal. `amux agent` exits 0 whatever the cause; 1 means it could not start
+a read of the provider's output can stay blocked for as long as a straggler
+holds its pipe. `amux agent` exits 0 whatever the cause; 1 means it could not start
 (the lock was held, there was no spec, a socket could not be bound).
 
 ## Parameters
@@ -1087,13 +858,8 @@ terminal. `amux agent` exits 0 whatever the cause; 1 means it could not start
 | Facts ring size, across its two segments | 4 MiB | `agent.facts_ring_mib`, copied into `facts_ring_bytes` |
 | A step of the agent's core, before it asks for a dump | 10 ms | the spec's `step_budget_micros` (`Launch.agent_step_budget_micros`, not a configuration key); `StepBudget::AGENT` in `agent-core` if the spec leaves it zero |
 | Journal segment size | 1 MiB | `JOURNAL_SEGMENT_BYTES` in `lib.rs` |
-| Terminal log | 4 segments of 256 KiB | constants in `host.rs` |
 | Provider asked to finish, then killed | 10 s | `PROVIDER_STOP_MS` in `agent-core` |
 | Output collected after a child exits | 300 ms | `TRAILING_OUTPUT` in `provider.rs` |
-| A followed transcript is looked at with no change reported | 1 s | `FALLBACK_POLL` in `tail.rs` |
-| A subagent's rows wait for its meta; a drain waits at most for its final reply | 500 ms; 2 s | `META_WAIT`, `DRAIN_WAIT` in `claude/subagents.rs` |
-| Terminal Claude's first screen: quiet, cap | 100 ms, 500 ms | `FIRST_SCREEN_QUIET`, `FIRST_SCREEN_WAIT` in `provider.rs` |
-| Codex view asked to end, then killed | 2 s | `VIEW_STOP` in `attach.rs` |
 | Tool server retry window | 5 s | `RETRY_WINDOW` in `tools.rs` |
 
 Every deadline reads the injected `agent_dir::Clock`, so tests drive them by
@@ -1106,9 +872,6 @@ the system.
 |---|---|---|
 | Provider hosting | `scripts/buck2 run //crates/agent:integration -- ^acp:: ^codex_thread_name:: ^providers::` | Each kind's child is launched, completes its handshake and a turn, continues its own session in a later incarnation, and takes agent messages through its own channel; a Codex thread is named after the agent at start and on rename |
 | Lifecycle | `scripts/buck2 run //crates/agent:integration -- ^lifecycle::` | Grace, drain, abort, kill, a failed journal write and a provider exit, with every deadline driven by the test's clock; the snapshot's git facts at start and after a turn |
-| Raw attach | `scripts/buck2 run //crates/agent:integration -- ^attach::` | Two clients share terminal Claude's one terminal; each Codex client gets its own view |
-| Codex attach | `scripts/buck2 run //crates/amux:integration -- ^codex_attach::` | Codex's own app joins a fresh agent's server; its prompt shows in amux's chat, and an approval is answered from amux, then from the app |
-| Codex attach, live | `just live codex attach` | The same against the real Codex, from amux's client and Codex's app in two terminals: a timed capture of each (`app.cast`, `amux.cast`, raw bytes), a text frame of both per step and a verdict, in `target/live/codex-attach/` |
 | Dump | `scripts/buck2 run //crates/agent:integration -- ^dump::` | The dump part carries no planted secret |
 | Tool server | `scripts/buck2 run //crates/agent:integration -- ^tools::` | Tool calls reach a scripted daemon on `tools.sock`, a spawn by way of the agent process's own socket; they retry across an update window and come back as the items the interpreter draws; a subagent stays for a child it spawned that its daemon has not named |
 

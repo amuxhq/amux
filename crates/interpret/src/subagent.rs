@@ -190,7 +190,7 @@ impl<A: OpenAsk> Subagent<'_, A> {
     /// The input item just written under `key`, a prompt from its parent's
     /// model: the run's opener when it is the run's first item, else
     /// delivered into the running run, as
-    /// [`crate::claude_common::input_written`] reads the agent's own.
+    /// [`crate::claude::items::input_written`] reads the agent's own.
     pub fn input_written(&mut self, key: &str) {
         if self.turns.current().and_then(|turn| turn.first()) == Some(key) {
             self.opened_by(key);

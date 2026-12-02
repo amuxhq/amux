@@ -182,8 +182,7 @@ TEST_BINARIES = {
     "examples/amux_stand_in": "//crates/agent:amux_stand_in",
     "fake-acp": "//crates/provider-fakes:fake-acp",
     "fake-amux": "//crates/fake-amux:fake-amux",
-    "fake-claude-pty": "//crates/provider-fakes:fake-claude-pty",
-    "fake-claude-sdk": "//crates/provider-fakes:fake-claude-sdk",
+    "fake-claude": "//crates/provider-fakes:fake-claude",
     "fake-codex": "//crates/provider-fakes:fake-codex",
     "fake-provider": "//crates/provider-fakes:fake-provider",
 }

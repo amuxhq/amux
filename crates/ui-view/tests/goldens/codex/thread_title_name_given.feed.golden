@@ -1,4 +1,2 @@
 == feed, folded
-     2 u1 Prompt { text: [Text("Please fix the flaky login retry test")], steered: false }
 == feed, every turn open
-     2 u1 Prompt { text: [Text("Please fix the flaky login retry test")], steered: false }

@@ -240,7 +240,7 @@ pub struct AgentDecl {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<Provider>,
     /// A recorded journal its process plays as what it writes, in place of
-    /// a script: the name of a headless Claude recording among the
+    /// a script: the name of a Claude recording among the
     /// interpreter's fixtures, cut into a journal as the net starts (see
     /// [`crate::sim::recorded_journal`]). Only a simulated net plays one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -251,9 +251,8 @@ pub struct AgentDecl {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FakeKind {
-    ClaudePty,
     #[default]
-    ClaudeSdk,
+    Claude,
     Codex,
 }
 
@@ -307,8 +306,7 @@ impl AgentDecl {
 impl FakeKind {
     pub fn wire(self) -> wire::Kind {
         match self {
-            Self::ClaudePty => wire::Kind::ClaudePty,
-            Self::ClaudeSdk => wire::Kind::ClaudeSdk,
+            Self::Claude => wire::Kind::Claude,
             Self::Codex => wire::Kind::Codex,
         }
     }
@@ -316,8 +314,7 @@ impl FakeKind {
     /// The fake binary standing in for the provider.
     pub fn binary(self) -> &'static str {
         match self {
-            Self::ClaudePty => "fake-claude-pty",
-            Self::ClaudeSdk => "fake-claude-sdk",
+            Self::Claude => "fake-claude",
             Self::Codex => "fake-codex",
         }
     }
@@ -634,7 +631,7 @@ impl Topology {
 }
 
 impl AgentDecl {
-    /// A headless Claude agent on `host` whose provider says nothing until
+    /// A Claude agent on `host` whose provider says nothing until
     /// given steps.
     pub fn new(name: &str, host: &str) -> Self {
         Self {
@@ -662,7 +659,7 @@ impl AgentDecl {
         self
     }
 
-    /// Plays the named headless Claude recording as what its process writes.
+    /// Plays the named Claude recording as what its process writes.
     pub fn journal(mut self, name: &str) -> Self {
         self.journal = Some(name.to_owned());
         self

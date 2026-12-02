@@ -17,7 +17,7 @@ fn acp(provider: &'static str, steps: Vec<Step>) -> Setup {
         kind: Kind::Acp,
         provider,
         steps,
-        ..Setup::sdk()
+        ..Setup::claude()
     }
 }
 
@@ -62,8 +62,7 @@ fn interpreter_cause(cause: ExitCause) -> String {
 /// The agent runs the spec's command over stdio and does the handshake:
 /// `initialize` offering forms and links and no files or terminals, then
 /// `session/new` in the agent's folder with amux's tool server; the session
-/// the agent names is kept for the next process. A prompt runs a turn. No
-/// terminal or hook socket is bound for it.
+/// the agent names is kept for the next process. A prompt runs a turn.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_acp_agent_handshakes_and_runs_a_turn() {
     let agent = Agent::start(acp("opencode", said("hello"))).await;
@@ -98,14 +97,6 @@ async fn an_acp_agent_handshakes_and_runs_a_turn() {
     assert_eq!(
         agent.log().snapshot_envelope().conversation.as_deref(),
         Some(session.as_str())
-    );
-    assert!(!agent.dir.join(agent::PTY_SOCK).exists());
-    assert!(
-        !agent
-            .dir
-            .join(agent::PRIVATE)
-            .join(agent::HOOKS_SOCK)
-            .exists()
     );
 
     daemon.stop().await;

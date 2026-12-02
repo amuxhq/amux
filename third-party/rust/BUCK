@@ -1239,42 +1239,6 @@ third_party_cxx_library(
 )
 
 third_party_http_archive(
-    name = "block-buffer-0.10.4.crate",
-    sha256 = "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71",
-    size_bytes = 10538,
-    strip_prefix = "block-buffer-0.10.4",
-    urls = ["https://static.crates.io/crates/block-buffer/0.10.4/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "block-buffer-0.10",
-    srcs = [":block-buffer-0.10.4.crate"],
-    crate = "block_buffer",
-    crate_root = "block-buffer-0.10.4.crate/src/lib.rs",
-    edition = "2018",
-    env = {
-        "CARGO_BIN_NAME": "block_buffer",
-        "CARGO_CRATE_NAME": "block_buffer",
-        "CARGO_MANIFEST_DIR": "block-buffer-0.10.4.crate",
-        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
-        "CARGO_PKG_DESCRIPTION": "Buffer type for block processing of data",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "block-buffer",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/utils",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "0.10.4",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "10",
-        "CARGO_PKG_VERSION_PATCH": "4",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    visibility = [],
-    deps = [":generic-array-0.14"],
-)
-
-third_party_http_archive(
     name = "block-buffer-0.12.1.crate",
     sha256 = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa",
     size_bytes = 15902,
@@ -2651,55 +2615,6 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "cpufeatures-0.2.17.crate",
-    sha256 = "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280",
-    size_bytes = 13466,
-    strip_prefix = "cpufeatures-0.2.17",
-    urls = ["https://static.crates.io/crates/cpufeatures/0.2.17/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "cpufeatures-0.2",
-    srcs = [":cpufeatures-0.2.17.crate"],
-    crate = "cpufeatures",
-    crate_root = "cpufeatures-0.2.17.crate/src/lib.rs",
-    edition = "2018",
-    env = {
-        "CARGO_BIN_NAME": "cpufeatures",
-        "CARGO_CRATE_NAME": "cpufeatures",
-        "CARGO_MANIFEST_DIR": "cpufeatures-0.2.17.crate",
-        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
-        "CARGO_PKG_DESCRIPTION": "Lightweight runtime CPU feature detection for aarch64, loongarch64, and x86/x86_64 targets, \nwith no_std support and support for mobile targets including Android and iOS\n",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "cpufeatures",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/utils",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "0.2.17",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "2",
-        "CARGO_PKG_VERSION_PATCH": "17",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    platform = {
-        "android-arm64": dict(
-            deps = [":libc-0.2"],
-        ),
-        "ios-arm64": dict(
-            deps = [":libc-0.2"],
-        ),
-        "ios-sim-arm64": dict(
-            deps = [":libc-0.2"],
-        ),
-        "macos-arm64": dict(
-            deps = [":libc-0.2"],
-        ),
-    },
-    visibility = [],
-)
-
-third_party_http_archive(
     name = "cpufeatures-0.3.1.crate",
     sha256 = "5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566",
     size_bytes = 14272,
@@ -2979,46 +2894,6 @@ third_party_rust_library(
     },
     visibility = [],
     deps = [":winapi-0.3"],
-)
-
-third_party_http_archive(
-    name = "crypto-common-0.1.6.crate",
-    sha256 = "1bfb12502f3fc46cca1bb51ac28df9d618d813cdc3d2f25b9fe775a34af26bb3",
-    size_bytes = 8760,
-    strip_prefix = "crypto-common-0.1.6",
-    urls = ["https://static.crates.io/crates/crypto-common/0.1.6/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "crypto-common-0.1",
-    srcs = [":crypto-common-0.1.6.crate"],
-    crate = "crypto_common",
-    crate_root = "crypto-common-0.1.6.crate/src/lib.rs",
-    edition = "2018",
-    env = {
-        "CARGO_BIN_NAME": "crypto_common",
-        "CARGO_CRATE_NAME": "crypto_common",
-        "CARGO_MANIFEST_DIR": "crypto-common-0.1.6.crate",
-        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
-        "CARGO_PKG_DESCRIPTION": "Common cryptographic traits",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "crypto-common",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/traits",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "0.1.6",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "1",
-        "CARGO_PKG_VERSION_PATCH": "6",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = ["std"],
-    visibility = [],
-    deps = [
-        ":generic-array-0.14",
-        ":typenum-1",
-    ],
 )
 
 third_party_http_archive(
@@ -3442,46 +3317,6 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "data-encoding-2.11.1.crate",
-    sha256 = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06",
-    size_bytes = 22651,
-    strip_prefix = "data-encoding-2.11.1",
-    urls = ["https://static.crates.io/crates/data-encoding/2.11.1/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "data-encoding-2",
-    srcs = [":data-encoding-2.11.1.crate"],
-    crate = "data_encoding",
-    crate_root = "data-encoding-2.11.1.crate/src/lib.rs",
-    edition = "2018",
-    env = {
-        "CARGO_BIN_NAME": "data_encoding",
-        "CARGO_CRATE_NAME": "data_encoding",
-        "CARGO_MANIFEST_DIR": "data-encoding-2.11.1.crate",
-        "CARGO_PKG_AUTHORS": "",
-        "CARGO_PKG_DESCRIPTION": "Efficient and customizable data-encoding functions like base64, base32, and hex",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "data-encoding",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/ia0/data-encoding",
-        "CARGO_PKG_RUST_VERSION": "1.48",
-        "CARGO_PKG_VERSION": "2.11.1",
-        "CARGO_PKG_VERSION_MAJOR": "2",
-        "CARGO_PKG_VERSION_MINOR": "11",
-        "CARGO_PKG_VERSION_PATCH": "1",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = [
-        "alloc",
-        "default",
-        "std",
-    ],
-    visibility = [],
-)
-
-third_party_http_archive(
     name = "deranged-0.5.8.crate",
     sha256 = "7cd812cc2bc1d69d4764bd80df88b4317eaef9e773c75226407d9bc0876b211c",
     size_bytes = 26885,
@@ -3601,52 +3436,6 @@ third_party_rust_library(
         ":proc-macro2-1",
         ":quote-1",
         ":syn-2",
-    ],
-)
-
-third_party_http_archive(
-    name = "digest-0.10.7.crate",
-    sha256 = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292",
-    size_bytes = 19557,
-    strip_prefix = "digest-0.10.7",
-    urls = ["https://static.crates.io/crates/digest/0.10.7/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "digest-0.10",
-    srcs = [":digest-0.10.7.crate"],
-    crate = "digest",
-    crate_root = "digest-0.10.7.crate/src/lib.rs",
-    edition = "2018",
-    env = {
-        "CARGO_BIN_NAME": "digest",
-        "CARGO_CRATE_NAME": "digest",
-        "CARGO_MANIFEST_DIR": "digest-0.10.7.crate",
-        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
-        "CARGO_PKG_DESCRIPTION": "Traits for cryptographic hash functions and message authentication codes",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "digest",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/traits",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "0.10.7",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "10",
-        "CARGO_PKG_VERSION_PATCH": "7",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = [
-        "alloc",
-        "block-buffer",
-        "core-api",
-        "default",
-        "std",
-    ],
-    visibility = [],
-    deps = [
-        ":block-buffer-0.10",
-        ":crypto-common-0.1",
     ],
 )
 
@@ -4939,8 +4728,6 @@ third_party_rust_library(
         "async-await-macro",
         "default",
         "futures-macro",
-        "futures-sink",
-        "sink",
         "slab",
         "std",
     ],
@@ -4948,48 +4735,10 @@ third_party_rust_library(
     deps = [
         ":futures-core-0.3",
         ":futures-macro-0.3",
-        ":futures-sink-0.3",
         ":futures-task-0.3",
         ":pin-project-lite-0.2",
         ":slab-0.4",
     ],
-)
-
-third_party_http_archive(
-    name = "generic-array-0.14.9.crate",
-    sha256 = "4bb6743198531e02858aeaea5398fcc883e71851fcbcb5a2f773e2fb6cb1edf2",
-    size_bytes = 17439,
-    strip_prefix = "generic-array-0.14.9",
-    urls = ["https://static.crates.io/crates/generic-array/0.14.9/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "generic-array-0.14",
-    srcs = [":generic-array-0.14.9.crate"],
-    crate = "generic_array",
-    crate_root = "generic-array-0.14.9.crate/src/lib.rs",
-    edition = "2015",
-    env = {
-        "CARGO_BIN_NAME": "generic_array",
-        "CARGO_CRATE_NAME": "generic_array",
-        "CARGO_MANIFEST_DIR": "generic-array-0.14.9.crate",
-        "CARGO_PKG_AUTHORS": "Bartłomiej Kamiński <fizyk20@gmail.com>:Aaron Trent <novacrazy@gmail.com>",
-        "CARGO_PKG_DESCRIPTION": "Generic types implementing functionality of arrays",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "generic-array",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/fizyk20/generic-array.git",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "0.14.9",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "14",
-        "CARGO_PKG_VERSION_PATCH": "9",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = ["more_lengths"],
-    visibility = [],
-    deps = [":typenum-1"],
 )
 
 alias(
@@ -7044,82 +6793,6 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "inotify-0.11.5.crate",
-    sha256 = "4cc00ea907cab49550b7da656f80ebb97be1b997d931fbcd28d39734e17ce592",
-    size_bytes = 30349,
-    strip_prefix = "inotify-0.11.5",
-    urls = ["https://static.crates.io/crates/inotify/0.11.5/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "inotify-0.11",
-    srcs = [":inotify-0.11.5.crate"],
-    crate = "inotify",
-    crate_root = "inotify-0.11.5.crate/src/lib.rs",
-    edition = "2018",
-    env = {
-        "CARGO_BIN_NAME": "inotify",
-        "CARGO_CRATE_NAME": "inotify",
-        "CARGO_MANIFEST_DIR": "inotify-0.11.5.crate",
-        "CARGO_PKG_AUTHORS": "",
-        "CARGO_PKG_DESCRIPTION": "Idiomatic wrapper for inotify",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "inotify",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/hannobraun/inotify-rs",
-        "CARGO_PKG_RUST_VERSION": "1.70",
-        "CARGO_PKG_VERSION": "0.11.5",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "11",
-        "CARGO_PKG_VERSION_PATCH": "5",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    visibility = [],
-    deps = [
-        ":bitflags-2",
-        ":inotify-sys-0.1",
-        ":libc-0.2",
-    ],
-)
-
-third_party_http_archive(
-    name = "inotify-sys-0.1.8.crate",
-    sha256 = "c033f80b2c113cdf91ab7a33faa9cbc014726dcad99880c8609af2a370edf37d",
-    size_bytes = 8411,
-    strip_prefix = "inotify-sys-0.1.8",
-    urls = ["https://static.crates.io/crates/inotify-sys/0.1.8/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "inotify-sys-0.1",
-    srcs = [":inotify-sys-0.1.8.crate"],
-    crate = "inotify_sys",
-    crate_root = "inotify-sys-0.1.8.crate/src/lib.rs",
-    edition = "2015",
-    env = {
-        "CARGO_BIN_NAME": "inotify_sys",
-        "CARGO_CRATE_NAME": "inotify_sys",
-        "CARGO_MANIFEST_DIR": "inotify-sys-0.1.8.crate",
-        "CARGO_PKG_AUTHORS": "Hanno Braun <hb@hannobraun.de>",
-        "CARGO_PKG_DESCRIPTION": "inotify bindings for the Rust programming language",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "inotify-sys",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/hannobraun/inotify-sys",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "0.1.8",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "1",
-        "CARGO_PKG_VERSION_PATCH": "8",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    visibility = [],
-    deps = [":libc-0.2"],
-)
-
-third_party_http_archive(
     name = "inout-0.2.5.crate",
     sha256 = "3b5cf4372d022092674a83b8febf5865f7a573cc0c5baec5e49c879b6a20978f",
     size_bytes = 13849,
@@ -7900,84 +7573,6 @@ third_party_rust_library(
     deps = [
         ":hashbrown-0.16",
         ":thiserror-2",
-    ],
-)
-
-third_party_http_archive(
-    name = "kqueue-1.2.1.crate",
-    sha256 = "8d763e5b24120b4ddf50de6c92308156765aabfbbccebf401da7cff2d70a41ea",
-    size_bytes = 31254,
-    strip_prefix = "kqueue-1.2.1",
-    urls = ["https://static.crates.io/crates/kqueue/1.2.1/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "kqueue-1",
-    srcs = [":kqueue-1.2.1.crate"],
-    crate = "kqueue",
-    crate_root = "kqueue-1.2.1.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "kqueue",
-        "CARGO_CRATE_NAME": "kqueue",
-        "CARGO_MANIFEST_DIR": "kqueue-1.2.1.crate",
-        "CARGO_PKG_AUTHORS": "William Orr <will@worrbase.com>",
-        "CARGO_PKG_DESCRIPTION": "kqueue interface for BSDs",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "kqueue",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://gitlab.com/rust-kqueue/rust-kqueue",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "1.2.1",
-        "CARGO_PKG_VERSION_MAJOR": "1",
-        "CARGO_PKG_VERSION_MINOR": "2",
-        "CARGO_PKG_VERSION_PATCH": "1",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    visibility = [],
-    deps = [
-        ":kqueue-sys-1",
-        ":libc-0.2",
-    ],
-)
-
-third_party_http_archive(
-    name = "kqueue-sys-1.1.2.crate",
-    sha256 = "07293a4e297ac234359b510362495713f75ea345d5307140414f20c69ffeb087",
-    size_bytes = 8796,
-    strip_prefix = "kqueue-sys-1.1.2",
-    urls = ["https://static.crates.io/crates/kqueue-sys/1.1.2/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "kqueue-sys-1",
-    srcs = [":kqueue-sys-1.1.2.crate"],
-    crate = "kqueue_sys",
-    crate_root = "kqueue-sys-1.1.2.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "kqueue_sys",
-        "CARGO_CRATE_NAME": "kqueue_sys",
-        "CARGO_MANIFEST_DIR": "kqueue-sys-1.1.2.crate",
-        "CARGO_PKG_AUTHORS": "William Orr <will@worrbase.com>:Daniel (dmilith) Dettlaff <dmilith@me.com>",
-        "CARGO_PKG_DESCRIPTION": "Low-level kqueue interface for BSDs",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "kqueue-sys",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://gitlab.com/rust-kqueue/rust-kqueue-sys",
-        "CARGO_PKG_RUST_VERSION": "1.65",
-        "CARGO_PKG_VERSION": "1.1.2",
-        "CARGO_PKG_VERSION_MAJOR": "1",
-        "CARGO_PKG_VERSION_MINOR": "1",
-        "CARGO_PKG_VERSION_PATCH": "2",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    visibility = [],
-    deps = [
-        ":bitflags-2",
-        ":libc-0.2",
     ],
 )
 
@@ -9235,139 +8830,6 @@ third_party_rust_library(
         "std",
     ],
     visibility = [],
-)
-
-alias(
-    name = "notify",
-    actual = ":notify-8",
-    visibility = ["PUBLIC"],
-)
-
-third_party_http_archive(
-    name = "notify-8.2.2.crate",
-    sha256 = "c41a04a5f59df9322cc657286dd2d79f90816119b22c5f847607c850110205ab",
-    size_bytes = 64058,
-    strip_prefix = "notify-8.2.2",
-    urls = ["https://static.crates.io/crates/notify/8.2.2/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "notify-8",
-    srcs = [":notify-8.2.2.crate"],
-    crate = "notify",
-    crate_root = "notify-8.2.2.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "notify",
-        "CARGO_CRATE_NAME": "notify",
-        "CARGO_MANIFEST_DIR": "notify-8.2.2.crate",
-        "CARGO_PKG_AUTHORS": "Félix Saparelli <me@passcod.name>:Daniel Faust <hessijames@gmail.com>:Aron Heinecke <Ox0p54r36@t-online.de>",
-        "CARGO_PKG_DESCRIPTION": "Cross-platform filesystem notification library",
-        "CARGO_PKG_HOMEPAGE": "https://github.com/notify-rs/notify",
-        "CARGO_PKG_NAME": "notify",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/notify-rs/notify.git",
-        "CARGO_PKG_RUST_VERSION": "1.88",
-        "CARGO_PKG_VERSION": "8.2.2",
-        "CARGO_PKG_VERSION_MAJOR": "8",
-        "CARGO_PKG_VERSION_MINOR": "2",
-        "CARGO_PKG_VERSION_PATCH": "2",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = [
-        "kqueue",
-        "macos_kqueue",
-        "mio",
-    ],
-    platform = {
-        "android-arm64": dict(
-            deps = [
-                ":inotify-0.11",
-                ":mio-1",
-            ],
-        ),
-        "android-x86_64": dict(
-            deps = [
-                ":inotify-0.11",
-                ":mio-1",
-            ],
-        ),
-        "ios-arm64": dict(
-            deps = [
-                ":kqueue-1",
-                ":mio-1",
-            ],
-        ),
-        "ios-sim-arm64": dict(
-            deps = [
-                ":kqueue-1",
-                ":mio-1",
-            ],
-        ),
-        "linux-x86_64": dict(
-            deps = [
-                ":inotify-0.11",
-                ":mio-1",
-            ],
-        ),
-        "macos-arm64": dict(
-            deps = [
-                ":bitflags-2",
-                ":kqueue-1",
-                ":mio-1",
-            ],
-        ),
-        "windows-arm64-msvc": dict(
-            deps = [":windows-sys-0.61"],
-        ),
-        "windows-msvc": dict(
-            deps = [":windows-sys-0.61"],
-        ),
-    },
-    visibility = [],
-    deps = [
-        ":libc-0.2",
-        ":log-0.4",
-        ":notify-types-2",
-        ":walkdir-2",
-    ],
-)
-
-third_party_http_archive(
-    name = "notify-types-2.3.1.crate",
-    sha256 = "cbd044e85df3d939d8e32a1c35a3b737c7d0a4eeb7acd737bd207644e00f4e5f",
-    size_bytes = 25171,
-    strip_prefix = "notify-types-2.3.1",
-    urls = ["https://static.crates.io/crates/notify-types/2.3.1/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "notify-types-2",
-    srcs = [":notify-types-2.3.1.crate"],
-    crate = "notify_types",
-    crate_root = "notify-types-2.3.1.crate/src/lib.rs",
-    edition = "2024",
-    env = {
-        "CARGO_BIN_NAME": "notify_types",
-        "CARGO_CRATE_NAME": "notify_types",
-        "CARGO_MANIFEST_DIR": "notify-types-2.3.1.crate",
-        "CARGO_PKG_AUTHORS": "Daniel Faust <hessijames@gmail.com>",
-        "CARGO_PKG_DESCRIPTION": "Types used by the notify crate",
-        "CARGO_PKG_HOMEPAGE": "https://github.com/notify-rs/notify",
-        "CARGO_PKG_NAME": "notify-types",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/notify-rs/notify.git",
-        "CARGO_PKG_RUST_VERSION": "1.91",
-        "CARGO_PKG_VERSION": "2.3.1",
-        "CARGO_PKG_VERSION_MAJOR": "2",
-        "CARGO_PKG_VERSION_MINOR": "3",
-        "CARGO_PKG_VERSION_PATCH": "1",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    visibility = [],
-    deps = [":bitflags-2"],
 )
 
 third_party_http_archive(
@@ -15292,49 +14754,6 @@ third_party_rust_library(
     deps = [":bytemuck-1"],
 )
 
-third_party_http_archive(
-    name = "same-file-1.0.6.crate",
-    sha256 = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502",
-    size_bytes = 10183,
-    strip_prefix = "same-file-1.0.6",
-    urls = ["https://static.crates.io/crates/same-file/1.0.6/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "same-file-1",
-    srcs = [":same-file-1.0.6.crate"],
-    crate = "same_file",
-    crate_root = "same-file-1.0.6.crate/src/lib.rs",
-    edition = "2018",
-    env = {
-        "CARGO_BIN_NAME": "same_file",
-        "CARGO_CRATE_NAME": "same_file",
-        "CARGO_MANIFEST_DIR": "same-file-1.0.6.crate",
-        "CARGO_PKG_AUTHORS": "Andrew Gallant <jamslam@gmail.com>",
-        "CARGO_PKG_DESCRIPTION": "A simple crate for determining whether two file paths point to the same file.\n",
-        "CARGO_PKG_HOMEPAGE": "https://github.com/BurntSushi/same-file",
-        "CARGO_PKG_NAME": "same-file",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/BurntSushi/same-file",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "1.0.6",
-        "CARGO_PKG_VERSION_MAJOR": "1",
-        "CARGO_PKG_VERSION_MINOR": "0",
-        "CARGO_PKG_VERSION_PATCH": "6",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    platform = {
-        "windows-arm64-msvc": dict(
-            deps = [":winapi-util-0.1"],
-        ),
-        "windows-msvc": dict(
-            deps = [":winapi-util-0.1"],
-        ),
-    },
-    visibility = [],
-)
-
 alias(
     name = "schemars",
     actual = ":schemars-1",
@@ -16096,75 +15515,6 @@ third_party_rust_library(
         ),
     },
     visibility = [],
-)
-
-third_party_http_archive(
-    name = "sha1-0.10.7.crate",
-    sha256 = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8",
-    size_bytes = 14582,
-    strip_prefix = "sha1-0.10.7",
-    urls = ["https://static.crates.io/crates/sha1/0.10.7/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "sha1-0.10",
-    srcs = [":sha1-0.10.7.crate"],
-    crate = "sha1",
-    crate_root = "sha1-0.10.7.crate/src/lib.rs",
-    edition = "2018",
-    env = {
-        "CARGO_BIN_NAME": "sha1",
-        "CARGO_CRATE_NAME": "sha1",
-        "CARGO_MANIFEST_DIR": "sha1-0.10.7.crate",
-        "CARGO_PKG_AUTHORS": "RustCrypto Developers",
-        "CARGO_PKG_DESCRIPTION": "SHA-1 hash function",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "sha1",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/RustCrypto/hashes",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "0.10.7",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "10",
-        "CARGO_PKG_VERSION_PATCH": "7",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = [
-        "default",
-        "std",
-    ],
-    platform = {
-        "android-arm64": dict(
-            deps = [":cpufeatures-0.2"],
-        ),
-        "android-x86_64": dict(
-            deps = [":cpufeatures-0.2"],
-        ),
-        "ios-arm64": dict(
-            deps = [":cpufeatures-0.2"],
-        ),
-        "ios-sim-arm64": dict(
-            deps = [":cpufeatures-0.2"],
-        ),
-        "linux-x86_64": dict(
-            deps = [":cpufeatures-0.2"],
-        ),
-        "macos-arm64": dict(
-            deps = [":cpufeatures-0.2"],
-        ),
-        "windows-arm64-msvc": dict(
-            deps = [":cpufeatures-0.2"],
-        ),
-        "windows-msvc": dict(
-            deps = [":cpufeatures-0.2"],
-        ),
-    },
-    visibility = [],
-    deps = [
-        ":cfg-if-1",
-        ":digest-0.10",
-    ],
 )
 
 third_party_http_archive(
@@ -18323,54 +17673,6 @@ third_party_rust_library(
         ":futures-core-0.3",
         ":pin-project-lite-0.2",
         ":tokio-1",
-    ],
-)
-
-alias(
-    name = "tokio-tungstenite",
-    actual = ":tokio-tungstenite-0.28",
-    visibility = ["PUBLIC"],
-)
-
-third_party_http_archive(
-    name = "tokio-tungstenite-0.28.0.crate",
-    sha256 = "d25a406cddcc431a75d3d9afc6a7c0f7428d4891dd973e4d54c56b46127bf857",
-    size_bytes = 29876,
-    strip_prefix = "tokio-tungstenite-0.28.0",
-    urls = ["https://static.crates.io/crates/tokio-tungstenite/0.28.0/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "tokio-tungstenite-0.28",
-    srcs = [":tokio-tungstenite-0.28.0.crate"],
-    crate = "tokio_tungstenite",
-    crate_root = "tokio-tungstenite-0.28.0.crate/src/lib.rs",
-    edition = "2018",
-    env = {
-        "CARGO_BIN_NAME": "tokio_tungstenite",
-        "CARGO_CRATE_NAME": "tokio_tungstenite",
-        "CARGO_MANIFEST_DIR": "tokio-tungstenite-0.28.0.crate",
-        "CARGO_PKG_AUTHORS": "Daniel Abramov <dabramov@snapview.de>:Alexey Galakhov <agalakhov@snapview.de>",
-        "CARGO_PKG_DESCRIPTION": "Tokio binding for Tungstenite, the Lightweight stream-based WebSocket implementation",
-        "CARGO_PKG_HOMEPAGE": "https://github.com/snapview/tokio-tungstenite",
-        "CARGO_PKG_NAME": "tokio-tungstenite",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/snapview/tokio-tungstenite",
-        "CARGO_PKG_RUST_VERSION": "1.63",
-        "CARGO_PKG_VERSION": "0.28.0",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "28",
-        "CARGO_PKG_VERSION_PATCH": "0",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = ["handshake"],
-    visibility = [],
-    deps = [
-        ":futures-util-0.3",
-        ":log-0.4",
-        ":tokio-1",
-        ":tungstenite-0.28",
     ],
 )
 
@@ -21193,59 +20495,6 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "tungstenite-0.28.0.crate",
-    sha256 = "8628dcc84e5a09eb3d8423d6cb682965dea9133204e8fb3efee74c2a0c259442",
-    size_bytes = 67629,
-    strip_prefix = "tungstenite-0.28.0",
-    urls = ["https://static.crates.io/crates/tungstenite/0.28.0/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "tungstenite-0.28",
-    srcs = [":tungstenite-0.28.0.crate"],
-    crate = "tungstenite",
-    crate_root = "tungstenite-0.28.0.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "tungstenite",
-        "CARGO_CRATE_NAME": "tungstenite",
-        "CARGO_MANIFEST_DIR": "tungstenite-0.28.0.crate",
-        "CARGO_PKG_AUTHORS": "Alexey Galakhov:Daniel Abramov",
-        "CARGO_PKG_DESCRIPTION": "Lightweight stream-based WebSocket implementation",
-        "CARGO_PKG_HOMEPAGE": "https://github.com/snapview/tungstenite-rs",
-        "CARGO_PKG_NAME": "tungstenite",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/snapview/tungstenite-rs",
-        "CARGO_PKG_RUST_VERSION": "1.63",
-        "CARGO_PKG_VERSION": "0.28.0",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "28",
-        "CARGO_PKG_VERSION_PATCH": "0",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    features = [
-        "data-encoding",
-        "handshake",
-        "http",
-        "httparse",
-        "sha1",
-    ],
-    visibility = [],
-    deps = [
-        ":bytes-1",
-        ":data-encoding-2",
-        ":http-1",
-        ":httparse-1",
-        ":log-0.4",
-        ":rand-0.9",
-        ":sha1-0.10",
-        ":thiserror-2",
-        ":utf-8-0.7",
-    ],
-)
-
-third_party_http_archive(
     name = "typenum-1.20.1.crate",
     sha256 = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20",
     size_bytes = 105479,
@@ -21677,41 +20926,6 @@ third_party_rust_library(
 )
 
 third_party_http_archive(
-    name = "utf-8-0.7.6.crate",
-    sha256 = "09cc8ee72d2a9becf2f2febe0205bbed8fc6615b7cb429ad062dc7b7ddd036a9",
-    size_bytes = 10422,
-    strip_prefix = "utf-8-0.7.6",
-    urls = ["https://static.crates.io/crates/utf-8/0.7.6/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "utf-8-0.7",
-    srcs = [":utf-8-0.7.6.crate"],
-    crate = "utf8",
-    crate_root = "utf-8-0.7.6.crate/src/lib.rs",
-    edition = "2015",
-    env = {
-        "CARGO_BIN_NAME": "utf8",
-        "CARGO_CRATE_NAME": "utf8",
-        "CARGO_MANIFEST_DIR": "utf-8-0.7.6.crate",
-        "CARGO_PKG_AUTHORS": "Simon Sapin <simon.sapin@exyr.org>",
-        "CARGO_PKG_DESCRIPTION": "Incremental, zero-copy UTF-8 decoding with error handling",
-        "CARGO_PKG_HOMEPAGE": "",
-        "CARGO_PKG_NAME": "utf-8",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/SimonSapin/rust-utf8",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "0.7.6",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "7",
-        "CARGO_PKG_VERSION_PATCH": "6",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    visibility = [],
-)
-
-third_party_http_archive(
     name = "utf8_iter-1.0.4.crate",
     sha256 = "b6c140620e7ffbb22c2dee59cafe6084a59b5ffc27a8859a5f0d494b5d52b6be",
     size_bytes = 10437,
@@ -22097,50 +21311,6 @@ third_party_rust_library(
         ":proc-macro2-1",
         ":quote-1",
     ],
-)
-
-third_party_http_archive(
-    name = "walkdir-2.5.0.crate",
-    sha256 = "29790946404f91d9c5d06f9874efddea1dc06c5efe94541a7d6863108e3a5e4b",
-    size_bytes = 23951,
-    strip_prefix = "walkdir-2.5.0",
-    urls = ["https://static.crates.io/crates/walkdir/2.5.0/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "walkdir-2",
-    srcs = [":walkdir-2.5.0.crate"],
-    crate = "walkdir",
-    crate_root = "walkdir-2.5.0.crate/src/lib.rs",
-    edition = "2018",
-    env = {
-        "CARGO_BIN_NAME": "walkdir",
-        "CARGO_CRATE_NAME": "walkdir",
-        "CARGO_MANIFEST_DIR": "walkdir-2.5.0.crate",
-        "CARGO_PKG_AUTHORS": "Andrew Gallant <jamslam@gmail.com>",
-        "CARGO_PKG_DESCRIPTION": "Recursively walk a directory.",
-        "CARGO_PKG_HOMEPAGE": "https://github.com/BurntSushi/walkdir",
-        "CARGO_PKG_NAME": "walkdir",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/BurntSushi/walkdir",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "2.5.0",
-        "CARGO_PKG_VERSION_MAJOR": "2",
-        "CARGO_PKG_VERSION_MINOR": "5",
-        "CARGO_PKG_VERSION_PATCH": "0",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    platform = {
-        "windows-arm64-msvc": dict(
-            deps = [":winapi-util-0.1"],
-        ),
-        "windows-msvc": dict(
-            deps = [":winapi-util-0.1"],
-        ),
-    },
-    visibility = [],
-    deps = [":same-file-1"],
 )
 
 third_party_http_archive(
@@ -22868,42 +22038,6 @@ third_party_buildscript_run(
     rustc_link_lib = True,
     rustc_link_search = True,
     version = "0.3.9",
-)
-
-third_party_http_archive(
-    name = "winapi-util-0.1.11.crate",
-    sha256 = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22",
-    size_bytes = 13368,
-    strip_prefix = "winapi-util-0.1.11",
-    urls = ["https://static.crates.io/crates/winapi-util/0.1.11/download"],
-    visibility = [],
-)
-
-third_party_rust_library(
-    name = "winapi-util-0.1",
-    srcs = [":winapi-util-0.1.11.crate"],
-    crate = "winapi_util",
-    crate_root = "winapi-util-0.1.11.crate/src/lib.rs",
-    edition = "2021",
-    env = {
-        "CARGO_BIN_NAME": "winapi_util",
-        "CARGO_CRATE_NAME": "winapi_util",
-        "CARGO_MANIFEST_DIR": "winapi-util-0.1.11.crate",
-        "CARGO_PKG_AUTHORS": "Andrew Gallant <jamslam@gmail.com>",
-        "CARGO_PKG_DESCRIPTION": "A dumping ground for high level safe wrappers over windows-sys.",
-        "CARGO_PKG_HOMEPAGE": "https://github.com/BurntSushi/winapi-util",
-        "CARGO_PKG_NAME": "winapi-util",
-        "CARGO_PKG_README": "README.md",
-        "CARGO_PKG_REPOSITORY": "https://github.com/BurntSushi/winapi-util",
-        "CARGO_PKG_RUST_VERSION": "",
-        "CARGO_PKG_VERSION": "0.1.11",
-        "CARGO_PKG_VERSION_MAJOR": "0",
-        "CARGO_PKG_VERSION_MINOR": "1",
-        "CARGO_PKG_VERSION_PATCH": "11",
-        "CARGO_PKG_VERSION_PRE": "",
-    },
-    visibility = [],
-    deps = [":windows-sys-0.52"],
 )
 
 third_party_http_archive(

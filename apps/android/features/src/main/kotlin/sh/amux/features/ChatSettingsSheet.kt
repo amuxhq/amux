@@ -31,7 +31,6 @@ import sh.amux.design.AmuxHairline
 import sh.amux.design.AmuxPanel
 import sh.amux.design.AmuxTheme
 import sh.amux.design.Space
-import sh.amux.values.Changeable
 import sh.amux.values.CommandView
 import sh.amux.values.ContextView
 import sh.amux.values.EffortChoice
@@ -90,8 +89,8 @@ fun ChatSettingsSheetContent(
 ) {
     val colors = AmuxTheme.colors
     val view = state.settings
-    val shownModes = if (view.changeable.mode == Changeable.Pick) {
-        view.modes.filter { it.settable || it.current }
+    val shownModes = if (view.changeable.mode) {
+        view.modes.filter { !it.unlisted || it.current }
     } else {
         view.modes.filter { it.current }
     }
@@ -129,26 +128,13 @@ fun ChatSettingsSheetContent(
             )
         }
 
-        val byTypingHint = ChatWords.byTyping(view.changeable)
-        if (byTypingHint != null) {
-            Text(
-                text = byTypingHint,
-                style = AmuxTheme.typography.detail,
-                color = colors.inkMuted,
-                modifier = Modifier
-                    .padding(horizontal = Space.margin)
-                    .testTag(AskReviewTags.CHAT_SETTINGS_TYPING_HINT),
-            )
-        }
-
         // Permissions
-        if (view.permissions.isNotEmpty() || view.changeable.permission == Changeable.Cycle) {
+        if (view.permissions.isNotEmpty()) {
             PermissionsSection(
                 permissions = view.permissions,
                 provider = state.provider,
                 changeable = view.changeable.permission,
                 onPick = { onChange(SettingChange.Permission(it)) },
-                onCycle = { onChange(SettingChange.CyclePermission) },
             )
         }
 
@@ -202,13 +188,13 @@ fun ChatSettingsSheetContent(
 @Composable
 private fun ModelsSection(
     models: List<ModelChoice>,
-    changeable: Changeable,
+    changeable: Boolean,
     onPick: (String) -> Unit,
 ) {
     val colors = AmuxTheme.colors
     Column(modifier = Modifier.fillMaxWidth()) {
         AmuxSectionHeader(title = stringResource(R.string.chat_settings_section_model))
-        if (changeable == Changeable.Pick) {
+        if (changeable) {
             AmuxPanel(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -255,11 +241,11 @@ private fun ModelsSection(
 @Composable
 private fun EffortsSection(
     efforts: List<EffortChoice>,
-    changeable: Changeable,
+    changeable: Boolean,
     onPick: (String) -> Unit,
 ) {
     val colors = AmuxTheme.colors
-    val picksEffort = changeable == Changeable.Pick && efforts.size > 1
+    val picksEffort = changeable && efforts.size > 1
     val defaultEffort = efforts.firstOrNull { it.default }
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -300,9 +286,8 @@ private fun EffortsSection(
 private fun PermissionsSection(
     permissions: List<PermissionChoice>,
     provider: String?,
-    changeable: Changeable,
+    changeable: Boolean,
     onPick: (String) -> Unit,
-    onCycle: () -> Unit,
 ) {
     val colors = AmuxTheme.colors
     val current = permissions.firstOrNull { it.current }
@@ -312,114 +297,41 @@ private fun PermissionsSection(
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         AmuxSectionHeader(title = ChatWords.permissionsHeading(provider))
-        when (changeable) {
-            Changeable.Pick -> {
-                val pickable = permissions.filter { it.settable || it.current }
-                AmuxPanel(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Space.margin),
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
-                        pickable.forEachIndexed { index, choice ->
-                            if (index > 0) AmuxHairline()
-                            AmuxRadioRow(
-                                title = ChatWords.permission(choice),
-                                detail = ChatWords.permissionDetail(choice),
-                                selected = choice.current,
-                                warn = choice.neverAsks,
-                                enabled = choice.settable,
-                                onClick = {
-                                    if (!choice.current && choice.settable) {
-                                        onPick(choice.value)
-                                    }
-                                },
-                                modifier = Modifier
-                                    .testTag(AskReviewTags.chatSettingsPermission(choice.value))
-                                    .reportedCurrent(choice.current),
-                            )
-                        }
-                    }
-                }
-            }
-            Changeable.Cycle -> {
-                AmuxPanel(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Space.margin),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Space.l, vertical = Space.s),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.m),
-                    ) {
-                        if (current != null) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(Space.xxs),
-                            ) {
-                                Text(
-                                    text = ChatWords.permission(current),
-                                    style = AmuxTheme.typography.bodyEmphasis,
-                                    color = if (current.neverAsks) colors.removed else colors.ink,
-                                )
-                                val detail = ChatWords.permissionDetail(current)
-                                if (detail.isNotEmpty()) {
-                                    Text(
-                                        text = detail,
-                                        style = AmuxTheme.typography.detail,
-                                        color = colors.inkMuted,
-                                    )
+        if (changeable) {
+            val pickable = permissions.filter { it.settable || it.current }
+            AmuxPanel(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Space.margin),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
+                    pickable.forEachIndexed { index, choice ->
+                        if (index > 0) AmuxHairline()
+                        AmuxRadioRow(
+                            title = ChatWords.permission(choice),
+                            detail = ChatWords.permissionDetail(choice),
+                            selected = choice.current,
+                            warn = choice.neverAsks,
+                            enabled = choice.settable,
+                            onClick = {
+                                if (!choice.current && choice.settable) {
+                                    onPick(choice.value)
                                 }
-                            }
-                        } else {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                        AmuxActionButton(
-                            label = stringResource(R.string.chat_settings_cycle),
-                            kind = ActionButtonKind.Outline,
-                            onClick = onCycle,
-                            modifier = Modifier.testTag(AskReviewTags.CHAT_SETTINGS_CYCLE),
+                            },
+                            modifier = Modifier
+                                .testTag(AskReviewTags.chatSettingsPermission(choice.value))
+                                .reportedCurrent(choice.current),
                         )
                     }
                 }
-                Text(
-                    text = ChatWords.CYCLES_ONLY,
-                    style = AmuxTheme.typography.detail,
-                    color = colors.inkMuted,
-                    modifier = Modifier
-                        .padding(horizontal = Space.margin)
-                        .testTag(AskReviewTags.CHAT_SETTINGS_CYCLES_HINT),
-                )
             }
-            is Changeable.ByTyping -> {
-                if (current != null) {
-                    Text(
-                        text = ChatWords.permission(current),
-                        style = AmuxTheme.typography.mono,
-                        color = colors.ink,
-                        modifier = Modifier.padding(horizontal = Space.margin),
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.chat_settings_permission_by_typing, changeable.value),
-                    style = AmuxTheme.typography.detail,
-                    color = colors.inkMuted,
-                    modifier = Modifier.padding(horizontal = Space.margin),
-                )
-            }
-            Changeable.NotOffered -> {
-                if (current != null) {
-                    Text(
-                        text = ChatWords.permission(current),
-                        style = AmuxTheme.typography.mono,
-                        color = colors.ink,
-                        modifier = Modifier.padding(horizontal = Space.margin),
-                    )
-                }
-            }
+        } else if (current != null) {
+            Text(
+                text = ChatWords.permission(current),
+                style = AmuxTheme.typography.mono,
+                color = colors.ink,
+                modifier = Modifier.padding(horizontal = Space.margin),
+            )
         }
     }
 }
@@ -427,10 +339,9 @@ private fun PermissionsSection(
 @Composable
 private fun ModesSection(
     modes: List<ModeChoice>,
-    changeable: Changeable,
+    changeable: Boolean,
     onPick: (String) -> Unit,
 ) {
-    val colors = AmuxTheme.colors
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
@@ -454,9 +365,9 @@ private fun ModesSection(
                         detail = detail,
                         selected = choice.current,
                         warn = false,
-                        enabled = changeable == Changeable.Pick && choice.settable,
+                        enabled = changeable && !choice.unlisted,
                         onClick = {
-                            if (!choice.current && changeable == Changeable.Pick && choice.settable) {
+                            if (!choice.current && changeable && !choice.unlisted) {
                                 onPick(choice.value)
                             }
                         },
@@ -466,14 +377,6 @@ private fun ModesSection(
                     )
                 }
             }
-        }
-        if (changeable is Changeable.ByTyping) {
-            Text(
-                text = stringResource(R.string.chat_settings_mode_by_typing, changeable.value),
-                style = AmuxTheme.typography.detail,
-                color = colors.inkMuted,
-                modifier = Modifier.padding(horizontal = Space.margin),
-            )
         }
     }
 }

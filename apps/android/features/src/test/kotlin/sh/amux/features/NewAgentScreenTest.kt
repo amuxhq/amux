@@ -23,7 +23,6 @@ import sh.amux.design.AmuxTheme
 import sh.amux.design.Appearance
 import sh.amux.values.AgentNameProblem
 import sh.amux.values.Changeability
-import sh.amux.values.Changeable
 import sh.amux.values.Directory
 import sh.amux.values.EffortChoice
 import sh.amux.values.HostView
@@ -118,14 +117,14 @@ class NewAgentScreenTest {
             ),
         ),
         modes = listOf(
-            ModeChoice(value = "default", displayName = "Default", current = true, unlisted = false, normal = true, settable = true),
-            ModeChoice(value = "plan", displayName = "Plan", current = false, unlisted = false, normal = false, settable = true),
+            ModeChoice(value = "default", displayName = "Default", current = true, unlisted = false, normal = true),
+            ModeChoice(value = "plan", displayName = "Plan", current = false, unlisted = false, normal = false),
         ),
         changeable = Changeability(
-            model = Changeable.Pick,
-            effort = Changeable.Pick,
-            permission = Changeable.Pick,
-            mode = Changeable.Pick,
+            model = true,
+            effort = true,
+            permission = true,
+            mode = true,
         ),
         commands = emptyList(),
     )

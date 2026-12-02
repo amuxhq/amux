@@ -514,7 +514,7 @@ fn the_agent_the_phone_starts_lands_on_home() {
     let agent = wire::Agent {
         agent_id: b"from-phone".to_vec(),
         host_id: b"desk".to_vec(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         name: "tidy-otter".into(),
         lifecycle: wire::Lifecycle::Live as i32,
         ..Default::default()
@@ -640,7 +640,7 @@ fn every_setting_changes_at_once() {
         "Start amux when you log in",
         "Keep this Mac awake while it's plugged in",
         "+ Add a repository…",
-        "amux's chat",
+        "Copy text when you select it",
         "Send usage counts",
         "Send reports automatically",
         "Signed in as jordan@example.com",
@@ -695,13 +695,10 @@ fn every_setting_changes_at_once() {
         }]
     );
     page.key(key(KeyCode::Down));
-    assert_eq!(
-        page.key(key(KeyCode::Enter)),
-        [update(wire::UpdateSettingsRequest {
-            chat_in: Some(wire::ChatIn::Native as i32),
-            ..Default::default()
-        })]
-    );
+    assert!(matches!(
+        page.key(key(KeyCode::Enter)).as_slice(),
+        [SettingsEffect::CopyOnSelect(_)]
+    ));
     // An experiment switched on beside the one on already, and the one on
     // switched off: the whole list goes each time.
     page.key(key(KeyCode::Char('G')));
@@ -804,8 +801,7 @@ fn home_offers_to_finish_setting_up_and_takes_the_settings_key() {
 
 #[test]
 fn the_picker_offers_the_hosts_folders_in_its_order() {
-    let mut setup =
-        crate::setup::Setup::defaults(settings::ChatInSetting::Amux, "/src/here", b"desk");
+    let mut setup = crate::setup::Setup::defaults("/src/here", b"desk");
     // As the host's entry lists them: repositories, then recent folders.
     let offered: Vec<String> = ["/src/app", "/src/lib", "/src/recent"]
         .map(String::from)

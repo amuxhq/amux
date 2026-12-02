@@ -40,8 +40,8 @@ host module, plus the registry that says which programs a host offers.
 On the wire an ACP agent is one kind, `KIND_ACP`, with its own envelope (`AcpItem`, `AcpSnapshot`, `AcpInput`,
 `AcpAsk`, `AcpAnswer` in [`acp.proto`](../proto/amux/v1/acp.proto)). Which agent it is travels as a plain string, the
 provider id (`antigravity`, `grok`, `my-agent`), in `CreateAgentRequest.provider`, the spec's `provider` and
-every message that names a provider; a create names no kind for it, since the host runs every ACP agent as
-`KIND_ACP`. Claude and Codex have provider ids too (`claude`, `codex`), so no client keeps a
+every message that names a provider; a create names only the provider, since each provider runs as one kind
+and the host runs every ACP agent as `KIND_ACP`. Claude and Codex have provider ids too (`claude`, `codex`), so no client keeps a
 closed list of providers.
 
 amux offers an agent no file-system and no terminal client capabilities, so the agent does its own I/O. It does
@@ -146,18 +146,17 @@ A client never matches on kind or provider to decide what to offer. Each host en
 as a `ProviderOnHost` with:
 
 - a `ProviderDescriptor`: the name people see (the built-in's, or the `name` of a person's entry, else its id),
-  the kind a new agent starts as, the sign-in hint and the version;
-- each kind it runs there (`kinds`), with that kind's `AgentCapabilities`: whether it stops one background job, switches back to an earlier conversation, has a
-  terminal of its own to attach to, is resumable (and so suspendable), takes a queued prompt into a running turn,
-  takes images, takes files, passes slash commands it does not list, forks, and how each of its settings is
-  changed.
+  the sign-in hint and the version;
+- its `AgentCapabilities` there (`capabilities`): whether it stops one background job, is resumable (and so
+  suspendable), takes a queued prompt into a running turn, takes images, takes files, passes slash commands it does
+  not list, and forks.
 
-For Claude and Codex every agent of a kind can do the same, so the interpreter and the host fill the same values
+Every Claude agent can do the same, as can every Codex agent, so the interpreter and the host fill the same values
 ([`wire::capabilities`](../crates/wire/src/capabilities.rs)).
 For an ACP agent they come from its `initialize` and its quirks (`AgentCapabilities::acp`): send-now only for an
 agent known to fold a prompt into its running turn (Antigravity), images from its prompt capabilities, files always
 (to an agent that takes no embedded contents, a file goes named by its path for it to read), resumable from its
-session capabilities, and never a terminal or a job stop. A running agent's own snapshot carries its capabilities
+session capabilities, and never a job stop. A running agent's own snapshot carries its capabilities
 too, which is what a client reads for that agent; until its first snapshot a client reads the host's.
 `just client-kind-check` fails a client crate that decides by
 kind outside the decode boundary.

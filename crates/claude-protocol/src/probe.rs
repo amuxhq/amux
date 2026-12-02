@@ -34,15 +34,6 @@ pub(crate) fn heard(extensions: &mut Map<String, Value>) {
     note(at, extensions.keys().cloned().collect());
 }
 
-/// Notes an object at `at` this crate reads by the names it does not hold
-/// in `untyped`, during a probe.
-pub(crate) fn heard_at(at: &str, untyped: impl IntoIterator<Item = String>) {
-    note(
-        at.to_owned(),
-        untyped.into_iter().filter(|name| name != MARK).collect(),
-    );
-}
-
 /// Notes the names an object at `at` holds that a type reading it does
 /// not type. An object read more than once (by each variant of an untagged
 /// enum a decoder tries, or each type a response may be) keeps only the

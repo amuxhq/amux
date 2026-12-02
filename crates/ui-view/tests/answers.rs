@@ -9,16 +9,15 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use interpret::acp::Acp;
-use interpret::claude_pty::ClaudePty;
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
 use interpret::{
     Checkpoint, Committer, Effect, Event, Interpreter, decode_checkpoint, encode_checkpoint,
 };
 use ui_state::{InputOutcome, Msg, SessionState};
 use ui_view::{
-    Answer, AskBody, AskCard, CardState, Changeable, QuestionResponse, SettingChange, answer_input,
-    ask_card, question_answer, reply_answer, setting_input, settings,
+    Answer, AskBody, AskCard, CardState, QuestionResponse, SettingChange, answer_input, ask_card,
+    question_answer, reply_answer, setting_input, settings,
 };
 use wire::{Kind, SessionEvent, send_input_response, session_event};
 
@@ -36,8 +35,6 @@ struct Driven<S> {
     interpreter: S,
     session: SessionState,
     committer: Committer,
-    /// Hooks held for a decision so far, numbered as the agent numbers them.
-    held: u64,
 }
 
 impl<S: Checkpoint + Clone> Driven<S> {
@@ -47,7 +44,6 @@ impl<S: Checkpoint + Clone> Driven<S> {
             interpreter,
             session: SessionState::new(support::agent(kind, wire::Phase::NeedsYou), support::CAP),
             committer: Committer::default(),
-            held: 0,
         };
         driven.commit(&first);
         let caught_up = driven.committer.revision;
@@ -63,30 +59,6 @@ impl<S: Checkpoint + Clone> Driven<S> {
         for event in self.committer.commit(step) {
             self.session.update(Msg::Event(event));
         }
-    }
-
-    /// A recorded hook Claude waits on for a decision, numbered as the agent
-    /// holding its connection numbers it, so an answer has a hook to go on.
-    fn held(&mut self, event: Event) -> Event {
-        let Event::Fact(mut fact) = event else {
-            return event;
-        };
-        if fact.channel == interpret::Channel::Hook
-            && let Ok(serde_json::Value::Object(mut payload)) =
-                serde_json::from_slice(&fact.payload)
-            && matches!(
-                payload
-                    .get("hook_event_name")
-                    .and_then(|name| name.as_str()),
-                Some("PermissionRequest" | "Elicitation")
-            )
-            && !payload.contains_key(interpret::HOOK_ANSWER_FIELD)
-        {
-            self.held += 1;
-            payload.insert(interpret::HOOK_ANSWER_FIELD.to_owned(), self.held.into());
-            fact.payload = serde_json::to_vec(&payload).expect("a payload encodes");
-        }
-        Event::Fact(fact)
     }
 
     /// Feeds one event; the verdicts it replied.
@@ -105,7 +77,6 @@ impl<S: Checkpoint + Clone> Driven<S> {
         if let Event::Input(input) = &event {
             self.session.update(Msg::Send(input.clone()));
         }
-        let event = self.held(event);
         let stepped = I::step(&mut self.interpreter, event);
         self.commit(&stepped.step);
         // The catalogue as a client fetches it once the snapshot names it.
@@ -155,24 +126,17 @@ fn offered(card: &AskCard) -> Vec<(String, Answer, &'static str)> {
         })
         .collect();
     if let AskBody::Question(questions) = &card.body {
-        let note = |text: &str| {
-            if card.question_note {
-                text.to_owned()
-            } else {
-                String::new()
-            }
-        };
         let first: Vec<QuestionResponse> = questions
             .iter()
             .map(|question| match question.options.is_empty() {
                 true => QuestionResponse {
                     other: Some("typed".into()),
-                    note: note("a note"),
+                    note: "a note".to_owned(),
                     ..QuestionResponse::default()
                 },
                 false => QuestionResponse {
                     picked: vec![0],
-                    note: note("a note"),
+                    note: "a note".to_owned(),
                     ..QuestionResponse::default()
                 },
             })
@@ -208,12 +172,12 @@ fn offered(card: &AskCard) -> Vec<(String, Answer, &'static str)> {
                 "",
             ));
         }
-        if card.question_skip {
+        {
             let mut skipped = first.clone();
             skipped[0] = QuestionResponse::skip();
             answers.push(("one skipped".into(), question_answer(card, &skipped), ""));
         }
-        if card.question_reply {
+        {
             let mut so_far = vec![QuestionResponse::skip(); questions.len()];
             so_far[0].picked = first[0].picked.clone();
             so_far[0].other = first[0].other.clone();
@@ -244,7 +208,7 @@ fn body_name(body: &AskBody) -> &'static str {
         AskBody::Form { .. } => "form",
         AskBody::Link { .. } => "link",
         AskBody::Access { .. } => "access",
-        AskBody::Unanswerable { .. } => "unanswerable",
+        AskBody::Unknown => "unknown",
     }
 }
 
@@ -316,18 +280,8 @@ where
 }
 
 #[test]
-fn claude_pty_cards_answer_the_interpreter() {
-    let answered = answer_all::<ClaudePty>(Kind::ClaudePty, "claude_pty");
-    assert_eq!(
-        answered,
-        BTreeSet::from(["command", "edit", "form", "link", "plan", "question"]),
-        "card bodies answered"
-    );
-}
-
-#[test]
-fn claude_sdk_cards_answer_the_interpreter() {
-    let answered = answer_all::<ClaudeSdk>(Kind::ClaudeSdk, "claude_sdk");
+fn claude_cards_answer_the_interpreter() {
+    let answered = answer_all::<Claude>(Kind::Claude, "claude");
     assert_eq!(
         answered,
         BTreeSet::from([
@@ -388,36 +342,30 @@ where
         let mut picks: Vec<(&'static str, SettingChange, bool)> = Vec::new();
         for model in view.models.iter().filter(|model| !model.current) {
             let change = SettingChange::Model(model.value.clone());
-            picks.push(("model", change, view.changeable.model == Changeable::Pick));
+            picks.push(("model", change, view.changeable.model));
         }
         for effort in view.efforts.iter().filter(|effort| !effort.current) {
             let change = SettingChange::Effort(effort.value.clone());
-            picks.push(("effort", change, view.changeable.effort == Changeable::Pick));
+            picks.push(("effort", change, view.changeable.effort));
         }
-        // A permission or mode the view marks not settable is not offered
-        // as a pick; those it offers must be accepted.
+        // A permission the view marks not settable is not offered as a
+        // pick, nor a mode the catalogue does not list; those it offers
+        // must be accepted.
         for permission in view
             .permissions
             .iter()
             .filter(|permission| !permission.current && permission.settable)
         {
             let change = SettingChange::Permission(permission.value.clone());
-            picks.push((
-                "permission",
-                change,
-                view.changeable.permission == Changeable::Pick,
-            ));
+            picks.push(("permission", change, view.changeable.permission));
         }
         for mode in view
             .modes
             .iter()
-            .filter(|mode| !mode.current && mode.settable)
+            .filter(|mode| !mode.current && !mode.unlisted)
         {
             let change = SettingChange::Mode(mode.value.clone());
-            picks.push(("mode", change, view.changeable.mode == Changeable::Pick));
-        }
-        if view.changeable.permission == Changeable::Cycle {
-            picks.push(("cycle", SettingChange::CyclePermission, true));
+            picks.push(("mode", change, view.changeable.mode));
         }
         for (setting, change, offered) in picks {
             let at = format!("{dir}/{name}: {change:?}");
@@ -452,14 +400,9 @@ where
 #[test]
 fn settings_picks_reach_the_interpreter() {
     assert_eq!(
-        pick_all::<ClaudePty>(Kind::ClaudePty, "claude_pty"),
-        BTreeSet::from(["cycle"]),
-        "terminal Claude's picks"
-    );
-    assert_eq!(
-        pick_all::<ClaudeSdk>(Kind::ClaudeSdk, "claude_sdk"),
+        pick_all::<Claude>(Kind::Claude, "claude"),
         BTreeSet::from(["effort", "mode", "model", "permission"]),
-        "headless Claude's picks"
+        "Claude's picks"
     );
     assert_eq!(
         pick_all::<Codex>(Kind::Codex, "codex"),
@@ -477,12 +420,12 @@ fn settings_picks_reach_the_interpreter() {
 /// "Something else": neither drops the other on the way to the agent.
 #[test]
 fn a_multi_select_answer_keeps_its_picks_beside_something_else() {
-    let path = fixtures("claude_pty").join("recorded_question_every_shape.json");
-    let script = interpret::fixture_script::<ClaudePty>(&path).unwrap();
-    let mut driven = Driven::start::<ClaudePty>(Kind::ClaudePty, &script.spec);
+    let path = fixtures("claude").join("recorded_question_every_shape.json");
+    let script = interpret::fixture_script::<Claude>(&path).unwrap();
+    let mut driven = Driven::start::<Claude>(Kind::Claude, &script.spec);
     let mut card = None;
     for (_, event) in script.events {
-        driven.step::<ClaudePty>(event);
+        driven.step::<Claude>(event);
         if let Some(open) = ask_card(&driven.session)
             && let AskBody::Question(questions) = &open.body
             && questions.iter().any(|question| question.multi_select)
@@ -526,7 +469,7 @@ fn a_multi_select_answer_keeps_its_picks_beside_something_else() {
 
     let mut input = answer_input(&card, &answer, "").expect("an input");
     input.input_id = b"both".to_vec();
-    let replies = driven.step::<ClaudePty>(Some(Event::Input(input)));
+    let replies = driven.step::<Claude>(Some(Event::Input(input)));
     assert!(
         replies.iter().any(|(id, verdict)| id == b"both"
             && matches!(verdict.of, Some(send_input_response::Of::Accepted(_)))),

@@ -8,8 +8,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ui_state::{Composer, Key, PhaseView, SessionState, Waiting};
 use ui_view::{
-    AskBody, CardState, Changeable, Comparison, FamilyHeader, Reach, RowKind,
-    composer as composer_view,
+    AskBody, CardState, Comparison, FamilyHeader, Reach, RowKind, composer as composer_view,
 };
 
 use super::composer::{COMPOSER_LINES, edge_row, editor_lines};
@@ -502,7 +501,7 @@ impl ChatView {
             Some(card) if ask::boxed(card) => {
                 const MARGIN: usize = 2;
                 let inner = width.saturating_sub(2 * MARGIN + 4).max(1);
-                self.ask.set_room(usize::from(area.height), self.attach);
+                self.ask.set_room(usize::from(area.height));
                 let drawn = self.ask.box_lines(card, inner, theme);
                 let (lines, mode, _) = framed(
                     drawn.lines,
@@ -584,10 +583,10 @@ impl ChatView {
             let view = ui_view::settings(state);
             let mut pairs = Vec::new();
             for (setting, pair) in [
-                (&view.changeable.model, ("m", "model")),
-                (&view.changeable.effort, ("e", "effort")),
+                (view.changeable.model, ("m", "model")),
+                (view.changeable.effort, ("e", "effort")),
             ] {
-                if *setting == Changeable::Pick {
+                if setting {
                     pairs.push(pair);
                 }
             }
@@ -595,10 +594,7 @@ impl ChatView {
                 pairs.push(("p", controls));
             }
             hint = if pairs.is_empty() {
-                Hint::Sentence(
-                    crate::words::by_typing_words(&view.changeable.model, &view.changeable.effort)
-                        .unwrap_or_else(|| "Nothing here can change from amux".to_owned()),
-                )
+                Hint::Sentence("Nothing here can change from amux".to_owned())
             } else {
                 pairs.push(("esc", "back"));
                 Hint::Keys(keys(&pairs))
@@ -618,13 +614,11 @@ impl ChatView {
         }
         // The plain composer's top edge says what stands in the way of
         // sending, most pressing first: the last prompt refused (error
-        // ink), Claude's own view on another conversation (warning ink),
-        // the link to the host down, an exited agent that Enter resumes, a
+        // ink), the link to the host down, an exited agent that Enter resumes, a
         // usage limit reached (warning ink; sending stays open).
         if let Some(at) = plain_box {
             let words = edge_title(
                 self.not_sent.as_deref(),
-                ui_view::switched_away(state),
                 &state.composer(),
                 &host,
                 self.reach,

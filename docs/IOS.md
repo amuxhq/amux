@@ -163,10 +163,6 @@ thread. A chat is a `ChatModel` over an open `Chat`:
   the field. A paste keeps its place when a draft is put back, at the end of
   the words too. Photos and files have no place in the field and follow
   every word.
-- When terminal Claude's own view resumes another conversation, the chat
-  says so above the composer ("Claude's own view switched to another
-  conversation") with Switch Back, which asks the library to return that
-  view to this chat.
 - A multi-select question sends the options ticked and any words typed as
   "Something else" together; typing does not untick anything. A
   single-choice question sends one or the other.
@@ -400,9 +396,8 @@ catalogue): an agent that has listed no models yet, as an ACP agent before
 its first conversation on the host, gets no model picker and starts on its
 own defaults, and an agent whose modes name no normal one starts in its own
 mode unless one is picked. The request names the agent by its id
-(`NewAgent.provider`); the runtime reads the kind it starts as from the
-host's descriptor, so the phone starts what amux on that host would, the
-terminal Claude or the headless one included.
+(`NewAgent.provider`), and the host starts the one kind that provider runs,
+so the phone starts what amux on that host would.
 
 Words and controls never follow an agent's kind. A chat names its program
 from `ChatFrame.provider` (the host's name for it), its sign-in notice says

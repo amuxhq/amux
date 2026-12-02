@@ -1,0 +1,159 @@
+## 0 initial
+  composer Send activity=None queue=[] underway=[] refused=[]
+## 6 recorded 5: input 0xd34bc8e58e534de6b91e10859b86b9cb
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 18 recorded 17: fact Stream type=stream_event uuid=5c0fd1cf-a590-453e-a762-a3de02d71d74
+  composer Send activity=Some(Thinking) queue=[] underway=[] refused=[]
+## 27 recorded 26: fact Stream type=assistant uuid=4d8de5ba-b939-4d9c-ae90-dd5e89d64d9b
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 30 recorded 29: fact Stream type=stream_event uuid=ce41a99f-071a-4f94-b74e-8777c2e4aa4b
+  composer Send activity=Some(Running { key: "toolu_012KYqtfJKNPGJYRB9FLeSXs" }) queue=[] underway=[] refused=[]
+## 47 recorded 46: fact Stream type=stream_event uuid=a8156f2e-9afc-4019-840e-509f58eac999
+  composer Send activity=Some(Running { key: "toolu_01Wyp6nxT4yEUVQwUL9xgrSs" }) queue=[] underway=[] refused=[]
+## 64 recorded 63: fact Stream type=user uuid=caae97c4-6d32-4dfb-bd96-578aee293fa9
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 74 recorded 73: fact Stream type=stream_event uuid=7a898e08-504b-4395-a317-4aa7c540631d
+  composer Send activity=Some(Thinking) queue=[] underway=[] refused=[]
+## 85 recorded 84: fact Stream type=assistant uuid=c77ecb17-4d82-4fd4-9cca-c0acaee86c1b
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 170 recorded 169: fact Stream type=stream_event uuid=bb04584c-8bf4-4729-9120-caae7bf1e9de
+  composer Send activity=Some(Thinking) queue=[] underway=[] refused=[]
+## 180 recorded 179: fact Stream type=assistant uuid=27f3410e-e8d6-4a11-906d-c6cc65a0fb6d
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 184 recorded 183: fact Stream type=stream_event uuid=54135ca0-7fd8-4aab-9a15-af55b73e7b4e
+  composer Send activity=Some(Running { key: "toolu_01DVora4r1ruGMLASXwZS7AW" }) queue=[] underway=[] refused=[]
+## 197 recorded 196: fact Stream type=user uuid=d9a34f97-503c-4495-83a5-7f5696fcb44d
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 205 recorded 204: fact Stream type=stream_event uuid=c2aa624f-c55b-4d32-b3ff-81e5b17cdd0e
+  composer Send activity=Some(Running { key: "toolu_014Sn8qWLyJQDgHsDxKvVpEB" }) queue=[] underway=[] refused=[]
+## 215 recorded 214: fact Stream type=user uuid=4b3a8d50-9621-4bab-aa68-0dcf2f0fdddc
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 314 recorded 313: fact Stream type=control_request
+  ask 96440cef-2ca4-48b3-bb65-ed3f6a5f3a5e -> "toolu_01Eo5zemkpU6C1Gky4EY5tfo" 1/1 Open
+    choices ApprovePlan { mode: "", mode_name: "" }*, ApprovePlan { mode: "auto", mode_name: "Auto" }, SendBack+note
+    body Plan { title: Some("Plan: Update README.md"), body: "\n## Context\n`<MACHINE_PATH> contains a single line, `CURRENT`. The request is to change it to `UPDATED`.\n\n## Step\n1. Edit `README.md`, replacing `CURRENT` on line 1 with `UPDATED`. The trailing newline stays as is.\n\n## Verification\nRe-read `README.md`. It should contain only `UPDATED`.\n\n(The directory is not a git repository, so there …
+  composer Send activity=None queue=[] underway=[] refused=[]
+## 322 recorded 321: input stdin-4
+  ask none
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 331 recorded 330: fact Stream type=stream_event uuid=8ed9fe29-305f-4626-8a7c-bb4807341abb
+  composer Send activity=Some(Thinking) queue=[] underway=[] refused=[]
+## 343 recorded 342: fact Stream type=assistant uuid=f1b2b6dc-2b91-4768-b693-43bbb483ddea
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 464 recorded 463: fact Stream type=control_request
+  ask a58e342e-a1da-44b8-83d8-6c9e9cb6564c -> "toolu_018BpaZgnASE7U4XRoKUNFMm" 1/1 Open
+    choices ApprovePlan { mode: "", mode_name: "" }*, ApprovePlan { mode: "auto", mode_name: "Auto" }, SendBack+note
+    body Plan { title: Some("Plan: Update README.md"), body: "\n## Context\n`<MACHINE_PATH> contains a single line, `CURRENT`. The request is to change it to `UPDATED`.\n\n## Why the change is needed\nThe README's text is out of date relative to what the user wants it to say. Their stated goal is for its only line to read `UPDATED` instead of `CURRENT`. The user gave no further reason, so none is assumed. …
+  composer Send activity=None queue=[] underway=[] refused=[]
+## 470 recorded 469: input stdin-5
+  ask none
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 482 recorded 481: fact Stream type=stream_event uuid=7aa77b1b-8d6f-491d-9e8e-03e5d5e757f0
+  composer Send activity=Some(Thinking) queue=[] underway=[] refused=[]
+## 493 recorded 492: fact Stream type=assistant uuid=123d1f7c-bf93-40e3-9c7e-1ff9f0e2e44a
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 496 recorded 495: fact Stream type=stream_event uuid=a31b547c-29e2-493e-bdf3-5b32ad43e421
+  composer Send activity=Some(Running { key: "toolu_01EQtDFgpker651TqbvM1M1U" }) queue=[] underway=[] refused=[]
+## 525 recorded 524: fact Stream type=user uuid=730b883a-36b1-40e1-a1a9-95365060d2b2
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 530 recorded 529: fact Stream type=stream_event uuid=d4c5d666-1433-49cf-b436-6ea9b5734235
+  composer Send activity=Some(Running { key: "toolu_01NeM5F3Wbf3vRM14UzZKjmu" }) queue=[] underway=[] refused=[]
+## 550 recorded 549: fact Stream type=user uuid=517682ad-8827-4565-ae16-e9fa36b9ad95
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 623 recorded 622: fact Stream type=result subtype=success uuid=bebcf830-d6f7-489f-b3a4-99c5594d2791
+  composer Send activity=None queue=[] underway=[] refused=[]
+== chat
+     2 d34bc8e5-8e53-4de6-b91e-10859b86b9cb Prompt { text: [Text("Plan changing README.md's only line from CURRENT to UPDATED. It is a one-step plan: do not ask me anything, and put the plan to me for approval with the ExitPlanMode tool.")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(23201), outcome: Completed, detail: "", answer: Some("msg_011CgZmQ4DTgkZi2MaKWYPFt:0"), open: true, loading: false, unreachable: false, failed: false })
+     4 msg_011CgZmNTVdRrfsTx8Vm6zmD:0 Thinking { text: "", open: false, duration_ms: Some(1110) }
+     5 toolu_012KYqtfJKNPGJYRB9FLeSXs Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_012KYqtfJKNPGJYRB9FLeSXs..toolu_01Wyp6nxT4yEUVQwUL9xgrSs x2 recent=1]
+     6 toolu_01Wyp6nxT4yEUVQwUL9xgrSs Explore { verb: Search, subject: "select:ExitPlanMode", state: Succeeded, result: "" } run[toolu_012KYqtfJKNPGJYRB9FLeSXs..toolu_01Wyp6nxT4yEUVQwUL9xgrSs x2 recent=0 RunCounts { commands: 0, edits: 0, reads: 1, searches: 1, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
+     8 msg_011CgZmNeKjqDbRTP4uCxXhS:0 Thinking { text: "", open: false, duration_ms: Some(864) }
+     9 msg_011CgZmNeKjqDbRTP4uCxXhS:1 Prose { text: [Text("The file is a single line, `CURRENT`, followed by an empty line 2. Here is the plan:\n\n**Plan: change README.md's only line from CURRENT to UPDATED**\n\n1. Edit `<MACHINE_PATH>, replacing `CURRENT` on line 1 with `UPDATED`. Line 2 stays empty.\n2. Verify by re-reading the file. It should contain `UPDATED` and nothing else.\n\nThe directory …
+    11 msg_011CgZmNuVZWh1y9vGcKxJPi:0 Thinking { text: "", open: false, duration_ms: Some(1448) }
+    12 toolu_01DVora4r1ruGMLASXwZS7AW Explore { verb: Search, subject: "select:EnterPlanMode", state: Succeeded, result: "" } run[toolu_01DVora4r1ruGMLASXwZS7AW..toolu_014Sn8qWLyJQDgHsDxKvVpEB x2 recent=1]
+    14 toolu_014Sn8qWLyJQDgHsDxKvVpEB ToolCall { server: "", tool: "EnterPlanMode", fact: "", state: Succeeded, result: "Entered plan mode. You should now focus on exploring the codebase and designing an implementation approach.\n\nIn plan mode, you should:\n1. Thoroughly explore the codebase to understand existing patterns\n2. Identify similar features and architectural approaches\n3. Consider mult…
+    16 msg_011CgZmP4dyjuaJ4V5Z7XXvq:0 Prose { text: [Text("The task is trivial and I've already read the file, so I'll skip the agents and write the plan file.")], streaming: false, working_note: false }
+    18 toolu_01Eo5zemkpU6C1Gky4EY5tfo Ask(Plan { title: Some("Plan: Update README.md"), body: "\n## Context\n`<MACHINE_PATH> contains a single line, `CURRENT`. The request is to change it to `UPDATED`.\n\n## Step\n1. Edit `README.md`, replacing `CURRENT` on line 1 with `UPDATED`. The trailing newline stays as is.\n\n## Verification\nRe-read `README.md`. It should contain only `UPDATED`.\n\n(The dire…
+    20 msg_011CgZmPSm1BWEJgWjKCQbvP:0 Thinking { text: "", open: false, duration_ms: Some(1161) }
+    22 toolu_018BpaZgnASE7U4XRoKUNFMm Ask(Plan { title: Some("Plan: Update README.md"), body: "\n## Context\n`<MACHINE_PATH> contains a single line, `CURRENT`. The request is to change it to `UPDATED`.\n\n## Why the change is needed\nThe README's text is out of date relative to what the user wants it to say. Their stated goal is for its only line to read `UPDATED` instead of `CURRENT`. The user gave…
+    24 msg_011CgZmPqAeRs4TX2sxsDAvR:0 Thinking { text: "", open: false, duration_ms: Some(1355) }
+    25 toolu_01EQtDFgpker651TqbvM1M1U FileChange { files: [FileRow { path: "<MACHINE_PATH>", change: Edited, added: 1, removed: 1, line: Some(1) }], state: Succeeded } run[toolu_01EQtDFgpker651TqbvM1M1U..toolu_01NeM5F3Wbf3vRM14UzZKjmu x2 recent=1]
+    27 toolu_01NeM5F3Wbf3vRM14UzZKjmu Explore { verb: Read, subject: "<MACHINE_PATH>", state: Succeeded, result: "" } run[toolu_01EQtDFgpker651TqbvM1M1U..toolu_01NeM5F3Wbf3vRM14UzZKjmu x2 recent=0 RunCounts { commands: 0, edits: 1, reads: 1, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
+    29 msg_011CgZmQ4DTgkZi2MaKWYPFt:0 Prose { text: [Text("I changed `README.md`'s only line from `CURRENT` to `UPDATED`. Re-reading the file shows `UPDATED` on line 1 and the empty line 2 unchanged. The directory is not a git repository, so there was nothing to commit.\n\nI wrote up the plan with the reason for the change, and you approved it through ExitPlanMode. The plan is saved at `<MACHINE_PAT…
+== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== context Some(ContextView { used_tokens: 28892, window_tokens: Some(1000000), percent: Some(2), near_full: false }) sign-in None
+== settings
+  model  opus "Opus 5.5" efforts=[low,medium,high,xhigh,max]
+  model  fable "Fable 5.1" efforts=[low,medium,high,xhigh,max]
+  model  sonnet "Sonnet 5.5" efforts=[low,medium,high,xhigh,max]
+  model* haiku "Haiku 5.5" efforts=[low,medium,high,xhigh,max]
+  model  claude-haiku-4-5-20251001 "Haiku 4.5" efforts=[]
+  model  claude-sonnet-5 "Sonnet 5" efforts=[low,medium,high,xhigh,max]
+  model  claude-opus-5 "Opus 5" efforts=[low,medium,high,xhigh,max]
+  model  claude-fable-5 "Fable 5" efforts=[low,medium,high,xhigh,max]
+  model  claude-opus-4-8 "Opus 4.8" efforts=[low,medium,high,xhigh,max]
+  model  claude-opus-4-7 "Opus 4.7" efforts=[low,medium,high,xhigh,max]
+  model  claude-opus-4-6 "Opus 4.6" efforts=[low,medium,high,max]
+  model  claude-sonnet-4-6 "Sonnet 4.6" efforts=[low,medium,high,max]
+  effort  low
+  effort  medium
+  effort* high
+  effort  xhigh
+  effort  max
+  permission  "default" "Ask" normal
+  permission  "acceptEdits" "Accept edits"
+  permission* "auto" "Auto"
+  mode* "default" "Normal" normal
+  mode  "plan" "Plan"
+  changes: model effort permission mode
+  command /model source="" hint="[model]" "Choose the model the agent runs"
+  command /effort source="" hint="[effort]" "Choose how hard the model thinks"
+  command /rename source="" hint="<name>" "Rename the agent"
+  command /deep-research source="" hint="" "Deep research harness — fan-out web searches, fetch sources, adversarially verify claims, synthesize a cited report. (dynamic workflow)"
+  command /design source="" hint="consent | revoke" "Grant or revoke Claude agent access to your Design projects"
+  command /design-sync source="" hint="[<project hint, e.g. \"Acme DS\">]" "Push a React design system to claude.ai/design. This runs a converter that bundles the real component code (from Storybook or a bare package) and uploads it. Use when the user runs /design-sync or says \"sync my design system to Claude Design\"."
+  command /dataviz source="" hint="" "Use this skill whenever you are about to create ANY chart, graph, plot, dashboard, or data visualization, in ANY output medium — an HTML or React artifact, inline SVG, plotting code in any library (matplotlib, plotly, d3, Recharts, …), an image/PNG you will render and upload, or a chart shared into Slack. Read it BEFORE writing the first line of chart code, choosing chart colors, building a stat …
+  command /update-config source="" hint="" "Use this skill to configure the Claude Code harness via settings.json. Automated behaviors (\"from now on when X\", \"each time X\", \"whenever X\", \"before/after X\") require hooks configured in settings.json - the harness executes these, not Claude, so memory/preferences cannot fulfill them. Also use for: permissions (\"allow X\", \"add permission\", \"move permission to\"), env vars (\"set X=…
+  command /verify source="" hint="" "Verify that a code change actually does what it's supposed to by exercising it end-to-end and observing behavior — drive the affected flow, not just tests or typecheck. Run before committing nontrivial changes; bootstraps this repo's project verify skill if none exists yet. Don't invoke it on a diff that only touches tests, docs, or other code with no runtime surface to drive (a change to product…
+  command /debug source="" hint="[issue description]" "Enable debug logging for this session and help diagnose issues"
+  command /code-review source="" hint="[low|medium|high|xhigh|max|ultra] [--fix] [--comment] [<pr#>|<branch>|<path>] [--max-findings <n>|all]" "Review the current diff, or a PR number/branch/path target, for correctness bugs (plus reuse/simplification/efficiency cleanups where the model's recipe covers them) at the effort level given first, before any target (low|medium|high|xhigh|max: from few high-confidence findings to many, some uncertain; ultra: deep multi-agent review in the cloud); with no level given, it reuses the level you type…
+  command /simplify source="" hint="[<target>]" "Review the changed code for reuse, simplification, efficiency, and altitude cleanups, then apply the fixes. Quality only — it does not hunt for bugs; use /code-review for that."
+  command /batch source="" hint="<instruction>" "Research and plan a large-scale change, then execute it in parallel across 5–30 isolated worktree agents that each open a PR."
+  command /fewer-permission-prompts source="" hint="" "Scan your transcripts for common read-only Bash and MCP tool calls, then add a prioritized allowlist to project .claude/settings.json to reduce permission prompts."
+  command /loop source="" hint="[interval] [prompt]" "Run a prompt or slash command on a recurring interval (e.g. /loop 5m /foo). Omit the interval to let the model self-pace."
+  command /schedule source="" hint="" "Create, update, list, or run scheduled cloud agents (routines) that execute on a cron schedule."
+  command /send-to-project source="" hint="[\"project name\" or id] [message]" "Send this session's work to a Claude Project"
+  command /claude-api source="" hint="" "Reference for the Claude API / Anthropic SDK — model ids, pricing, params, streaming, tool use, MCP, agents, caching, token counting, model migration.\nTRIGGER — read BEFORE opening the target file; don't skip because it \"looks like a one-liner\" — whenever: the prompt names Claude/Anthropic in any form (Claude, Anthropic, Fable, Opus, Sonnet, Haiku, `anthropic`, `@anthropic-ai`, `claude-*`, `us…
+  command /workflow-authoring source="" hint="" "Reference for writing a Workflow tool script (script API and gotchas, resume, quality patterns, worked examples). Load before authoring a script for a workflow the user already opted into; it does not itself authorize running one."
+  command /run source="" hint="" "Launch and drive this project's app to see a change working. Use when asked to run, start, or screenshot the app, or to confirm a change works in the real app (not just tests). First looks for a project skill that already covers launching the app; otherwise falls back to built-in patterns per project type (CLI, server, TUI, Electron, browser-driven, library)."
+  command /run-skill-generator source="" hint="" "Author or improve the run-<unit> skill - a per-project skill that tells agents how to build, launch, and drive this project's app. Use when the user asks to set up the project, get it running, write run instructions, or verify build/run steps work from a clean environment."
+  command /plugin-authoring source="" hint="" "Make a mod: a change to Claude's own interface or behaviour, such as a panel or pane that stays beside the chat and updates, a band, status line, toast, slash command, or hook on tool calls. Use to make, change or debug a mod or its hooks module."
+  command /advisor source="" hint="[fable|opus|sonnet|off]" "Let Claude consult a stronger model at key moments"
+  command /autocompact source="" hint="[auto|<tokens>]" "Configure the auto-compact window size"
+  command /clear source="" hint="[name]" "Start a new session with empty context; previous session stays on disk (resumable with /resume)"
+  command /compact source="" hint="<optional custom summarization instructions>" "Free up context by summarizing the conversation so far"
+  command /output-style source="" hint="[style]" "List output styles or switch to one"
+  command /context source="" hint="" "Show current context usage"
+  command /fast source="" hint="[on|off]" "Toggle fast mode (Opus 5.5)"
+  command /focus source="" hint="[on|off]" "Toggle focus view: just your prompt, summary, and response"
+  command /init source="" hint="" "Initialize a new CLAUDE.md file with codebase documentation"
+  command /import source="" hint="" "Import config from another AI coding agent"
+  command /__remote-workflow source="" hint="" "Run the workflow script delivered in this session environment (server-launched sessions only)"
+  command /workflow-launch-exec source="" hint="" "Execute a server-launched workflow handoff (workflow_launch event sessions only)"
+  command /reload-plugins source="" hint="[--force]" "Activate pending plugin changes in the current session"
+  command /reload-skills source="" hint="" "Pick up skills added or changed on disk during this session"
+  command /ultrareview source="" hint="" "Start a cloud agent that finds and verifies bugs in your branch (~5-15 min, $5-$25 USD) · Runs in a cloud session. See https://code.claude.com/docs/en/claude-code-on-the-web"
+  command /security-review source="" hint="" "Complete a security review of the pending changes on the current branch"
+  command /usage-credits source="" hint="" "Configure usage credits or request them from your admin when you hit a limit"
+  command /extra-usage source="" hint="" "Renamed to /usage-credits"
+  command /usage source="" hint="" "Show session cost, plan usage, and what's contributing to your limits"
+  command /insights source="" hint="" "Generate a report analyzing your Claude Code sessions"
+  command /recap source="" hint="" "Generate a one-line session recap now"
+  command /skill-doctor source="" hint="" "Show which loaded skills are unused and costing context"
+  command /goal source="" hint="" "Set a goal — keep working until the condition is met"
+  command /design-consent source="" hint="" "Grant Claude agent access to your Design projects"
+  command /design-revoke source="" hint="" "Revoke Claude agent access to your Design projects"
+  command /list-agents source="" hint="" "List subagents, teammates, and other Claude sessions you can message"
+  command /team-onboarding source="" hint="" "Help teammates ramp on Claude Code with a guide from your usage"
+  controls: model=Some("Haiku 5.5") effort=Some("high") permission=Some("auto") mode=None

@@ -67,10 +67,8 @@ pub fn claude() -> ClaudeSnapshot {
         asks: Vec::new(),
         tasks: Some(task_list()),
         context: Some(context_meter()),
-        switched_away: None,
         usage: Some(claude_usage()),
         servers: Vec::new(),
-        running_calls: Vec::new(),
         active_tasks: Vec::new(),
     }
 }
@@ -186,7 +184,7 @@ mod tests {
             ..Default::default()
         };
         let mut shared: crate::Shared<wire::ClaudeAsk> =
-            crate::Shared::new(&spec, wire::Kind::ClaudeSdk);
+            crate::Shared::new(&spec, wire::Kind::Claude);
         let snapshot = shared
             .initial_step(claude().encode_to_vec())
             .snapshot

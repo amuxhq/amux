@@ -5,7 +5,7 @@
 //! [`models::net::Net`]: every host's real daemon core over an in-memory
 //! store and every agent's real agent core over the test kind's
 //! interpreter, playing its script through a simulated provider or writing
-//! a recorded headless Claude journal as its own, with the
+//! a recorded Claude journal as its own, with the
 //! links, jobs, clock and processes between them in memory. A simulated
 //! net is that model walked by seed: each step makes the delivery the seed
 //! picks among those waiting, and the story's verbs are the model's other
@@ -22,7 +22,7 @@
 //! What a simulated net does not have, it refuses at start rather than
 //! pretending: the relay, the LAN and discovery, process and supervised
 //! hosts, real providers, repositories, and agents of a kind other than
-//! headless Claude, whose bodies the test kind speaks.
+//! Claude, whose bodies the test kind speaks.
 
 pub mod modes;
 mod rng;
@@ -1389,9 +1389,9 @@ fn refuse(topology: &Topology) -> Result<(), NetError> {
 }
 
 fn refuse_agent(agent: &AgentDecl) -> Result<(), NetError> {
-    if agent.kind != FakeKind::ClaudeSdk {
+    if agent.kind != FakeKind::Claude {
         return Err(NetError::Unsupported(
-            "agents other than headless Claude in a simulated net, whose agents speak the test kind",
+            "agents other than Claude in a simulated net, whose agents speak the test kind",
         ));
     }
     if agent.provider == Some(Provider::Real) {
@@ -1410,22 +1410,21 @@ fn refuse_agent(agent: &AgentDecl) -> Result<(), NetError> {
     Ok(())
 }
 
-/// The journal headless Claude's process would write for the named
+/// The journal Claude's process would write for the named
 /// recording among the interpreter's fixtures (`recorded_multi_turn`):
 /// the recording run through its interpreter, the initial snapshot first,
 /// with empty steps left out as the journal's writer leaves them out.
 pub fn recorded_journal(name: &str) -> Result<Vec<wire::Step>, NetError> {
     use prost::Message as _;
     let path = source_tree::crate_dir!()
-        .join("../interpret/fixtures/claude_sdk")
+        .join("../interpret/fixtures/claude")
         .join(format!("{name}.json"));
-    let replayed =
-        interpret::replay::<interpret::claude_sdk::ClaudeSdk>(&path).map_err(|error| {
-            NetError::Io(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("{}: {error}", path.display()),
-            ))
-        })?;
+    let replayed = interpret::replay::<interpret::claude::Claude>(&path).map_err(|error| {
+        NetError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("{}: {error}", path.display()),
+        ))
+    })?;
     Ok(replayed
         .into_iter()
         .map(|frame| frame.step)

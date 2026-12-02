@@ -9,7 +9,7 @@
 //! process group of its own, tethered to this process, and the census is
 //! every process descended from this one. Killing the family is how a stop
 //! that the provider did not finish in time ends, and what an agent's exit
-//! does to whatever its provider left running: headless Claude's and
+//! does to whatever its provider left running: Claude's and
 //! Codex's tool shells each lead a session of their own, so ending the
 //! provider alone would leave them running.
 

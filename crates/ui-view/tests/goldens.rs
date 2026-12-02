@@ -26,8 +26,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use interpret::acp::Acp;
-use interpret::claude_pty::ClaudePty;
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
 use interpret::{Interpreter, Replayed, replay};
 use ui_state::{FleetMsg, FleetState, InputOutcome, Msg, SessionState};
@@ -494,8 +493,8 @@ fn render(kind: Kind, provider: &str, frames: &[Replayed]) -> (String, String) {
         let _ = writeln!(out, "== overview {:?}", overview(&sub.state, None));
         let _ = writeln!(
             out,
-            "  changes: {:?} commands={}",
-            settings(&sub.state).changeable,
+            "  changes: {} commands={}",
+            picked(&settings(&sub.state).changeable),
             settings(&sub.state).commands.len()
         );
     }
@@ -705,22 +704,14 @@ fn describe_settings(out: &mut String, state: &SessionState) {
     for mode in &view.modes {
         let _ = writeln!(
             out,
-            "  mode{} {:?} {:?}{}{}",
+            "  mode{} {:?} {:?}{}",
             marks(mode.current, mode.unlisted),
             mode.value,
             mode.display_name,
             if mode.normal { " normal" } else { "" },
-            if mode.settable { "" } else { " unsettable" }
         );
     }
-    let _ = writeln!(
-        out,
-        "  changes: model {:?} · effort {:?} · permission {:?} · mode {:?}",
-        view.changeable.model,
-        view.changeable.effort,
-        view.changeable.permission,
-        view.changeable.mode
-    );
+    let _ = writeln!(out, "  changes: {}", picked(&view.changeable));
     for command in &view.commands {
         let _ = writeln!(
             out,
@@ -840,13 +831,8 @@ fn run_all<I: Interpreter>(kind: Kind, dir: &str) {
 }
 
 #[test]
-fn claude_pty_view_goldens() {
-    run_all::<ClaudePty>(Kind::ClaudePty, "claude_pty");
-}
-
-#[test]
-fn claude_sdk_view_goldens() {
-    run_all::<ClaudeSdk>(Kind::ClaudeSdk, "claude_sdk");
+fn claude_view_goldens() {
+    run_all::<Claude>(Kind::Claude, "claude");
 }
 
 #[test]
@@ -857,4 +843,23 @@ fn codex_view_goldens() {
 #[test]
 fn acp_view_goldens() {
     run_all::<Acp>(Kind::Acp, "acp");
+}
+
+/// The settings a pick changes, by name; "none" when no pick does.
+fn picked(changeable: &ui_view::Changeability) -> String {
+    let picked: Vec<&str> = [
+        ("model", changeable.model),
+        ("effort", changeable.effort),
+        ("permission", changeable.permission),
+        ("mode", changeable.mode),
+    ]
+    .into_iter()
+    .filter(|(_, picked)| *picked)
+    .map(|(name, _)| name)
+    .collect();
+    if picked.is_empty() {
+        "none".to_owned()
+    } else {
+        picked.join(" ")
+    }
 }

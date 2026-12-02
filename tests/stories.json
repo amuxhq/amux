@@ -306,12 +306,6 @@
       "why": "The phone's and the Mac's storybooks do not draw a host offering ACP agents yet."
     },
     {
-      "name": "new-agent.terminal",
-      "shows": "The New Agent window for a person who chats in each agent's own terminal.",
-      "clients": ["terminal"],
-      "why": "Only the terminal can open an agent's own terminal to chat in."
-    },
-    {
       "name": "new-agent.large-text",
       "shows": "New Agent at the largest accessibility text size: every field's value under its label, and the last row clear of the Start bar.",
       "clients": ["phone"],

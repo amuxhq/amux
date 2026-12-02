@@ -158,7 +158,7 @@ async fn the_extension_sends_a_page_review_through_the_bridge() {
     let work = desk.work.to_string_lossy().into_owned();
     let created = desk
         .run(&[
-            "new", "claude", "--in", "amux", "--name", "site", "--cwd", &work, "--prompt", "start",
+            "new", "claude", "--name", "site", "--cwd", &work, "--prompt", "start",
         ])
         .await;
     let agent = created_id(&created);
@@ -236,8 +236,8 @@ async fn the_extension_sends_a_page_review_through_the_bridge() {
     };
     let input = wire::Input::new(
         uuid::Uuid::new_v4().as_bytes().to_vec(),
-        wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Prompt(wire::PromptInput {
+        wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: "Fix these \u{FFFC}".into(),
                 attachments: vec![wire::Attachment {
                     of: Some(wire::attachment::Of::Page(review.clone())),

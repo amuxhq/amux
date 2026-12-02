@@ -134,7 +134,6 @@ pub(crate) fn claude_ask(asked: &wire::ClaudeAsk, more: u32, plan_title: &str) -
         Some(claude_ask::Body::Plan(_)) => (plan(plan_title), ""),
         Some(claude_ask::Body::Form(form)) => (from_server(&form.server, &form.message), ""),
         Some(claude_ask::Body::Link(link)) => (from_server(&link.server, &link.message), ""),
-        Some(claude_ask::Body::Unanswerable(unanswerable)) => (other(&unanswerable.reason), ""),
         None => (other(""), ""),
     };
     wants_ask(&asked.key, wants, why, more)

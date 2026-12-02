@@ -11,8 +11,7 @@ mod link_registry;
 mod types;
 
 pub use host::{
-    LiveLocalHost, OwnAddresses, RuntimeInstance, listed_addrs, local_host, local_kinds,
-    local_platform,
+    LiveLocalHost, OwnAddresses, RuntimeInstance, listed_addrs, local_host, local_platform,
 };
 pub use link_registry::{
     LinkAdmission, LinkCloseRequest, LinkOutputTx, LinkProperties, LinkRegistry, LinkRole,

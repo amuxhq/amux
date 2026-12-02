@@ -1,20 +1,15 @@
 //! Scripted stand-ins for the provider binaries amux hosts.
 //!
-//! Four binaries speak the real protocols: `fake-claude-pty` (a terminal
-//! session that writes Claude's transcript JSONL, runs its hooks and serves
-//! its messaging socket, without drawing a TUI), `fake-claude-sdk`
-//! (stream-JSON over stdio), `fake-codex` (the app server over stdio or,
-//! for several clients at once, a Unix socket; and `resume <thread>`, the
-//! terminal view an attach opens, a client of that socket with `--remote`)
-//! and `fake-acp` (an Agent Client Protocol agent over stdio).
+//! Three binaries speak the real protocols, each over stdio:
+//! `fake-claude` (Claude's stream-JSON), `fake-codex` (the app
+//! server) and `fake-acp` (an Agent Client Protocol agent).
 //! Each plays an authored [`Script`] named by [`SCRIPT_ENV`], so tests run
 //! whole agents offline and deterministically, or plays a recorded session
 //! back verbatim ([`PLAYBACK_ENV`]).
 //!
 //! Two properties hold each fake to its provider. Every recording in the
 //! Claude, Codex and ACP corpora plays back through the fake binary
-//! over the transport hosts use (Codex's socket on Unix, stdio elsewhere)
-//! byte for byte ([`conformance`]), so the fake's
+//! over stdio byte for byte ([`conformance`]), so the fake's
 //! transports and a recording's expressiveness as a script are the
 //! provider's. And every frame the fake composes for an authored script
 //! has a shape some recorded frame of the same kind has ([`shape`]), so a
@@ -23,18 +18,14 @@
 pub mod acp;
 pub mod binaries;
 pub mod claude;
-pub mod clients;
 pub mod codex;
-pub mod codex_view;
 pub mod conformance;
 pub mod dispatch;
 pub mod lines;
 pub mod mcp;
 mod platform;
 pub mod playback;
-pub mod pty;
 pub mod script;
-pub mod sdk;
 pub mod shape;
 
 pub use conformance::{Drift, conformance};
@@ -52,8 +43,7 @@ pub use script::{
 /// Which provider a fake stands in for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    ClaudePty,
-    ClaudeSdk,
+    Claude,
     Codex,
     /// Any agent speaking the Agent Client Protocol.
     Acp,
@@ -62,8 +52,7 @@ pub enum Kind {
 impl Kind {
     pub fn binary_name(self) -> &'static str {
         match self {
-            Kind::ClaudePty => "fake-claude-pty",
-            Kind::ClaudeSdk => "fake-claude-sdk",
+            Kind::Claude => "fake-claude",
             Kind::Codex => "fake-codex",
             Kind::Acp => "fake-acp",
         }

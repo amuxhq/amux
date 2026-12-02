@@ -29,25 +29,21 @@ fn frame_at(kind: Kind, name: &str, label: &str) -> Family {
 /// The parallel fixture while its three subagents run, and once all three
 /// are done.
 fn running() -> Family {
-    frame_at(
-        Kind::ClaudeSdk,
-        "recorded_subagents_parallel",
-        "recorded 120:",
-    )
+    frame_at(Kind::Claude, "recorded_subagents_parallel", "recorded 120:")
 }
 
 fn finished() -> Family {
-    family_frames(Kind::ClaudeSdk, "recorded_subagents_parallel")
+    family_frames(Kind::Claude, "recorded_subagents_parallel")
         .pop()
         .unwrap()
 }
 
 fn parent_view(family: &Family) -> ChatView {
-    ChatView::new(b"agent".to_vec(), family.at, false)
+    ChatView::new(b"agent".to_vec(), family.at)
 }
 
 fn sub_view(family: &Family, n: usize) -> ChatView {
-    ChatView::new(family.sub(n).row.agent_id.clone(), family.at, false)
+    ChatView::new(family.sub(n).row.agent_id.clone(), family.at)
 }
 
 /// The subagent's own job as its snapshot lists it, stopping or refused.
@@ -210,7 +206,7 @@ fn the_leader_opens_a_group_in_place_and_enter_opens_a_subagents_chat() {
 /// knows nothing of.
 #[test]
 fn a_subagent_waiting_on_you_reads_so_on_its_parents_row() {
-    let family = frame_at(Kind::ClaudeSdk, "recorded_subagent_ask", "recorded 57:");
+    let family = frame_at(Kind::Claude, "recorded_subagent_ask", "recorded 57:");
     let screen = chat_screen(&mut parent_view(&family), &family.state, &family);
     assert!(
         screen.contains("● Started in background Create asked.txt file · waiting on you"),
@@ -232,7 +228,7 @@ fn a_subagent_waiting_on_you_reads_so_on_its_parents_row() {
 /// digit answers it. A paste goes nowhere.
 #[test]
 fn keys_pressed_as_a_subagents_ask_appears_never_land_in_a_hidden_draft() {
-    let family = frame_at(Kind::ClaudeSdk, "recorded_subagent_ask", "recorded 57:");
+    let family = frame_at(Kind::Claude, "recorded_subagent_ask", "recorded 57:");
     let sub = &family.sub(0).state;
     let mut view = sub_view(&family, 0);
     let at = family.at;
@@ -370,34 +366,10 @@ fn a_subagents_stop_shows_stopping_then_the_providers_refusal() {
     assert!(screen.contains("ctrl+x stop"), "{screen}");
 }
 
-/// Terminal Claude stops no single subagent, so its subagent's chat offers
-/// no Stop at all, in the composer or in an ask's box.
-#[test]
-fn a_terminal_claude_subagent_offers_no_stop() {
-    let family = frame_at(Kind::ClaudePty, "recorded_subagent_ask", "recorded 61:");
-    let sub = family.sub(0);
-    let mut view = sub_view(&family, 0);
-    let ask = chat_screen(&mut view, &sub.state, &family);
-    assert!(ask.contains("Wants to run"), "{ask}");
-    assert!(!ask.contains("ctrl+x"), "{ask}");
-    assert!(view.key(&sub.state, ctrl('x'), theme()).is_empty());
-
-    let family = family_frames(Kind::ClaudePty, "recorded_subagent_ask")
-        .pop()
-        .unwrap();
-    let sub = family.sub(0);
-    let screen = chat_screen(&mut sub_view(&family, 0), &sub.state, &family);
-    assert!(
-        screen.contains("Claude runs this subagent · it takes no messages"),
-        "{screen}"
-    );
-    assert!(!screen.contains("ctrl+x"), "{screen}");
-}
-
 /// Home lists subagents under their host by their titles, with no folder
-/// of their own, and offers them no terminal and no delete.
+/// of their own, and offers them no delete.
 #[test]
-fn home_lists_subagents_under_their_host_without_a_terminal_or_delete() {
+fn home_lists_subagents_under_their_host_without_a_delete() {
     let family = running();
     let mut home = crate::home::Home::default();
     let host = ui_state::agent_key(&family.state.agent().clone());
@@ -414,9 +386,6 @@ fn home_lists_subagents_under_their_host_without_a_terminal_or_delete() {
     }
     let red = ui_state::agent_key(&family.sub(0).row);
     home.select(red.clone());
-    let screen = fleet_screen(&mut home, fleet);
-    assert!(!screen.contains("a attach"), "{screen}");
-    assert!(home.key(fleet, key(KeyCode::Char('a'))).is_empty());
 
     // Settled, it is not deleted on its own.
     let mut fleet = fleet.clone();
@@ -427,22 +396,6 @@ fn home_lists_subagents_under_their_host_without_a_terminal_or_delete() {
     assert!(home.key(&fleet, key(KeyCode::Char('x'))).is_empty());
     let screen = fleet_screen(&mut home, &fleet);
     assert!(!screen.contains("Delete"), "{screen}");
-
-    let config = crate::TuiConfig {
-        working_dir: ".".into(),
-        leader: 'a',
-        theme: theme(),
-        initial_chat: None,
-        version: "0.7.0".into(),
-        local_host: b"host".to_vec(),
-        layout: None,
-        chat_in: settings::ChatInSetting::Amux,
-        system_clipboard: false,
-    };
-    assert_eq!(
-        crate::app::terminal_refusal(&ui_state::FleetState::new(), &row, &config),
-        Some("a subagent has no terminal of its own".to_owned())
-    );
 }
 
 /// With the mouse, a click on the group's line opens it and a click on one

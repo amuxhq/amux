@@ -1,5 +1,5 @@
 //! A dump bundle a real daemon wrote for a real agent on the fake Claude
-//! SDK provider (two turns, thinking and streamed text), opened as the
+//! provider (two turns, thinking and streamed text), opened as the
 //! records it carries.
 
 use prost::Message as _;
@@ -33,7 +33,7 @@ fn a_bundle_opens_as_the_cores_record_and_the_agents() {
         panic!("{} agent records", bundle.agents.len());
     };
     assert_eq!(record.id, dumped.agent());
-    assert_eq!(record.record["settings"]["kind"], "KIND_CLAUDE_SDK");
+    assert_eq!(record.record["settings"]["kind"], "KIND_CLAUDE");
     let turn_ends = record.record["segments"]
         .as_array()
         .unwrap()

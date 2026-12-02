@@ -332,7 +332,7 @@ class PlatformCheckTest(unittest.TestCase):
                 separator
             }
             fn capabilities() -> Capabilities {
-                Capabilities { windows: cfg!(windows), attachable: !cfg!(windows) }
+                Capabilities { windows: cfg!(windows), resumable: !cfg!(windows) }
             }
             fn managed() -> Option<&'static str> {
                 let platform = if cfg!(target_os = "macos") {
@@ -572,7 +572,7 @@ class PlatformCheckTest(unittest.TestCase):
 
     def test_paths_in_a_homes_shared_tests_count(self):
         self.write(
-            "crates/pty-host/src/lib.rs",
+            "crates/os/src/lib.rs",
             """\
             pub fn stop(pid: i32) { unsafe { libc::kill(pid, libc::SIGTERM) }; }
             #[cfg(test)]
@@ -582,7 +582,7 @@ class PlatformCheckTest(unittest.TestCase):
             }
             """,
         )
-        self.assertEqual(self.counted(), {"crates/pty-host/src/lib.rs": [5]})
+        self.assertEqual(self.counted(), {"crates/os/src/lib.rs": [5]})
 
     def test_a_homes_per_os_test_file_may_test_that_os_but_a_shared_one_may_not(self):
         source = """            use std::os::windows::io::AsRawHandle;
@@ -769,7 +769,7 @@ class PlatformCheckTest(unittest.TestCase):
 
     def test_a_test_function_in_a_homes_shared_file_is_test_code(self):
         self.write(
-            "crates/pty-host/src/lib.rs",
+            "crates/os/src/lib.rs",
             """\
             pub fn a() { unsafe { libc::getpid() }; }
             #[test]
@@ -785,7 +785,7 @@ class PlatformCheckTest(unittest.TestCase):
             """,
         )
         result = platform.scan(self.root)
-        self.assertEqual({f.line: f.test for f in result.violations["crates/pty-host/src/lib.rs"]}, {4: True, 10: True})
+        self.assertEqual({f.line: f.test for f in result.violations["crates/os/src/lib.rs"]}, {4: True, 10: True})
 
     def test_a_closures_block_in_a_condition_is_not_the_statements_start(self):
         self.write(

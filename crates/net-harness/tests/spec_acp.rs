@@ -459,7 +459,6 @@ async fn a_hosts_acp_agent_is_offered_with_its_descriptor_and_capabilities_to_an
         descriptor,
         wire::ProviderDescriptor {
             name: "Fake ACP Agent".into(),
-            kind: wire::Kind::Acp as i32,
             sign_in_hint: "Run `fake-acp login` in the terminal".into(),
             version: VERSION.into(),
         },
@@ -467,12 +466,12 @@ async fn a_hosts_acp_agent_is_offered_with_its_descriptor_and_capabilities_to_an
     );
     assert_eq!(offered.signed_in(), Some(true));
     assert_eq!(
-        offered.capabilities(),
+        offered.capabilities.as_ref(),
         Some(&wire::AgentCapabilities::acp(true, true, false)),
         "resumable (it offers session/resume), takes images, and folds no prompt into a turn"
     );
-    let capabilities = offered.capabilities().cloned().unwrap();
-    assert!(!capabilities.stops_job && !capabilities.switches_back && !capabilities.attachable);
+    let capabilities = offered.capabilities.unwrap();
+    assert!(!capabilities.stops_job);
     // Claude and Codex are listed beside it, each by its own descriptor.
     let ids: Vec<&str> = entry
         .providers
@@ -483,16 +482,11 @@ async fn a_hosts_acp_agent_is_offered_with_its_descriptor_and_capabilities_to_an
     for (id, name) in [("claude", "Claude"), ("codex", "Codex")] {
         let own = entry.provider(id).unwrap();
         assert_eq!(own.name(), name, "{id}");
-        assert!(
-            own.kinds.iter().all(|kind| kind.capabilities.is_some()),
-            "{id} says what each of its kinds can do"
-        );
+        assert!(own.capabilities.is_some(), "{id} says what it can do");
     }
     println!(
-        "1. the laptop reads the desk's {FAKE_ACP_AGENT}: {:?} {} as {:?}, signed in, {capabilities:?}",
-        descriptor.name,
-        descriptor.version,
-        wire::Kind::try_from(descriptor.kind)
+        "1. the laptop reads the desk's {FAKE_ACP_AGENT}: {:?} {}, signed in, {capabilities:?}",
+        descriptor.name, descriptor.version,
     );
 
     // The catalogue the entry names, asked of the desk from the laptop.

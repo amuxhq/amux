@@ -16,8 +16,8 @@ the other suites is on [Testing](TESTING.md).
 
 Each host is a production daemon runtime (`node`) started inside the harness process, on its own temporary
 installation with its own identity, trust store, profile store and front door socket. Agents are real `amux
-agent` processes, running the scripted fake providers from `crates/provider-fakes` (`fake-claude-pty`,
-`fake-claude-sdk`, `fake-codex`) in place of Claude and Codex. Links between hosts are real authenticated QUIC
+agent` processes, running the scripted fake providers from `crates/provider-fakes` (`fake-claude`,
+`fake-codex`) in place of Claude and Codex. Links between hosts are real authenticated QUIC
 links over loopback. A declared relay is the production relay server on loopback, beside a stand-in for the
 account service that signs accounts in and mints relay credentials.
 
@@ -49,7 +49,7 @@ unchanged on either:
 | | Real | Simulated |
 | --- | --- | --- |
 | A host | a production daemon runtime on loopback | its daemon core over an in-memory store |
-| An agent | an `amux agent` process on a fake provider | its agent core over the test kind's interpreter, playing the script or a recorded headless Claude journal |
+| An agent | an `amux agent` process on a fake provider | its agent core over the test kind's interpreter, playing the script or a recorded Claude journal |
 | Links, jobs, timers, processes | real sockets, files, tasks and the driven clock | values in memory, moved one delivery at a time |
 | A person's or an agent's call on another host, such as a far child's create | carried unread over the link by the calling host's router | made on the host it is for while the link between the two is up, and failed before it leaves otherwise |
 | Who picks what happens next | the operating system's scheduler | a seed: each step makes the delivery the seed picks among those waiting |
@@ -64,7 +64,7 @@ choices a run made, `SimNet::replay` replays any prefix of them, and `simnet::sh
 failing run, first among other seeds, then by cutting the ring.
 
 What a simulated net does not have it refuses at start rather than pretending: the relay, the LAN and discovery,
-process and supervised hosts, real providers, repositories, and agents of a kind other than headless Claude.
+process and supervised hosts, real providers, repositories, and agents of a kind other than Claude.
 Stories that need any of those run on the real net only.
 
 `simnet::modes::run_story(topology, real, simulated)` runs a story on the net `TESTNET_MODE` names: `real` (or
@@ -125,7 +125,7 @@ The same network as JSON, as `testnet serve` reads it:
 | `relay.accounts[]` | `{"name", "tier"}`, tier `pro` (the default: relayed tunnels) or `free` (hosts are listed; the relay opens no tunnels). |
 | `settle` | Start each declared agent only once the one before it has settled (see `settle(name)` below), so agents that come to rest in the same standing are listed in declaration order, the last declared as most recently active. Every declared agent must come to rest. Without it the agents start together and which first turn ends last is a race. |
 | `agents[].name`, `host` | Unique name; the host it runs on. |
-| `agents[].kind` | `claude_pty`, `claude_sdk` (the default) or `codex`: which fake runs and which interpreter reads it. |
+| `agents[].kind` | `claude` (the default) or `codex`: which fake runs and which interpreter reads it. |
 | `agents[].script` or `script_file` | What the fake plays, inline or from a file relative to the topology file; not both. |
 | `agents[].prompt` | The first prompt, sent at creation. |
 | `agents[].parent` | An agent declared earlier, on any host. The child is made as the parent's `start_subagent` tool makes one, by asking the parent's agent process: no client names a parent. |
@@ -155,17 +155,16 @@ fake waits for a prompt or an injected message, then plays steps until `turn_end
 | `text` | Streamed assistant text, chunk by chunk where the provider streams. |
 | `thinking` | Reasoning before the next step. |
 | `tool` | A tool call that runs without asking. |
-| `ask` | Something the host must answer first: `permission`, `question`, `plan`, `form`, `link`, `grant` (Codex) or `tool_server_dialog` (terminal Claude). |
+| `ask` | Something the host must answer first: `permission`, `question`, `plan`, `form`, `link` or `grant` (Codex). |
 | `wait_for` | Hold the turn until a file exists; a relative path names a file in the net's gates directory. |
 | `pause` | Stay busy for some milliseconds. |
 | `turn_end` | Finish the turn. |
 | `exit` | Exit the provider process with a code. |
 | `repeat` | Play some steps a number of times, without writing them out. |
-| `subagents` | Start provider subagents together (headless Claude's Agent tool, Codex's child threads), each playing its own steps as a turn does, one step of each in turn, so an ask or a `wait_for` in one holds them all. The turn goes on once the last has ended. A subagent's `nickname` is Codex's name for its child and Claude's description of its task; `await_read` holds a Codex child's turn until a client has read its thread. A headless Claude subagent can be `background`: its call returns at once, its steps play while no turn runs, and its end starts Claude's follow-up turn, which plays the script's next steps. |
+| `subagents` | Start provider subagents together (Claude's Agent tool, Codex's child threads), each playing its own steps as a turn does, one step of each in turn, so an ask or a `wait_for` in one holds them all. The turn goes on once the last has ended. A subagent's `nickname` is Codex's name for its child and Claude's description of its task; `await_read` holds a Codex child's turn until a client has read its thread. A Claude subagent can be `background`: its call returns at once, its steps play while no turn runs, and its end starts Claude's follow-up turn, which plays the script's next steps. |
 
-A script can also set the `model`, the `models` and `commands` a session offers, `turn_ms`, how long headless
-Claude says each finished turn took (the chat's "Worked 4m"), and, for terminal Claude, `offers_auto_mode` and
-`untrusted_folder`. A Codex command that asks gives the `reason` in its input as the request's reason. A script that asks a provider for an ask kind it cannot raise fails to
+A script can also set the `model`, the `models` and `commands` a session offers, `turn_ms`, how long Claude
+says each finished turn took (the chat's "Worked 4m"). A Codex command that asks gives the `reason` in its input as the request's reason. A script that asks a provider for an ask kind it cannot raise fails to
 load.
 
 ## Real providers
@@ -192,7 +191,7 @@ provider:
 - Claude runs with `--setting-sources project --strict-mcp-config`. Codex runs with a scratch Codex home
   holding only the operator's login and a config that switches off the account's plugins and connected apps,
   and with a scratch home directory, because Codex also reads skills from the user's own. The operator's own
-  settings, skills, plugins and tool servers stay out; an agent carries only amux's tool server, hooks and
+  settings, skills, plugins and tool servers stay out; an agent carries only amux's tool server and
   built-in skills.
 
 A real host's installation config sets the person's defaults for a new agent to Haiku and `gpt-5.6-luna`, so an
@@ -517,7 +516,7 @@ empty net. With `RUST_LOG` set, the daemons' tracing goes to standard error.
      "dir": "/tmp/testnetAbc123/desk", "process": false, "supervised": false,
      "provider": "fake", "up": true, "lan_port": 53990}
   ],
-  "agents": [{"name": "worker", "host": "desk", "id": "…", "kind": "claude_sdk", "provider": "fake"}],
+  "agents": [{"name": "worker", "host": "desk", "id": "…", "kind": "claude", "provider": "fake"}],
   "cloud_url": "http://127.0.0.1:53212",
   "relay_tcp": "127.0.0.1:53213"
 }
@@ -632,10 +631,10 @@ what holds the port.
 | Topology | `host add NAME [--lan] [--discovery] [--bonjour] [--account A] [--process] [--supervised] [--provider real\|fake] [--script FILE] [--first-run]`, `host remove NAME`, `link A B`, `unlink A B`, `account add NAME [--tier pro\|free]` |
 | Faults | `sever A B`, `restore A B`, `flap A B --down D --up U`, `flap stop`, `net HOST\|relay [--loss P] [--delay D] [--jitter D] [--reorder P] [--rate R]`, `block-udp HOST on\|off`, `kill HOST`, `stop HOST`, `restart HOST`, `freeze AGENT`, `thaw AGENT` |
 | Accounts and releases | `sign-in HOST ACCOUNT`, `tier ACCOUNT pro\|free`, `release publish VERSION [--channel C] [--rollout P] [--broken]` |
-| Agents | `spawn NAME --host H [--kind claude-sdk\|claude-pty\|codex] [--provider real\|fake] [--script FILE] [--prompt P] [--model M] [--permission P] [--mode M] [--parent A] [--cwd D] [--wait] [--timeout S]`, `send AGENT TEXT [--wait]`, `wait AGENT`, `settle-agent AGENT`, `resume AGENT [TEXT]`, `gate open NAME` |
+| Agents | `spawn NAME --host H [--kind claude\|codex] [--provider real\|fake] [--script FILE] [--prompt P] [--model M] [--permission P] [--mode M] [--parent A] [--cwd D] [--wait] [--timeout S]`, `send AGENT TEXT [--wait]`, `wait AGENT`, `settle-agent AGENT`, `resume AGENT [TEXT]`, `gate open NAME` |
 | A host's own record | `fleet HOST` (its own agents and its trusted peers', as its clients show them; rows a host it no longer trusts left behind are listed apart), `chat HOST AGENT` (each item with what its body decodes as, and the asks waiting on a person), `block HOST AGENT`, `provider-input AGENT` |
 | The real CLI | `amux HOST -- ARGS…`, with standard input passed through; bare `pair` runs in the background and prints its PIN and address, and `pair ADDRESS` naming one of the net's hosts goes through the pair's gate |
-| Terminal client | `tui open HOST [--size COLSxROWS] [--theme light\|dark \| --palette FILE] [--name N]`, `tui keys PANE KEY…`, `tui type PANE TEXT`, `tui paste PANE TEXT\|--file FILE\|--file -`, `tui clip PANE FILE [--image]`, `tui screen PANE`, `tui shot PANE`, `tui record PANE FILE [--every D] [--for D]`, `tui resize PANE COLSxROWS`, `tui attach PANE AGENT`, `tui watch PANE`, `tui close PANE`, `tui list` |
+| Terminal client | `tui open HOST [--size COLSxROWS] [--theme light\|dark \| --palette FILE] [--name N]`, `tui keys PANE KEY…`, `tui type PANE TEXT`, `tui paste PANE TEXT\|--file FILE\|--file -`, `tui clip PANE FILE [--image]`, `tui screen PANE`, `tui shot PANE`, `tui record PANE FILE [--every D] [--for D]`, `tui resize PANE COLSxROWS`, `tui watch PANE`, `tui close PANE`, `tui list` |
 | Phone | `phone open [--host H] [--relay]`, `phone pair HOST`, `phone connect ACCOUNT`, `phone tap ID`, `phone perform ID ACTION` (an element's named accessibility action, such as a review line's "Select line"), `phone choose LABEL` (an item of the dialog or menu that is open), `phone back` (as the back button does), `phone type TEXT --into ID`, `phone search TEXT`, `phone scroll DIRECTION [--in ID]`, `phone query`, `phone shot`, `phone appearance light\|dark`, `phone text-size SIZE`, `phone attach AGENT FILE [--image]`, `phone settle` |
 | Evidence | `capture NAME [--note TEXT]`, `log [--tail N]`, `dump show BUNDLE [--agent A]` |
 | Files to test with | `make-file NAME SIZE [--fill zero\|random\|text]`: a file below the folder (no `..`), up to 2g |
@@ -649,18 +648,16 @@ otherwise.
 folder's own tmux server, at 24-bit colour in the chosen theme. With `--palette FILE` (a JSON file of `background`,
 `foreground` and the sixteen `ansi` colours, as `#rrggbb`) the pane is instead a terminal of those colours: it answers
 the client's colour queries with them, the client derives its palette from them as it would from a person's
-terminal (`theme: terminal`), a pane `tui attach` opens from it has them too, and shots draw the palette's colours
+terminal (`theme: terminal`), and shots draw the palette's colours
 where a program used the terminal's own sixteen. That server reads only the net's own tmux
 configuration (`crates/testnet/src/ctl/tmux.conf`), never the operator's, so keys reach the client the same way on
-every machine: legacy bytes by default and xterm's modifyOtherKeys form to a program that asks for it, as Claude
-Code does in `tui attach`. `tui keys` presses each key separately, as tmux names
+every machine: legacy bytes by default and xterm's modifyOtherKeys form to a program that asks for it. `tui keys` presses each key separately, as tmux names
 them. `tui paste` loads the text into tmux's buffer from a file and pastes it as a bracketed paste byte for byte:
 line endings arrive as written, and a paste of any size goes through. `tui shot` captures the pane with its styles, turns it into the frame format the terminal's own report writes
 (`.frame.json`) and draws that to PNG with `crates/shot`; the exact text sits beside it (`.txt`). `tui record` films a
 pane: each time its screen changes (checked every `--every`, 50ms by default), it appends one JSON line holding the
 milliseconds since it started and the frame, until `--for` has passed, the pane closes or it is stopped. Background colour a
-program paints by clearing to the end of a line is not kept, and the font has no CJK or emoji glyphs. `tui attach`
-opens `amux attach` for an agent in a second pane: Claude's own interface for terminal Claude, Codex's own for Codex.
+program paints by clearing to the end of a line is not kept, and the font has no CJK or emoji glyphs.
 `tui watch` attaches this terminal to a pane, to watch and use the client in it by hand; tmux's C-b d leaves it
 open.
 `tui clip` attaches as a person does in the terminal client: it puts a file (or, with `--image`, a PNG as picture
@@ -735,8 +732,8 @@ watch` the terminal pane. Every environment is real throughout, so a QA run may 
 
 | Environment | What it is |
 | --- | --- |
-| `busy` | Four hosts with six agents between them: two at work editing, one Codex reading a repository, a terminal Claude waiting on a permission, and quick ones that come to rest. The phone is paired with three hosts; `nas` stays discoverable for pairing by hand. The terminal client runs on `studio`. |
-| `asks` | One host whose agents stop to ask: a Claude permission for a new file, a Claude plan, a Claude question, a terminal Claude's permission and a Codex approval. The phone is paired with it and the terminal client runs on it. |
+| `busy` | Four hosts with six agents between them: two at work editing, one Codex reading a repository, a Claude waiting on a permission, and quick ones that come to rest. The phone is paired with three hosts; `nas` stays discoverable for pairing by hand. The terminal client runs on `studio`. |
+| `asks` | One host whose agents stop to ask: a Claude permission for a new file, a Claude plan, a Claude question, a second Claude permission and a Codex approval. The phone is paired with it and the terminal client runs on it. |
 | `first-run` | Two hosts on the network, neither paired: the empty fleet, discovery and the pairing flow, on the phone only. |
 | `acp` | One host offering the agents this Mac has installed that speak the Agent Client Protocol (Antigravity, OpenCode, Grok), beside Claude and Codex, under the operator's own sign-ins. The phone is paired with it and the terminal client runs on it. |
 

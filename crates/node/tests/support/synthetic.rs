@@ -40,7 +40,7 @@ pub fn quiet_launch() -> Launch {
     }
 }
 
-pub const KIND: wire::Kind = wire::Kind::ClaudeSdk;
+pub const KIND: wire::Kind = wire::Kind::Claude;
 
 /// How a live synthetic agent answers an input.
 #[derive(Clone, Debug)]

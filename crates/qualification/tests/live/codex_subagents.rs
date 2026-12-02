@@ -4,16 +4,9 @@
 //! parent's app-server connection, naming the child's thread.
 //!
 //! A child running a command, its approval answered from amux, a follow-up
-//! the parent sends it, the same follow-up after the parent is resumed,
-//! amux's tools and another tool server called from it, and a stop in three
-//! steps. Codex refuses direct turns to a child and amux has no input that
-//! addresses one, so the stop's first two steps (interrupt the child's turn,
-//! end the commands it still runs) go from a second client on the agent's
-//! Codex socket, as Codex's own app would send them; the capture keeps that
-//! client's lines out of the recording, so what they caused reaches amux as
-//! what Codex tells it. The third step, the note that the person stopped
-//! it, is a prompt amux steers into the parent's running turn. What each
-//! step did is written beside the recording as `steps.txt`.
+//! the parent sends it, the same follow-up after the parent is resumed, and
+//! amux's tools and another tool server called from it. What each step did
+//! is written beside the recording as `steps.txt`.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -24,12 +17,6 @@ use wire::{AgentSettings, codex_answer, codex_ask};
 
 use super::asks::{Answer, settled};
 use super::{Install, Scenario, TURN, Verdict, expect_outcome};
-
-// out of scope on Windows: attach. The stop's first two steps go from a
-// second client on the agent's Codex socket, which a Windows host doesn't
-// open: it runs Codex over stdio.
-#[cfg(unix)]
-mod stop;
 
 /// The probe's tool server that logs what each call carries (see
 /// `codex-probe __meta-server`), and its name in Codex's config.
@@ -44,14 +31,14 @@ fn spawn_prompt(task: &str) -> String {
     )
 }
 
-/// What amux's own client heard from Codex in this run, as JSON messages,
+/// What amux heard from Codex in this run, as JSON messages,
 /// with the time the proxy recorded each.
 fn heard(root: &Path) -> Vec<(u64, Value)> {
     std::fs::read_to_string(root.join("capture").join("io.jsonl"))
         .unwrap_or_default()
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(|row| row["transport_id"] == "amux" && row["dir"] == "stdout")
+        .filter(|row| row["dir"] == "stdout")
         .filter_map(|row| {
             let at = row["us"].as_u64().unwrap_or_default();
             serde_json::from_str::<Value>(row["line"].as_str()?)

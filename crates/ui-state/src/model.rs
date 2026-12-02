@@ -89,8 +89,7 @@ pub enum Composer {
 }
 
 /// Stopping one background job, which leaves the agent running. Only a kind
-/// whose provider stops one job on request offers it: terminal Claude
-/// cannot.
+/// whose provider stops one job on request offers it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub enum JobStop {
@@ -250,7 +249,6 @@ pub enum RefusalReason {
     AgentClosed,
     /// The input never left: the agent's host could not be reached.
     HostUnreachable,
-    ConversationElsewhere,
     TooLong,
 }
 
@@ -268,7 +266,6 @@ impl RefusalReason {
             Self::Exited => R::Exited,
             Self::AgentClosed => R::AgentClosed,
             Self::HostUnreachable => return None,
-            Self::ConversationElsewhere => R::ConversationElsewhere,
             Self::TooLong => R::TooLong,
         })
     }
@@ -286,7 +283,6 @@ impl From<wire::Refusal> for RefusalReason {
             R::Exiting => Self::Exiting,
             R::Exited => Self::Exited,
             R::AgentClosed => Self::AgentClosed,
-            R::ConversationElsewhere => Self::ConversationElsewhere,
             R::TooLong => Self::TooLong,
         }
     }

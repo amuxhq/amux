@@ -610,18 +610,6 @@ impl Chat {
             ui_view::Slash::Set(input) => {
                 CommandOutcome::Acted(acted(self.session.answer(input).await))
             }
-            ui_view::Slash::Typed(typed) => {
-                let sent = self.session.send_prompt(&typed, Vec::new()).await;
-                let state = self
-                    .session
-                    .state()
-                    .input_state(&sent.id)
-                    .unwrap_or_else(|| outcome_state(&sent.outcome));
-                CommandOutcome::Sent(SendOutcome {
-                    input_id: sent.id,
-                    state,
-                })
-            }
             ui_view::Slash::Refused {
                 command,
                 offered,
@@ -761,12 +749,6 @@ impl Chat {
     /// Stops one background job by the key its `JobStop` gives.
     pub async fn stop_job(&self, key: &str) -> ActOutcome {
         acted(self.session.stop_job(key).await)
-    }
-
-    /// Takes the agent's own view back to its conversation after it
-    /// switched to another; the composer says so (`switched_away`).
-    pub async fn switch_back(&self) -> ActOutcome {
-        acted(self.session.switch_back().await)
     }
 
     /// Sends a not-confirmed input again under a new id, forgetting the

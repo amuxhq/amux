@@ -356,12 +356,12 @@ fn read_by_provider(net: &Net) -> Vec<serde_json::Value> {
 }
 
 /// The one answer the provider read, which must be to the request `key`
-/// names: headless Claude's control response, or Codex's reply to its
+/// names: Claude's control response, or Codex's reply to its
 /// approval request.
 fn answer_read(net: &Net, kind: FakeKind, key: &str) -> serde_json::Value {
     let read = read_by_provider(net);
     match kind {
-        FakeKind::ClaudeSdk => {
+        FakeKind::Claude => {
             let answers: Vec<&serde_json::Value> = read
                 .iter()
                 .filter(|line| line["type"] == "control_response")
@@ -382,7 +382,6 @@ fn answer_read(net: &Net, kind: FakeKind, key: &str) -> serde_json::Value {
             assert_eq!(answers[0]["id"], id, "bravo's request");
             answers[0]["result"].clone()
         }
-        other => unreachable!("no subagents on {other:?}"),
     }
 }
 
@@ -400,7 +399,7 @@ fn stop_read(net: &Net, kind: FakeKind, child: &str) -> Vec<String> {
             .to_owned()
     };
     match kind {
-        FakeKind::ClaudeSdk => {
+        FakeKind::Claude => {
             let stops: Vec<&serde_json::Value> = read
                 .iter()
                 .filter(|line| line["request"]["subtype"] == "stop_task")
@@ -447,7 +446,6 @@ fn stop_read(net: &Net, kind: FakeKind, child: &str) -> Vec<String> {
                 .map(|line| format!("{} {}", method(line), line["params"]))
                 .collect()
         }
-        other => unreachable!("no subagents on {other:?}"),
     }
 }
 
@@ -455,12 +453,12 @@ fn ended(agent: &wire::Agent) -> Option<ExitCause> {
     (agent.lifecycle() == Lifecycle::Exited).then(|| agent.exit_cause())
 }
 
-/// Four parallel headless Claude subagents on the desk, read from clients
+/// Four parallel Claude subagents on the desk, read from clients
 /// of the desk and of the laptop, one answered and one stopped from the
 /// laptop's, and a client of a third host that joins once it is all over.
 #[tokio::test(flavor = "multi_thread")]
 async fn four_parallel_claude_subagents_across_two_hosts_and_three_clients() {
-    four_parallel_subagents(FakeKind::ClaudeSdk).await;
+    four_parallel_subagents(FakeKind::Claude).await;
 }
 
 /// The same story with Codex child threads: the ask is a command's
@@ -831,7 +829,7 @@ async fn four_parallel_subagents(kind: FakeKind) {
             "laptop's client opens \"{}\" from its row: {} rows, {}{name} step 1 to {said} and {calls_made} calls",
             opened.name,
             held.len(),
-            if kind == FakeKind::ClaudeSdk {
+            if kind == FakeKind::Claude {
                 "its prompt, "
             } else {
                 ""
@@ -904,7 +902,7 @@ fn check_own_steps(kind: FakeKind, name: &str, rows: &[Row], said: usize, calls:
         matches!(prompt.kind, RowKind::Prompt { .. }) && shown(prompt).contains(&task(name));
     assert_eq!(
         prompted,
-        kind == FakeKind::ClaudeSdk,
+        kind == FakeKind::Claude,
         "{name} opens on its prompt: {}",
         shown(prompt)
     );
@@ -1015,7 +1013,7 @@ async fn a_one_shot_host_stays_until_its_background_subagent_and_follow_up_turn_
     net.spawn_child(
         "lead",
         AgentDecl::new("helper", "laptop")
-            .kind(FakeKind::ClaudeSdk)
+            .kind(FakeKind::Claude)
             .prompt("Count the files with a subagent.")
             .steps(vec![
                 Step::Subagents {

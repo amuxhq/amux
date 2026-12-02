@@ -475,19 +475,6 @@ impl TerminalJourney {
             .unwrap_or_default()
     }
 
-    /// Lays `settings`, in TOML, over `host`'s installation config, before
-    /// a client starts there.
-    pub(crate) fn configure(&mut self, host: &str, settings: &str) -> Result<(), String> {
-        let path = self.config(host);
-        let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
-        let text = net_harness::with_settings(&text, settings)?;
-        std::fs::write(&path, text).map_err(|error| error.to_string())?;
-        self.record
-            .actions
-            .push(format!("configure {host}: {:?}", settings.trim()));
-        Ok(())
-    }
-
     // --- the terminal ----------------------------------------------------
 
     fn tmux(&self, args: &[&str]) -> Result<String, String> {

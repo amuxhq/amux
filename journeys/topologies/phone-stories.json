@@ -26,9 +26,9 @@
   "settle": true,
   "agents": [
     {
-      "name": "decision-sdk",
+      "name": "decision-claude",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {
         "steps": [
           {
@@ -89,7 +89,7 @@
     {
       "name": "keeper",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "prompt": "Remember this recovery turn.",
       "script": {
         "steps": [
@@ -123,44 +123,13 @@
     {
       "name": "reviewer",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {
         "steps": [
           {
             "text": {
               "chunks": [
                 "I read the review."
-              ]
-            }
-          },
-          "turn_end"
-        ]
-      }
-    },
-    {
-      "name": "decision-pty",
-      "host": "desk",
-      "kind": "claude_pty",
-      "script": {
-        "steps": [
-          {
-            "ask": {
-              "permission": {
-                "name": "Bash",
-                "class": "consequential",
-                "input": {
-                  "command": "deploy --check"
-                },
-                "outcome": {
-                  "output": "deploy check: ok"
-                }
-              }
-            }
-          },
-          {
-            "text": {
-              "chunks": [
-                "The deploy check passed."
               ]
             }
           },

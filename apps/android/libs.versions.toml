@@ -1,8 +1,9 @@
 # The Android app's libraries and their versions: the one place they are
 # edited. scripts/android-deps.py resolves them into third-party/android/BUCK.
 [versions]
-# The Kotlin the Buck2 prelude's compiler is (its kotlincd toolchain), which
-# the compiler plugins below must match exactly.
+# The Kotlin the Buck2 prelude's compiler is (its kotlincd toolchain,
+# `[kotlin] kotlin_version` in .buckconfig), which the compiler plugins below
+# must match exactly. Move the two together.
 kotlin = "2.3.21"
 composeBom = "2026.01.01"
 coreKtx = "1.17.0"

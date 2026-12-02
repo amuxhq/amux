@@ -124,6 +124,25 @@ fn a_row_with_a_bad_key_is_left_out_and_the_rest_read() {
 }
 
 #[test]
+fn an_unreadable_cached_address_list_reads_as_empty_and_keeps_the_pairing() {
+    let mut store = Sqlite::open_in_memory(vec![1; 16]).unwrap();
+    let mut row = a_full_entry().to_row(PEER);
+    row.direct = "not a list".to_string();
+    row.listed = "[{\"addr\": 7}]".to_string();
+    store.put_trusted_host(&row, Durability::Normal).unwrap();
+    let mut kept = TrustStore::default();
+    kept.insert_for_test(
+        PEER,
+        TrustEntry {
+            direct: Vec::new(),
+            listed: Vec::new(),
+            ..a_full_entry()
+        },
+    );
+    assert_eq!(TrustStore::load(&store), kept);
+}
+
+#[test]
 fn trust_store_remembers_a_peers_signed_in_fact_and_platform() {
     let mut store = TrustStore::default();
     store

@@ -1523,12 +1523,22 @@ async fn run_job(runtime: Weak<ProfileRuntime>, job: JobId, op: Job, inputs: Wea
             // an open after it finds the directory gone and takes none.
             let turn = crate::reviews::turn(&path);
             let _turn = turn.lock().await;
+            // Patiently: a process that has just let go of the directory's
+            // lock (the agent's last writes as it ends, a provider it
+            // started going after it) can still put a file in the folder
+            // while it is emptied, which a single pass reports as a folder
+            // not empty. What is still held after that is left, as a
+            // folder no row lists, for the next start's sweep.
             blocking(move || {
                 agent_dir::local_socket::forget_short_addresses(&path);
-                match std::fs::remove_dir_all(&path) {
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                    removed => removed,
+                match os::fs::remove_patiently(&path, os::fs::SHARING_PATIENCE)? {
+                    os::fs::Removed::Gone => {}
+                    os::fs::Removed::Later => tracing::warn!(
+                        dir = %path.display(),
+                        "a removed agent's directory is still in use; the next start removes it"
+                    ),
                 }
+                Ok(())
             })
             .await
         }

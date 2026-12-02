@@ -2084,7 +2084,6 @@ async fn an_agent_created_from_a_paired_device_finishes_the_first_agent_step() {
         .create(wire::CreateAgentRequest {
             cwd: work,
             provider: wire::agents::CLAUDE.into(),
-            kind: wire::Kind::ClaudeSdk as i32,
             ..wire::CreateAgentRequest::default()
         })
         .await
@@ -3102,11 +3101,11 @@ async fn a_host_notices_a_silently_dead_link_at_its_keepalive_and_idle_timeout()
     net.shutdown().await.unwrap();
 }
 
-fn sdk_prompt(text: &str) -> wire::Input {
+fn claude_prompt(text: &str) -> wire::Input {
     wire::Input::new(
         uuid::Uuid::new_v4().as_bytes().to_vec(),
-        wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Prompt(wire::PromptInput {
+        wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: text.to_owned(),
                 attachments: Vec::new(),
             })),
@@ -3177,7 +3176,7 @@ async fn a_call_to_a_host_only_a_lapsed_account_reached_names_the_lapse_at_once(
     let started = std::time::Instant::now();
     let answer = tokio::time::timeout(
         Duration::from_secs(5),
-        w.send_input(sdk_prompt("Are you there?")),
+        w.send_input(claude_prompt("Are you there?")),
     )
     .await;
     let took = started.elapsed();

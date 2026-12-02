@@ -39,10 +39,10 @@ impl Net {
         first: usize,
     ) -> Result<Ack, NetError> {
         let kind = self.agent(agent)?.kind;
-        if kind != FakeKind::ClaudeSdk {
+        if kind != FakeKind::Claude {
             return Err(NetError::Host {
                 host: self.agent(agent)?.host.clone(),
-                error: "a benchmark chat plays into headless Claude".to_owned(),
+                error: "a benchmark chat plays into Claude".to_owned(),
             });
         }
         let host = self.agent(agent)?.host.clone();
@@ -79,7 +79,7 @@ impl Net {
     /// sent into the turn, and answered once the provider has read it.
     async fn steer(&self, agent: &str, text: &str) -> Result<(), NetError> {
         let id = Uuid::new_v4();
-        let kind = FakeKind::ClaudeSdk;
+        let kind = FakeKind::Claude;
         self.input(agent, prompt(kind, id.as_bytes(), text)).await?;
         self.input(
             agent,

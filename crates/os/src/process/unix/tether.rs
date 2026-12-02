@@ -1,4 +1,4 @@
-//! The tether, moved here from pty-host: a shell in the group that
+//! The tether: a shell in the group that
 //! SIGTERMs it when its pipe from us closes (see [`crate::process::Tether`]).
 
 use std::io;

@@ -24,7 +24,7 @@ class RowStateTest {
 
     private fun row(
         attention: Attention,
-        kind: Kind = Kind.ClaudeSdk,
+        kind: Kind = Kind.Claude,
         reach: Reach = Reach.Online(RouteKind.Direct),
         exitCause: ExitCause? = null,
         filing: Filing = Filing.Open,
@@ -40,7 +40,6 @@ class RowStateTest {
             kind = kind,
             provider = if (kind == Kind.Codex) "codex" else "claude",
             providerName = if (kind == Kind.Codex) "Codex" else "Claude",
-            attachable = false,
             attention = attention,
             cwd = "~/src/amux",
             phaseSinceMs = phaseSinceMs,

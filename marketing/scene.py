@@ -6,9 +6,7 @@ agent plays a script from `marketing/scripts`, so the scene is the same on
 every start, and every README image and video take comes from it.
 
 `just scene shots` takes the README's pictures; `just scene film` films the
-takes the launch film is cut from (see `film()`). `just scene native` takes
-the pictures of Claude Code's and Codex's own interfaces, which only the real
-programs can draw, so it runs them (see `native()`).
+takes the launch film is cut from (see `film()`).
 
 The product the agents work on is Tally, an invoicing app whose source is
 `marketing/repo`. Every host holds a clone of it.
@@ -45,8 +43,7 @@ MARK = ".git/amux-scene"
 IMAGES = FOLDER / "images"
 # Where the film's takes land.
 TAKES = FOLDER / "takes"
-# Terminals' colours: amux's chat is photographed in each of THEMES, and the
-# agents' own interfaces in a plain dark terminal.
+# Terminals' colours: amux's chat is photographed in each of THEMES.
 PALETTES = HERE / "palettes"
 THEMES = ("gruvbox-dark", "solarized-light", "catppuccin-mocha")
 HOSTS = {
@@ -59,14 +56,14 @@ HOSTS = {
 # state, oldest first, so the fleet lists them as a day's work would.
 AGENTS = [
     ("deps-bump", "build", "codex", {}),
-    ("api-docs", "laptop", "claude_sdk", {"permission": "acceptEdits"}),
-    ("checkout-redesign", "studio", "claude_sdk", {
+    ("api-docs", "laptop", "claude", {"permission": "acceptEdits"}),
+    ("checkout-redesign", "studio", "claude", {
         "permission": "acceptEdits",
         "prompt": "Redesign checkout as a single page that pays with the client's saved card, "
                   "with clearer errors. Have Codex on build write the payment tests while you work, "
                   "and start a subagent to rewrite the error copy.",
     }),
-    ("db-migration", "laptop", "claude_sdk", {
+    ("db-migration", "laptop", "claude", {
         "mode": "plan",
         "prompt": "Plan moving invoice line items out of the JSONB column into their own table.",
     }),
@@ -204,11 +201,11 @@ def block_to(pane: str, text: str) -> None:
     raise SystemExit(f"scene: never reached {text!r} in {pane}")
 
 
-def shoot(pane: str, name: str, as_named: str | None = None) -> None:
-    """A shot of `pane` kept as NAME-PANE, or as `as_named`."""
+def shoot(pane: str, name: str) -> None:
+    """A shot of `pane` kept as NAME-PANE."""
     taken = Path(output("tui", "shot", pane).splitlines()[0])
     IMAGES.mkdir(parents=True, exist_ok=True)
-    kept = as_named or f"{name}-{pane}"
+    kept = f"{name}-{pane}"
     shutil.copy(taken, IMAGES / f"{kept}.png")
     # The frame beside it is what compose.py redraws at twice the size.
     shutil.copy(taken.with_suffix(".frame.json"), IMAGES / f"{kept}.frame.json")
@@ -882,64 +879,6 @@ def film() -> int:
     return 0
 
 
-# The agents whose own interfaces are photographed: real Claude Code in its
-# terminal and real Codex, on studio, each asked what Tally's few files
-# answer whole, by reading, so neither stops to ask before it is
-# photographed.
-NATIVE = [
-    ("error-copy", "claude_pty", "sonnet",
-     "Which three messages in web/src/checkout/messages.ts leave the client stuck? Suggest a clearer "
-     "one for each, as a short list; don't change the file yet."),
-    ("ledger-race", "codex", "gpt-6-astra",
-     "Is there a race in Ledger::apply in crates/sync/src/ledger.rs? Explain in three sentences; "
-     "don't change any files."),
-]
-# Codex runs here with a scratch home, so it writes the folder in full: a
-# shared one, rather than one under this account's name.
-NATIVE_CLONE = Path("/Users/Shared/tally")
-
-
-def native() -> int:
-    """Photographs NATIVE's agents in their own interfaces, reached the way
-    a person reaches them, with `amux attach` from the terminal client."""
-    folder = clone_at(NATIVE_CLONE, "main")
-    topology = {
-        "hosts": [{"name": "studio", "lan": True, "bonjour": True, "provider": "real"}],
-        "agents": [
-            {"name": name, "host": "studio", "kind": kind, "model": model, "cwd": str(folder), "prompt": prompt}
-            for name, kind, model, prompt in NATIVE
-        ],
-    }
-    path = FOLDER / "native.json"
-    path.write_text(json.dumps(topology, indent=2))
-    if ctl("up", str(path)):
-        return 1
-    tui("open", "studio", "--size", "80x30", "--palette", str(PALETTES / "studio.json"), "--name", "native")
-    time.sleep(2)
-    panes = {name: json.loads(output("--json", "tui", "attach", "native", name))["pane"] for name, *_ in NATIVE}
-    deadline = time.monotonic() + 900
-    while time.monotonic() < deadline:
-        # Claude asks once whether to trust a folder it has not seen, as it
-        # would ask the person; the scene says yes.
-        for name, pane in panes.items():
-            if "Yes, I trust this folder" in screen(pane):
-                keys(pane, "Down")
-                keys(pane, "Enter")
-        fleet = output("fleet", "studio").splitlines()
-        rows = {line.split()[0]: line for line in fleet if line and not line.startswith(" ")}
-        if all("IDLE" in rows.get(name, "") for name, *_ in NATIVE):
-            break
-        time.sleep(5)
-    else:
-        raise SystemExit("scene: the agents never finished")
-    time.sleep(4)
-    for name, kind, *_ in NATIVE:
-        shoot(panes[name], "native", as_named=f"native-{kind}")
-        output("tui", "close", panes[name])
-    output("tui", "close", "native")
-    return 0
-
-
 def main(arguments: list[str]) -> int:
     verb = arguments[0] if arguments else "up"
     reuse = "--reuse" in arguments[1:]
@@ -967,14 +906,8 @@ def main(arguments: list[str]) -> int:
             "store": store,
             "android-store": android_store,
         }.get(verb, lambda: 0)()
-    if verb == "native":
-        build()
-        ctl("down")
-        return native()
     if verb == "down":
         code = ctl("down")
-        if (NATIVE_CLONE / MARK).exists():
-            shutil.rmtree(NATIVE_CLONE)
         for folder, _ in HOSTS.values():
             if (HOME / folder / MARK).exists():
                 shutil.rmtree(HOME / folder)
@@ -982,7 +915,7 @@ def main(arguments: list[str]) -> int:
             if parent != HOME and parent.exists() and not any(parent.iterdir()):
                 parent.rmdir()
         return code
-    print("usage: scene.py up|shots|film|store|android-store|native|down", file=sys.stderr)
+    print("usage: scene.py up|shots|film|store|android-store|down", file=sys.stderr)
     return 2
 
 

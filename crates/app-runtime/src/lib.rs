@@ -38,7 +38,7 @@ use ui_state::AgentKey;
 use ui_view::{FamilyHeader, FleetCard, FleetView, Repository, SettleWarning};
 use values::{AgentAct, Directories, Directory, HostProvider, NewAgent};
 pub use values::{FleetDelta, HostView};
-use wire::{DumpRequest, Filing, Kind};
+use wire::{DumpRequest, Filing};
 
 /// What moved: the fleet, or the chat with this id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -270,26 +270,16 @@ impl AppRuntime {
     }
 
     /// Starts an agent on a host and returns it as the fleet names it: an
-    /// agent of the program the person picked, of the kind the host's entry
-    /// says that program starts as there, so an agent started here is the
-    /// same as one started at the host. What is not picked is the host's
-    /// remembered pick, else the program's own default.
+    /// agent of the program the person picked, which the host starts as it
+    /// starts that program. What is not picked is the host's remembered
+    /// pick, else the program's own default.
     pub async fn create_agent(&self, agent: &NewAgent) -> Result<AgentKey, RpcError> {
-        let kind = self
-            .fleet
-            .state()
-            .host(&agent.host_id)
-            .and_then(|host| host.provider(&agent.provider))
-            .map_or(Kind::Unspecified, wire::ProviderOnHost::kind);
         let chosen = ui_view::NewAgentChoices {
             model: agent.model.clone(),
             effort: agent.effort.clone(),
             permission: agent.permission.clone(),
             mode: agent.mode.clone(),
         };
-        // Unspecified where the host lists no such program yet: the host
-        // starts it as it starts that program, or refuses one it does not
-        // run.
         let created = self
             .client
             .host(&agent.host_id)
@@ -302,7 +292,7 @@ impl AppRuntime {
                 // A value is present here only because the person picked it.
                 remember_model: agent.model.is_some(),
                 remember_effort: agent.effort.is_some(),
-                ..ui_view::create_request(&agent.provider, kind, &chosen)
+                ..ui_view::create_request(&agent.provider, &chosen)
             })
             .await?;
         Ok(ui_state::agent_key(&created))

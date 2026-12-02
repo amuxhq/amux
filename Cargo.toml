@@ -40,7 +40,6 @@ members = [
     "crates/patience",
     "crates/provider-fakes",
     "crates/provider-script",
-    "crates/pty-host",
     "crates/qualification",
     "crates/redaction",
     "crates/relay-core",
@@ -117,7 +116,6 @@ ui-code = { path = "crates/ui-code" }
 ui-state = { path = "crates/ui-state" }
 ui-view = { path = "crates/ui-view" }
 tui = { path = "crates/tui" }
-pty-host = { path = "crates/pty-host" }
 provider-fakes = { path = "crates/provider-fakes" }
 provider-script = { path = "crates/provider-script" }
 test-chats = { path = "crates/test-chats" }
@@ -195,7 +193,6 @@ thiserror = "2"
 uuid = { version = "1", features = ["serde"] }
 futures-util = "0.3"
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
-tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 gethostname = "1"
 async-trait = "0.1"
 # default-features off to avoid enabling both ring and aws-lc-rs (reqwest

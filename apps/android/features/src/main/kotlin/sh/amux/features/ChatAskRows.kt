@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.Surface
@@ -192,26 +191,6 @@ internal fun AskRowView(
                 verb = verb,
                 subject = accessSubject,
                 meta = RowMeta(durationMeta),
-                detail = if (expanded && ask.reason.isNotEmpty()) ask.reason else null,
-                detailMono = false,
-                opens = ask.reason.isNotEmpty(),
-                open = expanded,
-                onClick = onToggleExpand,
-            )
-        }
-        is AskRow.Unanswerable -> {
-            val verb = if (ask.resolution == Resolution.Open) {
-                stringResource(R.string.chat_row_ask_unanswerable_open)
-            } else {
-                val res = ChatWords.resolution(ask.resolution, answered = stringResource(R.string.chat_row_ask_answered))
-                stringResource(R.string.chat_row_ask_unanswerable_resolved, res)
-            }
-            GridRow(
-                kindTag = "unanswerable",
-                glyph = Icons.Outlined.ErrorOutline,
-                accented = ask.resolution == Resolution.Open,
-                rail = rail,
-                verb = verb,
                 detail = if (expanded && ask.reason.isNotEmpty()) ask.reason else null,
                 detailMono = false,
                 opens = ask.reason.isNotEmpty(),

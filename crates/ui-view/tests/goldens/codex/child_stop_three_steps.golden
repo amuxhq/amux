@@ -33,7 +33,7 @@
 == settings
   model* unlisted gpt-6.1-sol "GPT-6.1 Sol" efforts=[]
   permission* unlisted "default" "default" unsettable
-  changes: model NotOffered · effort NotOffered · permission NotOffered · mode NotOffered
+  changes: none
   command /rename source="" hint="<name>" "Rename the agent"
   controls: model=Some("GPT-6.1 Sol") effort=None permission=None mode=None
 == agent sub-4453d686 "Lovelace" started by host/call-spawn
@@ -43,4 +43,4 @@
      1 exec-1 Background { command: "sleep 97; echo LATE", description: "", running: false, duration_ms: None } run[exec-1..exec-1 x1 recent=0 RunCounts { commands: 1, edits: 0, reads: 0, searches: 0, lists: 0, fetches: 0, subagents: 0, other: 0, denied: 0 }]
      2 ended:exec-1 Task { description: "sleep 97; echo LATE", state: Failed, result: "", exit_code: Some(-1) } attention
 == overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
-  changes: Changeability { model: NotOffered, effort: NotOffered, permission: NotOffered, mode: NotOffered } commands=0
+  changes: none commands=0

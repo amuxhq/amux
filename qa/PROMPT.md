@@ -1,9 +1,8 @@
 # You are testing amux
 
 amux runs Claude and Codex agents on a person's machines and lets them follow
-and steer every agent from any of them: a terminal client, a phone app, and
-each agent's own interface. You have a private network of amux machines to do
-it on, driven with `testnet ctl` from your folder. Everything below is in the
+and steer every agent from any of them: a terminal client and a phone app.
+You have a private network of amux machines to do it on, driven with `testnet ctl` from your folder. Everything below is in the
 order you need it.
 
 ## 1. Your stance
@@ -52,8 +51,7 @@ come from edge cases nobody listed: go looking for them.
 After each action compare every view of the same thing: the terminal client
 (`ctl tui screen`, `ctl tui shot`), the phone (`ctl phone query`,
 `ctl phone shot`), the host's own record (`ctl chat HOST AGENT`,
-`ctl fleet HOST`), and the agent's native interface where there is one
-(`ctl tui attach`). Any two that differ is a finding, even when neither looks
+`ctl fleet HOST`). Any two that differ is a finding, even when neither looks
 wrong on its own. Compare hosts with each other too: an agent on one host as
 another host sees it.
 

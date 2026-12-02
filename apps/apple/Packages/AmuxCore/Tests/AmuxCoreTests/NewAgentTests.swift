@@ -10,19 +10,19 @@ final class NewAgentTests: XCTestCase {
         HostProvider(
             provider: "claude", name: "Claude", signInHint: "Run claude and sign in with /login.", version: "",
             capabilities: Capabilities(
-                stopsJob: true, switchesBack: false, attachable: false, resumable: true, sendsNow: true,
+                stopsJob: true, resumable: true, sendsNow: true,
                 images: true, files: true, passesUnknownCommands: true),
             signedIn: true),
         HostProvider(
             provider: "codex", name: "Codex", signInHint: "Run codex login.", version: "",
             capabilities: Capabilities(
-                stopsJob: true, switchesBack: false, attachable: true, resumable: true, sendsNow: true,
+                stopsJob: true, resumable: true, sendsNow: true,
                 images: true, files: true, passesUnknownCommands: false),
             signedIn: true),
         HostProvider(
             provider: "grok", name: "Grok", signInHint: "Sign in with Grok", version: "1.0.50",
             capabilities: Capabilities(
-                stopsJob: false, switchesBack: false, attachable: false, resumable: true, sendsNow: false,
+                stopsJob: false, resumable: true, sendsNow: false,
                 images: false, files: true, passesUnknownCommands: true),
             signedIn: false),
     ]
@@ -181,7 +181,7 @@ final class NewAgentTests: XCTestCase {
     func testTheAgentStartsAsTheOneMostRecentlyAtWorkUntilOneIsPicked() {
         let store = opened()
         store.remember([
-            Cards.row(1, "old", minutesAgo: 30, kind: .claudeSdk),
+            Cards.row(1, "old", minutesAgo: 30, kind: .claude),
             Cards.row(2, "new", minutesAgo: 2, kind: .acp, provider: "grok"),
         ])
         XCTAssertEqual(store.provider, "grok")
@@ -229,13 +229,12 @@ final class NewAgentTests: XCTestCase {
         ],
         commands: [],
         permissions: [
-            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, settable: true, models: []),
-            OfferedPermission(value: "auto", displayName: "Auto", normal: false, neverAsks: false, settable: true, models: ["gpt-6-astra"]),
-            OfferedPermission(value: "locked", displayName: "Locked", normal: false, neverAsks: false, settable: false, models: []),
+            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, models: []),
+            OfferedPermission(value: "auto", displayName: "Auto", normal: false, neverAsks: false, models: ["gpt-6-astra"]),
         ],
         modes: [
-            OfferedMode(value: "default", displayName: "Default", normal: true, settable: true),
-            OfferedMode(value: "plan", displayName: "Plan", normal: false, settable: true),
+            OfferedMode(value: "default", displayName: "Default", normal: true),
+            OfferedMode(value: "plan", displayName: "Plan", normal: false),
         ],
         skills: [], newAgent: nil)
 
@@ -251,7 +250,7 @@ final class NewAgentTests: XCTestCase {
 
         let values = { (choices: [PermissionChoice]) in choices.map(\.value) }
         XCTAssertEqual(values(store.settings?.permissions ?? []), ["default"],
-                       "a permission naming models waits for one of them; one not settable is never offered")
+                       "a permission naming models waits for one of them")
         store.choose(.model("gpt-6-astra"))
         XCTAssertNil(store.effort, "a model's own default effort is no pick of the person's")
         XCTAssertEqual(store.settings?.efforts.first(where: \.current)?.value, "low")
@@ -304,8 +303,8 @@ final class NewAgentTests: XCTestCase {
         let modes = Catalogue(
             models: [], commands: [], permissions: [],
             modes: [
-                OfferedMode(value: "default", displayName: "Default", normal: false, settable: true),
-                OfferedMode(value: "plan", displayName: "Plan", normal: false, settable: true),
+                OfferedMode(value: "default", displayName: "Default", normal: false),
+                OfferedMode(value: "plan", displayName: "Plan", normal: false),
             ],
             skills: [], newAgent: nil)
         store.offered(.success(modes), for: "grok", asked: store.askingOffer(for: "grok"))

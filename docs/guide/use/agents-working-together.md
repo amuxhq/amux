@@ -98,9 +98,6 @@ What an agent is working on is what it said it's working on, or else the
 title of its conversation. It's never your prompt, since every agent can read
 the fleet.
 
-Claude subagents always run in amux's chat, even if you usually chat in Claude
-Code's own interface, so you can read them from any device.
-
 ## Claude's and Codex's own subagents
 
 Claude and Codex can also start helpers of their own inside a conversation,

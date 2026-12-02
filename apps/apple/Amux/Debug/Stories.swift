@@ -135,7 +135,7 @@ enum StoryFleet {
                 .said(.ask(key: "", wants: .run(command: "cargo test -p amux-auth"), why: "", more: 0))),
         ]
         let live: [FleetRow] = [
-            row(3, "flaky-e2e", on: desk, .working, minutes: 1, kind: .claudePty,
+            row(3, "flaky-e2e", on: desk, .working, minutes: 1,
                 .step(ActivityLine(activity: activity(.running(key: "t1")), step: "cargo test -p e2e reconnect", subagents: nil))),
             row(4, "migration", on: desk, .working, minutes: 3, children: 2, expanded: subagents,
                 .step(ActivityLine(activity: activity(.subagents(count: 2)), step: nil, subagents: nil))),
@@ -253,14 +253,14 @@ enum StoryFleet {
 
     private static func row(
         _ index: UInt8, _ name: String, on host: HostView, _ attention: Attention, minutes: Double,
-        kind: Kind = .claudeSdk, reach: Reach = .online(.direct), children: UInt32 = 0,
+        kind: Kind = .claude, reach: Reach = .online(.direct), children: UInt32 = 0,
         branch: String? = nil, exit: ExitCause? = nil, filing: Filing = .open, expanded: Bool = false,
         handle: String? = nil, native: Bool = false, _ second: SecondLine
     ) -> FleetRow {
         FleetRow(
             card: FleetCard(
                 agent: key(index, on: host), name: name, handle: handle ?? name, kind: kind, provider: kind == .codex ? "codex" : "claude", providerName: kind == .codex ? "Codex" : "Claude",
-                attachable: kind == .codex || kind == .claudePty, attention: attention,
+                attention: attention,
                 cwd: native ? "" : "/Users/ada/src/\(name)", phaseSinceMs: ms(minutesAgo: minutes),
                 host: host.name, hostReach: reach, children: children, familyAttention: attention,
                 members: children + 1, descendants: children, backgroundJobs: 0, closeHeld: false, filing: filing,

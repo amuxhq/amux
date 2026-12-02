@@ -17,7 +17,7 @@ use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::value::RawValue;
 
-use crate::{Fact, claude_common, skeleton};
+use crate::{Fact, claude, skeleton};
 
 /// A name the record keeps.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,7 +42,7 @@ pub struct ToolShape {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FactShape {
     /// The kind its protocol tags it as, joined with `/`: `assistant`,
-    /// `stream_event/content_block_delta/text_delta`, `hook/PreToolUse`,
+    /// `stream_event/content_block_delta/text_delta`,
     /// `item/started/commandExecution`, `response`. `unreadable` when the
     /// payload is not a JSON object.
     pub variant: String,
@@ -89,8 +89,8 @@ pub struct Structure {
     pub phase: i32,
 }
 
-/// The fields of a provider fact the shape reads, across Claude's stream,
-/// its transcript and hooks, and Codex's JSON-RPC. Everything else is
+/// The fields of a provider fact the shape reads, across Claude's stream
+/// and the JSON-RPC of Codex and ACP agents. Everything else is
 /// skipped unread.
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -101,8 +101,6 @@ struct Top<'a> {
     subtype: Option<Cow<'a, str>>,
     #[serde(borrow)]
     method: Option<Cow<'a, str>>,
-    #[serde(borrow)]
-    hook_event_name: Option<Cow<'a, str>>,
     id: Option<IgnoredAny>,
     error: Option<IgnoredAny>,
     #[serde(borrow)]
@@ -118,12 +116,6 @@ struct Top<'a> {
     #[serde(borrow)]
     params: Option<&'a RawValue>,
     #[serde(borrow)]
-    tool_name: Option<Cow<'a, str>>,
-    #[serde(borrow)]
-    tool_input: Option<&'a RawValue>,
-    #[serde(borrow)]
-    tool_response: Option<&'a RawValue>,
-    #[serde(borrow, alias = "toolUseResult")]
     tool_use_result: Option<&'a RawValue>,
     #[serde(borrow)]
     claude_code_version: Option<Cow<'a, str>>,
@@ -187,7 +179,7 @@ fn version(text: &str) -> Option<String> {
 /// A tool named the way Claude names one: a tool server's own as
 /// `mcp__<server>__<tool>`, amux's own server excepted.
 fn claude_tool(name: &str) -> Name {
-    let (server, _) = claude_common::split_tool_name(name);
+    let (server, _) = claude::items::split_tool_name(name);
     if server.is_empty() || server == crate::AMUX_TOOL_SERVER {
         Name::Own(name.to_owned())
     } else {
@@ -221,7 +213,7 @@ fn join(parts: &[Option<&str>]) -> String {
 }
 
 /// The shape of any kind's fact. The providers' JSON shares its tags (a
-/// `type`, a `method`, a hook's event name), so one reader serves them all.
+/// `type`, a `method`), so one reader serves them all.
 pub fn fact(fact: &Fact) -> FactShape {
     let Ok(top) = serde_json::from_slice::<Top>(&fact.payload) else {
         return FactShape {
@@ -236,25 +228,7 @@ pub fn fact(fact: &Fact) -> FactShape {
         .as_deref()
         .or(top.version.as_deref())
         .and_then(version);
-    if let Some(hook) = top.hook_event_name.as_deref() {
-        shape.variant = join(&[Some("hook"), Some(hook)]);
-        let server = top.tool_name.as_deref().map(claude_tool);
-        let own = !matches!(server, Some(Name::Server(_)));
-        if top.tool_input.is_some() {
-            tools.push(ToolShape {
-                result: false,
-                name: server.clone(),
-                keys: names(keys(top.tool_input), !own, Some(skeleton::TOOL_INPUT)),
-            });
-        }
-        if top.tool_response.is_some() {
-            tools.push(ToolShape {
-                result: true,
-                name: server,
-                keys: names(keys(top.tool_response), !own, Some(skeleton::TOOL_RESULT)),
-            });
-        }
-    } else if let Some(method) = top.method.as_deref() {
+    if let Some(method) = top.method.as_deref() {
         // Codex's JSON-RPC: a notification, or a request of the server's
         // when it carries an id.
         let params = tagged(top.params);
@@ -419,10 +393,10 @@ fn claude_answer(answer: wire::ClaudeAnswer) -> InputShape {
     answer_of(answer.ask_key, arm)
 }
 
-/// Headless Claude's input.
-pub fn claude_sdk_input(body: &[u8]) -> InputShape {
-    use wire::claude_sdk_input::Of;
-    match wire::ClaudeSdkInput::decode(body)
+/// Claude's input.
+pub fn claude_input(body: &[u8]) -> InputShape {
+    use wire::claude_input::Of;
+    match wire::ClaudeInput::decode(body)
         .ok()
         .and_then(|input| input.of)
     {
@@ -438,25 +412,6 @@ pub fn claude_sdk_input(body: &[u8]) -> InputShape {
         Some(Of::SendNow(send)) => targeting("send_now", &send.queued_input_id),
         Some(Of::StopJob(_)) => plain("stop_job"),
         Some(Of::Mode(_)) => plain("mode"),
-    }
-}
-
-/// Terminal Claude's input.
-pub fn claude_pty_input(body: &[u8]) -> InputShape {
-    use wire::claude_pty_input::Of;
-    match wire::ClaudePtyInput::decode(body)
-        .ok()
-        .and_then(|input| input.of)
-    {
-        None => plain("unreadable"),
-        Some(Of::Prompt(_)) => plain("prompt"),
-        Some(Of::Answer(answer)) => claude_answer(answer),
-        Some(Of::CyclePermissionMode(_)) => plain("cycle_permission_mode"),
-        Some(Of::Clear(_)) => plain("clear"),
-        Some(Of::Interrupt(_)) => plain("interrupt"),
-        Some(Of::Withdraw(withdraw)) => targeting("withdraw", &withdraw.queued_input_id),
-        Some(Of::SendNow(send)) => targeting("send_now", &send.queued_input_id),
-        Some(Of::SwitchBack(_)) => plain("switch_back"),
     }
 }
 
@@ -709,13 +664,6 @@ mod tests {
 
     #[test]
     fn each_providers_tags_name_the_variant() {
-        let hook = shape(
-            Channel::Hook,
-            serde_json::json!({"hook_event_name": "PostToolUse", "tool_name": "Read",
-                "tool_input": {"file_path": "/x"}, "tool_response": {"file": {}}}),
-        );
-        assert_eq!(hook.variant, "hook/PostToolUse");
-        assert_eq!(hook.tools.len(), 2);
         let rpc = shape(
             Channel::Rpc,
             serde_json::json!({"method": "item/completed", "params": {"item":

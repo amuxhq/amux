@@ -94,9 +94,6 @@ data class QuestionDraft(
 internal fun QuestionAskSection(
     cardKey: String,
     questions: List<QuestionView>,
-    takesNote: Boolean,
-    skips: Boolean,
-    replies: Boolean,
     keptDraft: QuestionDraft?,
     onDraftChange: (QuestionDraft) -> Unit,
     onRespond: (List<QuestionResponse>) -> Unit,
@@ -507,102 +504,92 @@ internal fun QuestionAskSection(
                         }
                     }
 
-                    if (takesNote) {
-                        if (noting.getOrElse(index) { false }) {
-                            val notePlaceholder = stringResource(R.string.ask_question_note_placeholder)
-                            AmuxField(
-                                value = notes.getOrElse(index) { "" },
-                                onValueChange = { typed ->
-                                    notes = notes.toMutableList().apply { this[index] = typed }
-                                },
-                                placeholder = notePlaceholder,
-                                singleLine = false,
-                                minLines = 1,
-                                maxLines = 4,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .semantics { contentDescription = notePlaceholder }
-                                    .testTag(AskReviewTags.askQuestionNote(index)),
+                    if (noting.getOrElse(index) { false }) {
+                        val notePlaceholder = stringResource(R.string.ask_question_note_placeholder)
+                        AmuxField(
+                            value = notes.getOrElse(index) { "" },
+                            onValueChange = { typed ->
+                                notes = notes.toMutableList().apply { this[index] = typed }
+                            },
+                            placeholder = notePlaceholder,
+                            singleLine = false,
+                            minLines = 1,
+                            maxLines = 4,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentDescription = notePlaceholder }
+                                .testTag(AskReviewTags.askQuestionNote(index)),
+                        )
+                    } else {
+                        TextButton(
+                            onClick = {
+                                noting = noting.toMutableList().apply { this[index] = true }
+                            },
+                            // Clear of the buttons below, so the two
+                            // targets don't overlap.
+                            modifier = Modifier
+                                .padding(bottom = Space.s)
+                                .testTag(AskReviewTags.askAddNote(index)),
+                            contentPadding = PaddingValues(horizontal = Space.xs, vertical = Space.xs),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.ask_question_add_note),
+                                style = AmuxTheme.typography.bodyEmphasis,
+                                color = colors.ink,
                             )
-                        } else {
-                            TextButton(
-                                onClick = {
-                                    noting = noting.toMutableList().apply { this[index] = true }
-                                },
-                                // Clear of the buttons below, so the two
-                                // targets don't overlap.
-                                modifier = Modifier
-                                    .padding(bottom = Space.s)
-                                    .testTag(AskReviewTags.askAddNote(index)),
-                                contentPadding = PaddingValues(horizontal = Space.xs, vertical = Space.xs),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.ask_question_add_note),
-                                    style = AmuxTheme.typography.bodyEmphasis,
-                                    color = colors.ink,
-                                )
-                            }
                         }
                     }
                 }
 
                 val isTypingOther = others.getOrNull(index) != null
-                if (!tapAnswers || isTypingOther || skips) {
-                    val selectedCount = picks.getOrElse(index) { emptySet() }.size
-                    val singleQuestion = count == 1
-                    val nextLabel = when {
-                        currentQuestion.multiSelect && selectedCount > 0 -> stringResource(
-                            if (singleQuestion) R.string.ask_question_send_selected else R.string.ask_question_next_selected,
-                            selectedCount,
-                        )
-                        singleQuestion -> stringResource(R.string.ask_question_send)
-                        else -> stringResource(R.string.ask_question_next)
-                    }
-
-                    AskButtonPair(
-                        primary = if (!tapAnswers || isTypingOther) {
-                            {
-                                AmuxActionButton(
-                                    label = nextLabel,
-                                    kind = ActionButtonKind.Primary,
-                                    fillWidth = true,
-                                    enabled = answered(index),
-                                    onClick = { advanceFrom(index) },
-                                    modifier = Modifier.testTag(AskReviewTags.ASK_NEXT),
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                        secondary = if (skips) {
-                            {
-                                AmuxActionButton(
-                                    label = stringResource(R.string.ask_question_skip),
-                                    kind = ActionButtonKind.Outline,
-                                    fillWidth = true,
-                                    onClick = { skipAt(index) },
-                                    modifier = Modifier.testTag(AskReviewTags.ASK_SKIP),
-                                )
-                            }
-                        } else {
-                            null
-                        },
+                val selectedCount = picks.getOrElse(index) { emptySet() }.size
+                val singleQuestion = count == 1
+                val nextLabel = when {
+                    currentQuestion.multiSelect && selectedCount > 0 -> stringResource(
+                        if (singleQuestion) R.string.ask_question_send_selected else R.string.ask_question_next_selected,
+                        selectedCount,
                     )
+                    singleQuestion -> stringResource(R.string.ask_question_send)
+                    else -> stringResource(R.string.ask_question_next)
                 }
+
+                AskButtonPair(
+                    primary = if (!tapAnswers || isTypingOther) {
+                        {
+                            AmuxActionButton(
+                                label = nextLabel,
+                                kind = ActionButtonKind.Primary,
+                                fillWidth = true,
+                                enabled = answered(index),
+                                onClick = { advanceFrom(index) },
+                                modifier = Modifier.testTag(AskReviewTags.ASK_NEXT),
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    secondary = {
+                        AmuxActionButton(
+                            label = stringResource(R.string.ask_question_skip),
+                            kind = ActionButtonKind.Outline,
+                            fillWidth = true,
+                            onClick = { skipAt(index) },
+                            modifier = Modifier.testTag(AskReviewTags.ASK_SKIP),
+                        )
+                    },
+                )
             }
 
-            if (replies) {
-                TextButton(
-                    onClick = { replying = true },
-                    modifier = Modifier.testTag(AskReviewTags.ASK_REPLY_LINK),
-                    contentPadding = PaddingValues(horizontal = Space.xs, vertical = Space.xs),
-                ) {
-                    Text(
-                        text = stringResource(R.string.ask_question_reply_instead),
-                        style = AmuxTheme.typography.bodyEmphasis,
-                        color = colors.ink,
-                    )
-                }
+            TextButton(
+                onClick = { replying = true },
+                modifier = Modifier.testTag(AskReviewTags.ASK_REPLY_LINK),
+                contentPadding = PaddingValues(horizontal = Space.xs, vertical = Space.xs),
+            ) {
+                Text(
+                    text = stringResource(R.string.ask_question_reply_instead),
+                    style = AmuxTheme.typography.bodyEmphasis,
+                    color = colors.ink,
+                )
             }
         }
     }

@@ -290,8 +290,8 @@ final class KeyRouting: XCTestCase {
 
     private static func row(_ number: UInt8, _ attention: Attention, filing: Filing = .open) -> FleetRow {
         let card = FleetCard(
-            agent: key(number), name: "Agent \(number)", handle: "agent-\(number)", kind: .claudeSdk,
-            provider: "claude", providerName: "Claude", attachable: false, attention: attention, cwd: "/src/amux",
+            agent: key(number), name: "Agent \(number)", handle: "agent-\(number)", kind: .claude,
+            provider: "claude", providerName: "Claude", attention: attention, cwd: "/src/amux",
             phaseSinceMs: 0, host: "here", hostReach: .online(.direct), children: 0, familyAttention: attention,
             members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: filing, topLevel: true,
             native: false, branch: "main", exitCause: attention == .exited ? .finished : nil, repository: nil)
@@ -304,14 +304,14 @@ final class KeyRouting: XCTestCase {
 
     /// A command to allow, with two refusals: the first takes no note.
     private static let ask = AskCard(
-        kind: .claudeSdk, key: "a", itemKey: "r1", position: 1, count: 1,
+        kind: .claude, key: "a", itemKey: "r1", position: 1, count: 1,
         body: .command(command: "cargo test", cwd: "/src/amux", reason: "", description: "Run the tests"),
         choices: [
             Choice(outcome: .allowOnce, primary: true, takesNote: false),
             Choice(outcome: .deny, primary: false, takesNote: false),
             Choice(outcome: .denyAndStop, primary: false, takesNote: true),
         ],
-        questionNote: false, questionSkip: false, questionReply: false, replyInstead: false, stopsTurn: true,
+        replyInstead: false, stopsTurn: true,
         defaultToNo: false, state: .open)
 
     private static func png() -> Data? {

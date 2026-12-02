@@ -63,8 +63,7 @@
       <path class="arrow-file" d="M656,290 H690" marker-end="url(#ahf)"/>
       <!-- agents -->
       <rect class="file" x="260" y="430" width="110" height="48" rx="4"/>
-      <text class="a" x="315" y="450" text-anchor="middle">journal/</text>
-      <text class="a" x="315" y="466" text-anchor="middle">pty/</text>
+      <text class="a" x="315" y="459" text-anchor="middle">journal/</text>
       <rect class="box" x="390" y="430" width="150" height="48" rx="4"/>
       <text class="t" x="465" y="459" text-anchor="middle">agent process</text>
       <path class="arrow-file" d="M390,454 H370" marker-end="url(#ahf)"/>
@@ -79,8 +78,7 @@
       <text class="s a" x="308" y="418" text-anchor="end">at offset</text>
 
       <rect class="file" x="560" y="430" width="110" height="48" rx="4"/>
-      <text class="a" x="615" y="450" text-anchor="middle">journal/</text>
-      <text class="a" x="615" y="466" text-anchor="middle">pty/</text>
+      <text class="a" x="615" y="459" text-anchor="middle">journal/</text>
       <rect class="box" x="690" y="430" width="150" height="48" rx="4"/>
       <text class="t" x="765" y="459" text-anchor="middle">agent process</text>
       <path class="arrow-file" d="M690,454 H670" marker-end="url(#ahf)"/>

@@ -8,7 +8,7 @@
     {
       "name": "guarded",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {"steps": [
         {"text": {"chunks": ["Only this account reaches me."]}},
         "turn_end",

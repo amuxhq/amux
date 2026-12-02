@@ -66,7 +66,6 @@ impl Screen {
             version: String::new(),
             local_host,
             layout: None,
-            chat_in: settings::ChatInSetting::Amux,
             system_clipboard: false,
         };
         let app = tui::App::new(client, fleet, config);

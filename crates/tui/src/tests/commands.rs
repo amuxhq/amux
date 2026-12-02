@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// A headless Claude chat offering clear, compact, context, cost, init,
+/// A Claude chat offering clear, compact, context, cost, init,
 /// pr-comments, review, security-review, code-review:review and
 /// release-notes, beside amux's own model, effort and rename.
 fn chat() -> (ChatView, SessionState) {

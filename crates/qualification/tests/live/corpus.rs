@@ -1,8 +1,7 @@
-//! The Claude corpus: sessions amux drives so that what Claude says in them,
-//! headless or in a terminal, is recorded, joined to the Claude
-//! corpora (`claude-probe join`), and replayed by the interpreter's
-//! goldens, the views' goldens, the fakes' conformance run and the strict
-//! decode tests. What only terminal Claude does is in pty.rs.
+//! The Claude corpus: sessions amux drives so that what Claude says in them
+//! is recorded, joined to the Claude corpus (`claude-probe join`), and
+//! replayed by the interpreter's goldens, the views' goldens, the fakes'
+//! conformance run and the strict decode tests.
 //!
 //! Each is a thing a person does through amux (a conversation compacted or
 //! cleared, a model, permission or effort changed, a question or a tool
@@ -14,7 +13,7 @@
 use ui_state::{ItemBody, OpenAsk};
 use wire::claude_item::Kind as Claude;
 use wire::{
-    ClaudeSdkInput, Input, Kind, PromptInput, claude_answer, claude_sdk_input, send_input_response,
+    ClaudeInput, Input, Kind, PromptInput, claude_answer, claude_input, send_input_response,
 };
 
 use super::asks::{Answer, questions, settled};
@@ -34,15 +33,15 @@ const TWO_COMMANDS: &str = "Use Bash to run exactly: python3 -c 'import time; ti
      echo S1. Then use Bash to run exactly: python3 -c 'import time; time.sleep(5)'; echo S2. \
      Then reply exactly DONE plus any extra words the user asked for.";
 
-fn sdk(of: claude_sdk_input::Of) -> wire::KindInput {
-    wire::KindInput::ClaudeSdk(ClaudeSdkInput { of: Some(of) })
+fn claude(of: claude_input::Of) -> wire::KindInput {
+    wire::KindInput::Claude(ClaudeInput { of: Some(of) })
 }
 
-/// The session's items: both Claude kinds write the same ones.
+/// The session's items.
 pub(super) fn claude_items(log: &Log) -> Vec<Claude> {
     log.ordered()
         .into_iter()
-        .filter_map(|item| match ItemBody::decode(Kind::ClaudeSdk, &item.body) {
+        .filter_map(|item| match ItemBody::decode(Kind::Claude, &item.body) {
             ItemBody::Claude(body) => Some(body),
             _ => None,
         })
@@ -231,9 +230,7 @@ impl Install {
             2,
         )
         .await?;
-        // Headless Claude ends a turn for the command; in a terminal it is
-        // Claude's own and ends none, and its rows land after the hook that
-        // reports the new conversation.
+        // Claude ends a turn for the command.
         self.send(scenario, "/compact").await?;
         follow
             .until(TURN, "the compaction", |log| {
@@ -244,15 +241,8 @@ impl Install {
                     && log.phase() == wire::Phase::Idle
             })
             .await?;
-        if self.kind == Kind::ClaudeSdk {
-            expect_outcome(follow.turn_end(3).await?, wire::TurnOutcome::Completed)?;
-            return self.judged(scenario, &follow);
-        }
-        self.note_model(&follow);
-        let mut live = follow.snapshot().shape(self.kind);
-        live.command_typed_unseen();
-        judge(&self.captured(scenario)?.shape(self.kind), &live)?;
-        Ok(Verdict::Pass)
+        expect_outcome(follow.turn_end(3).await?, wire::TurnOutcome::Completed)?;
+        self.judged(scenario, &follow)
     }
 
     /// A turn, then the conversation cleared: the session reads cleared.
@@ -272,7 +262,7 @@ impl Install {
             1,
         )
         .await?;
-        self.input(&agent, sdk(claude_sdk_input::Of::Clear(wire::Clear {})))
+        self.input(&agent, claude(claude_input::Of::Clear(wire::Clear {})))
             .await?;
         follow
             .until(TURN, "a cleared boundary", |log| {
@@ -295,14 +285,14 @@ impl Install {
         };
         self.input(
             &agent,
-            sdk(claude_sdk_input::Of::Permission(wire::SetPermission {
+            claude(claude_input::Of::Permission(wire::SetPermission {
                 value: "acceptEdits".into(),
             })),
         )
         .await?;
         self.input(
             &agent,
-            sdk(claude_sdk_input::Of::Model(wire::SetModel {
+            claude(claude_input::Of::Model(wire::SetModel {
                 model: Some("sonnet".into()),
             })),
         )
@@ -332,6 +322,116 @@ impl Install {
         self.judged(scenario, &follow)
     }
 
+    /// A command asked about and answered from amux by `answer`, given the
+    /// ask: the call ends decided as `decided`.
+    async fn permission_answered(
+        &self,
+        scenario: Scenario,
+        command: &str,
+        answer: impl Fn(&wire::ClaudePermissionAsk) -> Result<wire::permission_answer::Of, String>,
+        decided: wire::DecisionOutcome,
+    ) -> Result<Verdict, String> {
+        let (agent, follow) = match self
+            .claude_agent(scenario, super::CLAUDE_MODEL, &[], &[])
+            .await?
+        {
+            Ok(ready) => ready,
+            Err(verdict) => return Ok(verdict),
+        };
+        self.send(
+            scenario,
+            &format!("Use the Bash tool to run exactly: {command}. Then stop."),
+        )
+        .await?;
+        let kind = self.kind;
+        let mut asked = 0;
+        self.drive(
+            &agent,
+            &follow,
+            "the command to be decided and the turn to end",
+            |ask| match ask {
+                OpenAsk::Claude(claude) => match &claude.body {
+                    Some(wire::claude_ask::Body::Permission(permission)) => {
+                        asked += 1;
+                        Ok(Answer::Claude(claude_answer::Of::Permission(
+                            wire::PermissionAnswer {
+                                of: Some(answer(permission)?),
+                            },
+                        )))
+                    }
+                    _ => self.by_the_way(ask),
+                },
+                _ => self.by_the_way(ask),
+            },
+            |log| settled(kind, log),
+        )
+        .await?;
+        if asked == 0 {
+            return Err("the command was not asked about".into());
+        }
+        let outcomes: Vec<_> = tools(&follow.snapshot())
+            .iter()
+            .filter_map(|call| call.decision.as_ref().map(|decision| decision.outcome()))
+            .collect();
+        if !outcomes.contains(&decided) {
+            return Err(format!(
+                "no call reads {}: {outcomes:?}",
+                decided.as_str_name()
+            ));
+        }
+        self.judged(scenario, &follow)
+    }
+
+    /// A command allowed with the first scope Claude offered: the call
+    /// runs and the file exists.
+    pub(super) async fn permission_scoped(&self) -> Result<Verdict, String> {
+        let scenario = Scenario::PermissionScoped;
+        let effect = self.project(scenario)?.join("allow-scoped.txt");
+        let verdict = self
+            .permission_answered(
+                scenario,
+                "printf allow-scoped > allow-scoped.txt; printf allow-scoped",
+                |ask| {
+                    if ask.scopes.is_empty() {
+                        return Err("the ask offered no scope".into());
+                    }
+                    Ok(wire::permission_answer::Of::Allow(wire::PermissionAllow {
+                        scope: Some(0),
+                    }))
+                },
+                wire::DecisionOutcome::Allowed,
+            )
+            .await?;
+        if matches!(verdict, Verdict::Pass) && !effect.exists() {
+            return Err(format!("allowed, but {} does not exist", effect.display()));
+        }
+        Ok(verdict)
+    }
+
+    /// A command denied with a note: the call reads denied, the note
+    /// reaches Claude and the file is never made.
+    pub(super) async fn permission_denied(&self) -> Result<Verdict, String> {
+        let scenario = Scenario::PermissionDenied;
+        let effect = self.project(scenario)?.join("denied.txt");
+        let verdict = self
+            .permission_answered(
+                scenario,
+                "printf denied > denied.txt",
+                |_| {
+                    Ok(wire::permission_answer::Of::Deny(wire::PermissionDeny {
+                        note: "Use a read-only command instead".into(),
+                        stop: false,
+                    }))
+                },
+                wire::DecisionOutcome::Denied,
+            )
+            .await?;
+        if effect.exists() {
+            return Err(format!("denied, but {} exists", effect.display()));
+        }
+        Ok(verdict)
+    }
+
     /// A turn at a launch effort, then the effort changed and a second
     /// turn: the session reads each in turn.
     pub(super) async fn effort(&self) -> Result<Verdict, String> {
@@ -343,7 +443,7 @@ impl Install {
             Ok(ready) => ready,
             Err(verdict) => return Ok(verdict),
         };
-        let effort = |follow: &Follow| follow.snapshot().state(Kind::ClaudeSdk).effort;
+        let effort = |follow: &Follow| follow.snapshot().state(Kind::Claude).effort;
         self.turn(
             scenario,
             &follow,
@@ -356,7 +456,7 @@ impl Install {
         }
         self.input(
             &agent,
-            sdk(claude_sdk_input::Of::Effort(wire::SetEffort {
+            claude(claude_input::Of::Effort(wire::SetEffort {
                 effort: Some("high".into()),
             })),
         )
@@ -835,7 +935,7 @@ impl Install {
         .await
     }
 
-    /// Headless Claude offers its task tools only when its launch names
+    /// Claude offers its task tools only when its launch names
     /// them. Their calls are no items of their own: they make the agent's
     /// task list.
     pub(super) async fn task_list(&self) -> Result<Verdict, String> {
@@ -936,7 +1036,7 @@ impl Install {
             .map_err(|error| format!("the image upload: {error}"))?;
         self.send_input(
             &agent,
-            sdk(claude_sdk_input::Of::Prompt(PromptInput {
+            claude(claude_input::Of::Prompt(PromptInput {
                 text: "Name the color of the attached image in one word. Then read square.png \
                        in the working directory with the Read tool and say whether it is the \
                        same image."
@@ -962,21 +1062,12 @@ impl Install {
     }
 
     /// A rejected credential: the turn fails and the sign-in reads failed.
-    /// Terminal Claude asks in its own terminal whether to use an API key
-    /// it finds in its environment, and remembers the answer in the
-    /// owner's own settings; one its key helper prints it takes unasked.
     pub(super) async fn sign_in_problem(&self) -> Result<Verdict, String> {
         let scenario = Scenario::SignInProblem;
         const KEY: &str = "sk-ant-api03-amux-live-invalid";
-        let settings = match self.kind {
-            Kind::ClaudePty => serde_json::json!({
-                "apiKeyHelper": format!("echo {KEY}"),
-                "env": {"CLAUDE_CODE_MAX_RETRIES": "2"},
-            }),
-            _ => serde_json::json!({
-                "env": {"ANTHROPIC_API_KEY": KEY, "CLAUDE_CODE_MAX_RETRIES": "2"},
-            }),
-        }
+        let settings = serde_json::json!({
+            "env": {"ANTHROPIC_API_KEY": KEY, "CLAUDE_CODE_MAX_RETRIES": "2"},
+        })
         .to_string();
         let agent = self
             .create_as(
@@ -995,20 +1086,13 @@ impl Install {
         .await?;
         follow.turn_end(1).await?;
         let kind = self.kind;
-        // Terminal Claude reports no sign-in: its problem is the error row
-        // written in place of an answer.
         follow
             .until(TURN, "the sign-in to read the problem", |log| {
                 log.phase() == wire::Phase::Idle
-                    && match kind {
-                        Kind::ClaudePty => claude_items(log)
-                            .iter()
-                            .any(|item| matches!(item, Claude::ApiError(_))),
-                        _ => !matches!(
-                            log.state(kind).sign_in.state(),
-                            wire::SignInState::SignedIn | wire::SignInState::Unspecified
-                        ),
-                    }
+                    && !matches!(
+                        log.state(kind).sign_in.state(),
+                        wire::SignInState::SignedIn | wire::SignInState::Unspecified
+                    )
             })
             .await?;
         self.judged(scenario, &follow)
@@ -1040,7 +1124,7 @@ impl Install {
             })
             .await?;
         let prompt = |text: &str| {
-            sdk(claude_sdk_input::Of::Prompt(PromptInput {
+            claude(claude_input::Of::Prompt(PromptInput {
                 text: text.into(),
                 attachments: Vec::new(),
             }))
@@ -1052,7 +1136,7 @@ impl Install {
             .await?;
         self.input(
             &agent,
-            sdk(claude_sdk_input::Of::SendNow(wire::SendQueuedNow {
+            claude(claude_input::Of::SendNow(wire::SendQueuedNow {
                 queued_input_id: steered,
             })),
         )
@@ -1369,7 +1453,7 @@ impl Install {
         let review = self.review_fixture(scenario, &agent)?;
         self.send_input(
             &agent,
-            sdk(claude_sdk_input::Of::Prompt(Self::review_prompt(review))),
+            claude(claude_input::Of::Prompt(Self::review_prompt(review))),
         )
         .await?;
         self.settle(&agent, &follow, "the review to be read", |ask| {

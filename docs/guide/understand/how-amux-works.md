@@ -63,9 +63,8 @@ again when you resume it.
 
 An agent left idle with a long conversation is compacted before its
 provider's prompt cache runs out, so the next message you send carries a
-summary rather than the whole conversation read afresh. Claude in a
-terminal does this itself; amux does it for headless Claude after about 55
-minutes, when the conversation holds 200,000 tokens or more and Claude
+summary rather than the whole conversation read afresh. amux does it for
+Claude after about 55 minutes, when the conversation holds 200,000 tokens or more and Claude
 keeps its cache for an hour, and for Codex after about 25 minutes, when the
 thread holds 100,000 tokens or more. The chat marks it
 **Compacted while idle**. Nothing is compacted once the cache has gone,

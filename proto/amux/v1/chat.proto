@@ -187,11 +187,9 @@ enum ToolClass {
 message ToolDecision {
   DecisionOutcome outcome = 1;
   string note = 2;
-  // Answered in the provider's own interface rather than through amux.
-  bool elsewhere = 3;
   // What an allowance granted beyond this one call. Absent when it allowed
   // the call alone, and when the provider did not say which choice was
-  // made: Claude's own terminal does not report it.
+  // made.
   oneof granted {
     ClaudeGrant claude = 4;
     CodexGrant codex = 5;
@@ -410,8 +408,6 @@ message OfferedPermission {
   bool normal = 3;
   // Acts without asking; clients warn.
   bool never_asks = 4;
-  // False: only reachable in the provider's own interface.
-  bool settable = 5;
   // Empty: every model. Otherwise only these.
   repeated string models = 6;
   // Once where the value sat on a permission scale shared by every
@@ -424,7 +420,6 @@ message OfferedMode {
   string value = 1;
   string display_name = 2;
   bool normal = 3;
-  bool settable = 4;
 }
 
 // A model the provider offers this session, as the provider lists it.
@@ -469,7 +464,6 @@ message ClaudeAsk {
     PlanAsk plan = 5;
     FormAsk form = 6;
     LinkAsk link = 7;
-    UnanswerableAsk unanswerable = 8;
   }
   int64 opened_at_ms = 9;
 }
@@ -491,9 +485,6 @@ message ClaudePermissionAsk {
 
 message QuestionAsk {
   repeated Question questions = 1;
-  // The provider's own dialog rather than a question the agent asked in a
-  // turn (Claude's folder trust): there is no turn to reply into instead.
-  bool provider_dialog = 2;
 }
 
 message Question {
@@ -565,8 +556,8 @@ message AccessGrant {
   repeated string network_hosts = 5;
 }
 
-// An ask that is the work: a question, a tool server's form or link, an
-// access grant, or something the provider shows that this build cannot read.
+// An ask that is the work: a question, a tool server's form or link, or an
+// access grant.
 // It is its own item, written when the ask opens (the ask's
 // item_key names it) and revised once with how it closed, so its decision
 // row stays in the chat after the ask leaves the snapshot.
@@ -576,7 +567,6 @@ message AskItem {
     FormAsk form = 2;
     LinkAsk link = 3;
     AccessGrant access = 4;
-    UnanswerableAsk unanswerable = 5;
   }
   // Absent while the ask is open.
   AskClosed closed = 6;
@@ -618,12 +608,6 @@ message AnsweredQuestion {
   // The person's note on this question. Nothing picked, typed or hidden
   // means the question was skipped.
   optional string note = 4;
-}
-
-// The provider is asking something this build cannot read; the only way out
-// here is to stop the agent or attach a terminal.
-message UnanswerableAsk {
-  string reason = 1;
 }
 
 message TaskList {

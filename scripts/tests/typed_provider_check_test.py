@@ -18,7 +18,7 @@ typed = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = typed
 SPEC.loader.exec_module(typed)
 
-FACTS = "crates/interpret/src/claude_pty/facts.rs"
+FACTS = "crates/interpret/src/claude/facts.rs"
 
 
 class TypedProviderCheckTest(unittest.TestCase):
@@ -83,7 +83,8 @@ class TypedProviderCheckTest(unittest.TestCase):
         self.assertIn("in planted", out)
 
     def test_test_modules_are_not_searched(self):
-        source = self.root / FACTS
+        # A file with a test module, which everything after it is part of.
+        source = self.root / "crates/interpret/src/codex/mod.rs"
         source.write_text(source.read_text() + '\nfn after_tests() { let _ = serde_json::json!({}); }\n')
         self.assertEqual(self.check()[0], 0)
 

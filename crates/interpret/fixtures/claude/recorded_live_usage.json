@@ -1,0 +1,10 @@
+{
+  "about": "One turn, then the provider's usage windows are read.",
+  "spec": {
+    "created_at_ms": 0
+  },
+  "recording": {
+    "path": "live/usage/io.jsonl",
+    "format": "claude_io"
+  }
+}

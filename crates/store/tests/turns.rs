@@ -33,7 +33,7 @@ fn fresh() -> Fresh {
     let mut store = Sqlite::open(&dir.path().join("store.sqlite"), OWN).unwrap();
     let agent = own("a");
     store
-        .put_agent(&AgentRow::new(agent.clone(), wire::Kind::ClaudeSdk, "/src"))
+        .put_agent(&AgentRow::new(agent.clone(), wire::Kind::Claude, "/src"))
         .unwrap();
     Fresh {
         store,
@@ -73,7 +73,7 @@ fn item(key: &str, turn: u64, at_ms: i64) -> Item {
     Item {
         key: key.into(),
         text: format!("text of {key}"),
-        kind: wire::Kind::ClaudeSdk as i32,
+        kind: wire::Kind::Claude as i32,
         body: vec![1],
         at_ms,
         turn,
@@ -452,7 +452,7 @@ fn the_report_to_a_parent_takes_its_text_from_the_answer_keys() {
 fn a_provider_subagents_turns_are_filed_under_its_own_row() {
     let mut fresh = fresh();
     let sub = own("sub");
-    let mut row = AgentRow::new(sub.clone(), wire::Kind::ClaudeSdk, "/src");
+    let mut row = AgentRow::new(sub.clone(), wire::Kind::Claude, "/src");
     row.parent = Some(fresh.agent.clone());
     row.native = Some(wire::NativeChild {
         provider_child_id: "task-1".into(),
@@ -585,7 +585,7 @@ fn a_dump_redacts_turn_bodies() {
 fn copy(dir: &tempfile::TempDir) -> Sqlite {
     let mut store = Sqlite::open(&dir.path().join("copy.sqlite"), PEER).unwrap();
     store
-        .put_agent(&AgentRow::new(own("a"), wire::Kind::ClaudeSdk, "/src"))
+        .put_agent(&AgentRow::new(own("a"), wire::Kind::Claude, "/src"))
         .unwrap();
     store
 }

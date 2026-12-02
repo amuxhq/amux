@@ -9,9 +9,8 @@ with "claude" or "codex" instead is how a new kind of agent ends up drawn as
 Claude or Codex without anyone noticing, so this check searches the client
 crates for both:
 
-- a `Kind` variant named (`Kind::ClaudePty`, `Kind::ClaudeSdk`,
-  `Kind::Codex`, `Kind::Acp`), which is how a match or a comparison on the
-  kind is written;
+- a `Kind` variant named (`Kind::Claude`, `Kind::Codex`, `Kind::Acp`),
+  which is how a match or a comparison on the kind is written;
 - a provider id written out (`"claude"`, `"codex"`, a built-in ACP agent's
   id such as `"opencode"`, `agents::CLAUDE`, `agents::CODEX`). The built-in
   ids are read from `wire::agents::BUILT_INS`, so a new built-in is searched
@@ -26,7 +25,7 @@ too, so the list cannot outlive the code it describes. Test modules, items and
 files are not searched.
 
 The Apple apps' Swift is searched the same way: a `Kind` case written as
-`.claudePty`, `.claudeSdk`, `.codex` or `.acp`, and a provider id written out
+`.claude`, `.codex` or `.acp`, and a provider id written out
 as a string. Their tests, stories and debug catalogue are not searched: they
 build fixtures of every kind. (The generated values are a build output, never
 in the tree.)
@@ -80,7 +79,7 @@ def built_in_ids(root: Path) -> list[str]:
 def patterns(root: Path):
     ids = "|".join(re.escape(id) for id in ["claude", "codex", *built_in_ids(root)])
     return [
-        ("a kind matched", re.compile(r"\bKind::(ClaudePty|ClaudeSdk|Codex|Acp)\b")),
+        ("a kind matched", re.compile(r"\bKind::(Claude|Codex|Acp)\b")),
         ("a provider named", re.compile(rf'"({ids})"')),
         ("a provider named", re.compile(r"\bagents::(CLAUDE|CODEX)\b")),
     ]
@@ -93,8 +92,10 @@ def swift_patterns(root: Path):
     ids = "|".join(re.escape(id) for id in ["claude", "codex", *built_in_ids(root)])
     return [
         # A case written bare (`.codex`), not a member of a type
-        # (`Palette.codex`).
-        ("a kind matched", re.compile(r"(?<![\w)\]])\.(claudePty|claudeSdk|codex|acp)\b")),
+        # (`Palette.codex`), and without a payload: `Kind`'s cases carry
+        # none, while another enum's same-named case may (`PermissionGrant`'s
+        # `.claude(...)`).
+        ("a kind matched", re.compile(r"(?<![\w)\]])\.(claude|codex|acp)\b(?!\()")),
         ("a provider named", re.compile(rf'"({ids})"')),
     ]
 TESTS = re.compile(r"^#\[cfg\(test\)\]")

@@ -109,8 +109,8 @@ pub(crate) fn replied(asked: &QuestionAsk, reply: &ReplyInstead) -> Option<AskCl
     })
 }
 
-/// Questions answered in Claude's own interface, from the answers and
-/// notes Claude recorded, each by its question's text. Claude joins picked
+/// Questions as Claude recorded their answers in the tool's result, from
+/// its answers and notes, each by its question's text. Claude joins picked
 /// labels with ", " and adds a typed answer after them; a question it has
 /// no answer for was skipped.
 pub(crate) fn recorded_by_claude(
@@ -492,10 +492,6 @@ pub(crate) fn describe(item: &AskItem) -> String {
         Some(ask_item::Ask::Access(access)) => format!(
             "access read={:?} write={:?} network={}",
             access.read, access.write, access.network
-        ),
-        Some(ask_item::Ask::Unanswerable(unanswerable)) => format!(
-            "unanswerable {}",
-            Value::String(unanswerable.reason.clone())
         ),
         None => "none".into(),
     };

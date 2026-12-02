@@ -52,15 +52,11 @@ pub struct TuiConfig {
     pub initial_chat: Option<Vec<u8>>,
     /// This build's version, compared with the daemon's.
     pub version: String,
-    /// The profile's host on this machine: only its agents' terminals are
-    /// here to attach to.
+    /// The profile's host on this machine.
     pub local_host: Vec<u8>,
     /// Where this client keeps its layout between runs; None keeps it for
     /// this run only.
     pub layout: Option<std::path::PathBuf>,
-    /// Where the person chats with their agents: in amux, or in each
-    /// agent's own terminal, attached on start.
-    pub chat_in: settings::ChatInSetting,
     /// This client runs on the machine the person sits at, so a copy can
     /// go straight to its clipboard as well as through the terminal.
     pub system_clipboard: bool,
@@ -319,8 +315,6 @@ pub enum AppEvent {
     Started {
         agent: Box<Agent>,
         open: bool,
-        /// Used in its own terminal: attach to it rather than open its chat.
-        attach: bool,
     },
     /// Creating an agent from home's draft failed; the draft is kept.
     StartFailed(String),
@@ -407,8 +401,6 @@ type OfferAsked = (Vec<u8>, String, Option<Vec<u8>>);
 pub enum Flow {
     Continue,
     Quit,
-    /// Hand the terminal to this agent's own interface.
-    Attach(Box<Agent>),
 }
 
 pub struct OpenChat {
@@ -488,47 +480,11 @@ fn now_ms() -> i64 {
     SystemClock.now_ms()
 }
 
-/// Why an agent's own terminal cannot be attached from here: raw attach
-/// reads the agent's directory on this machine, headless Claude has no
-/// terminal at all, and a stopped agent's terminal is gone until it is
-/// resumed. Its chat is the way in either way.
-pub(crate) fn terminal_refusal(
-    fleet: &ui_state::FleetState,
-    agent: &Agent,
-    config: &TuiConfig,
-) -> Option<String> {
-    terminal_elsewhere(fleet, agent, config).or_else(|| {
-        (agent.lifecycle() == wire::Lifecycle::Exited).then(|| "it is stopped".to_owned())
-    })
-}
-
 /// The agent a fleet key names, as a call to its host is addressed.
 fn agent_ref(key: &AgentKey) -> AgentRef {
     AgentRef {
         host_id: key.host.clone(),
         agent_id: key.agent.clone(),
-    }
-}
-
-/// Why `agent` has no terminal on this machine at all, running or not.
-fn terminal_elsewhere(
-    fleet: &ui_state::FleetState,
-    agent: &Agent,
-    config: &TuiConfig,
-) -> Option<String> {
-    let host = fleet.host(&agent.host_id);
-    if agent.native.is_some() {
-        // Its parent's provider runs it inside the parent's own process.
-        Some("a subagent has no terminal of its own".to_owned())
-    } else if agent.host_id != config.local_host {
-        Some("its terminal is on another device".to_owned())
-    } else if !ui_state::offered_capabilities(host, agent).attachable {
-        Some(format!(
-            "{} has no terminal here",
-            ui_state::provider_name(host, agent)
-        ))
-    } else {
-        None
     }
 }
 
@@ -677,7 +633,6 @@ impl App {
             version: config.version.clone(),
             local_host: config.local_host.clone(),
             working_dir: config.working_dir.to_string_lossy().into_owned(),
-            chat_in: config.chat_in,
         });
         let layout = Layout::load(config.layout.as_deref());
         App {
@@ -871,12 +826,7 @@ impl App {
                             self.fleet.close(&open.agent);
                             self.keep_draft(open);
                         }
-                        let fleet = self.fleet.state();
-                        let terminal = fleet.agent(&agent).is_some_and(|entry| {
-                            terminal_elsewhere(&fleet, entry, &self.config).is_none()
-                        });
-                        drop(fleet);
-                        let mut view = ChatView::new(agent.agent.clone(), now_ms(), terminal);
+                        let mut view = ChatView::new(agent.agent.clone(), now_ms());
                         if let Some(kept) = kept {
                             view.editor.set(&kept.text, kept.attachments);
                         }
@@ -1093,25 +1043,11 @@ impl App {
                 }
                 self.host_offers.insert(hash, catalogue);
             }
-            AppEvent::Started {
-                agent,
-                open,
-                attach,
-            } => {
+            AppEvent::Started { agent, open } => {
                 self.home.started();
                 let key = ui_state::agent_key(&agent);
                 self.home.select(key.clone());
-                if attach {
-                    // Straight into its own terminal; where it has none
-                    // here, its chat opens and says why.
-                    let why = terminal_refusal(&self.fleet.state(), &agent, &self.config);
-                    let Some(why) = why else {
-                        return Flow::Attach(agent);
-                    };
-                    self.notice(format!("{why}; its chat opens instead"), Tone::Warn);
-                    self.config.initial_chat = Some(agent.agent_id.clone());
-                    self.fleet_changed();
-                } else if open {
+                if open {
                     // The inventory may not list it yet; the chat opens
                     // once it does.
                     self.config.initial_chat = Some(agent.agent_id.clone());
@@ -1423,7 +1359,7 @@ impl App {
                     self.fleet.state().agent(&chat.agent),
                     &self.config.local_host,
                 )
-                .sibling(state.agent().provider.as_str(), self.config.chat_in);
+                .sibling(state.agent().provider.as_str());
                 drop(state);
                 self.close_chat();
                 self.home.new_agent(setup);
@@ -1437,11 +1373,6 @@ impl App {
                     drop(state);
                     self.notice("no base branch to compare with", Tone::Info);
                 }
-            }
-            KeyCode::Char('a') => {
-                let agent = chat.agent.clone();
-                drop(state);
-                return self.raw_attach(&agent).unwrap_or(Flow::Continue);
             }
             // Bare `x` only: Ctrl+X interrupts in a chat, and Ctrl held
             // through the leader must not turn an interrupt into a settle.
@@ -1754,7 +1685,6 @@ impl App {
             FleetEffect::DismissSetup => self.dismiss_setup(),
             FleetEffect::Report => self.report_asked = true,
             FleetEffect::Open(agent) => self.open(agent),
-            FleetEffect::Attach(agent) => return self.raw_attach(&agent),
             FleetEffect::PasteClipboard => {
                 if let Err(error) = self.home.paste_clipboard(read_clipboard()) {
                     self.notice(error, Tone::Warn);
@@ -1767,7 +1697,6 @@ impl App {
                 files,
                 open,
             } if !files.is_empty() => {
-                let attach = setup.chat_in == settings::ChatInSetting::Native;
                 let fleet = self.fleet.clone();
                 let events = self.events.clone();
                 self.spawn(async move {
@@ -1785,7 +1714,6 @@ impl App {
                     Some(AppEvent::Started {
                         agent: Box::new(agent),
                         open,
-                        attach,
                     })
                 });
             }
@@ -1796,10 +1724,7 @@ impl App {
                 open,
                 ..
             } => {
-                let attach = setup.chat_in == settings::ChatInSetting::Native;
                 self.spawn(async move {
-                    // An agent used in its own terminal gets its first
-                    // prompt there.
                     let prompt = if text.trim().is_empty() && attachments.is_empty() {
                         None
                     } else {
@@ -1811,7 +1736,6 @@ impl App {
                         Ok(agent) => AppEvent::Started {
                             agent: Box::new(agent),
                             open,
-                            attach,
                         },
                         Err(error) => AppEvent::StartFailed(error.to_string()),
                     })
@@ -1928,14 +1852,6 @@ impl App {
             ChatEffect::Answer(input) => self.spawn(async move {
                 let _ = session.answer(input).await;
                 None
-            }),
-            ChatEffect::SwitchBack => self.spawn(async move {
-                session.switch_back().await.err().map(|error| {
-                    AppEvent::Notice(
-                        format!("could not switch back: {}", plain(error)),
-                        Tone::Warn,
-                    )
-                })
             }),
             ChatEffect::StopJob { key } => {
                 self.spawn(async move {
@@ -2143,10 +2059,6 @@ impl App {
                 self.leader_since = None;
                 return Some(self.chord(KeyEvent::new(KeyCode::Char(letter), KeyModifiers::NONE)));
             }
-            ChatEffect::RawAttach => {
-                let agent = chat.agent.clone();
-                return self.raw_attach(&agent);
-            }
             ChatEffect::OpenAgent(agent) => {
                 if self.fleet.state().agent(&agent).is_none() {
                     self.notice("that agent is not listed yet", Tone::Info);
@@ -2172,25 +2084,6 @@ impl App {
             Ok(None) if announce => self.notice("copied", Tone::Info),
             Ok(None) => {}
             Err(error) => self.notice(format!("could not copy: {error}"), Tone::Warn),
-        }
-    }
-
-    /// Hands the terminal to the agent's own interface when it is on this
-    /// machine and has one; says why not otherwise, and from home, that
-    /// Enter opens its chat (in the chat, Enter sends the draft).
-    fn raw_attach(&mut self, agent: &AgentKey) -> Option<Flow> {
-        let entry = self.fleet.state().agent(agent).cloned()?;
-        let refusal = terminal_refusal(&self.fleet.state(), &entry, &self.config);
-        match refusal {
-            None => Some(Flow::Attach(Box::new(entry))),
-            Some(why) if self.chat.is_some() => {
-                self.notice(why, Tone::Warn);
-                None
-            }
-            Some(why) => {
-                self.notice(format!("{why}; enter opens its chat"), Tone::Warn);
-                None
-            }
         }
     }
 
@@ -2450,13 +2343,7 @@ impl App {
                     && self
                         .leader_since
                         .is_none_or(|since| since.elapsed() >= PANEL_AFTER);
-                let attach = {
-                    let fleet = self.fleet.state();
-                    fleet.agent(&chat.agent).is_some_and(|agent| {
-                        terminal_elsewhere(&fleet, agent, &self.config).is_none()
-                    })
-                };
-                chat.view.panel = panel_due.then(|| panel_entries(attach));
+                chat.view.panel = panel_due.then(panel_entries);
                 chat.view.covered = self.report.is_some();
                 let page = {
                     let state = chat.session.state();
@@ -2587,7 +2474,6 @@ fn sibling_setup(
     crate::setup::Setup {
         name: None,
         agent: String::new(),
-        chat_in: settings::ChatInSetting::Amux,
         model: view
             .models
             .iter()
@@ -2614,8 +2500,6 @@ fn sibling_setup(
         local_host: local_host.to_vec(),
         worktree: false,
         copied: (None, None),
-        host_kind: wire::Kind::Unspecified,
-        attachable: false,
         folders: None,
     }
 }
@@ -2647,11 +2531,8 @@ impl App {
     }
 }
 
-/// The leader's panel in a chat: every chord and what it does. Attach is
-/// listed only where the agent has a terminal of its own here (`attach`):
-/// an ACP agent, headless Claude, a subagent or an agent on another
-/// computer has none, and the chord would only say so.
-pub(crate) fn panel_entries(attach: bool) -> Vec<crate::chat::PanelEntry> {
+/// The leader's panel in a chat: every chord and what it does.
+pub(crate) fn panel_entries() -> Vec<crate::chat::PanelEntry> {
     let entry =
         |group: &'static str, key: &str, label: &str, chord: char| crate::chat::PanelEntry {
             group,
@@ -2660,12 +2541,12 @@ pub(crate) fn panel_entries(attach: bool) -> Vec<crate::chat::PanelEntry> {
             chord,
         };
     // What is about amux first, then what is about this chat.
-    let mut entries = vec![
+    vec![
         entry("amux", "s", "home", 's'),
         entry("amux", "n", "new agent", 'n'),
         entry("amux", "h", "devices", 'h'),
         entry("amux", ",", "settings", ','),
-        entry("amux", "d", "detach", 'd'),
+        entry("amux", "d", "quit", 'd'),
         entry("amux", "b", "bug report", 'b'),
         entry("amux", "?", "all keys", '?'),
         entry("this chat", "r", "review changes", 'r'),
@@ -2675,7 +2556,6 @@ pub(crate) fn panel_entries(attach: bool) -> Vec<crate::chat::PanelEntry> {
             "count changes: uncommitted or on this branch",
             'c',
         ),
-        entry("this chat", "a", "attach to its own terminal", 'a'),
         entry("this chat", "x", "settle: done with this agent", 'x'),
         entry("this chat", "k", "focus an older row", 'k'),
         entry("this chat", "j", "focus a newer row", 'j'),
@@ -2687,11 +2567,7 @@ pub(crate) fn panel_entries(attach: bool) -> Vec<crate::chat::PanelEntry> {
             OPEN_AGENT_CHORD,
         ),
         entry("this chat", "y", "copy the focused row", 'y'),
-    ];
-    if !attach {
-        entries.retain(|entry| entry.chord != 'a');
-    }
-    entries
+    ]
 }
 
 pub(crate) fn help_lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'static>> {
@@ -2762,16 +2638,15 @@ pub(crate) fn help_lines(leader: char, width: usize, theme: Theme) -> Vec<Line<'
         ("Leader", String::new()),
     ]);
     // The leader's chords, by their whole keys.
-    let chords: [(&str, &str); 15] = [
+    let chords: [(&str, &str); 14] = [
         ("s", "home"),
         ("n", "new agent, starting from this chat's settings"),
         ("h", "devices"),
         (",", "settings"),
-        ("d", "detach: leave to the shell; agents keep running"),
+        ("d", "quit to the shell; agents keep running"),
         ("b", "report a problem: mark the screen, write a note"),
         ("r", "review changes; comments go in the draft"),
         ("c", "count changes: uncommitted or on this branch"),
-        ("a", "attach to the agent's own terminal (this device)"),
         (
             "x",
             "settle the agent; asks before cutting work short or ending it for good",

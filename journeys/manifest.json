@@ -1,20 +1,12 @@
 {
   "journeys": [
     {
-      "id": "conversation-decision-claude-pty",
+      "id": "conversation-decision-claude",
       "stage": 15,
       "clients": ["terminal", "phone"],
       "topology": "journeys/topologies/terminal-stories.json",
       "phone_topology": "journeys/topologies/phone-stories.json",
-      "claim": "A person sends one prompt through the real terminal client to a Claude PTY session, sees that exact prompt reflected once, answers one permission request once, and sees the turn finish; the host independently records the prompt and decision."
-    },
-    {
-      "id": "conversation-decision-claude-sdk",
-      "stage": 15,
-      "clients": ["terminal", "phone"],
-      "topology": "journeys/topologies/terminal-stories.json",
-      "phone_topology": "journeys/topologies/phone-stories.json",
-      "claim": "A person sends one prompt through the real terminal client to a headless Claude session, sees that exact prompt reflected once, answers one permission request once, and sees the turn finish; the host records the prompt once and the provider receives exactly one allow."
+      "claim": "A person sends one prompt through the real terminal client to a Claude session, sees that exact prompt reflected once, answers one permission request once, and sees the turn finish; the host records the prompt once and the provider receives exactly one allow."
     },
     {
       "id": "conversation-decision-codex",
@@ -65,20 +57,12 @@
       "claim": "On the laptop a person writes to an agent on the desk, which runs reviews: text, a twelve-line paste that stands in the sentence as one token, more text, and a review of the agent's working tree with a comment on one changed line. The desk receives one prompt holding those four in that order: the paste's exact text, and the review as text naming the comment's file and line, the changed line it is on and the person's words, and the snapshot its line numbers refer to, a commit kept outside the repository that the command it gives reads. The desk's review holds the comment, sent in round 1 on that snapshot. Opening the chat again shows the tokens as they were sent."
     },
     {
-      "id": "decide-plan-claude-sdk",
+      "id": "decide-plan-claude",
       "stage": 17,
       "clients": ["terminal", "phone"],
       "topology": "journeys/topologies/terminal-flows.json",
       "phone_topology": "journeys/topologies/phone-flows.json",
-      "claim": "A person asks headless Claude, planning, for work. The plan shows in the chat with its decision in the composer's box and the plan file Claude writes first shows as no step; sent back with a note, a revised plan arrives, and approved, the work runs. Claude receives the plan sent back with that note, then one approval."
-    },
-    {
-      "id": "decide-plan-claude-pty",
-      "stage": 17,
-      "clients": ["terminal", "phone"],
-      "topology": "journeys/topologies/terminal-flows.json",
-      "phone_topology": "journeys/topologies/phone-flows.json",
-      "claim": "A person asks Claude in its own terminal, planning, for work. The plan shows in the chat while it waits and the plan file Claude writes first shows as no step; sent back with a note, a revised plan arrives, and approved, the work runs; the host holds both plans, no step for the plan file, and the reply."
+      "claim": "A person asks Claude, planning, for work. The plan shows in the chat with its decision in the composer's box and the plan file Claude writes first shows as no step; sent back with a note, a revised plan arrives, and approved, the work runs. Claude receives the plan sent back with that note, then one approval."
     },
     {
       "id": "decide-plan-codex",
@@ -94,7 +78,7 @@
       "clients": ["terminal", "phone"],
       "topology": "journeys/topologies/terminal-flows.json",
       "phone_topology": "journeys/topologies/phone-flows.json",
-      "claim": "Headless Claude asks three questions. Each option's preview shows beside the options as the selection moves; one question is answered by picking, one by typing under Something else and one is skipped, all are shown for review, and Claude receives one answer holding exactly the two answers. Asked again, the person replies instead, and Claude receives the question refused with those words."
+      "claim": "Claude asks three questions. Each option's preview shows beside the options as the selection moves; one question is answered by picking, one by typing under Something else and one is skipped, all are shown for review, and Claude receives one answer holding exactly the two answers. Asked again, the person replies instead, and Claude receives the question refused with those words."
     },
     {
       "id": "tool-server-asks",
@@ -133,14 +117,7 @@
       "clients": ["terminal", "phone"],
       "topology": "journeys/topologies/terminal-flows.json",
       "phone_topology": "journeys/topologies/phone-flows.json",
-      "claim": "At a usage limit the composer names the window and when it resets, and a prompt still goes and is answered. Refused its credential, headless Claude's chat puts a sign-in notice, naming the host to sign in on, over a composer that still sends; signed in again, a message sent from it is answered and the answer takes the notice away. The host holds each prompt once."
-    },
-    {
-      "id": "new-agent-terminal",
-      "stage": 17,
-      "clients": ["terminal"],
-      "topology": "journeys/topologies/terminal-flows.json",
-      "claim": "For someone who chats in each agent's own terminal, a new agent starts from a form. Started on this machine, the terminal is handed to the new Claude and what is typed there reaches it once, and the leader's s comes back home; started on another machine, the agent runs there and its chat opens, saying its terminal is elsewhere. On a host whose providers are signed out, the form says so on each agent."
+      "claim": "At a usage limit the composer names the window and when it resets, and a prompt still goes and is answered. Refused its credential, Claude's chat puts a sign-in notice, naming the host to sign in on, over a composer that still sends; signed in again, a message sent from it is answered and the answer takes the notice away. The host holds each prompt once."
     },
     {
       "id": "new-agent-worktree",
@@ -169,7 +146,7 @@
       "stage": 17,
       "clients": ["terminal"],
       "topology": "journeys/topologies/terminal-subagents.json",
-      "claim": "A headless Claude agent starts four subagents in one turn. Its chat keeps the earlier turn in view and folds the four calls into one row with their combined state, two finished, one waiting on the person and one running; opened, each call reads its own subagent's state, the asking one waiting on you. The finished subagent's chat shows its own prompt, steps and answer under a composer that takes no messages. The asking subagent's permission is answered in its own chat and reaches Claude as that subagent's answer. Stop in another subagent's chat asks first, then reaches Claude as a stop of that subagent's task, which ends stopped while the parent's turn goes on to its reply."
+      "claim": "A Claude agent starts four subagents in one turn. Its chat keeps the earlier turn in view and folds the four calls into one row with their combined state, two finished, one waiting on the person and one running; opened, each call reads its own subagent's state, the asking one waiting on you. The finished subagent's chat shows its own prompt, steps and answer under a composer that takes no messages. The asking subagent's permission is answered in its own chat and reaches Claude as that subagent's answer. Stop in another subagent's chat asks first, then reaches Claude as a stop of that subagent's task, which ends stopped while the parent's turn goes on to its reply."
     },
     {
       "id": "fold-turns",
@@ -177,7 +154,7 @@
       "clients": ["terminal", "phone"],
       "topology": "journeys/topologies/terminal-turns.json",
       "phone_topology": "journeys/topologies/phone-turns.json",
-      "claim": "A headless Claude agent's chat holds eight turns: three it completed, one reading files between messages, one running described commands and one that took a steer; one the person stopped; one that failed; one that started a background shell, whose notification opened the next; and one Claude exited under. While the commands run, the chat shows the run's newest step by its description with the command faint under it, and the fleet row names the running command by its description; while the shell runs, the chat's state line counts it. Reopened, every finished turn is folded to what opened it, its steers as plain bubbles, its line and its answer: Worked for, Stopped after, Failed after with the failure's words under it, and Ended after with Claude exited; the turn the notification opened starts with the task's result. Opened, the first turn shows its messages between the line and the answer, its reads folded to a run's line; the run of commands opens to its steps, each its description over its command, and no step shows its output. A second agent that was never prompted opens on an empty chat. Asked to read every crate's README, it works through a long turn; its chat, opened while that turn runs, shows the prompt, one Earlier work row and the turn's newest work, and opening the row reads the earlier work in under it while nothing else on screen moves. The host holds each prompt once."
+      "claim": "A Claude agent's chat holds eight turns: three it completed, one reading files between messages, one running described commands and one that took a steer; one the person stopped; one that failed; one that started a background shell, whose notification opened the next; and one Claude exited under. While the commands run, the chat shows the run's newest step by its description with the command faint under it, and the fleet row names the running command by its description; while the shell runs, the chat's state line counts it. Reopened, every finished turn is folded to what opened it, its steers as plain bubbles, its line and its answer: Worked for, Stopped after, Failed after with the failure's words under it, and Ended after with Claude exited; the turn the notification opened starts with the task's result. Opened, the first turn shows its messages between the line and the answer, its reads folded to a run's line; the run of commands opens to its steps, each its description over its command, and no step shows its output. A second agent that was never prompted opens on an empty chat. Asked to read every crate's README, it works through a long turn; its chat, opened while that turn runs, shows the prompt, one Earlier work row and the turn's newest work, and opening the row reads the earlier work in under it while nothing else on screen moves. The host holds each prompt once."
     },
     {
       "id": "acp-create-from-config",

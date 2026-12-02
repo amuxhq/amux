@@ -18,7 +18,6 @@ use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use settings::ChatInSetting;
 use sha2::{Digest, Sha256};
 use ui_state::{ActivityKind, AgentKey, Attention, Connection, DeleteWarning, FleetState};
 use ui_view::{
@@ -31,7 +30,7 @@ use crate::chat::composer::editor_lines;
 use crate::clipboard::{Clip, ClipboardContent};
 use crate::editor::Editor;
 use crate::hosts;
-use crate::setup::{Form, FormHit, FormOutcome, Item as Setting, Pick, Picker, Setup};
+use crate::setup::{Item as Setting, Pick, Picker, Setup};
 use crate::text::{self, pad_to, push};
 use crate::theme::Theme;
 
@@ -48,8 +47,6 @@ pub struct HeldFile {
 #[derive(Clone, Debug, PartialEq)]
 pub enum FleetEffect {
     Open(AgentKey),
-    /// The agent's own interface, raw.
-    Attach(AgentKey),
     /// Create an agent with its first prompt, and open its chat or stay.
     Start {
         setup: Box<Setup>,
@@ -192,13 +189,8 @@ pub struct Draft {
     pub setup: Option<Setup>,
     /// A setting being chosen, in a flyover over its place on the edge.
     picker: Option<Picker>,
-    /// For an agent used in its own terminal, the form that starts it in
-    /// place of the composer.
-    form: Option<Form>,
     /// The flyover as last drawn, for clicks.
     flyover: crate::setup::Flyover,
-    /// The modal's click targets as last drawn: (row, columns, hit).
-    modal: Vec<(u16, (u16, u16), FormHit)>,
     /// Ctrl+S was pressed: the next letter names a setting.
     prefix: bool,
     /// The edge item under the pointer.
@@ -207,7 +199,8 @@ pub struct Draft {
     open: bool,
     /// The create call is in flight.
     starting: bool,
-    /// Why the last start failed, shown in the form until the next start.
+    /// Why the last start failed, shown above the composer until the next
+    /// start.
     error: Option<String>,
 }
 
@@ -379,7 +372,6 @@ impl Home {
     pub fn new_agent(&mut self, setup: Setup) {
         self.draft.setup = Some(setup);
         self.draft.picker = None;
-        self.draft.form = None;
         self.draft.prefix = false;
         self.open_draft();
     }
@@ -398,7 +390,6 @@ impl Home {
         self.draft.picker = None;
         if self.draft.editor.is_empty() {
             self.draft.setup = None;
-            self.draft.form = None;
         }
     }
 
@@ -419,8 +410,7 @@ impl Home {
         Some(self.draft.setup.get_or_insert_with(|| place.setup()))
     }
 
-    /// The folders `host` offers, for the new agent being set up there,
-    /// and its form's empty folder field.
+    /// The folders `host` offers, for the new agent being set up there.
     pub fn take_folders(&mut self, host: &[u8], folders: &[String]) {
         if !self.draft.open {
             return;
@@ -429,9 +419,6 @@ impl Home {
             return;
         };
         setup.take_folders(host, folders);
-        if let Some(form) = self.draft.form.as_mut() {
-            form.folders_arrived(setup);
-        }
     }
 
     /// The hosts modal, from a chat's `<leader> h`.
@@ -440,8 +427,8 @@ impl Home {
         self.overlay = Some(Overlay::Hosts);
     }
 
-    /// The create call failed: the form takes the person's settings back
-    /// and says why. False when the form was left meanwhile, so the error
+    /// The create call failed: the draft takes the person's settings back
+    /// and says why. False when the draft was left meanwhile, so the error
     /// has nowhere to show.
     pub fn start_failed(&mut self, error: String) -> bool {
         self.draft.starting = false;
@@ -817,7 +804,6 @@ impl Home {
             Target::Agent(agent) => Some(agent.clone()),
             _ => None,
         };
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Char('q') => return vec![FleetEffect::Quit],
             KeyCode::Char('?') => return vec![FleetEffect::Help],
@@ -826,14 +812,6 @@ impl Home {
             KeyCode::Down | KeyCode::Char('j') => self.step(&targets, 1),
             KeyCode::Home | KeyCode::Char('g') => self.step(&targets, isize::MIN),
             KeyCode::End | KeyCode::Char('G') => self.step(&targets, isize::MAX),
-            KeyCode::Enter | KeyCode::Char('a') if ctrl || key.code != KeyCode::Enter => {
-                // A provider subagent has no terminal to attach to.
-                return agent
-                    .filter(|agent| !is_native(fleet, agent))
-                    .map(FleetEffect::Attach)
-                    .into_iter()
-                    .collect();
-            }
             KeyCode::Enter => return self.activate(current),
             KeyCode::Char('/') => {
                 self.filtering = true;
@@ -868,7 +846,7 @@ impl Home {
             }
             KeyCode::Char('h') => self.overlay = Some(Overlay::Hosts),
             KeyCode::Char(SETTINGS_KEY) => return vec![FleetEffect::Settings],
-            // Detach: leave to the shell; the agents keep running.
+            // Quit to the shell; the agents keep running.
             KeyCode::Char('d') => return vec![FleetEffect::Quit],
             KeyCode::Char('r') => {
                 if let Some(agent) = agent
@@ -1005,35 +983,6 @@ impl Home {
                 self.draft.open = false;
             }
             return vec![];
-        }
-        // An agent used in its own terminal: the form has the keys.
-        if self
-            .draft
-            .setup
-            .as_ref()
-            .is_some_and(|setup| setup.chat_in == ChatInSetting::Native)
-        {
-            let (Some(setup), Some(form)) = (&mut self.draft.setup, &mut self.draft.form) else {
-                return vec![];
-            };
-            return match form.key(setup, fleet, key) {
-                FormOutcome::None => vec![],
-                FormOutcome::Close => {
-                    self.leave_draft();
-                    vec![]
-                }
-                FormOutcome::Start => {
-                    self.draft.starting = true;
-                    self.draft.error = None;
-                    vec![FleetEffect::Start {
-                        setup: setup.started(fleet),
-                        text: String::new(),
-                        attachments: Vec::new(),
-                        files: Vec::new(),
-                        open: true,
-                    }]
-                }
-            };
         }
         if let Some(picker) = &mut self.draft.picker {
             match picker.key(key) {
@@ -1197,37 +1146,6 @@ impl Home {
         if matches!(self.overlay, Some(Overlay::Hosts)) {
             return vec![];
         }
-        // The new agent's modal has the pointer: its places act, the rest
-        // of home under it does nothing.
-        if self.draft.open && self.draft.form.is_some() {
-            if let MouseEventKind::Down(MouseButton::Left) = event.kind
-                && !self.draft.starting
-                && let Some(hit) = self
-                    .draft
-                    .modal
-                    .iter()
-                    .find(|(row, (from, to), _)| *row == y && (*from..*to).contains(&x))
-                    .map(|(_, _, hit)| hit.clone())
-                && let (Some(setup), Some(form)) = (&mut self.draft.setup, &mut self.draft.form)
-            {
-                match form.click(setup, hit) {
-                    FormOutcome::None => {}
-                    FormOutcome::Close => self.leave_draft(),
-                    FormOutcome::Start => {
-                        self.draft.starting = true;
-                        self.draft.error = None;
-                        return vec![FleetEffect::Start {
-                            setup: setup.started(fleet),
-                            text: String::new(),
-                            attachments: Vec::new(),
-                            files: Vec::new(),
-                            open: true,
-                        }];
-                    }
-                }
-            }
-            return vec![];
-        }
         // A flyover is open: a click on a choice picks it, anywhere else
         // closes it.
         if self.draft.open
@@ -1335,18 +1253,7 @@ impl Home {
         {
             picker.refresh(setup.choices(picker.item, fleet));
         }
-        // An agent used in its own terminal starts from a modal over home;
-        // one chatted with in amux, from its own composer.
-        let modal = self.draft.open
-            && self
-                .draft
-                .setup
-                .as_ref()
-                .is_some_and(|setup| setup.chat_in == ChatInSetting::Native);
-        if modal && self.draft.form.is_none() {
-            self.draft.form = self.draft.setup.as_ref().map(Form::new);
-        }
-        if self.draft.open && !modal {
+        if self.draft.open {
             laid.push(Laid::plain(self.draft_top(width, theme)));
             let (composer, at) = self.composer(fleet, width, height, theme);
             // As in a chat: a blank, the top line and a blank above; the
@@ -1397,9 +1304,7 @@ impl Home {
             }
         }
         laid.resize_with(height - 1, Laid::default);
-        let attach = matches!(&self.selected, Some(Target::Agent(agent))
-            if offers_attach(fleet, &self.place.local_host, agent));
-        let (hint, at) = self.hint_line(footer, width, theme, section_folded, attach);
+        let (hint, at) = self.hint_line(footer, width, theme, section_folded);
         if let Some(col) = at {
             cursor = Some((col, height - 1));
         }
@@ -1523,34 +1428,6 @@ impl Home {
                     .collect();
             }
             _ => {}
-        }
-        // The new agent's modal, centred over home.
-        self.draft.modal.clear();
-        if modal && let (Some(setup), Some(form)) = (&self.draft.setup, &self.draft.form) {
-            let error = self.draft.error.as_deref();
-            let (lines, hits, at) = form.modal(setup, fleet, error, width, theme);
-            let w = lines.iter().map(text::line_width).max().unwrap_or(0) as u16;
-            let h = (lines.len() as u16).min(area.height);
-            let x = area.x + area.width.saturating_sub(w) / 2;
-            // A little above the middle, where the eye already is.
-            let y = area.y + area.height.saturating_sub(h) / 3;
-            let rect = Rect {
-                x,
-                y,
-                width: w.min(area.width),
-                height: h,
-            };
-            paint.render_widget(ratatui::widgets::Clear, rect);
-            paint.render_widget(Paragraph::new(lines), rect);
-            self.draft.modal = hits
-                .into_iter()
-                .map(|(line, from, to, hit)| {
-                    (y + line as u16, (x + from as u16, x + to as u16), hit)
-                })
-                .collect();
-            if let Some((col, line)) = at.filter(|_| !self.draft.starting) {
-                paint.set_cursor_position(Position::new(x + col as u16, y + line as u16));
-            }
         }
     }
 
@@ -2036,15 +1913,13 @@ impl Home {
     /// else the keys for what is highlighted. Returns the cursor's column
     /// while the rename field has the keys.
     /// `section_folded`: the highlighted section heading's section is
-    /// folded. `attach`: the highlighted agent has a terminal of its own
-    /// here to attach to.
+    /// folded.
     fn hint_line(
         &self,
         footer: Option<Line<'static>>,
         width: usize,
         theme: Theme,
         section_folded: bool,
-        attach: bool,
     ) -> (Laid, Option<usize>) {
         let mut line = Line::from(Span::raw(" ".repeat(MARGIN)));
         let key = |code| Hit::Key(plain_key(code));
@@ -2088,10 +1963,6 @@ impl Home {
             }
             None if self.draft.open && self.draft.starting => {
                 push(&mut line, "starting the agent…", theme.muted(), width);
-                return (Laid::plain(line), None);
-            }
-            // The modal carries its own keys.
-            None if self.draft.open && self.draft.form.is_some() => {
                 return (Laid::plain(line), None);
             }
             None if self.draft.open => match (&self.draft.picker, self.draft.prefix) {
@@ -2172,9 +2043,6 @@ impl Home {
                     Some(Target::Section(_)) => vec![("enter", "hide", key(KeyCode::Enter))],
                     _ => vec![("enter", "open", key(KeyCode::Enter))],
                 };
-                if attach {
-                    hints.push(("a", "attach", key(KeyCode::Char('a'))));
-                }
                 if self.needle().is_some() {
                     hints.push(("esc", "clear filter", key(KeyCode::Esc)));
                 } else {
@@ -2301,26 +2169,6 @@ fn close_sentence(fleet: &FleetState, agent: &AgentKey, name: &str) -> String {
     }
 }
 
-/// Whether `agent` is a subagent its parent's provider runs.
-/// Whether `agent` has a terminal of its own on this machine to attach to:
-/// not a provider subagent, which runs inside its parent; on this machine,
-/// since raw attach reads the agent's directory; and of a provider that has
-/// one (an ACP agent has none, nor does headless Claude). Attach is offered
-/// only then; pressing it otherwise says why and points at the chat.
-fn offers_attach(fleet: &FleetState, local_host: &[u8], agent: &AgentKey) -> bool {
-    fleet.agent(agent).is_some_and(|entry| {
-        entry.native.is_none()
-            && entry.host_id == local_host
-            && ui_state::offered_capabilities(fleet.host(&entry.host_id), entry).attachable
-    })
-}
-
-fn is_native(fleet: &FleetState, agent: &AgentKey) -> bool {
-    fleet
-        .agent(agent)
-        .is_some_and(|entry| entry.native.is_some())
-}
-
 /// Home's part of the key help.
 pub fn help_rows() -> Vec<(&'static str, String)> {
     vec![
@@ -2331,16 +2179,12 @@ pub fn help_rows() -> Vec<(&'static str, String)> {
         ),
         ("enter, click", "open the chat".into()),
         (
-            "a, ctrl+enter",
-            "attach to the agent's own terminal (this device)".into(),
-        ),
-        (
             "/",
             "filter by name, agent, folder or device; esc clears".into(),
         ),
         (
             "n",
-            "new agent: its first prompt, then enter (or its form, for its own terminal)".into(),
+            "new agent: its first prompt, then enter".into(),
         ),
         (
             "ctrl+s then a letter",
@@ -2364,7 +2208,7 @@ pub fn help_rows() -> Vec<(&'static str, String)> {
         ),
         (
             "d, q",
-            "detach: leave to the shell; agents keep running".into(),
+            "quit to the shell; agents keep running".into(),
         ),
     ]
 }
@@ -2378,14 +2222,12 @@ pub struct Place {
     pub version: String,
     /// Where a new agent works, as the person would write it.
     pub working_dir: String,
-    /// Where the person chats, which decides how a new agent starts.
-    pub chat_in: ChatInSetting,
 }
 
 impl Place {
     /// A new agent's setup before the person changes any of it.
     fn setup(&self) -> Setup {
-        Setup::defaults(self.chat_in, &self.working_dir, &self.local_host)
+        Setup::defaults(&self.working_dir, &self.local_host)
     }
 }
 

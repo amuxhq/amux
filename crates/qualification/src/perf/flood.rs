@@ -99,7 +99,7 @@ impl FloodOptions {
 /// The pause between one agent's messages in the measured flood: full
 /// rate, the fastest a real provider streams.
 ///
-/// Every recording in the Claude (headless and terminal) and Codex
+/// Every recording in the Claude and Codex
 /// corpora peaks at 47 provider frames in any one second, the
 /// next highest at 40, with median gaps between frames of 20 to 90 ms. A
 /// message every 20 ms is about 25 messages and 46 revisions a second per

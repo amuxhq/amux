@@ -19,9 +19,7 @@ use provider_fakes::script::{Ask, Question, Script, Step};
 use store::AgentRow;
 use ui_state::{Attention, FleetMsg, FleetState};
 use uuid::Uuid;
-use wire::{
-    AgentRef, ClaudeSdkInput, ErrorCode, InventoryEvent, Lifecycle, Phase, claude_sdk_input,
-};
+use wire::{AgentRef, ClaudeInput, ErrorCode, InventoryEvent, Lifecycle, Phase, claude_input};
 
 fn text(text: &str) -> Step {
     Step::Text {
@@ -101,8 +99,8 @@ fn words(text: &str) -> wire::MessageBody {
 fn interrupt() -> wire::Input {
     wire::Input::new(
         Uuid::new_v4().as_bytes().to_vec(),
-        ClaudeSdkInput {
-            of: Some(claude_sdk_input::Of::Interrupt(wire::Interrupt {})),
+        ClaudeInput {
+            of: Some(claude_input::Of::Interrupt(wire::Interrupt {})),
         },
     )
 }
@@ -229,7 +227,7 @@ async fn lifecycle(net: &Net, host: &str, agent: &str) -> Option<Lifecycle> {
         .and_then(|row| Lifecycle::try_from(row.lifecycle).ok())
 }
 
-/// The key of the ask a headless Claude `agent` holds open, from the
+/// The key of the ask a Claude `agent` holds open, from the
 /// snapshot its own host holds.
 async fn open_ask(net: &Net, agent: &str) -> String {
     let at = net.agent(agent).unwrap().clone();
@@ -302,7 +300,6 @@ async fn a_spawn_by_host_name_resolves_among_trusted_hosts_and_is_carried_there(
     let tools = net.tools("lead").await.unwrap();
     let request = || wire::CreateAgentRequest {
         provider: wire::agents::CLAUDE.into(),
-        kind: wire::Kind::ClaudeSdk as i32,
         ..wire::CreateAgentRequest::default()
     };
     let resolved = |name: &'static str| {
@@ -766,7 +763,7 @@ async fn cross_host_family_journey() {
     // when the finished message comes: its process is frozen.
     net.freeze("lead").unwrap();
     let ask = open_ask(&net, "helper").await;
-    let answer = interpret::claude_sdk_input(
+    let answer = interpret::claude_input(
         Uuid::new_v4().as_bytes().to_vec(),
         &interpret::FixtureInput::Answer {
             ask,
@@ -938,13 +935,13 @@ async fn cross_host_family_journey() {
     net.shutdown().await.unwrap();
 }
 
-/// A headless Claude parent is told who a report comes from and what it
+/// A Claude parent is told who a report comes from and what it
 /// is, as a Codex parent is (`[agent <name> finished its turn]`). The
 /// envelope carries the sender and the kind; the line Claude reads on its
 /// stdin must carry them too, or the model takes the child's last words
 /// for its person's and cannot tell its child has finished.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_headless_claude_parent_reads_which_child_finished() {
+async fn a_claude_parent_reads_which_child_finished() {
     let mut net = Net::start(
         Topology::new()
             .host("desk")
@@ -1287,7 +1284,7 @@ async fn an_agents_stop_tool_stops_its_child_and_the_childs_descendants() {
     );
 }
 
-/// A host that runs no agents (the phone announces no kinds) is never
+/// A host that runs no agents (the phone) is never
 /// asked to start one: a spawn naming it is refused in plain words.
 /// QA: the terminal offered the phone as a host and starting there failed
 /// with a socket-path error from the phone's sandbox.
@@ -1298,7 +1295,7 @@ async fn spawning_on_a_host_that_runs_no_agents_is_refused_in_plain_words() {
         net_harness::NetOptions {
             edge: Some(Arc::new(|host, edge| {
                 if host == "phone" {
-                    edge.kinds = Vec::new();
+                    edge.runs_agents = false;
                 }
             })),
             ..net_harness::NetOptions::default()

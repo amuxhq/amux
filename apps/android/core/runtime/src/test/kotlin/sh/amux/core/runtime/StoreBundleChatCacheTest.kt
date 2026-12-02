@@ -102,8 +102,6 @@ class StoreBundleChatCacheTest {
         provider = ProviderLabel("claude", "Claude"),
         capabilities = Capabilities(
             stopsJob = true,
-            switchesBack = false,
-            attachable = false,
             resumable = true,
             sendsNow = true,
             images = true,
@@ -111,7 +109,7 @@ class StoreBundleChatCacheTest {
             passesUnknownCommands = true,
         ),
         phase = PhaseView.Idle,
-        composer = ComposerView(mode = Composer.Send, switchedAway = false),
+        composer = ComposerView(mode = Composer.Send),
         controls = ControlsSummary(),
         connection = Connection.Live,
         caughtUp = caughtUp,

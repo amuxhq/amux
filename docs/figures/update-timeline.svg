@@ -31,7 +31,7 @@
       <rect class="bar-a" x="520" y="52" width="340" height="32" rx="3"/><text class="a" x="690" y="73" text-anchor="middle">v2 running</text>
       <text class="s" x="450" y="73" text-anchor="middle">restarting</text>
       <text class="t" x="20" y="132">agent A</text>
-      <rect class="bar" x="110" y="112" width="750" height="32" rx="3"/><text x="485" y="133" text-anchor="middle">v1 binary (old inode) · journal and pty/ keep growing · terminal attachers notice nothing</text>
+      <rect class="bar" x="110" y="112" width="750" height="32" rx="3"/><text x="485" y="133" text-anchor="middle">v1 binary (old inode) · its journal keeps growing · its provider notices nothing</text>
       <text class="t" x="20" y="182">grace timer</text>
       <rect class="bar-a" x="380" y="166" width="140" height="24" rx="3"/><text class="s a" x="450" y="182" text-anchor="middle">grace</text>
       <line class="arrow-dashed" x1="380" y1="40" x2="380" y2="200"/>

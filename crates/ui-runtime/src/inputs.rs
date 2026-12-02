@@ -80,21 +80,12 @@ pub fn interrupt(kind: Kind) -> Option<Input> {
 }
 
 /// Stops one background job by its key; None for an agent that cannot
-/// stop one job (terminal Claude, an ACP agent).
+/// stop one job (an ACP agent).
 pub fn stop_job(kind: Kind, can: &AgentCapabilities, key: &str) -> Option<Input> {
     let stop = StopJob {
         key: key.to_owned(),
     };
     let mut input = wrap(kind, Act::StopJob(stop)).filter(|_| can.stops_job)?;
-    // The session gives it its id as it sends it.
-    input.input_id = Vec::new();
-    Some(input)
-}
-
-/// Takes the agent's own view back to its conversation; None for an agent
-/// whose view cannot switch away (anything but terminal Claude).
-pub fn switch_back(kind: Kind, can: &AgentCapabilities) -> Option<Input> {
-    let mut input = wrap(kind, Act::SwitchBack).filter(|_| can.switches_back)?;
     // The session gives it its id as it sends it.
     input.input_id = Vec::new();
     Some(input)

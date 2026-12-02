@@ -15,9 +15,9 @@ use provider_fakes::{SCRIPT_ENV, Script, Step};
 use tokio::io::{ReadHalf, WriteHalf};
 use tokio::task::JoinHandle;
 use wire::{
-    AgentRef, AgentSpec, ClaudeItem, ClaudePtyInput, ClaudeSdkInput, ClaudeSnapshot, CodexInput,
-    CodexItem, CtlFrame, EffectiveConfig, Input, Kind, Phase, PromptInput, Stop, claude_item,
-    claude_pty_input, claude_sdk_input, codex_input, codex_item, ctl_frame, send_input_response,
+    AgentRef, AgentSpec, ClaudeInput, ClaudeItem, ClaudeSnapshot, CodexInput, CodexItem, CtlFrame,
+    EffectiveConfig, Input, Kind, Phase, PromptInput, Stop, claude_input, claude_item, codex_input,
+    codex_item, ctl_frame, send_input_response,
 };
 
 /// When every agent in these tests starts.
@@ -41,8 +41,8 @@ pub fn fakes() -> &'static Path {
     provider_fakes::binaries::dir()
 }
 
-/// The stand-in for the amux binary at the install path: `hooks claude`
-/// and `mcp <dir>`, as the harness launches them.
+/// The stand-in for the amux binary at the install path: `internal mcp
+/// <dir>`, as the harness launches it.
 pub fn install_path() -> String {
     fakes()
         .join("examples")
@@ -67,8 +67,6 @@ pub struct Setup {
     pub parent: bool,
     /// The facts ring's size; the agent's default when zero.
     pub ring_bytes: u64,
-    /// Terminal Claude without a messaging socket.
-    pub socketless: bool,
     /// Play this recording from tests/replay/ instead of a script: the fake
     /// checks every byte the agent writes against it.
     pub replay: Option<&'static str>,
@@ -76,10 +74,6 @@ pub struct Setup {
     pub session: Option<&'static str>,
     /// The journal's segment size; the agent's default when zero.
     pub journal_bytes: u64,
-    /// Terminal Claude's permission menu offers to switch to auto mode.
-    pub offers_auto_mode: bool,
-    /// Terminal Claude asks whether its folder is trusted first.
-    pub untrusted_folder: bool,
     /// The agent's folder is a git repository on `main` with one commit.
     pub repository: bool,
     /// The model and effort the agent is created with.
@@ -92,9 +86,9 @@ pub struct Setup {
 }
 
 impl Setup {
-    pub fn sdk() -> Self {
+    pub fn claude() -> Self {
         Self {
-            kind: Kind::ClaudeSdk,
+            kind: Kind::Claude,
             provider: "",
             command: None,
             provider_args: Vec::new(),
@@ -103,12 +97,9 @@ impl Setup {
             initial_prompt: None,
             parent: false,
             ring_bytes: 0,
-            socketless: false,
             replay: None,
             session: None,
             journal_bytes: 0,
-            offers_auto_mode: false,
-            untrusted_folder: false,
             repository: false,
             model: None,
             effort: None,
@@ -219,8 +210,6 @@ impl Agent {
 
         let script = Script {
             steps: setup.steps,
-            offers_auto_mode: setup.offers_auto_mode,
-            untrusted_folder: setup.untrusted_folder,
             acp: setup.acp,
             signed_out: setup.signed_out,
             ..Script::default()
@@ -235,10 +224,9 @@ impl Agent {
         std::fs::write(&script_path, script).unwrap();
 
         let fake = fakes().join(match setup.kind {
-            Kind::ClaudePty => "fake-claude-pty",
             Kind::Codex => "fake-codex",
             Kind::Acp => "fake-acp",
-            _ => "fake-claude-sdk",
+            _ => "fake-claude",
         });
         let command = setup
             .command
@@ -257,7 +245,7 @@ impl Agent {
                 provider_fakes::script::ENV_LOG_ENV.to_owned(),
                 root.path().join(ENV_LOG).to_str().unwrap().to_owned(),
             ),
-            // Claude's own directory, where terminal Claude's transcripts go.
+            // Claude's own directory, where its session files go.
             (
                 "CLAUDE_CONFIG_DIR".to_owned(),
                 root.path().join("claude").to_str().unwrap().to_owned(),
@@ -298,12 +286,6 @@ impl Agent {
             os::fs::create_private_dir(&private).unwrap();
             std::fs::write(private.join("provider-session"), session).unwrap();
         }
-        if setup.socketless {
-            provider_env.insert(
-                provider_fakes::pty::NO_MESSAGING_ENV.to_owned(),
-                "1".to_owned(),
-            );
-        }
         let spec = AgentSpec {
             agent_id: uuid::Uuid::new_v4().as_bytes().to_vec(),
             kind: setup.kind as i32,
@@ -322,7 +304,7 @@ impl Agent {
                 grace_ms: GRACE as u32,
                 drain_ms: DRAIN as u32,
                 facts_ring_bytes: setup.ring_bytes,
-                // What the harness runs for hooks and the tool server.
+                // What the harness runs for the tool server.
                 install_path: install_path(),
                 settings: Some(wire::AgentSettings {
                     model: setup.model.map(str::to_owned),
@@ -334,15 +316,6 @@ impl Agent {
             created_at_ms: T0,
             incarnation: 1,
             bootstrap: setup.initial_prompt.map(|text| bootstrap(b"p0", text)),
-            // The daemon tells the agent what the host's Claude offers,
-            // auto mode among it, as the fake stands for that Claude.
-            offered: setup.offers_auto_mode.then(|| wire::Catalogue {
-                permissions: vec![wire::OfferedPermission {
-                    value: "auto".into(),
-                    ..Default::default()
-                }],
-                ..Default::default()
-            }),
             ..Default::default()
         };
         std::fs::write(dir.join("spec.1"), spec.encode_to_vec()).unwrap();
@@ -439,7 +412,7 @@ impl Agent {
     }
 
     /// Waits until what the agent journaled satisfies `done`. A timeout
-    /// shows the journal, the provider's log and the terminal.
+    /// shows the journal and the provider's log.
     pub async fn wait(&self, what: &str, done: impl Fn(&Log) -> bool) {
         let waited = until(what, || {
             std::future::ready(done(&self.log()).then_some(()).ok_or("not yet"))
@@ -447,10 +420,9 @@ impl Agent {
         .await;
         if let Err(stuck) = waited {
             panic!(
-                "{stuck}\njournal: {:#?}\nprovider log:\n{}\nterminal:\n{:?}",
+                "{stuck}\njournal: {:#?}\nprovider log:\n{}",
                 self.log().sequence(),
                 self.provider_log(),
-                self.terminal_bytes(),
             );
         }
     }
@@ -528,7 +500,7 @@ impl Agent {
         );
     }
 
-    /// Everything the provider wrote to its terminal.
+    /// The kind the agent runs.
     pub fn kind(&self) -> Kind {
         self.kind
     }
@@ -538,15 +510,6 @@ impl Agent {
     pub fn provider_log(&self) -> String {
         std::fs::read_to_string(self.dir.join(agent::PRIVATE).join("provider.log"))
             .unwrap_or_default()
-    }
-
-    pub fn terminal_bytes(&self) -> String {
-        let pty = self.dir.join(agent::PTY);
-        let mut bytes = Vec::new();
-        for start in journal::segments(&pty).unwrap_or_default() {
-            bytes.extend(std::fs::read(journal::segment_path(&pty, start)).unwrap());
-        }
-        String::from_utf8_lossy(&bytes).into_owned()
     }
 }
 
@@ -585,7 +548,7 @@ async fn run_when_unlocked(
 
 /// A replay fixture with its placeholders filled for this run: `{{cwd}}`
 /// the agent's working directory, `{{version}}` the agent's version, and
-/// `{{uuid:<input id>}}` the uuid headless Claude's message for that input
+/// `{{uuid:<input id>}}` the uuid Claude's message for that input
 /// carries. `{{cwd}}` stands inside a JSON-RPC line the agent writes, which
 /// is itself a string in the fixture's line, so the path is escaped as JSON
 /// once for each.
@@ -597,7 +560,7 @@ fn localize(text: &str, work: &Path) -> String {
     while let Some(start) = text.find("{{uuid:") {
         let end = start + text[start..].find("}}").expect("a closed placeholder");
         let id = &text[start + "{{uuid:".len()..end];
-        let uuid = interpret::claude_sdk::client_uuid(id.as_bytes());
+        let uuid = interpret::claude::client_uuid(id.as_bytes());
         text.replace_range(start..end + 2, &uuid);
     }
     text
@@ -607,21 +570,6 @@ fn localize(text: &str, work: &Path) -> String {
 fn json_escaped(text: &str) -> String {
     let quoted = serde_json::to_string(text).unwrap();
     quoted[1..quoted.len() - 1].to_owned()
-}
-
-/// Runs a test that hosts a terminal. Its runtime is shut down without
-/// waiting for the terminal's reader thread, which stays blocked while any
-/// process holds the terminal, so a failing test fails instead of hanging.
-pub fn terminal_test<F: std::future::Future<Output = ()>>(test: F) {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime.block_on(test)));
-    runtime.shutdown_background();
-    if let Err(panic) = outcome {
-        std::panic::resume_unwind(panic);
-    }
 }
 
 /// Whether a process whose command line contains `marker` is running:
@@ -694,14 +642,11 @@ pub fn prompt(kind: Kind, id: &[u8], text: &str) -> Input {
             Kind::Codex => wire::KindInput::Codex(CodexInput {
                 of: Some(codex_input::Of::Prompt(prompt)),
             }),
-            Kind::ClaudePty => wire::KindInput::ClaudePty(ClaudePtyInput {
-                of: Some(claude_pty_input::Of::Prompt(prompt)),
-            }),
             Kind::Acp => wire::KindInput::Acp(wire::AcpInput {
                 of: Some(wire::acp_input::Of::Prompt(prompt)),
             }),
-            _ => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Prompt(prompt)),
+            _ => wire::KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::Prompt(prompt)),
             }),
         },
     )
@@ -895,7 +840,7 @@ impl Log {
     }
 
     /// Boundaries and turn ends, in the order they were journaled. A
-    /// boundary revised in place (headless Claude's, drawn above the first
+    /// boundary revised in place (Claude's, drawn above the first
     /// prompt before its init fills it in) counts once, where it was first
     /// written.
     pub fn sequence(&self) -> Vec<String> {
@@ -981,7 +926,7 @@ impl Log {
         };
         let keys = |asks: Vec<wire::ClaudeAsk>| asks.into_iter().map(|ask| ask.key).collect();
         match snapshot.kind() {
-            Kind::ClaudeSdk | Kind::ClaudePty => keys(
+            Kind::Claude => keys(
                 ClaudeSnapshot::decode(snapshot.body.as_slice())
                     .unwrap()
                     .asks,
@@ -1049,7 +994,7 @@ impl Log {
             return Vec::new();
         };
         match snapshot.kind() {
-            Kind::ClaudeSdk | Kind::ClaudePty => {
+            Kind::Claude => {
                 ClaudeSnapshot::decode(snapshot.body.as_slice())
                     .unwrap()
                     .servers
@@ -1061,7 +1006,7 @@ impl Log {
     pub fn open_asks(&self) -> usize {
         let snapshot = self.snapshot().expect("a snapshot");
         match snapshot.kind() {
-            Kind::ClaudeSdk => ClaudeSnapshot::decode(snapshot.body.as_slice())
+            Kind::Claude => ClaudeSnapshot::decode(snapshot.body.as_slice())
                 .unwrap()
                 .asks
                 .len(),
@@ -1073,12 +1018,10 @@ impl Log {
 /// A boundary item's kind and cause as the log prints it.
 pub fn boundary(item: &wire::Item) -> Option<String> {
     let boundary = match item.kind() {
-        Kind::ClaudeSdk | Kind::ClaudePty => {
-            match ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
-                claude_item::Kind::Boundary(boundary) => boundary,
-                _ => return None,
-            }
-        }
+        Kind::Claude => match ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
+            claude_item::Kind::Boundary(boundary) => boundary,
+            _ => return None,
+        },
         Kind::Codex => match CodexItem::decode(item.body.as_slice()).ok()?.kind? {
             codex_item::Kind::Boundary(boundary) => boundary,
             _ => return None,

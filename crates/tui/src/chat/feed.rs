@@ -425,14 +425,6 @@ pub fn row_lines(
                 };
                 ask_step(&mut drawn, &[words], width, theme);
             }
-            RowKind::Ask(AskRow::Unanswerable { resolution, .. }) => {
-                let words = match resolution {
-                    Resolution::Open => "Can't answer this here",
-                    Resolution::Answered => "Answered in the agent's own terminal",
-                    _ => "Dismissed what this client couldn't show",
-                };
-                ask_step(&mut drawn, &[words.to_owned()], width, theme);
-            }
             RowKind::Thinking { .. } | RowKind::Hidden => return None,
             RowKind::TurnLine(turn) => turn_line(&mut drawn, turn, facts, width, theme),
             // The running turn's work older than what the chat holds of
@@ -1812,9 +1804,6 @@ fn decided(mut parts: Vec<String>, row: &Row, verb_says_denied: bool) -> String 
             DecisionView::Denied if verb_says_denied => {}
             DecisionView::Denied => parts.push("denied".into()),
             DecisionView::Dismissed => parts.push("dismissed".into()),
-        }
-        if decision.elsewhere {
-            parts.push("in the terminal".into());
         }
     }
     parts.join(" · ")

@@ -34,7 +34,7 @@ generation file is `<root>/generation`. Everything else is in
 
 The names are constants: `GENERATION`, `STORE`, `AGENTS` and `REPLICAS` in
 [`crates/node/src/install.rs`](../crates/node/src/install.rs), and `JOURNAL`,
-`PTY`, `BLOBS`, `PRIVATE` and the reviews experiment's `REVIEW` in
+`BLOBS`, `PRIVATE` and the reviews experiment's `REVIEW` in
 [`crates/agent-dir/src/lib.rs`](../crates/agent-dir/src/lib.rs).
 
 ## The journal
@@ -54,13 +54,13 @@ The writer closes a segment before it creates the next one. A segment is
 therefore final, never written again, exactly when a later segment exists.
 Nothing else needs to record which files are complete.
 
-![Segment naming makes a reader's state a single integer and makes "is this file final?" answerable by the existence of the next file. The writer closes a segment before it creates the next, so once 0002097152 exists, 0001048576 never changes again. The same scheme is used for pty/.](figures/journal-segments.svg)
+![Segment naming makes a reader's state a single integer and makes "is this file final?" answerable by the existence of the next file. The writer closes a segment before it creates the next, so once 0002097152 exists, 0001048576 never changes again.](figures/journal-segments.svg)
 
 The writer rotates when a frame would take a non-empty segment past the
 segment size; frames never span segments. The size is 1 MiB
 (`JOURNAL_SEGMENT_BYTES` in [`crates/agent/src/lib.rs`](../crates/agent/src/lib.rs)).
-The `pty/` log and the facts ring under `private/facts/` use the same naming
-and the same `journal::segments` listing.
+The facts ring under `private/facts/` uses the same naming and the same
+`journal::segments` listing.
 
 ### Frames
 

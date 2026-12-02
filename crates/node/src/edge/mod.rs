@@ -95,8 +95,8 @@ pub type SubstrateFor = Arc<dyn Fn(HostId) -> std::io::Result<Arc<dyn Datagrams>
 pub struct EdgeOptions {
     /// What this machine calls itself to its peers.
     pub host_name: String,
-    /// The agent kinds this host runs: what a create on it may name.
-    pub kinds: Vec<wire::Kind>,
+    /// Whether this host runs agents: a phone runs none.
+    pub runs_agents: bool,
     /// Listen for direct links on the LAN.
     pub lan: Option<LanOptions>,
     /// Advertise and browse the local network. Each profile gets its own
@@ -181,8 +181,8 @@ impl Default for EdgeOptions {
     fn default() -> Self {
         Self {
             host_name: "amux".to_owned(),
-            // What this platform hosts; a phone says it runs none.
-            kinds: link_layer::routing::local_kinds(),
+            // A phone says it runs none.
+            runs_agents: true,
             lan: None,
             discovery: None,
             discovery_scope: String::new(),
@@ -333,8 +333,8 @@ pub struct Edge {
     /// again with after a suspension.
     dial: bool,
     listening: bool,
-    /// The agent kinds this host runs.
-    kinds: Vec<wire::Kind>,
+    /// Whether this host runs agents.
+    runs_agents: bool,
     /// The app is suspended: its links are closed and nothing is dialled.
     suspended: tokio::sync::Mutex<bool>,
     /// True while the app is suspended, for the dispatcher, which takes no
@@ -580,7 +580,7 @@ impl Edge {
             interfaces: options.interfaces.clone(),
             dial: options.dial,
             listening: options.lan.is_some(),
-            kinds: options.kinds.clone(),
+            runs_agents: options.runs_agents,
             suspended: tokio::sync::Mutex::new(false),
             refusing_links,
         });
@@ -646,10 +646,9 @@ impl Edge {
         self.local_host.snapshot().capabilities
     }
 
-    /// The agent kinds this host runs, from its platform: a phone runs
-    /// none.
-    pub fn kinds(&self) -> &[wire::Kind] {
-        &self.kinds
+    /// Whether this host runs agents: a phone runs none.
+    pub fn runs_agents(&self) -> bool {
+        self.runs_agents
     }
 
     pub fn dir(&self) -> &Path {

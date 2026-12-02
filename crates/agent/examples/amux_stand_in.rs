@@ -1,8 +1,6 @@
-//! What tests put at the install path: the two subcommands the harness
-//! launches from it, `hooks claude` and `mcp <dir>`, as the amux binary
-//! answers them.
+//! What tests put at the install path: the subcommand the harness launches
+//! from it, `internal mcp <dir>`, as the amux binary answers it.
 
-use std::io::{Read, Write};
 use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -13,16 +11,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        ["internal", "hook", "claude"] => {
-            let socket = std::env::var_os(agent::claude::hooks::HOOK_SOCKET_ENV)
-                .map(PathBuf::from)
-                .ok_or("CLAUDE_HOOK_SOCKET is not set")?;
-            let mut payload = Vec::new();
-            std::io::stdin().read_to_end(&mut payload)?;
-            let answer = agent::claude::hooks::forward_from_env(&payload, &socket)?;
-            std::io::stdout().write_all(&answer)?;
-            Ok(())
-        }
         ["internal", "mcp", dir] => {
             let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()

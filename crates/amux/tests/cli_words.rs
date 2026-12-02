@@ -35,8 +35,7 @@ async fn a_send_to_a_settled_agent_is_refused_in_plain_words() {
     let work = desk.work.to_string_lossy().into_owned();
     let created = desk
         .run(&[
-            "new", "claude", "--in", "amux", "--name", "worker", "--cwd", &work, "--prompt",
-            "start",
+            "new", "claude", "--name", "worker", "--cwd", &work, "--prompt", "start",
         ])
         .await;
     created_id(&created);

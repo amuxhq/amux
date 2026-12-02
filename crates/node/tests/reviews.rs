@@ -1422,8 +1422,8 @@ mod sent {
         ));
         let input = wire::Input::new(
             input.to_vec(),
-            wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-                of: Some(wire::claude_sdk_input::Of::Prompt(wire::PromptInput {
+            wire::KindInput::Claude(wire::ClaudeInput {
+                of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                     text: "Have a look \u{fffc}".to_owned(),
                     attachments,
                 })),

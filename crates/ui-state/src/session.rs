@@ -519,8 +519,8 @@ impl SessionState {
 
     /// Stopping a provider subagent from its own chat: its own job, which
     /// its snapshot lists under the provider's id for it while it can be
-    /// stopped. An agent that stops no single job (terminal Claude) stops
-    /// no single subagent either, so lists none.
+    /// stopped. An agent that stops no single job stops no single subagent
+    /// either, so lists none.
     pub fn native_stop(&self) -> JobStop {
         let Some(native) = &self.agent.native else {
             return JobStop::Unavailable;
@@ -708,25 +708,8 @@ impl SessionState {
             elapsed_ms: (now_ms - since_ms).max(0),
             turn_elapsed_ms: (now_ms - turn_start).max(0),
         };
-        // A call whose hook announced it and whose row has not landed, or
-        // landed after it: terminal Claude writes a call's row up to
-        // seconds after the call starts.
-        let announced = self.state.running_calls.last().filter(|call| {
-            !newest_first().any(|held| {
-                matches!(&held.class, ItemClass::Tool(tool) if tool.in_flight)
-                    && held.item.at_ms > call.since_ms
-            })
-        });
         let Some(newest) = newest_first().find(|held| held.class != ItemClass::Ask) else {
-            return Some(match announced {
-                Some(call) => at(
-                    call.since_ms,
-                    ActivityKind::Running {
-                        key: call.tool_use_id.clone(),
-                    },
-                ),
-                None => at(turn_start, idle_kind()),
-            });
+            return Some(at(turn_start, idle_kind()));
         };
         let since = newest.item.at_ms;
         Some(match &newest.class {
@@ -745,12 +728,6 @@ impl SessionState {
             ItemClass::Compacting => at(since, ActivityKind::Compacting),
             ItemClass::SafetyCheck => at(since, ActivityKind::SafetyCheck),
             ItemClass::Thinking { complete: false } => at(since, ActivityKind::Thinking),
-            _ if let Some(call) = announced => at(
-                call.since_ms,
-                ActivityKind::Running {
-                    key: call.tool_use_id.clone(),
-                },
-            ),
             ItemClass::Tool(tool) if tool.in_flight && !tool.subagent => at(
                 since,
                 ActivityKind::Running {

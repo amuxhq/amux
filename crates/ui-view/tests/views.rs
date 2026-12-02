@@ -1,7 +1,7 @@
 //! View invariants over small authored session states, and the authored
 //! goldens for what no interpreter fixture reaches: an input not confirmed,
-//! the exited composer, steering a queued prompt, an unanswerable or
-//! dismissed ask, and the overview and composer facts.
+//! the exited composer, steering a queued prompt, an ask this build cannot
+//! read or a dismissed ask, and the overview and composer facts.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -15,7 +15,7 @@ use ui_state::{AgentKey, Attention, FleetMsg, FleetState, InputOutcome, Key, Msg
 use ui_view::*;
 use wire::{Item, Kind, Phase, SessionEvent, ToolClass, ToolState, session_event};
 
-const KINDS: [Kind; 3] = [Kind::ClaudePty, Kind::ClaudeSdk, Kind::Codex];
+const KINDS: [Kind; 2] = [Kind::Claude, Kind::Codex];
 
 /// The window's cap: more rows than any case here delivers.
 const CAP: usize = 200;
@@ -25,7 +25,7 @@ fn event(of: session_event::Of) -> Msg {
 }
 
 fn body(kind: Kind, tool: Option<(&str, bool)>, text: bool) -> Vec<u8> {
-    use wire::{claude_item as pty, claude_item as sdk, codex_item as codex};
+    use wire::{claude_item as claude, codex_item as codex};
     let class = |explore: bool| if explore { ToolClass::Read } else { ToolClass::Consequential } as i32;
     match (kind, tool) {
         (Kind::Codex, Some((name, explore))) => wire::CodexItem {
@@ -61,32 +61,17 @@ fn body(kind: Kind, tool: Option<(&str, bool)>, text: bool) -> Vec<u8> {
                 )),
                 ..Default::default()
             };
-            if kind == Kind::ClaudePty {
-                wire::ClaudeItem {
-                    kind: Some(pty::Kind::Tool(tool)),
-                }
-                .encode_to_vec()
-            } else {
-                wire::ClaudeItem {
-                    kind: Some(sdk::Kind::Tool(tool)),
-                }
-                .encode_to_vec()
+            wire::ClaudeItem {
+                kind: Some(claude::Kind::Tool(tool)),
             }
+            .encode_to_vec()
         }
-        (Kind::ClaudePty, None) if text => wire::ClaudeItem {
-            kind: Some(pty::Kind::Message(wire::Text { complete: true })),
-        }
-        .encode_to_vec(),
-        (Kind::ClaudePty, None) => wire::ClaudeItem {
-            kind: Some(pty::Kind::Prompt(wire::Prompt { continued: false })),
-        }
-        .encode_to_vec(),
         (_, None) if text => wire::ClaudeItem {
-            kind: Some(sdk::Kind::Message(wire::Text { complete: true })),
+            kind: Some(claude::Kind::Message(wire::Text { complete: true })),
         }
         .encode_to_vec(),
         (_, None) => wire::ClaudeItem {
-            kind: Some(sdk::Kind::Prompt(wire::Prompt { continued: false })),
+            kind: Some(claude::Kind::Prompt(wire::Prompt { continued: false })),
         }
         .encode_to_vec(),
     }
@@ -443,7 +428,7 @@ fn fleet_entry(
     wire::Agent {
         agent_id: id.as_bytes().to_vec(),
         host_id: host.as_bytes().to_vec(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         provider: wire::agents::CLAUDE.into(),
         name: id.into(),
         lifecycle: wire::Lifecycle::Live as i32,
@@ -799,19 +784,7 @@ fn full_snapshot(
         window_tokens: Some(200_000),
     };
     let (body, settings) = match kind {
-        Kind::ClaudePty => (
-            wire::ClaudeSnapshot {
-                asks,
-                tasks: Some(tasks),
-                context: Some(context),
-                usage: Some(claude_usage.clone()),
-                servers,
-                ..Default::default()
-            }
-            .encode_to_vec(),
-            picked(Some("opus"), None, Some("default"), None),
-        ),
-        Kind::ClaudeSdk => (
+        Kind::Claude => (
             wire::ClaudeSnapshot {
                 asks,
                 tasks: Some(tasks),
@@ -850,11 +823,8 @@ fn prompt_input(kind: Kind, id: &[u8], text: &str) -> wire::Input {
         attachments: vec![],
     };
     let of = match kind {
-        Kind::ClaudePty => Of::ClaudePty(wire::ClaudePtyInput {
-            of: Some(wire::claude_pty_input::Of::Prompt(prompt)),
-        }),
-        Kind::ClaudeSdk => Of::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Prompt(prompt)),
+        Kind::Claude => Of::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Prompt(prompt)),
         }),
         _ => Of::Codex(wire::CodexInput {
             of: Some(wire::codex_input::Of::Prompt(prompt)),
@@ -882,13 +852,9 @@ fn queued(id: &[u8], steer: bool, from_agent: Option<&str>) -> wire::QueuedInput
 fn authored(kind: Kind) -> String {
     let mut out = String::new();
     let mut state = SessionState::new(agent(kind, Phase::Working), CAP);
-    let unanswerable = wire::ClaudeAsk {
+    // An ask whose body this build cannot read: one a newer protocol added.
+    let unknown = wire::ClaudeAsk {
         key: "menu-1".into(),
-        body: Some(wire::claude_ask::Body::Unanswerable(
-            wire::UnanswerableAsk {
-                reason: "a menu this build can't read".into(),
-            },
-        )),
         ..Default::default()
     };
     let codex_question = wire::CodexAsk {
@@ -910,11 +876,10 @@ fn authored(kind: Kind) -> String {
                 allow_other: true,
                 ..Default::default()
             }],
-            ..Default::default()
         })),
         ..Default::default()
     };
-    let body = full_snapshot(kind, vec![unanswerable], vec![codex_question]);
+    let body = full_snapshot(kind, vec![unknown], vec![codex_question]);
     let mut show = |label: &str, state: &SessionState| {
         let _ = writeln!(out, "## {label}");
         let _ = writeln!(out, "  composer {:?}", composer(state, 10_000));
@@ -1089,12 +1054,11 @@ fn a_sent_prompt_the_queue_lists_is_drawn_once() {
     }
 }
 
-/// A refused Send now (terminal Claude too old to steer) leaves the prompt
-/// queued to run at turn end: its row reads queued again with Send now still
+/// A refused Send now leaves the prompt queued to run at turn end: its row reads queued again with Send now still
 /// offered, and nothing is left on its way. The reason is the press's reply.
 #[test]
 fn a_refused_send_now_leaves_the_prompt_queued() {
-    let kind = Kind::ClaudePty;
+    let kind = Kind::Claude;
     let mut state = SessionState::new(agent(kind, Phase::Working), CAP);
     state.update(snapshot(
         kind,
@@ -1105,8 +1069,8 @@ fn a_refused_send_now_leaves_the_prompt_queued() {
     state.update(caught_up());
     state.update(Msg::Send(wire::Input::new(
         b"now".to_vec(),
-        wire::ClaudePtyInput {
-            of: Some(wire::claude_pty_input::Of::SendNow(wire::SendQueuedNow {
+        wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::SendNow(wire::SendQueuedNow {
                 queued_input_id: b"q1".to_vec(),
             })),
         },
@@ -1120,7 +1084,7 @@ fn a_refused_send_now_leaves_the_prompt_queued() {
         InputOutcome::Reply(wire::SendInputResponse {
             of: Some(wire::send_input_response::Of::Rejected(wire::Rejected {
                 refusal: wire::Refusal::Unsupported as i32,
-                detail: Some("Send now needs Claude 2.1.283 or later".into()),
+                detail: Some("the agent cannot take it now".into()),
             })),
         }),
     ));
@@ -1337,14 +1301,12 @@ fn settings_with(kind: Kind, envelope: wire::Snapshot, catalogue: wire::Catalogu
 }
 
 /// What each kind's interpreter offers to set: Claude's permissions (auto
-/// for the `sonnet` model only; terminal Claude's not settable) and its
-/// planning modes, Codex's permissions and modes.
+/// for the `sonnet` model only) and its planning modes, Codex's permissions and modes.
 fn offered_controls(kind: Kind) -> (Vec<wire::OfferedPermission>, Vec<wire::OfferedMode>) {
     let permission = |value: &str, name: &str| wire::OfferedPermission {
         value: value.into(),
         display_name: name.into(),
         normal: value == "default",
-        settable: kind != Kind::ClaudePty,
         ..Default::default()
     };
     match kind {
@@ -1363,13 +1325,11 @@ fn offered_controls(kind: Kind) -> (Vec<wire::OfferedPermission>, Vec<wire::Offe
                     value: "default".into(),
                     display_name: "Default".into(),
                     normal: true,
-                    settable: true,
                 },
                 wire::OfferedMode {
                     value: "plan".into(),
                     display_name: "Plan".into(),
                     normal: false,
-                    settable: true,
                 },
             ],
         ),
@@ -1387,13 +1347,11 @@ fn offered_controls(kind: Kind) -> (Vec<wire::OfferedPermission>, Vec<wire::Offe
                     value: "default".into(),
                     display_name: "Normal".into(),
                     normal: true,
-                    settable: kind != Kind::ClaudePty,
                 },
                 wire::OfferedMode {
                     value: "plan".into(),
                     display_name: "Plan".into(),
                     normal: false,
-                    settable: kind != Kind::ClaudePty,
                 },
             ],
         ),
@@ -1418,13 +1376,13 @@ fn command(name: &str) -> wire::OfferedCommand {
     }
 }
 
-/// Headless Claude planning reports plan as its mode and, as its
+/// Claude planning reports plan as its mode and, as its
 /// permission, the one it goes back to: a client shows both, plan as a
 /// toggle beside the permissions.
 #[test]
 fn settings_mark_the_current_model_effort_and_permission() {
     let view = settings_offering(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         with_settings(
             vec![],
             picked(
@@ -1492,21 +1450,20 @@ fn settings_mark_the_current_model_effort_and_permission() {
     assert_eq!(
         view.changeable,
         Changeability {
-            model: Changeable::Pick,
-            effort: Changeable::Pick,
-            permission: Changeable::Pick,
-            mode: Changeable::Pick,
+            model: true,
+            effort: true,
+            permission: true,
+            mode: true,
         },
-        "headless Claude takes a model, effort, permission and mode pick"
+        "Claude takes a model, effort, permission and mode pick"
     );
-    assert!(wire::AgentCapabilities::claude_sdk().permission_ends_plan);
-    assert!(wire::AgentCapabilities::claude_pty().permission_ends_plan);
-    assert!(!wire::AgentCapabilities::codex(wire::Platform::here()).permission_ends_plan);
+    assert!(wire::AgentCapabilities::claude().permission_ends_plan);
+    assert!(!wire::AgentCapabilities::codex().permission_ends_plan);
     assert_eq!(
-        setting_input(Kind::ClaudeSdk, &SettingChange::Mode("plan".into()))
+        setting_input(Kind::Claude, &SettingChange::Mode("plan".into()))
             .and_then(|input| input.decode_body()),
-        Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Mode(wire::SetMode {
+        Some(wire::KindInput::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Mode(wire::SetMode {
                 value: "plan".into(),
             })),
         }))
@@ -1521,7 +1478,7 @@ fn settings_mark_the_current_model_effort_and_permission() {
 fn one_cycle_steps_claudes_permissions_with_plan_among_them() {
     let view = |permission: &str, mode: &str| {
         settings_offering(
-            Kind::ClaudeSdk,
+            Kind::Claude,
             with_settings(
                 vec![],
                 picked(Some("sonnet"), None, Some(permission), Some(mode)),
@@ -1558,7 +1515,7 @@ fn one_cycle_steps_claudes_permissions_with_plan_among_them() {
 #[test]
 fn a_reported_value_outside_the_offer_is_shown_as_current() {
     let view = settings_offering(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         with_settings(
             vec![],
             picked(
@@ -1597,7 +1554,7 @@ fn a_reported_value_outside_the_offer_is_shown_as_current() {
         "auto names sonnet, and haiku runs"
     );
 
-    let nothing = settings_of(Kind::ClaudeSdk, wire::Snapshot::default());
+    let nothing = settings_of(Kind::Claude, wire::Snapshot::default());
     assert!(nothing.models.is_empty() && nothing.efforts.is_empty());
     assert!(nothing.permissions.iter().all(|mode| !mode.current));
 }
@@ -1671,10 +1628,10 @@ fn codex_offers_permissions_and_modes_and_settings_outside_them_read_custom() {
     assert_eq!(
         view.changeable,
         Changeability {
-            model: Changeable::Pick,
-            effort: Changeable::Pick,
-            permission: Changeable::Pick,
-            mode: Changeable::Pick,
+            model: true,
+            effort: true,
+            permission: true,
+            mode: true,
         }
     );
 
@@ -1710,7 +1667,7 @@ fn codex_offers_permissions_and_modes_and_settings_outside_them_read_custom() {
 #[test]
 fn an_offered_alias_is_marked_for_the_model_id_it_resolves_to() {
     let view = settings_offering(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         with_settings(vec![], picked(Some("id-sonnet"), None, None, None)),
         vec![
             offered("default", &["low", "high"], None),
@@ -1732,71 +1689,16 @@ fn an_offered_alias_is_marked_for_the_model_id_it_resolves_to() {
 }
 
 #[test]
-fn terminal_claude_shows_what_it_reports_and_says_how_to_type_a_change() {
-    let (permissions, _) = offered_controls(Kind::ClaudePty);
-    let view = settings_with(
-        Kind::ClaudePty,
-        with_settings(
-            vec![],
-            picked(Some("claude-sonnet-5"), None, Some("acceptEdits"), None),
-        ),
-        wire::Catalogue {
-            permissions,
-            ..Default::default()
-        },
-    );
+fn claude_picks_its_permission_and_mode_before_it_lists_models() {
+    let claude = settings_of(Kind::Claude, wire::Snapshot::default());
     assert_eq!(
-        view.models
-            .iter()
-            .map(|model| (model.value.as_str(), model.current, model.unlisted))
-            .collect::<Vec<_>>(),
-        [("claude-sonnet-5", true, true)],
-        "the reported model alone: nothing is offered"
-    );
-    assert!(view.efforts.is_empty(), "nothing reports the effort");
-    assert_eq!(
-        view.commands
-            .iter()
-            .map(|command| command.name.as_str())
-            .collect::<Vec<_>>(),
-        ["rename"],
-        "one model and no efforts offered: renaming is the client's only command"
-    );
-    assert_eq!(
-        view.permissions
-            .iter()
-            .map(|permission| (
-                permission.value.as_str(),
-                permission.current,
-                permission.settable
-            ))
-            .collect::<Vec<_>>(),
-        [
-            ("default", false, false),
-            ("acceptEdits", true, false),
-            ("auto", false, false),
-        ],
-        "listed, but reached only by cycling"
-    );
-    assert_eq!(
-        view.changeable,
+        claude.changeable,
         Changeability {
-            model: Changeable::ByTyping("/model".into()),
-            effort: Changeable::ByTyping("/effort".into()),
-            permission: Changeable::Cycle,
-            mode: Changeable::NotOffered,
-        }
-    );
-
-    let sdk = settings_of(Kind::ClaudeSdk, wire::Snapshot::default());
-    assert_eq!(
-        sdk.changeable,
-        Changeability {
-            permission: Changeable::Pick,
-            mode: Changeable::Pick,
+            permission: true,
+            mode: true,
             ..Changeability::default()
         },
-        "headless Claude picks its permission and whether it plans, and its model once it \
+        "Claude picks its permission and whether it plans, and its model once it \
          lists models"
     );
 }
@@ -1805,7 +1707,7 @@ fn terminal_claude_shows_what_it_reports_and_says_how_to_type_a_change() {
 fn the_running_model_has_one_name_and_only_unusual_controls_are_summarised() {
     let claude = |permission: &str, mode: &str| {
         let catalogue = {
-            let (permissions, modes) = offered_controls(Kind::ClaudeSdk);
+            let (permissions, modes) = offered_controls(Kind::Claude);
             wire::Catalogue {
                 models: vec![offered("sonnet", &["low", "high"], Some("high"))],
                 permissions,
@@ -1813,10 +1715,10 @@ fn the_running_model_has_one_name_and_only_unusual_controls_are_summarised() {
                 ..Default::default()
             }
         };
-        let mut state = SessionState::new(agent(Kind::ClaudeSdk, Phase::Working), CAP);
+        let mut state = SessionState::new(agent(Kind::Claude, Phase::Working), CAP);
         state.set_catalogue(b"offered".to_vec(), catalogue);
         state.update(snapshot_of(
-            Kind::ClaudeSdk,
+            Kind::Claude,
             Phase::Idle,
             wire::Snapshot {
                 model_name: Some("Sonnet 5".into()),
@@ -1890,11 +1792,11 @@ fn the_running_model_has_one_name_and_only_unusual_controls_are_summarised() {
     );
     assert_eq!((unsaid.permission, unsaid.mode), (None, None));
 
-    // Terminal Claude offers no models: the interpreter's tidied name names
-    // the reported one, in the list as beside the composer.
-    let mut state = SessionState::new(agent(Kind::ClaudePty, Phase::Working), CAP);
+    // With no models offered yet, the interpreter's tidied name names the
+    // reported one, in the list as beside the composer.
+    let mut state = SessionState::new(agent(Kind::Claude, Phase::Working), CAP);
     state.update(snapshot_of(
-        Kind::ClaudePty,
+        Kind::Claude,
         Phase::Idle,
         wire::Snapshot {
             model_name: Some("Sonnet 5".into()),
@@ -1906,22 +1808,21 @@ fn the_running_model_has_one_name_and_only_unusual_controls_are_summarised() {
         vec![],
     ));
     assert_eq!(settings(&state).models[0].display_name, "Sonnet 5");
-    let pty = controls(&state);
-    assert_eq!(pty.model.as_deref(), Some("Sonnet 5"));
+    let claude = controls(&state);
+    assert_eq!(claude.model.as_deref(), Some("Sonnet 5"));
     assert_eq!(
-        pty.permission, None,
+        claude.permission, None,
         "nothing says plan is unusual until the catalogue is held"
     );
 }
 
 /// A host's Codex catalogue: two models, a permission only the first
-/// takes, one never settable, and two modes.
+/// takes, and two modes.
 fn new_agent_catalogue() -> wire::Catalogue {
     let permission = |value: &str, normal: bool, models: &[&str]| wire::OfferedPermission {
         value: value.into(),
         display_name: value.to_uppercase(),
         normal,
-        settable: true,
         models: models.iter().map(|model| (*model).into()).collect(),
         ..Default::default()
     };
@@ -1937,10 +1838,6 @@ fn new_agent_catalogue() -> wire::Catalogue {
         permissions: vec![
             permission("default", true, &[]),
             permission("auto", false, &["astra"]),
-            wire::OfferedPermission {
-                settable: false,
-                ..permission("locked", false, &[])
-            },
         ],
         modes,
         ..Default::default()
@@ -1968,7 +1865,7 @@ fn a_new_agent_lists_what_its_host_offers_for_the_chosen_model() {
             .map(|permission| permission.value.as_str())
             .collect::<Vec<_>>(),
         ["default"],
-        "one naming models waits for one of them; one not settable never shows"
+        "one naming models waits for one of them"
     );
     assert_eq!(
         nothing
@@ -1982,10 +1879,10 @@ fn a_new_agent_lists_what_its_host_offers_for_the_chosen_model() {
     assert_eq!(
         nothing.changeable,
         Changeability {
-            model: Changeable::Pick,
-            effort: Changeable::NotOffered,
-            permission: Changeable::Pick,
-            mode: Changeable::Pick,
+            model: true,
+            effort: false,
+            permission: true,
+            mode: true,
         }
     );
 
@@ -2173,7 +2070,7 @@ fn tool_item(
         key: format!("k{order}"),
         order,
         revision: order,
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem {
             kind: Some(wire::claude_item::Kind::Tool(wire::ClaudeToolCall {
                 name: name.into(),
@@ -2196,7 +2093,7 @@ fn tool_item(
 #[test]
 fn a_landed_edit_shows_its_numbered_patch_head_and_a_run_its_newest_subjects() {
     use serde_json::json;
-    let mut state = SessionState::new(agent(Kind::ClaudeSdk, Phase::Working), CAP);
+    let mut state = SessionState::new(agent(Kind::Claude, Phase::Working), CAP);
     let edit = json!({"file_path": "src/retry.rs", "old_string": "x", "new_string": "y"});
     let patch = json!({"structuredPatch": [{
         "oldStart": 20, "newStart": 20,
@@ -2370,13 +2267,13 @@ fn a_patch_head_keeps_hunk_lines_that_look_like_file_headers() {
     assert_eq!((sizes(&short), short.more), (vec![3, 1], 1));
 }
 
-fn sdk_item(order: u64, revision: u64, kind: wire::claude_item::Kind, text: &str) -> Item {
+fn claude_item(order: u64, revision: u64, kind: wire::claude_item::Kind, text: &str) -> Item {
     Item {
         key: format!("k{order}"),
         order,
         revision,
         text: text.into(),
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeItem { kind: Some(kind) }.encode_to_vec(),
         at_ms: order as i64 * 1000,
         ..Item::default()
@@ -2384,7 +2281,7 @@ fn sdk_item(order: u64, revision: u64, kind: wire::claude_item::Kind, text: &str
 }
 
 fn said(order: u64, revision: u64, text: &str, complete: bool) -> Item {
-    sdk_item(
+    claude_item(
         order,
         revision,
         wire::claude_item::Kind::Message(wire::Text { complete }),
@@ -2393,7 +2290,7 @@ fn said(order: u64, revision: u64, text: &str, complete: bool) -> Item {
 }
 
 fn running(order: u64, revision: u64, command: &str) -> Item {
-    sdk_item(
+    claude_item(
         order,
         revision,
         wire::claude_item::Kind::Tool(wire::ClaudeToolCall {
@@ -2412,11 +2309,11 @@ fn running(order: u64, revision: u64, command: &str) -> Item {
     )
 }
 
-/// A caught-up session on `entry` with a headless Claude snapshot and items.
+/// A caught-up session on `entry` with a Claude snapshot and items.
 fn session_on(entry: &wire::Agent, body: wire::ClaudeSnapshot, items: Vec<Item>) -> SessionState {
     let mut state = SessionState::new(entry.clone(), CAP);
     state.update(snapshot(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         entry.phase(),
         body.encode_to_vec(),
         vec![],
@@ -2436,7 +2333,7 @@ fn session_saying(
 ) -> SessionState {
     let mut state = SessionState::new(entry.clone(), CAP);
     state.update(event(session_event::Of::Snapshot(wire::Snapshot {
-        kind: Kind::ClaudeSdk as i32,
+        kind: Kind::Claude as i32,
         body: wire::ClaudeSnapshot::default().encode_to_vec(),
         status: wire::AgentStatus::in_phase(entry.phase()),
         notice: notice.map(Box::new),
@@ -2507,7 +2404,7 @@ fn an_agent_message_carries_its_attachments_as_chips() {
     let message = Item {
         attachments: vec![file.clone()],
         input_id: b"envelope".to_vec(),
-        ..sdk_item(
+        ..claude_item(
             1,
             1,
             wire::claude_item::Kind::AgentMessage(wire::AgentMessage {
@@ -3253,9 +3150,6 @@ fn a_forms_answer_carries_the_checked_values() {
                     }),
                 },
             }],
-            question_note: false,
-            question_skip: false,
-            question_reply: false,
             reply_instead: false,
             stops_turn: true,
             default_to_no: false,
@@ -3285,7 +3179,7 @@ fn a_forms_answer_carries_the_checked_values() {
         assert_eq!(form.action(), wire::FormAction::Accept);
         serde_json::from_slice::<serde_json::Value>(&form.content_json).unwrap()
     };
-    for kind in [wire::Kind::ClaudeSdk, wire::Kind::Codex] {
+    for kind in [wire::Kind::Claude, wire::Kind::Codex] {
         let answer = form_answer(&card(kind), &values).unwrap().unwrap();
         assert_eq!(
             content(answer.clone()),
@@ -3303,13 +3197,13 @@ fn a_forms_answer_carries_the_checked_values() {
         assert!(!input.encode_to_vec().is_empty());
     }
     assert_eq!(
-        form_answer(&card(wire::Kind::ClaudeSdk), &[text("Flake")]),
+        form_answer(&card(wire::Kind::Claude), &[text("Flake")]),
         Err(vec![FormProblem {
             field: 1,
             problem: FieldProblem::Required
         }])
     );
-    let mut question = card(wire::Kind::ClaudeSdk);
+    let mut question = card(wire::Kind::Claude);
     question.body = ui_view::AskBody::Question(vec![]);
     assert_eq!(form_answer(&question, &values), Ok(None), "not a form");
 }
@@ -3422,7 +3316,7 @@ fn edit_ask_path(kind: Kind, cwd: &str, file: &str) -> String {
 #[test]
 fn an_edit_asks_path_is_relative_to_the_agents_folder_when_the_file_is_inside_it() {
     let cwd = "/Users/ada/.local/state/amux-qa/20261011-171536/t6/.testnet/net/desk/work";
-    for kind in [Kind::ClaudeSdk, Kind::Codex] {
+    for kind in [Kind::Claude, Kind::Codex] {
         assert_eq!(
             edit_ask_path(kind, cwd, &format!("{cwd}/notes.txt")),
             "notes.txt",
@@ -3497,11 +3391,7 @@ fn a_web_fetch_or_search_ask_names_its_url_or_query_not_raw_json() {
             "current Rust stable version release",
         ),
     ] {
-        let card = card_of(
-            Kind::ClaudeSdk,
-            vec![claude_permission(tool, input)],
-            vec![],
-        );
+        let card = card_of(Kind::Claude, vec![claude_permission(tool, input)], vec![]);
         let raw = matches!(&card.body, AskBody::Tool { arguments, .. } if arguments.trim_start().starts_with('{'));
         assert!(
             !raw && format!("{:?}", card.body).contains(subject),
@@ -3517,7 +3407,7 @@ fn a_web_fetch_or_search_ask_names_its_url_or_query_not_raw_json() {
 #[test]
 fn a_notebook_edit_ask_shows_the_cell_change() {
     let card = card_of(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         vec![claude_permission(
             "NotebookEdit",
             serde_json::json!({"notebook_path": format!("{QA_CWD}/n.ipynb"), "cell_id": "cell-0",
@@ -3590,7 +3480,7 @@ fn a_multi_file_patch_ask_names_every_file_and_its_change() {
 fn an_edit_asks_places_are_hunks_of_their_own() {
     let path = format!("{QA_CWD}/src/lib.rs");
     let claude = card_of(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         vec![claude_permission(
             "MultiEdit",
             serde_json::json!({"file_path": path, "edits": [
@@ -3735,12 +3625,12 @@ fn a_file_step_inside_the_agents_folder_is_named_relative_to_it() {
     let mut state = SessionState::new(
         wire::Agent {
             cwd: QA_CWD.into(),
-            ..agent(Kind::ClaudeSdk, Phase::Working)
+            ..agent(Kind::Claude, Phase::Working)
         },
         CAP,
     );
     state.update(snapshot(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         Phase::Idle,
         wire::ClaudeSnapshot::default().encode_to_vec(),
         vec![],
@@ -3778,12 +3668,12 @@ fn an_exited_agents_unfinished_step_is_not_drawn_running() {
                 cause: wire::ExitCause::Stopped as i32,
                 detail: None,
             }),
-            ..agent(Kind::ClaudeSdk, Phase::Working)
+            ..agent(Kind::Claude, Phase::Working)
         },
         CAP,
     );
     state.update(snapshot(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         Phase::Working,
         wire::ClaudeSnapshot::default().encode_to_vec(),
         vec![],
@@ -3808,9 +3698,9 @@ fn an_exited_agents_unfinished_step_is_not_drawn_running() {
 /// Claude's own view does; an explore row carries only its verb and subject.
 #[test]
 fn an_explore_step_keeps_its_failure_reason_and_its_result() {
-    let mut state = SessionState::new(agent(Kind::ClaudeSdk, Phase::Working), CAP);
+    let mut state = SessionState::new(agent(Kind::Claude, Phase::Working), CAP);
     state.update(snapshot(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         Phase::Idle,
         wire::ClaudeSnapshot::default().encode_to_vec(),
         vec![],
@@ -3861,9 +3751,9 @@ fn an_explore_step_keeps_its_failure_reason_and_its_result() {
 /// `[31mRED[0m` and cut `aaa\rbbb` to `aaa…`.
 #[test]
 fn command_output_keeps_no_colour_codes_and_loses_no_words_after_a_return() {
-    let mut state = SessionState::new(agent(Kind::ClaudeSdk, Phase::Working), CAP);
+    let mut state = SessionState::new(agent(Kind::Claude, Phase::Working), CAP);
     state.update(snapshot(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         Phase::Idle,
         wire::ClaudeSnapshot::default().encode_to_vec(),
         vec![],
@@ -4166,7 +4056,7 @@ fn providers_command(name: &str) -> wire::OfferedCommand {
 
 /// Every kind whose catalogue offers more than one model, with efforts,
 /// lists /model, /effort and /rename once each, the client's entry taking
-/// the place of a provider's of the same name (headless Claude lists all
+/// the place of a provider's of the same name (Claude lists all
 /// three itself).
 #[test]
 fn the_clients_own_commands_are_listed_once_for_every_kind() {
@@ -4178,7 +4068,7 @@ fn the_clients_own_commands_are_listed_once_for_every_kind() {
     };
     for (kind, provider) in [
         (
-            Kind::ClaudeSdk,
+            Kind::Claude,
             vec![
                 providers_command("model"),
                 providers_command("effort"),
@@ -4186,7 +4076,6 @@ fn the_clients_own_commands_are_listed_once_for_every_kind() {
                 providers_command("compact"),
             ],
         ),
-        (Kind::ClaudePty, vec![providers_command("compact")]),
         (Kind::Codex, vec![providers_command("compact")]),
     ] {
         let view = settings_offering(kind, wire::Snapshot::default(), models(), provider);
@@ -4216,7 +4105,7 @@ fn the_clients_own_commands_are_listed_once_for_every_kind() {
 /// and /effort are not listed, and /rename still is.
 #[test]
 fn model_and_effort_are_listed_only_when_there_is_a_choice() {
-    for kind in [Kind::ClaudeSdk, Kind::ClaudePty, Kind::Codex] {
+    for kind in [Kind::Claude, Kind::Codex] {
         let view = settings_offering(
             kind,
             wire::Snapshot::default(),
@@ -4281,9 +4170,9 @@ fn codexs_commands_are_amuxs_table_its_skills_and_the_clients_own() {
 /// else from when its step was written.
 #[test]
 fn a_steps_time_leaves_out_the_wait_for_approval() {
-    let mut state = SessionState::new(agent(Kind::ClaudeSdk, Phase::Working), CAP);
+    let mut state = SessionState::new(agent(Kind::Claude, Phase::Working), CAP);
     state.update(snapshot(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         Phase::Idle,
         wire::ClaudeSnapshot::default().encode_to_vec(),
         vec![],
@@ -4310,38 +4199,6 @@ fn a_steps_time_leaves_out_the_wait_for_approval() {
         })
         .collect();
     assert_eq!(times, vec![Some(2_000), Some(39_000)]);
-}
-
-#[test]
-fn terminal_claude_switched_to_another_conversation_says_so_until_it_is_back() {
-    let snapshot = |switched_away: bool| {
-        snapshot_of(
-            Kind::ClaudePty,
-            Phase::Idle,
-            with_settings(
-                wire::ClaudeSnapshot {
-                    switched_away: Some(switched_away),
-                    ..Default::default()
-                }
-                .encode_to_vec(),
-                picked(None, Some("high"), None, None),
-            ),
-            vec![],
-        )
-    };
-    let mut state = SessionState::new(agent(Kind::ClaudePty, Phase::Working), CAP);
-    state.update(snapshot(true));
-    assert!(composer(&state, 0).switched_away);
-    assert_eq!(
-        state.agent_state().effort.as_deref(),
-        Some("high"),
-        "the snapshot's effort is the one in force"
-    );
-    state.update(snapshot(false));
-    assert!(
-        !composer(&state, 0).switched_away,
-        "back on its own conversation"
-    );
 }
 
 /// A chat whose host went out of reach mid-turn shows no working clock:
@@ -4419,7 +4276,7 @@ fn each_kinds_catalogue_is_typed_the_way_its_agent_reads_it() {
         "{codex:?}"
     );
     let claude = settings(&session_offering(
-        Kind::ClaudeSdk,
+        Kind::Claude,
         wire::Catalogue {
             commands: vec![providers_command("compact"), providers_command("lint")],
             ..Default::default()
@@ -4535,12 +4392,12 @@ fn a_long_paste_is_an_attachment_and_a_short_one_words() {
     assert!(!pastes_as_attachment("two\nlines"));
 }
 
-/// Each background job says whether the person can stop it alone: headless
-/// Claude and Codex stop one job by its key, terminal Claude cannot, and a
-/// job the provider gave no key cannot be named. A stop sent reads
+/// Each background job says whether the person can stop it alone: Claude
+/// and Codex stop one job by its key, and a job the provider gave no key
+/// cannot be named. A stop sent reads
 /// stopping; a refused one carries the provider's words and is offered again.
 #[test]
-fn a_job_offers_its_own_stop_where_the_kind_can_stop_one() {
+fn a_job_offers_its_own_stop_by_its_key() {
     use ui_view::JobStop;
     let job = |key: &str, stopping: bool, stop_error: &str| wire::BackgroundJob {
         command: format!("job {key}"),
@@ -4584,16 +4441,15 @@ fn a_job_offers_its_own_stop_where_the_kind_can_stop_one() {
         },
         JobStop::Unavailable,
     ];
-    assert_eq!(stops(Kind::ClaudeSdk), offered);
+    assert_eq!(stops(Kind::Claude), offered);
     assert_eq!(stops(Kind::Codex), offered);
-    assert_eq!(stops(Kind::ClaudePty), vec![JobStop::Unavailable; 4]);
 }
 
 /// An image a Claude tool read is no longer attached to its step, but a
 /// step recorded before that, which carries it, still draws it.
 #[test]
 fn an_older_steps_image_still_draws() {
-    let mut state = SessionState::new(agent(Kind::ClaudeSdk, Phase::Idle), CAP);
+    let mut state = SessionState::new(agent(Kind::Claude, Phase::Idle), CAP);
     let mut read = tool_item(
         1,
         "Read",

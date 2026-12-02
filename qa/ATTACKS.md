@@ -4,8 +4,7 @@ These are openers, not limits. Each is a way to put amux somewhere its makers ma
 start, then follow what you see: the best findings come from edge cases nobody listed.
 
 After every move, compare the views: the terminal client (`ctl tui screen`), the phone (`ctl phone query`), the
-host's own record (`ctl chat HOST AGENT`, `ctl fleet HOST`), and the provider's own view where there is one
-(`ctl tui attach PANE AGENT`). Any two that differ is a finding, even when neither looks wrong alone.
+host's own record (`ctl chat HOST AGENT`, `ctl fleet HOST`). Any two that differ is a finding, even when neither looks wrong alone.
 
 Every agent is a real Claude or Codex. To break things at an exact moment, hold an agent mid-turn: ask it to run
 a command that takes time (`AGENTS-GUIDE.md` has the wording for each), and while it runs cut the link, kill the

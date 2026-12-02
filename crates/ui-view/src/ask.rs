@@ -30,15 +30,6 @@ pub struct AskCard {
     pub body: AskBody,
     /// The likely choice first. Only what this agent offers.
     pub choices: Vec<Choice>,
-    /// A note may go out with each question's answer. Not for the
-    /// provider's own dialogs, answered on its screen.
-    pub question_note: bool,
-    /// A question may be left unanswered. Not for the provider's own
-    /// dialogs either.
-    pub question_skip: bool,
-    /// The person may reply in their own words instead of answering the
-    /// questions. Not for the provider's own dialogs, outside any turn.
-    pub question_reply: bool,
     /// The person may reply in their own words instead of answering
     /// whatever the ask is (an ACP agent's): the turn is cancelled, which
     /// closes the ask, and the words go as the next prompt. The card's
@@ -136,11 +127,9 @@ pub enum AskBody {
         network: bool,
         hosts: Vec<String>,
     },
-    /// The provider asks something this build cannot read: the only ways out
-    /// are Stop and attaching a terminal.
-    Unanswerable {
-        reason: String,
-    },
+    /// An ask this build cannot read, one a newer protocol added: the only
+    /// way out is Stop.
+    Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -269,7 +258,7 @@ pub fn ask_card(state: &SessionState) -> Option<AskCard> {
             Rules::claude(ask),
         ),
         OpenAsk::Codex(ask) => (codex(state, ask), Rules::codex(ask)),
-        OpenAsk::Acp(ask) => (acp(state, ask), Rules::acp(ask)),
+        OpenAsk::Acp(ask) => (acp(state, ask), Rules::acp()),
     };
     if let AskBody::Edit { path, .. } = &mut body {
         *path = within(&state.agent().cwd, path);
@@ -284,6 +273,9 @@ pub fn ask_card(state: &SessionState) -> Option<AskCard> {
             None => CardState::Open,
         }
     };
+    // An ask this build cannot read offers only Stop: a reply instead would
+    // answer something the person was never shown.
+    let reply_instead = rules.reply_instead && !matches!(body, AskBody::Unknown);
     Some(AskCard {
         kind: state.kind(),
         key: head.key().to_owned(),
@@ -292,10 +284,7 @@ pub fn ask_card(state: &SessionState) -> Option<AskCard> {
         count: asks.len(),
         body,
         choices,
-        question_note: !rules.provider_dialog,
-        question_skip: !rules.provider_dialog,
-        question_reply: !rules.provider_dialog,
-        reply_instead: rules.reply_instead,
+        reply_instead,
         stops_turn: rules.stops_turn,
         default_to_no: rules.default_to_no,
         state: card_state,
@@ -303,13 +292,10 @@ pub fn ask_card(state: &SessionState) -> Option<AskCard> {
 }
 
 /// How the card may be answered, as each kind's ask says it, read where
-/// that ask is decoded: what the ask carries where it says (a question the
-/// provider asks itself, a permission that must be refused by default),
-/// and what holds of every ask of its protocol where it does not.
+/// that ask is decoded: what the ask carries where it says (a permission
+/// that must be refused by default), and what holds of every ask of its
+/// protocol where it does not.
 struct Rules {
-    /// A question the provider asks itself, outside a turn, answered on
-    /// its own screen: no note, skip or reply goes with it.
-    provider_dialog: bool,
     reply_instead: bool,
     stops_turn: bool,
     default_to_no: bool,
@@ -318,8 +304,6 @@ struct Rules {
 impl Rules {
     fn claude(ask: &wire::ClaudeAsk) -> Self {
         Self {
-            provider_dialog: matches!(&ask.body,
-                Some(claude_ask::Body::Question(question)) if question.provider_dialog),
             // Claude takes words instead only of a question, in its
             // answer's own reply.
             reply_instead: false,
@@ -331,8 +315,6 @@ impl Rules {
 
     fn codex(ask: &wire::CodexAsk) -> Self {
         Self {
-            provider_dialog: matches!(&ask.body,
-                Some(codex_ask::Body::Question(question)) if question.provider_dialog),
             reply_instead: false,
             // Codex proposes its plan as its turn ends, so with the plan
             // open there is no turn to stop.
@@ -341,10 +323,8 @@ impl Rules {
         }
     }
 
-    fn acp(ask: &wire::AcpAsk) -> Self {
+    fn acp() -> Self {
         Self {
-            provider_dialog: matches!(&ask.body,
-                Some(wire::acp_ask::Body::Question(question)) if question.provider_dialog),
             // ACP answers every ask the agent makes, so cancelling the turn
             // closes any of them: words instead go as the next prompt.
             reply_instead: true,
@@ -469,18 +449,7 @@ fn claude(
                 ],
             )
         }
-        Some(claude_ask::Body::Unanswerable(u)) => (
-            AskBody::Unanswerable {
-                reason: u.reason.clone(),
-            },
-            vec![],
-        ),
-        None => (
-            AskBody::Unanswerable {
-                reason: String::new(),
-            },
-            vec![],
-        ),
+        None => (AskBody::Unknown, vec![]),
     };
     if let Some(first) = choices.first_mut() {
         first.primary = true;
@@ -953,12 +922,7 @@ fn codex(state: &SessionState, ask: &wire::CodexAsk) -> (AskBody, Vec<Choice>) {
             AskBody::Question(q.questions.iter().map(question).collect()),
             vec![],
         ),
-        None => (
-            AskBody::Unanswerable {
-                reason: String::new(),
-            },
-            vec![],
-        ),
+        None => (AskBody::Unknown, vec![]),
     };
     if let Some(first) = choices.first_mut() {
         first.primary = true;
@@ -1052,12 +1016,7 @@ fn acp(state: &SessionState, ask: &wire::AcpAsk) -> (AskBody, Vec<Choice>) {
                 ],
             )
         }
-        None => (
-            AskBody::Unanswerable {
-                reason: String::new(),
-            },
-            vec![],
-        ),
+        None => (AskBody::Unknown, vec![]),
     };
     // The likely choice is the first that lets the call run, else the first.
     let primary = choices
@@ -1210,7 +1169,7 @@ pub fn question_answer(card: &AskCard, given: &[QuestionResponse]) -> Answer {
             ..Default::default()
         }),
         wire::Kind::Unspecified => Answer::Acp(wire::AcpAnswer::default()),
-        wire::Kind::ClaudePty | wire::Kind::ClaudeSdk => Answer::Claude(ClaudeAnswer {
+        wire::Kind::Claude => Answer::Claude(ClaudeAnswer {
             of: Some(claude_answer::Of::Question(answers)),
             ..Default::default()
         }),
@@ -1236,7 +1195,7 @@ pub fn reply_answer(card: &AskCard, text: &str, so_far: &[QuestionResponse]) -> 
             ..Default::default()
         }),
         wire::Kind::Unspecified => Answer::Acp(wire::AcpAnswer::default()),
-        wire::Kind::ClaudePty | wire::Kind::ClaudeSdk => Answer::Claude(ClaudeAnswer {
+        wire::Kind::Claude => Answer::Claude(ClaudeAnswer {
             of: Some(claude_answer::Of::Reply(reply)),
             ..Default::default()
         }),
@@ -1249,24 +1208,14 @@ pub fn reply_answer(card: &AskCard, text: &str, so_far: &[QuestionResponse]) -> 
 /// session gives it a fresh one when it sends it. None when the kind does
 /// not take this answer.
 pub fn answer_input(card: &AskCard, answer: &Answer, note: &str) -> Option<wire::Input> {
-    use wire::{KindInput, acp_input, claude_pty_input, claude_sdk_input, codex_input};
+    use wire::{KindInput, acp_input, claude_input, codex_input};
     let input = match (card.kind, with_note(answer, note)) {
-        (wire::Kind::ClaudePty, Answer::Claude(answer)) => {
-            KindInput::ClaudePty(wire::ClaudePtyInput {
-                of: Some(claude_pty_input::Of::Answer(ClaudeAnswer {
-                    ask_key: card.key.clone(),
-                    ..answer
-                })),
-            })
-        }
-        (wire::Kind::ClaudeSdk, Answer::Claude(answer)) => {
-            KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Answer(ClaudeAnswer {
-                    ask_key: card.key.clone(),
-                    ..answer
-                })),
-            })
-        }
+        (wire::Kind::Claude, Answer::Claude(answer)) => KindInput::Claude(wire::ClaudeInput {
+            of: Some(claude_input::Of::Answer(ClaudeAnswer {
+                ask_key: card.key.clone(),
+                ..answer
+            })),
+        }),
         (wire::Kind::Codex, Answer::Codex(answer)) => KindInput::Codex(wire::CodexInput {
             of: Some(codex_input::Of::Answer(CodexAnswer {
                 ask_key: card.key.clone(),

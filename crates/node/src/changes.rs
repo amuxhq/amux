@@ -373,7 +373,7 @@ mod tests {
 
     /// A row of `host`'s in a workspace made by `host`, or by hand.
     fn member(agent: AgentKey, parent: Option<AgentKey>, workspace: &str, made: bool) -> AgentRow {
-        let mut row = AgentRow::new(agent, wire::Kind::ClaudeSdk, workspace);
+        let mut row = AgentRow::new(agent, wire::Kind::Claude, workspace);
         row.parent = parent;
         let entry = wire::experimental::AgentWorkspace {
             kind: WorkspaceKind::Git as i32,
@@ -432,7 +432,7 @@ mod tests {
         entry.kind = WorkspaceKind::Folder as i32;
         wire::experimental::WORKSPACE.put(&mut folder.experimental, &entry);
         assert!(!removes_workspace(&[folder], &agent));
-        let mut bare = AgentRow::new(agent.clone(), wire::Kind::ClaudeSdk, "/w/fix");
+        let mut bare = AgentRow::new(agent.clone(), wire::Kind::Claude, "/w/fix");
         bare.parent = None;
         assert!(
             !removes_workspace(&[bare], &agent),

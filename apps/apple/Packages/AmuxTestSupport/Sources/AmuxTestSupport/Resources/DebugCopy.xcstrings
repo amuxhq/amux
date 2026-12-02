@@ -169,18 +169,6 @@
         }
       }
     },
-    "A tool server’s dialog" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A tool server’s dialog"
-          }
-        }
-      }
-    },
     "Ada" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/Stories.swift.",
       "extractionState" : "manual",
@@ -1165,18 +1153,6 @@
         }
       }
     },
-    "Read the live checklist" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Read the live checklist"
-          }
-        }
-      }
-    },
     "Read the parser" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
@@ -1201,18 +1177,6 @@
         }
       }
     },
-    "Report what changed" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Report what changed"
-          }
-        }
-      }
-    },
     "Repository" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
@@ -1221,30 +1185,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Repository"
-          }
-        }
-      }
-    },
-    "Resume from the live checklist" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resume from the live checklist"
-          }
-        }
-      }
-    },
-    "Resuming from the live checklist" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resuming from the live checklist"
           }
         }
       }
@@ -1993,18 +1933,6 @@
         }
       }
     },
-    "ask-unanswerable" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ask-unanswerable"
-          }
-        }
-      }
-    },
     "asking" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
@@ -2485,18 +2413,6 @@
         }
       }
     },
-    "claude-sonnet-5" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "claude-sonnet-5"
-          }
-        }
-      }
-    },
     "claude.ai Google Drive" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
@@ -2613,18 +2529,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "command-denied"
-          }
-        }
-      }
-    },
-    "command-elsewhere" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "command-elsewhere"
           }
         }
       }
@@ -3129,18 +3033,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "g3"
-          }
-        }
-      }
-    },
-    "g4" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "g4"
           }
         }
       }
@@ -3817,18 +3709,6 @@
         }
       }
     },
-    "permission-terminal" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "permission-terminal"
-          }
-        }
-      }
-    },
     "permission-tool" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
@@ -4321,26 +4201,14 @@
         }
       }
     },
-    "settings-claude-pty" : {
+    "settings-claude" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "settings-claude-pty"
-          }
-        }
-      }
-    },
-    "settings-claude-sdk" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "settings-claude-sdk"
+            "value" : "settings-claude"
           }
         }
       }
@@ -4453,26 +4321,14 @@
         }
       }
     },
-    "strip-claude-pty" : {
+    "strip-claude" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "strip-claude-pty"
-          }
-        }
-      }
-    },
-    "strip-claude-sdk" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "strip-claude-sdk"
+            "value" : "strip-claude"
           }
         }
       }
@@ -4681,14 +4537,14 @@
         }
       }
     },
-    "unanswerable" : {
+    "unknown" : {
       "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "unanswerable"
+            "value" : "unknown"
           }
         }
       }
@@ -4905,18 +4761,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "x4"
-          }
-        }
-      }
-    },
-    "x5" : {
-      "comment" : "English app copy. Used in apps/apple/Amux/Debug/ComponentCatalog.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "x5"
           }
         }
       }

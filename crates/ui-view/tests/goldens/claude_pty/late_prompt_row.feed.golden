@@ -1,6 +1,0 @@
-== feed, folded
-     2 u1 Prompt { text: [Text("clean up")], steered: false }
-     3 u2 Prompt { text: [Text("never mind")], steered: false }
-== feed, every turn open
-     2 u1 Prompt { text: [Text("clean up")], steered: false }
-     3 u2 Prompt { text: [Text("never mind")], steered: false }

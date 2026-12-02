@@ -16,14 +16,14 @@ final class RowStateTests: XCTestCase {
     private let machine = HostId(UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!)
 
     private func row(
-        _ attention: Attention, kind: Kind = .claudeSdk, reach: Reach = .online(.direct),
+        _ attention: Attention, kind: Kind = .claude, reach: Reach = .online(.direct),
         exitCause: ExitCause? = nil, filing: Filing = .open
     ) -> FleetRow {
         FleetRow(
             card: FleetCard(
                 agent: AgentKey(host: machine, agent: UUID()), name: "refactor-auth", handle: "refactor-auth",
                 kind: kind, provider: kind == .codex ? "codex" : "claude", providerName: kind == .codex ? "Codex" : "Claude",
-                attachable: kind == .codex || kind == .claudePty, attention: attention, cwd: "~/src/amux", phaseSinceMs: 0,
+                attention: attention, cwd: "~/src/amux", phaseSinceMs: 0,
                 host: "Studio.local", hostReach: reach, children: 0,
                 familyAttention: attention, members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: filing, topLevel: true, native: false, branch: nil, exitCause: exitCause, repository: nil),
             depth: 0, expanded: false, secondLine: .blank, loud: nil)

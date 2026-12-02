@@ -233,7 +233,7 @@ struct AskMark: View {
         case .form: "list.bullet.rectangle"
         case .link: "link"
         case .access: "lock.fill"
-        case .unanswerable: "exclamationmark"
+        case .unknown: "exclamationmark"
         }
     }
 }
@@ -430,8 +430,7 @@ private struct AskBodyView: View {
             // A question card scrolls and pins its own buttons, which change
             // from step to step.
             QuestionCard(
-                questions: asked, takesNote: card.questionNote, skips: card.questionSkip,
-                replies: card.questionReply, preset: preset, keeping: self.questions,
+                questions: asked, preset: preset, keeping: self.questions,
                 send: { act(.respond($0)) }, reply: { act(.reply($0, soFar: $1)) })
         } else {
             PinnedFooter {
@@ -517,10 +516,8 @@ private struct AskBodyView: View {
                 RoundedRectangle(cornerRadius: design.metrics.controlRadius, style: .continuous)
                     .fill(design.sunken.color)
             }
-        case .unanswerable(let reason):
-            why(reason.isEmpty
-                ? String(localized: "The agent is showing a menu this build can’t read. Attach from a terminal to answer it, or interrupt the turn.")
-                : reason)
+        case .unknown:
+            why(String(localized: "The agent is asking something this version of amux can’t read. Interrupt the turn to move on."))
         }
     }
 
@@ -575,7 +572,7 @@ private struct AskBodyView: View {
         case .access: accessRows
         case .form(_, _, let asked): formRows(asked)
         case .command, .edit, .tool: permissionRows
-        case .question, .link, .unanswerable: EmptyView()
+        case .question, .link, .unknown: EmptyView()
         }
     }
 
@@ -588,7 +585,7 @@ private struct AskBodyView: View {
         case .access: accessButtons
         case .form(_, _, let asked): formButtons(asked)
         case .link(_, _, let url, let localPage): linkButtons(url, opensHere: !localPage)
-        case .unanswerable:
+        case .unknown:
             choiceButton(String(localized: "Interrupt"), kind: .outline, id: "ask.stop") {
                 act(.stop)
             }
@@ -1228,17 +1225,13 @@ private extension FormFieldKind {
 }
 
 /// Questions: one at a time with the headers as steps, a review of every
-/// answer before sending, previews, "Something else…" and secret answers.
-/// What else a card offers comes from the card: a note on each question,
-/// skipping one, and replying in the person's own words instead. One
-/// pick-one question without previews answers on the tap, unless its note
-/// is open.
+/// answer before sending, previews, "Something else…" and secret answers,
+/// a note on each question, skipping one, and replying in the person's own
+/// words instead. One pick-one question without previews answers on the
+/// tap, unless its note is open.
 struct QuestionCard: View {
     @Environment(\.design) private var design
     let questions: [QuestionView]
-    let takesNote: Bool
-    let skips: Bool
-    let replies: Bool
     let keeping: QuestionKeeping
     let send: ([QuestionResponse]) -> Void
     let reply: (String, [QuestionResponse]) -> Void
@@ -1254,15 +1247,11 @@ struct QuestionCard: View {
     @State private var replyText = ""
 
     init(
-        questions: [QuestionView], takesNote: Bool, skips: Bool = false, replies: Bool = false,
-        preset: AskPreset? = nil, keeping: QuestionKeeping = .none,
+        questions: [QuestionView], preset: AskPreset? = nil, keeping: QuestionKeeping = .none,
         send: @escaping ([QuestionResponse]) -> Void,
         reply: @escaping (String, [QuestionResponse]) -> Void = { _, _ in }
     ) {
         self.questions = questions
-        self.takesNote = takesNote
-        self.skips = skips
-        self.replies = replies
         self.keeping = keeping
         self.send = send
         self.reply = reply
@@ -1345,7 +1334,7 @@ struct QuestionCard: View {
                 } else if questions.indices.contains(step) {
                     questionButtons(questions[step], at: step)
                 }
-                if replies { replyLink }
+                replyLink
             }
         }
         .onChange(of: progress) { _, progress in keeping.keep(progress) }
@@ -1478,30 +1467,26 @@ struct QuestionCard: View {
             }
             if question.allowOther { other(question, at: index) }
         }
-        if takesNote { noteField(at: index) }
+        noteField(at: index)
     }
 
     /// Skip and Send (or Next), pinned under the question.
     @ViewBuilder
     private func questionButtons(_ question: QuestionView, at index: Int) -> some View {
         let typing = others.indices.contains(index) && others[index] != nil
-        if !tapAnswers || typing || skips {
-            let count = picks.indices.contains(index) ? picks[index].count : 0
-            let last = questions.count == 1
-            ButtonPair {
-                if skips {
-                    choiceButton(String(localized: "Skip"), kind: .outline, id: "ask.skip") {
-                        skip(index)
-                    }
-                }
-                if !tapAnswers || typing {
-                    choiceButton(
-                        question.multiSelect && count > 0
-                            ? (last ? String(localized: "Send · \(count) selected") : String(localized: "Next · \(count) selected"))
-                            : (last ? String(localized: "Send") : String(localized: "Next")),
-                        kind: .primary, id: "ask.next", enabled: answered(index)
-                    ) { advance(from: index) }
-                }
+        let count = picks.indices.contains(index) ? picks[index].count : 0
+        let last = questions.count == 1
+        ButtonPair {
+            choiceButton(String(localized: "Skip"), kind: .outline, id: "ask.skip") {
+                skip(index)
+            }
+            if !tapAnswers || typing {
+                choiceButton(
+                    question.multiSelect && count > 0
+                        ? (last ? String(localized: "Send · \(count) selected") : String(localized: "Next · \(count) selected"))
+                        : (last ? String(localized: "Send") : String(localized: "Next")),
+                    kind: .primary, id: "ask.next", enabled: answered(index)
+                ) { advance(from: index) }
             }
         }
     }

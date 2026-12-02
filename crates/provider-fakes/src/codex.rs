@@ -1,4 +1,5 @@
-//! `fake-codex`: `codex app-server` speaking JSON-RPC over stdio or a Unix socket.
+//! `fake-codex`: `codex app-server --listen stdio://`, JSON-RPC over stdio,
+//! one message per line.
 //!
 //! Modelled on codex-cli 0.157.0: the host initializes, starts or resumes a
 //! thread and starts turns; a turn reports its items as started, streamed
@@ -11,18 +12,9 @@
 //! `turn/steer` adds the host's input to the running turn as a user
 //! message; `turn/interrupt` ends the turn as interrupted.
 //!
-//! On a Unix socket (`--listen unix://PATH`) it serves any number of
-//! clients, as Codex does. A client joins the thread by starting or
-//! resuming it, and from then on gets every notification and server
-//! request; any joined client may answer a request, and all are told when
-//! it is resolved. A client that leaves takes nothing with it: the turn
-//! goes on and its pending request stays open for the others, and one that
-//! joins later is sent the requests still pending. A second client's resume,
-//! Codex's own app's among them, must find the thread on disk, which Codex
-//! writes when the thread is named or runs its first turn (codex-cli 0.161
-//! onwards). Asked to finish (SIGTERM), it
-//! finishes the running turn and exits, as a stdio server does at the end of
-//! its input; a script's `exit_ms` holds it that much longer first.
+//! At the end of its input, or asked to finish (SIGTERM), it finishes the
+//! running turn and exits; a script's `exit_ms` holds a server asked to
+//! finish either way that much longer first.
 //!
 //! A server that starts or resumes a thread is that thread's writer for as
 //! long as it runs, across processes, as Codex is: it holds a lock on the
@@ -35,10 +27,10 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, BufReader, Stdout};
 use tokio::sync::mpsc;
 
-use crate::clients::{ClientId, Event, Listen, Writer};
-use crate::playback::{Channel, Process};
+use crate::lines::Out;
 use crate::script::{Ask, OfferedCommand, OfferedModel, Question, Script, Step, Subagent, Tool};
 use crate::{DRIFT_EXIT, Mode};
 
@@ -56,13 +48,6 @@ pub fn main() -> i32 {
         println!("codex-cli {}", crate::scripted_version(VERSION));
         return 0;
     }
-    if let Some(thread) = crate::codex_view::resumed_thread(&args) {
-        let Some(remote) = crate::codex_view::remote(&args) else {
-            eprintln!("fake-codex: resume needs --remote");
-            return DRIFT_EXIT;
-        };
-        return crate::codex_view::run(thread, remote);
-    }
     let mode = match crate::mode_from_env() {
         Ok(mode) => mode,
         Err(error) => {
@@ -70,13 +55,12 @@ pub fn main() -> i32 {
             return DRIFT_EXIT;
         }
     };
-    let listen = match Listen::from_args(&args) {
-        Ok(listen) => listen,
-        Err(error) => {
-            eprintln!("fake-codex: {error}");
-            return DRIFT_EXIT;
-        }
-    };
+    if let Some(at) = args.iter().position(|arg| arg == "--listen")
+        && args.get(at + 1).map(String::as_str) != Some("stdio://")
+    {
+        eprintln!("fake-codex: serves stdio only, not {:?}", args.get(at + 1));
+        return DRIFT_EXIT;
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -84,11 +68,8 @@ pub fn main() -> i32 {
     let code = runtime.block_on(async move {
         match mode {
             Mode::Playback(process) => {
-                let played = match crate::clients::serve(&listen).await {
-                    Ok(events) => play(&process, events).await,
-                    Err(error) => Err(error.to_string()),
-                };
-                match played {
+                let input = BufReader::new(tokio::io::stdin());
+                match crate::lines::play(&process, input, tokio::io::stdout()).await {
                     Ok(code) => code.unwrap_or(0),
                     Err(error) => {
                         eprintln!("fake-codex: {error}");
@@ -106,13 +87,7 @@ pub fn main() -> i32 {
                     eprintln!("fake-codex: Codex can be scripted near a usage limit, not past it");
                     return DRIFT_EXIT;
                 }
-                match crate::clients::serve(&listen).await {
-                    Ok(events) => Engine::new(script, listen, events).run().await,
-                    Err(error) => {
-                        eprintln!("fake-codex: {error}");
-                        DRIFT_EXIT
-                    }
-                }
+                Engine::new(script, serve()).run().await
             }
         }
     });
@@ -122,66 +97,35 @@ pub fn main() -> i32 {
     code
 }
 
-/// Play one recorded process to the first client to connect: write each
-/// recorded output, and require each recorded input from that client, byte
-/// for byte. After the last event the client must leave without writing
-/// more; a recorded exit instead ends the process there with its code.
-async fn play(
-    process: &Process,
-    mut events: mpsc::UnboundedReceiver<Event>,
-) -> Result<Option<i32>, String> {
-    let (client, mut writer) = loop {
-        match events.recv().await {
-            Some(Event::Opened(id, writer)) => break (id, writer),
-            Some(Event::Terminated) | None => return Err("no client connected".into()),
-            Some(_) => {}
-        }
-    };
-    for (index, event) in process.events.iter().enumerate() {
-        match event.channel {
-            Channel::Output => writer
-                .write(&String::from_utf8_lossy(&event.bytes))
-                .await
-                .map_err(|error| format!("writing event {index}: {error}"))?,
-            Channel::Input => {
-                let line = next_frame(&mut events, client)
-                    .await
-                    .ok_or_else(|| format!("input closed before event {index}"))?;
-                if line.as_bytes() != event.bytes {
-                    return Err(format!(
-                        "event {index}: host wrote\n  {line}\nrecording has\n  {}",
-                        String::from_utf8_lossy(&event.bytes)
-                    ));
-                }
-            }
-            Channel::Exit => return Ok(Some(crate::playback::exit_code(event))),
-            Channel::Transcript | Channel::Hook | Channel::Subagent => {
-                return Err(format!(
-                    "event {index}: Codex has no {:?} channel",
-                    event.channel
-                ));
-            }
-        }
-    }
-    match next_frame(&mut events, client).await {
-        None => Ok(None),
-        Some(line) => Err(format!("host wrote past the recording's end: {line}")),
-    }
+/// What the host's side of stdio tells the server.
+enum Event {
+    /// One line the host wrote, as written.
+    Frame(String),
+    /// The host closed its input.
+    Closed,
+    /// Asked to finish (SIGTERM, or another of the OS's stops).
+    Terminated,
 }
 
-/// The next message `client` writes; None once it has left.
-async fn next_frame(
-    events: &mut mpsc::UnboundedReceiver<Event>,
-    client: ClientId,
-) -> Option<String> {
-    loop {
-        match events.recv().await? {
-            Event::Frame(id, text) if id == client => return Some(text),
-            Event::Closed(id) if id == client => return None,
-            Event::Terminated => return None,
-            _ => {}
+/// Start reading the host's input, and listening for a stop.
+fn serve() -> mpsc::UnboundedReceiver<Event> {
+    let (tx, events) = mpsc::unbounded_channel();
+    let terminated = tx.clone();
+    tokio::spawn(async move {
+        if os::signal::terminated().await.is_ok() {
+            let _ = terminated.send(Event::Terminated);
         }
-    }
+    });
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(tokio::io::stdin()).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            if tx.send(Event::Frame(line)).is_err() {
+                return;
+            }
+        }
+        let _ = tx.send(Event::Closed);
+    });
+    events
 }
 
 /// Why a server could not become a thread's writer.
@@ -191,16 +135,9 @@ enum WriterError {
     Io(std::io::Error),
 }
 
-/// One connected client, and whether it has joined the thread.
-struct Client {
-    writer: Writer,
-    joined: bool,
-}
-
 struct Engine {
-    listen: Listen,
     events: mpsc::UnboundedReceiver<Event>,
-    clients: BTreeMap<ClientId, Client>,
+    out: Out<Stdout>,
     eof: bool,
     steps: VecDeque<Step>,
     model: String,
@@ -209,16 +146,14 @@ struct Engine {
     skills: Vec<OfferedCommand>,
     cwd: String,
     thread: Option<String>,
-    /// Whether the thread is on disk, which another client's resume needs.
-    materialized: bool,
     name: Option<String>,
     /// The running turn's id.
     turn: Option<String>,
-    /// `turn/start` requests waiting to run: who asked, the id and input.
-    starts: VecDeque<(ClientId, Value, Value)>,
+    /// `turn/start` requests waiting to run: the id and input.
+    starts: VecDeque<(Value, Value)>,
     interrupted: bool,
-    /// Our server requests still waiting for an answer, as sent, by id.
-    pending: BTreeMap<String, String>,
+    /// The ids of our server requests still waiting for an answer.
+    pending: BTreeSet<String>,
     /// Responses to our server requests, by id.
     answers: BTreeMap<String, Value>,
     next_request: u64,
@@ -232,10 +167,9 @@ struct Engine {
     schema: Option<crate::script::Schema>,
     /// `account/read` answers no account.
     signed_out: bool,
-    /// How long a server asked to finish lingers before it exits.
+    /// How long a server asked to finish, by the end of its input or by
+    /// SIGTERM, lingers before it exits.
     exit_ms: u64,
-    /// Asked to finish by SIGTERM.
-    terminated: bool,
     /// The lock that makes this process its thread's writer, held until it
     /// exits.
     writer: Option<std::fs::File>,
@@ -247,11 +181,11 @@ struct Engine {
     speaking: Option<String>,
     /// The child threads the agent's subagents run in, by thread id.
     children: BTreeMap<String, ChildThread>,
-    /// The child threads a client has read and been answered about.
+    /// The child threads the host has read and been answered about.
     children_read: BTreeSet<String>,
-    /// Child threads whose running turn a client interrupted.
+    /// Child threads whose running turn the host interrupted.
     interrupted_children: BTreeSet<String>,
-    /// A client steered or injected into the running turn since its
+    /// The host steered or injected into the running turn since its
     /// subagents started: what tells a parent left waiting on a stopped
     /// subagent.
     told: bool,
@@ -276,11 +210,10 @@ const CHILD_INPUT_REFUSED: &str =
     "direct app-server input is not allowed for multi-agent v2 sub-agents";
 
 impl Engine {
-    fn new(script: Script, listen: Listen, events: mpsc::UnboundedReceiver<Event>) -> Self {
+    fn new(script: Script, events: mpsc::UnboundedReceiver<Event>) -> Self {
         Self {
-            listen,
             events,
-            clients: BTreeMap::new(),
+            out: Out::new(tokio::io::stdout()),
             eof: false,
             steps: script.steps.into(),
             models: OfferedModel::offered(
@@ -293,12 +226,11 @@ impl Engine {
                 .map(|dir| dir.display().to_string())
                 .unwrap_or_default(),
             thread: None,
-            materialized: false,
             name: None,
             turn: None,
             starts: VecDeque::new(),
             interrupted: false,
-            pending: BTreeMap::new(),
+            pending: BTreeSet::new(),
             answers: BTreeMap::new(),
             next_request: 0,
             next_item: 0,
@@ -311,7 +243,6 @@ impl Engine {
             schema: None,
             signed_out: script.signed_out,
             exit_ms: script.exit_ms,
-            terminated: false,
             writer: None,
             terminals: Vec::new(),
             speaking: None,
@@ -324,14 +255,14 @@ impl Engine {
 
     async fn run(mut self) -> i32 {
         loop {
-            if let Some((client, id, params)) = self.starts.pop_front() {
-                if let Some(code) = self.run_turn(client, id, params).await {
+            if let Some((id, params)) = self.starts.pop_front() {
+                if let Some(code) = self.run_turn(id, params).await {
                     return code;
                 }
                 continue;
             }
             if self.eof {
-                if self.terminated && self.exit_ms > 0 {
+                if self.exit_ms > 0 {
                     tokio::time::sleep(std::time::Duration::from_millis(self.exit_ms)).await;
                 }
                 return 0;
@@ -343,29 +274,17 @@ impl Engine {
 
     async fn receive(&mut self, event: Option<Event>) {
         match event {
-            None => self.eof = true,
-            Some(Event::Opened(id, writer)) => {
-                // A stdio host is the only client there will be.
-                let joined = self.listen == Listen::Stdio;
-                self.clients.insert(id, Client { writer, joined });
-            }
-            Some(Event::Frame(id, line)) => {
+            Some(Event::Frame(line)) => {
                 crate::script::log_input(&line);
                 match serde_json::from_str::<Value>(&line) {
-                    Ok(frame) => self.handle(id, frame).await,
+                    Ok(frame) => self.handle(frame).await,
                     Err(error) => eprintln!("fake-codex: unreadable input {line}: {error}"),
                 }
             }
-            // A stdio host that closes its input still reads the output:
-            // the process goes on to the script's end, then exits.
-            Some(Event::Closed(_)) if self.listen == Listen::Stdio => self.eof = true,
-            Some(Event::Closed(id)) => {
-                self.clients.remove(&id);
-            }
-            Some(Event::Terminated) => {
-                self.terminated = true;
-                self.eof = true;
-            }
+            // A host that closes its input still reads the output: the
+            // process goes on to the script's end, then exits, as one asked
+            // to finish does.
+            None | Some(Event::Closed | Event::Terminated) => self.eof = true,
         }
     }
 
@@ -384,40 +303,12 @@ impl Engine {
         }
     }
 
-    /// Sends a notification or server request to every joined client.
+    /// Sends a frame to the host.
     async fn send(&mut self, frame: Value) {
         let text = self.compose(&frame);
-        self.broadcast(&text).await;
-    }
-
-    async fn broadcast(&mut self, text: &str) {
-        let mut gone = Vec::new();
-        for (id, client) in &mut self.clients {
-            if client.joined && client.writer.write(text).await.is_err() {
-                gone.push(*id);
-            }
-        }
-        self.lost(gone);
-    }
-
-    /// Sends a response to the one client that asked.
-    async fn reply(&mut self, client: ClientId, frame: Value) {
-        let text = self.compose(&frame);
-        let Some(to) = self.clients.get_mut(&client) else {
-            return;
-        };
-        if to.writer.write(&text).await.is_err() {
-            self.lost(vec![client]);
-        }
-    }
-
-    fn lost(&mut self, gone: Vec<ClientId>) {
-        // A stdio host that stopped reading has gone for good.
-        if !gone.is_empty() && self.listen == Listen::Stdio {
+        if self.out.raw(text.as_bytes()).await.is_err() {
+            // A host that stopped reading has gone for good.
             std::process::exit(0);
-        }
-        for id in gone {
-            self.clients.remove(&id);
         }
     }
 
@@ -426,17 +317,13 @@ impl Engine {
             .await;
     }
 
-    async fn respond(&mut self, client: ClientId, id: &Value, result: Value) {
-        self.reply(client, json!({ "id": id, "result": result }))
-            .await;
+    async fn respond(&mut self, id: &Value, result: Value) {
+        self.send(json!({ "id": id, "result": result })).await;
     }
 
-    async fn refuse(&mut self, client: ClientId, id: &Value, code: i64, message: &str) {
-        self.reply(
-            client,
-            json!({ "id": id, "error": { "code": code, "message": message } }),
-        )
-        .await;
+    async fn refuse(&mut self, id: &Value, code: i64, message: &str) {
+        self.send(json!({ "id": id, "error": { "code": code, "message": message } }))
+            .await;
     }
 
     async fn drain(&mut self) {
@@ -493,11 +380,11 @@ impl Engine {
         self.speaking.clone().unwrap_or_else(|| self.thread_id())
     }
 
-    async fn handle(&mut self, client: ClientId, frame: Value) {
+    async fn handle(&mut self, frame: Value) {
         let Some(method) = frame["method"].as_str().map(str::to_owned) else {
             // A response to one of our requests: the first answer wins.
             if let Some(id) = frame.get("id").map(key)
-                && self.pending.contains_key(&id)
+                && self.pending.contains(&id)
             {
                 self.answers.entry(id).or_insert(frame);
             }
@@ -516,9 +403,8 @@ impl Engine {
                     "platformOs": std::env::consts::OS,
                     "userAgent": format!("fake-codex/{VERSION}"),
                 });
-                self.respond(client, &id, result).await;
+                self.respond(&id, result).await;
             }
-            "thread/resume" if self.thread.is_some() => self.join(client, &id, params).await,
             "thread/start" | "thread/resume" => {
                 if let Some(model) = params["model"].as_str() {
                     self.model = model.to_owned();
@@ -534,7 +420,7 @@ impl Engine {
                     Ok(writer) => self.writer = Some(writer),
                     Err(WriterError::Held) => {
                         let message = format!("thread {thread} already has an active writer");
-                        self.refuse(client, &id, -32600, &message).await;
+                        self.refuse(&id, -32600, &message).await;
                         return;
                     }
                     Err(WriterError::Io(error)) => {
@@ -542,15 +428,12 @@ impl Engine {
                     }
                 }
                 self.thread = Some(thread);
-                // A resumed thread was read from disk.
-                self.materialized = method == "thread/resume";
                 let result = if method == "thread/start" {
                     self.thread_result(params)
                 } else {
                     self.resume_result(params)
                 };
-                self.join_thread(client);
-                self.respond(client, &id, result).await;
+                self.respond(&id, result).await;
                 if method == "thread/start" {
                     let thread = self.thread_value();
                     self.notify("thread/started", json!({ "thread": thread }))
@@ -563,14 +446,13 @@ impl Engine {
                     .as_str()
                     .is_some_and(|thread| self.children.contains_key(thread)) =>
             {
-                self.refuse(client, &id, -32600, CHILD_INPUT_REFUSED).await
+                self.refuse(&id, -32600, CHILD_INPUT_REFUSED).await
             }
             "turn/start" => {
                 if self.turn.is_some() {
-                    self.refuse(client, &id, -32600, "a turn is already running")
-                        .await;
+                    self.refuse(&id, -32600, "a turn is already running").await;
                 } else {
-                    self.starts.push_back((client, id, params.clone()));
+                    self.starts.push_back((id, params.clone()));
                 }
             }
             "turn/steer" => {
@@ -578,13 +460,10 @@ impl Engine {
                 match self.turn.clone() {
                     Some(turn) if expected.is_none_or(|expected| expected == turn) => {
                         self.told = true;
-                        self.respond(client, &id, json!({ "turnId": turn })).await;
+                        self.respond(&id, json!({ "turnId": turn })).await;
                         self.user_message(&turn, params).await;
                     }
-                    _ => {
-                        self.refuse(client, &id, -32600, "no active turn to steer")
-                            .await
-                    }
+                    _ => self.refuse(&id, -32600, "no active turn to steer").await,
                 }
             }
             // A subagent's turn ends interrupted; what it was running runs
@@ -602,19 +481,19 @@ impl Engine {
                 {
                     self.interrupted_children.insert(thread);
                 }
-                self.respond(client, &id, json!({})).await;
+                self.respond(&id, json!({})).await;
             }
             "turn/interrupt" => {
                 if self.turn.is_some() {
                     self.interrupted = true;
                 }
-                self.respond(client, &id, json!({})).await;
+                self.respond(&id, json!({})).await;
             }
             // Drained by a running turn, held for the next by an idle one;
             // either way nothing is reported.
             "thread/inject_items" => {
                 self.told |= self.turn.is_some();
-                self.respond(client, &id, json!({})).await
+                self.respond(&id, json!({})).await
             }
             // Each thread lists its own: a subagent's commands under its
             // thread, not the agent's.
@@ -632,7 +511,7 @@ impl Engine {
                         })
                     })
                     .collect();
-                self.respond(client, &id, json!({ "data": data, "nextCursor": null }))
+                self.respond(&id, json!({ "data": data, "nextCursor": null }))
                     .await;
             }
             // Codex ends the command by its process id; the command's item
@@ -642,7 +521,7 @@ impl Engine {
                     .terminals
                     .iter()
                     .position(|(_, _, item)| item["processId"] == params["processId"]);
-                self.respond(client, &id, json!({ "terminated": at.is_some() }))
+                self.respond(&id, json!({ "terminated": at.is_some() }))
                     .await;
                 if let Some(at) = at {
                     let (thread, turn, mut item) = self.terminals.remove(at);
@@ -664,7 +543,7 @@ impl Engine {
             {
                 let thread = params["threadId"].as_str().unwrap_or_default().to_owned();
                 let child = self.child_value(&thread);
-                self.respond(client, &id, json!({ "readState": null, "thread": child }))
+                self.respond(&id, json!({ "readState": null, "thread": child }))
                     .await;
                 self.children_read.insert(thread);
             }
@@ -683,20 +562,15 @@ impl Engine {
                     "firstUnread": null,
                     "revision": format!("initial:{}", self.thread_id()),
                 });
-                self.respond(
-                    client,
-                    &id,
-                    json!({ "readState": read_state, "thread": thread }),
-                )
-                .await;
+                self.respond(&id, json!({ "readState": read_state, "thread": thread }))
+                    .await;
             }
             "thread/compact/start" => {
-                self.respond(client, &id, json!({})).await;
+                self.respond(&id, json!({})).await;
                 self.compact().await;
             }
             "thread/name/set" => {
-                self.respond(client, &id, json!({})).await;
-                self.materialized = true;
+                self.respond(&id, json!({})).await;
                 self.name = params["name"].as_str().map(str::to_owned);
                 let thread = self.thread_id();
                 self.notify(
@@ -733,7 +607,7 @@ impl Engine {
                         })
                     })
                     .collect::<Vec<_>>();
-                self.respond(client, &id, json!({ "data": data, "nextCursor": null }))
+                self.respond(&id, json!({ "data": data, "nextCursor": null }))
                     .await
             }
             "skills/list" => {
@@ -752,7 +626,7 @@ impl Engine {
                     })
                     .collect::<Vec<_>>();
                 let folder = json!({ "cwd": self.cwd, "skills": skills, "errors": [] });
-                self.respond(client, &id, json!({ "data": [folder] })).await
+                self.respond(&id, json!({ "data": [folder] })).await
             }
             "account/read" => {
                 let account = if self.signed_out {
@@ -761,14 +635,13 @@ impl Engine {
                     json!({ "type": "chatgpt", "planType": "pro" })
                 };
                 self.respond(
-                    client,
                     &id,
                     json!({ "account": account, "requiresOpenaiAuth": true }),
                 )
                 .await
             }
             other => {
-                self.refuse(client, &id, -32601, &format!("method not found: {other}"))
+                self.refuse(&id, -32601, &format!("method not found: {other}"))
                     .await
             }
         }
@@ -828,33 +701,6 @@ impl Engine {
             },
         });
         result
-    }
-
-    fn join_thread(&mut self, client: ClientId) {
-        if let Some(joining) = self.clients.get_mut(&client) {
-            joining.joined = true;
-        }
-    }
-
-    /// Another client resumes the loaded thread: it joins the thread as it
-    /// runs and is sent the requests still waiting for an answer.
-    async fn join(&mut self, client: ClientId, id: &Value, params: &Value) {
-        let asked = params["threadId"].as_str().unwrap_or_default();
-        if self.thread.as_deref() != Some(asked) || !self.materialized {
-            let message = format!("no rollout found for thread id {asked}");
-            return self.refuse(client, id, -32600, &message).await;
-        }
-        let result = self.resume_result(params);
-        self.join_thread(client);
-        self.respond(client, id, result).await;
-        let pending: Vec<String> = self.pending.values().cloned().collect();
-        for request in pending {
-            if let Some(to) = self.clients.get_mut(&client)
-                && to.writer.write(&request).await.is_err()
-            {
-                self.lost(vec![client]);
-            }
-        }
     }
 
     fn thread_value(&self) -> Value {
@@ -965,7 +811,7 @@ impl Engine {
 
     fn item_id(&mut self, prefix: &str) -> String {
         self.next_item += 1;
-        crate::claude::numbered(prefix, self.next_item)
+        crate::claude::support::numbered(prefix, self.next_item)
     }
 
     /// Reports an item started or completed, with the times Codex 0.166
@@ -1052,11 +898,10 @@ impl Engine {
     }
 
     /// Run a turn. `Some(code)` ends the process.
-    async fn run_turn(&mut self, client: ClientId, id: Value, params: Value) -> Option<i32> {
+    async fn run_turn(&mut self, id: Value, params: Value) -> Option<i32> {
         let turn = uuid::Uuid::new_v4().to_string();
         let thread = self.thread_id();
         self.turn = Some(turn.clone());
-        self.materialized = true;
         self.interrupted = false;
         self.last_message = None;
         if let Some(mode) = params
@@ -1068,7 +913,7 @@ impl Engine {
         let started = self.turn_value(&turn, "inProgress", vec![]);
         let mut response = started.clone();
         response["startedAt"] = Value::Null;
-        self.respond(client, &id, json!({ "turn": response })).await;
+        self.respond(&id, json!({ "turn": response })).await;
         self.status(Some(&[])).await;
         self.notify(
             "turn/started",
@@ -1170,9 +1015,9 @@ impl Engine {
     /// in a child thread its items and asks name, started on the parent by
     /// a `subAgentActivity` item, the parent holding a `wait` until the last
     /// has ended. Their steps take turns, one each, so their items
-    /// interleave. A child interrupted by a client ends its turn
+    /// interleave. A child the host interrupts ends its turn
     /// interrupted with nothing said on the parent, and what it left
-    /// running runs on; the parent's wait then holds until a client steers
+    /// running runs on; the parent's wait then holds until the host steers
     /// or injects into its turn, as Codex 0.166.0's parent waits on.
     async fn subagents(&mut self, turn: &str, agents: Vec<Subagent>) {
         struct Running {
@@ -1559,9 +1404,9 @@ impl Engine {
     async fn request(&mut self, method: &str, params: Value) -> Option<Value> {
         let id = self.next_request;
         self.next_request += 1;
-        let request = self.compose(&json!({ "id": id, "method": method, "params": params }));
-        self.pending.insert(id.to_string(), request.clone());
-        self.broadcast(&request).await;
+        self.pending.insert(id.to_string());
+        self.send(json!({ "id": id, "method": method, "params": params }))
+            .await;
         let answer = loop {
             if let Some(answer) = self.answers.remove(&id.to_string()) {
                 break Some(answer);
@@ -1859,7 +1704,6 @@ impl Engine {
                 item["text"] = json!(markdown);
                 self.item(turn, "item/completed", &item).await;
             }
-            Ask::ToolServerDialog { .. } => unreachable!("refused when the script loaded"),
         }
     }
 

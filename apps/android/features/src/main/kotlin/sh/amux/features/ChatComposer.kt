@@ -195,8 +195,6 @@ object ChatComposerTags {
     const val ACTIVITY: String = "chat.activity"
     const val EXITED_HEAD: String = "chat.exited"
     const val ENDED: String = "chat.ended"
-    const val SWITCHED_AWAY: String = "chat.switchedAway"
-    const val SWITCH_BACK: String = "chat.switchBack"
     const val SIGN_IN_NOTICE: String = "chat.foot.sign-in"
     const val NOTICE: String = "chat.notice"
     const val DOCK: String = "chat.dock"
@@ -315,7 +313,6 @@ data class ChatComposerCallbacks(
     val onResend: (inputId: List<Int>) -> Unit = {},
     val onDiscard: (inputId: List<Int>) -> Unit = {},
     val onDismissRefused: (inputId: List<Int>) -> Unit = {},
-    val onSwitchBack: () -> Unit = {},
     val onStopNative: (key: String) -> Unit = {},
     val onOpenSettings: () -> Unit = {},
     val onOpenOverview: () -> Unit = {},
@@ -402,37 +399,6 @@ fun ChatComposer(
                 state = state,
                 callbacks = callbacks,
                 clock = clock,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun SwitchedAwayBanner(onSwitchBack: () -> Unit) {
-    val colors = AmuxTheme.colors
-    val typography = AmuxTheme.typography
-    AmuxChrome(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag(ChatComposerTags.SWITCHED_AWAY),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(Space.m + Space.xxs),
-            verticalArrangement = Arrangement.spacedBy(Space.s + Space.xxs),
-        ) {
-            Text(
-                text = stringResource(R.string.chat_composer_switched_away),
-                style = typography.detail,
-                color = colors.ink,
-            )
-            AmuxActionButton(
-                label = stringResource(R.string.chat_composer_switch_back),
-                kind = ActionButtonKind.Primary,
-                fillWidth = true,
-                onClick = onSwitchBack,
-                modifier = Modifier.testTag(ChatComposerTags.SWITCH_BACK),
             )
         }
     }

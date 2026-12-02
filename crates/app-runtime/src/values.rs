@@ -394,9 +394,6 @@ pub enum CommandOutcome {
     AskName,
     /// A setting set or the agent renamed, or how that failed.
     Acted(ActOutcome),
-    /// The pick went as the agent's own command, typed (terminal Claude's
-    /// model and effort): a prompt, as any other.
-    Sent(SendOutcome),
     /// The agent does not run this command, and it was not sent: Codex
     /// runs only the commands amux implements for it. `offered` is what it
     /// does run; `hint` is the mention to type when the name is a skill.
@@ -518,7 +515,7 @@ impl From<&wire::ProviderOnHost> for HostProvider {
             sign_in_hint: descriptor.sign_in_hint,
             version: descriptor.version,
             signed_in: offer.signed_in(),
-            capabilities: offer.capabilities().cloned().unwrap_or_default().into(),
+            capabilities: offer.capabilities.unwrap_or_default().into(),
         }
     }
 }
@@ -541,11 +538,6 @@ pub struct ProviderLabel {
 pub struct Capabilities {
     /// One background job can be stopped on its own.
     pub stops_job: bool,
-    /// Its own view can go to another conversation and be brought back.
-    pub switches_back: bool,
-    /// It runs with a terminal interface of its own, which a terminal on
-    /// its host can attach to.
-    pub attachable: bool,
     /// Once it has exited, it can be resumed.
     pub resumable: bool,
     /// A queued prompt can be sent into its running turn.
@@ -562,8 +554,6 @@ impl From<wire::AgentCapabilities> for Capabilities {
     fn from(can: wire::AgentCapabilities) -> Self {
         Capabilities {
             stops_job: can.stops_job,
-            switches_back: can.switches_back,
-            attachable: can.attachable,
             resumable: can.resumable,
             sends_now: can.sends_now,
             images: can.images,
@@ -710,9 +700,6 @@ pub enum ChatAct {
     /// the overview, or a provider subagent's own, which its composer's
     /// `Native` mode offers.
     StopJob(String),
-    /// Takes terminal Claude's own view back to the agent's conversation
-    /// after it switched to another.
-    SwitchBack,
     /// The exited composer's one tap: resumes the agent with the draft as
     /// its first prompt; on anything but Done the draft stays the
     /// composer's.
@@ -874,8 +861,8 @@ pub enum SignInOfferOutcome {
 // --- setting up a desktop ------------------------------------------------
 
 /// The installation's everyday settings, as a desktop client shows them.
-/// Which interface the terminal chats in, and which Claude new agents run,
-/// are the terminal's to show and are left out.
+/// Which interface the terminal chats in is the terminal's to show and is
+/// left out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(JsonSchema))]
 pub struct MachineSettings {
@@ -975,7 +962,6 @@ impl From<SettingsChange> for wire::UpdateSettingsRequest {
             experiments: change
                 .experiments
                 .map(|names| wire::ExperimentList { names }),
-            ..wire::UpdateSettingsRequest::default()
         }
     }
 }

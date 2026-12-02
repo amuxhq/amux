@@ -25,26 +25,18 @@ use crate::ctl::session::pin_in;
 type Tell = fn(&mut TerminalJourney) -> Proved;
 
 const STORIES: &[(&str, Tell)] = &[
-    ("conversation-decision-claude-pty", |j| {
-        conversation_decision(j, "decision-pty", false)
-    }),
-    ("conversation-decision-claude-sdk", |j| {
-        conversation_decision(j, "decision-sdk", true)
+    ("conversation-decision-claude", |j| {
+        conversation_decision(j, "decision-claude")
     }),
     ("conversation-decision-codex", |j| {
-        conversation_decision(j, "decision-codex", true)
+        conversation_decision(j, "decision-codex")
     }),
     ("leave-and-recover", leave_and_recover),
     ("manage-agent", manage_agent),
     ("reach-host", reach_host),
     ("attachment-or-review", attachment_or_review),
     ("keep-authority", keep_authority),
-    ("decide-plan-claude-sdk", |j| {
-        decide_plan(j, "planner", true)
-    }),
-    ("decide-plan-claude-pty", |j| {
-        decide_plan(j, "planner-pty", false)
-    }),
+    ("decide-plan-claude", decide_plan),
     ("decide-plan-codex", decide_plan_codex),
     ("answer-questions", answer_questions),
     ("tool-server-asks", tool_server_asks),
@@ -52,7 +44,6 @@ const STORIES: &[(&str, Tell)] = &[
     ("send-while-away", send_while_away),
     ("send-may-not-have-arrived", send_may_not_have_arrived),
     ("composer-limits", composer_limits),
-    ("new-agent-terminal", new_agent_terminal),
     ("new-agent-worktree", new_agent_worktree),
     ("report-a-problem", report_a_problem),
     ("first-run", first_run),
@@ -291,11 +282,7 @@ fn answered_with(chat: &Value, words: &str) -> bool {
 
 const DRAFT: &str = "Keep this draft through the outage.";
 
-fn conversation_decision(
-    journey: &mut TerminalJourney,
-    agent: &str,
-    provider_logs: bool,
-) -> Proved {
+fn conversation_decision(journey: &mut TerminalJourney, agent: &str) -> Proved {
     let pane = journey.launch("terminal", "desk", &[])?;
     journey.open_chat(&pane, agent)?;
     journey.type_text(&pane, PROMPT)?;
@@ -331,20 +318,18 @@ fn conversation_decision(
         "the permission ask offered its choices in the composer's box and Yes was taken".to_owned(),
         format!("the reply {} arrived and the desk says idle", quoted(REPLY)),
     ];
-    if provider_logs {
-        let lines = journey.provider_input(agent, "provider-input")?;
-        let answers = lines
-            .iter()
-            .filter(|line| {
-                let line = line.to_lowercase();
-                line.contains("allow") || line.contains("accept")
-            })
-            .count();
-        if answers != 1 {
-            return Err(format!("the provider did not receive one allow: {lines:?}"));
-        }
-        proved.push("the provider received exactly one allow".to_owned());
+    let lines = journey.provider_input(agent, "provider-input")?;
+    let answers = lines
+        .iter()
+        .filter(|line| {
+            let line = line.to_lowercase();
+            line.contains("allow") || line.contains("accept")
+        })
+        .count();
+    if answers != 1 {
+        return Err(format!("the provider did not receive one allow: {lines:?}"));
     }
+    proved.push("the provider received exactly one allow".to_owned());
     journey.frame(&pane, "settled")?;
     journey.quit_client(&pane)?;
     proved.push("the client exited 0".to_owned());
@@ -513,8 +498,8 @@ fn manage_agent(journey: &mut TerminalJourney) -> Proved {
     let before = ids(&journey.inventory("desk", Some("inventory-before"))?);
     let pane = journey.launch("terminal", "desk", &[])?;
     journey.wait_terms(&pane, &["keeper", "n new"])?;
-    // Started from home with its first prompt: a Claude the desk runs
-    // headless, whose chat opens on the first reply.
+    // Started from home with its first prompt: a Claude agent, whose chat
+    // opens on the first reply.
     journey.keys(&pane, &["n"])?;
     journey.wait_terms(&pane, &["What should the new agent work on?", "Claude"])?;
     journey.type_text(&pane, HELLO)?;
@@ -659,7 +644,7 @@ fn manage_agent(journey: &mut TerminalJourney) -> Proved {
     journey.frame(&pane, "deleted")?;
     journey.quit_client(&pane)?;
     let mut proved = lines(&[
-        "n, a first prompt and enter started a headless Claude the desk lists, and its chat opened on the reply",
+        "n, a first prompt and enter started a Claude the desk lists, and its chat opened on the reply",
         "r renamed it in place; the desk lists the same id as helper",
         "x settled it at once, as it was idle: the desk lists it exited and settled, with its prompt and reply kept, and home folds it under Settled",
     ]);
@@ -1067,7 +1052,8 @@ fn no_plan_file(frame: &str) -> Result<(), String> {
     }
 }
 
-fn decide_plan(journey: &mut TerminalJourney, agent: &str, headless: bool) -> Proved {
+fn decide_plan(journey: &mut TerminalJourney) -> Proved {
+    let agent = "planner";
     let pane = journey.launch("terminal", "laptop", &[])?;
     journey.open_chat(&pane, agent)?;
     journey.type_text(&pane, PLAN_PROMPT)?;
@@ -1120,16 +1106,13 @@ fn decide_plan(journey: &mut TerminalJourney, agent: &str, headless: bool) -> Pr
             .to_owned(),
         negative_control(plans_only(&json!({ "items": extra })))?,
     ];
-    if headless {
-        let decisions = control_responses(&journey.provider_input(agent, "plan-decisions")?)?;
-        sent_back_then_approved(&decisions, PLAN_NOTE)?;
-        proved
-            .push("Claude received the plan sent back with the note, then one approval".to_owned());
-        proved.push(negative_control(sent_back_then_approved(
-            &decisions,
-            "a note never written",
-        ))?);
-    }
+    let decisions = control_responses(&journey.provider_input(agent, "plan-decisions")?)?;
+    sent_back_then_approved(&decisions, PLAN_NOTE)?;
+    proved.push("Claude received the plan sent back with the note, then one approval".to_owned());
+    proved.push(negative_control(sent_back_then_approved(
+        &decisions,
+        "a note never written",
+    ))?);
     journey.frame(&pane, "approved")?;
     journey.quit_client(&pane)?;
     proved.push("the client exited 0".to_owned());
@@ -1694,103 +1677,6 @@ fn composer_limits(journey: &mut TerminalJourney) -> Proved {
         "refused its credential, Claude's chat put a sign-in notice over a composer that still sends, naming the host to sign in on",
         "signed in again, a message sent from that composer was answered and the answer took the notice away",
         "the desk holds each prompt once",
-        "the client exited 0",
-    ]))
-}
-
-fn new_agent_terminal(journey: &mut TerminalJourney) -> Proved {
-    // Each machine runs its new Claude agents in the interface its own
-    // owner chats in, so the desk is set to the native one too.
-    journey.configure("laptop", "[ui]\nchat_in = \"native\"")?;
-    journey.configure("desk", "[ui]\nchat_in = \"native\"")?;
-    let before = ids(&journey.inventory("laptop", Some("inventory-before"))?);
-    let pane = journey.launch("terminal", "laptop", &[])?;
-    journey.wait(&pane, at_home, "home")?;
-    // On this machine, Start hands the terminal to the new agent.
-    journey.keys(&pane, &["n"])?;
-    journey.wait_terms(&pane, &["New Agent", "named automatically", "[Start]"])?;
-    journey.type_text(&pane, "release-notes")?;
-    journey.wait_terms(&pane, &["Name      release-notes"])?;
-    journey.frame(&pane, "form")?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &["enter start"])?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &["Claude Code (scripted)"])?;
-    journey.type_text(&pane, "Write the notes.")?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait_terms(&pane, &["Ready to write the release notes."])?;
-    journey.keys(&pane, &["C-a", "s"])?;
-    journey.wait(
-        &pane,
-        |frame| at_home(frame) && agent_row(frame, "release-notes").is_some(),
-        "home with release-notes",
-    )?;
-    let made = journey.wait_inventory(
-        "laptop",
-        |agents| agents.iter().any(|agent| agent["name"] == "release-notes"),
-        "created-here",
-    )?;
-    let local = named(&made, "release-notes")?;
-    let local_id = text(&local["id"]);
-    if before.contains(&local_id) || local["host_id"] != journey.host_id("laptop") {
-        return Err(format!("the laptop lists {local}"));
-    }
-    let typed = journey.wait_chat(
-        "laptop",
-        &local_id,
-        |chat| prompts(chat, "Write the notes.").len() == 1,
-        "typed-there",
-    )?;
-    reflected_once(&typed, "Write the notes.")?;
-
-    // On another machine there is no terminal to hand over: its chat opens.
-    journey.keys(&pane, &["n"])?;
-    journey.wait_terms(&pane, &["New Agent"])?;
-    journey.type_text(&pane, "desk-notes")?;
-    journey.keys(&pane, &["Down", "Down", "Down"])?;
-    journey.wait_terms(&pane, &["←→ choose"])?;
-    // The cabin's providers are signed out: asked what it offers, the
-    // cabin says so, and the form names it on each agent.
-    journey.keys(&pane, &["Left", "Left"])?;
-    journey.wait_terms(&pane, &["Claude · not signed in", "Codex · not signed in"])?;
-    journey.frame(&pane, "signed-out-form")?;
-    journey.keys(&pane, &["Right"])?;
-    journey.wait(
-        &pane,
-        |frame| !frame.contains("not signed in"),
-        "the desk's signed-in agents",
-    )?;
-    journey.frame(&pane, "remote-form")?;
-    journey.keys(&pane, &["Enter"])?;
-    journey.wait(
-        &pane,
-        |frame| {
-            // The chat is there before its model is.
-            chat_of(frame).as_deref() == Some("desk-notes")
-                && frame.contains("its terminal is on another device")
-                && frame.contains("Fake 1")
-        },
-        "desk-notes' chat",
-    )?;
-    journey.frame(&pane, "remote-chat")?;
-    let remote = journey.wait_inventory(
-        "desk",
-        |agents| agents.iter().any(|agent| agent["name"] == "desk-notes"),
-        "created-there",
-    )?;
-    let there = named(&remote, "desk-notes")?;
-    if there["host_id"] != journey.host_id("desk") {
-        return Err(format!(
-            "desk-notes runs on {}, not the desk",
-            there["host_id"]
-        ));
-    }
-    journey.quit_client(&pane)?;
-    Ok(lines(&[
-        "for someone who chats in each agent's own terminal, n opened the New Agent form",
-        "Start on this machine handed the terminal to the new Claude; what was typed there reached it once; leader s came back home",
-        "on the cabin, whose providers are signed out, the form said so on Claude and Codex; on the desk it did not",
-        "Start on the desk created the agent there and opened its chat, saying its terminal is on another machine",
         "the client exited 0",
     ]))
 }

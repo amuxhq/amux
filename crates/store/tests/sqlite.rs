@@ -834,7 +834,7 @@ fn a_provider_subagents_row_reads_back_marked() {
     };
     {
         let mut store = open(&dir);
-        let mut row = AgentRow::new(key.clone(), wire::Kind::ClaudeSdk, "/");
+        let mut row = AgentRow::new(key.clone(), wire::Kind::Claude, "/");
         row.name = "sub-1a2b3c4d".into();
         row.parent = Some(AgentKey::new(OWN, b"host".to_vec()));
         row.native = Some(native.clone());
@@ -864,9 +864,9 @@ fn a_commit_moves_a_provider_subagents_lifecycle_with_its_hosts_cursor() {
     let sub = AgentKey::new(OWN, b"subagent".to_vec());
     let mut store = open(&dir);
     store
-        .put_agent(&AgentRow::new(host.clone(), wire::Kind::ClaudeSdk, "/"))
+        .put_agent(&AgentRow::new(host.clone(), wire::Kind::Claude, "/"))
         .unwrap();
-    let mut row = AgentRow::new(sub.clone(), wire::Kind::ClaudeSdk, "/");
+    let mut row = AgentRow::new(sub.clone(), wire::Kind::Claude, "/");
     row.parent = Some(host.clone());
     row.native = Some(wire::NativeChild {
         provider_child_id: "a1795690345bfafb1".into(),

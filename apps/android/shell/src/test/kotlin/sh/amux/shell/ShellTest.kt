@@ -91,7 +91,6 @@ import sh.amux.values.BlobRef
 import sh.amux.values.Catalogue
 import sh.amux.values.ChangeTotals
 import sh.amux.values.Changeability
-import sh.amux.values.Changeable
 import sh.amux.values.ChatAgents
 import sh.amux.values.ChatDelta
 import sh.amux.values.ChatFrame
@@ -393,10 +392,9 @@ class ShellTest {
                 agent = agentKey,
                 name = "desk-work",
                 handle = "desk-work",
-                kind = Kind.ClaudeSdk,
+                kind = Kind.Claude,
                 provider = "claude",
                 providerName = "Claude",
-                attachable = false,
                 attention = Attention.Idle,
                 cwd = "/Users/ada/source/amux",
                 phaseSinceMs = 1_000L,
@@ -486,7 +484,7 @@ class ShellTest {
 
         // Deliver an AskCard via runtime event stream and answer it
         val ask = AskCard(
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             key = "ask-shell-1",
             itemKey = "item-1",
             position = 1L,
@@ -496,9 +494,6 @@ class ShellTest {
                 Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false),
                 Choice(ChoiceOutcome.Deny, primary = false, takesNote = false),
             ),
-            questionNote = false,
-            questionSkip = false,
-            questionReply = false,
             replyInstead = false,
             stopsTurn = true,
             defaultToNo = false,
@@ -552,10 +547,9 @@ class ShellTest {
             agent = agentKey,
             name = name,
             handle = name,
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             provider = "claude",
             providerName = "Claude",
-            attachable = false,
             attention = Attention.Idle,
             cwd = "/Users/ada/source/amux",
             phaseSinceMs = 1_000L,
@@ -832,16 +826,13 @@ class ShellTest {
         }
 
         val askOne = AskCard(
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             key = "ask-one",
             itemKey = "item-1",
             position = 1L,
             count = 1L,
             body = AskBody.Command("echo first", "", "First ask", ""),
             choices = listOf(Choice(ChoiceOutcome.AllowOnce, primary = true, takesNote = false)),
-            questionNote = false,
-            questionSkip = false,
-            questionReply = false,
             replyInstead = false,
             stopsTurn = true,
             defaultToNo = false,
@@ -1440,10 +1431,10 @@ class ShellTest {
         private val initialFrame = ChatFrame(
             agent = agent,
             name = "desk-work",
-            provider = FixtureProviders.of(Kind.ClaudeSdk).first,
-            capabilities = FixtureProviders.of(Kind.ClaudeSdk).second,
+            provider = FixtureProviders.of(Kind.Claude).first,
+            capabilities = FixtureProviders.of(Kind.Claude).second,
             phase = PhaseView.Idle,
-            composer = ComposerView(mode = Composer.Send, switchedAway = false, activity = null),
+            composer = ComposerView(mode = Composer.Send, activity = null),
             controls = ControlsSummary(effort = null, mode = null, model = "Opus 4.6", permission = null),
             connection = Connection.Live,
             caughtUp = true,
@@ -1467,10 +1458,10 @@ class ShellTest {
             permissions = emptyList(),
             modes = emptyList(),
             changeable = Changeability(
-                model = Changeable.Pick,
-                effort = Changeable.NotOffered,
-                permission = Changeable.NotOffered,
-                mode = Changeable.NotOffered,
+                model = true,
+                effort = false,
+                permission = false,
+                mode = false,
             ),
             commands = emptyList(),
         )

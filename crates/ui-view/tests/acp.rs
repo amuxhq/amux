@@ -36,14 +36,10 @@ fn host(can: wire::AgentCapabilities) -> wire::HostEntry {
             provider: "opencode".into(),
             descriptor: Some(wire::ProviderDescriptor {
                 name: "OpenCode".into(),
-                kind: Kind::Acp as i32,
                 sign_in_hint: "Run `opencode auth login` in the terminal".into(),
                 version: "1.18.33".into(),
             }),
-            kinds: vec![wire::KindOnHost {
-                kind: Kind::Acp as i32,
-                capabilities: Some(can),
-            }],
+            capabilities: Some(can),
             ..Default::default()
         }],
         ..wire::HostEntry::trusted_host(
@@ -81,7 +77,7 @@ fn session_with(
     sign_in: Option<wire::SignIn>,
 ) -> SessionState {
     let mut state = SessionState::new(row(lifecycle), CAP);
-    state.update(Msg::Host(host(can.clone())));
+    state.update(Msg::Host(host(can)));
     state.update(event(session_event::Of::Snapshot(wire::Snapshot {
         kind: Kind::Acp as i32,
         status: wire::AgentStatus::in_phase(Phase::Working),
@@ -202,7 +198,7 @@ fn the_provider_is_named_and_signed_in_to_as_its_host_says() {
     let can = wire::AgentCapabilities::acp(true, true, false);
     let state = session_with(
         wire::Lifecycle::Live,
-        can.clone(),
+        can,
         wire::Snapshot::default(),
         Some(wire::SignIn {
             state: wire::SignInState::SignedOut as i32,
@@ -226,7 +222,6 @@ fn the_provider_is_named_and_signed_in_to_as_its_host_says() {
     let card = fleet_card(&fleet, b"host", b"agent").expect("a card");
     assert_eq!(card.provider, "opencode");
     assert_eq!(card.provider_name, "OpenCode");
-    assert!(!card.attachable);
     assert!(matches(&fleet, &row(wire::Lifecycle::Live), "opencode"));
 }
 
@@ -353,10 +348,6 @@ fn an_acp_agents_settings_go_in_its_own_arm() {
             Some(wire::KindInput::Acp(wire::AcpInput { of: Some(expect) }))
         );
     }
-    assert_eq!(
-        setting_input(Kind::Acp, &SettingChange::CyclePermission),
-        None
-    );
 }
 
 /// A new ACP agent starts as the provider its host offers, with what was
@@ -369,7 +360,7 @@ fn a_new_acp_agent_is_created_as_that_agent() {
         permission: Some("plan".into()),
         mode: None,
     };
-    let request = create_request("opencode", Kind::Acp, &chosen);
+    let request = create_request("opencode", &chosen);
     assert_eq!(request.provider, "opencode");
     assert_eq!(
         request.settings,
@@ -390,12 +381,10 @@ fn a_new_acp_agent_starts_on_its_own_mode_unless_one_is_picked() {
         modes: vec![
             wire::OfferedMode {
                 value: "build".into(),
-                settable: true,
                 ..Default::default()
             },
             wire::OfferedMode {
                 value: "plan".into(),
-                settable: true,
                 ..Default::default()
             },
         ],
@@ -403,7 +392,7 @@ fn a_new_acp_agent_starts_on_its_own_mode_unless_one_is_picked() {
     };
     let view = new_agent_settings(&catalogue, &NewAgentChoices::default());
     assert!(view.modes.iter().all(|mode| !mode.current));
-    assert_eq!(view.changeable.mode, Changeable::Pick);
+    assert!(view.changeable.mode);
     let picked = new_agent_pick(
         &catalogue,
         &NewAgentChoices::default(),
@@ -420,10 +409,10 @@ fn a_new_acp_agent_starts_on_its_own_mode_unless_one_is_picked() {
 fn a_new_acp_agent_with_no_catalogue_yet_offers_no_model_or_effort() {
     let view = new_agent_settings(&wire::Catalogue::default(), &NewAgentChoices::default());
     assert!(view.models.is_empty() && view.efforts.is_empty());
-    assert_eq!(view.changeable.model, Changeable::NotOffered);
-    assert_eq!(view.changeable.effort, Changeable::NotOffered);
-    assert_eq!(view.changeable.permission, Changeable::NotOffered);
-    assert_eq!(view.changeable.mode, Changeable::NotOffered);
+    assert!(!view.changeable.model);
+    assert!(!view.changeable.effort);
+    assert!(!view.changeable.permission);
+    assert!(!view.changeable.mode);
 }
 
 /// An ACP item, numbered `order` in the session, keyed `key`.
@@ -471,7 +460,6 @@ fn a_question_tools_call_is_drawn_by_its_ask_alone() {
                 }],
                 ..Default::default()
             }],
-            provider_dialog: false,
         })),
         closed: None,
     };
@@ -550,12 +538,12 @@ fn settling_asks_when_it_cuts_work_or_ends_the_conversation_for_good() {
 }
 
 /// How a card may be answered is what its ask says, read where the ask is
-/// decoded: an ACP question takes a note, a skip and words instead unless
-/// it says it is the agent's own dialog; any ACP ask takes words instead,
-/// stops the turn, and approves by no default.
+/// decoded: any ACP ask takes words instead, stops the turn, and approves
+/// by no default. One this build cannot read (a newer protocol's) offers
+/// only the stop: no choices, and no reply instead of what it never shows.
 #[test]
 fn a_cards_rules_come_from_what_its_ask_says() {
-    let question = |provider_dialog: bool| wire::AcpSnapshot {
+    let question = || wire::AcpSnapshot {
         asks: vec![wire::AcpAsk {
             key: "ask-1".into(),
             item_key: "ask:ask-1".into(),
@@ -564,7 +552,6 @@ fn a_cards_rules_come_from_what_its_ask_says() {
                     question: "Tea or coffee?".into(),
                     ..Default::default()
                 }],
-                provider_dialog,
             })),
         }],
         ..Default::default()
@@ -578,13 +565,21 @@ fn a_cards_rules_come_from_what_its_ask_says() {
         );
         ask_card(&state).expect("a card")
     };
-    let asked = card(question(false));
-    assert!(asked.question_note && asked.question_skip && asked.question_reply);
+    let asked = card(question());
     assert!(asked.reply_instead && asked.stops_turn && !asked.default_to_no);
-    let dialog = card(question(true));
-    assert!(!dialog.question_note && !dialog.question_skip && !dialog.question_reply);
     let permission = card(permission_ask());
     assert!(permission.reply_instead && permission.stops_turn && !permission.default_to_no);
+    let unknown = card(wire::AcpSnapshot {
+        asks: vec![wire::AcpAsk {
+            key: "ask-2".into(),
+            item_key: "ask:ask-2".into(),
+            body: None,
+        }],
+        ..Default::default()
+    });
+    assert_eq!(unknown.body, AskBody::Unknown);
+    assert!(unknown.choices.is_empty());
+    assert!(!unknown.reply_instead && unknown.stops_turn);
 }
 
 /// The tool servers an ACP agent reports (Grok's) are in the overview as

@@ -142,6 +142,14 @@ pub(super) struct Child {
 /// child's chat is not seen to lag when it does not.
 pub(super) const HOLD_MS: i64 = 3_000;
 
+/// What the parent's stop note is named in the request id it goes with,
+/// which Codex echoes as the steered message's client id.
+const STOP_NOTE: &str = "told";
+
+/// The client id of a stop note steered into the parent's turn starts
+/// with this ([`State::child_request_id`]).
+pub(super) const STOP_NOTE_PREFIX: &str = "amux-told-";
+
 /// One thread's item state: its units of work, its streaming texts, its
 /// amux sends, and the commands it left running.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -152,8 +160,8 @@ pub(super) struct ThreadItems {
     background: Option<BTreeSet<String>>,
 }
 
-/// How a child's turn ends it: completed is finished; interrupted, by the
-/// person here or by another client, is stopped; one that failed finished,
+/// How a child's turn ends it: completed is finished; interrupted is
+/// stopped; one that failed finished,
 /// its turn failed in Codex's words.
 fn child_end(turn: &codex_protocol::Turn) -> RunEnd {
     let (cause, outcome, detail) = match (turn.status.as_str(), &turn.error) {
@@ -839,7 +847,7 @@ impl State {
             conversation: Some(thread.to_owned()),
             jobs: Some(wire::BackgroundJobs { known: true, jobs }),
             capabilities: Some(Box::new(crate::shared::subagent_capabilities(
-                wire::AgentCapabilities::codex(wire::Platform::here()).stops_job,
+                wire::AgentCapabilities::codex().stops_job,
             ))),
             ..Snapshot::default()
         });
@@ -1045,7 +1053,7 @@ impl State {
             "I stopped the agent {name} you started; it will not answer. Stop waiting for it and go on without it."
         );
         let host = self.thread();
-        let note = self.child_request_id("told");
+        let note = self.child_request_id(STOP_NOTE);
         let (id, message, steered) = match self.active_turn.clone().filter(|_| steer) {
             Some(turn) => (
                 note.clone(),

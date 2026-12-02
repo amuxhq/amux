@@ -67,7 +67,7 @@ fn topology() -> Topology {
     ];
     Topology::new().host("desk").agent(
         AgentDecl::new("worker", "desk")
-            .kind(FakeKind::ClaudeSdk)
+            .kind(FakeKind::Claude)
             .steps(steps)
             .prompt("go"),
     )
@@ -474,7 +474,7 @@ async fn a_reopened_chat_of_an_exited_agent_holds_its_rows_at_once() {
         .collect();
     let topology = Topology::new().host("desk").agent(
         AgentDecl::new("worker", "desk")
-            .kind(FakeKind::ClaudeSdk)
+            .kind(FakeKind::Claude)
             .steps(steps)
             .prompt("go"),
     );
@@ -574,7 +574,7 @@ async fn the_phones_dump_carries_the_records_and_no_word_of_the_chat_on_screen()
     let net = Net::start(
         Topology::new().host("desk").agent(
             AgentDecl::new(&name, "desk")
-                .kind(FakeKind::ClaudeSdk)
+                .kind(FakeKind::Claude)
                 .cwd(&format!("work-{MARKER}"))
                 .branch(&format!("{MARKER}-branch"))
                 .steps(vec![
@@ -723,18 +723,14 @@ async fn a_settings_pick_reaches_the_agent_and_the_frame_shows_it() {
             .any(|model| model.current && !model.unlisted),
         "the offered model is marked current: {view:?}"
     );
-    assert_eq!(
-        view.changeable.effort,
-        ui_view::Changeable::Pick,
-        "headless Claude takes an effort pick"
-    );
+    assert!(view.changeable.effort, "Claude takes an effort pick");
     // Plan is a mode beside the permission.
     let plan = view
         .modes
         .iter()
         .find(|mode| mode.value == "plan")
         .expect("plan is offered");
-    assert!(!plan.current && plan.settable);
+    assert!(!plan.current && !plan.unlisted);
     let pick = SettingChange::Mode(plan.value.clone());
     assert_eq!(chat.change_setting(&pick).await, ActOutcome::Done);
     until(&mut host, &chat, "the plan mode", |chat| {
@@ -769,7 +765,7 @@ async fn a_settings_pick_reaches_the_agent_and_the_frame_shows_it() {
 async fn opening_the_overview_lists_the_changed_files_by_folder() {
     let topology = Topology::new().host("desk").agent(
         AgentDecl::new("worker", "desk")
-            .kind(FakeKind::ClaudeSdk)
+            .kind(FakeKind::Claude)
             .cwd("project")
             .branch("main")
             .steps(vec![text("turn one"), Step::TurnEnd])
@@ -864,7 +860,7 @@ fn main_ahead_of_its_upstream(net: &Net) {
 async fn the_overview_lists_what_is_not_pushed_on_a_branch_with_an_upstream() {
     let topology = Topology::new().host("desk").agent(
         AgentDecl::new("worker", "desk")
-            .kind(FakeKind::ClaudeSdk)
+            .kind(FakeKind::Claude)
             .cwd("project")
             .branch("main")
             .steps(vec![text("turn one"), Step::TurnEnd])
@@ -942,7 +938,7 @@ async fn a_chat_catches_up_after_the_app_returns_to_the_foreground() {
 async fn a_new_agent_starts_from_the_hosts_catalogue_in_a_worktree_of_its_own() {
     let topology = Topology::new().host("desk").agent(
         AgentDecl::new("worker", "desk")
-            .kind(FakeKind::ClaudeSdk)
+            .kind(FakeKind::Claude)
             .cwd("project")
             .branch("main")
             .steps(vec![text("turn one"), Step::TurnEnd])
@@ -1064,7 +1060,6 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
     .expect("the desk lists the fake agent");
     assert_eq!(offered.name, "Fake ACP Agent");
     assert!(offered.capabilities.resumable, "{offered:?}");
-    assert!(!offered.capabilities.attachable, "{offered:?}");
     let ids: Vec<_> = runtime
         .hosts()
         .into_iter()
@@ -1110,7 +1105,6 @@ async fn an_agent_the_host_offers_by_id_starts_and_is_named_as_the_host_names_it
     assert_eq!(frame.provider.provider, net_harness::FAKE_ACP_AGENT);
     assert_eq!(frame.provider.name, "Fake ACP Agent");
     assert!(frame.capabilities.resumable, "{:?}", frame.capabilities);
-    assert!(!frame.capabilities.attachable, "{:?}", frame.capabilities);
 
     // What it does not take is refused before anything is stored, in words
     // naming the file and the agent, as is anything over the hosts' limit.
@@ -1199,7 +1193,7 @@ async fn a_chat_hands_over_how_the_subagents_its_rows_open_stand() {
     let net = Net::start(
         Topology::new().host("desk").agent(
             AgentDecl::new("worker", "desk")
-                .kind(FakeKind::ClaudeSdk)
+                .kind(FakeKind::Claude)
                 .steps(vec![
                     Step::Subagents {
                         agents: vec![subagent("red"), subagent("blue")],
@@ -1354,7 +1348,7 @@ fn explore() -> Step {
 fn working() -> Topology {
     Topology::new().host("desk").agent(
         AgentDecl::new("worker", "desk")
-            .kind(FakeKind::ClaudeSdk)
+            .kind(FakeKind::Claude)
             .steps(vec![
                 text("looking around"),
                 explore(),

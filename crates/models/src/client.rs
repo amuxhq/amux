@@ -33,7 +33,7 @@ use wire::{
 
 use crate::{Machine, Property};
 
-const KIND: Kind = Kind::ClaudeSdk;
+const KIND: Kind = Kind::Claude;
 const AGENT_ID: &[u8] = b"agent-0000000000";
 /// The one input this client sends.
 const INPUT: &[u8] = b"input-1";
@@ -442,8 +442,8 @@ fn item(order: u64, revision: u64, text: &str, kind: claude_item::Kind) -> Item 
 fn prompt() -> wire::Input {
     wire::Input::new(
         INPUT.to_vec(),
-        wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Prompt(wire::PromptInput {
+        wire::KindInput::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: "and then this".into(),
                 attachments: Vec::new(),
             })),

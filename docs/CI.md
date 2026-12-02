@@ -82,25 +82,19 @@ takes seconds shares a job.
 | macOS journeys | `macos-26`, the same | `just test //crates/testnet:terminal-journeys`: the terminal journeys, which take the whole worker |
 
 Every suite runs on Windows. A test is compiled out there only when it tests
-a feature Windows leaves out by choice (terminal Claude and raw attach, the
-wt backend, the browser's native host, SSH with a Windows machine at the far
+a feature Windows leaves out by choice (the wt backend, the browser's native host, SSH with a Windows machine at the far
 end, Arm64 releases, the terminal client beyond its small fixes; see
 [Windows, as a stated cost](ARCHITECTURE.md#windows-as-a-stated-cost)), and
 its gate names that feature; one that fails there while its fix is made
 stays compiled and is ignored with what fails, which `platform-check`
 counts ([Holding a test back on
-Windows](TESTING.md#holding-a-test-back-on-windows)). The largest group is
-terminal Claude's: the agent's terminal cases (in its `attach`, `dump`,
-`providers`, `tools` and `lifecycle` suites), provider-fakes' `pty` suite,
-the terminal modules of its `conformance` and `scripted` suites, and the
-terminal client's `served` suite, whose hosts run terminal Claude. The
-Windows job runs the agent's test of that refusal instead, and every
-headless Claude and Codex test as everywhere. A test of something only
+Windows](TESTING.md#holding-a-test-back-on-windows)). Every agent kind's
+tests run there as everywhere. A test of something only
 Windows has, such as the scripted install run (`windows_install.rs`), runs
 only there.
 
 The terminal journeys are `reach-host`,
-`conversation-decision-claude-pty`, `conversation-decision-claude-sdk`,
+`conversation-decision-claude`,
 `conversation-decision-codex`, `leave-and-recover`, `manage-agent`,
 `attachment-or-review` and `keep-authority`.
 
@@ -321,7 +315,7 @@ the first took 9, 8 on Windows where it took 12, and 5 to 11 on macOS where
 it took 13; a push that changes a crate compiles it and what is built from
 it. Linking the 83 test binaries is not kept. Windows
 compiles out most of the slow suites (the embedded client, the supervisor,
-the system journeys, terminal Claude), so its clean run is under half of
+the system journeys), so its clean run is under half of
 Linux's and does not move the bound. A cold cache, after a `Cargo.lock`
 change, compiles the whole dependency graph and can take longer than these
 numbers.
@@ -630,7 +624,7 @@ The checks, by the recipe that runs each alone:
 | `cores-check` | No state-machine core (`daemon-core`, `relay-core`, `agent-core`, `supervisor-core`) nor the `core-ring` they record inputs in holds a lock, spawns a task or awaits in its sources ([`scripts/cores-check.py`](../scripts/cores-check.py)) |
 | `platform-check` | Desktop-platform conditionals (`cfg(unix)`, `cfg(windows)`, a desktop `target_os`, `std::os::unix`, `libc::`, ...) appear only in the homes named for platform code, with no allowlist, and no test is ignored on Windows; a test compiled out on Windows names the feature Windows leaves out, or what only one OS has ([Holding a test back on Windows](TESTING.md#holding-a-test-back-on-windows), [`build/checks/platform_check.py`](../build/checks/platform_check.py)) |
 | `quarantine-check` | Every quarantined test across Rust, journeys, Apple, Android and JS carries valid inline `// quarantine:` metadata and no test is silently ignored or skipped outside the quarantine format and explicit allowlist ([Quarantining a flaky test](TESTING.md#quarantining-a-flaky-test), [`scripts/quarantine.py`](../scripts/quarantine.py)) |
-| `typed-provider-check` | The interpreters, the agent's provider handshake and Claude's messaging socket read and write provider messages only through the protocol crates: no `json!`, field looked up by name or untyped `Value` outside the listed tool payloads ([`scripts/typed-provider-check.py`](../scripts/typed-provider-check.py)) |
+| `typed-provider-check` | The interpreters and the agent's provider handshake read and write provider messages only through the protocol crates: no `json!`, field looked up by name or untyped `Value` outside the listed tool payloads ([`scripts/typed-provider-check.py`](../scripts/typed-provider-check.py)) |
 | `client-kind-check` | The client crates (ui-state, ui-view, ui-runtime, tui, app-runtime, browser-core) decide nothing by an agent's `Kind` or by a provider id written out (Claude's, Codex's or a built-in ACP agent's, read from `wire::agents::BUILT_INS`), outside the listed places, each with its reason; a listed place that matches nothing fails too ([`scripts/client-kind-check.py`](../scripts/client-kind-check.py)) |
 | `docs-check` | Every link, image and heading anchor under `docs/` resolves, every figure is referenced and standalone, and `docs/README.md` lists every page once ([`scripts/docs-check.py`](../scripts/docs-check.py)) |
 | `script-tests` | The unit tests of the repository's own scripts, one Buck2 test per test file |

@@ -76,10 +76,7 @@ const STEER: &str = "steer";
 /// Codex runs no turn for it, so the item that says how a command it ran on
 /// in the background ended is written between turns when none runs.
 fn answers_job_ends(kind: wire::Kind) -> bool {
-    matches!(
-        kind,
-        wire::Kind::ClaudePty | wire::Kind::ClaudeSdk | wire::Kind::Unspecified
-    )
+    matches!(kind, wire::Kind::Claude | wire::Kind::Unspecified)
 }
 
 /// One agent's turns over a run: its own, or one provider subagent's.

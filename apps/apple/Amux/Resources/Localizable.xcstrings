@@ -193,18 +193,6 @@
         }
       }
     },
-    "%@ a dialog this build can’t read" : {
-      "comment" : "English app copy. Substituted values appear as %@. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatRows.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ a dialog this build can’t read"
-          }
-        }
-      }
-    },
     "%@ away" : {
       "comment" : "English app copy. Substituted values appear as %@. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/HostsTab.swift.",
       "extractionState" : "manual",
@@ -3013,18 +3001,6 @@
         }
       }
     },
-    "Claude’s own view switched to another conversation" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxCore/Sources/AmuxCore/ChatModel.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Claude’s own view switched to another conversation"
-          }
-        }
-      }
-    },
     "Clear" : {
       "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Composer.swift.",
       "extractionState" : "manual",
@@ -3321,18 +3297,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Custom"
-          }
-        }
-      }
-    },
-    "Cycle" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/SettingsCard.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cycle"
           }
         }
       }
@@ -6505,18 +6469,6 @@
         }
       }
     },
-    "Switch Back" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatScreen.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch Back"
-          }
-        }
-      }
-    },
     "Switch account" : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AgentsHome.swift.",
       "extractionState" : "manual",
@@ -6589,18 +6541,6 @@
         }
       }
     },
-    "Terminal Claude changes permission only by cycling through its permissions." : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Terminal Claude changes permission only by cycling through its permissions."
-          }
-        }
-      }
-    },
     "Terms of Use" : {
       "comment" : "English app copy. Used in ios/Packages/AmuxFeatures/Sources/AmuxFeatures/Paywall.swift.",
       "extractionState" : "manual",
@@ -6637,14 +6577,14 @@
         }
       }
     },
-    "The agent is showing a menu this build can’t read. Attach from a terminal to answer it, or interrupt the turn." : {
+    "The agent is asking something this version of amux can’t read. Interrupt the turn to move on." : {
       "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/AskCardView.swift.",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The agent is showing a menu this build can’t read. Attach from a terminal to answer it, or interrupt the turn."
+            "value" : "The agent is asking something this version of amux can’t read. Interrupt the turn to move on."
           }
         }
       }
@@ -6957,42 +6897,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "To %@"
-          }
-        }
-      }
-    },
-    "To change the effort, type %@ <level> in the composer." : {
-      "comment" : "English app copy. Substituted values appear as %@: the agent's own command. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "To change the effort, type %@ <level> in the composer."
-          }
-        }
-      }
-    },
-    "To change the model or effort, type %@ <name> or %@ <level> in the composer." : {
-      "comment" : "English app copy. Substituted values appear as %@: the agent's own commands. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "To change the model or effort, type %@ <name> or %@ <level> in the composer."
-          }
-        }
-      }
-    },
-    "To change the model, type %@ <name> in the composer." : {
-      "comment" : "English app copy. Substituted values appear as %@: the agent's own command. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "To change the model, type %@ <name> in the composer."
           }
         }
       }
@@ -8469,18 +8373,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "in every project"
-          }
-        }
-      }
-    },
-    "in the terminal" : {
-      "comment" : "English app copy. Used in apps/apple/Packages/AmuxFeatures/Sources/AmuxFeatures/ChatWords.swift.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "in the terminal"
           }
         }
       }

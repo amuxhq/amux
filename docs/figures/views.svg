@@ -39,7 +39,7 @@
   <path d="M190,150 L260,150" class="arrow" marker-end="url(#ah)"/>
   <rect x="580" y="40" width="300" height="100" class="box"/><text x="730" y="64" text-anchor="middle" class="t">terminal client</text>
   <text x="730" y="86" text-anchor="middle" class="s">composes: fleet_view + feed + ask_card</text>
-  <text x="730" y="102" text-anchor="middle" class="s">owns: panes, focus, scroll, raw attach</text>
+  <text x="730" y="102" text-anchor="middle" class="s">owns: panes, focus, scroll</text>
   <text x="730" y="124" text-anchor="middle" class="s">may read the state directly</text>
   <rect x="580" y="170" width="300" height="100" class="box"/><text x="730" y="194" text-anchor="middle" class="t">phone client</text>
   <text x="730" y="216" text-anchor="middle" class="s">composes: fleet_card + feed + ask_card</text>

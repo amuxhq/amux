@@ -4,18 +4,16 @@
   + New Agent
 
 
-  ▾ Live 5 ─────────────────────────────────────────────────────────────────────────────────────────────────
+  ▾ Live 4 ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-  › ○ decision-pty  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                    [x]
-
-    ○ reviewer  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                        now
+  › ○ reviewer  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                        [x]
 
     ○ keeper  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                          now
       The recovery state is safely stored.
 
     ○ decision-codex  Codex · /tmp/journey/aj-xxxxxxxx/net/desk/work                                   now
 
-    ○ decision-sdk  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                    now
+    ○ decision-claude  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                 now
 
 
   ▸ Settled 1 ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -31,4 +29,6 @@
 
 
 
-  enter open   a attach   / filter   n new   ? keys
+
+
+  enter open   / filter   n new   ? keys

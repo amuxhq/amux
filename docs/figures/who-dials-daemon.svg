@@ -40,13 +40,10 @@
   <rect x="610" y="28" width="270" height="212" class="ghost"/>
   <text x="620" y="46" class="p">agents/&lt;id&gt;/ · one pinned binary</text>
   <rect x="640" y="60" width="210" height="40" class="pin"/><text x="745" y="85" text-anchor="middle" class="t">agent process</text>
-  <rect x="640" y="150" width="100" height="40" class="pin"/><text x="690" y="175" text-anchor="middle" class="t">MCP server</text>
-  <rect x="750" y="150" width="100" height="40" class="pin"/><text x="800" y="175" text-anchor="middle" class="t">hook binary</text>
-  <text x="745" y="222" text-anchor="middle" class="s">harness: claude / codex</text>
-  <path d="M690,150 L690,100" class="arrow" marker-end="url(#ah)"/>
-  <text x="683" y="129" text-anchor="end" class="s">tools.sock</text>
-  <path d="M800,150 L800,100" class="arrow" marker-end="url(#ah)"/>
-  <text x="807" y="129" class="s">hooks.sock</text>
+  <rect x="695" y="150" width="100" height="40" class="pin"/><text x="745" y="175" text-anchor="middle" class="t">MCP server</text>
+  <text x="745" y="222" text-anchor="middle" class="s">harness: claude / codex / acp</text>
+  <path d="M745,150 L745,100" class="arrow" marker-end="url(#ah)"/>
+  <text x="752" y="129" class="s">tools.sock</text>
   <path d="M190,70 L330,70" class="arrow" marker-end="url(#ah)"/>
   <path d="M190,130 L330,130" class="arrow" marker-end="url(#ah)"/>
   <path d="M190,190 L330,190" class="arrow" marker-end="url(#ah)"/>

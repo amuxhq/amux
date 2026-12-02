@@ -109,9 +109,6 @@ fn said_by_failed_turn(state: &SessionState, words: &str) -> bool {
 pub struct ComposerView {
     pub mode: Composer,
     pub activity: Option<Activity>,
-    /// The agent's own view is on another conversation: prompts are
-    /// refused until a switch back.
-    pub switched_away: bool,
 }
 
 pub fn composer(state: &SessionState, now_ms: i64) -> ComposerView {
@@ -124,7 +121,6 @@ pub fn composer(state: &SessionState, now_ms: i64) -> ComposerView {
             _ => crate::fleet::activity(state, now_ms),
         },
         mode,
-        switched_away: switched_away(state),
     }
 }
 
@@ -281,14 +277,6 @@ pub fn refused_prompts(state: &SessionState) -> Vec<RefusedPrompt> {
             _ => None,
         })
         .collect()
-}
-
-/// Whether the agent's own view is on another conversation than the
-/// agent's (terminal Claude resumed another in its own screen): the agent
-/// takes no prompt until it is back, and a switch back takes it back.
-pub fn switched_away(state: &SessionState) -> bool {
-    !matches!(state.composer(), Composer::Resume | Composer::Ended)
-        && state.agent_state().switched_away
 }
 
 /// What an agent does not take in a prompt.

@@ -220,7 +220,7 @@ async fn an_agents_row_addresses_its_host_from_a_node_that_holds_a_copy() {
             .link("desk", "laptop")
             .agent(
                 AgentDecl::new("far", "desk")
-                    .kind(FakeKind::ClaudeSdk)
+                    .kind(FakeKind::Claude)
                     .steps(vec![
                         Step::Text {
                             chunks: vec!["Ready.".into()],
@@ -298,7 +298,7 @@ async fn an_agents_reviews_reach_its_host() {
             .link("desk", "laptop")
             .agent(
                 AgentDecl::new("far", "desk")
-                    .kind(FakeKind::ClaudeSdk)
+                    .kind(FakeKind::Claude)
                     .steps(vec![Step::TurnEnd])
                     .prompt("go"),
             ),

@@ -8,7 +8,7 @@
     {
       "name": "planner",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {"steps": [
         {"tool": {"name": "mcp__amux__set_working_on", "class": "exploration", "input": {"working_on": "Tracing why the pairing errors disagree"}}},
         {"text": {"chunks": ["Reading the pairing code first."]}},
@@ -20,7 +20,7 @@
     {
       "name": "keeper",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "script": {"steps": [
         {"tool": {"name": "mcp__amux__set_working_on", "class": "exploration", "input": {"working_on": "Keeping the recovery state safe"}}},
         {"text": {"chunks": ["The recovery state is safely stored."]}},
@@ -30,7 +30,7 @@
     {
       "name": "asker",
       "host": "desk",
-      "kind": "claude_sdk",
+      "kind": "claude",
       "prompt": "Tidy the release notes.",
       "script": {"steps": [
         {"ask": {"question": {"questions": [{
@@ -45,9 +45,9 @@
     {
       "name": "dialog",
       "host": "desk",
-      "kind": "claude_pty",
+      "kind": "claude",
       "script": {"steps": [
-        {"ask": {"tool_server_dialog": {"server": "github", "tool": "create_issue"}}},
+        {"ask": {"form": {"server": "github", "message": "GitHub needs a name for the issue.", "schema": {"type": "object", "properties": {"name": {"type": "string", "title": "Name"}}, "required": ["name"]}}}},
         {"text": {"chunks": ["The issue was not filed."]}},
         "turn_end"
       ]}

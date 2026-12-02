@@ -1847,9 +1847,7 @@ impl<'a> Transition<'a> {
                     snapshot: Some(wire::Snapshot {
                         kind: wire::Kind::Codex as i32,
                         // As its interpreter writes it: Codex resumes its thread.
-                        capabilities: Some(Box::new(wire::AgentCapabilities::codex(
-                            wire::Platform::here(),
-                        ))),
+                        capabilities: Some(Box::new(wire::AgentCapabilities::codex())),
                         status: wire::AgentStatus::in_phase(if last == Last::Busy {
                             wire::Phase::Working
                         } else {
@@ -1871,9 +1869,7 @@ impl<'a> Transition<'a> {
                     snapshot: Some(wire::Snapshot {
                         kind: wire::Kind::Codex as i32,
                         // As its interpreter writes it: Codex resumes its thread.
-                        capabilities: Some(Box::new(wire::AgentCapabilities::codex(
-                            wire::Platform::here(),
-                        ))),
+                        capabilities: Some(Box::new(wire::AgentCapabilities::codex())),
                         status: wire::AgentStatus::in_phase(wire::Phase::Idle),
                         ..Default::default()
                     }),

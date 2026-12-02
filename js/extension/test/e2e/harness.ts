@@ -54,11 +54,7 @@ export function makeDesk(): Desk {
   const work = join(root, "work");
   mkdirSync(bin);
   mkdirSync(work);
-  writeFileSync(
-    join(bin, "claude"),
-    `#!/bin/sh\nfor arg in "$@"; do [ "$arg" = --print ] && exec ${join(binaries, "fake-claude-sdk")} "$@"; done\nexec ${join(binaries, "fake-claude-pty")} "$@"\n`,
-  );
-  chmodSync(join(bin, "claude"), 0o755);
+  symlinkSync(join(binaries, "fake-claude"), join(bin, "claude"));
   symlinkSync(join(binaries, "fake-codex"), join(bin, "codex"));
   const script = join(root, "script.json");
   writeFileSync(

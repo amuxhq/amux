@@ -1511,11 +1511,6 @@ class ChatModel(
                         ActOutcome.NotConfirmed -> notice = ChatNotices.NOT_CONFIRMED
                     }
                 }
-                is CommandOutcome.Sent -> {
-                    if (composed == typed) clearDraftInternal()
-                    setFollowing(true)
-                    toNewest += 1
-                }
                 is CommandOutcome.Refused -> {
                     notice = ChatNotices.refusedCommand(
                         command = outcome.command,
@@ -1642,8 +1637,6 @@ class ChatModel(
     fun interrupt(): Job? = act(body = { it.interrupt() })
 
     fun stopJob(key: String): Job? = act(body = { it.stopJob(key) })
-
-    fun switchBack(): Job? = act(body = { it.switchBack() })
 
     fun change(setting: SettingChange): Job? = act(body = { it.changeSetting(setting) })
 

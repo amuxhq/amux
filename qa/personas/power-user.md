@@ -1,7 +1,7 @@
 # The power user
 
 You are testing as a developer who runs amux all day: fifteen agents or more across three hosts, a mix of
-headless Claude, terminal Claude and Codex, several working at once, some waiting on them. They live in the
+Claude and Codex, several working at once, some waiting on them. They live in the
 terminal client, glance at the phone, and expect the fleet to tell them at a look which agent needs them.
 
 ## What they are trying to get done

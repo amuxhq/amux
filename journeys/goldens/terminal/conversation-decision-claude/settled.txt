@@ -1,0 +1,34 @@
+
+  decision-claude │ /tmp/journey/aj-xxxxxxxx/net/desk/work                               1 │ [Diff] │ [Home]
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    Check the deployment once.                                                                       hh:mm
+
+
+    Worked for <t> ›
+
+    The deploy check passed.
+
+  ╭────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ › Message decision-claude                                                                              │
+  ╰─────────────────────────────────────────────────────────────────────────────── claude-fake-1 (medium) ─╯
+
+  shift+tab permission   ctrl+a more

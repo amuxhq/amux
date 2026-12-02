@@ -47,7 +47,7 @@
   model* unlisted gpt-5.6-luna "GPT-5.6 Luna" efforts=[]
   effort* unlisted high
   permission* unlisted "auto" "auto" unsettable
-  mode* unlisted "plan" "plan" unsettable
-  changes: model NotOffered · effort NotOffered · permission NotOffered · mode NotOffered
+  mode* unlisted "plan" "plan"
+  changes: none
   command /rename source="" hint="<name>" "Rename the agent"
   controls: model=Some("GPT-5.6 Luna") effort=Some("high") permission=None mode=Some("plan")

@@ -175,23 +175,20 @@ enum ComponentCatalog {
             row("command-denied", r("x3", 13, .command(
                 command: "rm -rf target", description: "", state: .denied, outputTrimmed: false, outputTail: [], outputLines: 0, durationMs: nil,
                 exitCode: nil),
-                decision: Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean instead"))),
+                decision: Decision(outcome: .denied, granted: nil, note: "Use cargo clean instead"))),
             row("command-allowed", r("x4", 14, .command(
                 command: "cargo test -p amux-ui", description: "", state: .succeeded, outputTrimmed: false, outputTail: [], outputLines: 0,
                 durationMs: 12_000, exitCode: 0),
-                decision: Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil))),
+                decision: Decision(outcome: .allowed, granted: .session, note: nil))),
             row("command-allowed-always", r("x8", 14, .command(
                 command: "cargo test -p amux-ui", description: "", state: .succeeded, outputTrimmed: false, outputTail: [], outputLines: 0,
                 durationMs: 12_000, exitCode: 0),
-                decision: Decision(outcome: .allowed, elsewhere: false, granted: .claude(
+                decision: Decision(outcome: .allowed, granted: .claude(
                     subjects: ["cargo test"], directories: [], mode: "", modeName: "", destination: .project), note: nil))),
             row("command-allowed-prefix", r("x9", 14, .command(
                 command: "curl -s localhost:8080/health", description: "", state: .succeeded, outputTrimmed: false, outputTail: [], outputLines: 0,
                 durationMs: 300, exitCode: 0),
-                decision: Decision(outcome: .allowed, elsewhere: false, granted: .commandPrefix(words: ["curl", "-s"]), note: nil))),
-            row("command-elsewhere", r("x5", 15, .toolCall(
-                server: "github", tool: "create_issue", fact: "", state: .succeeded, result: ""),
-                decision: Decision(outcome: .allowed, elsewhere: true, granted: nil, note: nil))),
+                decision: Decision(outcome: .allowed, granted: .commandPrefix(words: ["curl", "-s"]), note: nil))),
             row("command-asking", r("x6", 16, .command(
                 command: "cargo test -p amux-ui", description: "", state: .asking, outputTrimmed: false, outputTail: [], outputLines: 0,
                 durationMs: nil, exitCode: nil), attention: true)),
@@ -283,7 +280,6 @@ enum ComponentCatalog {
                 reason: "To run the integration tests against a local server.", read: [],
                 write: ["~/src/amux/target"], network: false, hosts: [], resolution: .answered,
                 granted: Granted(read: [], write: ["~/src/amux/target"], network: false, forSession: false))))),
-            row("ask-unanswerable", r("g4", 47, .ask(.unanswerable(reason: "A tool server’s dialog", resolution: .cancelled)))),
         ]
     }()
 
@@ -305,37 +301,31 @@ enum ComponentCatalog {
     private static let asks: [ComponentExample] = {
         typealias F = CatalogFixtures
         return [
-            ask("permission-command", height: 480, F.card(.claudeSdk, .command(
+            ask("permission-command", height: 480, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "",
-                description: "Run the spec suite"), F.sdkPermissionChoices)),
-            ask("permission-deny-note", height: 380, preset: .noting(3), F.card(.claudeSdk, .command(
+                description: "Run the spec suite"), F.claudePermissionChoices)),
+            ask("permission-deny-note", height: 380, preset: .noting(3), F.card(.claude, .command(
                 command: "rm -rf target", cwd: "~/src/amux", reason: "", description: "Clean the build"),
-                F.sdkPermissionChoices)),
-            ask("permission-edit", height: 560, F.card(.claudeSdk, .edit(
+                F.claudePermissionChoices)),
+            ask("permission-edit", height: 560, F.card(.claude, .edit(
                 path: "crates/amux-ui/src/pairing.rs", files: 1, added: 1, removed: 2, patch: F.diff,
                 reason: "", created: false, line: 13), [
                     Choice(outcome: .allowOnce, primary: true, takesNote: false),
                     Choice(outcome: .allowAlways(subjects: [], directories: [], mode: "acceptEdits", modeName: "Accept edits", scope: .session), primary: false, takesNote: false),
                     Choice(outcome: .deny, primary: false, takesNote: true),
                 ])),
-            ask("permission-create", height: 420, F.card(.claudeSdk, .edit(
+            ask("permission-create", height: 420, F.card(.claude, .edit(
                 path: "crates/amux-ui/src/pairing/refusals/every_reason_a_pairing_is_refused.rs",
                 files: 1, added: 2, removed: 0, patch: F.created,
                 reason: "", created: true, line: 1), [
                     Choice(outcome: .allowOnce, primary: true, takesNote: false),
                     Choice(outcome: .deny, primary: false, takesNote: true),
                 ])),
-            ask("permission-tool", height: 360, F.card(.claudeSdk, .tool(
+            ask("permission-tool", height: 360, F.card(.claude, .tool(
                 server: "github", tool: "create_issue",
                 arguments: "{\n  \"repo\": \"jlw/amux\",\n  \"title\": \"Pairing copy\"\n}"), [
                     Choice(outcome: .allowOnce, primary: true, takesNote: false),
                     Choice(outcome: .deny, primary: false, takesNote: true),
-                ])),
-            ask("permission-terminal", height: 380, F.card(.claudePty, .command(
-                command: "cargo test -p amux-ui", cwd: "", reason: "", description: ""), [
-                    Choice(outcome: .allowOnce, primary: true, takesNote: false),
-                    Choice(outcome: .allowAlways(subjects: ["cargo test"], directories: [], mode: "", modeName: "", scope: .project), primary: false, takesNote: false),
-                    Choice(outcome: .deny, primary: false, takesNote: false),
                 ])),
             ask("codex-command", height: 560, F.card(.codex, .command(
                 command: "curl -s localhost:8080/health", cwd: "~/src/amux", reason: "Check the dev server",
@@ -347,30 +337,29 @@ enum ComponentCatalog {
                     Choice(outcome: .deny, primary: false, takesNote: false),
                     Choice(outcome: .denyAndStop, primary: false, takesNote: false),
                 ], count: 2)),
-            ask("question-single", height: 500, F.card(.claudeSdk, .question([F.redactionQuestion]), [])),
-            ask("question-multi", height: 520, preset: .highlighted(0), F.card(.claudeSdk, .question([F.platformQuestion]), [])),
+            ask("question-single", height: 500, F.card(.claude, .question([F.redactionQuestion]), [])),
+            ask("question-multi", height: 520, preset: .highlighted(0), F.card(.claude, .question([F.platformQuestion]), [])),
             ask("questions-step", height: 640, F.card(.codex, .question(F.threeQuestions), [])),
             ask("questions-review", height: 520, preset: .reviewing([.picked([0, 1]), .picked([1]), .typed("Only failures, with the host id")]),
                 F.card(.codex, .question(F.threeQuestions), [])),
             ask("questions-skipped", height: 560, preset: .reviewing([.picked([0, 1]), .picked([]), .typed("Only failures, with the host id")]),
                 F.card(.codex, .question(F.threeQuestions), [])),
             ask("question-note", height: 620, preset: .questionNote("Keep the old strings for one release"),
-                F.card(.claudeSdk, .question([F.redactionQuestion]), [])),
+                F.card(.claude, .question([F.redactionQuestion]), [])),
             ask("question-reply", height: 420, preset: .replying("Hold off; I want to read the diff first."),
                 F.card(.codex, .question(F.threeQuestions), [])),
-            ask("question-terminal", height: 500, F.card(.claudePty, .question([F.redactionQuestion]), [])),
-            ask("question-previews", height: 580, preset: .highlighted(0), F.card(.claudeSdk, .question([F.previewQuestion]), [])),
+            ask("question-previews", height: 580, preset: .highlighted(0), F.card(.claude, .question([F.previewQuestion]), [])),
             ask("question-other", height: 520, preset: .other("Put it in amux-wire next to the codes"),
-                F.card(.claudeSdk, .question([F.redactionQuestion]), [])),
+                F.card(.claude, .question([F.redactionQuestion]), [])),
             ask("question-secret", height: 420, preset: .other("hunter2"), F.card(.codex, .question([F.secretQuestion]), [])),
             ask("question-code", height: 460, F.card(.codex, .question([F.codeQuestion]), [])),
-            ask("plan", height: 260, preset: .autoAccept, F.card(.claudeSdk, .plan(body: F.planBody, title: F.planTitle), [
+            ask("plan", height: 260, preset: .autoAccept, F.card(.claude, .plan(body: F.planBody, title: F.planTitle), [
                 Choice(outcome: .approvePlan(mode: "auto", modeName: "Auto"), primary: true, takesNote: false),
                 Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false),
                 Choice(outcome: .sendBack, primary: false, takesNote: true),
             ])),
             ask("plan-codex", height: 220, F.card(.codex, .plan(body: F.planBody, title: F.planTitle), F.codexPlanChoices)),
-            ask("form", height: 520, F.card(.claudeSdk, .form(
+            ask("form", height: 520, F.card(.claude, .form(
                 server: "github", message: "Create the issue in which repository?", fields: F.formFields), [
                     Choice(outcome: .submit, primary: true, takesNote: false),
                     Choice(outcome: .decline, primary: false, takesNote: false),
@@ -388,24 +377,24 @@ enum ComponentCatalog {
                     Choice(outcome: .grantForSession, primary: false, takesNote: false),
                     Choice(outcome: .decline, primary: false, takesNote: false),
                 ])),
-            ask("sending", height: 120, F.card(.claudeSdk, .command(
+            ask("sending", height: 120, F.card(.claude, .command(
                 command: "cargo test", cwd: "", reason: "", description: ""), [], state: .sending)),
-            ask("rejected", height: 460, F.card(.claudeSdk, .command(
+            ask("rejected", height: 460, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "", description: ""),
-                F.sdkPermissionChoices, state: .rejected(Refusal(reason: .closedAsk, detail: nil)))),
-            ask("not-confirmed", height: 260, F.card(.claudeSdk, .command(
+                F.claudePermissionChoices, state: .rejected(Refusal(reason: .closedAsk, detail: nil)))),
+            ask("not-confirmed", height: 260, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "", reason: "", description: ""),
-                F.sdkPermissionChoices, state: .notConfirmed)),
-            ask("dismissed", height: 180, F.card(.claudeSdk, .command(
+                F.claudePermissionChoices, state: .notConfirmed)),
+            ask("dismissed", height: 180, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "", reason: "", description: ""),
-                F.sdkPermissionChoices, state: .dismissed)),
-            ask("unanswerable", height: 300, F.card(.claudePty, .unanswerable(reason: ""), [])),
+                F.claudePermissionChoices, state: .dismissed)),
+            ask("unknown", height: 300, F.card(.claude, .unknown, [])),
             // At accessibility text sizes: nothing overprints, every button
             // is whole, and a choice that does not fit beside another goes
             // under it.
-            ask("permission-command-large-text", height: 1500, size: .accessibility3, F.card(.claudeSdk, .command(
+            ask("permission-command-large-text", height: 1500, size: .accessibility3, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "",
-                description: "Run the spec suite"), F.sdkPermissionChoices)),
+                description: "Run the spec suite"), F.claudePermissionChoices)),
             ask("codex-command-large-text", height: 2600, size: .accessibility3, F.card(.codex, .command(
                 command: "curl -s localhost:8080/health", cwd: "~/src/amux", reason: "Check the dev server",
                 description: ""), [
@@ -415,15 +404,15 @@ enum ComponentCatalog {
                     Choice(outcome: .deny, primary: false, takesNote: false),
                 ])),
             ask("question-large-text", height: 2600, size: .accessibility5,
-                F.card(.claudeSdk, .question([F.redactionQuestion]), [])),
-            ask("plan-large-text", height: 900, size: .accessibility3, F.card(.claudeSdk, .plan(body: F.planBody, title: F.planTitle), [
+                F.card(.claude, .question([F.redactionQuestion]), [])),
+            ask("plan-large-text", height: 900, size: .accessibility3, F.card(.claude, .plan(body: F.planBody, title: F.planTitle), [
                 Choice(outcome: .approvePlan(mode: "auto", modeName: "Auto"), primary: true, takesNote: false),
                 Choice(outcome: .approvePlan(mode: "", modeName: ""), primary: false, takesNote: false),
                 Choice(outcome: .sendBack, primary: false, takesNote: true),
             ])),
-            ask("not-confirmed-large-text", height: 900, size: .accessibility3, F.card(.claudeSdk, .command(
+            ask("not-confirmed-large-text", height: 900, size: .accessibility3, F.card(.claude, .command(
                 command: "cargo test -p amux-ui", cwd: "", reason: "", description: ""),
-                F.sdkPermissionChoices, state: .notConfirmed)),
+                F.claudePermissionChoices, state: .notConfirmed)),
         ]
     }()
 
@@ -462,7 +451,7 @@ enum ComponentCatalog {
         return [
             composer("empty", height: 160, frame: ScriptedChat.frame(phase: .idle)),
             // The model's words on a line of their own, whole.
-            composer("chip-large-text", height: 420, frame: ScriptedChat.frame(kind: .claudeSdk, phase: .idle),
+            composer("chip-large-text", height: 420, frame: ScriptedChat.frame(kind: .claude, phase: .idle),
                      strip: ScriptedChat.strip(model: "claude-fennel-v1", effort: "high"), size: .accessibility3),
             composer("draft", height: 220, frame: ScriptedChat.frame(phase: .idle),
                      draft: "Please tighten the retry path and keep the error visible.") {
@@ -527,15 +516,7 @@ enum ComponentCatalog {
             // The strip once per provider kind, carrying the facts that
             // kind's interpreter reports: the renderer never sees the kind,
             // so these differ only in which facts are present.
-            composer("strip-claude-pty", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
-                tasks: TasksView(done: 1, total: 3, current: "Resuming from the live checklist", entries: [
-                    TaskLine(subject: "Read the live checklist", mark: .done),
-                    TaskLine(subject: "Resume from the live checklist", mark: .current),
-                    TaskLine(subject: "Report what changed", mark: .todo),
-                ]),
-                context: ContextView(usedTokens: 171_000, nearFull: true, percent: 86, windowTokens: 200_000),
-                model: "claude-sonnet-5", mode: "acceptEdits", background: 2)),
-            composer("strip-claude-sdk", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
+            composer("strip-claude", height: 220, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(
                 context: ContextView(usedTokens: 30_513, nearFull: false, percent: 16, windowTokens: 200_000),
                 model: "claude-opus-5-5", effort: "low", mode: "plan",
                 usage: UsageView(blocked: false, windows: [UsageWindowView(label: .fiveHour, state: .nearLimit, resetsAtMs: nil, usedPercent: 83)], credits: nil),
@@ -559,9 +540,9 @@ enum ComponentCatalog {
                 ]),
                      strip: ScriptedChat.strip(tasks: F.pairingTasks, model: "opus 4.6", effort: "high"),
                      children: F.family.children + [F.docsSweep], dockExpanded: true),
-            composer("plus", height: 360, frame: ScriptedChat.frame(kind: .claudeSdk),
+            composer("plus", height: 360, frame: ScriptedChat.frame(kind: .claude),
                      strip: ScriptedChat.strip(model: "claude-opus-5-5", effort: "low", mode: "acceptEdits"),
-                     settings: F.claudeSdkSettings(mode: "acceptEdits"), showing: .plus),
+                     settings: F.claudeSettings(mode: "acceptEdits"), showing: .plus),
             composer("dictation-denied", height: 240, frame: ScriptedChat.frame(phase: .idle),
                      draft: "Also check the Windows path.") {
                 $0.dictation.prepare(speech: .denied, microphone: .notAsked, available: true)
@@ -586,19 +567,16 @@ enum ComponentCatalog {
             composer("sign-in", height: 240, frame: ScriptedChat.frame(), strip: ScriptedChat.strip(signIn: F.failedSignIn)),
             // The settings card once per provider kind, from the settings
             // view each kind's interpreter state gives.
-            composer("settings-claude-sdk", height: 640, frame: ScriptedChat.frame(kind: .claudeSdk),
+            composer("settings-claude", height: 640, frame: ScriptedChat.frame(kind: .claude),
                      strip: ScriptedChat.strip(model: "claude-opus-5-5", effort: "low", mode: "plan"),
-                     settings: F.claudeSdkSettings(), showing: .settings),
+                     settings: F.claudeSettings(), showing: .settings),
             composer("settings-codex", height: 640, frame: ScriptedChat.frame(kind: .codex),
                      strip: ScriptedChat.strip(model: "gpt-6-astra", effort: "medium", mode: "on-request"),
                      settings: F.settingsCodex, showing: .settings),
-            composer("settings-claude-pty", height: 420, frame: ScriptedChat.frame(kind: .claudePty),
-                     strip: ScriptedChat.strip(model: "claude-sonnet-5", effort: "high", mode: "acceptEdits"),
-                     settings: F.settingsClaudePty, showing: .settings),
-            composer("chip-stops-asking", height: 160, frame: ScriptedChat.frame(kind: .claudeSdk),
+            composer("chip-stops-asking", height: 160, frame: ScriptedChat.frame(kind: .claude),
                      strip: ScriptedChat.strip(model: "claude-opus-5-5", effort: "low", mode: "bypassPermissions"),
-                     settings: F.claudeSdkSettings(mode: "bypassPermissions")),
-            composer("slash", height: 460, frame: ScriptedChat.frame(kind: .claudeSdk), draft: "/c",
+                     settings: F.claudeSettings(mode: "bypassPermissions")),
+            composer("slash", height: 460, frame: ScriptedChat.frame(kind: .claude), draft: "/c",
                      settings: F.withCommands),
             composer("pasted-text", height: 220, frame: ScriptedChat.frame(phase: .idle)) { model in
                 model.type("Why does this fail? ")
@@ -716,7 +694,7 @@ enum ComponentCatalog {
             chat("asking", chat: {
                 ScriptedChat(
                     rows: F.conversation + [F.askedCommand], frame: ScriptedChat.frame(phase: .needsYou),
-                    card: F.card(.claudeSdk, .command(command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "", description: "Run the spec suite"), F.sdkPermissionChoices))
+                    card: F.card(.claude, .command(command: "cargo test -p amux-ui", cwd: "~/src/amux", reason: "", description: "Run the spec suite"), F.claudePermissionChoices))
             }),
             chat("detached", chat: {
                 ScriptedChat(rows: F.conversation, frame: ScriptedChat.frame(mode: .waiting(.detached), caughtUp: false))
@@ -814,9 +792,9 @@ enum ComponentCatalog {
             deleting("delete-worktree-unknown") { .failure(RuntimeFailure("Studio cannot be reached")) },
             chat("settings", chat: {
                 ScriptedChat(
-                    rows: F.conversation, frame: ScriptedChat.frame(kind: .claudePty),
-                    strip: ScriptedChat.strip(model: "claude-sonnet-5", effort: "high", mode: "acceptEdits"),
-                    settings: F.settingsClaudePty)
+                    rows: F.conversation, frame: ScriptedChat.frame(kind: .claude),
+                    strip: ScriptedChat.strip(model: "claude-opus-5-5", effort: "low", mode: "plan"),
+                    settings: F.claudeSettings())
             }, showing: .settings),
             placeholder("chat.opening", family: .chat, .waiting("Opening this chat"), identifier: "chat"),
             placeholder(
@@ -1278,7 +1256,7 @@ enum CatalogFixtures {
         "bypassPermissions": "Bypass permissions",
     ]
 
-    static func claudeSdkSettings(mode: String = "plan") -> SettingsView {
+    static func claudeSettings(mode: String = "plan") -> SettingsView {
         let efforts = ["low", "medium", "high", "xhigh", "max"]
         return SettingsView(
             models: [
@@ -1294,12 +1272,12 @@ enum CatalogFixtures {
                     settable: true)
             },
             modes: [],
-            changeable: Changeability(model: .pick, effort: .pick, permission: .pick, mode: .notOffered),
+            changeable: Changeability(model: true, effort: true, permission: true, mode: false),
             commands: [])
     }
 
     static let withCommands: SettingsView = {
-        var view = claudeSdkSettings()
+        var view = claudeSettings()
         view.commands = [
             CommandView(name: "clear", description: "Clear conversation history and free up context", argumentHint: "", source: "", sigil: "/", anywhere: false),
             CommandView(name: "compact", description: "Clear history but keep a summary in context", argumentHint: "<instructions>", source: "", sigil: "/", anywhere: false),
@@ -1328,23 +1306,12 @@ enum CatalogFixtures {
                     normal: value == "default", neverAsks: value == "full-access", settable: true)
             },
             modes: [
-                ModeChoice(value: "default", displayName: "Default", current: true, unlisted: false, normal: true, settable: true),
-                ModeChoice(value: "plan", displayName: "Plan", current: false, unlisted: false, normal: false, settable: true),
+                ModeChoice(value: "default", displayName: "Default", current: true, unlisted: false, normal: true),
+                ModeChoice(value: "plan", displayName: "Plan", current: false, unlisted: false, normal: false),
             ],
-            changeable: Changeability(model: .pick, effort: .pick, permission: .pick, mode: .pick),
+            changeable: Changeability(model: true, effort: true, permission: true, mode: true),
             commands: [])
     }()
-
-    static let settingsClaudePty = SettingsView(
-        models: [ModelChoice(value: "claude-sonnet-5", displayName: "Sonnet 5", description: "", efforts: [], current: true, unlisted: true, defaultEffort: nil)],
-        efforts: [EffortChoice(value: "high", current: true, default: false, unlisted: true)],
-        permissions: [PermissionChoice(
-            value: "acceptEdits", displayName: "Accept edits", custom: false, current: true, unlisted: false,
-            normal: false, neverAsks: false, settable: false)],
-        modes: [],
-        changeable: Changeability(
-            model: .byTyping("/model"), effort: .byTyping("/effort"), permission: .cycle, mode: .notOffered),
-        commands: [])
 
     static let photoData: Data = {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 80))
@@ -1594,7 +1561,7 @@ enum CatalogFixtures {
             ], allowOther: true, secret: false),
     ]
 
-    static let sdkPermissionChoices = [
+    static let claudePermissionChoices = [
         Choice(outcome: .allowOnce, primary: true, takesNote: false),
         Choice(outcome: .allowAlways(subjects: ["cargo test"], directories: [], mode: "", modeName: "", scope: .project), primary: false, takesNote: false),
         Choice(outcome: .allowForSession, primary: false, takesNote: false),
@@ -1620,8 +1587,7 @@ enum CatalogFixtures {
     ) -> AskCard {
         AskCard(
             kind: kind, key: "ask-1", itemKey: "x6", position: 1, count: count, body: body,
-            choices: choices, questionNote: kind != .claudePty, questionSkip: kind != .claudePty,
-            questionReply: true, replyInstead: false, stopsTurn: true, defaultToNo: false, state: state)
+            choices: choices, replyInstead: false, stopsTurn: true, defaultToNo: false, state: state)
     }
 
     static let runningCommand = ScriptedChat.row("rc", 50, .command(
@@ -1662,10 +1628,10 @@ enum CatalogFixtures {
             r("c10", 10, command("cargo check -p amux-ui", .succeeded, ms: 3_900)),
             r("c11", 11, .fileChange(files: [FileRow(path: "crates/amux-ui/tests/spec/pairing_copy.rs", change: .created(lines: 38), added: 38, removed: 0, line: nil)], state: .succeeded)),
             r("c12", 12, command("cargo test -p amux-ui", .succeeded, ms: 12_000),
-              decision: Decision(outcome: .allowed, elsewhere: false, granted: .session, note: nil)),
+              decision: Decision(outcome: .allowed, granted: .session, note: nil)),
             r("c13", 13, command("cargo clippy -p amux-ui", .failed, exit: 1, ms: 6_100, output: ["warning: unused import: `PinError`"], lines: 13)),
             r("c14", 14, command("rm -rf target", .denied, exit: nil),
-              decision: Decision(outcome: .denied, elsewhere: false, granted: nil, note: "Use cargo clean instead")),
+              decision: Decision(outcome: .denied, granted: nil, note: "Use cargo clean instead")),
         ], failed: ["c13"]) + [
             r("c15", 15, .prose(text: [.fixture("Done. The three arms are one now, and the new test asserts on the single string. Clippy still flags an unused import I left for you to decide on.")], streaming: false, workingNote: false)),
         ]
@@ -1702,18 +1668,18 @@ enum CatalogFixtures {
 
     static let docsSweep = FleetCard(
         agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 5, count: 16)),
-        name: "docs-sweep", handle: "docs-sweep", kind: .claudeSdk, provider: "claude", providerName: "Claude", attachable: false, attention: .exited, cwd: "", phaseSinceMs: 0,
+        name: "docs-sweep", handle: "docs-sweep", kind: .claude, provider: "claude", providerName: "Claude", attention: .exited, cwd: "", phaseSinceMs: 0,
         host: "Studio", hostReach: .online(.direct), children: 0, familyAttention: .exited,
         members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: .finished, repository: nil)
 
     static let family = FamilyHeader(
         children: [
             FleetCard(agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 3, count: 16)),
-                      name: "worker-2", handle: "worker-2", kind: .claudeSdk, provider: "claude", providerName: "Claude", attachable: false, attention: .needsYou, cwd: "", phaseSinceMs: 0,
+                      name: "worker-2", handle: "worker-2", kind: .claude, provider: "claude", providerName: "Claude", attention: .needsYou, cwd: "", phaseSinceMs: 0,
                       host: "Laptop", hostReach: .online(.direct), children: 0, familyAttention: .needsYou,
                       members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil, repository: nil),
             FleetCard(agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 4, count: 16)),
-                      name: "worker-3", handle: "worker-3", kind: .codex, provider: "codex", providerName: "Codex", attachable: true, attention: .working, cwd: "", phaseSinceMs: 0,
+                      name: "worker-3", handle: "worker-3", kind: .codex, provider: "codex", providerName: "Codex", attention: .working, cwd: "", phaseSinceMs: 0,
                       host: "Studio", hostReach: .online(.direct), children: 0, familyAttention: .working,
                       members: 1, descendants: 0, backgroundJobs: 0, closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil, repository: nil),
         ],
@@ -1842,7 +1808,7 @@ extension CatalogFixtures {
 
     static func capabilities(acp: Bool, images: Bool = true) -> Capabilities {
         Capabilities(
-            stopsJob: !acp, switchesBack: false, attachable: false, resumable: true, sendsNow: !acp,
+            stopsJob: !acp, resumable: true, sendsNow: !acp,
             images: images, files: true, passesUnknownCommands: true)
     }
 
@@ -1929,8 +1895,8 @@ extension CatalogFixtures {
         ],
         commands: [], permissions: [],
         modes: [
-            OfferedMode(value: "build", displayName: "Build", normal: false, settable: true),
-            OfferedMode(value: "plan", displayName: "Plan", normal: false, settable: true),
+            OfferedMode(value: "build", displayName: "Build", normal: false),
+            OfferedMode(value: "plan", displayName: "Plan", normal: false),
         ],
         skills: [], newAgent: nil)
 
@@ -1941,13 +1907,13 @@ extension CatalogFixtures {
         ],
         commands: [],
         permissions: [
-            OfferedPermission(value: "read-only", displayName: "Read only", normal: false, neverAsks: false, settable: true, models: []),
-            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, settable: true, models: []),
-            OfferedPermission(value: "full-access", displayName: "Full access", normal: false, neverAsks: true, settable: true, models: []),
+            OfferedPermission(value: "read-only", displayName: "Read only", normal: false, neverAsks: false, models: []),
+            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, models: []),
+            OfferedPermission(value: "full-access", displayName: "Full access", normal: false, neverAsks: true, models: []),
         ],
         modes: [
-            OfferedMode(value: "default", displayName: "Default", normal: true, settable: true),
-            OfferedMode(value: "plan", displayName: "Plan", normal: false, settable: true),
+            OfferedMode(value: "default", displayName: "Default", normal: true),
+            OfferedMode(value: "plan", displayName: "Plan", normal: false),
         ],
         skills: [], newAgent: nil)
 
@@ -1958,10 +1924,10 @@ extension CatalogFixtures {
         ],
         commands: [],
         permissions: [
-            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, settable: true, models: []),
-            OfferedPermission(value: "acceptEdits", displayName: "Accept edits", normal: false, neverAsks: false, settable: true, models: []),
-            OfferedPermission(value: "plan", displayName: "Plan", normal: false, neverAsks: false, settable: true, models: []),
-            OfferedPermission(value: "bypassPermissions", displayName: "Bypass permissions", normal: false, neverAsks: true, settable: true, models: []),
+            OfferedPermission(value: "default", displayName: "Default", normal: true, neverAsks: false, models: []),
+            OfferedPermission(value: "acceptEdits", displayName: "Accept edits", normal: false, neverAsks: false, models: []),
+            OfferedPermission(value: "plan", displayName: "Plan", normal: false, neverAsks: false, models: []),
+            OfferedPermission(value: "bypassPermissions", displayName: "Bypass permissions", normal: false, neverAsks: true, models: []),
         ],
         modes: [],
         skills: [], newAgent: nil)
@@ -2400,7 +2366,7 @@ extension CatalogFixtures {
     }
 
     static func opened(_ index: UInt8, _ title: String, _ phase: PhaseView) -> OpenedAgent {
-        OpenedAgent(agent: subagent(index), name: title, kind: .claudeSdk, phase: phase)
+        OpenedAgent(agent: subagent(index), name: title, kind: .claude, phase: phase)
     }
 
     /// The Agent call that started subagent `agent`.
@@ -2473,7 +2439,7 @@ extension CatalogFixtures {
     static func nativeFrame(_ stop: JobStop, phase: PhaseView = .working) -> ChatFrame {
         let working = phase == .working
         return ScriptedChat.frame(
-            name: "sub-3f9a01c2", kind: .claudeSdk, phase: phase, mode: .native(stop: stop),
+            name: "sub-3f9a01c2", kind: .claude, phase: phase, mode: .native(stop: stop),
             activity: working
                 ? Activity(kind: .running(key: "s07"), sinceMs: 0, elapsedMs: 19_000, turnElapsedMs: 19_000) : nil)
     }
@@ -2487,7 +2453,7 @@ extension CatalogFixtures {
         children: [], attention: .working, needYou: 0,
         parent: FleetCard(
             agent: AgentKey(host: Array(repeating: 1, count: 16), agent: Array(repeating: 2, count: 16)),
-            name: "pairing-audit", handle: "pairing-audit", kind: .claudeSdk, provider: "claude", providerName: "Claude", attachable: false, attention: .working,
+            name: "pairing-audit", handle: "pairing-audit", kind: .claude, provider: "claude", providerName: "Claude", attention: .working,
             cwd: "/Users/ada/src/amux", phaseSinceMs: 0, host: "Studio", hostReach: .online(.direct),
             children: 4, familyAttention: .needsYou, members: 5, descendants: 4, backgroundJobs: 0,
             closeHeld: false, filing: .open, topLevel: true, native: false, branch: nil, exitCause: nil,

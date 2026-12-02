@@ -43,16 +43,13 @@ pub enum InputWhat {
         target: InputId,
     },
     Interrupt,
-    /// The permission-mode cycle, settings, clear.
+    /// Settings, clear, a job stop.
     Other,
 }
 
 impl InputWhat {
     pub fn of(input: &Input) -> InputWhat {
-        use wire::{
-            KindInput, acp_input as acp, claude_pty_input as pty, claude_sdk_input as sdk,
-            codex_input as codex,
-        };
+        use wire::{KindInput, acp_input as acp, claude_input as claude, codex_input as codex};
         let prompt = |prompt: &wire::PromptInput| InputWhat::Prompt {
             text: prompt.text.clone(),
             attachments: prompt.attachments.clone(),
@@ -67,30 +64,19 @@ impl InputWhat {
             target: now.queued_input_id.clone(),
         };
         match &input.decode_body() {
-            Some(KindInput::ClaudePty(input)) => match &input.of {
-                Some(pty::Of::Prompt(p)) => prompt(p),
-                Some(pty::Of::Answer(a)) => answer(&a.ask_key),
-                Some(pty::Of::Withdraw(w)) => withdraw(w),
-                Some(pty::Of::SendNow(n)) => send_now(n),
-                Some(pty::Of::Interrupt(_)) => InputWhat::Interrupt,
+            Some(KindInput::Claude(input)) => match &input.of {
+                Some(claude::Of::Prompt(p)) => prompt(p),
+                Some(claude::Of::Answer(a)) => answer(&a.ask_key),
+                Some(claude::Of::Withdraw(w)) => withdraw(w),
+                Some(claude::Of::SendNow(n)) => send_now(n),
+                Some(claude::Of::Interrupt(_)) => InputWhat::Interrupt,
                 Some(
-                    pty::Of::CyclePermissionMode(_) | pty::Of::Clear(_) | pty::Of::SwitchBack(_),
-                )
-                | None => InputWhat::Other,
-            },
-            Some(KindInput::ClaudeSdk(input)) => match &input.of {
-                Some(sdk::Of::Prompt(p)) => prompt(p),
-                Some(sdk::Of::Answer(a)) => answer(&a.ask_key),
-                Some(sdk::Of::Withdraw(w)) => withdraw(w),
-                Some(sdk::Of::SendNow(n)) => send_now(n),
-                Some(sdk::Of::Interrupt(_)) => InputWhat::Interrupt,
-                Some(
-                    sdk::Of::Permission(_)
-                    | sdk::Of::Mode(_)
-                    | sdk::Of::Model(_)
-                    | sdk::Of::Clear(_)
-                    | sdk::Of::Effort(_)
-                    | sdk::Of::StopJob(_),
+                    claude::Of::Permission(_)
+                    | claude::Of::Mode(_)
+                    | claude::Of::Model(_)
+                    | claude::Of::Clear(_)
+                    | claude::Of::Effort(_)
+                    | claude::Of::StopJob(_),
                 )
                 | None => InputWhat::Other,
             },

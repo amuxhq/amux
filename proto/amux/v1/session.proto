@@ -104,7 +104,7 @@ message Draft {
 message Input {
   bytes input_id = 1;
   Kind kind = 2;
-  // ClaudePtyInput, ClaudeSdkInput, CodexInput or AcpInput, as `kind` names.
+  // ClaudeInput, CodexInput or AcpInput, as `kind` names.
   bytes body = 3;
 }
 
@@ -134,8 +134,8 @@ message Accepted {
 
 message Rejected {
   Refusal refusal = 1;
-  // The provider's or interpreter's own words, when it has any: terminal
-  // Claude's sentence about a send-now it cannot do.
+  // The provider's or interpreter's own words, when it has any: the limit
+  // a too-long prompt went over.
   optional string detail = 2;
 }
 
@@ -150,9 +150,6 @@ enum Refusal {
   REFUSAL_DRAINING = 4;
   REFUSAL_EXITING = 5;
   REFUSAL_EXITED = 6;
-  // Terminal Claude's own view switched to another conversation; this
-  // agent's conversation is not the one on its screen.
-  REFUSAL_CONVERSATION_ELSEWHERE = 7;
   // The prompt is longer than the agent takes; the detail names the limit.
   REFUSAL_TOO_LONG = 8;
   // The agent is closed: only the person or its own parent resume it.

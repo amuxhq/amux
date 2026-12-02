@@ -36,7 +36,7 @@ you are testing still behaves otherwise, that difference is a finding.
 - amux presents agents its own way, on purpose. It folds tool calls into
   short rows, uses its own words, layout, ask cards and keys, and does not
   copy Claude's or Codex's own interface. A difference in presentation from
-  the agent's native view is not a finding. A difference in substance is:
+  how Claude Code or Codex draw the same thing is not a finding. A difference in substance is:
   something missing, a different answer, a choice amux does not offer, a
   state that disagrees.
 - An agent's prose is drawn as markdown, so `&amp;` shows as `&`. Single line
@@ -137,7 +137,7 @@ you are testing still behaves otherwise, that difference is a finding.
 
 - Claude handles its own slash commands: amux passes `/command args` through.
   Claude's built-in commands run with no model turn. Commands that exist only
-  on Claude's own screen exist only in terminal Claude.
+  on Claude's own screen are not offered.
 - `/model`, `/effort` and `/rename` are amux's own, on both clients. Bare,
   `/model` and `/effort` open amux's picker and `/rename` its rename; with a
   value, each sets it. There is no `/status`.
@@ -145,20 +145,6 @@ you are testing still behaves otherwise, that difference is a finding.
   skills (`$name`). Any other slash command is refused in the composer.
 - `/clear` starts the agent afresh on every kind, marked in the chat as a new
   conversation. amux offers no `/new`.
-- A prompt typed while one of terminal Claude's own screens is open (a
-  dialog, the transcript view) stays "sent", and the agent stays idle.
-- A permission or mode changed in Claude's own view shows in amux at Claude's
-  next record, not at once.
-
-## The agent's own view switching conversation
-
-- Codex's own view may switch to another conversation (`/new`). amux keeps
-  sending to its own.
-- When terminal Claude's own view resumes a different conversation, the chat
-  says so ("Claude's own view is on another conversation") with Switch back.
-  This is information, not an ask: the agent's phase does not change. Prompts
-  are refused with that reason until its own conversation is resumed in
-  Claude's view, or Switch back is used.
 
 ## Attachments and durations
 

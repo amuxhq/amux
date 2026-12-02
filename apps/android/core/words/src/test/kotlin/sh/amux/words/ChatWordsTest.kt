@@ -18,7 +18,6 @@ import sh.amux.values.BoundaryKind
 import sh.amux.values.CallPhase
 import sh.amux.values.CardState
 import sh.amux.values.Changeability
-import sh.amux.values.Changeable
 import sh.amux.values.Choice
 import sh.amux.values.ChoiceOutcome
 import sh.amux.values.CommandView
@@ -270,24 +269,24 @@ class ChatWordsTest {
         assertEquals("Running", words(CallPhase.Running, row(RowKind.Hidden)))
         assertEquals("Ran", words(CallPhase.Succeeded, row(RowKind.Hidden)))
         assertEquals("Cancelled", words(CallPhase.Cancelled, row(RowKind.Hidden)))
-        val denied = Decision(outcome = DecisionView.Denied, elsewhere = false, granted = null, note = "Use cargo clean")
+        val denied = Decision(outcome = DecisionView.Denied, granted = null, note = "Use cargo clean")
         assertEquals("Denied", words(CallPhase.Denied, row(RowKind.Hidden, decision = denied)))
-        val allowed = Decision(outcome = DecisionView.Allowed, elsewhere = false, granted = PermissionGrant.Session, note = null)
+        val allowed = Decision(outcome = DecisionView.Allowed, granted = PermissionGrant.Session, note = null)
         assertEquals("Allowed", words(CallPhase.Succeeded, row(RowKind.Hidden, decision = allowed)))
         assertEquals("Running", words(CallPhase.Running, row(RowKind.Hidden, decision = allowed)))
         assertEquals("Ran", words(CallPhase.Failed, row(RowKind.Hidden, decision = allowed)))
-        val autoApproved = Decision(outcome = DecisionView.AutoApproved, elsewhere = false)
+        val autoApproved = Decision(outcome = DecisionView.AutoApproved)
         assertEquals("Auto-approved", words(CallPhase.Succeeded, row(RowKind.Hidden, decision = autoApproved)))
     }
 
     @Test
     fun aVerbThatNamesTheOutcomeLeavesItOutOfTheMeta() {
-        val allowed = Decision(outcome = DecisionView.Allowed, elsewhere = false, granted = PermissionGrant.Session, note = null)
+        val allowed = Decision(outcome = DecisionView.Allowed, granted = PermissionGrant.Session, note = null)
         assertEquals(
             "12s · this session",
             ChatWords.meta(listOf("12s"), row(RowKind.Hidden, decision = allowed), verbPhase = CallPhase.Succeeded),
         )
-        val denied = Decision(outcome = DecisionView.Denied, elsewhere = false, granted = null, note = "Use cargo clean")
+        val denied = Decision(outcome = DecisionView.Denied, granted = null, note = "Use cargo clean")
         assertEquals(
             "",
             ChatWords.meta(emptyList(), row(RowKind.Hidden, decision = denied), verbPhase = CallPhase.Denied, note = false),
@@ -308,25 +307,22 @@ class ChatWordsTest {
 
     @Test
     fun aDecisionIsMetaWithScopeNoteAndWhereItWasAnswered() {
-        val allowed = Decision(outcome = DecisionView.Allowed, elsewhere = false, granted = PermissionGrant.Session, note = null)
+        val allowed = Decision(outcome = DecisionView.Allowed, granted = PermissionGrant.Session, note = null)
         assertEquals(
             "12s · allowed · this session",
             ChatWords.meta(listOf("12s"), row(RowKind.Hidden, decision = allowed)),
         )
-        val denied = Decision(outcome = DecisionView.Denied, elsewhere = false, granted = null, note = "Use cargo clean\nplease")
+        val denied = Decision(outcome = DecisionView.Denied, granted = null, note = "Use cargo clean\nplease")
         assertEquals(
             "\u201CUse cargo clean\u201D",
             ChatWords.meta(emptyList(), row(RowKind.Hidden, decision = denied), verbPhase = CallPhase.Denied),
         )
-        val elsewhere = Decision(outcome = DecisionView.Allowed, elsewhere = true, granted = null, note = null)
-        assertEquals("allowed · in the terminal", ChatWords.decision(elsewhere))
     }
 
     @Test
     fun aDecidedPermissionSaysWhatWasGranted() {
         val always = Decision(
             outcome = DecisionView.Allowed,
-            elsewhere = false,
             granted = PermissionGrant.Claude(
                 subjects = listOf("cargo test"),
                 directories = emptyList(),
@@ -339,7 +335,6 @@ class ChatWordsTest {
         assertEquals("allowed · always cargo test in this project", ChatWords.decision(always))
         val switched = Decision(
             outcome = DecisionView.Allowed,
-            elsewhere = false,
             granted = PermissionGrant.Claude(
                 subjects = emptyList(),
                 directories = emptyList(),
@@ -352,14 +347,12 @@ class ChatWordsTest {
         assertEquals("allowed · switched to Accept edits", ChatWords.decision(switched))
         val prefix = Decision(
             outcome = DecisionView.Allowed,
-            elsewhere = false,
             granted = PermissionGrant.CommandPrefix(words = listOf("curl", "-s")),
             note = null,
         )
         assertEquals("allowed · commands starting with curl -s", ChatWords.decision(prefix))
         val hosts = Decision(
             outcome = DecisionView.Allowed,
-            elsewhere = false,
             granted = PermissionGrant.NetworkHosts(hosts = listOf("example.com")),
             note = null,
         )
@@ -394,7 +387,7 @@ class ChatWordsTest {
         assertEquals("Can\u2019t be picked from here", ChatWords.permissionDetail(permission("auto", "Auto", settable = false)))
         assertEquals(
             "Plan",
-            ChatWords.mode(ModeChoice("plan", "Plan", current = true, unlisted = false, normal = false, settable = true)),
+            ChatWords.mode(ModeChoice("plan", "Plan", current = true, unlisted = false, normal = false)),
         )
         val switching = Choice(
             outcome = ChoiceOutcome.AllowAlways(
@@ -417,7 +410,7 @@ class ChatWordsTest {
                     efforts = emptyList(),
                     permissions = listOf(permission("acceptEdits", "Accept edits", current = true)),
                     modes = emptyList(),
-                    changeable = Changeability(Changeable.Pick, Changeable.Pick, Changeable.Pick, Changeable.NotOffered),
+                    changeable = Changeability(true, true, true, false),
                     commands = emptyList(),
                 ),
             ),
@@ -829,7 +822,6 @@ class ChatWordsTest {
             current = true,
             unlisted = false,
             normal = false,
-            settable = true,
         )
         val summary = ControlsSummary(effort = "high", mode = null, model = "Sonnet 5", permission = null)
         val chip = ChatWords.chip(summary)
@@ -857,19 +849,7 @@ class ChatWordsTest {
     }
 
     @Test
-    fun typedChangesNameTheAgentsCommands() {
-        val typed = Changeability(
-            model = Changeable.ByTyping("/model"),
-            effort = Changeable.ByTyping("/effort"),
-            permission = Changeable.Cycle,
-            mode = Changeable.NotOffered,
-        )
-        assertEquals(
-            "To change the model or effort, type /model <name> or /effort <level> in the composer.",
-            ChatWords.byTyping(typed),
-        )
-        val picked = Changeability(Changeable.Pick, Changeable.Pick, Changeable.Pick, Changeable.NotOffered)
-        assertNull(ChatWords.byTyping(picked))
+    fun linesAreCountedInWords() {
         assertEquals("1 line", ChatWords.lines(1))
         assertEquals("3 lines", ChatWords.lines(3))
     }
@@ -893,9 +873,6 @@ class ChatWordsTest {
                 line = 1,
             ),
             choices = emptyList(),
-            questionNote = false,
-            questionSkip = false,
-            questionReply = false,
             replyInstead = false,
             stopsTurn = false,
             defaultToNo = false,
@@ -913,7 +890,7 @@ class ChatWordsTest {
         fun opened(phase: PhaseView) = OpenedAgent(
             agent = AgentKey(host = listOf(1), agent = listOf(2)),
             name = "Survey",
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             phase = phase,
         )
         assertEquals("running", AgentStanding.of(opened(PhaseView.Working), CallPhase.Succeeded).words)
@@ -1019,7 +996,6 @@ class ChatWordsTest {
             kind = Kind.Codex,
             provider = "codex",
             providerName = "Codex",
-            attachable = false,
             attention = Attention.Working,
             cwd = "~/src",
             phaseSinceMs = 0L,

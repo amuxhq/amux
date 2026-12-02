@@ -1,12 +1,11 @@
 //! The agent process as the daemon runs it: the real amux binary's
 //! `amux internal agent <dir>` in its own process group, hosting a fake provider,
-//! with the binary itself at the install path for hooks and tools. The test
-//! stands in for the daemon on ctl.sock and for terminal clients on
-//! pty.sock, and reads what the agent journaled from its directory.
+//! with the binary itself at the install path for its tools. The test
+//! stands in for the daemon on ctl.sock, and reads what the agent journaled
+//! from its directory.
 //!
 //! For each kind: the agent survives its daemon closing ctl.sock mid-turn
-//! and finishes the turn; it serves two attached terminals at once; a
-//! redialling daemon finds it caught up and stops it; it resumes from a
+//! and finishes the turn; a redialling daemon finds it caught up and stops it; it resumes from a
 //! new spec as the same agent on the same provider session; and killed by
 //! process group it leaves nothing running and a directory the next
 //! incarnation starts from.
@@ -14,7 +13,6 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use agent::attach::Attached;
 use agent::local_socket::{self, LocalStream};
 use os::process::Background;
 use patience::{PATIENCE, until};
@@ -22,9 +20,9 @@ use prost::Message as _;
 use provider_fakes::{SCRIPT_ENV, Script, Step};
 use tokio::io::{ReadHalf, WriteHalf};
 use wire::{
-    AgentHello, AgentSpec, ClaudeItem, ClaudePtyInput, ClaudeSdkInput, CodexInput, CodexItem,
-    CtlFrame, EffectiveConfig, Input, Kind, Phase, PromptInput, PtyMode, Stop, claude_item,
-    claude_pty_input, claude_sdk_input, codex_input, codex_item, ctl_frame, send_input_response,
+    AgentHello, AgentSpec, ClaudeInput, ClaudeItem, CodexInput, CodexItem, CtlFrame,
+    EffectiveConfig, Input, Kind, Phase, PromptInput, Stop, claude_input, claude_item, codex_input,
+    codex_item, ctl_frame, send_input_response,
 };
 
 use crate::support;
@@ -70,9 +68,8 @@ impl Fixture {
         let script_path = self.root.path().join(format!("script.{n}.json"));
         std::fs::write(&script_path, script).unwrap();
         let fake = provider_fakes::binaries::path(match self.kind {
-            Kind::ClaudePty => "fake-claude-pty",
             Kind::Codex => "fake-codex",
-            _ => "fake-claude-sdk",
+            _ => "fake-claude",
         });
         let spec = AgentSpec {
             agent_id: self.agent_id.clone(),
@@ -258,11 +255,8 @@ impl Daemon {
             Kind::Codex => wire::KindInput::Codex(CodexInput {
                 of: Some(codex_input::Of::Prompt(prompt)),
             }),
-            Kind::ClaudePty => wire::KindInput::ClaudePty(ClaudePtyInput {
-                of: Some(claude_pty_input::Of::Prompt(prompt)),
-            }),
-            _ => wire::KindInput::ClaudeSdk(ClaudeSdkInput {
-                of: Some(claude_sdk_input::Of::Prompt(prompt)),
+            _ => wire::KindInput::Claude(ClaudeInput {
+                of: Some(claude_input::Of::Prompt(prompt)),
             }),
         };
         self.send(ctl_frame::Of::Input(Input::new(id.to_vec(), of)))
@@ -312,7 +306,7 @@ impl Log {
     }
 
     /// Boundaries in order, as `KIND` or `KIND cause`. A boundary revised in
-    /// place (headless Claude's, drawn above the first prompt before its init
+    /// place (Claude's, drawn above the first prompt before its init
     /// fills it in) is one boundary, counted where it was first written.
     fn boundaries(&self) -> Vec<String> {
         let mut seen = std::collections::BTreeSet::new();
@@ -327,12 +321,10 @@ impl Log {
 
 fn boundary(item: &wire::Item) -> Option<String> {
     let boundary = match item.kind() {
-        Kind::ClaudeSdk | Kind::ClaudePty => {
-            match ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
-                claude_item::Kind::Boundary(boundary) => boundary,
-                _ => return None,
-            }
-        }
+        Kind::Claude => match ClaudeItem::decode(item.body.as_slice()).ok()?.kind? {
+            claude_item::Kind::Boundary(boundary) => boundary,
+            _ => return None,
+        },
         Kind::Codex => match CodexItem::decode(item.body.as_slice()).ok()?.kind? {
             codex_item::Kind::Boundary(boundary) => boundary,
             _ => return None,
@@ -366,33 +358,6 @@ fn text(chunk: &str) -> Step {
     Step::Text {
         chunks: vec![chunk.to_owned()],
     }
-}
-
-/// Reads an attached terminal until it has drawn `text`.
-async fn drawn(attached: &mut Attached, text: &str) {
-    let mut seen = String::new();
-    let waited = tokio::time::timeout(PATIENCE, async {
-        while !seen.contains(text) {
-            match attached.next().await.expect("the terminal reads") {
-                Some(bytes) => seen.push_str(&String::from_utf8_lossy(&bytes)),
-                None => panic!("the connection ended before {text:?}; drawn:\n{seen}"),
-            }
-        }
-    })
-    .await;
-    assert!(
-        waited.is_ok(),
-        "timed out waiting for {text:?}; drawn:\n{seen}"
-    );
-}
-
-/// Reads an attached terminal until the agent ends the connection.
-async fn ended(attached: &mut Attached) {
-    tokio::time::timeout(PATIENCE, async {
-        while attached.next().await.expect("the terminal reads").is_some() {}
-    })
-    .await
-    .expect("the connection ends");
 }
 
 async fn life_of_an_agent(kind: Kind) {
@@ -435,46 +400,10 @@ async fn life_of_an_agent(kind: Kind) {
         "the agent outlives its daemon"
     );
 
-    // Two terminals attach at once.
-    let mut terminals = Vec::new();
-    match kind {
-        Kind::ClaudePty => {
-            for _ in 0..2 {
-                let mut attached = Attached::connect(&agent.dir).await.unwrap();
-                assert_eq!(attached.mode(), PtyMode::Files);
-                drawn(&mut attached, "finished with no daemon").await;
-                terminals.push(attached);
-            }
-            terminals[1].resize(33, 111).await.unwrap();
-            for attached in &mut terminals {
-                drawn(attached, "size 33x111").await;
-            }
-        }
-        #[cfg(not(windows))] // out of scope on Windows: attach
-        Kind::Codex => {
-            let thread = agent.provider_session();
-            for _ in 0..2 {
-                let mut attached = Attached::connect(&agent.dir).await.unwrap();
-                assert_eq!(attached.mode(), PtyMode::Stream);
-                drawn(&mut attached, &format!("fake codex resume {thread}")).await;
-                terminals.push(attached);
-            }
-        }
-        Kind::ClaudeSdk => assert!(
-            !agent.dir.join(agent::PTY_SOCK).exists(),
-            "headless Claude has no terminal to attach to"
-        ),
-        // Codex on Windows, whose attach is out of scope there.
-        _ => {}
-    }
-
     // A daemon dialling back in finds it caught up, and stops it.
     let mut daemon = agent.dial().await;
     daemon.stop().await;
     assert!(exits(&mut process).await.success());
-    for attached in &mut terminals {
-        ended(attached).await;
-    }
     agent.assert_released();
     assert!(!agent.dir.join(agent::CTL_SOCK).exists());
     let session = agent.provider_session();
@@ -525,17 +454,6 @@ async fn life_of_an_agent(kind: Kind) {
     .unwrap();
     agent.assert_released();
 
-    // The killed Codex server's socket is left where the next one listens:
-    // Codex serves one for attach, and speaks over stdio without it.
-    #[cfg(not(windows))] // out of scope on Windows: attach
-    if kind == Kind::Codex {
-        let codex_socket = agent.dir.join(agent::PRIVATE).join("codex.sock");
-        assert!(
-            std::fs::symlink_metadata(&codex_socket).is_ok(),
-            "the killed server left its socket"
-        );
-    }
-
     // The next incarnation records the end the killed one never wrote.
     agent.spec(3, "third", vec![]);
     let mut process = agent.spawn(3);
@@ -570,15 +488,9 @@ async fn life_of_an_agent(kind: Kind) {
     agent.assert_released();
 }
 
-#[cfg(not(windows))] // out of scope on Windows: terminal Claude
 #[tokio::test(flavor = "multi_thread")]
-async fn a_terminal_claude_agent_outlives_its_daemon_and_resumes() {
-    life_of_an_agent(Kind::ClaudePty).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_headless_claude_agent_outlives_its_daemon_and_resumes() {
-    life_of_an_agent(Kind::ClaudeSdk).await;
+async fn a_claude_agent_outlives_its_daemon_and_resumes() {
+    life_of_an_agent(Kind::Claude).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -586,7 +498,7 @@ async fn a_codex_agent_outlives_its_daemon_and_resumes() {
     life_of_an_agent(Kind::Codex).await;
 }
 
-/// Headless Claude leads a process group of its own and finishes its turn
+/// Claude leads a process group of its own and finishes its turn
 /// after its input closes, so an agent killed outright mid-turn would leave
 /// it running with no one to answer. In the agent's family, it ends when
 /// its agent dies: on Unix its tether asks it to finish, and kills it if it
@@ -595,9 +507,9 @@ async fn a_codex_agent_outlives_its_daemon_and_resumes() {
 /// goes too where the family holds orphans, which Windows' job does and a
 /// Unix process tree can't.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_killed_agent_takes_its_headless_claude_with_it() {
+async fn a_killed_agent_takes_its_claude_with_it() {
     let holds_orphans = cfg!(windows);
-    let agent = Fixture::new(Kind::ClaudeSdk);
+    let agent = Fixture::new(Kind::Claude);
     // What the command's processes are looked for by: Windows names the
     // sleep itself `"…\sleep.exe" 600.…`.
     let command = format!("600.{}", uuid::Uuid::new_v4().as_u128() % 1_000_000_000);
@@ -639,7 +551,7 @@ async fn a_killed_agent_takes_its_headless_claude_with_it() {
     // The agent alone, at once.
     process.kill().unwrap();
     assert!(!exits(&mut process).await.success());
-    let gone = until("headless Claude to go with its agent", || {
+    let gone = until("Claude to go with its agent", || {
         std::future::ready(
             (!agent.anything_running())
                 .then_some(())

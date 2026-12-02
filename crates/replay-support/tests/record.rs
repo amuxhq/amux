@@ -9,8 +9,7 @@
 
 use std::path::PathBuf;
 
-use interpret::claude_pty::ClaudePty;
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
 use interpret::{Committer, Interpreter, Replayed, replay};
 use prost::Message as _;
@@ -216,13 +215,8 @@ fn run_all<I: Interpreter>(kind: Kind, dir: &str) -> usize {
 }
 
 #[test]
-fn every_claude_pty_session_replays_alike_from_its_record() {
-    assert!(run_all::<ClaudePty>(Kind::ClaudePty, "claude_pty") > 0);
-}
-
-#[test]
-fn every_claude_sdk_session_replays_alike_from_its_record() {
-    assert!(run_all::<ClaudeSdk>(Kind::ClaudeSdk, "claude_sdk") > 0);
+fn every_claude_session_replays_alike_from_its_record() {
+    assert!(run_all::<Claude>(Kind::Claude, "claude") > 0);
 }
 
 #[test]
@@ -278,7 +272,7 @@ fn blob(hash: &[u8]) -> wire::BlobRef {
 /// with the marker in it.
 fn marked_history() -> ClientSessionHistory {
     use wire::claude_item::Kind as Claude;
-    let kind = Kind::ClaudeSdk;
+    let kind = Kind::Claude;
     let text = |words: String| wire::ClaudeToolInput {
         subject: words,
         of: Some(wire::claude_tool_input::Of::OtherJson(
@@ -343,7 +337,7 @@ fn marked_history() -> ClientSessionHistory {
             "status",
             4,
             Claude::Status(wire::ClaudeStatus {
-                status: wire::SdkStatus::Compacting as i32,
+                status: wire::ClaudeStatusKind::Compacting as i32,
                 word: marked(),
             }),
         ),
@@ -356,11 +350,6 @@ fn marked_history() -> ClientSessionHistory {
                 ..Default::default()
             })),
             ..Default::default()
-        }],
-        running_calls: vec![wire::RunningCall {
-            tool_use_id: "call".into(),
-            tool_name: marked(),
-            since_ms: 1,
         }],
         active_tasks: vec![wire::ClaudeTask {
             task_id: "task".into(),
@@ -413,13 +402,13 @@ fn marked_history() -> ClientSessionHistory {
                 why: Some(wire::blocked_notice::Why::Failed(marked())),
             })),
         })),
-        capabilities: Some(Box::new(wire::AgentCapabilities::claude_sdk())),
+        capabilities: Some(Box::new(wire::AgentCapabilities::claude())),
         ..Default::default()
     };
     let prompt = wire::Input::new(
         b"sent".to_vec(),
-        wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Prompt(wire::PromptInput {
+        wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
                 text: marked(),
                 attachments: vec![wire::Attachment {
                     of: Some(wire::attachment::Of::Image(blob(&hash("sent-image")))),
@@ -656,7 +645,7 @@ fn every_conclusion_the_model_draws_from_a_body_survives_the_record() {
             summary: Vec::new(),
         })),
     ];
-    for (kind, rows) in [(Kind::ClaudeSdk, claude_rows), (Kind::Codex, codex_rows)] {
+    for (kind, rows) in [(Kind::Claude, claude_rows), (Kind::Codex, codex_rows)] {
         let history = rows_of(kind, rows.clone());
         // Each prefix, so each row is the newest once.
         for upto in 1..=rows.len() {

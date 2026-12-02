@@ -1,0 +1,69 @@
+{
+  "model": "sonnet",
+  "steps": [
+    {
+      "text": {
+        "chunks": [
+          "The Claude session received your prompt."
+        ]
+      }
+    },
+    "turn_end",
+    {
+      "text": {
+        "chunks": [
+          "The Claude session received your prompt."
+        ]
+      }
+    },
+    "turn_end",
+    {
+      "text": {
+        "chunks": [
+          "The Claude session received your prompt."
+        ]
+      }
+    },
+    "turn_end",
+    {
+      "text": {
+        "chunks": [
+          "The Claude session received your prompt."
+        ]
+      }
+    },
+    "turn_end",
+    {
+      "text": {
+        "chunks": [
+          "The Claude session received your prompt."
+        ]
+      }
+    },
+    "turn_end",
+    {
+      "text": {
+        "chunks": [
+          "The Claude session received your prompt."
+        ]
+      }
+    },
+    "turn_end",
+    {
+      "text": {
+        "chunks": [
+          "The Claude session received your prompt."
+        ]
+      }
+    },
+    "turn_end",
+    {
+      "text": {
+        "chunks": [
+          "The Claude session received your prompt."
+        ]
+      }
+    },
+    "turn_end"
+  ]
+}

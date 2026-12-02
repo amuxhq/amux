@@ -264,7 +264,7 @@ class TheRealTableTest(unittest.TestCase):
 
     def test_windows_code_runs_the_windows_tests(self):
         code = "#[cfg(not(unix))]\nfn f() {}"
-        decided = ci_jobs.decide(self.table, ["crates/pty-host/src/lib.rs"], Fake(head={"crates/pty-host/src/lib.rs": code}))
+        decided = ci_jobs.decide(self.table, ["crates/os/src/lib.rs"], Fake(head={"crates/os/src/lib.rs": code}))
         self.assertEqual({j for j, (r, _) in decided.items() if r}, {"windows-tests"})
 
     def selected(self, path: str) -> set[str]:

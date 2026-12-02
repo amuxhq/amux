@@ -99,7 +99,7 @@ final class StillNewAgent: NewAgentSurface {
                     settable: true),
             ],
             modes: [],
-            changeable: Changeability(model: .pick, effort: .pick, permission: .pick, mode: .notOffered),
+            changeable: Changeability(model: true, effort: true, permission: true, mode: false),
             commands: [])
     }
 
@@ -118,10 +118,10 @@ final class StillNewAgent: NewAgentSurface {
             efforts: [],
             permissions: [],
             modes: [
-                ModeChoice(value: "build", displayName: "Build", current: mode == "build", unlisted: false, normal: false, settable: true),
-                ModeChoice(value: "plan", displayName: "Plan", current: mode == "plan", unlisted: false, normal: false, settable: true),
+                ModeChoice(value: "build", displayName: "Build", current: mode == "build", unlisted: false, normal: false),
+                ModeChoice(value: "plan", displayName: "Plan", current: mode == "plan", unlisted: false, normal: false),
             ],
-            changeable: Changeability(model: .pick, effort: .notOffered, permission: .notOffered, mode: .pick),
+            changeable: Changeability(model: true, effort: false, permission: false, mode: true),
             commands: [])
     }
 

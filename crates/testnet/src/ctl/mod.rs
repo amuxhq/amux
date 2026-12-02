@@ -368,8 +368,8 @@ pub struct SpawnArgs {
     /// The host it runs on.
     #[arg(long)]
     pub host: String,
-    /// Headless Claude (claude-sdk), terminal Claude (claude-pty) or Codex.
-    #[arg(long, value_enum, default_value_t = KindArg::ClaudeSdk)]
+    /// Claude (claude) or Codex.
+    #[arg(long, value_enum, default_value_t = KindArg::Claude)]
     pub kind: KindArg,
     /// The host's provider when not given.
     #[arg(long, value_enum)]
@@ -446,8 +446,7 @@ pub enum ProviderArg {
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 pub enum KindArg {
-    ClaudeSdk,
-    ClaudePty,
+    Claude,
     Codex,
 }
 
@@ -463,8 +462,7 @@ impl ProviderArg {
 impl KindArg {
     fn word(self) -> &'static str {
         match self {
-            Self::ClaudeSdk => "claude_sdk",
-            Self::ClaudePty => "claude_pty",
+            Self::Claude => "claude",
             Self::Codex => "codex",
         }
     }
@@ -691,7 +689,7 @@ fn run(folder: &Folder, command: Command) -> Result<Outcome, String> {
                 .unwrap_or_default();
             Ok(Outcome::new(
                 if text.is_empty() {
-                    format!("{agent}'s provider has read nothing (only the headless Claude and Codex fakes log)")
+                    format!("{agent}'s provider has read nothing (only the Claude and Codex fakes log)")
                 } else {
                     text
                 },

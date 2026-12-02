@@ -1,5 +1,5 @@
 ## 0 initial
-snapshot capabilities stops_job resumable sends_now images files forks model=pick effort=pick permission=pick mode=pick
+snapshot capabilities stops_job resumable sends_now images files forks
 snapshot STARTING queue=[] working_on=- at=1800000000000 conversation=? model_name=? sign_in=? background=? asks=[] approval=? context=? plan=? usage=? servers=[]
 ## 1 fact {"channel":"rpc","json":{"id":2,"result":{"approvalPolicy":"on-request","model":"gpt-5.6-luna","reasoningEffort":null,"sandbox":{"type":"workspaceWrite"},"thread":{"cliVersion":"0.157.0","id":"t1","turns":[]}}}}
 effect write "{\"id\":\"amux-models-1\",\"method\":\"model/list\",\"params\":{}}"
@@ -87,7 +87,7 @@ item cmd-2 work open at=1800000000000 text="" command "curl -s https://api.examp
 snapshot NEEDS_YOU queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[30→cmd-2 command "curl -s https://api.example.com/status" reason="Reach the status API." prefix=["curl", "-s"] hosts=["api.example.com"] decisions=[APPROVE,APPROVE_SESSION,DENY,ABORT]] approval=on-request context=? plan=? usage=? servers=[]
 notice ask 30 run "curl -s https://api.example.com/status" why="Reach the status API." more=0
 ## 25 fact {"channel":"rpc","json":{"method":"serverRequest/resolved","params":{"requestId":30,"threadId":"t1"}}}
-item cmd-2 work open at=1800000000000 text="" command "curl -s https://api.example.com/status" cwd=/work TOOL_STATE_PENDING decision=DECISION_OUTCOME_UNKNOWN elsewhere turn=1
+item cmd-2 work open at=1800000000000 text="" command "curl -s https://api.example.com/status" cwd=/work TOOL_STATE_PENDING decision=DECISION_OUTCOME_UNKNOWN turn=1
 snapshot WORKING queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=? asks=[] approval=on-request context=? plan=? usage=? servers=[]
 ## 26 fact {"channel":"rpc","json":{"id":33,"method":"item/tool/requestUserInput","params":{"itemId":"call-2","questions":[{"header":"Region","id":"region","isOther":true,"isSecret":false,"options":null,"question":"Which region?"}],"threadId":"t1","turnId":"turn-1"}}}
 item ask:33 ask final at=1800000000000 text="" question×1 open turn=1
@@ -117,7 +117,7 @@ notice ask 32 run "curl -s https://api.example.com/status" why="Reach the status
 ## 33 fact {"channel":"rpc","json":{"method":"turn/completed","params":{"threadId":"t1","turn":{"id":"turn-1","status":"interrupted"}}}}
 item cmd-3 work final at=1800000000000 text="" command "curl -s https://api.example.com/status" cwd=/work TOOL_STATE_CANCELLED decision=DECISION_OUTCOME_UNKNOWN turn=1
 item cmd-1 work final at=1800000000000 text="" command "curl -s https://api.example.com/status" cwd=/work TOOL_STATE_CANCELLED decision=DECISION_OUTCOME_ALLOWED grant=hosts["api.example.com"] turn=1
-item cmd-2 work final at=1800000000000 text="" command "curl -s https://api.example.com/status" cwd=/work TOOL_STATE_CANCELLED decision=DECISION_OUTCOME_UNKNOWN elsewhere turn=1
+item cmd-2 work final at=1800000000000 text="" command "curl -s https://api.example.com/status" cwd=/work TOOL_STATE_CANCELLED decision=DECISION_OUTCOME_UNKNOWN turn=1
 snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name="GPT-5.6 Luna" sign_in=? background=[] asks=[] approval=on-request context=? plan=? usage=? servers=[]
 turn 1 ended interrupted at=1800000000000 started=1800000000000 opened_by=[prompt:7031] steers=[] answer=[]
 report 1

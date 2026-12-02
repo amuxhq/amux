@@ -77,7 +77,7 @@ pub fn shape_problem(id: &str) -> Option<String> {
     })
 }
 
-/// Claude Code's provider id, for both of its kinds.
+/// Claude Code's provider id.
 pub const CLAUDE: &str = "claude";
 /// Codex's provider id.
 pub const CODEX: &str = "codex";

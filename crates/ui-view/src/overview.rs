@@ -260,8 +260,7 @@ pub fn overview(state: &SessionState, changed: Option<&GetChangesResponse>) -> O
             entries,
         }
     });
-    // Headless Claude and Codex stop one job on request; terminal Claude
-    // has no way to.
+    // Claude and Codex stop one job on request; an ACP agent has no way to.
     let stops_one = state.capabilities().stops_job;
     // A provider subagent's own job is the subagent itself, which its
     // composer stops; the overview lists only what it started.

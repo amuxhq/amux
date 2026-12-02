@@ -241,7 +241,6 @@ class ChatRowsTest {
             ),
             decision = Decision(
                 outcome = DecisionView.Allowed,
-                elsewhere = false,
                 granted = PermissionGrant.Session,
             ),
         )
@@ -300,7 +299,7 @@ class ChatRowsTest {
         val opened = OpenedAgent(
             agent = agentKey,
             name = "audit-pass",
-            kind = Kind.ClaudeSdk,
+            kind = Kind.Claude,
             phase = PhaseView.NeedsYou,
         )
 

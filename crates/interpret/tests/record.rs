@@ -1,8 +1,7 @@
 //! An agent's record, built from its facts ring: the interpreter's
 //! conclusions and the checks its steps broke, with nothing that was said.
 
-use interpret::claude_pty::ClaudePty;
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::codex::Codex;
 use interpret::ring::Entry;
 use interpret::{Channel, Event, Fact, Interpreter};
@@ -28,7 +27,7 @@ fn fact(value: Value) -> Event {
 fn a_record_keeps_the_sessions_shape_and_its_checks_and_no_words() {
     let spec = AgentSpec {
         agent_id: b"agent".to_vec(),
-        kind: wire::Kind::ClaudeSdk as i32,
+        kind: wire::Kind::Claude as i32,
         incarnation: 1,
         provider_command: format!("/opt/{MARKER}/claude"),
         provider_args: vec![
@@ -38,7 +37,7 @@ fn a_record_keeps_the_sessions_shape_and_its_checks_and_no_words() {
         ],
         ..AgentSpec::default()
     };
-    let (state, _) = ClaudeSdk::initial(&spec);
+    let (state, _) = Claude::initial(&spec);
     let checkpoint = interpret::encode_checkpoint(&state);
     let stream = |event: Value| fact(json!({"type": "stream_event", "event": event}));
     let events = [
@@ -68,7 +67,7 @@ fn a_record_keeps_the_sessions_shape_and_its_checks_and_no_words() {
         Event::ProviderExit { code: Some(1) },
     ];
     let segment: Vec<u8> = events.iter().flat_map(line).collect();
-    let record = interpret::record::record::<ClaudeSdk>(
+    let record = interpret::record::record::<Claude>(
         &spec,
         [3; 16],
         json!({"mode": "running"}),
@@ -186,7 +185,7 @@ fn a_codex_record_keeps_no_home_folder_and_no_key_that_is_the_datas() {
 #[test]
 fn a_checkpoint_this_build_cannot_read_runs_no_event() {
     let spec = AgentSpec::default();
-    let record = interpret::record::record::<ClaudeSdk>(
+    let record = interpret::record::record::<Claude>(
         &spec,
         [3; 16],
         Value::Null,
@@ -353,13 +352,13 @@ fn only_the_phrase_of_a_marked_text_is_kept_whatever_follows_it() {
     const CARD: &str = "4111 1111 1111 1111";
     let spec = AgentSpec {
         agent_id: b"agent".to_vec(),
-        kind: wire::Kind::ClaudeSdk as i32,
+        kind: wire::Kind::Claude as i32,
         incarnation: 1,
         ..AgentSpec::default()
     };
-    let (state, _) = ClaudeSdk::initial(&spec);
-    let prompt = wire::ClaudeSdkInput {
-        of: Some(wire::claude_sdk_input::Of::Prompt(wire::PromptInput {
+    let (state, _) = Claude::initial(&spec);
+    let prompt = wire::ClaudeInput {
+        of: Some(wire::claude_input::Of::Prompt(wire::PromptInput {
             text: format!("user_note: {CARD}"),
             attachments: Vec::new(),
         })),
@@ -371,11 +370,11 @@ fn only_the_phrase_of_a_marked_text_is_kept_whatever_follows_it() {
         ),
         Event::Input(wire::Input {
             input_id: b"p1".to_vec(),
-            kind: wire::Kind::ClaudeSdk as i32,
+            kind: wire::Kind::Claude as i32,
             body: prost::Message::encode_to_vec(&prompt),
         }),
     ];
-    let record = interpret::record::record::<ClaudeSdk>(
+    let record = interpret::record::record::<Claude>(
         &spec,
         [3; 16],
         Value::Null,
@@ -421,7 +420,7 @@ fn a_record_keeps_a_setting_only_in_the_providers_own_form() {
     let arn = format!("arn:aws:bedrock:us-east-1:123456789012:inference-profile/{MARKER}");
     let spec = AgentSpec {
         agent_id: b"agent".to_vec(),
-        kind: wire::Kind::ClaudeSdk as i32,
+        kind: wire::Kind::Claude as i32,
         incarnation: 1,
         provider_command: format!("/opt/bin/{MARKER}-claude-wrapper"),
         config: Some(wire::EffectiveConfig {
@@ -435,13 +434,13 @@ fn a_record_keeps_a_setting_only_in_the_providers_own_form() {
         }),
         ..AgentSpec::default()
     };
-    let (state, _) = ClaudeSdk::initial(&spec);
+    let (state, _) = Claude::initial(&spec);
     let set_model = |model: &str| {
         Event::Input(wire::Input {
             input_id: model.as_bytes().to_vec(),
-            kind: wire::Kind::ClaudeSdk as i32,
-            body: prost::Message::encode_to_vec(&wire::ClaudeSdkInput {
-                of: Some(wire::claude_sdk_input::Of::Model(wire::SetModel {
+            kind: wire::Kind::Claude as i32,
+            body: prost::Message::encode_to_vec(&wire::ClaudeInput {
+                of: Some(wire::claude_input::Of::Model(wire::SetModel {
                     model: Some(model.to_owned()),
                 })),
             }),
@@ -459,7 +458,7 @@ fn a_record_keeps_a_setting_only_in_the_providers_own_form() {
         set_model(&format!("us.anthropic.{MARKER}-v1:0")),
         set_model("claude-sonnet-5"),
     ];
-    let record = interpret::record::record::<ClaudeSdk>(
+    let record = interpret::record::record::<Claude>(
         &spec,
         [3; 16],
         Value::Null,
@@ -498,31 +497,28 @@ fn a_record_keeps_a_setting_only_in_the_providers_own_form() {
 fn a_tool_servers_form_keeps_its_own_shape_and_none_of_its_field_names() {
     let spec = AgentSpec {
         agent_id: b"agent".to_vec(),
-        kind: wire::Kind::ClaudePty as i32,
+        kind: wire::Kind::Claude as i32,
         incarnation: 1,
         ..AgentSpec::default()
     };
-    let (state, _) = ClaudePty::initial(&spec);
-    let hook = Event::Fact(Fact {
-        channel: Channel::Hook,
-        payload: serde_json::to_vec(&json!({
-            "hook_event_name": "Elicitation", "session_id": "s",
-            "transcript_path": "/t", "cwd": "/w",
-            "mcp_server_name": "forms", "message": "Fill this in", "mode": "form",
-            "requested_schema": {"type": "object", "required": [MARKER],
-                "properties": {MARKER: {"type": "string", "title": MARKER}}},
-        }))
-        .unwrap(),
-    });
-    let record = interpret::record::record::<ClaudePty>(
+    let (state, _) = Claude::initial(&spec);
+    let request = fact(
+        json!({"type": "control_request", "request_id": "r1", "request": {
+        "subtype": "elicitation", "mcp_server_name": "forms", "message": "Fill this in",
+        "mode": "form", "property_order": [MARKER],
+        "requested_schema": {"type": "object", "required": [MARKER],
+            "properties": {MARKER: {"type": "string", "title": MARKER}}}}}),
+    );
+    let record = interpret::record::record::<Claude>(
         &spec,
         [3; 16],
         Value::Null,
-        [(interpret::encode_checkpoint(&state), line(&hook))],
+        [(interpret::encode_checkpoint(&state), line(&request))],
     );
     let text = record.to_string();
     assert!(!text.contains(MARKER), "{text}");
-    let schema = &record["segments"][0]["events"][0]["event"]["shape"]["requested_schema"];
+    let schema =
+        &record["segments"][0]["events"][0]["event"]["shape"]["request"]["requested_schema"];
     assert_eq!(schema["type"], "=object", "{text}");
     let fields = schema["properties"].as_object().unwrap();
     assert_eq!(fields.len(), 1, "{text}");

@@ -53,16 +53,10 @@ terminal can, down to reading an agent's diff and commenting on its lines.
   </picture>
 </p>
 
-## Their own interface, or one for both
+## One chat for both
 
-Work in Claude Code's and Codex's own terminal interfaces, just as they are: `amux attach`
-hands your terminal to the agent, and the same agent stays in your fleet and on your phone. Or
-use amux's chat, which reads the same for Claude and Codex and takes its colours from your
-terminal's theme.
-
-<p align="center">
-  <img src="images/readme/native.png" alt="Claude Code's own interface and Codex's own interface side by side, each opened with amux attach">
-</p>
+amux's chat reads the same for Claude and Codex and takes its colours from your terminal's
+theme.
 
 <p align="center">
   <img src="images/readme/themes.png" alt="amux's chat in three terminal themes: Gruvbox Dark, Solarized Light and Catppuccin Mocha">
@@ -142,7 +136,7 @@ your agents securely when your phone and devices aren't on the same network.
 
 | | |
 |---|---|
-| **Agents** | Claude Code and Codex, in amux's chat or their own terminal interfaces |
+| **Agents** | Claude Code and Codex, in one amux chat that reads the same for both |
 | **Devices** | macOS, Linux |
 | **Phone** | iPhone |
 

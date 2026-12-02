@@ -20,7 +20,6 @@ net-harness = { workspace = true }
 qualification = { workspace = true }
 ratatui = { workspace = true }
 serde_json = { workspace = true }
-settings = { workspace = true }
 tempfile = { workspace = true }
 test-chats = { workspace = true }
 tokio = { workspace = true }

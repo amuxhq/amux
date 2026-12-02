@@ -722,7 +722,6 @@ public struct ChatStanding: View {
     private var standing: some View {
         VStack(spacing: 8) {
             if subject.closeHeld { heldClose }
-            if model.frame?.composer.switchedAway == true { switchedAway }
             if let notice = model.notice {
                 // Every notice is something that did not happen, so it reads in
                 // the failure ink rather than the accent kept for asks.
@@ -787,27 +786,6 @@ public struct ChatStanding: View {
         .padding(.horizontal, 12)
         .padding(.bottom, 10)
         .animation(photographed ? nil : Motion.standard, value: showing)
-    }
-
-    /// Terminal Claude's own view resumed another conversation: prompts are
-    /// refused until this one is back, which one tap does.
-    private var switchedAway: some View {
-        let words = String(localized: "Claude’s own view switched to another conversation")
-        return VStack(alignment: .leading, spacing: 10) {
-            Text(words)
-                .designFont(.detail, design)
-                .foregroundStyle(design.ink.color)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Button { model.switchBack() } label: {
-                ActionLabel(String(localized: "Switch Back"), kind: .primary, fill: true)
-            }
-            .buttonStyle(.amuxControl)
-            .identified("chat.switchBack", label: String(localized: "Switch Back"))
-        }
-        .padding(14)
-        .frosted(RoundedRectangle(cornerRadius: design.metrics.floatRadius, style: .continuous))
-        .identified("chat.switchedAway", label: words)
     }
 
     /// A close that has not gone yet, with the way to take it back.

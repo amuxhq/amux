@@ -398,7 +398,6 @@ internal fun ChatRoute(
             onResend = { inputId -> model.resend(inputId) },
             onDiscard = { inputId -> model.discard(inputId) },
             onDismissRefused = { inputId -> model.discard(inputId) },
-            onSwitchBack = { model.switchBack() },
             onStopJob = { key -> model.stopJob(key) },
             onToggleDictation = {
                 val controller = dictation

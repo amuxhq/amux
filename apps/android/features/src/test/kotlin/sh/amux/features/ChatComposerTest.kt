@@ -79,7 +79,7 @@ class ChatComposerTest {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 ChatComposer(
                     state = ChatComposerState(
-                        composer = ComposerView(mode = Composer.Send, switchedAway = false),
+                        composer = ComposerView(mode = Composer.Send),
                         dictationEnabled = true,
                         dictationSentence = "Dictation needs microphone and speech access. You can allow them in Settings.",
                         dictationDenied = true,
@@ -99,7 +99,7 @@ class ChatComposerTest {
     fun sendDisabledWhenEmptyAndEnabledWithDraft() {
         var sentCount = 0
         val emptyState = ChatComposerState(
-            composer = ComposerView(mode = Composer.Send, switchedAway = false),
+            composer = ComposerView(mode = Composer.Send),
             draft = "",
             canSend = true,
         )
@@ -120,7 +120,7 @@ class ChatComposerTest {
     fun sendEnabledWithDraftDispatchesOnSend() {
         var sentCount = 0
         val state = ChatComposerState(
-            composer = ComposerView(mode = Composer.Send, switchedAway = false),
+            composer = ComposerView(mode = Composer.Send),
             draft = "Run the migration tests",
             canSend = true,
         )
@@ -144,7 +144,6 @@ class ChatComposerTest {
         val state = ChatComposerState(
             composer = ComposerView(
                 mode = Composer.Send,
-                switchedAway = false,
                 activity = Activity(
                     kind = ActivityKind.Subagents(count = 3),
                     sinceMs = 1_000L,
@@ -185,7 +184,7 @@ class ChatComposerTest {
     fun resumeModeWaitsForADraft() {
         var resumeCount = 0
         val emptyState = ChatComposerState(
-            composer = ComposerView(mode = Composer.Resume, switchedAway = false),
+            composer = ComposerView(mode = Composer.Resume),
             phase = PhaseView.Exited(ExitCause.Finished),
             draft = "",
             canResume = true,
@@ -210,7 +209,7 @@ class ChatComposerTest {
     fun resumeModeWithDraftDispatchesOnResume() {
         var resumed = false
         val state = ChatComposerState(
-            composer = ComposerView(mode = Composer.Resume, switchedAway = false),
+            composer = ComposerView(mode = Composer.Resume),
             phase = PhaseView.Exited(ExitCause.Finished),
             draft = "Pick up from step 3",
             canResume = true,
@@ -234,7 +233,7 @@ class ChatComposerTest {
     @Test
     fun waitingModeDisablesSendAndShowsKeptDraftPlaceholder() {
         val state = ChatComposerState(
-            composer = ComposerView(mode = Composer.Waiting(Waiting.Detached), switchedAway = false),
+            composer = ComposerView(mode = Composer.Waiting(Waiting.Detached)),
             draft = "",
             host = "desk",
             reach = Reach.Offline(Offline.Plain),
@@ -259,7 +258,6 @@ class ChatComposerTest {
                 mode = Composer.Native(
                     stop = JobStop.Refused(key = "sub-7", error = "Subagent already finishing"),
                 ),
-                switchedAway = false,
             ),
             provider = "Codex",
             phase = PhaseView.Working,
@@ -310,7 +308,7 @@ class ChatComposerTest {
         )
 
         val state = ChatComposerState(
-            composer = ComposerView(mode = Composer.Send, switchedAway = false),
+            composer = ComposerView(mode = Composer.Send),
             queued = listOf(queuedRow),
             underway = listOf(underwayRow),
             refused = listOf(refusedRow),
@@ -363,7 +361,7 @@ class ChatComposerTest {
             )
         }
         val state = ChatComposerState(
-            composer = ComposerView(mode = Composer.Send, switchedAway = false),
+            composer = ComposerView(mode = Composer.Send),
             draft = "/cmd",
             slashMatches = matches,
         )
@@ -393,7 +391,7 @@ class ChatComposerTest {
 
         val blob = BlobRef(hash = listOf(4, 5), name = "screenshot.png", mime = "image/png", size = 512_000L)
         val state = ChatComposerState(
-            composer = ComposerView(mode = Composer.Send, switchedAway = false),
+            composer = ComposerView(mode = Composer.Send),
             host = "studio",
             provider = "Claude",
             signIn = SignInView(state = SignInState.SignedOut, account = "ada@example.com", message = "Session expired.", providerName = "Claude", hint = "Run claude and sign in with /login."),
@@ -489,7 +487,7 @@ class ChatComposerTest {
             AmuxTheme(appearance = Appearance.Light, photographed = true) {
                 ChatComposer(
                     state = ChatComposerState(
-                        composer = ComposerView(mode = Composer.Send, switchedAway = false),
+                        composer = ComposerView(mode = Composer.Send),
                         draft = model.draft,
                         draftEdits = model.edits,
                     ),

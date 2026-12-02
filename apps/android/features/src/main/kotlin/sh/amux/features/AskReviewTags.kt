@@ -82,9 +82,6 @@ object AskReviewTags {
     // Chat settings
     const val CHAT_SETTINGS_SHEET: String = "chat.settings"
     const val CHAT_SETTINGS_CLOSE: String = "chat.settings.close"
-    const val CHAT_SETTINGS_TYPING_HINT: String = "chat.settings.typing"
-    const val CHAT_SETTINGS_CYCLE: String = "chat.settings.cycle"
-    const val CHAT_SETTINGS_CYCLES_HINT: String = "chat.settings.mode.cycles"
     const val CHAT_SETTINGS_CONTEXT: String = "chat.settings.context"
 
     fun chatSettingsModel(value: String): String = "chat.settings.model.$value"

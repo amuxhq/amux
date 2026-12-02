@@ -181,13 +181,13 @@ pub struct Families {
 }
 
 /// What `agent` can do, as far as its host says: what the host says an
-/// agent of its provider and kind started there now can do, else nothing
+/// agent of its provider started there now can do, else nothing
 /// beyond what every agent can. A running agent's own snapshot says it
 /// better ([`crate::SessionState::capabilities`]); this is for a row with no
 /// chat open.
 pub fn offered_capabilities(host: Option<&HostEntry>, agent: &Agent) -> wire::AgentCapabilities {
     host.and_then(|host| host.provider(&agent.provider))
-        .and_then(|offered| offered.capabilities_of(agent.kind()).cloned())
+        .and_then(|offered| offered.capabilities)
         .unwrap_or_default()
 }
 

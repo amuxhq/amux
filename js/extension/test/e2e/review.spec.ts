@@ -31,7 +31,7 @@ let pageUrl: string;
 test.beforeAll(async () => {
   desk = makeDesk();
   amux(desk, "server", "start");
-  amux(desk, "new", "claude", "--in", "amux", "--name", "site", "--cwd", join(desk.root, "work"), "--prompt", "start");
+  amux(desk, "new", "claude", "--name", "site", "--cwd", join(desk.root, "work"), "--prompt", "start");
   const served = await serve(() => PAGE);
   server = served.server;
   pageUrl = `${served.origin}/pricing`;

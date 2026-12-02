@@ -29,7 +29,7 @@ fn an_acp_permission_box_offers_the_agents_options_and_answers_with_one() {
     let (state, at) = asking("opencode-allow_always", |body| {
         matches!(body, AskBody::Command { .. })
     });
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     let (buffer, _) = draw(&mut view, &state, at, W, H, theme());
     let screen = text(&buffer);
     for row in ["1. Yes", "2. Always allow", "3. No"] {
@@ -52,7 +52,7 @@ fn an_acp_permission_refused_with_a_note_replies_instead() {
     let (state, at) = asking("opencode-allow_always", |body| {
         matches!(body, AskBody::Command { .. })
     });
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     view.key(&state, key(KeyCode::Esc), theme());
     view.key(&state, key(KeyCode::Tab), theme());
     typed(&mut view, &state, "list only the src folder");
@@ -71,7 +71,7 @@ fn an_acp_permission_refused_with_a_note_replies_instead() {
 #[test]
 fn an_acp_form_is_the_agents_and_declines_with_words() {
     let (state, at) = asking("agy-question", |body| matches!(body, AskBody::Form { .. }));
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     let (buffer, _) = draw(&mut view, &state, at, W, H, theme());
     let screen = text(&buffer);
     assert!(screen.contains("Antigravity needs details"), "{screen}");
@@ -107,7 +107,7 @@ fn an_acp_link_declines_with_words() {
     let (state, at) = asking("authored-added_agent", |body| {
         matches!(body, AskBody::Link { .. })
     });
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     view.key(&state, key(KeyCode::Esc), theme());
     view.key(&state, key(KeyCode::Tab), theme());
     typed(&mut view, &state, "use the token in .env");
@@ -127,7 +127,6 @@ fn acp_offer() -> wire::Catalogue {
     let mode = |value: &str| wire::OfferedMode {
         value: value.into(),
         display_name: value.into(),
-        settable: true,
         ..Default::default()
     };
     wire::Catalogue {
@@ -187,7 +186,6 @@ fn a_new_agent_can_be_any_agent_the_host_offers() {
     let [FleetEffect::Start { setup, .. }] = effects.as_slice() else {
         panic!("{effects:?}");
     };
-    assert_eq!(setup.host_kind, Kind::Acp);
     let request = setup.request(b"id".to_vec(), None);
     assert_eq!(request.provider, "opencode");
     assert_eq!(
@@ -210,28 +208,6 @@ fn a_new_agent_can_be_any_agent_the_host_offers() {
     assert_eq!(request.settings().mode, mode);
 }
 
-/// The form for an agent used in its own terminal lists every agent the
-/// host offers, one with no terminal of its own among them: started, it
-/// opens in its chat.
-#[test]
-fn the_own_terminal_form_lists_every_agent_the_host_offers() {
-    let mut fleet = home_fleet();
-    let mut studio = host(b"a", "studio", Reads::Online);
-    if let wire::inventory_event::Of::Host(entry) = &mut studio {
-        entry
-            .providers
-            .push(offered("opencode", "OpenCode", Kind::Acp));
-    }
-    inventory(&mut fleet, studio);
-    let mut home = crate::home::Home::new(crate::home::Place {
-        chat_in: settings::ChatInSetting::Native,
-        ..home_place()
-    });
-    home.key(&fleet, key(KeyCode::Char('n')));
-    let screen = home_screen(&mut home, &fleet, theme());
-    assert!(screen.contains(" Claude   Codex   OpenCode "), "{screen}");
-}
-
 /// An image pasted for an agent that takes none is refused at once, in
 /// words naming the agent, and nothing is stored.
 #[test]
@@ -239,10 +215,9 @@ fn an_image_pasted_for_an_agent_that_takes_none_is_refused_at_once() {
     let (mut state, _) = fixtures::frame_where(Kind::Acp, "opencode-prompt", |_| true);
     // The host says this agent takes no images.
     let mut entry = crate::sessions::host_entry(vec![offered("opencode", "OpenCode", Kind::Acp)]);
-    entry.providers[0].kinds[0].capabilities =
-        Some(wire::AgentCapabilities::acp(true, false, false));
+    entry.providers[0].capabilities = Some(wire::AgentCapabilities::acp(true, false, false));
     state.update(Msg::Host(entry));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("shot.png");
     std::fs::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
@@ -263,10 +238,7 @@ fn a_new_agents_image_is_refused_before_the_agent_is_made() {
     let mut studio = host(b"a", "studio", Reads::Online);
     if let wire::inventory_event::Of::Host(entry) = &mut studio {
         entry.providers.push(wire::ProviderOnHost {
-            kinds: vec![wire::KindOnHost {
-                kind: wire::Kind::Acp as i32,
-                capabilities: Some(wire::AgentCapabilities::acp(true, false, false)),
-            }],
+            capabilities: Some(wire::AgentCapabilities::acp(true, false, false)),
             ..offered("opencode", "OpenCode", Kind::Acp)
         });
     }
@@ -322,10 +294,9 @@ pub(crate) fn number_of(screen: &str, label: &str) -> char {
 #[test]
 fn an_acp_agents_permission_key_picks_its_permission() {
     let (state, at) = fixtures::frame_where(Kind::Acp, "agy-prompt", |state| {
-        state.phase() == ui_state::PhaseView::Idle
-            && ui_view::settings(state).changeable.permission == ui_view::Changeable::Pick
+        state.phase() == ui_state::PhaseView::Idle && ui_view::settings(state).changeable.permission
     });
-    let mut view = ChatView::new(b"agent".to_vec(), at, false);
+    let mut view = ChatView::new(b"agent".to_vec(), at);
     view.key(
         &state,
         KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL),
@@ -503,56 +474,10 @@ fn a_new_agent_with_nothing_to_step_offers_no_shift_tab() {
     assert!(screen.contains("p mode"), "{screen}");
 }
 
-/// An ACP agent has no terminal of its own: home's keys offer no attach on
-/// its row, and a chat's leader panel lists none, while a terminal Claude
-/// on this machine keeps both.
-#[test]
-fn an_agent_with_no_terminal_is_offered_no_attach() {
-    let mut fleet = home_fleet();
-    let mut studio = terminal_host();
-    if let wire::inventory_event::Of::Host(entry) = &mut studio {
-        entry.providers.push(offered("grok", "Grok", Kind::Acp));
-    }
-    inventory(&mut fleet, studio);
-    let mut row = home_agent(b"g", "grok-agent", Phase::Idle, None, 0);
-    if let wire::inventory_event::Of::Agent(agent) = &mut row {
-        agent.kind = Kind::Acp as i32;
-        agent.provider = "grok".into();
-    }
-    inventory(&mut fleet, row);
-    let mut home = new_home();
-    let grok = fleet
-        .agents()
-        .find(|agent| agent.name == "grok-agent")
-        .map(ui_state::agent_key)
-        .unwrap();
-    home.select(grok);
-    let screen = home_screen(&mut home, &fleet, theme());
-    assert!(screen.contains("enter open"), "{screen}");
-    assert!(!screen.contains("a attach"), "{screen}");
-    let planner = fleet
-        .agents()
-        .find(|agent| agent.name == "planner")
-        .map(ui_state::agent_key)
-        .unwrap();
-    home.select(planner);
-    let screen = home_screen(&mut home, &fleet, theme());
-    assert!(screen.contains("a attach"), "{screen}");
-
-    let chords = |attach| -> Vec<char> {
-        crate::app::panel_entries(attach)
-            .iter()
-            .map(|entry| entry.chord)
-            .collect()
-    };
-    assert!(chords(true).contains(&'a'));
-    assert!(!chords(false).contains(&'a'));
-}
-
 /// The newest frame of a recorded ACP session, drawn as a chat.
 fn last_screen(fixture: &str) -> String {
     let (_, state, _) = fixtures::frames(Kind::Acp, fixture).pop().unwrap();
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     feed(&mut view, &state).0
 }
 
@@ -579,7 +504,7 @@ fn an_answered_form_names_its_fields_by_title() {
 #[test]
 fn an_edit_with_no_place_in_the_file_claims_no_line() {
     let (state, now) = asking("agy-edit", |body| matches!(body, AskBody::Edit { .. }));
-    let mut view = ChatView::new(b"agent".to_vec(), 0, false);
+    let mut view = ChatView::new(b"agent".to_vec(), 0);
     let (buffer, _) = draw(&mut view, &state, now, W, H, theme());
     let screen = text(&buffer);
     assert!(screen.contains("Wants to edit"), "{screen}");

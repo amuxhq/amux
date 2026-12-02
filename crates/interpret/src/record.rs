@@ -8,8 +8,8 @@
 //! was said: each event's kind and size, a tool's name and the keys of its
 //! input and result, the items it opened, updated and closed by key and
 //! arm, the snapshot's phase and queue, turn ends, effects by kind and size
-//! with the ids they answer, what its two queries answered after the step,
-//! and the check the step broke. Ids, item keys and a tool server's names
+//! with the ids they answer, the messages its pending-messages query
+//! answered after the step, and the check the step broke. Ids, item keys and a tool server's names
 //! become aliases, salted per record, so equal values stay equal within it
 //! and none can be looked up. The checks run in the replay as they ran
 //! live, since they judge the same steps.
@@ -244,7 +244,6 @@ impl Run {
                 .collect::<Vec<_>>(),
             "submitted": alias.ids(&submitted),
             "pending_messages": alias.ids(&pending_messages),
-            "typed_unrecorded": I::typed_unrecorded(&state),
             "turn": turn,
             "phase": phase,
         });
@@ -497,7 +496,6 @@ impl Run {
                 .map(|effect| sparse(effect_record(alias, I::KIND, effect)))
                 .collect::<Vec<_>>(),
             "pending_messages": alias.ids(&I::pending_messages(state)),
-            "typed_unrecorded": I::typed_unrecorded(state),
             "broken": stepped.broken.as_ref().map(|broken| broken.invariant.id),
         });
         if let Value::Object(concluded) = sparse(concluded) {
@@ -744,10 +742,6 @@ fn effect_record(alias: &Alias, kind: wire::Kind, effect: &Effect) -> Value {
         Effect::Exit { .. } => json!({ "effect": "exit" }),
         Effect::Log { line } => json!({ "effect": "log", "bytes": line.len() }),
         Effect::WriteBlob { bytes, .. } => json!({ "effect": "write_blob", "bytes": bytes.len() }),
-        Effect::Terminal(_) => json!({ "effect": "terminal" }),
-        Effect::HookAnswer { id, answer } => {
-            json!({ "effect": "hook_answer", "hook": id, "bytes": answer.len() })
-        }
         Effect::UserMessage {
             uuid,
             text,
@@ -757,12 +751,6 @@ fn effect_record(alias: &Alias, kind: wire::Kind, effect: &Effect) -> Value {
             "id": alias.id(uuid.as_bytes()),
             "bytes": text.len(),
             "attachments": attachments.len(),
-        }),
-        Effect::FollowTranscript { .. } => json!({ "effect": "follow_transcript" }),
-        Effect::FollowSubagent { .. } => json!({ "effect": "follow_subagent" }),
-        Effect::DrainSubagent { last_reply, .. } => json!({
-            "effect": "drain_subagent",
-            "reply_bytes": last_reply.as_ref().map(String::len),
         }),
         Effect::ProviderSession { id } => {
             json!({ "effect": "provider_session", "id": alias.id(id.as_bytes()) })

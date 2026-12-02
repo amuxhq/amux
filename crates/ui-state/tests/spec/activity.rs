@@ -1,7 +1,6 @@
 //! The activity line: derived from the newest items and the phase, timed
 //! against item timestamps with the caller's clock.
 
-use prost::Message as _;
 use ui_state::{ActivityKind, SessionState};
 use wire::{Kind, Phase, ToolState};
 
@@ -58,47 +57,6 @@ fn an_in_flight_tool_is_running_named_by_its_call() {
     }
 }
 
-/// Terminal Claude writes a call's row up to seconds after its PreToolUse
-/// hook; the snapshot names the call meanwhile.
-#[test]
-fn terminal_claudes_announced_call_is_running_until_a_newer_row() {
-    let mut state = working(Kind::ClaudePty);
-    let mut announced = snapshot(Kind::ClaudePty, 2, Phase::Working, &[], &[]);
-    announced.body = wire::ClaudeSnapshot {
-        running_calls: vec![wire::RunningCall {
-            tool_use_id: "t1".into(),
-            tool_name: "Bash".into(),
-            since_ms: 2_500,
-        }],
-        ..Default::default()
-    }
-    .encode_to_vec();
-    apply_checked(&mut state, ev_snapshot(announced));
-    assert_eq!(
-        kind_at(&state, 4_000),
-        (ActivityKind::Running { key: "t1".into() }, 1_500)
-    );
-    // An in-flight row older than the announcement does not hide it.
-    let mut state_with_older_row = state.clone();
-    apply_checked(
-        &mut state_with_older_row,
-        ev_item(command(Kind::ClaudePty, 2, 2, ToolState::Running)),
-    );
-    assert_eq!(
-        kind_at(&state_with_older_row, 4_000).0,
-        ActivityKind::Running { key: "t1".into() }
-    );
-    // A newer in-flight row is the running call.
-    apply_checked(
-        &mut state,
-        ev_item(command(Kind::ClaudePty, 3, 3, ToolState::Running)),
-    );
-    assert_eq!(
-        kind_at(&state, 4_000),
-        (ActivityKind::Running { key: "k3".into() }, 1_000)
-    );
-}
-
 #[test]
 fn an_open_thinking_block_is_thinking() {
     for kind in KINDS {
@@ -108,7 +66,7 @@ fn an_open_thinking_block_is_thinking() {
             ev_item(item(kind, 2, 2, "", Body::Thinking { complete: false })),
         );
         assert_eq!(kind_at(&state, 3_000).0, ActivityKind::Thinking);
-        // Terminal Claude's thinking row lands complete: it stays on Working.
+        // A thinking row that lands complete stays on Working.
         apply_checked(
             &mut state,
             ev_item(item(kind, 2, 3, "", Body::Thinking { complete: true })),
@@ -167,7 +125,7 @@ fn a_provider_retry_shows_its_attempt() {
 
 #[test]
 fn compacting_shows_until_the_compaction_lands() {
-    let kind = Kind::ClaudeSdk;
+    let kind = Kind::Claude;
     let mut state = working(kind);
     apply_checked(&mut state, ev_item(item(kind, 2, 2, "", Body::Compacting)));
     assert_eq!(kind_at(&state, 2_000).0, ActivityKind::Compacting);

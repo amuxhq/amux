@@ -189,11 +189,8 @@ mod tests {
                 (here, helper, "helper", Some(key(paired, remote))),
                 (paired, away, "away", None),
             ] {
-                let mut row = AgentRow::new(
-                    key(host, agent),
-                    wire::Kind::ClaudeSdk,
-                    work.to_string_lossy(),
-                );
+                let mut row =
+                    AgentRow::new(key(host, agent), wire::Kind::Claude, work.to_string_lossy());
                 row.name = name.to_owned();
                 row.parent = parent;
                 row.lifecycle = wire::Lifecycle::Exited as i32;

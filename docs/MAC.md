@@ -21,7 +21,7 @@ the chat and, when open, the tool window — with a hairline between each.
 The panel's corners are inset from the window's and run concentric with
 them; the columns inside it are joined, not separate cards, which keeps the
 window quiet. It is designed as a desktop app — menus, shortcuts, hover,
-drag and drop, the person's own Terminal, Finder and editor — not as the
+drag and drop, the person's own Finder and editor — not as the
 phone's screens made larger.
 
 The app draws its own title row; the system draws nothing there but the
@@ -65,10 +65,8 @@ panel, repository tiles, rows, tabs, chips, cards).
   what Desktop & Dock sets for a title bar (zoom, minimise or nothing).
 - **The agent's menu** is one menu wherever it shows: on the agent's name
   in the title row, on a sidebar card's right-click, and as the menu bar's
-  Agent menu. It opens the agent's own interface in Terminal (⇧⌘T, which
-  runs `amux attach <agent> --in native`) when it has one on this Mac, shows
-  its folder in Finder (⌥⌘R) when the folder is on this Mac, then pins,
-  settles, renames and deletes it. Rename and Delete ask in the window,
+  Agent menu. It shows the agent's folder in Finder (⌥⌘R) when the folder
+  is on this Mac, then pins, settles, renames and deletes it. Rename and Delete ask in the window,
   whichever menu they came from.
 - **The tool window's tabs** stand on the title row over the tool column
   while it is open: Review is the only tool today, with room for terminals
@@ -326,9 +324,7 @@ Codex. A mark is found by the provider's id (`provider-<id>.svg`), and an
 agent with none is named in its mark's place. The built-in agents that
 speak ACP have no mark here: none of Antigravity's, OpenCode's or Grok's
 owners grants one to a client like this (`NOTICE` says why), and an agent a
-person added gets its name, never a mark made up for it. "Open in Terminal"
-is offered only for an agent with a terminal interface of its own, as its
-card or its chat's capabilities say.
+person added gets its name, never a mark made up for it.
 
 The window is one `Place`: the surface, the agent or host open, whether the
 sidebar shows the settled agents, whether the tool window is open, and the

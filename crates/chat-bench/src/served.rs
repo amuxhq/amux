@@ -42,7 +42,7 @@ pub struct Served {
 
 impl Served {
     /// Serves `hosts` (linked as `links` says) with `agents`, each on the
-    /// fake headless Claude playing its parts.
+    /// fake Claude playing its parts.
     pub fn start(hosts: &[&str], links: &[(&str, &str)], agents: &[Agent]) -> Result<Served> {
         let dir = tempfile::Builder::new().prefix("chat-bench").tempdir()?;
         let mut topology = Topology::new();
@@ -58,7 +58,7 @@ impl Served {
                 &script,
                 serde_json::to_vec(&test_chats::script(&agent.name, &agent.parts))?,
             )?;
-            let mut decl = AgentDecl::new(&agent.name, &agent.host).kind(FakeKind::ClaudeSdk);
+            let mut decl = AgentDecl::new(&agent.name, &agent.host).kind(FakeKind::Claude);
             decl.script_file = Some(script);
             topology = topology.agent(decl);
         }

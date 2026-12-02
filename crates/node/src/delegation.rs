@@ -813,7 +813,6 @@ mod tests {
                 .iter()
                 .map(|value| wire::OfferedPermission {
                     value: (*value).into(),
-                    settable: true,
                     normal: *value == "default",
                     ..Default::default()
                 })
@@ -822,7 +821,7 @@ mod tests {
         }
     }
 
-    /// Claude's permissions as headless Claude lists them, auto on the
+    /// Claude's permissions as Claude lists them, auto on the
     /// models that take it.
     fn claude_catalogue() -> Catalogue {
         let mut catalogue = offering(&["default", "acceptEdits", "auto", "bypassPermissions"]);
@@ -856,7 +855,6 @@ mod tests {
                 .iter()
                 .map(|named| wire::OfferedPermission {
                     value: named.value.into(),
-                    settable: true,
                     normal: named.normal,
                     ..Default::default()
                 })

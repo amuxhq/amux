@@ -1,0 +1,39 @@
+## 0 initial
+  composer Send activity=None queue=[] underway=[] refused=[]
+## 2 input {"id":"p1","prompt":{"text":"ask whether to ship"}}
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 4 fact {"channel":"stream","json":{"request":{"display_name":"AskUserQuestion","input":{"questions":[{"header":"Ship","multiSelect":false,"options":[{"description":"Ship it today","label":"Yes"},{"description":"Do not ship it today","label":"No"}],"question":"Ship it today?"}]},"subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"t1"},"request_id":"req-1","type":"control_request"}}
+  ask req-1 -> "t1" 1/1 Open
+    choices 
+    body Question([QuestionView { header: "Ship", question: "Ship it today?", header_runs: ["Ship"], question_runs: ["Ship it today?"], multi_select: false, options: [OptionView { label: "Yes", description: "Ship it today", preview: "", recommended: false, label_runs: ["Yes"], description_runs: ["Ship it today"] }, OptionView { label: "No", description: "Do not ship it today", preview: "", recommended: fal…
+  composer Send activity=None queue=[] underway=[] refused=[]
+## 6 fact {"channel":"stream","json":{"request_id":"req-1","type":"control_cancel_request"}}
+  ask none
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 9 fact {"channel":"stream","json":{"duration_api_ms":3488,"duration_ms":6016,"errors":[],"is_error":true,"num_turns":3,"session_id":"s1","stop_reason":"tool_use","subtype":"error_during_execution","terminal_reason":"aborted_tools","type":"result","uuid":"r1"}}
+  composer Send activity=None queue=[] underway=[] refused=[]
+## 10 input {"id":"p2","prompt":{"text":"ask again"}}
+  composer Send activity=Some(Working) queue=[] underway=[] refused=[]
+## 12 fact {"channel":"stream","json":{"request":{"display_name":"AskUserQuestion","input":{"questions":[{"header":"Ship","multiSelect":false,"options":[{"description":"Ship it today","label":"Yes"},{"description":"Do not ship it today","label":"No"}],"question":"Ship it today?"}]},"subtype":"can_use_tool","tool_name":"AskUserQuestion","tool_use_id":"t2"},"request_id":"req-2","type":"control_request"}}
+  ask req-2 -> "t2" 1/1 Open
+    choices 
+    body Question([QuestionView { header: "Ship", question: "Ship it today?", header_runs: ["Ship"], question_runs: ["Ship it today?"], multi_select: false, options: [OptionView { label: "Yes", description: "Ship it today", preview: "", recommended: false, label_runs: ["Yes"], description_runs: ["Ship it today"] }, OptionView { label: "No", description: "Do not ship it today", preview: "", recommended: fal…
+  composer Send activity=None queue=[] underway=[] refused=[]
+## 13 fact {"channel":"stream","json":{"duration_ms":10,"errors":[],"is_error":true,"session_id":"s1","subtype":"error_during_execution","terminal_reason":"aborted_tools","type":"result","uuid":"r2"}}
+  ask none
+== chat
+     2 70310000-0000-4000-8000-000000000000 Prompt { text: [Text("ask whether to ship")], steered: false }
+     2 turn-line:1 TurnLine(TurnLine { turn: 1, duration_ms: Some(6016), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
+     3 t1 [Dismissed:  skipped=0] Ask(Questions { questions: [QuestionView { header: "Ship", question: "Ship it today?", header_runs: ["Ship"], question_runs: ["Ship it today?"], multi_select: false, options: [OptionView { label: "Yes", description: "Ship it today", preview: "", recommended: false, label_runs: ["Yes"], description_runs: ["Ship it today"] }, OptionView { label: "No", description: "Do…
+     4 70320000-0000-4000-8000-000000000000 Prompt { text: [Text("ask again")], steered: false }
+     4 turn-line:2 TurnLine(TurnLine { turn: 2, duration_ms: Some(10), outcome: Stopped, detail: "", answer: None, open: true, loading: false, unreachable: false, failed: false })
+     5 t2 [Dismissed:  skipped=0] Ask(Questions { questions: [QuestionView { header: "Ship", question: "Ship it today?", header_runs: ["Ship"], question_runs: ["Ship it today?"], multi_select: false, options: [OptionView { label: "Yes", description: "Ship it today", preview: "", recommended: false, label_runs: ["Yes"], description_runs: ["Ship it today"] }, OptionView { label: "No", description: "Do…
+== overview Overview { tasks: None, jobs: [], failed_servers: [], usage_near_limit: None, changes: None }
+== context None sign-in None
+== settings
+  model* unlisted claude-sonnet-5 "Sonnet 5" efforts=[]
+  permission* unlisted "default" "default" unsettable
+  mode* unlisted "default" "default"
+  changes: none
+  command /rename source="" hint="<name>" "Rename the agent"
+  controls: model=Some("Sonnet 5") effort=None permission=None mode=None

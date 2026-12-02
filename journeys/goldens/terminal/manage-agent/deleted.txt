@@ -4,9 +4,7 @@
   + New Agent
 
 
-  ▾ Live 5 ─────────────────────────────────────────────────────────────────────────────────────────────────
-
-    ○ decision-pty  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                    now
+  ▾ Live 4 ─────────────────────────────────────────────────────────────────────────────────────────────────
 
     ○ reviewer  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                        now
 
@@ -15,7 +13,9 @@
 
     ○ decision-codex  Codex · /tmp/journey/aj-xxxxxxxx/net/desk/work                                   now
 
-  › ○ decision-sdk  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                    [x]
+  › ○ decision-claude  Claude · /tmp/journey/aj-xxxxxxxx/net/desk/work                                 [x]
+
+
 
 
 

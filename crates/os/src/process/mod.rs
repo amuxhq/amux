@@ -519,9 +519,8 @@ impl Member {
 /// Ties a process group to the process that started it (Unix).
 ///
 /// A provider leads a process group of its own, so nothing the agent's
-/// death does reaches it: a server on a socket would serve on with no one
-/// to serve, and headless Claude finishes its turn after its input closes,
-/// running tools for no one. The tether is a shell in the provider's process
+/// death does reaches it: Claude finishes its turn after its
+/// input closes, running tools for no one. The tether is a shell in the provider's process
 /// group, reading a pipe only the agent holds: when the agent dies, however
 /// it dies, the pipe closes and the shell sends the group SIGTERM. If
 /// anything of the group, the provider or a process it left, still runs

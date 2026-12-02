@@ -10,9 +10,9 @@ import "amux/v1/dump.proto";
 import "amux/v1/session.proto";
 
 // The agent process's contract with its daemon: the immutable spec file each
-// incarnation starts from, and the frames on the agent directory's ctl.sock
-// and pty.sock. The journal between them frames Step (records.proto). Last,
-// what the agent's tool server asks of the process on private/agent.sock.
+// incarnation starts from, and the frames on the agent directory's ctl.sock.
+// The journal between them frames Step (records.proto). Last, what the
+// agent's tool server asks of the process on private/agent.sock.
 
 // One immutable file per incarnation, spec.<n> in the agent directory. The
 // daemon writes it before each spawn and never rewrites it; a resume writes
@@ -45,10 +45,6 @@ message AgentSpec {
   // message on a parent-driven resume. Daemon-owned; a client never
   // supplies an envelope.
   optional Bootstrap bootstrap = 12;
-  // What the host's provider offers, from the daemon's copy for the host,
-  // for a kind that cannot be asked itself: terminal Claude. Absent when
-  // the host has no copy.
-  optional Catalogue offered = 13;
   // The branch the agent's worktree was made from, when its host made one:
   // what its git facts measure the branch against. Absent otherwise, and
   // the repository's default branch is the base.
@@ -275,57 +271,6 @@ message Verdict {
   // The input id or the envelope id.
   bytes id = 1;
   SendInputResponse verdict = 2;
-}
-
-// pty.sock frames, framed as on ctl.sock. Raw attach is local only: a
-// terminal client on the agent's machine finds pty.sock by path and is
-// attached for as long as it holds the connection. EOF from the agent means
-// the view ended (the agent exited, or a Codex view's process did).
-message PtyFrame {
-  oneof of {
-    // Agent to client, first frame.
-    PtyHello hello = 1;
-    // Agent to client, files mode: the terminal log now ends at this
-    // position.
-    uint64 written = 2;
-    // Agent to client, stream mode: what the view's terminal drew.
-    bytes output = 3;
-    // Client to agent: bytes for the terminal, as typed.
-    bytes keys = 4;
-    // Client to agent.
-    PtyResize resize = 5;
-    // Agent to client, last frame: why the connection ends.
-    string closed = 6;
-    // Client to agent: whether this client's terminal shows the agent's
-    // screen now. A client shows it from the hello until it says false, as
-    // a terminal client does when it leaves the screen for its fleet with
-    // the connection kept, and true again when it comes back.
-    bool shown = 7;
-  }
-}
-
-enum PtyMode {
-  PTY_MODE_UNSPECIFIED = 0;
-  // Terminal Claude: the one terminal's bytes are the pty/ files; the
-  // client reads them by position and the agent says how far they go.
-  PTY_MODE_FILES = 1;
-  // Codex: each connection is its own `codex resume` on the agent's thread,
-  // its bytes streamed and never retained.
-  PTY_MODE_STREAM = 2;
-}
-
-message PtyHello {
-  PtyMode mode = 1;
-  // Files mode: the oldest byte the pty/ files still hold, where a client
-  // rebuilding the screen starts reading.
-  uint64 start = 2;
-  // Files mode: where the terminal log ends now.
-  uint64 written = 3;
-}
-
-message PtyResize {
-  uint32 rows = 1;
-  uint32 cols = 2;
 }
 
 // What an agent's tool server asks its own agent process, on

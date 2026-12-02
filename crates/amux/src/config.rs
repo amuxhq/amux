@@ -320,7 +320,7 @@ mod tests {
         let (_dir, path) = file("# mine\nchannel = \"stable\"\n\n[ui]\ntheme = \"dark\" # kept\n");
         set(&path, "channel", "preview").unwrap();
         set(&path, "telemetry", "false").unwrap();
-        set(&path, "ui.chat_in", "native").unwrap();
+        set(&path, "ui.color", "ansi").unwrap();
         set(&path, "new_agent.claude.model", "sonnet").unwrap();
         set(&path, "new_agent.opencode.model", "anthropic/sonnet").unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
@@ -329,7 +329,7 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("theme = \"dark\" # kept"), "{text}");
-        assert!(text.contains("chat_in = \"native\""), "{text}");
+        assert!(text.contains("color = \"ansi\""), "{text}");
         assert!(text.contains("telemetry = false"), "{text}");
         let config = InstallationConfig::from_file(&path).unwrap();
         assert_eq!(

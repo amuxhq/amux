@@ -3,34 +3,25 @@
 //! What there is to pick comes from the chosen host's catalogue for the
 //! chosen agent, asked of that host before any agent runs there. The
 //! flyover that changes one of them, which a running chat also uses for its
-//! model and effort. And the short form that starts an agent to be used in
-//! its own terminal.
+//! model and effort.
 //!
 //! A person picks from the agents the chosen host offers, each by the name
 //! the host gives it: Claude, Codex, and every other agent the host runs,
-//! a person's own included. What runs behind it is the host's to say (the
-//! kind its entry names for that agent): for Claude, headless or in its
-//! own terminal, as that host's settings choose. Where the person chats
-//! decides only whether an agent with a terminal of its own sets its own
-//! model, effort and mode there.
+//! a person's own included. What runs behind it is the host's to say.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame as Paint;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
-use settings::ChatInSetting;
 use ui_state::FleetState;
-use ui_view::{Changeable, NewAgentChoices, NewAgentPick, Reach, SettingChange, SettingsView};
-use wire::{CreateAgentRequest, Kind, PromptSubmission};
+use ui_view::{NewAgentChoices, NewAgentPick, Reach, SettingChange, SettingsView};
+use wire::{CreateAgentRequest, PromptSubmission};
 
 use crate::editor::Editor;
 use crate::text::{self, push};
 use crate::theme::Theme;
 
-/// The agents `host` offers, in the order its entry lists them. The form
-/// for an agent used in its own terminal lists them all too: one with no
-/// terminal here opens in its chat instead, and says why, as an agent on
-/// another computer does.
+/// The agents `host` offers, in the order its entry lists them.
 pub fn offered<'a>(fleet: &'a FleetState, host: &[u8]) -> Vec<&'a wire::ProviderOnHost> {
     fleet
         .host(host)
@@ -85,7 +76,6 @@ pub struct Setup {
     /// The provider's id; empty until the host has said what it offers,
     /// when it is the first the host lists.
     pub agent: String,
-    pub chat_in: ChatInSetting,
     /// None runs the provider's default.
     pub model: Option<String>,
     pub effort: Option<String>,
@@ -106,10 +96,6 @@ pub struct Setup {
     /// The model and effort copied from a running chat, which are not the
     /// person's picks until changed.
     pub copied: (Option<String>, Option<String>),
-    /// The kind the chosen host starts the chosen agent as, and whether it
-    /// has a terminal of its own, taken as the agent starts.
-    pub host_kind: Kind,
-    pub attachable: bool,
     /// The folders the chosen host offers, once it has said: its repositories,
     /// then the folders its agents ran in lately.
     pub folders: Option<(Vec<u8>, Vec<String>)>,
@@ -117,11 +103,10 @@ pub struct Setup {
 
 impl Setup {
     /// From home: the defaults, in the folder the client started in.
-    pub fn defaults(chat_in: ChatInSetting, working_dir: &str, local_host: &[u8]) -> Setup {
+    pub fn defaults(working_dir: &str, local_host: &[u8]) -> Setup {
         Setup {
             name: None,
             agent: String::new(),
-            chat_in,
             model: None,
             effort: None,
             permission: None,
@@ -132,8 +117,6 @@ impl Setup {
             local_host: local_host.to_vec(),
             worktree: false,
             copied: (None, None),
-            host_kind: Kind::Unspecified,
-            attachable: false,
             folders: None,
         }
     }
@@ -141,8 +124,6 @@ impl Setup {
     /// With no agent chosen, or one the chosen host does not offer, the
     /// first the host offers, once it has said; the picks made for another
     /// agent do not carry over.
-    /// Takes, too, the kind the host starts the agent as and whether it
-    /// has a terminal of its own, as the host says them now.
     pub fn settle(&mut self, fleet: &FleetState) {
         let listed = offered(fleet, &self.host);
         if !listed.iter().any(|offer| offer.provider == self.agent)
@@ -155,11 +136,6 @@ impl Setup {
                 self.start_from_defaults();
             }
         }
-        let offer = listed.iter().find(|offer| offer.provider == self.agent);
-        self.host_kind = offer.map_or(Kind::Unspecified, |offer| offer.kind());
-        self.attachable = offer
-            .and_then(|offer| offer.capabilities())
-            .is_some_and(|can| can.attachable);
     }
 
     /// Why the first message's attachments cannot go to the picked agent,
@@ -170,7 +146,7 @@ impl Setup {
         let can = fleet
             .host(&self.host)
             .and_then(|entry| entry.provider(&self.agent))
-            .and_then(|offer| offer.capabilities().cloned())?;
+            .and_then(|offer| offer.capabilities)?;
         let what = match ui_view::untaken_by(&can, attachments)? {
             ui_view::Untaken::Images => "images",
             ui_view::Untaken::Files => "files",
@@ -190,11 +166,10 @@ impl Setup {
         self.copied = (None, None);
     }
 
-    /// A running agent's settings, to start a sibling where the person
-    /// chats now: whatever the chat did not report is left to its host.
-    pub fn sibling(mut self, provider: &str, chat_in: ChatInSetting) -> Setup {
+    /// A running agent's settings, to start a sibling: whatever the chat
+    /// did not report is left to its host.
+    pub fn sibling(mut self, provider: &str) -> Setup {
         self.agent = provider.to_owned();
-        self.chat_in = chat_in;
         self.offered = None;
         self.copied = (self.model.clone(), self.effort.clone());
         self
@@ -249,7 +224,7 @@ impl Setup {
     }
 
     /// The setup as it starts: with the kind its host starts the agent as
-    /// now, and whether the agent has a terminal of its own.
+    /// now.
     pub fn started(&self, fleet: &FleetState) -> Box<Setup> {
         let mut setup = self.clone();
         setup.settle(fleet);
@@ -386,13 +361,10 @@ impl Setup {
     pub fn offers(&self, item: Item) -> bool {
         let view = self.view();
         match item {
-            Item::Model => self.offered.is_none() || view.changeable.model == Changeable::Pick,
-            Item::Effort => view.changeable.effort == Changeable::Pick,
-            Item::Permission => {
-                view.changeable.permission == Changeable::Pick
-                    || view.changeable.mode == Changeable::Pick
-            }
-            Item::Mode => view.changeable.mode == Changeable::Pick,
+            Item::Model => self.offered.is_none() || view.changeable.model,
+            Item::Effort => view.changeable.effort,
+            Item::Permission => view.changeable.permission || view.changeable.mode,
+            Item::Mode => view.changeable.mode,
             Item::Name | Item::Kind | Item::Folder | Item::Host | Item::Worktree => true,
         }
     }
@@ -545,22 +517,15 @@ impl Setup {
     }
 
     /// The create request, with the first prompt when there is one: the
-    /// agent in the kind its host starts it as, with what was picked. An
-    /// agent used in its own terminal sets its model, effort, permission and
-    /// mode there, so none goes. It is made on the chosen host,
-    /// [`Setup::host`], which the call is addressed to; the request itself
-    /// names no host.
+    /// agent in the kind its host starts it as, with what was picked. It is
+    /// made on the chosen host, [`Setup::host`], which the call is addressed
+    /// to; the request itself names no host.
     pub fn request(
         &self,
         agent_id: Vec<u8>,
         prompt: Option<PromptSubmission>,
     ) -> CreateAgentRequest {
-        let own = self.chat_in == ChatInSetting::Native && self.attachable;
-        let chosen = if own {
-            NewAgentChoices::default()
-        } else {
-            self.chosen()
-        };
+        let chosen = self.chosen();
         CreateAgentRequest {
             agent_id,
             name: self.name.clone(),
@@ -568,9 +533,9 @@ impl Setup {
             initial_prompt: prompt,
             new_workspace: self.worktree,
             // What a chat's sibling merely copied is not the person's pick.
-            remember_model: !own && self.model.is_some() && self.model != self.copied.0,
-            remember_effort: !own && self.effort.is_some() && self.effort != self.copied.1,
-            ..ui_view::create_request(&self.agent, self.host_kind, &chosen)
+            remember_model: self.model.is_some() && self.model != self.copied.0,
+            remember_effort: self.effort.is_some() && self.effort != self.copied.1,
+            ..ui_view::create_request(&self.agent, &chosen)
         }
     }
 }
@@ -727,7 +692,9 @@ pub(crate) fn permission_choices(view: &SettingsView) -> Vec<Choice> {
         .collect()
 }
 
-/// The modes, the one in force marked.
+/// The modes, the one in force marked. A current mode the catalogue does
+/// not list is shown but not picked: the agent did not offer it, so
+/// setting it could only fail.
 pub(crate) fn mode_choices(view: &SettingsView) -> Vec<Choice> {
     view.modes
         .iter()
@@ -736,7 +703,7 @@ pub(crate) fn mode_choices(view: &SettingsView) -> Vec<Choice> {
             detail: String::new(),
             value: mode.value.clone(),
             current: mode.current,
-            disabled: !mode.settable,
+            disabled: mode.unlisted,
             typed: false,
             caution: false,
         })
@@ -750,10 +717,10 @@ pub(crate) fn mode_choices(view: &SettingsView) -> Vec<Choice> {
 /// neither can be picked.
 pub(crate) fn controls_picker(view: &SettingsView) -> Option<Picker> {
     let mut sections = Vec::new();
-    if view.changeable.permission == Changeable::Pick {
+    if view.changeable.permission {
         sections.push((Item::Permission, "Permission", permission_choices(view)));
     }
-    if view.changeable.mode == Changeable::Pick {
+    if view.changeable.mode {
         sections.push((Item::Mode, "Mode", mode_choices(view)));
     }
     match sections.len() {
@@ -771,10 +738,7 @@ pub(crate) fn controls_picker(view: &SettingsView) -> Option<Picker> {
 /// keeps every key at 80 columns; the picker's title names both sections,
 /// and Shift+Tab's hint already names the mode.
 pub(crate) fn controls_words(view: &SettingsView) -> Option<&'static str> {
-    match (
-        view.changeable.permission == Changeable::Pick,
-        view.changeable.mode == Changeable::Pick,
-    ) {
+    match (view.changeable.permission, view.changeable.mode) {
         (true, _) => Some("permission"),
         (false, true) => Some("mode"),
         (false, false) => None,
@@ -1277,525 +1241,46 @@ pub fn draw_flyover(
     }
 }
 
-/// A row of the form for an agent used in its own terminal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Field {
-    Name,
-    Kind,
-    Folder,
-    Host,
-    Worktree,
-}
-
-/// The form's rows, in order.
-const FIELDS: [Field; 5] = [
-    Field::Name,
-    Field::Kind,
-    Field::Folder,
-    Field::Host,
-    Field::Worktree,
-];
-
-/// What a click on the form lands on.
-#[derive(Clone, Debug, PartialEq)]
-pub enum FormHit {
-    Field(Field),
-    /// An agent, by its provider's id.
-    Agent(String),
-    Host(String),
-    Folder(String),
-    Worktree,
-    Start,
-    Cancel,
-}
-
-/// What a key or click on the form did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FormOutcome {
-    None,
-    Start,
-    Close,
-}
-
-/// The form that starts an agent to be used in its own terminal, drawn as
-/// a modal over home: no prompt and no model, effort or mode, which that
-/// terminal sets itself. Every choice sits in the form, changed in place.
-/// Esc backs out one level: out of typing, then out of the form.
-#[derive(Debug)]
-pub struct Form {
-    pub field: Field,
-    /// A text row (name, folder) has the keys for typing.
-    pub typing: bool,
-    name: Editor,
-    folder: Editor,
-}
-
-/// The form's label column.
-const LABEL: usize = 10;
-/// The widest the modal is drawn, inside its border.
-const MODAL_MOST: usize = 68;
-
-impl Form {
-    /// It opens typing into the name.
-    pub fn new(setup: &Setup) -> Form {
-        let mut name = Editor::default();
-        name.set(setup.name.as_deref().unwrap_or(""), Vec::new());
-        let mut folder = Editor::default();
-        folder.set(&setup.shown(&setup.folder), Vec::new());
-        Form {
-            field: Field::Name,
-            typing: true,
-            name,
-            folder,
-        }
-    }
-
-    /// The chosen host said which folders it offers: an empty folder
-    /// field takes the one the setup filled from them.
-    pub fn folders_arrived(&mut self, setup: &Setup) {
-        if self.folder.is_empty() && !setup.folder.is_empty() {
-            self.folder.set(&setup.shown(&setup.folder), Vec::new());
-        }
-    }
-
-    /// The typed name and folder into `setup`, before it starts.
-    pub fn apply(&self, setup: &mut Setup) {
-        setup.pick(Item::Name, self.name.text());
-        setup.pick(Item::Folder, self.folder.text());
-    }
-
-    /// Starts the agent, or with no folder yet, has the person type one.
-    fn start(&mut self, setup: &mut Setup) -> FormOutcome {
-        self.apply(setup);
-        // A name the host would refuse is fixed here, not after the prompt.
-        if setup
-            .name
-            .as_deref()
-            .is_some_and(|name| wire::agent_name_problem(name).is_some())
-        {
-            self.field = Field::Name;
-            self.typing = true;
-            return FormOutcome::None;
-        }
-        if setup.folder.is_empty() {
-            self.field = Field::Folder;
-            self.typing = true;
-            return FormOutcome::None;
-        }
-        FormOutcome::Start
-    }
-
-    /// Another host: the folder field follows the folder chosen there.
-    fn host_changed(&mut self, setup: &mut Setup) {
-        setup.fill_folder();
-        self.folder.set(&setup.shown(&setup.folder), Vec::new());
-    }
-
-    fn text_row(field: Field) -> bool {
-        matches!(field, Field::Name | Field::Folder)
-    }
-
-    /// The folders matching what is typed.
-    fn folders(&self, setup: &Setup) -> Vec<String> {
-        let typed = self.folder.text().trim().to_lowercase();
-        setup
-            .folder_choices()
-            .into_iter()
-            .map(|folder| setup.shown(&folder))
-            .filter(|folder| typed.is_empty() || folder.to_lowercase().contains(&typed))
-            .collect()
-    }
-
-    fn move_field(&mut self, step: isize) {
-        let at = FIELDS.iter().position(|f| *f == self.field).unwrap_or(0) as isize;
-        let next = (at + step).clamp(0, FIELDS.len() as isize - 1) as usize;
-        self.field = FIELDS[next];
-    }
-
-    /// The next choice on a choice row, or the worktree flipped.
-    fn change(&mut self, setup: &mut Setup, fleet: &FleetState, step: isize) {
-        match self.field {
-            Field::Kind => {
-                let listed = offered(fleet, &setup.host);
-                if !listed.is_empty() {
-                    let at = listed
-                        .iter()
-                        .position(|offer| offer.provider == setup.agent)
-                        .unwrap_or(0) as isize;
-                    let next = (at + step).rem_euclid(listed.len() as isize) as usize;
-                    let id = listed[next].provider.clone();
-                    setup.pick(Item::Kind, &id);
-                }
-            }
-            Field::Host => {
-                let choices = hosts(fleet, setup, false);
-                let at = choices.iter().position(|c| c.current).unwrap_or(0);
-                let next = Picker::step(&choices, at, step);
-                if let Some(choice) = choices.get(next) {
-                    setup.pick(Item::Host, &choice.value);
-                    self.host_changed(setup);
-                }
-            }
-            Field::Worktree => setup.pick(Item::Worktree, ""),
-            Field::Name | Field::Folder => {}
-        }
-    }
-
-    pub fn key(&mut self, setup: &mut Setup, fleet: &FleetState, key: KeyEvent) -> FormOutcome {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        if self.typing {
-            match key.code {
-                KeyCode::Esc => self.typing = false,
-                KeyCode::Enter => {
-                    self.typing = false;
-                    self.move_field(1);
-                }
-                KeyCode::Up | KeyCode::BackTab => {
-                    self.typing = false;
-                    self.move_field(-1);
-                }
-                KeyCode::Down => {
-                    self.typing = false;
-                    self.move_field(1);
-                }
-                // The folder's best match fills it; again, it moves on.
-                KeyCode::Tab => {
-                    let top = (self.field == Field::Folder)
-                        .then(|| self.folders(setup).into_iter().next())
-                        .flatten()
-                        .filter(|top| top != self.folder.text().trim());
-                    match top {
-                        Some(top) => self.folder.set(&top, Vec::new()),
-                        None => {
-                            self.typing = false;
-                            self.move_field(1);
-                        }
-                    }
-                }
-                _ if self.field == Field::Name => {
-                    self.name.key(key);
-                }
-                _ => {
-                    self.folder.key(key);
-                }
-            }
-            return FormOutcome::None;
-        }
-        match key.code {
-            KeyCode::Esc => return FormOutcome::Close,
-            KeyCode::Up | KeyCode::BackTab => self.move_field(-1),
-            KeyCode::Down | KeyCode::Tab => self.move_field(1),
-            KeyCode::Char('k') if !ctrl => self.move_field(-1),
-            KeyCode::Char('j') if !ctrl => self.move_field(1),
-            KeyCode::Left => self.change(setup, fleet, -1),
-            KeyCode::Right => self.change(setup, fleet, 1),
-            KeyCode::Char('h') if !ctrl => self.change(setup, fleet, -1),
-            KeyCode::Char('l') if !ctrl => self.change(setup, fleet, 1),
-            KeyCode::Char(' ') if self.field == Field::Worktree => setup.pick(Item::Worktree, ""),
-            KeyCode::Enter if Self::text_row(self.field) => self.typing = true,
-            KeyCode::Enter => return self.start(setup),
-            _ => {}
-        }
-        FormOutcome::None
-    }
-
-    /// A click on the form.
-    pub fn click(&mut self, setup: &mut Setup, hit: FormHit) -> FormOutcome {
-        match hit {
-            FormHit::Field(field) => {
-                self.field = field;
-                self.typing = Self::text_row(field);
-            }
-            FormHit::Agent(id) => {
-                self.field = Field::Kind;
-                self.typing = false;
-                setup.pick(Item::Kind, &id);
-            }
-            FormHit::Host(value) => {
-                self.field = Field::Host;
-                self.typing = false;
-                setup.pick(Item::Host, &value);
-                self.host_changed(setup);
-            }
-            FormHit::Folder(folder) => {
-                self.field = Field::Folder;
-                self.folder.set(&folder, Vec::new());
-            }
-            FormHit::Worktree => {
-                self.field = Field::Worktree;
-                self.typing = false;
-                setup.pick(Item::Worktree, "");
-            }
-            FormHit::Start => return self.start(setup),
-            FormHit::Cancel => return FormOutcome::Close,
-        }
-        FormOutcome::None
-    }
-
-    /// The keys for where the form is, as (key, action) pairs.
-    fn legend(&self) -> Vec<(&'static str, &'static str)> {
-        if self.typing {
-            let mut keys = vec![("enter", "next")];
-            if self.field == Field::Folder {
-                keys.push(("tab", "fill"));
-            }
-            keys.push(("esc", "done"));
-            return keys;
-        }
-        let mut keys = match self.field {
-            Field::Name | Field::Folder => vec![("enter", "edit")],
-            Field::Kind | Field::Host => vec![("enter", "start"), ("←→", "choose")],
-            Field::Worktree => vec![("enter", "start"), ("space", "toggle")],
-        };
-        keys.push(("↑↓", "move"));
-        keys.push(("esc", "cancel"));
-        keys
-    }
-
-    /// The modal, at most `room` columns wide: its lines, each line's click
-    /// targets as (line, from, to, hit) in the modal's own columns, and the
-    /// cursor's (column, line) while a text row is typed into. `error` is
-    /// why the last start failed, said under the rows.
-    #[allow(clippy::type_complexity)]
-    pub fn modal(
-        &self,
-        setup: &Setup,
-        fleet: &FleetState,
-        error: Option<&str>,
-        room: usize,
-        theme: Theme,
-    ) -> (
-        Vec<Line<'static>>,
-        Vec<(usize, usize, usize, FormHit)>,
-        Option<(usize, usize)>,
-    ) {
-        let inner = room.saturating_sub(4).min(MODAL_MOST);
-        let wide = inner;
-        let edge = theme.hairline();
-        let mut rows: Vec<(Line<'static>, Vec<(usize, usize, FormHit)>, bool)> = Vec::new();
-        let mut cursor = None;
-        rows.push((Line::default(), Vec::new(), false));
-        for field in FIELDS {
-            let current = self.field == field;
-            let mut line = Line::from(Span::raw(" "));
-            let label = match field {
-                Field::Name => "Name",
-                Field::Kind => "Agent",
-                Field::Folder => "Folder",
-                Field::Host => "Device",
-                Field::Worktree => "Worktree",
-            };
-            let label_ink = if current {
-                theme.bright()
-            } else {
-                theme.muted()
-            };
-            push(&mut line, format!("{label:<LABEL$}"), label_ink, wide);
-            let mut spots = vec![(0, text::line_width(&line), FormHit::Field(field))];
-            // A choice as a chip: the chosen one on the highlight surface (a
-            // step further on the current row), the rest plain.
-            let mut chip =
-                |line: &mut Line<'static>, words: String, on: bool, off: bool, hit: FormHit| {
-                    let from = text::line_width(line);
-                    let style = if off {
-                        theme.faint()
-                    } else if on && current {
-                        theme.chip_raised()
-                    } else if on {
-                        theme.chip()
-                    } else {
-                        theme.text()
-                    };
-                    push(line, format!(" {words} "), style, wide);
-                    if !off {
-                        spots.push((from, text::line_width(line), hit));
-                    }
-                    push(line, " ", theme.text(), wide);
-                };
-            match field {
-                Field::Name | Field::Folder => {
-                    let editor = if field == Field::Name {
-                        &self.name
-                    } else {
-                        &self.folder
-                    };
-                    let at = text::line_width(&line);
-                    if editor.is_empty() {
-                        let hint = if field == Field::Name {
-                            "named automatically"
-                        } else {
-                            "a folder on that device"
-                        };
-                        push(&mut line, hint, theme.faint(), wide);
-                    } else {
-                        push(&mut line, editor.text(), theme.text(), wide);
-                        if field == Field::Name {
-                            name_problem(&mut line, editor.text(), theme);
-                        }
-                    }
-                    if current && self.typing {
-                        cursor = Some((at + editor.cursor_chars(), rows.len()));
-                    }
-                }
-                Field::Kind => {
-                    for offer in offered(fleet, &setup.host) {
-                        // A chip shares its line with the others, so it
-                        // says only that the agent is signed out; the
-                        // picker gives the host's words for signing in.
-                        let mut words = offer.name().to_owned();
-                        if offer.signed_in() == Some(false) {
-                            words.push_str(" · not signed in");
-                        }
-                        chip(
-                            &mut line,
-                            words,
-                            offer.provider == setup.agent,
-                            false,
-                            FormHit::Agent(offer.provider.clone()),
-                        );
-                    }
-                }
-                Field::Host => {
-                    for host in hosts(fleet, setup, false) {
-                        let words = if host.detail.is_empty() {
-                            host.label.clone()
-                        } else {
-                            format!("{} · {}", host.label, host.detail)
-                        };
-                        chip(
-                            &mut line,
-                            words,
-                            host.current,
-                            host.disabled,
-                            FormHit::Host(host.value.clone()),
-                        );
-                    }
-                }
-                Field::Worktree => {
-                    let from = text::line_width(&line);
-                    let mark = if setup.worktree { "[✓] " } else { "[ ] " };
-                    push(&mut line, mark, theme.text(), wide);
-                    push(&mut line, "new worktree", theme.text(), wide);
-                    spots.push((from, text::line_width(&line), FormHit::Worktree));
-                }
-            }
-            rows.push((line, spots, current));
-            // Typing a folder: the folders it could be, under it.
-            if field == Field::Folder && current && self.typing {
-                let folders = self.folders(setup);
-                let mut more = Line::from(Span::raw(" ".repeat(1 + LABEL)));
-                let mut spots = Vec::new();
-                for (i, folder) in folders.iter().take(4).enumerate() {
-                    if i > 0 {
-                        push(&mut more, " · ", theme.faint(), wide);
-                    }
-                    let from = text::line_width(&more);
-                    let ink = if i == 0 { theme.muted() } else { theme.faint() };
-                    push(&mut more, folder.clone(), ink, wide);
-                    spots.push((
-                        from,
-                        text::line_width(&more),
-                        FormHit::Folder(folder.clone()),
-                    ));
-                }
-                if !folders.is_empty() {
-                    rows.push((more, spots, false));
-                }
-            }
-        }
-        if let Some(error) = error {
-            rows.push((Line::default(), Vec::new(), false));
-            let words = format!("Could not start the agent: {error}");
-            for words in text::wrap(&words, wide.saturating_sub(2)) {
-                let mut line = Line::from(Span::raw(" "));
-                push(&mut line, words, theme.warning(), wide);
-                rows.push((line, Vec::new(), false));
-            }
-        }
-        rows.push((Line::default(), Vec::new(), false));
-        let mut buttons = Line::from(Span::raw(" "));
-        let mut spots = Vec::new();
-        for (words, hit) in [("[Start]", FormHit::Start), ("[Cancel]", FormHit::Cancel)] {
-            let from = text::line_width(&buttons);
-            push(&mut buttons, words, theme.text(), wide);
-            spots.push((from, text::line_width(&buttons), hit));
-            push(&mut buttons, "  ", theme.text(), wide);
-        }
-        rows.push((buttons, spots, false));
-        let mut legend = Line::from(Span::raw(" "));
-        for (i, (keys, action)) in self.legend().into_iter().enumerate() {
-            if i > 0 {
-                push(&mut legend, "   ", theme.faint(), wide);
-            }
-            push(&mut legend, keys, theme.muted(), wide);
-            push(&mut legend, format!(" {action}"), theme.faint(), wide);
-        }
-        rows.push((legend, Vec::new(), false));
-
-        // In its hairline border, the title on the top edge; the current row
-        // on the flat highlight, edge to edge inside the border.
-        let mut lines = Vec::new();
-        let mut hits = Vec::new();
-        let mut top = Line::from(Span::styled("╭─ ", edge));
-        push(&mut top, "New Agent", theme.muted(), inner + 4);
-        push(&mut top, " ", edge, inner + 4);
-        let used = text::line_width(&top);
-        push(
-            &mut top,
-            "─".repeat((inner + 3).saturating_sub(used)),
-            edge,
-            inner + 4,
-        );
-        push(&mut top, "╮", edge, inner + 4);
-        lines.push(top);
-        let highlight = theme.row_surface();
-        for (at, (line, spots, current)) in rows.into_iter().enumerate() {
-            let mut body = Line::default();
-            for span in line.spans {
-                push(&mut body, &span.content, span.style, inner);
-            }
-            text::pad_to(&mut body, inner);
-            if current && let Some(surface) = highlight {
-                for span in &mut body.spans {
-                    if span.style.bg.is_none() {
-                        span.style = span.style.patch(surface);
-                    }
-                }
-            }
-            let mut row = Line::from(Span::styled("│ ", edge));
-            row.spans.extend(body.spans);
-            push(&mut row, " │", edge, inner + 4);
-            lines.push(row);
-            for (from, to, hit) in spots {
-                hits.push((1 + at, 2 + from, 2 + to.min(inner), hit));
-            }
-        }
-        let mut bottom = Line::from(Span::styled("╰", edge));
-        push(&mut bottom, "─".repeat(inner + 2), edge, inner + 4);
-        push(&mut bottom, "╯", edge, inner + 4);
-        lines.push(bottom);
-        (
-            lines,
-            hits,
-            cursor.map(|(col, line)| ((2 + col).min(inner + 1), 1 + line)),
-        )
-    }
-}
-
-/// After a typed agent name, why the host will refuse it, if it will.
-fn name_problem(line: &mut Line<'static>, typed: &str, theme: Theme) {
-    if let Some(problem) = wire::agent_name_problem(typed.trim()) {
-        line.spans.push(Span::styled(" · ", theme.muted()));
-        line.spans.push(Span::styled(
-            crate::words::name_problem(problem),
-            theme.warning(),
-        ));
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{host_of_value, host_value};
+    use ui_view::{ModeChoice, SettingsView};
+
+    use super::{host_of_value, host_value, mode_choices};
+
+    /// A mode the agent reports but its catalogue does not list stays in
+    /// the picker as the current one, and cannot be picked: setting it
+    /// would ask for a mode the agent never offered.
+    #[test]
+    fn an_unlisted_current_mode_is_shown_but_not_picked() {
+        let mode = |value: &str, current, unlisted| ModeChoice {
+            value: value.into(),
+            display_name: value.into(),
+            current,
+            unlisted,
+            normal: value == "default",
+        };
+        let view = SettingsView {
+            modes: vec![
+                mode("default", false, false),
+                mode("plan", false, false),
+                mode("odd", true, true),
+            ],
+            ..SettingsView::default()
+        };
+        let choices = mode_choices(&view);
+        let picked: Vec<_> = choices
+            .iter()
+            .map(|choice| (choice.value.as_str(), choice.current, choice.disabled))
+            .collect();
+        assert_eq!(
+            picked,
+            [
+                ("default", false, false),
+                ("plan", false, false),
+                ("odd", true, true)
+            ]
+        );
+    }
 
     /// A host id survives a choice's value whatever its bytes: ids are
     /// rarely valid text.

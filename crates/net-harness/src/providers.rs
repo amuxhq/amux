@@ -111,8 +111,7 @@ pub(crate) fn choose(
     script: &Path,
 ) -> std::io::Result<()> {
     let kind = match kind {
-        FakeKind::ClaudePty => "claude_pty",
-        FakeKind::ClaudeSdk => "claude_sdk",
+        FakeKind::Claude => "claude",
         FakeKind::Codex => "codex",
     };
     dispatch::choose(

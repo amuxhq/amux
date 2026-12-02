@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use interpret::claude_sdk::ClaudeSdk;
+use interpret::claude::Claude;
 use interpret::{Channel, Event, Fact, Interpreter, checks};
 use net_harness::{AgentDecl, Net, Topology};
 use provider_fakes::script::Step;
@@ -139,18 +139,18 @@ fn an_agents_record_that_broke_a_check_reproduces_it_at_its_event() {
     ];
     let spec = wire::AgentSpec {
         agent_id: b"agent".to_vec(),
-        kind: wire::Kind::ClaudeSdk as i32,
+        kind: wire::Kind::Claude as i32,
         incarnation: 1,
         provider_command: "/usr/local/bin/claude".into(),
         ..wire::AgentSpec::default()
     };
-    let (state, _) = ClaudeSdk::initial(&spec);
+    let (state, _) = Claude::initial(&spec);
     let mut ring = Vec::new();
     for event in &events {
         ring.extend(serde_json::to_vec(&interpret::ring::Entry::of(event)).unwrap());
         ring.push(b'\n');
     }
-    let record = interpret::record::record::<ClaudeSdk>(
+    let record = interpret::record::record::<Claude>(
         &spec,
         [7; 16],
         Value::Null,

@@ -121,9 +121,6 @@ pub struct Launch {
     /// The folders the host offers new agents first, as its person chose
     /// them (`repositories`).
     pub repositories: Vec<PathBuf>,
-    /// Which Claude a new agent on this host runs, as the host publishes it
-    /// to every client.
-    pub claude_kind: wire::Kind,
     /// How old the host's copy of what a provider offers may grow before
     /// it is asked again.
     pub catalogue_max_age_ms: i64,
@@ -197,7 +194,6 @@ impl Default for Launch {
             replica_budget_bytes: REPLICA_BUDGET_BYTES,
             replica_blob_budget_bytes: REPLICA_BLOB_BUDGET_BYTES,
             repositories: Vec::new(),
-            claude_kind: wire::Kind::ClaudeSdk,
             catalogue_max_age_ms: 30 * 60_000,
             catalogue_recheck_ms: 60_000,
             ask_providers_at_start: false,
@@ -283,13 +279,9 @@ pub enum RegistryError {
     /// program, so the agent ended for good with its last process.
     #[error("agent {0} cannot reopen its conversation, so it ended for good with its process")]
     Unresumable(AgentId),
-    #[error("{}", kind_not_run_words(.host, *.kind, *.runs_none))]
-    KindNotRun {
-        host: String,
-        kind: Kind,
-        /// The host runs no agents at all, as a phone does.
-        runs_none: bool,
-    },
+    /// The host runs no agents at all, as a phone does; it names itself.
+    #[error("{0} runs no agents; start the agent on a host that runs them")]
+    RunsNoAgents(String),
     /// A create whose parent this host already sees as exited or deleted:
     /// the child would only be stopped again by the family rule.
     #[error("agent {0} has ended and starts no more agents")]
@@ -343,21 +335,6 @@ pub struct Ingested {
     pub frames: u64,
 }
 
-/// Why a host will not start an agent of a kind, as a sentence.
-fn kind_not_run_words(host: &str, kind: Kind, runs_none: bool) -> String {
-    if runs_none {
-        return format!("{host} runs no agents; start the agent on a host that runs them");
-    }
-    let kind = match kind {
-        Kind::ClaudePty => "terminal Claude",
-        Kind::ClaudeSdk => "headless Claude",
-        Kind::Codex => "Codex",
-        Kind::Acp => "ACP",
-        Kind::Unspecified => "these",
-    };
-    format!("{host} does not run {kind} agents")
-}
-
 /// Why `name`, given to an agent, is refused: the rule every client
 /// checks, then the device names no file on Windows can have, which the
 /// daemon refuses on every OS.
@@ -401,7 +378,7 @@ impl RegistryError {
             | Self::ReservedName(_)
             | Self::ForAgents(_)
             | Self::UnknownModel(_) => ErrorCode::InvalidArgument,
-            Self::KindNotRun { .. }
+            Self::RunsNoAgents(_)
             | Self::UnknownAgent(_)
             | Self::AgentNotInstalled { .. }
             | Self::Unresumable(_)
@@ -1163,9 +1140,9 @@ impl ProfileRuntime {
     /// calling agent and a person's agent has none, so no request can name
     /// another. One of this host's agents that names no folder starts its
     /// child where it works itself; an agent of another host has no folder
-    /// here to start from, so it must name one. Whether this host runs the
-    /// kind asked for is this host's own word, and a kind it does not run
-    /// is refused. A create for an agent that has already exited, or is
+    /// here to start from, so it must name one. A host that runs no agents
+    /// refuses every create, and the kind is this host's own word, from the
+    /// provider. A create for an agent that has already exited, or is
     /// gone, is refused by the family rule as the row is written. Returns
     /// once the process has sent its Hello, or has already exited.
     pub(crate) async fn create(
@@ -1201,7 +1178,7 @@ impl ProfileRuntime {
         if matches!(caller, Caller::Agent { .. }) {
             crate::delegation::only_picks(&request)?;
         }
-        let kind = self.provider_kind(&request.provider, request.kind())?;
+        let kind = self.provider_kind(&request.provider)?;
         let mut request = request;
         // An ACP agent's model as its session names it, a person's start
         // and an agent's alike.
@@ -1250,7 +1227,6 @@ impl ProfileRuntime {
         // efforts a remembered model takes.
         let offered = self.offers().offered(&provider);
         let filled = spec::with_remembered(
-            kind,
             &provider,
             &asked,
             &request.args,
@@ -1318,7 +1294,6 @@ impl ProfileRuntime {
                 created_at_ms: 0,
                 incarnation: 1,
                 bootstrap,
-                offered: None,
                 base_branch: None,
                 fork: delegated.as_ref().and_then(|(_, fork)| fork.clone()),
             },
@@ -1480,52 +1455,31 @@ impl ProfileRuntime {
         let _ = answers.next().await;
     }
 
-    /// The kind a new agent of `provider` runs as on this host: `asked`,
-    /// else the one this host starts the provider as. Refused for a
-    /// provider this host does not know and for a kind it does not run the
-    /// provider as, in words naming this host.
-    fn provider_kind(&self, provider: &str, asked: Kind) -> Result<Kind, RegistryError> {
-        let host = self
-            .edge()
-            .map_or_else(|| "this device".to_owned(), |edge| edge.host_name());
-        let runs: Vec<Kind> = self
-            .edge()
-            .map_or_else(link_layer::routing::local_kinds, |edge| {
-                edge.kinds().to_vec()
-            });
-        if runs.is_empty() {
-            return Err(RegistryError::KindNotRun {
-                host,
-                kind: asked,
-                runs_none: true,
-            });
+    /// The kind a new agent of `provider` runs as on this host: Claude
+    /// as Claude, Codex as Codex, and an ACP agent the config names as ACP.
+    /// Refused, in words naming this host, by a host that runs no agents,
+    /// and for a provider this host does not know.
+    fn provider_kind(&self, provider: &str) -> Result<Kind, RegistryError> {
+        if let Some(edge) = self.edge()
+            && !edge.runs_agents()
+        {
+            return Err(RegistryError::RunsNoAgents(edge.host_name()));
         }
-        if provider.is_empty() {
-            return Err(RegistryError::NoProvider);
-        }
-        let launch = self.launch();
-        // amux's own providers, then the ACP agents the config names, as
-        // the host's entry lists them.
-        let (default, kinds) = match provider {
-            wire::agents::CLAUDE => (launch.claude_kind, crate::offers::own_kinds(provider)),
-            wire::agents::CODEX => (Kind::Codex, crate::offers::own_kinds(provider)),
-            agent if launch.agents.iter().any(|program| program.id == agent) => {
-                (Kind::Acp, &[Kind::Acp][..])
+        match provider {
+            "" => Err(RegistryError::NoProvider),
+            wire::agents::CLAUDE => Ok(Kind::Claude),
+            wire::agents::CODEX => Ok(Kind::Codex),
+            agent
+                if self
+                    .launch()
+                    .agents
+                    .iter()
+                    .any(|program| program.id == agent) =>
+            {
+                Ok(Kind::Acp)
             }
-            agent => return Err(RegistryError::UnknownAgent(agent.to_owned())),
-        };
-        let kind = match asked {
-            Kind::Unspecified => default,
-            asked => asked,
-        };
-        if !kinds.contains(&kind) || !runs.contains(&kind) {
-            return Err(RegistryError::KindNotRun {
-                host,
-                kind,
-                runs_none: false,
-            });
+            agent => Err(RegistryError::UnknownAgent(agent.to_owned())),
         }
-        Ok(kind)
     }
 
     /// Starts an exited agent's next incarnation, its queue seeded by
@@ -1601,30 +1555,12 @@ impl ProfileRuntime {
                 created_at_ms: 0,
                 incarnation: previous.incarnation + 1,
                 bootstrap,
-                offered: None,
                 base_branch: previous.base_branch.clone(),
                 // A later incarnation reopens the agent's own conversation.
                 fork: None,
             },
         )
         .map(Some)
-    }
-
-    /// What the host's provider offers, for a kind that cannot ask its
-    /// provider itself: terminal Claude takes what the host's Claude offers
-    /// in the folder the agent works in, which includes the project's own
-    /// commands.
-    async fn offered_to(&self, kind: Kind, cwd: &str) -> Option<wire::Catalogue> {
-        if kind != Kind::ClaudePty {
-            return None;
-        }
-        self.folder_catalogue(wire::agents::CLAUDE, Path::new(cwd))
-            .await
-            .ok()
-            .map(|offered| wire::Catalogue {
-                new_agent: None,
-                ..offered.catalogue
-            })
     }
 
     /// Starts the process the core asked for: the handle at once, so the
@@ -1659,8 +1595,7 @@ impl ProfileRuntime {
     }
 
     /// Writes the spec, binds the tools socket and spawns `amux agent
-    /// <dir>`. A terminal Claude spec takes what the host's Claude offers
-    /// in the folder the agent works in. An agent in a wt tree runs in the
+    /// <dir>`. An agent in a wt tree runs in the
     /// tree's environment, joined to its provider's; one that does not load
     /// is left out, so the agent that would fix it still runs, and its
     /// workspace shows why.
@@ -1672,9 +1607,6 @@ impl ProfileRuntime {
         workspace: Option<daemon_core::workspaces::Key>,
         handle: &Arc<AgentHandle>,
     ) -> io::Result<()> {
-        if spec.offered.is_none() {
-            spec.offered = self.offered_to(spec.kind(), &spec.cwd).await;
-        }
         if let Some(workspace) = workspace
             && workspace.kind == daemon_core::workspaces::Kind::Wt
         {

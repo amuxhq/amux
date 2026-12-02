@@ -1,5 +1,5 @@
 //! Codex under the real provider: `just live codex all`, or one scenario
-//! such as `just live codex attach`.
+//! such as `just live codex interrupt`.
 //! See live/mod.rs for what a run judges and reports.
 
 mod live;

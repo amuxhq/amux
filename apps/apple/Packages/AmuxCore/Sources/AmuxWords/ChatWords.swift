@@ -179,9 +179,8 @@ public enum ChatWords {
         }
     }
 
-    /// A permission decision as meta: allowed or denied, its scope, the
-    /// note, and where it was answered. The outcome word is left off when
-    /// the verb already says it.
+    /// A permission decision as meta: allowed or denied, its scope and the
+    /// note. The outcome word is left off when the verb already says it.
     public static func decision(
         _ decision: Decision, verbSaysIt: Bool = false, note: Bool = true
     ) -> String {
@@ -197,7 +196,6 @@ public enum ChatWords {
         }
         if let granted = decision.granted { parts.append(grant(granted)) }
         if note, let words = decision.note { parts.append("“\(firstLine(words))”") }
-        if decision.elsewhere { parts.append(String(localized: "in the terminal")) }
         return parts.joined(separator: " · ")
     }
 
@@ -1151,26 +1149,6 @@ public enum ChatWords {
     /// one: it starts in the one its own settings name.
     public static let agentsOwnMode = String(localized: "Agent’s default")
 
-    /// How the model and effort change where only the agent's own commands
-    /// change them, typed in the composer; nil where a pick does.
-    public static func byTyping(_ changeable: Changeability) -> String? {
-        switch (changeable.model, changeable.effort) {
-        case (.byTyping(let model), .byTyping(let effort)):
-            String(localized: "To change the model or effort, type \(model) <name> or \(effort) <level> in the composer.")
-        case (.byTyping(let model), _):
-            String(localized: "To change the model, type \(model) <name> in the composer.")
-        case (_, .byTyping(let effort)):
-            String(localized: "To change the effort, type \(effort) <level> in the composer.")
-        default: nil
-        }
-    }
-
-    /// Where the permission changes only by stepping through the agent's
-    /// own cycle.
-    public static var cyclesOnly: String {
-        String(localized: "Terminal Claude changes permission only by cycling through its permissions.")
-    }
-
     /// The permissions card's heading, by the agent's program as its host
     /// names it.
     public static func permissionsHeading(_ provider: String?) -> String {
@@ -1256,7 +1234,7 @@ public enum ChatWords {
         case .form(let server, _, _): return String(localized: "\(server) needs details")
         case .link(let server, _, _, _): return String(localized: "\(server) wants you to open a link")
         case .access: return String(localized: "Wants more access")
-        case .unanswerable: return String(localized: "Can’t answer this here")
+        case .unknown: return String(localized: "Can’t answer this here")
         }
     }
 
@@ -1323,8 +1301,7 @@ public enum ChatWords {
         return String(localized: "Switches to \(modeName.isEmpty ? mode : modeName)")
     }
 
-    /// A choice on a button: the likely allow reads "Allow" beside Deny,
-    /// and terminal Claude's one deny reads "Deny" though it always stops.
+    /// A choice on a button: the likely allow reads "Allow" beside Deny.
     public static func button(_ choice: Choice) -> String {
         switch choice.outcome {
         case .allowOnce: String(localized: "Allow")

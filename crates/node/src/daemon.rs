@@ -100,7 +100,7 @@ pub(crate) struct Installation {
     generation: u64,
     /// The machine has booted since the daemon before this one started.
     rebooted: bool,
-    /// What each profile opens with; its repositories and Claude kind
+    /// What each profile opens with; its repositories and remembered picks
     /// follow the settings, so a profile opened after a change starts with
     /// it.
     launch: Mutex<Launch>,
@@ -161,11 +161,11 @@ impl Installation {
     }
 
     /// Puts what changed in the settings into force: every profile's
-    /// repositories, Claude kind, name and the ACP agents it knows. Only
+    /// repositories, remembered picks, name and the ACP agents it knows. Only
     /// what changed since they were last applied moves, so what an embedder
     /// gave a host at start stands until the person changes that setting.
     pub(crate) fn apply(&self, config: &settings::InstallationConfig) {
-        let (repositories, kind, renamed, new_agent, agents) = {
+        let (repositories, renamed, new_agent, agents) = {
             let mut last = self.applied.lock().unwrap();
             let new_agent = (last.new_agent != config.new_agent).then(|| config.new_agent.clone());
             // The next spawn or resume starts an agent's program as the
@@ -179,16 +179,13 @@ impl Installation {
             });
             let repositories =
                 (last.repositories != config.repositories).then(|| config.repositories());
-            let kind = (crate::host_settings::claude_kind(&last)
-                != crate::host_settings::claude_kind(config))
-            .then(|| crate::host_settings::claude_kind(config));
             let renamed = (last.host_name != config.host_name).then(|| {
                 let name = config.host_name().into_string();
                 self.edge.lock().unwrap().host_name.clone_from(&name);
                 name
             });
             *last = config.clone();
-            (repositories, kind, renamed, new_agent, agents)
+            (repositories, renamed, new_agent, agents)
         };
         self.awake.keep_awake(config.keep_awake);
         let wanted = config.experiments.in_effect();
@@ -197,21 +194,13 @@ impl Installation {
             *was = wanted;
             moved
         });
-        if repositories.is_none()
-            && kind.is_none()
-            && renamed.is_none()
-            && new_agent.is_none()
-            && agents.is_none()
-        {
+        if repositories.is_none() && renamed.is_none() && new_agent.is_none() && agents.is_none() {
             return;
         }
         {
             let mut launch = self.launch.lock().unwrap();
             if let Some(repositories) = &repositories {
                 launch.repositories.clone_from(repositories);
-            }
-            if let Some(kind) = kind {
-                launch.claude_kind = kind;
             }
             if let Some(new_agent) = &new_agent {
                 launch.new_agent.clone_from(new_agent);
@@ -232,16 +221,13 @@ impl Installation {
             if let Some(repositories) = &repositories {
                 launch.repositories.clone_from(repositories);
             }
-            if let Some(kind) = kind {
-                launch.claude_kind = kind;
-            }
             if let Some(new_agent) = &new_agent {
                 launch.new_agent.clone_from(new_agent);
             }
             if let Some(agents) = &agents {
                 launch.agents.clone_from(agents);
             }
-            if kind.is_some() || new_agent.is_some() {
+            if new_agent.is_some() {
                 runtime.offers().remembered_changed(&launch);
             }
             runtime.set_launch(launch);

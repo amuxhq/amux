@@ -280,8 +280,7 @@ that provider reads (`crates/agent/src/provider.rs`):
 
 | Kind | What the provider receives |
 | --- | --- |
-| `claude_pty` | The prompt typed into the terminal with each placeholder replaced by its element, blob paths included. |
-| `claude_sdk` | A user message whose text carries the elements with paths. When the prompt has images, the content is blocks instead: the text split at each image's element, with the image's bytes as a native image block right after it, typed by its bytes. An image whose bytes are not a native image gets no block. A page review's screenshots are images too, each a block after the review's element. |
+| `claude` | A user message whose text carries the elements with paths. When the prompt has images, the content is blocks instead: the text split at each image's element, with the image's bytes as a native image block right after it, typed by its bytes. An image whose bytes are not a native image gets no block. A page review's screenshots are images too, each a block after the review's element. |
 | `codex` | The turn's input with each attachment appended after the text as its element text naming its blob's path, and an image whose bytes are a native image then as a `localImage` item naming the same path; a page review's screenshots follow its element the same way. |
 | `acp` | A `session/prompt` whose text blocks carry each element with its path at its place. After an image's element comes an `image` block with its base64 bytes, when the agent's `initialize` said it takes images and the bytes are a native image. After a file's element (or a patch, or an image sent as no image block) comes an embedded `resource` block with its contents, text where they are UTF-8, when the agent said it takes embedded context. What the agent takes neither way reaches it as the element alone, and clients refuse an attachment the agent's capabilities rule out before it is uploaded. |
 
@@ -297,8 +296,7 @@ hash; a file that cannot be brought refuses the message in words. The
 recipient's interpreter hands the attachments on with the message, and its
 agent process writes each element at its place with the path of the
 recipient's own copy, exactly as for a person's prompt: in the user message
-for headless Claude, in the text on the messaging socket for terminal Claude,
-and in the injected message's text for Codex. The message's item, in the
+for Claude and in the injected message's text for Codex. The message's item, in the
 sender's chat and in the recipient's, carries the attachments rather than
 their elements.
 
@@ -320,7 +318,7 @@ and the person's words, then the snapshot the line numbers are on and a
 command that shows what changed since, writing nothing
 ([what the agent reads](REVIEWS.md#what-the-agent-reads)). The model reads
 it as an ordinary `text` element, escaped as above; the `review_attachment`
-live recordings of headless Claude and Codex check that each quotes the code
+live recordings of Claude and Codex check that each quotes the code
 exactly and can run the command, Codex inside its read-only sandbox.
 
 Its `reviews/1` entry is a `SentReview`: the review's id, the round the

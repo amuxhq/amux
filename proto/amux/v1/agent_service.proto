@@ -72,12 +72,6 @@ message CreateAgentRequest {
   // (ProviderOnHost.provider). Refused with FAILED_PRECONDITION for one
   // the host does not list.
   string provider = 4;
-  // Which of the provider's interpreters runs it, among the ones its
-  // descriptor lists (ProviderDescriptor.kinds): only Claude has two, its
-  // own terminal and headless. Unspecified is the descriptor's own kind.
-  // Refused with FAILED_PRECONDITION for a kind the provider does not run
-  // on this host.
-  Kind kind = 5;
   // The model, effort, permission and mode to start on, by the values the
   // provider's catalogue lists; each absent leaves the host's remembered
   // pick, else the provider's own. A person picks any of them but a
@@ -158,11 +152,6 @@ message SetFilingResponse {
 message ResumeAgentRequest {
   bytes agent_id = 1;
   optional PromptSubmission initial_prompt = 2;
-  // Resume it only if it is suspended (live with no process), as when a
-  // client acts on a row it holds that may be out of date: an agent stopped
-  // since is refused with FAILED_PRECONDITION rather than started again.
-  // Unset, any agent that is not running is resumed.
-  bool if_suspended = 3;
 }
 
 message ResumeAgentResponse {

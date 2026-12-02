@@ -59,8 +59,6 @@ pub fn settings() -> wire::Settings {
         host_name: "desk".to_owned(),
         start_at_login: Some(false),
         keep_awake: false,
-        chat_in: wire::ChatIn::Amux as i32,
-        claude_kind: wire::Kind::Unspecified as i32,
         telemetry: true,
         auto_reports: false,
         experiments: Vec::new(),
@@ -418,7 +416,7 @@ pub fn settings_page(signed_in: bool) -> SettingsScene {
         screen: SettingsScreen::new(settings, Some(profile(signed_in)), "Mac"),
     };
     if !signed_in {
-        for _ in 0..10 {
+        for _ in 0..9 {
             scene.key(KeyCode::Down);
         }
     }

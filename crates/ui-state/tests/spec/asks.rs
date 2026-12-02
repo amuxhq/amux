@@ -77,7 +77,7 @@ fn asks_keep_the_interpreters_order_and_the_head_comes_first() {
 /// ask closes on a provider fact, never on a reply or a timer.
 #[test]
 fn ask_closes_on_fact() {
-    let kind = Kind::ClaudePty;
+    let kind = Kind::Claude;
     let mut tape = Tape::new(with_phase(agent(kind), Phase::NeedsYou));
     tape.apply(
         "snapshot: needs you",

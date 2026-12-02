@@ -3,8 +3,7 @@
 //! host's name, capabilities and whether its rows are current. The core is
 //! told this host's own entry as the shell describes it, whenever what it
 //! is made of moves: the edge starting, signing in or out, a provider's
-//! offer read again, the settings changing its name, its Claude kind or
-//! its agents.
+//! offer read again, the settings changing its name or its agents.
 
 use wire::HostEntry;
 

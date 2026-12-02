@@ -43,7 +43,7 @@ pub use composer::{
     CONTEXT_NEAR_FULL_PERCENT, CommandMatch, ComposerView, ContextView, Lands, PASTE_CHARS,
     PASTE_LINES, QueuedRow, RefusedPrompt, SentPrompt, SignInView, Underway, Untaken,
     command_matches, composer, context, pastes_as_attachment, prompts_underway, queue_rows,
-    refused_prompts, sign_in, switched_away, untaken, untaken_by, untaken_file,
+    refused_prompts, sign_in, untaken, untaken_by, untaken_file,
 };
 pub use feed::{
     Feed, FeedCache, FeedChanges, FoldState, Splice, TurnToggle, earlier_work_id, feed,
@@ -82,10 +82,10 @@ pub use segments::{
     AttachmentView, ProsePart, Segment, SentReviewRef, THUMBNAIL_SIZE_LIMIT, prose_parts, segments,
 };
 pub use settings::{
-    Changeability, Changeable, ClientCommand, CommandView, ControlsSummary, EffortChoice,
-    ModeChoice, ModelChoice, NewAgentChoices, NewAgentPick, PermissionChoice, SettingChange,
-    SettingsView, Slash, controls, cycle_step, new_agent_pick, new_agent_settings, next_setting,
-    setting_input, settings, slash, typed_setting,
+    Changeability, ClientCommand, CommandView, ControlsSummary, EffortChoice, ModeChoice,
+    ModelChoice, NewAgentChoices, NewAgentPick, PermissionChoice, SettingChange, SettingsView,
+    Slash, controls, cycle_step, new_agent_pick, new_agent_settings, next_setting, setting_input,
+    settings, slash,
 };
 pub use subagents::{
     ChatAgents, GroupState, GroupView, OpenedAgent, SubagentGroup, chat_agents, group_state,

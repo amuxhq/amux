@@ -82,28 +82,16 @@ pub struct Script {
     /// The model the session reports when the launch names none.
     #[serde(default)]
     pub model: Option<String>,
-    /// The models the session offers: headless Claude's initialize answer,
+    /// The models the session offers: Claude's initialize answer,
     /// Codex's `model/list`. None scripted offers the session's model with
     /// efforts low, medium and high.
     #[serde(default)]
     pub models: Vec<OfferedModel>,
-    /// The commands the session offers: headless Claude's slash commands,
+    /// The commands the session offers: Claude's slash commands,
     /// Codex's skills.
     #[serde(default)]
     pub commands: Vec<OfferedCommand>,
-    /// Terminal Claude offers auto mode. Its permission menu offers to
-    /// switch to it, as 2.1.283 does in manual mode: "Yes, and switch to
-    /// auto mode" sits third and No fourth. Its plan menu starts in it, as
-    /// 2.1.296 does: "Yes, and use auto mode" first, "Yes, manually approve
-    /// edits" second, and no entry that accepts edits.
-    #[serde(default)]
-    pub offers_auto_mode: bool,
-    /// Terminal Claude has not been told to trust its working directory:
-    /// its first screen asks, with No preselected, and No or Escape exits
-    /// with code 1.
-    #[serde(default)]
-    pub untrusted_folder: bool,
-    /// The tool servers headless Claude reports at the start of each turn,
+    /// The tool servers Claude reports at the start of each turn,
     /// with their state (`connected`, `failed`, `needs-auth`).
     #[serde(default)]
     pub servers: Vec<ServerState>,
@@ -111,7 +99,7 @@ pub struct Script {
     /// streams them, as a model writing does.
     #[serde(default)]
     pub chunk_ms: u64,
-    /// How long each completed turn says it took (headless Claude's result
+    /// How long each completed turn says it took (Claude's result
     /// `duration_ms`, which a chat shows as "Worked 6m"); 1 ms when unset.
     #[serde(default)]
     pub turn_ms: Option<u64>,
@@ -125,13 +113,14 @@ pub struct Script {
     /// fake's own when unset.
     #[serde(default)]
     pub version: Option<String>,
-    /// The provider is signed out of its account: headless Claude's
+    /// The provider is signed out of its account: Claude's
     /// initialize answer names no account, Codex's `account/read` none.
     #[serde(default)]
     pub signed_out: bool,
-    /// Codex asked to finish (SIGTERM) takes this many milliseconds to exit
-    /// once its running turn has ended, still holding its thread, as a real
-    /// server can take seconds. None by default: it exits at once.
+    /// Codex asked to finish (the end of its input, or SIGTERM) takes this
+    /// many milliseconds to exit once its running turn has ended, still
+    /// holding its thread, as a real server can take seconds. None by
+    /// default: it exits at once.
     #[serde(default)]
     pub exit_ms: u64,
     /// What an ACP agent is and offers (fake-acp only).
@@ -238,7 +227,7 @@ pub struct OfferedMode {
     pub description: Option<String>,
 }
 
-/// A tool server as headless Claude reports it.
+/// A tool server as Claude reports it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServerState {
@@ -260,7 +249,7 @@ pub struct OfferedModel {
     pub efforts: Vec<String>,
     #[serde(default)]
     pub default_effort: Option<String>,
-    /// The model id an alias stands for, as headless Claude reports it
+    /// The model id an alias stands for, as Claude reports it
     /// ("default" stands for "claude-opus-5[1m]").
     #[serde(default)]
     pub resolved_model: Option<String>,
@@ -329,11 +318,11 @@ pub enum Step {
     TurnEnd,
     /// Exit the provider process with this code, mid-turn or not.
     Exit { code: i32 },
-    /// The account's usage limits as the provider reports them (headless
-    /// Claude, Codex).
+    /// The account's usage limits as the provider reports them
+    /// (Claude, Codex).
     Usage(Usage),
     /// The provider's credential is refused, and the turn fails on it:
-    /// headless Claude says so in an error message, without retrying, and
+    /// Claude says so in an error message, without retrying, and
     /// ends the turn; Codex reconnects a few times and fails the turn.
     AuthFailed { message: String },
     /// Play `steps` this many times in a row, as if written out: a flood
@@ -455,7 +444,7 @@ pub struct Subagent {
     #[serde(default)]
     pub await_read: bool,
     /// Started in the background, as Claude starts one unless its call asks
-    /// otherwise (headless Claude only): its call returns at once, the
+    /// otherwise (Claude only): its call returns at once, the
     /// turn that started it goes on and may end while it works, and its
     /// steps play while no turn runs. Its end starts a turn of its own on
     /// its notification, which plays the script's next steps.
@@ -559,21 +548,6 @@ pub enum Ask {
     },
     /// Wider access for the rest of the turn or session (Codex).
     Grant { reason: String, paths: Vec<String> },
-    /// A tool server's form, or link when `link` is set, that terminal
-    /// Claude shows in its own terminal while the server's `tool` call
-    /// runs. It stays open until the interrupt key cancels it, or until
-    /// `wait_for` exists, when it counts as answered there and the call
-    /// returns `output`.
-    ToolServerDialog {
-        server: String,
-        tool: String,
-        #[serde(default)]
-        link: bool,
-        #[serde(default)]
-        wait_for: Option<PathBuf>,
-        #[serde(default)]
-        output: String,
-    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -640,7 +614,7 @@ impl PartialEq for Schema {
 pub const SCHEMA_SLOT: &str = "__fake_schema__";
 
 /// One option of a question: its label, or the label with a description
-/// and a preview (headless and terminal Claude).
+/// and a preview (Claude).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum QuestionOption {
@@ -691,7 +665,7 @@ impl QuestionOption {
 #[serde(deny_unknown_fields)]
 pub struct Usage {
     /// `allowed`, `allowed_warning` (near a limit) or `rejected` (a limit
-    /// reached), in headless Claude's words.
+    /// reached), in Claude's words.
     pub status: String,
     pub windows: Vec<UsageWindow>,
 }
@@ -764,7 +738,6 @@ impl Ask {
             Ask::Form { .. } => "form",
             Ask::Link { .. } => "link",
             Ask::Grant { .. } => "grant",
-            Ask::ToolServerDialog { .. } => "tool_server_dialog",
         }
     }
 }

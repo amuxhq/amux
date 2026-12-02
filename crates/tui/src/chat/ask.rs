@@ -31,8 +31,6 @@ pub enum AskAction {
     /// The answer was not confirmed: send it again, or forget it.
     Resend,
     Discard,
-    /// Hand the terminal to the agent's own interface.
-    Attach,
     /// Open a link in the person's browser; the ask stays.
     OpenUrl(String),
 }
@@ -93,9 +91,6 @@ pub struct AskUi {
     noting: bool,
     /// The terminal's rows, so a question's preview leaves the feed room.
     room: usize,
-    /// The agent's own terminal can be attached, for what this client
-    /// cannot answer.
-    attach: bool,
     /// Why the open form field's value was refused, until it changes.
     invalid: Option<FieldProblem>,
     /// Per question, what was typed in its field but not answered with:
@@ -584,7 +579,9 @@ impl AskUi {
                 return self.question_key_boxed(card, &questions, key);
             }
             AskBody::Link { .. } => return self.link_key(card, key),
-            AskBody::Unanswerable { .. } => return self.unanswerable_key(key),
+            // What this client cannot answer takes no key: only Ctrl+X
+            // ends it.
+            AskBody::Unknown => return AskAction::None,
             _ => {}
         }
         let count = box_choices(card).len();
@@ -644,13 +641,7 @@ impl AskUi {
                 return self.question_click(card, &questions, spot);
             }
             AskBody::Link { .. } => return self.link_click(card, spot),
-            AskBody::Unanswerable { .. } => {
-                return if self.attach && matches!(spot, BoxSpot::Choice(0)) {
-                    AskAction::Attach
-                } else {
-                    AskAction::None
-                };
-            }
+            AskBody::Unknown => return AskAction::None,
             _ => {}
         }
         match spot {
@@ -753,9 +744,7 @@ impl AskUi {
             } => {
                 return self.link_lines(server, message, url, *local_page, width, theme);
             }
-            AskBody::Unanswerable { reason } => {
-                return self.unanswerable_lines(reason, width, theme);
-            }
+            AskBody::Unknown => return self.unknown_lines(width, theme),
             _ => {}
         }
         let mut head = Line::from(Span::styled("● ", theme.attention()));
@@ -1197,21 +1186,17 @@ impl QuestionRows {
 /// tool server's form can be declined; an agent's questions replied to in
 /// the person's own words.
 fn way_out(card: &AskCard) -> bool {
-    match card.body {
-        AskBody::Form { .. } => true,
-        AskBody::Question(_) => card.question_reply,
-        _ => false,
-    }
+    matches!(card.body, AskBody::Form { .. } | AskBody::Question(_))
 }
 
 /// Whether a boxed question can be left unanswered.
 fn skips(card: &AskCard) -> bool {
-    matches!(card.body, AskBody::Question(_)) && card.question_skip
+    matches!(card.body, AskBody::Question(_))
 }
 
 /// Whether a boxed question takes a note on each question.
 fn takes_notes(card: &AskCard) -> bool {
-    matches!(card.body, AskBody::Question(_)) && card.question_note
+    matches!(card.body, AskBody::Question(_))
 }
 
 /// "The shell", "The fleet, The chat", "The fleet, tmux style": an answer
@@ -1372,14 +1357,11 @@ impl AskUi {
     }
 
     /// The first question that must be answered before sending and is
-    /// not: a form's field with a problem, or with an agent that takes no
-    /// question unanswered, any.
+    /// not: a form's field with a problem. A question may be left
+    /// unanswered.
     fn missing(&self, card: &AskCard) -> Option<usize> {
         match card.body {
             AskBody::Form { .. } => self.form_problems().first().map(|p| p.field as usize),
-            AskBody::Question(_) if !card.question_skip => {
-                self.picks.iter().position(|pick| !pick.answered())
-            }
             _ => None,
         }
     }
@@ -1716,10 +1698,7 @@ impl AskUi {
                 };
                 return Some(keys(&[("enter", enter), STOP, more]));
             }
-            AskBody::Unanswerable { .. } if self.attach => {
-                return Some(keys(&[("enter", "open the terminal"), STOP]));
-            }
-            AskBody::Unanswerable { .. } => return Some(keys(&[STOP])),
+            AskBody::Unknown => return Some(keys(&[STOP])),
             _ => return None,
         };
         if !matches!(card.state, CardState::Open | CardState::Rejected(_)) {
@@ -1962,10 +1941,8 @@ impl AskUi {
                     out.lines.push(row);
                 }
                 let words = pick_words(question, &self.picks[at]);
-                let (words, ink) = if words.is_empty() && card.question_skip {
+                let (words, ink) = if words.is_empty() {
                     ("skipped".to_owned(), theme.faint())
-                } else if words.is_empty() {
-                    ("not answered".to_owned(), theme.faint())
                 } else if lit {
                     (words, theme.bright())
                 } else {
@@ -2448,9 +2425,8 @@ impl AskUi {
     }
 
     /// How many rows the terminal has, so previews leave the feed room.
-    pub fn set_room(&mut self, rows: usize, attach: bool) {
+    pub fn set_room(&mut self, rows: usize) {
         self.room = rows;
-        self.attach = attach;
     }
 
     /// A question's rows at `width`: its options (with their descriptions
@@ -3068,16 +3044,7 @@ impl AskUi {
         out
     }
 
-    /// What this client cannot answer: Enter opens the agent's own
-    /// terminal where that is possible; otherwise only Ctrl+X ends it.
-    fn unanswerable_key(&mut self, key: KeyEvent) -> AskAction {
-        if self.attach && key.code == KeyCode::Enter {
-            return AskAction::Attach;
-        }
-        AskAction::None
-    }
-
-    fn unanswerable_lines(&self, reason: &str, width: usize, theme: Theme) -> BoxLines {
+    fn unknown_lines(&self, width: usize, theme: Theme) -> BoxLines {
         let mut out = BoxLines {
             lines: Vec::new(),
             cursor: None,
@@ -3087,24 +3054,11 @@ impl AskUi {
         push(&mut head, "Can't answer this here", theme.text(), width);
         out.lines.push(head);
         out.lines.push(Line::default());
-        let reason = if reason.is_empty() {
-            "The agent is showing something this build cannot read."
-        } else {
-            reason
-        };
+        let reason = "The agent is asking something this version of amux can't read. Interrupt the turn to move on.";
         for part in text::wrap(reason, width.max(1)) {
             let mut line = Line::default();
             push(&mut line, part, theme.muted(), width);
             out.lines.push(line);
-        }
-        if self.attach {
-            out.lines.push(Line::default());
-            let mut row = Line::default();
-            push(&mut row, "› ", theme.attention(), width);
-            push(&mut row, "Open Claude's terminal", theme.bright(), width);
-            out.spots
-                .push((out.lines.len(), (0, width), BoxSpot::Choice(0)));
-            out.lines.push(row);
         }
         out
     }
@@ -3118,7 +3072,7 @@ mod tests {
     /// An authored form card with a Submit that sends Claude's accept.
     fn form_card(schema: &[u8]) -> AskCard {
         AskCard {
-            kind: wire::Kind::ClaudeSdk,
+            kind: wire::Kind::Claude,
             key: "ask".into(),
             item_key: "item".into(),
             position: 1,
@@ -3140,9 +3094,6 @@ mod tests {
                     ..Default::default()
                 }),
             }],
-            question_note: false,
-            question_skip: false,
-            question_reply: false,
             reply_instead: false,
             stops_turn: true,
             default_to_no: false,
@@ -3178,8 +3129,8 @@ mod tests {
         let AskAction::Answer(input) = action else {
             panic!("{action:?}");
         };
-        let Some(wire::KindInput::ClaudeSdk(wire::ClaudeSdkInput {
-            of: Some(wire::claude_sdk_input::Of::Answer(answer)),
+        let Some(wire::KindInput::Claude(wire::ClaudeInput {
+            of: Some(wire::claude_input::Of::Answer(answer)),
         })) = input.decode_body()
         else {
             panic!("{input:?}");

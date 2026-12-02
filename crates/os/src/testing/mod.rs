@@ -19,6 +19,14 @@ pub fn is_private(path: &std::path::Path) -> std::io::Result<bool> {
     crate::fs::is_private(path)
 }
 
+/// Whether a [`crate::process::Family`]'s processes can outlive the process
+/// holding it for a moment after it dies, so a test needs no `cfg` to say
+/// so. On Unix each member's process group is asked to finish by its tether
+/// once the holder dies, and a process slow to finish (Codex can take
+/// seconds) is still running meanwhile. On Windows the family's job is the
+/// tether, and ends every process in it with the holder.
+pub const FAMILY_OUTLIVES_ITS_HOLDER: bool = cfg!(unix);
+
 /// The variable Buck's test runner (`build/test-runner.py`) sets for every
 /// test it runs.
 pub const TEST_RUNNER_ENV: &str = "AMUX_TEST_RUNNER";

@@ -191,12 +191,12 @@ async fn kill_ends_the_process_group_at_once_and_writes_nothing() {
     agent
         .wait("the turn is under way", |log| log.has_text("busy"))
         .await;
-    assert!(running(&marker), "the provider is running");
+    assert!(running_mentioning(&marker), "the provider is running");
 
     daemon.kill().await;
     assert_eq!(agent.exit().await, ExitCause::Killed);
     agent
-        .until("the provider is gone", || !running(&marker))
+        .until("the provider is gone", || !running_mentioning(&marker))
         .await;
     assert_eq!(agent.log().boundaries(), vec!["STARTED".to_owned()]);
     agent.assert_released();
@@ -346,13 +346,13 @@ async fn a_stop_mid_command_ends_stopped_at_once_and_leaves_no_command_running()
     agent.ready().await;
     assert_eq!(daemon.prompt(b"p1", "build it").await, Verdict::Accepted);
     agent
-        .until("the command is running", || running(&marker))
+        .until("the command is running", || running_mentioning(&marker))
         .await;
 
     daemon.stop().await;
     let cause = agent.exit().await;
     // The marker alone: Windows names the command `"…sleep.exe" 600.…`.
-    let left = running(&marker);
+    let left = running_mentioning(&marker);
     kill_mentioning(&marker);
     assert!(
         !left,

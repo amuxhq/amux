@@ -415,9 +415,11 @@ sandboxed one. The store, every output and every result, is on the runner's
 disk, and the job keeps it in GitHub's cache between runs
 (`macos-<job>-store-*`), restoring the newest any run of that job kept.
 A push therefore rebuilds and reruns only what its change reaches. Each
-job's CAS holds at most 6 GiB, the tests job's 12 (its `JOB_CAS_GIB`;
-compressed, a store is about a fifth of that), so the four stores and the
-other jobs' caches fit in the 10 GB GitHub keeps for the repository; past
+job's CAS holds at most its `JOB_CAS_GIB`: 10 GiB for the iPhone app,
+whose cold build writes 5.8, 6 for the Mac app, 12 for the tests and 8 for
+the journeys (compressed, a store is about a fifth of that), so the four
+stores and the other jobs' caches fit in the 10 GB GitHub keeps for the
+repository; past
 the cap the least recently used outputs go, and an action whose outputs
 went runs again. After saving, a job deletes its older stores
 (`scripts/ci_cache.py`): GitHub evicts the least recently used entry past

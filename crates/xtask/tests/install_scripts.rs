@@ -488,6 +488,18 @@ public static class StandIn {
         bin(feed).join("amux-launch.exe")
     }
 
+    /// An earlier release's launcher, as [`installed_before`] leaves it.
+    const OLD_LAUNCHER: &[u8] = b"amux-launch 9.9.8";
+
+    /// The install folder an earlier install left, put in place rather than
+    /// installed: the script reads nothing there but the files, and each
+    /// run of it is most of a minute on CI's Windows runner. The amux in it
+    /// is the test's own ([`run_stand_in`]).
+    fn installed_before(feed: &Feed) {
+        std::fs::create_dir_all(bin(feed)).unwrap();
+        std::fs::write(launcher(feed), OLD_LAUNCHER).unwrap();
+    }
+
     /// The names in the install folder, sorted.
     fn listing(feed: &Feed) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(bin(feed))
@@ -695,15 +707,14 @@ public static class StandIn {
 
     /// An installed amux that is running can't be replaced: the script
     /// stops amux, moves what still runs aside to a fresh `.old.<n>`, and
-    /// installs; the next install sweeps the copy away once it has exited.
-    /// A stand-in whose `server stop` succeeds and which goes on running
-    /// is the running amux.
+    /// installs. A stand-in whose `server stop` succeeds and which goes on
+    /// running is the running amux. The next install sweeping the copy away
+    /// is [`a_reinstall_sweeps_only_amuxs_own_set_aside_names`].
     #[test]
-    fn a_running_amux_is_moved_aside_and_swept_once_it_has_exited() {
+    fn a_running_amux_is_moved_aside_for_the_new_build() {
         let feed = honest();
-        let output = install(&feed, None);
-        assert!(output.status.success(), "{}", said(&output));
-        let (_, running) = run_stand_in(&feed);
+        installed_before(&feed);
+        let (_, _running) = run_stand_in(&feed);
 
         let output = install(&feed, None);
         let text = said(&output);
@@ -711,15 +722,11 @@ public static class StandIn {
         assert!(text.contains("stand-in: server stop"), "{text}");
         assert!(text.contains("moved aside to amux.exe.old.1"), "{text}");
         assert_eq!(std::fs::read(installed(&feed)).unwrap(), BINARY);
+        assert_eq!(std::fs::read(launcher(&feed)).unwrap(), LAUNCHER);
         assert_eq!(
             listing(&feed),
             ["amux-launch.exe", "amux.exe", "amux.exe.old.1"]
         );
-
-        drop(running);
-        let output = install(&feed, None);
-        assert!(output.status.success(), "{}", said(&output));
-        assert_eq!(listing(&feed), ["amux-launch.exe", "amux.exe"]);
     }
 
     /// Windows PowerShell throws on no native program's exit code: a
@@ -729,8 +736,7 @@ public static class StandIn {
     #[test]
     fn a_failed_stop_installs_nothing_and_says_amux_may_still_run() {
         let feed = honest();
-        let output = install(&feed, None);
-        assert!(output.status.success(), "{}", said(&output));
+        installed_before(&feed);
         let (stand_in, _running) = run_stand_in(&feed);
 
         let output = install_with(&feed, None, &[(STOP_EXIT, "3")]);
@@ -745,6 +751,7 @@ public static class StandIn {
         );
         assert!(!text.contains("has been installed"), "{text}");
         assert_eq!(std::fs::read(installed(&feed)).unwrap(), stand_in);
+        assert_eq!(std::fs::read(launcher(&feed)).unwrap(), OLD_LAUNCHER);
         assert_eq!(listing(&feed), ["amux-launch.exe", "amux.exe"]);
     }
 
@@ -753,8 +760,7 @@ public static class StandIn {
     #[test]
     fn a_reinstall_sweeps_only_amuxs_own_set_aside_names() {
         let feed = honest();
-        let output = install(&feed, None);
-        assert!(output.status.success(), "{}", said(&output));
+        installed_before(&feed);
         for name in [
             "amux.exe.old.1",
             "amux-launch.exe.old.12",

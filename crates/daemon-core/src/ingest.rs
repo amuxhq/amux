@@ -660,6 +660,7 @@ mod tests {
                 incarnation_end: Some(wire::IncarnationEnd {
                     cause: wire::ExitCause::Suspended as i32,
                     detail: None,
+                    ..Default::default()
                 }),
                 ..Step::default()
             })

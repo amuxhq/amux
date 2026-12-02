@@ -104,8 +104,8 @@ snapshot IDLE queue=[] working_on=- at=1800000000000 conversation=t1 model_name=
 turn 4 ended completed at=1800000000000 started=1800000000000 opened_by=[prompt:7035] steers=[] answer=[]
 report 4
 ## 32 provider_exit {"code":1}
-item boundary:2 boundary final at=1800000000000 text="" BOUNDARY_KIND_EXITED cause=PROVIDER_EXITED detail="exit code 1"
-incarnation_end PROVIDER_EXITED "exit code 1"
+item boundary:2 boundary final at=1800000000000 text="" BOUNDARY_KIND_EXITED cause=PROVIDER_EXITED exit_code=1
+incarnation_end PROVIDER_EXITED exit_code=1
 ## 33 agent_message {"envelope":"e9","from":"lead","text":"Status?"}
 effect reply e9 queued
 pending [e9]

@@ -196,6 +196,7 @@ async fn the_fleet_dump_part_writes_no_names_paths_or_status_text() {
         exit: Some(wire::IncarnationEnd {
             cause: wire::ExitCause::ProviderExited as i32,
             detail: Some(EXIT.into()),
+            ..Default::default()
         }),
         ..named(b"a")
     };

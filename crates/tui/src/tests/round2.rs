@@ -1312,6 +1312,7 @@ fn deleting_the_last_row_moves_the_highlight_to_the_new_last_row() {
         agent.exit = Some(wire::IncarnationEnd {
             cause: wire::ExitCause::Stopped as i32,
             detail: None,
+            ..Default::default()
         });
         agent.filing = wire::Filing::Closed as i32;
     }

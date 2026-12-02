@@ -571,7 +571,10 @@ fn died_mid_message() -> Vec<Event> {
             "content_block": {"type": "text", "text": ""}})),
         stream(json!({"type": "content_block_delta", "index": 0,
             "delta": {"type": "text_delta", "text": "Half of a secret reply"}})),
-        Event::ProviderExit { code: Some(1) },
+        Event::ProviderExit {
+            code: Some(1),
+            signal: None,
+        },
     ]
 }
 
@@ -591,7 +594,10 @@ fn a_provider_dying_mid_message_runs_clean_from_the_record_that_broke() {
     assert!(reproduction.broken.is_empty(), "{:?}", reproduction.broken);
     assert!(matches!(
         reproduction.synthetic.events[4],
-        Event::ProviderExit { code: Some(1) }
+        Event::ProviderExit {
+            code: Some(1),
+            signal: None
+        }
     ));
     let streamed = &reproduction.steps[2].step.items;
     assert_eq!(streamed.len(), 1, "{streamed:?}");

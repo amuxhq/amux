@@ -2240,7 +2240,10 @@ impl Interpreter for Acp {
             Event::AgentMessage(envelope) => state.agent_message(&mut emit, envelope),
             // ACP has no way to name a session, so the name stays amux's.
             Event::Rename { .. } => state.shared.renamed(),
-            Event::ProviderExit { code } => state.exited(&mut emit, crate::provider_exit(code)),
+            Event::ProviderExit { code, signal } => state.exited(
+                &mut emit,
+                wire::IncarnationEnd::provider_exited(code, signal),
+            ),
             Event::Exiting(exiting) => state.exited(&mut emit, exiting),
             Event::DaemonLost => {
                 state.shared.leaving();

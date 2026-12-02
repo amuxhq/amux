@@ -1014,6 +1014,7 @@ async fn a_child_gone_without_a_turn_end_tells_its_parent_it_failed() {
         vec![Some(wire::IncarnationEnd {
             cause: wire::ExitCause::EndedUnexpectedly as i32,
             detail: None,
+            ..Default::default()
         })]
     );
     // Each report names the child incarnation it is from, and is that

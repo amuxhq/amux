@@ -689,6 +689,7 @@ pub fn exited(mut agent: Agent) -> Agent {
     agent.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Finished as i32,
         detail: None,
+        ..Default::default()
     });
     agent
 }

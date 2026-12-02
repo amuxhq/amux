@@ -109,9 +109,11 @@ pub enum Input {
     ProviderUnstarted {
         why: String,
     },
-    /// The provider child exited.
+    /// The provider child exited: its exit code, or on Unix the signal
+    /// that ended it.
     ProviderExited {
         code: Option<i32>,
+        signal: Option<i32>,
     },
     /// A daemon connected to the control socket. A new connection replaces
     /// the old: a restarted daemon dials in while the old one's socket may
@@ -238,8 +240,12 @@ pub enum JobResult {
 /// boundary and as the incarnation's end the daemon puts on the row.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ExitCause {
-    /// The provider exited on its own, with its code when it had one.
-    ProviderExited(Option<i32>),
+    /// The provider exited on its own: its exit code, or the signal that
+    /// ended it.
+    ProviderExited {
+        code: Option<i32>,
+        signal: Option<i32>,
+    },
     /// The daemon went away and did not come back within the grace.
     DaemonLost,
     /// An ask stayed open past the drain deadline with no daemon to carry an
@@ -267,7 +273,9 @@ impl ExitCause {
     /// The cause as the wire carries it, with its own words as the detail.
     pub fn end(&self) -> wire::IncarnationEnd {
         let (cause, detail) = match self {
-            ExitCause::ProviderExited(code) => return interpret::provider_exit(*code),
+            ExitCause::ProviderExited { code, signal } => {
+                return wire::IncarnationEnd::provider_exited(*code, *signal);
+            }
             ExitCause::DaemonLost => (wire::ExitCause::DaemonLost, None),
             ExitCause::Orphaned => (wire::ExitCause::Orphaned, None),
             ExitCause::Stopped => (wire::ExitCause::Stopped, None),
@@ -291,6 +299,7 @@ impl ExitCause {
             // The words can be the provider's own, and clients print them
             // as they are.
             detail: detail.map(|detail| interpret::without_terminal_codes(&detail)),
+            ..Default::default()
         }
     }
 
@@ -795,14 +804,14 @@ impl<I: Interpreter> Agent<I> {
                 self.feed(Event::Exiting(cause.end()), out);
                 self.finish(cause, out);
             }
-            Input::ProviderExited { code } => match &self.life.mode {
+            Input::ProviderExited { code, signal } => match &self.life.mode {
                 Mode::Exiting { cause, .. } => {
                     let cause = cause.clone();
                     self.finish(cause, out);
                 }
                 _ => {
-                    self.feed(Event::ProviderExit { code }, out);
-                    self.finish(ExitCause::ProviderExited(code), out);
+                    self.feed(Event::ProviderExit { code, signal }, out);
+                    self.finish(ExitCause::ProviderExited { code, signal }, out);
                 }
             },
             Input::DaemonDials { connection } => {

@@ -935,7 +935,7 @@ impl Sqlite {
                         rows,
                         &row.agent,
                         wire::TurnOutcome::Exited,
-                        row.exit_detail.as_deref().unwrap_or_default(),
+                        &row.exit().words().unwrap_or_default(),
                     )?
                 {
                     ended.push((row.agent.clone(), turn));
@@ -1779,8 +1779,7 @@ fn commit(
         // says so: a daemon that stops before it marks the agent exited
         // leaves the cause where the next one finds it.
         if let Some(end) = &step.incarnation_end {
-            row.exit_cause = end.cause;
-            row.exit_detail = end.detail.clone();
+            row.set_exit(end);
         }
         if let Some(snapshot) = &step.snapshot
             && matches!(
@@ -1819,8 +1818,7 @@ fn commit(
             // no longer holding.
             if part.start.is_some() && !sub.live() {
                 sub.row.lifecycle = wire::Lifecycle::Live as i32;
-                sub.row.exit_cause = wire::ExitCause::Unspecified as i32;
-                sub.row.exit_detail = None;
+                sub.row.clear_exit();
                 if sub.row.is_closed() {
                     sub.row.filing = wire::Filing::Open as i32;
                     sub.row.filed_at_ms = clock.now_ms;
@@ -1859,8 +1857,7 @@ fn commit(
                 && sub.live()
             {
                 sub.row.lifecycle = wire::Lifecycle::Exited as i32;
-                sub.row.exit_cause = end.cause;
-                sub.row.exit_detail = end.detail.clone();
+                sub.row.set_exit(end);
                 if end.cause == wire::ExitCause::Finished as i32 && !sub.row.is_closed() {
                     sub.row.filing = wire::Filing::Closed as i32;
                     sub.row.filed_at_ms = clock.now_ms;

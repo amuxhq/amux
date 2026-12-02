@@ -166,7 +166,11 @@ fn dumps(out: &[Output]) -> Vec<&DumpReason> {
 /// The provider's stop deadline lets it finish; its exit ends the process
 /// with the cause the lifecycle decided.
 fn provider_exits(run: &mut Run) -> Option<ExitCause> {
-    exit_of(&run.on(Input::ProviderExited { code: Some(0) })).cloned()
+    exit_of(&run.on(Input::ProviderExited {
+        code: Some(0),
+        signal: None,
+    }))
+    .cloned()
 }
 
 /// A one-shot agent started on its spawn prompt, with its daemon connected
@@ -680,7 +684,10 @@ fn a_step_that_breaks_an_interpreters_check_asks_for_a_dump() {
     run.on(Input::DaemonDials { connection: DAEMON });
     run.fact(json!({"type": "ready"}));
     run.fact(json!({"type": "text", "id": "m1", "delta": "half a"}));
-    let out = run.on(Input::ProviderExited { code: Some(1) });
+    let out = run.on(Input::ProviderExited {
+        code: Some(1),
+        signal: None,
+    });
     assert!(
         matches!(dumps(&out).as_slice(), [DumpReason::Violation(violation)]
             if violation.invariant == interpret::checks::EXIT_LEFT_OPEN),
@@ -1673,7 +1680,10 @@ mod claude {
         let out = claude.result("r2", "Done: there are 3 files.");
         assert_eq!(marked_last(&out), Some(true));
         assert!(closes(&out));
-        let out = claude.on(Input::ProviderExited { code: Some(0) });
+        let out = claude.on(Input::ProviderExited {
+            code: Some(0),
+            signal: None,
+        });
         assert_eq!(exit_of(&out), Some(&ExitCause::Finished));
     }
 
@@ -1794,6 +1804,7 @@ mod hosting {
                 let end = Some(wire::IncarnationEnd {
                     cause: wire::ExitCause::Finished as i32,
                     detail: None,
+                    ..Default::default()
                 });
                 match parts.iter_mut().find(|part| part.agent_id == id) {
                     Some(part) => part.end = end,
@@ -1920,7 +1931,11 @@ mod hosting {
         }
 
         fn exits(&mut self) -> Option<ExitCause> {
-            exit_of(&self.on(Input::ProviderExited { code: Some(0) })).cloned()
+            exit_of(&self.on(Input::ProviderExited {
+                code: Some(0),
+                signal: None,
+            }))
+            .cloned()
         }
     }
 

@@ -45,6 +45,8 @@ CREATE TABLE agents (
   lifecycle           INTEGER NOT NULL,  -- amux.v1.Lifecycle
   exit_cause          INTEGER NOT NULL DEFAULT 0, -- amux.v1.ExitCause; 0 while live or unknown
   exit_detail         TEXT,              -- the cause's own words, when it has any
+  exit_code           INTEGER,           -- a provider's own end: its exit code, when it gave one
+  exit_signal         INTEGER,           -- a provider's own end: the signal that ended it, when one did
   status              BLOB    NOT NULL,  -- amux.v1.AgentStatus, copied from the newest snapshot, its title apart
   title               TEXT,              -- what a person reads the agent as, when it is not the name; a rename clears it
   snapshot            BLOB,              -- amux.v1.Snapshot, body opaque; carries its revision
@@ -89,6 +91,8 @@ CREATE TABLE deliveries (
   text                TEXT,              -- turn: the child's last message
   exit_cause          INTEGER,           -- exit: amux.v1.ExitCause, how the incarnation ended
   exit_detail         TEXT,              -- exit: the cause's own words, when it has any
+  exit_code           INTEGER,           -- exit: a provider's own end's exit code, when it gave one
+  exit_signal         INTEGER,           -- exit: the signal that ended the provider, when one did
   outcome             INTEGER,           -- turn: amux.v1.TurnOutcome, how the turn ended
   last                INTEGER NOT NULL DEFAULT 0, -- turn: it was the incarnation's last (an exit report always is)
   PRIMARY KEY (child_id, incarnation, exited, turn_id)

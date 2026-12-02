@@ -1785,8 +1785,7 @@ pub fn from_wire(agent: &Agent) -> AgentRow {
         .as_ref()
         .map(|parent| AgentKey::new(parent.host_id.clone(), parent.agent_id.clone()));
     row.lifecycle = agent.lifecycle;
-    row.exit_cause = agent.exit.as_ref().map_or(0, |exit| exit.cause);
-    row.exit_detail = agent.exit_detail().map(str::to_owned);
+    row.set_exit(&agent.exit.clone().unwrap_or_default());
     let mut status = agent.status().clone();
     row.title = status.title.take();
     row.status = status;
@@ -3277,6 +3276,7 @@ mod tests {
             exit: Some(wire::IncarnationEnd {
                 cause: UNKNOWN,
                 detail: Some("a newer daemon's words".to_owned()),
+                ..Default::default()
             }),
             ..Agent::default()
         };

@@ -115,8 +115,7 @@ pub fn exit_cause(host: Option<&HostEntry>, agent: &Agent) -> ExitCause {
     if wire::ExitCause::failed(cause) {
         ExitCause::Failed(exit_words(
             &provider_name(host, agent),
-            cause,
-            agent.exit_detail(),
+            &agent.exit.clone().unwrap_or_default(),
         ))
     } else if cause == wire::ExitCause::Finished as i32 {
         ExitCause::Finished
@@ -127,12 +126,13 @@ pub fn exit_cause(host: Option<&HostEntry>, agent: &Agent) -> ExitCause {
 
 /// A cause as a phrase that stands alone, then its own words when it has
 /// any: a provider that exited is named as a finished turn names it
-/// ("Claude exited: exit code 1"). A cause this build does not know shows
-/// only its own words: unknown is not failure.
-pub fn exit_words(provider: &str, cause: i32, detail: Option<&str>) -> String {
+/// ("Claude exited: exit code 1"), its exit status worded here from the
+/// end's typed fields. A cause this build does not know shows only its own
+/// words: unknown is not failure.
+pub fn exit_words(provider: &str, end: &wire::IncarnationEnd) -> String {
     use wire::ExitCause;
     let exited;
-    let words = match ExitCause::try_from(cause) {
+    let words = match ExitCause::try_from(end.cause) {
         Ok(ExitCause::Unspecified) | Err(_) => "",
         Ok(ExitCause::Finished) => "finished",
         Ok(ExitCause::Stopped) => "stopped",
@@ -151,8 +151,8 @@ pub fn exit_words(provider: &str, cause: i32, detail: Option<&str>) -> String {
         Ok(ExitCause::EndedUnexpectedly) => "ended unexpectedly",
         Ok(ExitCause::Suspended) => "suspended",
     };
-    match detail.filter(|detail| !detail.is_empty()) {
-        Some(detail) if words.is_empty() => detail.to_owned(),
+    match end.words() {
+        Some(detail) if words.is_empty() => detail,
         Some(detail) => format!("{words}: {detail}"),
         None => words.to_owned(),
     }

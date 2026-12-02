@@ -463,6 +463,7 @@ fn agent(agent: Agent) -> Agent {
         exit: agent.exit.map(|exit| wire::IncarnationEnd {
             cause: exit.cause,
             detail: None,
+            ..Default::default()
         }),
         incarnation: agent.incarnation,
         descendants: agent.descendants,

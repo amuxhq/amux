@@ -991,7 +991,7 @@ pub fn boundary(item: &wire::Item) -> Option<String> {
             .to_owned(),
         Err(_) => exit.cause.to_string(),
     };
-    Some(match (cause.is_empty(), &exit.detail) {
+    Some(match (cause.is_empty(), exit.words()) {
         (true, _) => kind,
         (false, Some(detail)) => format!("{kind} {cause}: {detail}"),
         (false, None) => format!("{kind} {cause}"),

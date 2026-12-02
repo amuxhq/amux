@@ -64,7 +64,10 @@ fn a_record_keeps_the_sessions_shape_and_its_checks_and_no_words() {
         stream(
             json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": MARKER}}),
         ),
-        Event::ProviderExit { code: Some(1) },
+        Event::ProviderExit {
+            code: Some(1),
+            signal: None,
+        },
     ];
     let segment: Vec<u8> = events.iter().flat_map(line).collect();
     let record = interpret::record::record::<Claude>(

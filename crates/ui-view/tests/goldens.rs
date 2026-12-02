@@ -303,6 +303,7 @@ fn commit_agent(
         sub.row.exit = Some(wire::IncarnationEnd {
             cause: end.cause,
             detail: end.detail.clone(),
+            ..Default::default()
         });
     }
     sub.state.update(Msg::Entry(sub.row.clone()));

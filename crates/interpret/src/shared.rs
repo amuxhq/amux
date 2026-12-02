@@ -2332,8 +2332,7 @@ impl<A: OpenAsk> Shared<A> {
         let open = if end.cause == ExitCause::Stopped as i32 {
             self.exited(wire::TurnOutcome::Stopped, None)
         } else {
-            let words = end.detail.clone().filter(|detail| !detail.is_empty());
-            self.exited(wire::TurnOutcome::Exited, words)
+            self.exited(wire::TurnOutcome::Exited, end.words())
         };
         self.ended_idle = end.cause == ExitCause::Suspended as i32 || own && idle && open.is_none();
         open
@@ -2861,10 +2860,7 @@ fn ended_words(end: Option<&wire::IncarnationEnd>) -> String {
         Ok(ExitCause::Suspended) => "suspended",
         Ok(ExitCause::Unspecified) | Err(_) => "ended",
     };
-    match end
-        .and_then(|end| end.detail.as_deref())
-        .filter(|detail| !detail.is_empty())
-    {
+    match end.and_then(wire::IncarnationEnd::words) {
         Some(detail) => format!("{words}: {detail}"),
         None => words.to_owned(),
     }
@@ -3393,7 +3389,8 @@ mod tests {
         let mut emit = Emit::default();
         let end = wire::IncarnationEnd {
             cause: wire::ExitCause::ProviderExited as i32,
-            detail: Some("exit code 1".into()),
+            exit_code: Some(1),
+            ..Default::default()
         };
         let turn = shared.provider_exited_as(&end).unwrap();
         assert_eq!(turn.outcome, wire::TurnOutcome::Exited as i32);
@@ -3422,6 +3419,7 @@ mod tests {
         let end = wire::IncarnationEnd {
             cause: wire::ExitCause::Stopped as i32,
             detail: None,
+            ..Default::default()
         };
         let turn = shared.provider_exited_as(&end).unwrap();
         assert_eq!(turn.outcome, wire::TurnOutcome::Stopped as i32);
@@ -3511,6 +3509,7 @@ mod tests {
             end: wire::IncarnationEnd {
                 cause: wire::ExitCause::Finished as i32,
                 detail: None,
+                ..Default::default()
             },
             outcome: wire::TurnOutcome::Completed,
         });
@@ -3540,6 +3539,7 @@ mod tests {
         let stopped = wire::IncarnationEnd {
             cause: wire::ExitCause::Stopped as i32,
             detail: None,
+            ..Default::default()
         };
         for expected in [1, 2] {
             let mut emit = Emit::default();

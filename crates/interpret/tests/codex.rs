@@ -643,7 +643,13 @@ fn the_job_list_empties_when_codex_exits() {
     .expect("the fixture lists a job");
     let checkpoint = interpret::encode_checkpoint(&state);
 
-    let exited = Codex::step(&mut state, Event::ProviderExit { code: Some(0) });
+    let exited = Codex::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(0),
+            signal: None,
+        },
+    );
     let listed: <Codex as Interpreter>::State = interpret::decode_checkpoint(&checkpoint).unwrap();
     let next = wire::AgentSpec {
         incarnation: spec.incarnation + 1,
@@ -989,7 +995,8 @@ fn failed_report(id: &[u8]) -> Event {
             end: Some(wire::child_report::End::Exited(wire::Exited {
                 ended: Some(wire::IncarnationEnd {
                     cause: wire::ExitCause::ProviderExited as i32,
-                    detail: Some("exit code 1".into()),
+                    exit_code: Some(1),
+                    ..Default::default()
                 }),
             })),
             ..Default::default()
@@ -3120,7 +3127,10 @@ fn a_subagent_ends_with_its_hosts_process() {
         json!({"method": "item/started", "params": {"threadId": "child", "turnId": "child-turn",
         "item": {"type": "agentMessage", "id": "child-msg", "text": "half"}}}),
     );
-    let exited = agent.step(Event::ProviderExit { code: Some(1) });
+    let exited = agent.step(Event::ProviderExit {
+        code: Some(1),
+        signal: None,
+    });
     assert!(exited.broken.is_none(), "{:?}", exited.broken);
     let end = agent.sub("child").end.clone().expect("the subagent ended");
     assert_eq!(end.cause, wire::ExitCause::ProviderExited as i32);
@@ -3428,6 +3438,7 @@ fn a_prompt_that_wakes_codex_is_drawn_at_once_and_sent_once() {
         Event::Exiting(wire::IncarnationEnd {
             cause: wire::ExitCause::Suspended as i32,
             detail: None,
+            ..Default::default()
         }),
     );
     let wake = wire::AgentSpec {
@@ -3578,7 +3589,13 @@ fn a_command_accepted_for_the_session_is_held() {
             stepped.effects
         );
         assert_eq!(Codex::holds(&state).session_grant, held, "{decision:?}");
-        Codex::step(&mut state, Event::ProviderExit { code: Some(0) });
+        Codex::step(
+            &mut state,
+            Event::ProviderExit {
+                code: Some(0),
+                signal: None,
+            },
+        );
         assert!(Codex::holds(&state).nothing());
     }
 }
@@ -4103,7 +4120,10 @@ fn a_held_subagent_that_its_held_words_end_ends_once() {
     agent.rpc(json!({"method": "turn/started", "params": {"threadId": "child", "turn": {"id": "child-turn"}}}));
     child_turn_ends(&mut agent, "completed");
     assert!(agent.subs.is_empty(), "the start went out before the read");
-    let exited = agent.step(Event::ProviderExit { code: Some(0) });
+    let exited = agent.step(Event::ProviderExit {
+        code: Some(0),
+        signal: None,
+    });
     assert!(exited.broken.is_none(), "{:?}", exited.broken);
     let ends = exited
         .step

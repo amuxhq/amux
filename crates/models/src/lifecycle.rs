@@ -1072,7 +1072,10 @@ impl AgentLifecycle {
                     alive: false,
                     ..Provider::STARTED
                 };
-                VecDeque::from([Input::ProviderExited { code: Some(0) }])
+                VecDeque::from([Input::ProviderExited {
+                    code: Some(0),
+                    signal: None,
+                }])
             }
             Action::Resume => unreachable!("taken above"),
         };

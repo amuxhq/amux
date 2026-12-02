@@ -154,7 +154,13 @@ fn an_exit_closes_what_streamed<I: Interpreter>(kind: &str, prefix: &str) {
         .unwrap_or_else(|| panic!("no {kind} fixture streams an item under {prefix:?}"));
     let open = I::structure(&state).open_items;
     assert!(!open.is_empty());
-    let exit = I::step(&mut state, Event::ProviderExit { code: Some(1) });
+    let exit = I::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(1),
+            signal: None,
+        },
+    );
     assert_eq!(exit.broken, None);
     for (key, _) in open {
         assert!(
@@ -183,7 +189,13 @@ fn an_exit_closes_what_each_kind_was_streaming() {
         ),
     );
     assert_eq!(Codex::structure(&state).open_items.len(), 1, "{held:?}");
-    let exit = Codex::step(&mut state, Event::ProviderExit { code: Some(1) });
+    let exit = Codex::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(1),
+            signal: None,
+        },
+    );
     assert_eq!(exit.broken, None);
     assert!(Codex::structure(&state).open_items.is_empty());
 }

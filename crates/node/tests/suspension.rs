@@ -367,6 +367,7 @@ async fn a_persons_input_to_a_row_just_suspended_waits_for_the_process_to_go() {
         incarnation_end: Some(wire::IncarnationEnd {
             cause: ExitCause::Suspended as i32,
             detail: None,
+            ..Default::default()
         }),
         ..wire::Step::default()
     });

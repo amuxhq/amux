@@ -125,7 +125,7 @@ impl Provider {
             Said::Exit(code) => {
                 self.alive = false;
                 self.said.clear();
-                Some(agent_core::Input::ProviderExited { code })
+                Some(agent_core::Input::ProviderExited { code, signal: None })
             }
         }
     }

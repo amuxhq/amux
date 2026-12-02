@@ -96,8 +96,8 @@ fn exit_words(agent: &Agent) -> Option<String> {
         ExitCause::EndedUnexpectedly => "ended unexpectedly",
         ExitCause::Suspended => "suspended",
     };
-    match agent.exit_detail().filter(|detail| !detail.is_empty()) {
-        Some(detail) if words.is_empty() => Some(detail.to_owned()),
+    match agent.exit_words() {
+        Some(detail) if words.is_empty() => Some(detail),
         Some(detail) => Some(format!("{words}: {detail}")),
         None => (!words.is_empty()).then(|| words.to_owned()),
     }

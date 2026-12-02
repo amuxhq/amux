@@ -936,6 +936,7 @@ fn an_exited_entry_offers_resume_with_the_draft() {
     exited.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Finished as i32,
         detail: None,
+        ..Default::default()
     });
     state.update(Msg::Entry(exited));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
@@ -2343,6 +2344,7 @@ fn an_exited_agent_on_an_away_host_names_why_it_is_away() {
     exited.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Stopped as i32,
         detail: None,
+        ..Default::default()
     });
     state.update(Msg::Entry(exited));
     state.update(Msg::Host(wire::HostEntry::trusted_host(
@@ -2385,6 +2387,7 @@ fn an_agent_that_exited_while_the_daemon_was_away_says_exited_once() {
     exited.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::EndedWhileAway as i32,
         detail: None,
+        ..Default::default()
     });
     state.update(Msg::Entry(exited.clone()));
     let mut view = ChatView::new(b"agent".to_vec(), 0);
@@ -2425,6 +2428,7 @@ fn a_settled_agents_chat_says_settled_unless_it_failed() {
     settled.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Stopped as i32,
         detail: None,
+        ..Default::default()
     });
     settled.filing = wire::Filing::Closed as i32;
     state.update(Msg::Entry(settled.clone()));
@@ -2438,6 +2442,7 @@ fn a_settled_agents_chat_says_settled_unless_it_failed() {
         cause: wire::ExitCause::CouldNotStart as i32,
 
         detail: None,
+        ..Default::default()
     });
     state.update(Msg::Entry(settled));
     let (buffer, _) = draw(&mut view, &state, 0, W, H, theme());
@@ -2852,6 +2857,7 @@ fn home_fleet() -> FleetState {
         agent.exit = Some(wire::IncarnationEnd {
             cause: wire::ExitCause::Stopped as i32,
             detail: None,
+            ..Default::default()
         });
         agent.filing = wire::Filing::Closed as i32;
     }
@@ -4940,6 +4946,7 @@ fn the_keys_under_the_composer_follow_what_is_happening() {
     exited.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Finished as i32,
         detail: None,
+        ..Default::default()
     });
     state.update(Msg::Entry(exited));
     let keys = keys_of(&feed(&mut view, &state).0);

@@ -759,10 +759,7 @@ async fn agents_lists_the_fleet_read_to_caught_up_and_marks_you() {
     // its daemon marks it exited; the tool says none for a live agent.
     let reviewer = &mut fleet.agents[1];
     assert_eq!(reviewer.name, "reviewer");
-    reviewer.exit = Some(wire::IncarnationEnd::new(
-        wire::ExitCause::ProviderExited,
-        Some("exit code 1".into()),
-    ));
+    reviewer.exit = Some(wire::IncarnationEnd::provider_exited(Some(1), None));
     let _daemon = Daemon::listen(&mcp.dir, fleet.clone());
     let listed = mcp.ok("list_agents", json!({})).await;
     assert_eq!(

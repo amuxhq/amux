@@ -507,7 +507,13 @@ fn a_signed_out_reopening_is_asked_again_as_itself() {
             "result": {"sessionId": "s1"}}),
         ),
     );
-    Acp::step(&mut state, Event::ProviderExit { code: Some(0) });
+    Acp::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(0),
+            signal: None,
+        },
+    );
     let (mut state, _) = Acp::reincarnate(
         state,
         &wire::AgentSpec {
@@ -578,7 +584,13 @@ fn a_stale_answer_never_meets_an_ask_that_reused_its_request_id() {
     let mut state = opened("opencode", serde_json::json!({"loadSession": true}));
     Acp::step(&mut state, prompt("a", "go"));
     Acp::step(&mut state, permission(0));
-    Acp::step(&mut state, Event::ProviderExit { code: Some(0) });
+    Acp::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(0),
+            signal: None,
+        },
+    );
     let mut next = spec("opencode");
     next.incarnation = 2;
     let (mut state, _) = Acp::reincarnate(state, &next);
@@ -1345,7 +1357,13 @@ fn an_image_is_refused_at_once_by_an_agent_that_takes_none() {
 #[test]
 fn a_saved_conversation_no_process_can_reopen_ends_at_initialize() {
     let mut state = opened("my-own-agent", serde_json::json!({}));
-    Acp::step(&mut state, Event::ProviderExit { code: Some(0) });
+    Acp::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(0),
+            signal: None,
+        },
+    );
     let mut next = spec("my-own-agent");
     next.incarnation = 2;
     let (mut state, _) = Acp::reincarnate(state, &next);
@@ -2651,7 +2669,13 @@ fn a_provider_exit_mid_turn_ends_the_turn_exited_with_its_items_settled() {
         update(serde_json::json!({"sessionUpdate": "agent_message_chunk",
             "content": {"type": "text", "text": "Working"}})),
     );
-    let exited = Acp::step(&mut state, Event::ProviderExit { code: Some(1) });
+    let exited = Acp::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(1),
+            signal: None,
+        },
+    );
     assert_eq!(exited.broken, None);
     let turns = ended_turns(&exited);
     assert_eq!(turns.len(), 1);

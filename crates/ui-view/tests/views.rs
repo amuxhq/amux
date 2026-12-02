@@ -980,6 +980,7 @@ fn authored(kind: Kind) -> String {
         exit: Some(wire::IncarnationEnd {
             cause: wire::ExitCause::Killed as i32,
             detail: None,
+            ..Default::default()
         }),
         ..agent(kind, Phase::Working)
     }));
@@ -2458,6 +2459,7 @@ fn each_row_says_what_its_state_calls_for() {
         exit: Some(wire::IncarnationEnd {
             cause: cause as i32,
             detail: detail.map(str::to_owned),
+            ..Default::default()
         }),
         ..entry(id, Phase::Idle)
     };
@@ -2553,6 +2555,7 @@ fn each_row_says_what_its_state_calls_for() {
         exit: Some(wire::IncarnationEnd {
             cause: 99,
             detail: None,
+            ..Default::default()
         }),
         ..ended("newer-value", wire::ExitCause::Unspecified, None)
     }));
@@ -2588,6 +2591,7 @@ fn each_row_says_what_its_state_calls_for() {
         exit: Some(wire::IncarnationEnd {
             cause: wire::ExitCause::Unspecified as i32,
             detail: None,
+            ..Default::default()
         }),
         ..fleet_entry("b", "far-done", Phase::Idle, None, 1)
     }));
@@ -3668,6 +3672,7 @@ fn an_exited_agents_unfinished_step_is_not_drawn_running() {
             exit: Some(wire::IncarnationEnd {
                 cause: wire::ExitCause::Stopped as i32,
                 detail: None,
+                ..Default::default()
             }),
             ..agent(Kind::Claude, Phase::Working)
         },

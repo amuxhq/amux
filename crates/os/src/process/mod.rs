@@ -328,6 +328,12 @@ pub fn unblock_signals() {
     imp::unblock_signals();
 }
 
+/// The signal that ended a child, where the platform ends processes by
+/// signals (Unix); None for one that exited with a code, and on Windows.
+pub fn exit_signal(status: &ExitStatus) -> Option<i32> {
+    imp::exit_signal(status)
+}
+
 /// Starts reaping, as each exits, the children this process already has
 /// as it starts: those an earlier image of it started before it exec'd
 /// itself ([`exec_or_spawn`]), which the new image has no handle on and

@@ -902,9 +902,19 @@ impl ::prost::Name for NativeStart {
 pub struct IncarnationEnd {
     #[prost(enumeration = "ExitCause", tag = "1")]
     pub cause: i32,
-    /// The cause's own words, when it has any: "exit code 1".
+    /// The cause's own words, when it has any: why the provider could not
+    /// start, which write to the directory failed. A provider's exit status is
+    /// never words: it is the two fields below.
     #[prost(string, optional, tag = "2")]
     pub detail: ::core::option::Option<::prost::alloc::string::String>,
+    /// PROVIDER_EXITED: the exit code the provider's process gave, when it
+    /// exited rather than being ended by a signal.
+    #[prost(int32, optional, tag = "3")]
+    pub exit_code: ::core::option::Option<i32>,
+    /// PROVIDER_EXITED: the signal that ended the provider's process, where
+    /// the platform says (Unix).
+    #[prost(int32, optional, tag = "4")]
+    pub signal: ::core::option::Option<i32>,
 }
 impl ::prost::Name for IncarnationEnd {
     const NAME: &'static str = "IncarnationEnd";
@@ -2068,8 +2078,8 @@ pub enum ExitCause {
     /// The daemon killed the provider's process group at once: its escalation
     /// when a stop overruns its deadline, or a runtime being torn down.
     Killed = 3,
-    /// The provider process ended on its own; the detail is its exit code
-    /// or signal.
+    /// The provider process ended on its own, with the exit code or signal
+    /// the end carries.
     ProviderExited = 4,
     /// The agent drained after its daemon was gone past the grace period.
     DaemonLost = 5,
@@ -2684,9 +2694,9 @@ impl ::prost::Name for AgentMessage {
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TurnBody {
     /// Why it failed, in the provider's or the daemon's words; for a turn the
-    /// provider exited under, the exit's own words (its exit code or signal)
-    /// when it gave any, as clients name the provider that exited themselves.
-    /// Empty otherwise.
+    /// provider exited under, how it ended, worded from the end's typed exit
+    /// status ("exit code 1"), as clients name the provider that exited
+    /// themselves. Empty otherwise.
     #[prost(string, tag = "1")]
     pub detail: ::prost::alloc::string::String,
     /// How long the turn worked, as the provider measured it, where it says;

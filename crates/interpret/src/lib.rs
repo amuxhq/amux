@@ -232,8 +232,11 @@ pub enum Event {
     Tick {
         at_ms: i64,
     },
+    /// The provider's process ended on its own: its exit code, or on
+    /// Unix the signal that ended it.
     ProviderExit {
         code: Option<i32>,
+        signal: Option<i32>,
     },
     /// The grace after ctl.sock closed ran out with no daemon back: the
     /// agent drains. The interpreter writes a daemon-lost boundary.
@@ -249,25 +252,6 @@ pub enum Event {
     /// What the agent's folder says about its repository, read by the agent
     /// process at start and at each turn end; None outside a repository.
     Git(Option<wire::Git>),
-}
-
-/// The cause the final boundary gives for a provider's own exit, with its
-/// exit code or signal as the detail. A clean exit is not a failure: the
-/// program finished of its own accord.
-pub fn provider_exit(code: Option<i32>) -> wire::IncarnationEnd {
-    if code == Some(0) {
-        return wire::IncarnationEnd {
-            cause: wire::ExitCause::Quit as i32,
-            detail: None,
-        };
-    }
-    wire::IncarnationEnd {
-        cause: wire::ExitCause::ProviderExited as i32,
-        detail: Some(match code {
-            Some(code) => format!("{}{code}", wire::PROVIDER_EXIT_CODE),
-            None => wire::PROVIDER_SIGNALLED.to_owned(),
-        }),
-    }
 }
 
 /// One provider fact exactly as it arrived; what the facts ring records.

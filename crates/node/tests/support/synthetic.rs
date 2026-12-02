@@ -482,6 +482,7 @@ impl SyntheticAgent {
             incarnation_end: Some(wire::IncarnationEnd {
                 cause: cause as i32,
                 detail: detail.map(str::to_owned),
+                ..Default::default()
             }),
             ..Step::default()
         });

@@ -194,8 +194,8 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
                 name,
                 cwd,
                 exit: Some(wire::IncarnationEnd {
-                    cause: 0,
                     detail: exit_detail,
+                    ..Default::default()
                 }),
                 status: Some(Box::new(status)),
                 ..Default::default()
@@ -217,7 +217,7 @@ fn agents(tx: &rusqlite::Transaction<'_>, redactor: &dyn Redactor) -> Result<(),
                 rowid,
                 agent.name,
                 agent.cwd,
-                agent.exit_detail(),
+                agent.exit.as_ref().and_then(|exit| exit.detail.as_deref()),
                 status.encode_to_vec(),
                 title,
                 snapshot,

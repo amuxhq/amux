@@ -1318,7 +1318,10 @@ impl Interpreter for Claude {
             } => state.child_input(&mut emit, &agent_id, input_id, of),
             Event::AgentMessage(envelope) => state.agent_message(&mut emit, envelope),
             Event::Rename { .. } => state.shared.renamed(),
-            Event::ProviderExit { code } => state.exited(&mut emit, crate::provider_exit(code)),
+            Event::ProviderExit { code, signal } => state.exited(
+                &mut emit,
+                wire::IncarnationEnd::provider_exited(code, signal),
+            ),
             Event::Exiting(exiting) => state.exited(&mut emit, exiting),
             Event::DaemonLost => {
                 state.shared.leaving();

@@ -661,6 +661,10 @@ pub(super) fn async_pipe(
 
 pub(super) fn unblock_signals() {}
 
+pub(super) fn exit_signal(_status: &std::process::ExitStatus) -> Option<i32> {
+    None
+}
+
 pub(super) fn reap_inherited() -> io::Result<usize> {
     Ok(0)
 }

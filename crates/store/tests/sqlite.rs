@@ -882,6 +882,7 @@ fn a_commit_moves_a_provider_subagents_lifecycle_with_its_hosts_cursor() {
             end: end.then_some(wire::IncarnationEnd {
                 cause: wire::ExitCause::Finished as i32,
                 detail: None,
+                ..Default::default()
             }),
             ..Default::default()
         }],

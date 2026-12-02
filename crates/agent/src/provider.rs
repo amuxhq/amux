@@ -61,12 +61,24 @@ const CODEX_WRITER_WAIT: Duration = Duration::from_secs(30);
 /// The pause before asking again for a thread another server holds.
 const CODEX_WRITER_RETRY: Duration = Duration::from_millis(250);
 
+/// A child's exit code and the signal that ended it, from its status; both
+/// None when waiting on it failed.
+fn exit_status(status: Option<std::process::ExitStatus>) -> (Option<i32>, Option<i32>) {
+    status.map_or((None, None), |status| {
+        (status.code(), os::process::exit_signal(&status))
+    })
+}
+
 /// What the provider did.
 #[derive(Debug)]
 pub enum ProviderEvent {
     Fact(Fact),
-    /// The child exited, with its code when it had one.
-    Exited(Option<i32>),
+    /// The child exited: its exit code, or on Unix the signal that ended
+    /// it.
+    Exited {
+        code: Option<i32>,
+        signal: Option<i32>,
+    },
     /// A write of the provider's own state into private/ failed. The state
     /// is what the next incarnation resumes from, so an incarnation that
     /// cannot record it ends rather than run on as if it had.
@@ -321,8 +333,8 @@ impl Provider {
                 member.release().await;
             }
             let _ = tokio::time::timeout(TRAILING_OUTPUT, reader).await;
-            let code = status.ok().and_then(|status| status.code());
-            let _ = exited.send(ProviderEvent::Exited(code)).await;
+            let (code, signal) = exit_status(status.ok());
+            let _ = exited.send(ProviderEvent::Exited { code, signal }).await;
         });
 
         let mut provider = Self {
@@ -511,8 +523,8 @@ impl Provider {
                 member.release().await;
             }
             let _ = tokio::time::timeout(TRAILING_OUTPUT, reader).await;
-            let code = status.ok().and_then(|status| status.code());
-            let _ = exited.send(ProviderEvent::Exited(code)).await;
+            let (code, signal) = exit_status(status.ok());
+            let _ = exited.send(ProviderEvent::Exited { code, signal }).await;
         });
 
         let handshake = stdin.clone();
@@ -769,8 +781,8 @@ impl Provider {
             {
                 stderr_reader.abort();
             }
-            let code = status.ok().and_then(|status| status.code());
-            let _ = exited.send(ProviderEvent::Exited(code)).await;
+            let (code, signal) = exit_status(status.ok());
+            let _ = exited.send(ProviderEvent::Exited { code, signal }).await;
         });
 
         let stdin: Stdin = Arc::new(tokio::sync::Mutex::new(Some(stdin)));

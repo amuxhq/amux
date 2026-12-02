@@ -420,6 +420,7 @@ fn marked_history() -> ClientSessionHistory {
     named.exit = Some(wire::IncarnationEnd {
         cause: wire::ExitCause::Unspecified as i32,
         detail: Some(marked()),
+        ..Default::default()
     });
     let host = wire::HostEntry {
         host: Some(wire::Host {

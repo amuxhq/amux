@@ -347,7 +347,7 @@ fn boundary(item: &wire::Item) -> Option<String> {
             .to_owned(),
         Err(_) => end.cause.to_string(),
     };
-    Some(match (cause.is_empty(), &end.detail) {
+    Some(match (cause.is_empty(), end.words()) {
         (true, _) => kind,
         (false, Some(detail)) => format!("{kind} {cause}: {detail}"),
         (false, None) => format!("{kind} {cause}"),

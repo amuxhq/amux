@@ -1079,10 +1079,7 @@ fn exit_words(agent: &Agent) -> Option<String> {
         ExitCause::Unspecified => None,
         known => Some(word(known.as_str_name(), "EXIT_CAUSE_")),
     };
-    let detail = agent
-        .exit_detail()
-        .filter(|detail| !detail.is_empty())
-        .map(str::to_owned);
+    let detail = agent.exit_words();
     match (cause, detail) {
         (Some(cause), Some(detail)) => Some(format!("{cause}: {detail}")),
         (cause, detail) => cause.or(detail),

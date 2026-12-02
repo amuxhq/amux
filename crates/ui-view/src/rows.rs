@@ -1210,7 +1210,7 @@ fn boundary(state: &SessionState, b: &wire::Boundary) -> RowKind {
         BoundaryKind::Cleared | BoundaryKind::DaemonLost => RowKind::Boundary {
             kind: b.kind(),
             cause: b.exit.as_ref().map_or_else(String::new, |exit| {
-                ui_state::exit_words(&state.provider_name(), exit.cause, exit.detail.as_deref())
+                ui_state::exit_words(&state.provider_name(), exit)
             }),
         },
         BoundaryKind::Unspecified

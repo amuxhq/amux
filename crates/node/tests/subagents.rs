@@ -115,6 +115,7 @@ async fn an_answer_or_a_job_stop_for_a_subagent_goes_to_its_hosts_process_and_no
             end: Some(wire::IncarnationEnd {
                 cause: wire::ExitCause::Finished as i32,
                 detail: None,
+                ..Default::default()
             }),
             ..AgentStep::default()
         }],

@@ -204,8 +204,16 @@ message NativeStart {
 
 message IncarnationEnd {
   ExitCause cause = 1;
-  // The cause's own words, when it has any: "exit code 1".
+  // The cause's own words, when it has any: why the provider could not
+  // start, which write to the directory failed. A provider's exit status is
+  // never words: it is the two fields below.
   optional string detail = 2;
+  // PROVIDER_EXITED: the exit code the provider's process gave, when it
+  // exited rather than being ended by a signal.
+  optional int32 exit_code = 3;
+  // PROVIDER_EXITED: the signal that ended the provider's process, where
+  // the platform says (Unix).
+  optional int32 signal = 4;
 }
 
 // Full state per revision. Keys and at_ms come from the interpreter; order
@@ -548,8 +556,8 @@ enum ExitCause {
   // The daemon killed the provider's process group at once: its escalation
   // when a stop overruns its deadline, or a runtime being torn down.
   EXIT_CAUSE_KILLED = 3;
-  // The provider process ended on its own; the detail is its exit code
-  // or signal.
+  // The provider process ended on its own, with the exit code or signal
+  // the end carries.
   EXIT_CAUSE_PROVIDER_EXITED = 4;
   // The agent drained after its daemon was gone past the grace period.
   EXIT_CAUSE_DAEMON_LOST = 5;

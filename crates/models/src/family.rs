@@ -1814,6 +1814,7 @@ impl<'a> Transition<'a> {
                         incarnation_end: Some(wire::IncarnationEnd {
                             cause: wire::ExitCause::Suspended as i32,
                             detail: None,
+                            ..Default::default()
                         }),
                         ..Default::default()
                     },
@@ -1860,6 +1861,7 @@ impl<'a> Transition<'a> {
                     incarnation_end: Some(wire::IncarnationEnd {
                         cause: wire::ExitCause::Suspended as i32,
                         detail: None,
+                        ..Default::default()
                     }),
                     ..Default::default()
                 },
@@ -1872,10 +1874,7 @@ impl<'a> Transition<'a> {
                         status: wire::AgentStatus::in_phase(wire::Phase::Idle),
                         ..Default::default()
                     }),
-                    incarnation_end: Some(wire::IncarnationEnd {
-                        cause: wire::ExitCause::ProviderExited as i32,
-                        detail: Some(wire::PROVIDER_SIGNALLED.to_owned()),
-                    }),
+                    incarnation_end: Some(wire::IncarnationEnd::provider_exited(None, Some(15))),
                     ..Default::default()
                 },
             };

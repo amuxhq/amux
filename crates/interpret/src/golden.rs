@@ -813,6 +813,10 @@ fn scripted<I: Interpreter>(host: &[u8], value: &Value) -> Result<Scripted, Stri
                 .get("code")
                 .and_then(Value::as_i64)
                 .map(|code| code as i32),
+            signal: body
+                .get("signal")
+                .and_then(Value::as_i64)
+                .map(|signal| signal as i32),
         }),
         "daemon_lost" => Action::Event(Event::DaemonLost),
         "exiting" => {
@@ -825,6 +829,7 @@ fn scripted<I: Interpreter>(host: &[u8], value: &Value) -> Result<Scripted, Stri
             Action::Event(Event::Exiting(wire::IncarnationEnd {
                 cause: cause as i32,
                 detail: None,
+                ..Default::default()
             }))
         }
         "stop" => Action::Event(Event::StopRequested),
@@ -2379,14 +2384,15 @@ fn describe_sign_in(sign_in: Option<&wire::SignIn>) -> String {
 /// A cause by its name without the prefix, then its own words quoted.
 fn incarnation_end(end: &wire::IncarnationEnd) -> String {
     format!(
-        "{}{}",
+        "{}{}{}",
         wire::ExitCause::try_from(end.cause).map_or("?", |cause| cause
             .as_str_name()
             .trim_start_matches("EXIT_CAUSE_")),
         end.detail
             .as_ref()
             .map(|detail| format!(" {detail:?}"))
-            .unwrap_or_default()
+            .unwrap_or_default(),
+        crate::describe::describe_status(end)
     )
 }
 
@@ -2505,7 +2511,10 @@ fn event_label(event: &Event) -> String {
         Event::AgentMessage(envelope) => format!("agent_message {}", display_id(&envelope.id)),
         Event::Rename { name } => format!("rename {name:?}"),
         Event::Tick { at_ms } => format!("tick {at_ms}"),
-        Event::ProviderExit { code } => format!("provider_exit {code:?}"),
+        Event::ProviderExit { code, signal } => match signal {
+            Some(signal) => format!("provider_exit {code:?} signal {signal}"),
+            None => format!("provider_exit {code:?}"),
+        },
         Event::DaemonLost => "daemon_lost".into(),
         Event::Exiting(exiting) => format!("exiting {}", incarnation_end(exiting)),
         Event::StopRequested => "stop".into(),

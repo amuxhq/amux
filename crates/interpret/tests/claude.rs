@@ -617,7 +617,13 @@ fn the_job_list_empties_when_claude_exits() {
         .expect("the fixture lists a job");
     let checkpoint = interpret::encode_checkpoint(&state);
 
-    let exited = Claude::step(&mut state, Event::ProviderExit { code: Some(0) });
+    let exited = Claude::step(
+        &mut state,
+        Event::ProviderExit {
+            code: Some(0),
+            signal: None,
+        },
+    );
     let listed: <Claude as Interpreter>::State = interpret::decode_checkpoint(&checkpoint).unwrap();
     let next = wire::AgentSpec {
         incarnation: spec.incarnation + 1,
@@ -956,7 +962,8 @@ fn failed_report(id: &[u8]) -> Event {
             end: Some(wire::child_report::End::Exited(wire::Exited {
                 ended: Some(wire::IncarnationEnd {
                     cause: wire::ExitCause::ProviderExited as i32,
-                    detail: Some("exit code 1".into()),
+                    exit_code: Some(1),
+                    ..Default::default()
                 }),
             })),
             ..Default::default()
@@ -2374,7 +2381,10 @@ fn a_subagent_that_ended_with_its_process_is_not_ended_again_by_the_resumed_noti
             "description": "wait", "is_backgrounded": true,
         })),
         agent_call_returns("Async agent launched successfully."),
-        Event::ProviderExit { code: Some(1) },
+        Event::ProviderExit {
+            code: Some(1),
+            signal: None,
+        },
     ] {
         let stepped = Claude::step(&mut state, event);
         launched = own_tool(&stepped, "toolu_agent").or(launched);
@@ -2946,6 +2956,7 @@ fn a_prompt_that_wakes_claude_is_drawn_at_once_and_written_once() {
         Event::Exiting(wire::IncarnationEnd {
             cause: wire::ExitCause::Suspended as i32,
             detail: None,
+            ..Default::default()
         }),
     );
     let wake = wire::AgentSpec {
@@ -3197,7 +3208,13 @@ fn a_permission_granted_for_the_session_is_held_until_the_process_ends() {
     let mut granted = state.clone_via_checkpoint();
     Claude::step(&mut granted, allow(1));
     assert!(Claude::holds(&granted).session_grant);
-    Claude::step(&mut granted, Event::ProviderExit { code: Some(0) });
+    Claude::step(
+        &mut granted,
+        Event::ProviderExit {
+            code: Some(0),
+            signal: None,
+        },
+    );
     assert!(Claude::holds(&granted).nothing());
 }
 
@@ -3539,6 +3556,7 @@ fn a_suspensions_last_snapshot_says_idle() {
         Event::Exiting(wire::IncarnationEnd {
             cause: wire::ExitCause::Suspended as i32,
             detail: None,
+            ..Default::default()
         }),
     );
     let phase = stepped.step.snapshot.map(|snapshot| snapshot.phase());
@@ -3552,7 +3570,13 @@ fn a_suspensions_last_snapshot_says_idle() {
 #[test]
 fn a_providers_own_end_says_idle_unless_it_cut_a_turn_off() {
     let mut idle = started();
-    let stepped = Claude::step(&mut idle, Event::ProviderExit { code: None });
+    let stepped = Claude::step(
+        &mut idle,
+        Event::ProviderExit {
+            code: None,
+            signal: None,
+        },
+    );
     let phase = stepped.step.snapshot.map(|snapshot| snapshot.phase());
     assert!(
         phase.is_none_or(|phase| phase == wire::Phase::Idle),
@@ -3574,7 +3598,13 @@ fn a_providers_own_end_says_idle_unless_it_cut_a_turn_off() {
         stepped.step.snapshot.map(|snapshot| snapshot.phase()),
         Some(wire::Phase::Working)
     );
-    let stepped = Claude::step(&mut working, Event::ProviderExit { code: None });
+    let stepped = Claude::step(
+        &mut working,
+        Event::ProviderExit {
+            code: None,
+            signal: None,
+        },
+    );
     let phase = stepped.step.snapshot.map(|snapshot| snapshot.phase());
     assert_eq!(phase, Some(wire::Phase::Starting), "a turn was cut off");
 }
@@ -3596,7 +3626,13 @@ fn a_providers_own_end_while_a_subagent_runs_says_work_was_cut_off() {
         })),
     );
     assert!(!state.shared().is_busy(), "the agent's own turn is over");
-    let stepped = Claude::step(&mut state, Event::ProviderExit { code: None });
+    let stepped = Claude::step(
+        &mut state,
+        Event::ProviderExit {
+            code: None,
+            signal: None,
+        },
+    );
     let phase = stepped.step.snapshot.map(|snapshot| snapshot.phase());
     assert_eq!(
         phase,

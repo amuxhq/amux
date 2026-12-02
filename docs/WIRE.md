@@ -1127,8 +1127,10 @@ lists no such job; closing it after it ended files it. Resuming, deleting,
 killing and pinning it are refused: it goes with its host. Renaming it works
 as for any agent.
 
-`exit.cause` is an `ExitCause`, and `exit.detail` the cause's own words when it
-has any (a provider's exit code, why a provider could not start). Most causes
+`exit.cause` is an `ExitCause`, `exit.detail` the cause's own words when it
+has any (why a provider could not start), and for `PROVIDER_EXITED`
+`exit.exit_code` or `exit.signal` the provider's exit status, typed; a client
+words those itself ("exit code 1", "killed by signal 15"). Most causes
 are the agent's own, written in its journal as the last step's
 `incarnation_end` (see [the agent process](AGENT_PROCESS.md#lifecycle)):
 `FINISHED` (a child's one-shot exit), `STOPPED` (a stop: its turn cancelled the

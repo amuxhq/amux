@@ -634,6 +634,7 @@ pub(crate) fn run_end(status: &str, summary: &str) -> RunEnd {
         end: wire::IncarnationEnd {
             cause: cause as i32,
             detail,
+            ..Default::default()
         },
         outcome,
     }

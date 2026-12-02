@@ -200,6 +200,10 @@ pub(super) fn async_pipe(
     ))
 }
 
+pub(super) fn exit_signal(status: &std::process::ExitStatus) -> Option<i32> {
+    std::os::unix::process::ExitStatusExt::signal(status)
+}
+
 pub(super) fn unblock_signals() {
     // SAFETY: an empty set built by sigemptyset, set on this thread; the
     // caller runs it before starting any other.

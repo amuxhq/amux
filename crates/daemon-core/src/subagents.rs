@@ -284,8 +284,7 @@ impl Daemon {
             .map(|mut row| {
                 row.lifecycle = Lifecycle::Exited as i32;
                 if row.exit_cause == ExitCause::Unspecified as i32 {
-                    row.exit_cause = cause.cause;
-                    row.exit_detail = cause.detail.clone();
+                    row.set_exit(cause);
                 }
                 if row.exit_cause == ExitCause::Finished as i32 && !row.is_closed() {
                     row.filing = wire::Filing::Closed as i32;
@@ -321,10 +320,7 @@ impl Daemon {
         host: &AgentRow,
         out: &mut Vec<Output>,
     ) -> Result<(), StoreError> {
-        let cause = wire::IncarnationEnd {
-            cause: host.exit_cause,
-            detail: host.exit_detail.clone(),
-        };
+        let cause = host.exit();
         let ended = self.subagents_ending_with(&host.agent, &cause)?;
         if ended.is_empty() {
             return Ok(());
@@ -646,6 +642,7 @@ mod tests {
                 end: Some(wire::IncarnationEnd {
                     cause: cause as i32,
                     detail: None,
+                    ..Default::default()
                 }),
                 ..part(sub, &[])
             }],
@@ -1011,6 +1008,7 @@ mod tests {
                 incarnation_end: Some(wire::IncarnationEnd {
                     cause: ExitCause::Stopped as i32,
                     detail: None,
+                    ..Default::default()
                 }),
                 ..wire::Step::default()
             },
@@ -1068,6 +1066,7 @@ mod tests {
             end: Some(wire::IncarnationEnd {
                 cause: ExitCause::Stopped as i32,
                 detail: None,
+                ..Default::default()
             }),
             ..part(SUB, &["s1"])
         }])]);

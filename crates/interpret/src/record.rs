@@ -343,7 +343,10 @@ impl Run {
                 "shape": alias.skeleton().text(name),
             }),
             Event::Tick { at_ms } => json!({ "event": "tick", "at_ms": at_ms }),
-            Event::ProviderExit { code } => json!({ "event": "provider_exit", "code": code }),
+            Event::ProviderExit { code, signal } => match signal {
+                Some(signal) => json!({ "event": "provider_exit", "code": code, "signal": signal }),
+                None => json!({ "event": "provider_exit", "code": code }),
+            },
             Event::DaemonLost => json!({ "event": "daemon_lost" }),
             Event::StopRequested => json!({ "event": "stop" }),
             Event::Exiting(end) => json!({

@@ -50,6 +50,7 @@ fn subagent(n: usize, phase: Phase, exited: Option<wire::ExitCause>) -> wire::Ag
         exit: exited.map(|cause| wire::IncarnationEnd {
             cause: cause as i32,
             detail: None,
+            ..Default::default()
         }),
         status: Some(Box::new(wire::AgentStatus {
             phase: phase as i32,

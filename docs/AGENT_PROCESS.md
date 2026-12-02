@@ -181,7 +181,8 @@ orphans belong to init: the count before the ask, taken while the provider
 runs, is what finds them on Unix. Each process is remembered with its
 start time and killed only if that same process is still running. Two
 paths skip `exit`: the provider exiting by itself (the interpreter records
-it as the final boundary, with the exit code or "killed by a signal"), and
+it as the final boundary, with its exit code or, on Unix, the signal that
+ended it, as the end's `exit_code` and `signal`), and
 a kill, which kills the family at once and writes nothing.
 
 | While | What happens | Result |
@@ -400,10 +401,10 @@ no cause, and the machine booted since the daemon before (the boot id in
 `<data_dir>/generation`), it decides as below. A shutdown can end the
 provider before the agent process, and then the journal does give a cause,
 the provider's own end: a signal, which amux never sends a provider, since
-its own stops and kills end with causes of their own (`PROVIDER_EXITED`,
-"killed by a signal", or the exit status 128 and the signal's number a
-provider that catches it gives: 129, 130, 137 or 143 for SIGHUP, SIGINT,
-SIGKILL and SIGTERM, as Claude exits 143); or a clean exit
+its own stops and kills end with causes of their own (`PROVIDER_EXITED`
+whose `signal` is SIGHUP, SIGINT, SIGKILL or SIGTERM, or whose `exit_code`
+is the status 128 and the signal's number a provider that catches it gives:
+129, 130, 137 or 143, as Claude exits 143); or a clean exit
 (`QUIT`), as a provider that exits cleanly when signalled gives (Codex's
 app server does, even mid-turn). Each counts as no cause here. A quit is
 recorded as one when the machine did not restart. The interpreter's last

@@ -673,10 +673,7 @@ pub fn to_wire(row: &AgentRow) -> Agent {
         }),
         created_at_ms: row.created_at_ms,
         lifecycle: row.lifecycle,
-        exit: (row.exit_cause != 0 || row.exit_detail.is_some()).then(|| wire::IncarnationEnd {
-            cause: row.exit_cause,
-            detail: row.exit_detail.clone(),
-        }),
+        exit: Some(row.exit()).filter(|exit| *exit != wire::IncarnationEnd::default()),
         incarnation: row.incarnation,
         descendants: row.descendants,
         filing: row.filing,

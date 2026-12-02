@@ -523,6 +523,7 @@ mod tests {
                 end: Some(wire::IncarnationEnd {
                     cause: wire::ExitCause::Finished as i32,
                     detail: None,
+                    ..Default::default()
                 }),
                 ..Default::default()
             }],

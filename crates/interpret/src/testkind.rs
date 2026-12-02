@@ -320,6 +320,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                         end: wire::IncarnationEnd {
                             cause: cause as i32,
                             detail: None,
+                            ..Default::default()
                         },
                         outcome,
                     });
@@ -398,6 +399,7 @@ impl<const FORGET: bool> TestKind<FORGET> {
                     end: wire::IncarnationEnd {
                         cause: wire::ExitCause::Finished as i32,
                         detail: None,
+                        ..Default::default()
                     },
                     outcome: TurnOutcome::Completed,
                 });
@@ -611,10 +613,10 @@ impl<const FORGET: bool> Interpreter for TestKind<FORGET> {
             } => Self::child_input(state, &mut emit, &agent_id, input_id, of),
             Event::AgentMessage(envelope) => Self::agent_message(state, &mut emit, envelope),
             Event::Rename { .. } => state.shared.renamed(),
-            Event::ProviderExit { code } => {
+            Event::ProviderExit { code, signal } => {
                 // A session end closes every open ask, outcome unknown.
                 state.shared.close_all_asks();
-                let end = crate::provider_exit(code);
+                let end = wire::IncarnationEnd::provider_exited(code, signal);
                 state.shared.provider_exited_as(&end);
                 state.jobs.clear();
                 emit.end_incarnation(end);
@@ -1008,6 +1010,7 @@ mod tests {
             let end = IncarnationEnd {
                 cause: wire::ExitCause::Stopped as i32,
                 detail: None,
+                ..Default::default()
             };
             emit.end_incarnation(end.clone());
             let step = shared.finish(emit, Vec::new(), None).step;

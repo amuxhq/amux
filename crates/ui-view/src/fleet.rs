@@ -486,8 +486,7 @@ pub fn matches(fleet: &FleetState, agent: &Agent, needle: &str) -> bool {
     let cause = (agent.lifecycle() == Lifecycle::Exited).then(|| {
         ui_state::exit_words(
             &ui_state::provider_name(fleet.host(&agent.host_id), agent),
-            agent.exit_cause() as i32,
-            agent.exit_detail(),
+            &agent.exit.clone().unwrap_or_default(),
         )
     });
     [

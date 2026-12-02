@@ -1190,9 +1190,9 @@ pub fn authored_home() -> HomeScene {
     ];
     for (name, host, kind, phase, branch, minutes, parent, said) in agents {
         let exit_cause = match name {
-            "doc-sweep" => Some((wire::ExitCause::Finished, None)),
-            "crasher" => Some((wire::ExitCause::ProviderExited, Some("exit code 1"))),
-            "clean-up" => Some((wire::ExitCause::Stopped, None)),
+            "doc-sweep" => Some(wire::IncarnationEnd::new(wire::ExitCause::Finished, None)),
+            "crasher" => Some(wire::IncarnationEnd::provider_exited(Some(1), None)),
+            "clean-up" => Some(wire::IncarnationEnd::new(wire::ExitCause::Stopped, None)),
             _ => None,
         };
         let agent = wire::Agent {
@@ -1211,8 +1211,7 @@ pub fn authored_home() -> HomeScene {
             } else {
                 Lifecycle::Live
             } as i32,
-            exit: exit_cause
-                .map(|(cause, detail)| wire::IncarnationEnd::new(cause, detail.map(str::to_owned))),
+            exit: exit_cause,
             status: Some(Box::new(wire::AgentStatus {
                 phase: phase as i32,
                 phase_since_ms: NOW - minutes * MINUTE,

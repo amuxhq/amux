@@ -35,13 +35,23 @@ pub(crate) fn describe_cause(boundary: &wire::Boundary) -> String {
                 .to_owned()
         },
     );
-    match &exit.detail {
-        Some(detail) => format!(
-            " cause={name} detail={}",
-            serde_json::Value::String(detail.clone())
-        ),
-        None => format!(" cause={name}"),
+    let mut text = format!(" cause={name}");
+    if let Some(detail) = &exit.detail {
+        text += &format!(" detail={}", serde_json::Value::String(detail.clone()));
     }
+    text + &describe_status(exit)
+}
+
+/// A provider's exit status as the goldens print it: its code, its signal.
+pub(crate) fn describe_status(end: &wire::IncarnationEnd) -> String {
+    let mut text = String::new();
+    if let Some(code) = end.exit_code {
+        text += &format!(" exit_code={code}");
+    }
+    if let Some(signal) = end.signal {
+        text += &format!(" signal={signal}");
+    }
+    text
 }
 
 pub(crate) fn or_dash(text: &str) -> &str {

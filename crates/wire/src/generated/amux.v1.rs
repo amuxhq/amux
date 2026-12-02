@@ -3024,6 +3024,27 @@ pub struct OfferedMode {
     pub display_name: ::prost::alloc::string::String,
     #[prost(bool, tag = "3")]
     pub normal: bool,
+    /// The mode plans first: the agent proposes what it will do and waits for
+    /// a person to approve the plan before acting. Set where the interpreter
+    /// knows the provider plans; a client offers no planning toggle without
+    /// it.
+    #[prost(bool, tag = "4")]
+    pub plans: bool,
+    /// On the mode that plans: the provider holds it and its permission in one
+    /// setting (Claude's permission mode, Antigravity's ACP mode), so planning
+    /// puts the permission aside, leaving plan goes back to it, and choosing a
+    /// permission leaves plan.
+    #[prost(bool, tag = "5")]
+    pub holds_permission: bool,
+    /// On such a mode: the permission it follows in the provider's own cycle
+    /// through its permissions (Claude's Shift+Tab). Empty where the provider
+    /// puts it last.
+    #[prost(string, tag = "6")]
+    pub after_permission: ::prost::alloc::string::String,
+    /// On the mode that plans: the provider's mode that does not, which a
+    /// start names to be sure the agent does not plan.
+    #[prost(string, tag = "7")]
+    pub not_planning: ::prost::alloc::string::String,
 }
 impl ::prost::Name for OfferedMode {
     const NAME: &'static str = "OfferedMode";

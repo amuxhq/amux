@@ -340,8 +340,11 @@ Codex's, Claude's and Antigravity's plan beside a mode that does not plan, and a
 commands the agent offers, and for each setting whether there is anything to pick (`changeable`). A client with room shows plan as a
 toggle beside the permissions; one that steps settings with a single key takes `cycle_step` (`next_setting` for a
 running agent), which, where choosing a permission ends planning (`AgentCapabilities.permission_ends_plan`: Claude
-and Antigravity), runs one cycle through the permissions that still ask and then plan, stepping off plan onto a
-permission as Claude Code's own Shift+Tab does. Every choice carries the name a person reads: the catalogue's, else for the running model the
+and Antigravity), runs one cycle through the permissions that still ask with plan among them, where the
+catalogue's plan mode says (`OfferedMode.after_permission`), stepping off plan onto a permission as Claude Code's
+own Shift+Tab does. The catalogue marks the mode that plans (`plans`), whether it shares the permission's setting
+(`holds_permission`), and the mode that does not plan (`not_planning`); a client reads those, never a provider's
+name. Every choice carries the name a person reads: the catalogue's, else for the running model the
 interpreter's, else its value. A permission is settable only while a model it names runs. Codex settings that match
 no named permission are reported as `custom`.
 

@@ -82,7 +82,7 @@ const CODEX: &[Known] = &[
 /// The modes of the built-in ACP agents whose modes are permissions. Their
 /// interpreter lists these modes among the agent's permissions, not its
 /// modes. A plan mode is a way of working, not a permission, so it is not
-/// here ([`planning`]). Grok's modes choose how hard it thinks, not what it
+/// here: a catalogue marks the mode that plans (`OfferedMode.plans`). Grok's modes choose how hard it thinks, not what it
 /// may do, and OpenCode's (build, plan) are agents that run tools as the
 /// person's OpenCode config allows, so neither has a permission amux sets.
 const ACP_MODES: &[(&str, &[Known])] = &[(
@@ -107,26 +107,6 @@ const ACP_MODES: &[(&str, &[Known])] = &[(
     ],
 )];
 
-/// How a provider plans: it proposes what it will do and waits for a
-/// person to approve the plan before acting. That is a way of working, a
-/// mode beside the one that does not plan, never a permission.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Planning {
-    /// The mode that plans.
-    pub plan: &'static str,
-    /// The mode that does not: the provider's ordinary one.
-    pub normal: &'static str,
-    /// The provider holds plan and its permission in one setting (Claude's
-    /// permission mode, Antigravity's ACP mode): planning puts the
-    /// permission aside, leaving plan goes back to it, and choosing a
-    /// permission leaves plan.
-    pub shares_permission: bool,
-    /// Where plan falls in the provider's own cycle through its permissions
-    /// (Claude's Shift+Tab): after this permission. Empty where it shares
-    /// no cycle with them.
-    pub after: &'static str,
-}
-
 /// What a not-planning and a planning mode are called, as Codex names its
 /// own.
 pub const NORMAL_NAME: &str = "Normal";
@@ -134,24 +114,6 @@ pub const PLAN_NAME: &str = "Plan";
 
 /// The mode that plans, by every provider's value that amux knows.
 pub const PLAN: &str = "plan";
-
-/// How `provider` plans, where amux knows: Claude and the built-in ACP
-/// agents that plan. Codex's collaboration mode is its own table, and is
-/// apart from its permission already.
-pub fn planning(provider: &str) -> Option<Planning> {
-    let (normal, shares_permission, after) = match provider {
-        crate::agents::CLAUDE => ("default", true, "acceptEdits"),
-        "antigravity" => ("default", true, "accept-edits"),
-        "opencode" => ("build", false, ""),
-        _ => return None,
-    };
-    Some(Planning {
-        plan: PLAN,
-        normal,
-        shares_permission,
-        after,
-    })
-}
 
 /// The known permission modes of the ACP agent `agent`: empty for an agent
 /// a person added and for a built-in whose modes are not permissions.
@@ -300,9 +262,7 @@ mod tests {
         assert_eq!(does("my-agent", "plan"), None);
     }
 
-    /// Plan is a mode beside a not-planning one, never a permission, and
-    /// only Claude and Antigravity hold it in the same setting as their
-    /// permission.
+    /// Plan is a mode beside a not-planning one, never a permission.
     #[test]
     fn plan_is_a_mode_not_a_permission() {
         for provider in ["claude", "codex", "antigravity", "opencode"] {
@@ -310,13 +270,5 @@ mod tests {
         }
         assert!(!is_acp_permission("antigravity", "plan"));
         assert!(!is_acp_permission("opencode", "build"));
-        let shares = |provider| {
-            planning(provider).map(|planning| (planning.normal, planning.shares_permission))
-        };
-        assert_eq!(shares("claude"), Some(("default", true)));
-        assert_eq!(shares("antigravity"), Some(("default", true)));
-        assert_eq!(shares("opencode"), Some(("build", false)));
-        assert_eq!(shares("codex"), None);
-        assert_eq!(shares("grok"), None);
     }
 }

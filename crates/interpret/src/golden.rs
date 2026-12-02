@@ -2408,6 +2408,25 @@ fn named_catalogue(step: &Step) -> Option<&[u8]> {
         .and_then(|snapshot| snapshot.catalogue.as_deref())
 }
 
+/// A mode as a catalogue offers it: its value, and for the mode that plans
+/// how it sits beside the permissions.
+fn describe_mode(mode: &wire::OfferedMode) -> String {
+    if !mode.plans {
+        return mode.value.clone();
+    }
+    let mut marks = vec!["plans".to_owned()];
+    if mode.holds_permission {
+        marks.push("holds".to_owned());
+    }
+    if !mode.after_permission.is_empty() {
+        marks.push(format!("after={}", mode.after_permission));
+    }
+    if !mode.not_planning.is_empty() {
+        marks.push(format!("else={}", mode.not_planning));
+    }
+    format!("{}{{{}}}", mode.value, marks.join(" "))
+}
+
 fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
     match effect {
         Effect::ProviderWrite(bytes) => format!("write {}", display_bytes(bytes)),
@@ -2454,7 +2473,7 @@ fn render_effect(effect: &Effect, catalogue: Option<&[u8]>) -> String {
                 catalogue
                     .modes
                     .iter()
-                    .map(|mode| mode.value.as_str())
+                    .map(describe_mode)
                     .collect::<Vec<_>>()
                     .join(",")
             )

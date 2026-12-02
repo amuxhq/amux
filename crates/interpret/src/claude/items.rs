@@ -136,19 +136,27 @@ impl ClaudeMode {
     }
 }
 
-/// The modes Claude offers: not planning and planning.
+/// The modes Claude offers: not planning and planning. Claude holds plan in
+/// its permission mode, and its own Shift+Tab steps to plan after
+/// acceptEdits.
 pub(crate) fn modes() -> Vec<wire::OfferedMode> {
-    [
-        (NOT_PLANNING, wire::permissions::NORMAL_NAME, true),
-        (PLAN, wire::permissions::PLAN_NAME, false),
+    vec![
+        wire::OfferedMode {
+            value: NOT_PLANNING.to_owned(),
+            display_name: wire::permissions::NORMAL_NAME.to_owned(),
+            normal: true,
+            ..Default::default()
+        },
+        wire::OfferedMode {
+            value: PLAN.to_owned(),
+            display_name: wire::permissions::PLAN_NAME.to_owned(),
+            plans: true,
+            holds_permission: true,
+            after_permission: "acceptEdits".to_owned(),
+            not_planning: NOT_PLANNING.to_owned(),
+            ..Default::default()
+        },
     ]
-    .into_iter()
-    .map(|(value, display_name, normal)| wire::OfferedMode {
-        value: value.to_owned(),
-        display_name: display_name.to_owned(),
-        normal,
-    })
-    .collect()
 }
 
 /// How the person decided a plan Claude declared, kept on the declaring

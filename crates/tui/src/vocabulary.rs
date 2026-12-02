@@ -3593,11 +3593,16 @@ fn control_chats() -> Vec<(
             value: "default".into(),
             display_name: "Normal".into(),
             normal: true,
+            ..Default::default()
         },
         OfferedMode {
             value: "plan".into(),
             display_name: "Plan".into(),
             normal: false,
+            plans: true,
+            holds_permission: true,
+            after_permission: "acceptEdits".into(),
+            not_planning: "default".into(),
         },
     ];
     let codex = vec![

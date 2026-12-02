@@ -405,6 +405,23 @@ message OfferedMode {
   string value = 1;
   string display_name = 2;
   bool normal = 3;
+  // The mode plans first: the agent proposes what it will do and waits for
+  // a person to approve the plan before acting. Set where the interpreter
+  // knows the provider plans; a client offers no planning toggle without
+  // it.
+  bool plans = 4;
+  // On the mode that plans: the provider holds it and its permission in one
+  // setting (Claude's permission mode, Antigravity's ACP mode), so planning
+  // puts the permission aside, leaving plan goes back to it, and choosing a
+  // permission leaves plan.
+  bool holds_permission = 5;
+  // On such a mode: the permission it follows in the provider's own cycle
+  // through its permissions (Claude's Shift+Tab). Empty where the provider
+  // puts it last.
+  string after_permission = 6;
+  // On the mode that plans: the provider's mode that does not, which a
+  // start names to be sure the agent does not plan.
+  string not_planning = 7;
 }
 
 // A model the provider offers this session, as the provider lists it.

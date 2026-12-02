@@ -209,7 +209,7 @@ fn session_less(meta: Meta) -> Catalogue {
 /// What agent `agent` offers by what its listing command printed
 /// ([`ModelListing::Command`]): its models, read as the agent prints them
 /// ([`Printed`]), and the modes amux knows the agent has: its permissions,
-/// and whether it plans first ([`wire::permissions::planning`]), with none
+/// and whether it plans first ([`super::planning`]), with none
 /// called normal, since which one a session starts in is the person's own
 /// setting. A line that is not a model (a warning the program printed) is
 /// passed over.
@@ -233,18 +233,20 @@ pub fn listed_catalogue(agent: &str, printed: &str) -> Catalogue {
         .iter()
         .map(|known| super::offered_permission(known.value, known.value, false))
         .collect();
-    let modes = wire::permissions::planning(agent)
+    let modes = super::planning(agent)
         .map(|planning| {
-            [
-                (planning.normal, wire::permissions::NORMAL_NAME),
-                (planning.plan, wire::permissions::PLAN_NAME),
+            vec![
+                wire::OfferedMode {
+                    value: planning.normal.to_owned(),
+                    display_name: wire::permissions::NORMAL_NAME.to_owned(),
+                    ..Default::default()
+                },
+                planning.marks(wire::OfferedMode {
+                    value: wire::permissions::PLAN.to_owned(),
+                    display_name: wire::permissions::PLAN_NAME.to_owned(),
+                    ..Default::default()
+                }),
             ]
-            .map(|(value, display_name)| wire::OfferedMode {
-                value: value.to_owned(),
-                display_name: display_name.to_owned(),
-                normal: false,
-            })
-            .to_vec()
         })
         .unwrap_or_default();
     Catalogue {

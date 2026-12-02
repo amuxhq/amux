@@ -1895,8 +1895,8 @@ extension CatalogFixtures {
         ],
         commands: [], permissions: [],
         modes: [
-            OfferedMode(value: "build", displayName: "Build", normal: false),
-            OfferedMode(value: "plan", displayName: "Plan", normal: false),
+            OfferedMode(value: "build", displayName: "Build", normal: false, plans: false, holdsPermission: false, afterPermission: "", notPlanning: ""),
+            OfferedMode(value: "plan", displayName: "Plan", normal: false, plans: true, holdsPermission: false, afterPermission: "", notPlanning: "build"),
         ],
         skills: [], newAgent: nil)
 
@@ -1912,8 +1912,8 @@ extension CatalogFixtures {
             OfferedPermission(value: "full-access", displayName: "Full access", normal: false, neverAsks: true, models: []),
         ],
         modes: [
-            OfferedMode(value: "default", displayName: "Default", normal: true),
-            OfferedMode(value: "plan", displayName: "Plan", normal: false),
+            OfferedMode(value: "default", displayName: "Default", normal: true, plans: false, holdsPermission: false, afterPermission: "", notPlanning: ""),
+            OfferedMode(value: "plan", displayName: "Plan", normal: false, plans: true, holdsPermission: false, afterPermission: "", notPlanning: "default"),
         ],
         skills: [], newAgent: nil)
 

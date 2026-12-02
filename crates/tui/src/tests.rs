@@ -3353,6 +3353,22 @@ fn a_new_codex_edge_shows_the_plan_mode_shift_tab_turned_on_at_80_columns() {
 
 /// What a host offers for Claude, as Claude says.
 fn claude_offer() -> wire::Catalogue {
+    // Claude holds plan in its permission mode, after acceptEdits.
+    let plan_mode = |value: &str| wire::OfferedMode {
+        plans: value == "plan",
+        holds_permission: value == "plan",
+        after_permission: if value == "plan" {
+            "acceptEdits".into()
+        } else {
+            String::new()
+        },
+        not_planning: if value == "plan" {
+            "default".into()
+        } else {
+            String::new()
+        },
+        ..Default::default()
+    };
     let permission = |value: &str, display_name: &str| wire::OfferedPermission {
         value: value.into(),
         display_name: display_name.into(),
@@ -3362,6 +3378,7 @@ fn claude_offer() -> wire::Catalogue {
         value: value.into(),
         display_name: display_name.into(),
         normal: value == "default",
+        ..plan_mode(value)
     };
     wire::Catalogue {
         new_agent: Some(wire::AgentSettings {
@@ -3394,6 +3411,16 @@ fn claude_offer() -> wire::Catalogue {
 
 /// What a host offers for Codex, as its app server says.
 fn codex_offer() -> wire::Catalogue {
+    // Codex's plan is apart from its permission.
+    let plan_mode = |value: &str| wire::OfferedMode {
+        plans: value == "plan",
+        not_planning: if value == "plan" {
+            "default".into()
+        } else {
+            String::new()
+        },
+        ..Default::default()
+    };
     let permission = |value: &str, display_name: &str| wire::OfferedPermission {
         value: value.into(),
         display_name: display_name.into(),
@@ -3403,6 +3430,7 @@ fn codex_offer() -> wire::Catalogue {
         value: value.into(),
         display_name: display_name.into(),
         normal: value == "default",
+        ..plan_mode(value)
     };
     wire::Catalogue {
         new_agent: Some(wire::AgentSettings {

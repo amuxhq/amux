@@ -640,28 +640,85 @@ fn session_catalogue(agent: &str, choices: &[Choice], normal: Option<&str>) -> C
             })
             .collect(),
         modes: shared_planning(agent)
-            .filter(|planning| modes.iter().any(|value| value.value == planning.plan))
+            .filter(|_| modes.iter().any(|value| value.value == PLAN))
             .map(|planning| OfferedMode {
                 value: planning.normal.to_owned(),
                 display_name: wire::permissions::NORMAL_NAME.to_owned(),
-                normal: normal != Some(planning.plan),
+                normal: normal != Some(PLAN),
+                ..Default::default()
             })
             .into_iter()
-            .chain(modes.into_iter().map(|value| OfferedMode {
-                value: value.value.clone(),
-                display_name: value.name.clone(),
-                normal: normal == Some(value.value.as_str()),
+            .chain(modes.into_iter().map(|value| {
+                let offered = OfferedMode {
+                    value: value.value.clone(),
+                    display_name: value.name.clone(),
+                    normal: normal == Some(value.value.as_str()),
+                    ..Default::default()
+                };
+                match planning(agent) {
+                    Some(planning) if value.value == PLAN => planning.marks(offered),
+                    _ => offered,
+                }
             }))
             .collect(),
         ..Default::default()
     }
 }
 
+/// The mode that plans, by the value of every built-in ACP agent that plans.
+const PLAN: &str = wire::permissions::PLAN;
+
+/// How a built-in ACP agent plans: it proposes what it will do and waits
+/// for a person to approve the plan before acting, in its `plan` mode
+/// beside one that does not plan. That is a way of working, never a
+/// permission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Planning {
+    /// The mode that does not plan: the agent's ordinary one.
+    pub(crate) normal: &'static str,
+    /// The agent holds plan and its permission in one ACP mode
+    /// (Antigravity): planning puts the permission aside, leaving plan goes
+    /// back to it, and choosing a permission leaves plan.
+    pub(crate) shares_permission: bool,
+    /// The permission plan follows in the agent's own cycle through its
+    /// permissions; empty where it shares no cycle with them.
+    pub(crate) after: &'static str,
+}
+
+impl Planning {
+    /// `mode`, the agent's plan, marked as the mode that plans.
+    pub(crate) fn marks(self, mode: OfferedMode) -> OfferedMode {
+        OfferedMode {
+            plans: true,
+            holds_permission: self.shares_permission,
+            after_permission: self.after.to_owned(),
+            not_planning: self.normal.to_owned(),
+            ..mode
+        }
+    }
+}
+
+/// How `agent` plans, where amux knows it does: Antigravity's plan shares
+/// its ACP mode with its permission, and OpenCode's build and plan are
+/// agents of its own that run tools as its config allows.
+pub(crate) fn planning(agent: &str) -> Option<Planning> {
+    let (normal, shares_permission, after) = match agent {
+        "antigravity" => ("default", true, "accept-edits"),
+        "opencode" => ("build", false, ""),
+        _ => return None,
+    };
+    Some(Planning {
+        normal,
+        shares_permission,
+        after,
+    })
+}
+
 /// How `agent` plans, where it holds plan in the one ACP mode that also
 /// holds its permission (Antigravity): planning puts the permission aside,
 /// and the mode that does not plan goes back to it.
-pub(crate) fn shared_planning(agent: &str) -> Option<wire::permissions::Planning> {
-    wire::permissions::planning(agent).filter(|planning| planning.shares_permission)
+fn shared_planning(agent: &str) -> Option<Planning> {
+    planning(agent).filter(|planning| planning.shares_permission)
 }
 
 /// Whether `mode`, one of `agent`'s modes, is a permission: one amux knows
@@ -938,7 +995,7 @@ impl State {
         // mode; a permission chosen as well wins, unless the agent is to
         // start planning, when the permission is kept to go back to.
         let (mode, back) = match shared_planning(&spec.provider) {
-            Some(planning) if settings.mode.as_deref() == Some(planning.plan) => {
+            Some(_) if settings.mode.as_deref() == Some(PLAN) => {
                 (settings.mode, settings.permission)
             }
             Some(planning) => (
@@ -1058,9 +1115,7 @@ impl State {
         let mode = self.current(Category::Mode);
         let planning = shared_planning(&self.agent);
         let (permission, mode) = match (mode, planning) {
-            (Some(mode), Some(planning)) if mode == planning.plan => {
-                (self.back.clone(), Some(mode))
-            }
+            (Some(mode), Some(_)) if mode == PLAN => (self.back.clone(), Some(mode)),
             (Some(mode), planning) if is_permission(&self.agent, &mode) => {
                 // The mode a session opens in, before amux restores the
                 // one wanted, is not one the agent planned under.
@@ -1863,7 +1918,7 @@ impl State {
             acp_input::Of::Mode(wire::SetMode { value }) => {
                 let value = match shared_planning(&self.agent) {
                     Some(planning) if value == planning.normal => {
-                        if self.current(Category::Mode).as_deref() != Some(planning.plan) {
+                        if self.current(Category::Mode).as_deref() != Some(PLAN) {
                             return self.shared.accept(emit, &id, false);
                         }
                         self.back.clone().unwrap_or(value)

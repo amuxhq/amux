@@ -45,6 +45,13 @@ impl Host {
         Ok(self.stub()?.get_catalogue(request).await?.into_inner())
     }
 
+    /// [`Self::catalogue`], decoded; None where its bytes do not decode.
+    pub async fn offered(&self, provider: &str) -> Result<Option<wire::Catalogue>, RpcError> {
+        use prost::Message as _;
+        let answer = self.catalogue(provider).await?;
+        Ok(wire::Catalogue::decode(answer.bytes.as_slice()).ok())
+    }
+
     /// Pins `path` at the end of this host's repositories, or unpins it.
     /// The folders themselves are read from the host's entry in the
     /// inventory, which says the change once the host has made it.

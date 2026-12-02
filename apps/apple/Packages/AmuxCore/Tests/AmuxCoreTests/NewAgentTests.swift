@@ -233,8 +233,8 @@ final class NewAgentTests: XCTestCase {
             OfferedPermission(value: "auto", displayName: "Auto", normal: false, neverAsks: false, models: ["gpt-6-astra"]),
         ],
         modes: [
-            OfferedMode(value: "default", displayName: "Default", normal: true),
-            OfferedMode(value: "plan", displayName: "Plan", normal: false),
+            OfferedMode(value: "default", displayName: "Default", normal: true, plans: false, holdsPermission: false, afterPermission: "", notPlanning: ""),
+            OfferedMode(value: "plan", displayName: "Plan", normal: false, plans: true, holdsPermission: false, afterPermission: "", notPlanning: "default"),
         ],
         skills: [], newAgent: nil)
 
@@ -303,8 +303,8 @@ final class NewAgentTests: XCTestCase {
         let modes = Catalogue(
             models: [], commands: [], permissions: [],
             modes: [
-                OfferedMode(value: "default", displayName: "Default", normal: false),
-                OfferedMode(value: "plan", displayName: "Plan", normal: false),
+                OfferedMode(value: "default", displayName: "Default", normal: false, plans: false, holdsPermission: false, afterPermission: "", notPlanning: ""),
+                OfferedMode(value: "plan", displayName: "Plan", normal: false, plans: true, holdsPermission: false, afterPermission: "", notPlanning: "default"),
             ],
             skills: [], newAgent: nil)
         store.offered(.success(modes), for: "grok", asked: store.askingOffer(for: "grok"))

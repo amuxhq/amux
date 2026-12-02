@@ -547,6 +547,14 @@ fn offered_modes() -> Vec<OfferedMode> {
             value: (*value).to_owned(),
             display_name: (*display_name).to_owned(),
             normal: *value == "default",
+            // Codex's collaboration mode is apart from its permission.
+            plans: *value == wire::permissions::PLAN,
+            not_planning: if *value == wire::permissions::PLAN {
+                "default".to_owned()
+            } else {
+                String::new()
+            },
+            ..Default::default()
         })
         .collect()
 }

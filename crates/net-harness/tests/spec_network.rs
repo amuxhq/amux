@@ -631,6 +631,14 @@ async fn never(what: &str, check: impl AsyncFn() -> bool) {
     .unwrap();
 }
 
+// quarantine:
+//   since: 2026-12-02
+//   main: 2425c936a1
+//   platforms: macos
+//   rate: 1/5 under --load (failed round 5 of 30)
+//   repro: just flaky --load --ignored //crates/net-harness:integration spec_network::a_key_that_does_not_match_the_pinned_one_is_refused 30
+//   symptom: the laptop's dial of the claimed address times out in the QUIC handshake instead of meeting the wrong key
+#[ignore = "quarantine: the laptop's dial of the claimed address times out in the QUIC handshake instead of meeting the wrong key"]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_key_that_does_not_match_the_pinned_one_is_refused() {
     let mut net = Net::start(

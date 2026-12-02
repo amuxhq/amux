@@ -311,7 +311,8 @@ any machine: every Android target is `linux-only`, and no Android action
 runs on a Mac.
 The SDK (platform 36, build-tools 36.0.0, NDK 28.2), the JDK and Google's
 SDK licence come from Nix (`nix/android.nix`), the Kotlin compiler and its
-Compose and serialization plugins from the Buck2 prelude's Kotlin 2.3.21,
+Compose and serialization plugins from the Buck2 prelude's Kotlin 2.3.21
+(`[kotlin] kotlin_version` in `.buckconfig`, kept at the catalog's version),
 R8 from Google's Maven repository; `build/toolchains` puts them together
 and `build/android.bzl` has the module macros. With no Linux worker in reach
 the Android targets are skipped. A Mac needs its own Android SDK only for

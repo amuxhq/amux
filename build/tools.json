@@ -1,19 +1,19 @@
 {
-  "//": "Pinned build tools, fetched by scripts/buck-tools.py into ~/.cache/amux/tools, and in the Nix dev shell (nix/build-tools.nix). Bump a version and its digests together; the digests are GitHub's own SHA-256 for each release asset. A buck2 bump also moves the prelude fork's commit in .buckconfig (docs/BUILD.md, \"The prelude\"). cargo-nextest is the release .config/nextest.toml requires, which .github/actions/setup-nextest installs for CI's Cargo test legs too: move the three together. An asset may name a version of its own, where a host's build comes later than the others' (NativeLink's first Windows build is 1.9.0); the protocol between versions is the same.",
+  "//": "Pinned build tools, fetched by scripts/buck-tools.py into ~/.cache/amux/tools, and in the Nix dev shell (nix/build-tools.nix). Bump a version and its digests together; the digests are GitHub's own SHA-256 for each release asset. cargo-nextest is the release .config/nextest.toml requires, which .github/actions/setup-nextest installs for CI's Cargo test legs too: move the three together. An asset may name a version of its own, where a host's build comes later than the others' (NativeLink's first Windows build is 1.9.0); the protocol between versions is the same.",
   "buck2": {
-    "version": "2026-11-15",
+    "version": "2026-12-01",
     "assets": {
       "aarch64-apple-darwin": {
-        "url": "https://github.com/facebook/buck2/releases/download/2026-11-15/buck2-aarch64-apple-darwin.zst",
-        "sha256": "3464db0c4514fb3ff7a3f37050c737bd5dd100a2e210886530e95ac767d3a109"
+        "url": "https://github.com/facebook/buck2/releases/download/2026-12-01/buck2-aarch64-apple-darwin.zst",
+        "sha256": "4bc5ccbb9bb5362391b5009735e6afb30f59b3b22407ddaf5819b566d678f937"
       },
       "x86_64-unknown-linux-gnu": {
-        "url": "https://github.com/facebook/buck2/releases/download/2026-11-15/buck2-x86_64-unknown-linux-gnu.zst",
-        "sha256": "51d209f834c3509bc83024bf4ede62cd907135e7b289b29ed69d763dcde67b04"
+        "url": "https://github.com/facebook/buck2/releases/download/2026-12-01/buck2-x86_64-unknown-linux-gnu.zst",
+        "sha256": "bee8117b790b6bf39f6c94ae2c4e3a1105db940c2fd4ede2e8624b34acb0d8e8"
       },
       "x86_64-pc-windows-msvc": {
-        "url": "https://github.com/facebook/buck2/releases/download/2026-11-15/buck2-x86_64-pc-windows-msvc.exe.zst",
-        "sha256": "1122e1a4384a2b737fe3f3700ca03a0212fb3bb5b40e3989aef56ad6cd59f273"
+        "url": "https://github.com/facebook/buck2/releases/download/2026-12-01/buck2-x86_64-pc-windows-msvc.exe.zst",
+        "sha256": "a7d8010ba158a396cdf76ab7b6cbd4d89ff3bca99f753c9d3760d0129dac1423"
       }
     }
   },

@@ -285,7 +285,7 @@ _CRATES = [
     "test-chats", "ui-code", "ui-runtime", "ui-state", "ui-view", "wire", "workspace-core", "xtask",
 ]
 
-# Desktop-platform code only in its homes, the rest held to the allowlist
+# Desktop-platform code only in its homes, and no test ignored on Windows
 # (build/checks/platform_check.py says what counts).
 amux_check(
     name = "platform-check",

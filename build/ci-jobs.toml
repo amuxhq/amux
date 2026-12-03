@@ -91,7 +91,6 @@ paths = [
     "build/js.bzl",
     "build/js.py",
     "build/nativelink/mac.json5",
-    "build/smoke/**",
     "build/toolchains/android.bzl",
     "crates/**",
     "docs/**",

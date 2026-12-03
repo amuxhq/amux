@@ -716,7 +716,6 @@ The recipes a build or change usually needs:
 | `just release-check` | The shipping binary under `release`, then the release policy check (see [Release](RELEASE.md)) |
 | `just test` | Every workspace test whose inputs changed; target patterns narrow it (`just test //crates/node:`) |
 | `just test-crate <crate>` | One crate's tests |
-| `just test-build` | Compiles every test target without running it |
 | `just goldens` | Re-records the goldens in the checkout |
 | `just lint` | Clippy on every target, warnings denied |
 | `just parity` | Fails when `build/crates.bzl` is behind a crate's `Cargo.toml`, a Cargo target has no Buck2 target, or `third-party/rust/BUCK` fetches what `Cargo.lock` does not pin |

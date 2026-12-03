@@ -208,10 +208,6 @@ nextest:
 test-store-ios:
     scripts/with iphone -- {{bounded}} 2300 scripts/py -B apps/apple/Tools/ios-store-test.py
 
-# Compile every ordinary workspace test target without running it.
-test-build:
-    {{bounded}} 3600 {{buck2}} build //crates/...
-
 # Exercise TUI behavior.
 test-tui:
     {{bounded}} 1200 {{buck2}} test //crates/tui: -- --timeout 1200
@@ -398,9 +394,7 @@ cores-check:
 # gated off Windows names a feature Windows leaves out or what only one OS
 # has (docs/TESTING.md, "Holding a test back on Windows"). With no options
 # it is the Buck2 check `//:platform-check`; with any it runs the script
-# here: `--list` prints every conditional counted. With no allowlist file
-# (build/checks/platform-allowlist.txt, deleted in Phase 6) it is always
-# strict.
+# here: `--list` prints every conditional counted.
 # Fail on desktop-platform code outside its homes.
 platform-check *ARGS:
     if [ $# -eq 0 ]; then "{{just_executable()}}" test //:platform-check; else {{bounded}} 120 scripts/py -B build/checks/platform_check.py "$@"; fi
